@@ -130,19 +130,44 @@ test("byte methods return a new, independent array each time", () => {
   assert.equal(finding.secret, key);
 });
 
-test("findings on one long line share it and decode it once", async () => {
+test("findings on one long line share it and decode it once, and share tag lists", async () => {
   const marker = await createEngine({
-    config: "[[rules]]\nid = \"t\"\nregex = 'TOK[0-9]+'\nkeywords = [\"tok\"]\n",
+    config: [
+      "[[rules]]\nid = \"t\"\nregex = 'TOK[0-9]+'\nkeywords = [\"tok\"]\ntags = [\"one\", \"two\"]\n",
+      "[[rules]]\nid = \"u\"\nregex = 'UNT[0-9]+'\nkeywords = [\"unt\"]\ntags = [\"two\"]\n",
+    ].join(""),
   });
   const long = "TOK1 TOK2 " + "x".repeat(5000);
-  const { findings } = await marker.scanText(`${long}\nTOK3\n`);
+  const { findings } = await marker.scanText(`${long}\nTOK3 UNT4\n`);
   assert.deepEqual(
     findings.map((each) => each.secret),
-    ["TOK1", "TOK2", "TOK3"],
+    ["TOK1", "TOK2", "TOK3", "UNT4"],
   );
-  assert.equal(findings[0].line, long);
-  assert.equal(findings[0].line, findings[1].line);
-  assert.equal(findings[2].line, "\nTOK3");
+  // Count the decodes of the long line: the package decodes with a
+  // TextDecoder, so a wrapper on the prototype sees each call.
+  const decode = TextDecoder.prototype.decode;
+  let decodes = 0;
+  TextDecoder.prototype.decode = function (...args) {
+    const text = decode.apply(this, args);
+    if (text === long) {
+      decodes += 1;
+    }
+    return text;
+  };
+  try {
+    assert.equal(findings[0].line, long);
+    assert.equal(findings[1].line, long);
+    assert.equal(findings[0].line, long);
+  } finally {
+    TextDecoder.prototype.decode = decode;
+  }
+  assert.equal(decodes, 1);
+  assert.equal(findings[2].line, "\nTOK3 UNT4");
+  // Findings of one rule share one frozen tag list; another rule has its own.
+  assert.deepEqual(findings[0].tags, ["one", "two"]);
+  assert.equal(findings[0].tags, findings[1].tags);
   assert.equal(findings[0].tags, findings[2].tags);
+  assert.deepEqual(findings[3].tags, ["two"]);
+  assert.ok(Object.isFrozen(findings[3].tags));
   await marker.close();
 });

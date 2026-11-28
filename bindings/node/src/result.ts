@@ -253,7 +253,9 @@ export function readResult(buffer: unknown, context: ReadContext): ScanResult {
   for (let index = 0; index < strings; index += 1) {
     table.push(text(shared, slots[HEADER + 2 * index] as number, slots[HEADER + 2 * index + 1] as number));
   }
-  // Rules repeat, so each distinct tag list is built and frozen once.
+  // Each finding has its own tag slots, but findings of one rule name the
+  // same tag strings. Keyed on those string indices, each distinct tag
+  // list is built and frozen once per result.
   const tagLists = new Map<string, readonly string[]>();
   const records = HEADER + 2 * strings;
   const tags = records + RECORD * count;
@@ -262,12 +264,13 @@ export function readResult(buffer: unknown, context: ReadContext): ScanResult {
     const at = records + RECORD * index;
     const tagStart = tags + (slots[at + 2] as number);
     const tagCount = slots[at + 3] as number;
-    const key = `${tagStart}:${tagCount}`;
+    const indices = slots.subarray(tagStart, tagStart + tagCount);
+    const key = indices.join(",");
     let tagList = tagLists.get(key);
     if (tagList === undefined) {
       const list: string[] = [];
-      for (let tag = 0; tag < tagCount; tag += 1) {
-        list.push(table[slots[tagStart + tag] as number] as string);
+      for (const stringIndex of indices) {
+        list.push(table[stringIndex] as string);
       }
       tagList = Object.freeze(list);
       tagLists.set(key, tagList);
