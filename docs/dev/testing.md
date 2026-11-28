@@ -211,7 +211,11 @@ access. It installs the nine npm tarballs with the npm of each Node line
 from a registry on 127.0.0.1 (`//release/node:consumer_test`). The consumer test
 is not in `//:test`: it needs the tarballs of all eight targets, which exist
 together only after the eight lanes, and npm's choice among them is what it
-tests. See [Binding packages](releasing.md#binding-packages).
+tests. npm decides the C library from the host, not from the Node that runs
+it, and the musl lanes run a musl Node on a glibc Ubuntu host. So on musl
+the consumer test installs with `--libc=musl`, and these lanes do not test
+npm's own detection of musl. The [npm demo](releasing.md#npm-demo) in
+Alpine does. See [Binding packages](releasing.md#binding-packages).
 
 Other CI jobs, such as `just ci` and the Cargo stable and MSRV checks, run
 on `ubuntu-24.04` (`x86_64`) only.
