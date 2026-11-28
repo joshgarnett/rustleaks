@@ -28,6 +28,9 @@ let engine;
 let largeMs;
 test.before(async () => {
   engine = await createEngine({ config: markerConfig, maxInputBytes: Infinity });
+  // The first scan also pays for first use, so time the second one: the
+  // tests that stop a scan at a quarter of this time need it to be warm.
+  await engine.scanText(large);
   const started = performance.now();
   await engine.scanText(large);
   largeMs = performance.now() - started;
@@ -91,15 +94,19 @@ test("a timeout while waiting rejects without starting the scan", async () => {
 });
 
 test("a scan that completes before the abort or the deadline is seen returns its findings", async () => {
+  // Two workers, so both scans start at once whatever the CPU count.
+  const pair = await createEngine({ config: markerConfig, workers: 2 });
   const controller = new AbortController();
-  const aborted = engine.scanText("MARK-ABCD", { signal: controller.signal });
-  const late = engine.scanText("MARK-EFGH", { timeoutMs: 20 });
-  // The pool threads finish both scans while this thread is busy, so the
-  // abort and the deadline come after the engine's last check.
-  block(300);
+  const aborted = pair.scanText("MARK-ABCD", { signal: controller.signal });
+  const late = pair.scanText("MARK-EFGH", { timeoutMs: 1_000 });
+  // The pool threads finish both small scans well within the timeout while
+  // this thread is busy past it, so the abort and the deadline come after
+  // the engine's last check.
+  block(1_250);
   controller.abort();
   assert.equal((await aborted).findings[0].secret, "ABCD");
   assert.equal((await late).findings[0].secret, "EFGH");
+  await pair.close();
 });
 
 test("abort listeners on a shared signal return to their count on every path", async () => {
