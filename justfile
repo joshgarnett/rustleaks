@@ -28,9 +28,9 @@ test-go:
 test-python:
     bazelisk test //bindings/python:all_tests
 
-# Run the Node and TypeScript tests through Bazel.
+# Run the Node package and the Node and TypeScript rule tests through Bazel.
 test-node:
-    bazelisk test //bazel/node:all_tests
+    bazelisk test //bazel/node:all_tests //bindings/node:all_tests
 
 # Run every first-party test ten uncached times to expose nondeterminism.
 flake-check:

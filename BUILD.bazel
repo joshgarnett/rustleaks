@@ -265,14 +265,15 @@ rust_clippy_test(
     transitive = True,
 )
 
-# The Go and Python binding tests and the Node tests run natively on every
-# lane. They are not in the cross-compile check above, which cannot link a
-# program or shared library for another system.
+# The Go, Python and Node binding tests and the Node rule tests run
+# natively on every lane. They are not in the cross-compile check above,
+# which cannot link a program or shared library for another system.
 test_suite(
     name = "test",
     tests = [
         "//bazel/node:all_tests",
         "//bindings/go:all_tests",
+        "//bindings/node:all_tests",
         "//bindings/python:all_tests",
         "//release/python:upload_test",
         "//crates/rustleaks-bzip2:rustleaks_bzip2_doc_test",

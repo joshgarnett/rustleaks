@@ -389,8 +389,8 @@ fn check_version_text(cargo: &str, rules: &str, module: &str) -> Result<(), Stri
     Ok(())
 }
 
-/// Requires the Go package to name the Cargo version and the Python package
-/// to name its PEP 440 form.
+/// Requires the Go and Node packages to name the Cargo version and the
+/// Python package to name its PEP 440 form.
 fn check_binding_versions(
     cargo: &str,
     versions: &BTreeMap<&'static str, String>,
@@ -778,7 +778,10 @@ fn check_just_interface(root: &Path) -> Result<(), String> {
         ("test", "bazelisk test //:test"),
         ("test-go", "bazelisk test //bindings/go:all_tests"),
         ("test-python", "bazelisk test //bindings/python:all_tests"),
-        ("test-node", "bazelisk test //bazel/node:all_tests"),
+        (
+            "test-node",
+            "bazelisk test //bazel/node:all_tests //bindings/node:all_tests",
+        ),
         (
             "flake-check",
             "bazelisk test --nocache_test_results --runs_per_test=10 //:test",
@@ -1016,10 +1019,12 @@ mod tests {
     }
 
     #[test]
-    fn binding_versions_use_the_go_and_python_forms() {
+    fn binding_versions_use_the_go_node_and_python_forms() {
         let versions = |go: &str, python: &str| {
             std::collections::BTreeMap::from([
                 ("bindings/go/library.go", go.to_owned()),
+                ("bindings/node/package.json", go.to_owned()),
+                ("docs/user/node.md", go.to_owned()),
                 ("bindings/python/pyproject.toml", python.to_owned()),
                 (
                     "bindings/python/src/rustleaks/_version.py",
@@ -1042,6 +1047,13 @@ mod tests {
                 "{go} {python}"
             );
         }
+        let mut npm = versions(cargo, "1.2.3a1");
+        npm.insert("bindings/node/package.json", "1.2.3a1".to_owned());
+        assert!(
+            check_binding_versions(cargo, &npm)
+                .unwrap_err()
+                .contains("package.json")
+        );
         let mut mixed = versions(cargo, "1.2.3a1");
         mixed.insert(
             "bindings/python/src/rustleaks/_version.py",

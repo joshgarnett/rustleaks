@@ -515,6 +515,63 @@ fn go_package_version(library_go: &str) -> Result<&str, String> {
         .ok_or_else(|| "bindings/go/library.go has no packageVersion constant".into())
 }
 
+/// Returns the one version that `package.json` of the npm package names:
+/// its `version` and the exact version of every platform package in
+/// `optionalDependencies`.
+fn npm_manifest_version(manifest: &str) -> Result<String, String> {
+    const PATH: &str = "bindings/node/package.json";
+    let manifest: serde_json::Value =
+        serde_json::from_str(manifest).map_err(|error| format!("cannot parse {PATH}: {error}"))?;
+    let version = manifest
+        .get("version")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| format!("{PATH} has no version"))?;
+    let platforms = manifest
+        .get("optionalDependencies")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| format!("{PATH} has no optionalDependencies"))?;
+    if platforms.len() != 8 {
+        return Err(format!(
+            "{PATH} lists {} optional platform packages, not 8",
+            platforms.len()
+        ));
+    }
+    for (name, wanted) in platforms {
+        if !name.starts_with("@rustleaks/binding-") || wanted.as_str() != Some(version) {
+            return Err(format!(
+                "{PATH} needs {name} at the exact version {version}, not {wanted}"
+            ));
+        }
+    }
+    Ok(version.to_owned())
+}
+
+/// Returns the version that the `rustleaks@VERSION` installs of the Node
+/// guide name. Every one must name the same version; `rustleaks@next`, the
+/// dist-tag, is not a version.
+fn node_guide_version(guide: &str) -> Result<String, String> {
+    const PATH: &str = "docs/user/node.md";
+    let versions = guide
+        .match_indices("rustleaks@")
+        .map(|(start, needle)| {
+            guide[start + needle.len()..]
+                .split(|character: char| {
+                    character.is_whitespace() || matches!(character, '`' | ')' | '"')
+                })
+                .next()
+                .unwrap_or_default()
+        })
+        .filter(|version| *version != "next")
+        .collect::<BTreeSet<_>>();
+    match (versions.first(), versions.len()) {
+        (Some(version), 1) => Ok((*version).to_owned()),
+        (_, 0) => Err(format!("{PATH} has no `rustleaks@VERSION` install")),
+        _ => Err(format!(
+            "{PATH} installs more than one version: {versions:?}"
+        )),
+    }
+}
+
 /// Returns the version that the `go get` lines of the Go README install.
 /// Every such line must name the same version.
 fn go_readme_version(readme: &str) -> Result<String, String> {
@@ -1571,6 +1628,13 @@ pub(crate) fn binding_versions(root: &Path) -> Result<BTreeMap<&'static str, Str
         "bindings/python/src/rustleaks/_version.py",
         version.to_owned(),
     );
+    let manifest = read_text(&root.join("bindings/node/package.json"))?;
+    versions.insert(
+        "bindings/node/package.json",
+        npm_manifest_version(&manifest)?,
+    );
+    let guide = read_text(&root.join("docs/user/node.md"))?;
+    versions.insert("docs/user/node.md", node_guide_version(&guide)?);
     Ok(versions)
 }
 
@@ -1727,6 +1791,46 @@ mod tests {
         assert!(go_readme_version("no install line\n").is_err());
         let two = format!("{readme}go get github.com/joshgarnett/rustleaks-go@v1.2.2\n");
         assert!(go_readme_version(&two).is_err());
+    }
+
+    #[test]
+    fn npm_manifest_names_one_version() {
+        let platforms = [
+            "darwin-arm64",
+            "darwin-x64",
+            "linux-arm64-gnu",
+            "linux-arm64-musl",
+            "linux-x64-gnu",
+            "linux-x64-musl",
+            "win32-arm64-msvc",
+            "win32-x64-msvc",
+        ];
+        let manifest = |version: &str, platform: &str| {
+            let dependencies = platforms
+                .iter()
+                .map(|suffix| format!("\"@rustleaks/binding-{suffix}\": \"{platform}\""))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{{\"version\": \"{version}\", \"optionalDependencies\": {{{dependencies}}}}}")
+        };
+        assert_eq!(
+            npm_manifest_version(&manifest("1.2.3-alpha.1", "1.2.3-alpha.1")).unwrap(),
+            "1.2.3-alpha.1"
+        );
+        assert!(npm_manifest_version(&manifest("1.2.3-alpha.1", "1.2.3")).is_err());
+        assert!(npm_manifest_version(&manifest("1.2.3", "^1.2.3")).is_err());
+        assert!(npm_manifest_version("{\"version\": \"1.2.3\"}").is_err());
+        assert!(npm_manifest_version("not json").is_err());
+    }
+
+    #[test]
+    fn node_guide_names_one_install_version() {
+        let guide = "```sh\nnpm install rustleaks@next\nnpm install rustleaks@1.2.3-alpha.1\n```\n\
+                     Or `pnpm add rustleaks@1.2.3-alpha.1`.\n";
+        assert_eq!(node_guide_version(guide).unwrap(), "1.2.3-alpha.1");
+        assert!(node_guide_version("npm install rustleaks@next\n").is_err());
+        let two = format!("{guide}npm install rustleaks@1.2.2\n");
+        assert!(node_guide_version(&two).is_err());
     }
 
     #[test]
