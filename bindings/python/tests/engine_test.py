@@ -530,10 +530,24 @@ class CheckOrderTest(unittest.TestCase):
         with self.assertRaises(rustleaks.ClosedError):
             engine.scan(b"1234", **faults)  # type: ignore[arg-type]
         with rustleaks.Engine(config=MARKER_CONFIG, workers=1) as open_engine:
-            with self.assertRaises(rustleaks.ScanCancelledError):
+            with self.assertRaises(rustleaks.ScanCancelledError) as cancelled:
                 open_engine.scan(b"1234", **faults)  # type: ignore[arg-type]
-            with self.assertRaises(rustleaks.ScanTimeoutError):
+            self.assertIn("before it started", str(cancelled.exception))
+            self.assertEqual(cancelled.exception.usage, rustleaks.Usage())
+            with self.assertRaises(rustleaks.ScanTimeoutError) as timed_out:
                 open_engine.scan(b"1234", timeout=0)
+            self.assertIn("before the scan started", str(timed_out.exception))
+            self.assertEqual(timed_out.exception.usage, rustleaks.Usage())
+
+    def test_scan_text_checks_a_long_text_before_its_encoding(self) -> None:
+        # The documented exception: more characters than the limit raise
+        # InputTooLargeError before the text is encoded. Within the limit,
+        # the encoding is checked first.
+        with rustleaks.Engine(config=MARKER_CONFIG, max_input_bytes=4) as engine:
+            with self.assertRaises(rustleaks.InputTooLargeError):
+                engine.scan_text("1234\udc80")
+            with self.assertRaises(rustleaks.TextEncodingError):
+                engine.scan_text("123\udc80")
 
 
 class FindingTest(unittest.TestCase):

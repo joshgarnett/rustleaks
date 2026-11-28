@@ -355,7 +355,10 @@ A status that this version of the package does not name raises
 A scan checks its arguments in this order and raises the first error:
 argument types, values and encoding, then the input size, a closed engine,
 a cancelled `CancelToken` and a passed `timeout`. Only then does it wait for
-a free worker.
+a free worker. One exception: `scan_text` raises `InputTooLargeError` for a
+text with more characters than `max_input_bytes` before it encodes the
+text, so it does not report a lone surrogate in such a text. Checking the
+encoding first would encode the whole text only to reject it.
 
 An `IncompleteScanError` has `termination` (`"cancelled"`, `"timeout"`,
 `"budget"` or `"other"`) and `usage`, a `Usage` value with what the scan

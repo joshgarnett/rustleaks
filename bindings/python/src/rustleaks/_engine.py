@@ -538,6 +538,12 @@ class Engine:
         applies to the encoded bytes. Raises ``TypeError`` for a value that
         is not a ``str``, and ``TextEncodingError`` for text that UTF-8
         cannot encode, such as a lone surrogate.
+
+        One check comes out of the order of ``scan``: a text with more
+        characters than ``max_input_bytes`` raises ``InputTooLargeError``
+        before it is encoded, so a lone surrogate in it is not reported.
+        Checking the encoding first would encode the whole text only to
+        reject it.
         """
         if not isinstance(text, str):
             raise TypeError(f"scan_text() needs a str, not {type(text).__name__}")
@@ -552,7 +558,8 @@ class Engine:
             redaction=redaction,
         )
         # Every character takes at least one byte, so a long text fails
-        # before it is encoded.
+        # before it is encoded, ahead of the encoding check; the docstring
+        # names this exception to the check order.
         self._check_size(len(text))
         payload = _encode_text("text", text)
         self._check_size(len(payload))
