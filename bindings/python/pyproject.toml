@@ -7,10 +7,22 @@ description = "Scan bytes and text for secrets with the Rustleaks engine"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT AND BSD-3-Clause AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception"
-keywords = ["gitleaks", "secret-detection", "security", "scanner"]
+keywords = [
+    "gitleaks",
+    "secret-detection",
+    "security",
+    "scanner",
+    "secrets",
+    "secret-scanning",
+    "credentials",
+    "api-keys",
+    "leak-detection",
+    "rust",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
     "Operating System :: MacOS",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
@@ -23,6 +35,8 @@ classifiers = [
     "Programming Language :: Python :: Implementation :: CPython",
     "Programming Language :: Rust",
     "Topic :: Security",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Software Development :: Quality Assurance",
     "Typing :: Typed",
 ]
 dependencies = []
@@ -33,3 +47,4 @@ Documentation = "https://github.com/joshgarnett/rustleaks/blob/main/docs/user/py
 Source = "https://github.com/joshgarnett/rustleaks/tree/main/bindings/python"
 Issues = "https://github.com/joshgarnett/rustleaks/issues"
 Changelog = "https://github.com/joshgarnett/rustleaks/blob/main/CHANGELOG.md"
+"Security Policy" = "https://github.com/joshgarnett/rustleaks/blob/main/SECURITY.md"

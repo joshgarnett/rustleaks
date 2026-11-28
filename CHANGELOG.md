@@ -43,6 +43,8 @@
 - A `LibraryError` that the Python package raises when its native library
   is missing or cannot load names the interpreter, the platform and the
   next step to take.
+- The PyPI metadata of the Python package adds a `Security Policy` link and
+  more classifiers and keywords.
 
 ## [0.3.0-alpha.1] - 2026-11-27
 
