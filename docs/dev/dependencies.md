@@ -51,6 +51,58 @@ the workflows pin `actions/attest` v4.2.2. `release/python/upload.py`
 turns its Sigstore bundles into PyPI's attestation format with the Python
 standard library, without `pypi-attestations` or `sigstore`.
 
+## Pinned tools and downloads
+
+Apart from crates and actions, the build downloads tools and files that are
+pinned by version and by hash, commit or digest. `cargo xtask pins list`
+prints each one with its family, version, source hosts and the file that
+holds the pin. It reads only repository files.
+
+| Family | Pinned in | Update signal |
+| --- | --- | --- |
+| Bazel modules, Rust toolchain | `MODULE.bazel`, `rust-toolchain.toml` | Dependabot and `pins check`. Rust 1.95.0 is also the MSRV, so it stays on purpose |
+| Bazel, Bazelisk, Cargo tools | `.bazelversion`, the setup action, workflows | `pins check` |
+| Node 24 and 26, with their Node-API headers | `MODULE.bazel` | `pins check`, which fails on a newer security release of a pinned line |
+| Go SDK | `MODULE.bazel` | `pins check`, which fails on a newer patch of the pinned line or when the line is no longer supported |
+| CPython 3.12 to 3.15 | `rules_python`, and the aarch64 musl override in `MODULE.bazel` | Follows `rules_python`. Change the override in the same pull request |
+| TypeScript, `@types/node`, `undici-types` | `MODULE.bazel` | `pins check`. `undici-types` stays in the range that the pinned `@types/node` accepts |
+| Alpine 3.21 `libgcc`, `libstdc++`, `libatomic` | `MODULE.bazel` | URLs only |
+| Nightly Rust, container images, Scoop installer, corresponding source inputs | The setup action, workflows, `corresponding_source.rs` | URLs only. They are fixed on purpose |
+| apt packages `musl`, `musl-tools`, `rpm`; runner images | Workflows | Not pinned. They move with the runner image, like the MSVC toolset |
+
+`cargo xtask pins check` sends a HEAD request to every pinned URL and reads
+the public release index of each family. It fails when a URL no longer
+resolves, when nodejs.org marks a newer release of a pinned Node line as a
+security release, or when the pinned Go line has a newer patch or is no
+longer supported. Go patch releases carry security fixes as a rule. Other
+newer releases are listed and do not fail the check. The command changes no
+file. The weekly workflow runs it in the "Pinned inputs" job, with read-only
+permissions, and writes the table to the job summary. When that job fails,
+open a `dependencies` issue.
+
+`cargo xtask build-system-check` requires every `http_archive`, `http_file`
+and interpreter override in `MODULE.bazel` to download from a host that a
+family in `crates/xtask/src/pins.rs` covers. A new download source therefore
+also needs a change to the inventory.
+
+Every change to a pin needs maintainer approval first, as [Approval
+boundaries](../../AGENTS.md#approval-boundaries) says for dependencies and
+toolchains. That includes a bump of an existing pin to a newer release of
+the same line, with hashes from the upstream checksum source. It includes a
+new Alpine hash for the current revision of the same package and branch.
+Alpine publishes one when it rebuilds a package and removes the old one;
+Alpine 3.21 has reached end of life, so it is not expected to rebuild these
+packages. It also includes a new pin, a new line, a new source host, and
+crate, Bazel module, action, Rust toolchain and `rules_rust` changes. The
+weekly check only reports; each bump is a reviewed pull request that the
+maintainer approves. The [build maintenance
+skill](../../.agents/skills/rustleaks-build-maintenance/SKILL.md) has the
+refresh procedure.
+
+The Alpine libraries are test-only runtime libraries for the musl Node
+tests. They are not shipped. The musl lanes run them on the Ubuntu musl
+1.2.4 loader.
+
 ## Core dependencies
 
 ### Regex

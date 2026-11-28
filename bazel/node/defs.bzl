@@ -9,6 +9,7 @@ executable for the target platform.
   and emits CommonJS JavaScript and one declaration file per source file.
 - `ts_typecheck_test` type checks a consumer program against declarations
   with TypeScript 5.7.3, 6.0.3 or 7.0.2.
+- `node_binary` runs a script with Node 24 for `bazelisk run`.
 
 Test executables are the Node executable itself, started on a small launcher
 script that is passed as the first argument. Node runs the same way on every
@@ -55,6 +56,10 @@ _UNDICI_TYPES = "@npm_undici_types_7_24_6//:package"
 _LAUNCHER_ARGS = ["bazel/node/test_launcher.cjs"]
 _TYPECHECK_ARGS = ["bazel/node/typecheck.cjs"]
 _INCOMPATIBLE = ["@platforms//:incompatible"]
+
+# Empty unless --//bazel/node:musl_runtime=pinned selects the pinned musl
+# runtime libraries of the target platform.
+_MUSL_RUNTIME_LIBRARIES = "//bazel/node:musl_runtime_libraries"
 
 def _rlocation(ctx, file):
     """Returns the runfiles path of a file, as $(rlocationpath) would."""
@@ -229,7 +234,8 @@ def node_test(
         and `$(rlocationpaths ...)` of srcs, data and library_dirs.
       node_options: Node options before `--test`, such as `--expose-gc`.
       library_dirs: Shared libraries whose directories go on
-        LD_LIBRARY_PATH, the hook for pinned musl runtime libraries.
+        LD_LIBRARY_PATH. The pinned musl runtime libraries are added on
+        musl; see //bazel/node:musl_runtime.
       target_compatible_with: Added to the libc and musl runtime checks.
       **kwargs: Common test attributes, such as size, tags or timeout.
     """
@@ -249,7 +255,7 @@ def node_test(
             kwargs,
             data = data,
             env = env,
-            library_dirs = library_dirs,
+            library_dirs = library_dirs + [_MUSL_RUNTIME_LIBRARIES],
             node_options = node_options,
             srcs = srcs,
         ),
@@ -483,7 +489,7 @@ def ts_typecheck_test(
             data = data,
             entry = version.entry,
             env = env,
-            library_dirs = library_dirs,
+            library_dirs = library_dirs + [_MUSL_RUNTIME_LIBRARIES],
             line = NODE_LINES[0],
             modules = modules,
             native = version.native,
@@ -491,4 +497,55 @@ def ts_typecheck_test(
             srcs = srcs,
             tsconfig = tsconfig,
         ),
+    )
+
+def _node_binary_impl(ctx):
+    executable = _node_executable(ctx)
+    runfiles = _merged_runfiles(ctx, [executable, ctx.file.main] + ctx.files.data, ctx.attr.data)
+    environment = {
+        key: ctx.expand_location(value, ctx.attr.data)
+        for key, value in ctx.attr.env.items()
+    }
+    return [
+        DefaultInfo(executable = executable, runfiles = runfiles),
+        RunEnvironmentInfo(environment = environment),
+    ]
+
+_node_binary = rule(
+    implementation = _node_binary_impl,
+    attrs = {
+        "data": attr.label_list(allow_files = True),
+        "env": attr.string_dict(),
+        "main": attr.label(allow_single_file = [".cjs", ".js", ".mjs"], mandatory = True),
+        "node": attr.label(allow_single_file = True, mandatory = True),
+        "_windows": attr.label(default = "@platforms//os:windows"),
+    },
+    executable = True,
+)
+
+def node_binary(name, main, data = [], env = {}, **kwargs):
+    """Runs a script with the pinned Node 24, for `bazelisk run`.
+
+    The executable is the Node executable, started on main, which is passed
+    as the first argument relative to the runfiles tree. Bazel starts it in
+    the main repository directory of the runfiles tree, and sets
+    BUILD_WORKSPACE_DIRECTORY to the workspace.
+
+    Args:
+      name: Name of the target.
+      main: The script, a `.js`, `.cjs` or `.mjs` file in this package.
+      data: Runfiles for the script.
+      env: Environment for the script. Values expand `$(rlocationpath ...)`
+        and `$(rlocationpaths ...)` of data.
+      **kwargs: Common attributes, such as tags or testonly.
+    """
+    package = native.package_name()
+    _node_binary(
+        name = name,
+        args = [(package + "/" if package else "") + main] + kwargs.pop("args", []),
+        data = data,
+        env = env,
+        main = main,
+        node = "//bazel/node:node" + NODE_LINES[0],
+        **kwargs
     )

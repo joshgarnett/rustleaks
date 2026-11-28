@@ -59,7 +59,7 @@ def main():
     # report this file.
     data = ('string AWSToken = "AKIA' + 'LALEMEL33243OLIB";\n').encode()
     with rustleaks.Engine() as engine:
-        findings = engine.scan(data)
+        findings = engine.scan(data).findings
         rules = len(engine.rules())
     ids = [finding.rule_id for finding in findings]
     if "aws-access-token" not in ids:

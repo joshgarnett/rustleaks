@@ -115,6 +115,11 @@ fn package_name(platform: &Platform) -> String {
     format!("{SCOPE}/binding-{}", npm_suffix(platform))
 }
 
+/// The names of the eight platform packages.
+pub(super) fn package_names() -> BTreeSet<String> {
+    PLATFORMS.iter().map(package_name).collect()
+}
+
 /// The runtime components that the addon of `platform` holds, as ID
 /// prefixes in the notice catalog.
 ///
@@ -1208,111 +1213,6 @@ pub(super) fn node_addon_check(
     }
 }
 
-/// The root package manifests that the version check reads, each with the
-/// key under which it reports the versions of its optional dependencies:
-/// the package's own and the stand-in in `release/node`, whichever exist.
-const ROOT_MANIFESTS: &[(&str, &str)] = &[
-    (
-        "bindings/node/package.json",
-        "bindings/node/package.json optionalDependencies",
-    ),
-    (
-        "release/node/standin/package.json",
-        "release/node/standin/package.json optionalDependencies",
-    ),
-];
-/// The Node guide, whose `rustleaks@VERSION` install lines the version check
-/// reads when it exists.
-const NODE_GUIDE: &str = "docs/user/node.md";
-
-/// Adds the versions that the npm manifests and the Node guide name to the
-/// version check. The optional dependencies must be the eight platform
-/// packages; the check then requires each to be the release version.
-pub(super) fn manifest_versions(
-    root: &Path,
-    versions: &mut BTreeMap<&'static str, String>,
-) -> Result<(), String> {
-    let mut found = false;
-    for (path, dependencies_key) in ROOT_MANIFESTS {
-        let file = root.join(path);
-        if !file.is_file() {
-            continue;
-        }
-        found = true;
-        let manifest: Value = serde_json::from_slice(&read(&file)?)
-            .map_err(|error| format!("cannot parse {path}: {error}"))?;
-        let version = manifest
-            .get("version")
-            .and_then(Value::as_str)
-            .ok_or_else(|| format!("{path} has no version"))?;
-        versions.insert(path, version.to_owned());
-        let dependencies = manifest
-            .get("optionalDependencies")
-            .and_then(Value::as_object)
-            .ok_or_else(|| format!("{path} has no optionalDependencies"))?;
-        let names = dependencies.keys().cloned().collect::<BTreeSet<_>>();
-        let expected = PLATFORMS.iter().map(package_name).collect::<BTreeSet<_>>();
-        if names != expected {
-            return Err(format!(
-                "{path} optionalDependencies name {names:?}, not the eight platform packages"
-            ));
-        }
-        let pinned = dependencies
-            .values()
-            .map(|value| value.as_str().unwrap_or("not a string"))
-            .collect::<BTreeSet<_>>();
-        versions.insert(
-            dependencies_key,
-            pinned.into_iter().collect::<Vec<_>>().join(", "),
-        );
-    }
-    if !found {
-        return Err(format!(
-            "none of {:?} exists",
-            ROOT_MANIFESTS
-                .iter()
-                .map(|(path, _)| *path)
-                .collect::<Vec<_>>()
-        ));
-    }
-    let guide = root.join(NODE_GUIDE);
-    if guide.is_file() {
-        let pinned = guide_versions(&read_text(&guide)?);
-        if !pinned.is_empty() {
-            versions.insert(
-                NODE_GUIDE,
-                pinned.into_iter().collect::<Vec<_>>().join(", "),
-            );
-        }
-    }
-    Ok(())
-}
-
-/// The versions of the `rustleaks@VERSION` specs in a text. A dist-tag such
-/// as `rustleaks@next` and the platform package names are not versions.
-fn guide_versions(text: &str) -> BTreeSet<String> {
-    let mut versions = BTreeSet::new();
-    for (index, _) in text.match_indices("rustleaks@") {
-        let before = text[..index].chars().next_back();
-        if before
-            .is_some_and(|character| character.is_ascii_alphanumeric() || "/-_".contains(character))
-        {
-            continue;
-        }
-        let rest = &text[index + "rustleaks@".len()..];
-        if !rest.starts_with(|character: char| character.is_ascii_digit()) {
-            continue;
-        }
-        let end = rest
-            .find(|character: char| {
-                !(character.is_ascii_alphanumeric() || ".-+".contains(character))
-            })
-            .unwrap_or(rest.len());
-        versions.insert(rest[..end].trim_end_matches('.').to_owned());
-    }
-    versions
-}
-
 /// The release-bindings config of this host.
 fn host_config() -> Result<&'static str, String> {
     let os = if cfg!(target_os = "macos") {
@@ -1752,30 +1652,6 @@ mod tests {
                 ("VCRUNTIME140.dll".to_owned(), String::new()),
             ]
         );
-    }
-
-    #[test]
-    fn guide_versions_read_install_specs() {
-        let text = "npm install rustleaks@1.2.3-alpha.4\nnpm install rustleaks@next\n\
-                    `@rustleaks/binding-linux-x64-gnu@1.0.0` and rustleaks@1.2.3.\n";
-        assert_eq!(
-            guide_versions(text),
-            ["1.2.3".to_owned(), "1.2.3-alpha.4".to_owned()]
-                .into_iter()
-                .collect()
-        );
-    }
-
-    #[test]
-    fn the_stand_in_names_the_workspace_version() {
-        let root = root();
-        let mut versions = BTreeMap::new();
-        manifest_versions(&root, &mut versions).unwrap();
-        let workspace = workspace_version(&root).unwrap();
-        assert!(!versions.is_empty());
-        for (path, version) in versions {
-            assert_eq!(version, workspace, "{path}");
-        }
     }
 
     #[test]

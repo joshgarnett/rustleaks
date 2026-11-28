@@ -1,0 +1,189 @@
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("//bazel/node:defs.bzl", "node_binary", "node_test", "ts_compile", "ts_typecheck_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["package.json"])
+
+# Writes README.md, the npm package page, from docs/user/node.md:
+#
+#   bazelisk run //bindings/node:readme
+#
+# The package tests fail when the two differ.
+node_binary(
+    name = "readme",
+    main = "readme.cjs",
+)
+
+# The performance script, at quick settings. Run it in a release
+# configuration, such as:
+#
+#   bazelisk run --config=release-macos-aarch64 //bindings/node:perf
+node_binary(
+    name = "perf",
+    data = [
+        ":package",
+        ":package_package_json",
+        "//crates/rustleaks-ffi:rustleaks_node_addon",
+    ],
+    env = {
+        "RUSTLEAKS_PERF_ADDON": "$(rlocationpath //crates/rustleaks-ffi:rustleaks_node_addon)",
+        "RUSTLEAKS_PERF_PACKAGE": "$(rlocationpath :package_package_json)",
+    },
+    main = "perf.cjs",
+)
+
+# The example programs. The package tests run each one.
+filegroup(
+    name = "examples",
+    srcs = glob(["examples/*.mjs"]),
+)
+
+# The compiled package: readable CommonJS and one declaration file per
+# source, at the root of the package/ folder.
+ts_compile(
+    name = "package_ts",
+    srcs = glob(["src/*.ts"]),
+    data = ["package.json"],
+    out_dir = "package",
+    root_dir = "src",
+    tsconfig = "tsconfig.json",
+)
+
+[
+    copy_file(
+        name = "package_" + name.lower().replace(".", "_"),
+        src = src,
+        out = "package/" + name,
+        allow_symlink = False,
+    )
+    for name, src in [
+        ("LICENSE", "//:LICENSE"),
+        ("NOTICE", "//:NOTICE"),
+        ("README.md", "README.md"),
+        ("package.json", "package.json"),
+    ]
+]
+
+# The files of the root npm package `rustleaks` in their npm layout, in
+# bazel-bin/bindings/node/package/. The platform packages hold the addon.
+filegroup(
+    name = "package",
+    srcs = [
+        ":package_license",
+        ":package_notice",
+        ":package_package_json",
+        ":package_readme_md",
+        ":package_ts",
+    ],
+)
+
+_TEST_DATA = [
+    "tests/preload.cjs",
+    "tests/support.cjs",
+    ":package",
+    ":package_package_json",
+    "//crates/rustleaks-ffi:rustleaks_node_addon",
+]
+
+_TEST_ENV = {
+    "RUSTLEAKS_TEST_ADDON": "$(rlocationpath //crates/rustleaks-ffi:rustleaks_node_addon)",
+    "RUSTLEAKS_TEST_PACKAGE": "$(rlocationpath :package_package_json)",
+}
+
+# One node_test per test file, each on Node 24 and 26.
+[
+    node_test(
+        name = name,
+        size = size,
+        srcs = ["tests/{}.cjs".format(name)],
+        data = _TEST_DATA + data,
+        env = _TEST_ENV | env,
+        node_options = node_options,
+    )
+    for name, size, data, env, node_options in [
+        ("api_test", "small", [], {}, []),
+        ("cancel_test", "medium", [], {}, []),
+        (
+            "docs_test",
+            "medium",
+            [
+                "README.md",
+                "readme.cjs",
+                ":examples",
+                "//:docs/user/node.md",
+                "@npm_typescript_6_0_3//:package",
+            ],
+            {
+                "RUSTLEAKS_TEST_DOCS": "$(rlocationpath README.md) $(rlocationpath //:docs/user/node.md)",
+                "RUSTLEAKS_TEST_EXAMPLES": "$(rlocationpaths :examples)",
+                "RUSTLEAKS_TEST_README_SCRIPT": "$(rlocationpath readme.cjs)",
+            },
+            [],
+        ),
+        ("exit_test", "medium", [], {}, []),
+        (
+            "lifetime_test",
+            "medium",
+            ["//crates/rustleaks-ffi:rustleaks_node_test_addon"],
+            {"RUSTLEAKS_TEST_HOOK_ADDON": "$(rlocationpath //crates/rustleaks-ffi:rustleaks_node_test_addon)"},
+            ["--expose-gc"],
+        ),
+        ("loader_test", "small", [], {}, []),
+        ("output_test", "small", [], {}, []),
+        ("queue_test", "medium", [], {}, []),
+        (
+            "corpus_test",
+            "small",
+            ["//testdata:bindings"],
+            {"RUSTLEAKS_TEST_CORPUS": "$(rlocationpaths //testdata:bindings)"},
+            [],
+        ),
+        (
+            "reference_test",
+            "medium",
+            [
+                "//crates/rustleaks-eval:binding_reference",
+                "//crates/rustleaks-eval:binding_reference_files",
+            ],
+            {"RUSTLEAKS_TEST_REFERENCE": "$(rlocationpaths //crates/rustleaks-eval:binding_reference)"},
+            [],
+        ),
+    ]
+]
+
+# The declarations compile in a consumer with the oldest supported and the
+# newest TypeScript.
+[
+    ts_typecheck_test(
+        name = "consumer_typescript_{}_test".format(version.replace(".", "_")),
+        size = "small",
+        srcs = ["tests/consumer.ts"],
+        modules = {":package_ts": "rustleaks"},
+        typescript = version,
+    )
+    for version in [
+        "5.7.3",
+        "6.0.3",
+        "7.0.2",
+    ]
+]
+
+test_suite(
+    name = "all_tests",
+    tests = [
+        ":api_test",
+        ":cancel_test",
+        ":consumer_typescript_5_7_3_test",
+        ":consumer_typescript_6_0_3_test",
+        ":consumer_typescript_7_0_2_test",
+        ":corpus_test",
+        ":docs_test",
+        ":exit_test",
+        ":lifetime_test",
+        ":loader_test",
+        ":output_test",
+        ":queue_test",
+        ":reference_test",
+    ],
+)

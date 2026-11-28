@@ -84,7 +84,7 @@ func stackWork() error {
 	}
 	defer all.Close()
 	key := "AKIA" + "LALEMEL33243OLIB"
-	findings, err := all.ScanString(ctx, "aws_access_key_id = "+key+"\n"+strings.Repeat("filler text 0123456789 ", 4096))
+	findings, err := findingsOf(all.ScanString(ctx, "aws_access_key_id = "+key+"\n"+strings.Repeat("filler text 0123456789 ", 4096)))
 	if err != nil {
 		return fmt.Errorf("built-in scan (%s): %w", thread, err)
 	}
@@ -96,7 +96,7 @@ func stackWork() error {
 		return fmt.Errorf("nested groups (%s): %w", thread, err)
 	}
 	defer nested.Close()
-	findings, err = nested.ScanString(ctx, "x NEST-1234 y\n")
+	findings, err = findingsOf(nested.ScanString(ctx, "x NEST-1234 y\n"))
 	if err != nil {
 		return fmt.Errorf("nested scan (%s): %w", thread, err)
 	}

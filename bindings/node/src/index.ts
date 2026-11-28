@@ -1,0 +1,68 @@
+/**
+ * Scans text and bytes for secrets in process, with the rules of the
+ * `rustleaks` command. Build an engine with {@link createEngine}, scan with
+ * `scanText` or `scanBytes`, and close it when you are done:
+ *
+ * ```js
+ * const { createEngine } = require("rustleaks");
+ *
+ * const engine = await createEngine();
+ * try {
+ *   const { findings } = await engine.scanText(text, { path: "config/app.env" });
+ *   for (const finding of findings) {
+ *     console.log(`${finding.path}:${finding.startLine} ${finding.ruleId}`);
+ *   }
+ * } finally {
+ *   await engine.close();
+ * }
+ * ```
+ *
+ * The guide is the README of the package, also at
+ * https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md.
+ *
+ * @packageDocumentation
+ */
+
+export { createEngine } from "./engine";
+export {
+  BudgetExceededError,
+  BusyError,
+  ClosedError,
+  ConfigError,
+  IncompleteScanError,
+  InputTooLargeError,
+  isRustleaksError,
+  LibraryError,
+  ResultTooLargeError,
+  RustleaksError,
+  ScanCancelledError,
+  ScanTimeoutError,
+  TextEncodingError,
+} from "./errors";
+export type {
+  BudgetExceededErrorDetails,
+  ConfigErrorDetails,
+  ConfigErrorKind,
+  IncompleteScanErrorDetails,
+  InputTooLargeErrorDetails,
+  LibraryErrorDetails,
+  LibraryErrorKind,
+  ResultTooLargeErrorDetails,
+  Termination,
+  TextEncodingErrorDetails,
+} from "./errors";
+export { version } from "./loader";
+export type {
+  Base64Mode,
+  Budget,
+  BudgetName,
+  DetectionOptions,
+  Engine,
+  EngineOptions,
+  Finding,
+  FindingJSON,
+  Rule,
+  ScanOptions,
+  ScanResult,
+  Usage,
+} from "./types";

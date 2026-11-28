@@ -38,6 +38,26 @@ const PLATFORMS = {
   "win32-x64-msvc": { os: "win32", cpu: "x64" },
 };
 
+// The exports of the package. The ES module imports each by name; an
+// export that is added later must be added here.
+const EXPORTS = [
+  "BudgetExceededError",
+  "BusyError",
+  "ClosedError",
+  "ConfigError",
+  "IncompleteScanError",
+  "InputTooLargeError",
+  "LibraryError",
+  "ResultTooLargeError",
+  "RustleaksError",
+  "ScanCancelledError",
+  "ScanTimeoutError",
+  "TextEncodingError",
+  "createEngine",
+  "isRustleaksError",
+  "version",
+];
+
 const SOURCES = __dirname;
 
 function locate(entry) {
@@ -265,10 +285,10 @@ test("npm installs rustleaks and only the platform package of this system", asyn
       "listing the exports",
     );
     const names = JSON.parse(listed).filter((name) => name !== "default");
-    assert.ok(names.includes("createEngine"), `exports: ${names.join(", ")}`);
+    assert.deepEqual([...names].sort(), EXPORTS);
     const program = [
-      `import { ${names.join(", ")} } from "rustleaks";`,
-      `const values = { ${names.join(", ")} };`,
+      `import { ${EXPORTS.join(", ")} } from "rustleaks";`,
+      `const values = { ${EXPORTS.join(", ")} };`,
       "for (const [name, value] of Object.entries(values)) {",
       '  if (value === undefined) throw new Error(`export ${name} is undefined`);',
       "}",
@@ -282,7 +302,7 @@ test("npm installs rustleaks and only the platform package of this system", asyn
     ].join("\n");
     fs.writeFileSync(path.join(project, "program.mjs"), program);
     const output = check(run(process.execPath, ["program.mjs"], project), "program.mjs");
-    assert.equal(output, `${names.length}\n`);
+    assert.equal(output, `${EXPORTS.length}\n`);
   });
 
   for (const compiler of ["5.7.3", "6.0.3", "7.0.2"]) {
@@ -322,6 +342,8 @@ test("without optional dependencies, createEngine names the missing package", ()
   assert.equal(error.kind, "packageMissing");
   assert.equal(error.isRustleaksError, true);
   assert.ok(error.message.includes(`@rustleaks/binding-${host}`), error.message);
+  // The message names the cause and the fix.
+  assert.ok(error.message.includes("--omit=optional"), error.message);
 });
 
 for (const other of otherSuffixes(host)) {
@@ -339,5 +361,11 @@ for (const other of otherSuffixes(host)) {
     assert.equal(error.kind, "packageMissing");
     assert.ok(error.message.includes(`@rustleaks/binding-${host}`), error.message);
     assert.ok(error.message.includes(`@rustleaks/binding-${other}`), error.message);
+    // The message says why and how to install for this system.
+    assert.ok(error.message.includes("installed on another system"), error.message);
+    assert.ok(error.message.includes(`--os=${process.platform} --cpu=${process.arch}`), error.message);
+    if (other.replace(/-(gnu|musl)$/, "") === host.replace(/-(gnu|musl)$/, "")) {
+      assert.ok(error.message.includes(`This Node uses ${host.endsWith("-musl") ? "musl" : "glibc"}`), error.message);
+    }
   });
 }

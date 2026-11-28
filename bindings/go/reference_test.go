@@ -159,7 +159,7 @@ func TestReferenceFindings(t *testing.T) {
 					differences[index] = []string{err.Error()}
 					continue
 				}
-				got, err := engine.ScanBytes(context.Background(), content, WithPath(input.Path))
+				got, err := findingsOf(engine.ScanBytes(context.Background(), content, WithPath(input.Path)))
 				if err != nil {
 					differences[index] = []string{err.Error()}
 					continue

@@ -88,11 +88,11 @@ func main() {
 	defer engine.Close()
 
 	input := "string AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";\n"
-	findings, err := engine.ScanString(context.Background(), input, rustleaks.WithPath("src/app.go"))
+	result, err := engine.ScanString(context.Background(), input, rustleaks.WithPath("src/app.go"))
 	if err != nil {
 		log.Fatal(err)
 	}
-	for _, f := range findings {
+	for _, f := range result.Findings {
 		// Printing a finding shows the rule and position, not the secret.
 		fmt.Println(f)
 	}
@@ -107,7 +107,9 @@ It prints:
 
 Build an `Engine` once and reuse it, because `New` compiles every rule.
 `ScanString` takes a `string` and `ScanBytes` takes a `[]byte`. Both return
-the findings in report order, and `nil` when there are none.
+a `Result`: `Findings` holds the findings in report order, or `nil` when
+there are none, and `Usage` says what the scan used, in the units of the
+[budgets](#budgets).
 
 The code in this guide comes from the package's
 [examples](https://pkg.go.dev/github.com/joshgarnett/rustleaks-go#pkg-examples),
@@ -138,7 +140,7 @@ limit, so that one input cannot hold a worker for long:
 // Set a deadline for untrusted input.
 ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 defer cancel()
-findings, err := engine.ScanBytes(ctx, []byte("nothing to find here\n"))
+result, err := engine.ScanBytes(ctx, []byte("nothing to find here\n"))
 if errors.Is(err, context.DeadlineExceeded) {
 	fmt.Println("the scan ran out of time")
 	return
@@ -180,7 +182,7 @@ A `Finding` holds the secret, but its `String`, `GoString`, `Format`,
 `LogValue` and `MarshalJSON` methods leave it out. Log the finding itself:
 
 ```go
-for _, f := range findings {
+for _, f := range result.Findings {
 	logger.Warn("secret found", "finding", f)
 	// json.Marshal writes every field except Secret, Match and Line.
 	data, err := json.Marshal(f)
@@ -199,7 +201,6 @@ and prints `false`. See [Safe logging](#safe-logging).
 
 `WithRedaction(100)` replaces each secret with `REDACTED` in `Secret`,
 `Match` and `Line`. Lower values keep the start of the secret.
-`Finding.Redacted` masks a finding the same way after the scan.
 
 ```go
 engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"), rustleaks.WithRedaction(100))
@@ -213,7 +214,7 @@ Use the byte ranges, not lines and columns, and only when `OK` is true:
 // Remove each secret from the input with its byte range. Work from the
 // end, so earlier ranges stay valid.
 cleaned := input
-for _, f := range slices.Backward(findings) {
+for _, f := range slices.Backward(result.Findings) {
 	if r := f.SecretRange; r.OK {
 		cleaned = cleaned[:r.Start] + "<removed>" + cleaned[r.End:]
 	}
@@ -229,11 +230,11 @@ counts := make([]int, len(inputs))
 var wg sync.WaitGroup
 for i, input := range inputs {
 	wg.Go(func() {
-		findings, err := engine.ScanString(context.Background(), input)
+		result, err := engine.ScanString(context.Background(), input)
 		if err != nil {
 			log.Fatal(err)
 		}
-		counts[i] = len(findings)
+		counts[i] = len(result.Findings)
 	})
 }
 wg.Wait()
@@ -294,8 +295,8 @@ default, and on a scan they change that scan only.
 | Option | Where | Default | Meaning |
 | --- | --- | --- | --- |
 | `WithWorkers(n)` | `New` | One per CPU the process can use, up to 12 | How many scans run at once. At most 256. |
-| `WithMaxInputBytes(n)` | `New` | 10,000,000 | The largest input, inclusive. `rustleaks.Unlimited` turns it off. |
-| `WithPath(path)` | Scan | None | The path of the content. Findings report it, and rule path patterns test it. |
+| `WithMaxInputBytes(n)` | `New` | 10,000,000 | The largest input, inclusive. `rustleaks.Unlimited` turns it off. `Engine.MaxInputBytes()` returns it. |
+| `WithPath(path)` | Scan | None | The path of the content, any bytes up to 32,768. Findings report it, and rule path patterns test it. An empty path means no path. |
 | `WithDecodeDepth(n)` | Both | 0, no decoding | How many levels of base64, hex, percent-encoded and Unicode-escaped text to decode. |
 | `WithBase64Mode(mode)` | Both | `Base64Compatible` | `Base64Extended` also decodes padded URL-safe and unpadded standard base64. See [Decoding](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/configuration.md#decoding). |
 | `WithAllowComments(honor)` | Both | `true` | Whether a `rustleaks:allow` or `gitleaks:allow` comment hides the findings on its line. |
@@ -306,9 +307,9 @@ Three defaults differ from the `rustleaks` command:
 
 - The decode depth is 0. The command decodes 5 levels. Use
   `WithDecodeDepth(5)` to decode as the command does.
-- An input longer than 10,000,000 bytes is an error that wraps
-  `ErrInputTooLarge`. The command has no such limit; it reads files in
-  parts. Use `WithMaxInputBytes` to change it.
+- An input longer than 10,000,000 bytes is an `*InputTooLargeError`. The
+  command has no such limit; it reads files in parts. Use
+  `WithMaxInputBytes` to change it.
 - A scan stops with an `*IncompleteError` after 100,000 finding records. The
   command sets no finding record limit. Use
   `WithBudget(rustleaks.BudgetFindingRecords, n)` to change it.
@@ -317,8 +318,9 @@ Allow comments are honored, as in the command. When you scan content that
 other people write, use `WithAllowComments(false)`; see
 [Scan content that other people write](#scan-content-that-other-people-write).
 
-A bad option value, such as a negative decode depth, makes `New` or the scan
-return an error before the library runs.
+A bad option value, such as a negative decode depth or a path longer than
+32,768 bytes, makes `New` or the scan return an error before the library
+runs.
 
 ### Budgets
 
@@ -336,13 +338,16 @@ Each kind is a `BudgetKind`, and each limit includes its value.
 `*IncompleteError` and no findings:
 
 ```go
-findings, err := engine.ScanString(context.Background(), input)
+result, err := engine.ScanString(context.Background(), input)
 var incomplete *rustleaks.IncompleteError
 if errors.As(err, &incomplete) {
 	// A stopped scan returns no findings.
-	fmt.Println(len(findings), incomplete.Termination, incomplete.Budget, incomplete.Limit)
+	fmt.Println(len(result.Findings), incomplete.Termination, incomplete.Budget, incomplete.Limit)
 }
 ```
+
+A scan that finishes reports what it used in `Result.Usage`, so you can
+choose budgets from real inputs.
 
 A budget applies to one scan; if you split one file into many scans, add
 your own total limits. See
@@ -353,9 +358,9 @@ for how budgets behave in the engine.
 
 | Error | When |
 | --- | --- |
-| `*ConfigError` | `New` could not load the configuration (`KindConfig`), or a rule ID does not exist (`KindRuleSelection`). `Kind` is a `ConfigErrorKind`. `Message` is the full message from the engine and can quote configuration text. |
+| `*ConfigError` | `New` could not load the configuration (`KindConfig`), or a rule ID does not exist or `WithRules` names more than 4,096 IDs (`KindRuleSelection`). `Kind` is a `ConfigErrorKind`. `Message` is the full message from the engine and can quote configuration text. |
 | `*IncompleteError` | A scan stopped early. `Termination` says why: `TerminationCancelled`, `TerminationDeadline`, `TerminationBudget` or `TerminationOther`. For a budget, `Budget`, `Limit`, `Consumed` and `Requested` say which budget ran out, its limit, what the scan used and what the next step asked for. `Usage` is what the scan used. |
-| `ErrInputTooLarge` | The input is longer than the input limit. The error wraps it with the sizes. |
+| `*InputTooLargeError` | The input is longer than the input limit. `Size` is the input length and `Limit` the limit, both in bytes. It wraps `ErrInputTooLarge`, so `errors.Is(err, rustleaks.ErrInputTooLarge)` is true. |
 | `ErrClosed` | The engine is closed, or the process is a child that a fork made from a process with engines. |
 | `*LibraryError` | The native library failed. `Kind`, a `LibraryErrorKind`, says how: `LibraryLoad` (it could not be found, extracted or loaded, or lacks an export), `LibraryVersion` (its version or ABI number differs from the package), `LibraryEngine` (it could not build or use an engine, for example because a thread could not start) or `LibraryPanic` (it caught an internal panic). |
 
@@ -364,8 +369,13 @@ A scan stopped by its context gives an error where
 `errors.Is(err, context.DeadlineExceeded)` is true. A `nil` context is an
 error. Error messages never include the scanned input.
 
-A scan that returns an error returns no findings. Partial findings are not a
-full result.
+A scan checks, in this order, its options and context, the input size,
+whether the engine is closed, and whether the context is cancelled or past
+its deadline. It returns the first error it finds, and only then waits for
+a worker.
+
+A scan that returns an error returns a zero `Result`, with no findings.
+Partial findings are not a full result.
 
 ## Concurrency and Close
 
@@ -436,9 +446,9 @@ send the secret, match or line, copy them into a type of your own.
 `fmt` cannot call the methods of a `Finding` stored in an unexported field
 of your own struct, and prints its fields, including the secret.
 
-`f.Redacted(percent)` returns a copy with the secret masked in `Secret`,
-`Match` and `Line`, the same way as `WithRedaction`. The package does not
-erase inputs or findings from memory.
+`WithRedaction` masks the secret in `Secret`, `Match` and `Line` of the
+findings that a scan returns. The package does not erase inputs or findings
+from memory.
 
 ## Windows library
 
@@ -495,8 +505,8 @@ On Linux and macOS the library is linked into the program, and
 
 - Build one `Engine` and reuse it. `New` compiles every rule.
 - Call `Close` when you are done with an engine.
-- An error means no findings. Do not use findings from a call that returned
-  an error.
+- An error means no findings. Do not use the `Result` of a call that
+  returned an error.
 - For content you do not control, pass a context with a deadline and use
   `WithAllowComments(false)`.
 - Defaults differ from the command: decode depth 0, a 10,000,000 byte input

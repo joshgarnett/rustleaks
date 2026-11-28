@@ -217,9 +217,9 @@ func WithWorkers(n int) Option {
 }
 
 // WithMaxInputBytes sets the largest input the engine scans, in bytes. An
-// input of exactly n bytes is scanned; a longer input fails with an error
-// that wraps [ErrInputTooLarge]. The default is 10,000,000. [Unlimited] turns
-// the limit off.
+// input of exactly n bytes is scanned; a longer input fails with an
+// [*InputTooLargeError]. The default is 10,000,000. [Unlimited] turns the
+// limit off. [Engine.MaxInputBytes] returns the limit.
 func WithMaxInputBytes(n uint64) Option {
 	return engineOption(func(s *engineSettings) {
 		s.maxInputBytes.put(n)
@@ -228,10 +228,16 @@ func WithMaxInputBytes(n uint64) Option {
 
 // WithPath gives the path of the scanned content. Findings report it in
 // [Finding.Path], and rule path patterns and path allowlists test it. Rules
-// that match only a path report a finding even for empty content. The
+// that match only a path report a finding even for empty content. The path
+// can hold any bytes, and an empty path means no path. A path longer than
+// 32,768 bytes makes the scan return an error before the library runs. The
 // package does not open the path.
 func WithPath(path string) ScanOption {
 	return scanOption(func(s *scanSettings) {
+		if len(path) > maxPathBytes {
+			s.detection.fail("WithPath: the path is %d bytes, more than the limit of %d bytes", len(path), maxPathBytes)
+			return
+		}
 		s.path = path
 	})
 }
@@ -266,7 +272,6 @@ func WithBase64Mode(mode Base64Mode) DetectionOption {
 // WithRedaction masks percent of each secret in the findings that the
 // library returns: Secret, and the secret inside Match and Line. 100
 // replaces the secret with REDACTED. The default is 0, no masking.
-// [Finding.Redacted] masks a finding the same way after the scan.
 func WithRedaction(percent int) DetectionOption {
 	return DetectionOption{func(d *detectionSettings) {
 		if percent < 0 || percent > 100 {

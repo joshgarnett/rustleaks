@@ -4,21 +4,16 @@
 # the addons of the eight lanes and :root_package. See the binding packages
 # section of docs/dev/releasing.md.
 
-load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("//bazel/node:defs.bzl", "node_test")
 load(":defs.bzl", "tool_locations")
 
 package(default_visibility = ["//visibility:public"])
 
-# The templates, the stand-in and the registry check, for the xtask unit
-# tests, the version check and the workflow checks, through
-# //:workspace_files.
+# The templates and the registry check, for the xtask unit tests and the
+# workflow checks, through //:workspace_files.
 filegroup(
     name = "package_files",
-    srcs = glob([
-        "standin/**",
-        "templates/**",
-    ]) + ["verify_public.sh"],
+    srcs = glob(["templates/**"]) + ["verify_public.sh"],
 )
 
 # The addon of a platform package. Build it with the lane's
@@ -41,40 +36,10 @@ alias(
 )
 
 # The files of the root package in npm layout, with package.json at the
-# top. A stand-in until //bindings/node:package exists; then point this
-# alias there and delete standin/.
+# top.
 alias(
     name = "root_package",
-    actual = ":standin_package",
-)
-
-[
-    copy_file(
-        name = "standin_" + name.replace(".", "_"),
-        src = source,
-        out = "standin_package/" + name,
-        allow_symlink = False,
-    )
-    for name, source in [
-        ("LICENSE", "//:LICENSE"),
-        ("NOTICE", "//:NOTICE"),
-        ("README.md", "standin/README.md"),
-        ("index.d.ts", "standin/index.d.ts"),
-        ("index.js", "standin/index.js"),
-        ("package.json", "standin/package.json"),
-    ]
-]
-
-filegroup(
-    name = "standin_package",
-    srcs = [
-        ":standin_LICENSE",
-        ":standin_NOTICE",
-        ":standin_README_md",
-        ":standin_index_d_ts",
-        ":standin_index_js",
-        ":standin_package_json",
-    ],
+    actual = "//bindings/node:package",
 )
 
 config_setting(

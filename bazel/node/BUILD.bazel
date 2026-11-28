@@ -93,17 +93,23 @@ _NODE_PLATFORMS = {
     for line in NODE_LINES
 ]
 
-# Both musl Node builds load musl builds of libgcc_s, and the x86_64 build
-# also libstdc++. The Ubuntu CI hosts have only the musl loader, so on musl
-# the Node tests are incompatible, and reported as skipped, until this is
-# set to a source of those libraries. "host" means the host library path
-# already has them, as in an Alpine container.
+# The musl Node builds load musl builds of libgcc_s, and the x86_64 builds
+# also libstdc++ and libatomic. The Ubuntu CI hosts have only the musl
+# loader. On musl this flag selects where the libraries come from:
+#
+# - "pinned", which the musl configs in .bazelrc set: the Alpine packages
+#   that MODULE.bazel pins go on LD_LIBRARY_PATH of every Node test.
+# - "host": the host library path already has them, as in an Alpine
+#   container.
+# - "none", the default: the Node tests are incompatible on musl, and
+#   reported as skipped.
 string_flag(
     name = "musl_runtime",
     build_setting_default = "none",
     values = [
         "host",
         "none",
+        "pinned",
     ],
 )
 
@@ -111,6 +117,42 @@ config_setting(
     name = "musl_runtime_missing",
     constraint_values = ["//platforms:musl"],
     flag_values = {":musl_runtime": "none"},
+)
+
+[
+    config_setting(
+        name = "musl_runtime_pinned_" + cpu,
+        constraint_values = [
+            "@platforms//cpu:" + cpu,
+            "@platforms//os:linux",
+            "//platforms:musl",
+        ],
+        flag_values = {":musl_runtime": "pinned"},
+    )
+    for cpu in [
+        "aarch64",
+        "x86_64",
+    ]
+]
+
+# The pinned musl runtime libraries of the target platform, or nothing.
+# node_test and ts_typecheck_test add them to library_dirs.
+filegroup(
+    name = "musl_runtime_libraries",
+    srcs = select({
+        ":musl_runtime_pinned_" + cpu: [
+            "@alpine_{}_{}//:libs".format(package, cpu)
+            for package in [
+                "libatomic",
+                "libgcc",
+                "libstdcxx",
+            ]
+        ]
+        for cpu in [
+            "aarch64",
+            "x86_64",
+        ]
+    } | {"//conditions:default": []}),
 )
 
 test_suite(

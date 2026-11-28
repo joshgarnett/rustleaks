@@ -1,0 +1,75 @@
+// Type checks a consumer of the package's declarations with TypeScript
+// 5.7, 6.0 and 7.0. It is compiled, never run.
+
+import {
+  type Base64Mode,
+  type Budget,
+  BudgetExceededError,
+  type BudgetName,
+  ConfigError,
+  type ConfigErrorKind,
+  createEngine,
+  type Engine,
+  type EngineOptions,
+  type Finding,
+  type FindingJSON,
+  isRustleaksError,
+  LibraryError,
+  type LibraryErrorKind,
+  type Rule,
+  type ScanOptions,
+  type ScanResult,
+  type Termination,
+  type Usage,
+  version,
+} from "rustleaks";
+
+async function main(): Promise<void> {
+  const budget: Budget = { findingRecords: 1_000, workUnits: Infinity };
+  const mode: Base64Mode = "extended";
+  const options: EngineOptions = { allowComments: false, budget, base64Mode: mode, rules: ["aws-access-token"], config: new Uint8Array(0) };
+  await using engine: Engine = await createEngine(options);
+  const rules: readonly Rule[] = engine.rules;
+  const scan: ScanOptions = { path: new Uint8Array([0x61]), signal: AbortSignal.timeout(1_000), timeoutMs: 5_000, redaction: 50 };
+  const result: ScanResult = await engine.scanBytes(Buffer.from("text"), scan);
+  const usage: Usage = result.usage;
+  const records: number = usage.findingRecords;
+  for (const finding of result.findings) {
+    const json: FindingJSON = finding.toJSON();
+    const bytes: Uint8Array<ArrayBuffer> = finding.secretBytes();
+    const text: string = finding.secret + finding.match + finding.line;
+    const range: readonly [number, number] | null = finding.secretRange;
+    const path: string | Uint8Array | undefined = finding.path;
+    console.log(json.ruleId, bytes.length, text.length, range, path, rules.length, records);
+  }
+  const first: Finding | undefined = (await engine.scanText("text")).findings[0];
+  console.log(first?.ruleId, version);
+  try {
+    await createEngine({ rules: ["x"] });
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      const kind: ConfigErrorKind = error.kind;
+      console.log(kind);
+    } else if (error instanceof LibraryError) {
+      const kind: LibraryErrorKind = error.kind;
+      console.log(kind);
+    } else if (error instanceof BudgetExceededError) {
+      const name: BudgetName = error.budget;
+      const termination: Termination = error.termination;
+      console.log(name, termination, error.usage.workUnits);
+    } else if (isRustleaksError(error)) {
+      console.log(error.code);
+    }
+  }
+  // @ts-expect-error scanText takes a string.
+  await engine.scanText(new Uint8Array(1));
+  // @ts-expect-error base64Mode is one of two strings.
+  await engine.scanText("x", { base64Mode: "url" });
+  // @ts-expect-error findings are read-only.
+  result.findings.push(first);
+  // @ts-expect-error a finding's fields are read-only.
+  first.ruleId = "other";
+  await engine.close();
+}
+
+void main();

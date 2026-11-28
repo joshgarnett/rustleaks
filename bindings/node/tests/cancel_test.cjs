@@ -1,0 +1,161 @@
+"use strict";
+
+// Cancellation and close: abort and timeout while a scan waits and while it
+// runs, a scan that completes first, close with waiting and running scans,
+// and the abort listeners on a shared signal.
+
+const assert = require("node:assert/strict");
+const { getEventListeners } = require("node:events");
+const test = require("node:test");
+
+const { load, markerConfig, rejection } = require("./support.cjs");
+
+const rustleaks = load();
+const { createEngine } = rustleaks;
+
+// Keywords on every line and no match: a long scan with no findings.
+const large = "mark-abcd ".repeat(2_000_000);
+
+/** Blocks the JavaScript thread, so pool work can end meanwhile. */
+function block(ms) {
+  const end = performance.now() + ms;
+  while (performance.now() < end) {
+    // Busy wait.
+  }
+}
+
+let engine;
+let largeMs;
+test.before(async () => {
+  engine = await createEngine({ config: markerConfig, maxInputBytes: Infinity });
+  const started = performance.now();
+  await engine.scanText(large);
+  largeMs = performance.now() - started;
+});
+test.after(() => engine.close());
+
+test("an aborted signal rejects at once with its reason as the cause", async () => {
+  const reason = new Error("stop");
+  const error = await rejection(engine.scanText("MARK-ABCD", { signal: AbortSignal.abort(reason) }));
+  assert.ok(error instanceof rustleaks.ScanCancelledError);
+  assert.equal(error.name, "AbortError");
+  assert.equal(error.code, "ERR_RUSTLEAKS_CANCELLED");
+  assert.equal(error.cause, reason);
+  assert.equal(error.termination, "cancelled");
+  assert.deepEqual({ ...error.usage }, { decodedBytes: 0, workUnits: 0, findingRecords: 0, findingPayloadBytes: 0, collectedSpans: 0, normalizationBytes: 0 });
+});
+
+test("abort while waiting rejects without starting the scan", async () => {
+  const single = await createEngine({ config: markerConfig, workers: 1 });
+  const controller = new AbortController();
+  const running = single.scanText("MARK-ABCD");
+  const waiting = rejection(single.scanText("MARK-ABCD", { signal: controller.signal }));
+  controller.abort("why");
+  const error = await waiting;
+  assert.ok(error instanceof rustleaks.ScanCancelledError);
+  assert.equal(error.cause, "why");
+  assert.match(error.message, /while it waited for a worker/);
+  assert.equal(error.usage.workUnits, 0);
+  assert.equal((await running).findings.length, 1);
+  await single.close();
+});
+
+test("abort while running stops the scan at the engine's next check", async () => {
+  const controller = new AbortController();
+  const scan = rejection(engine.scanText(large, { signal: controller.signal }));
+  setTimeout(() => controller.abort(), Math.max(1, largeMs / 4));
+  const error = await scan;
+  assert.ok(error instanceof rustleaks.ScanCancelledError, String(error));
+  assert.ok(error.cause instanceof DOMException && error.cause.name === "AbortError");
+  assert.ok(error.usage.workUnits > 0);
+});
+
+test("a timeout while running stops the scan and reports its usage", async () => {
+  const timeoutMs = Math.max(1, Math.floor(largeMs / 4));
+  const error = await rejection(engine.scanText(large, { timeoutMs }));
+  assert.ok(error instanceof rustleaks.ScanTimeoutError, String(error));
+  assert.equal(error.name, "TimeoutError");
+  assert.equal(error.termination, "timeout");
+  assert.equal(error.message, `the scan did not finish within ${timeoutMs} ms`);
+  assert.ok(error.usage.workUnits > 0);
+});
+
+test("a timeout while waiting rejects without starting the scan", async () => {
+  const single = await createEngine({ config: markerConfig, workers: 1, maxInputBytes: Infinity });
+  const running = single.scanText(large);
+  const error = await rejection(single.scanText("MARK-ABCD", { timeoutMs: 1 }));
+  assert.ok(error instanceof rustleaks.ScanTimeoutError);
+  assert.equal(error.usage.workUnits, 0);
+  await running;
+  await single.close();
+});
+
+test("a scan that completes before the abort or the deadline is seen returns its findings", async () => {
+  const controller = new AbortController();
+  const aborted = engine.scanText("MARK-ABCD", { signal: controller.signal });
+  const late = engine.scanText("MARK-EFGH", { timeoutMs: 20 });
+  // The pool threads finish both scans while this thread is busy, so the
+  // abort and the deadline come after the engine's last check.
+  block(300);
+  controller.abort();
+  assert.equal((await aborted).findings[0].secret, "ABCD");
+  assert.equal((await late).findings[0].secret, "EFGH");
+});
+
+test("abort listeners on a shared signal return to their count on every path", async () => {
+  const single = await createEngine({ config: markerConfig, workers: 1, maxInputBytes: large.length });
+  const controller = new AbortController();
+  const { signal } = controller;
+  const own = () => undefined;
+  signal.addEventListener("abort", own);
+  const start = getEventListeners(signal, "abort").length;
+  const settled = [
+    single.scanText("MARK-ABCD", { signal }),
+    single.scanText("MARK-EFGH", { signal }),
+    single.scanBytes(Buffer.from("MARK-IJKL"), { signal, timeoutMs: 600_000 }),
+  ];
+  // Rejected before admission: no listener is added.
+  const tooLarge = rejection(single.scanText(`${large}x`, { signal }));
+  assert.equal(getEventListeners(signal, "abort").length, start + 3);
+  await Promise.all(settled);
+  assert.ok((await tooLarge) instanceof rustleaks.InputTooLargeError);
+  assert.equal(getEventListeners(signal, "abort").length, start);
+  // A waiting scan that times out, one that close rejects, and a running
+  // scan that close waits for.
+  const running = single.scanText(large, { signal });
+  const timedOut = await rejection(single.scanText("x", { signal, timeoutMs: 1 }));
+  assert.ok(timedOut instanceof rustleaks.ScanTimeoutError);
+  const closedOut = rejection(single.scanText("x", { signal }));
+  const closing = single.close();
+  assert.ok((await closedOut) instanceof rustleaks.ClosedError);
+  assert.equal(getEventListeners(signal, "abort").length, start + 1);
+  await running;
+  await closing;
+  assert.equal(getEventListeners(signal, "abort").length, start);
+  signal.removeEventListener("abort", own);
+});
+
+test("close rejects waiting scans, waits for running ones and can be called again", async () => {
+  const single = await createEngine({ config: markerConfig, workers: 1, maxInputBytes: Infinity });
+  const events = [];
+  const running = single.scanText(large).then(() => events.push("running scan"));
+  const waiting = rejection(single.scanText("MARK-ABCD"));
+  const closing = single.close().then(() => events.push("close"));
+  assert.equal(single.closed, true);
+  assert.equal(single.close(), single.close());
+  const error = await waiting;
+  assert.ok(error instanceof rustleaks.ClosedError);
+  assert.equal(error.code, "ERR_RUSTLEAKS_CLOSED");
+  await Promise.all([running, closing]);
+  assert.deepEqual(events, ["running scan", "close"]);
+  assert.ok((await rejection(single.scanText("x"))) instanceof rustleaks.ClosedError);
+  assert.ok((await rejection(single.scanBytes(new Uint8Array(1)))) instanceof rustleaks.ClosedError);
+  await single.close();
+  assert.equal(await single[Symbol.asyncDispose](), undefined);
+});
+
+test("close of an idle engine resolves", async () => {
+  const idle = await createEngine({ config: markerConfig });
+  await idle.close();
+  assert.equal(idle.closed, true);
+});
