@@ -217,10 +217,17 @@ impl<'a> Env<'a> {
         self.utf8(value, len)
     }
 
-    /// The element type and bytes of a typed array on an `ArrayBuffer`
-    /// that is not detached, copied into a new `Vec`. The copy is made in
-    /// this call, and no JavaScript runs during it.
-    fn typed_array(self, value: napi_value, what: &str) -> Outcome<(i32, Vec<u8>)> {
+    /// The bytes of a typed array on an `ArrayBuffer` that is not
+    /// detached, copied into a new `Vec`. `accept` sees the element type
+    /// and the length in bytes first, so that a view of the wrong type or
+    /// length fails before anything is copied. The copy is made in this
+    /// call, and no JavaScript runs during it.
+    fn typed_array(
+        self,
+        value: napi_value,
+        what: &str,
+        accept: impl FnOnce(i32, usize) -> Outcome<()>,
+    ) -> Outcome<Vec<u8>> {
         let mut kind = 0;
         let mut length = 0;
         let mut data = ptr::null_mut();
@@ -272,6 +279,7 @@ impl<'a> Env<'a> {
         let len = length
             .checked_mul(width)
             .ok_or_else(|| Failure::invalid(format!("{what} is too long")))?;
+        accept(kind, len)?;
         let mut bytes = allocate(len)?;
         if len > 0 {
             // SAFETY: Node reports that `data` points to the `length`
@@ -283,23 +291,37 @@ impl<'a> Env<'a> {
                 bytes.set_len(len);
             }
         }
-        Ok((kind, bytes))
+        Ok(bytes)
     }
 
     fn bytes(self, value: napi_value, what: &str) -> Outcome<Vec<u8>> {
-        match self.typed_array(value, what)? {
-            (NAPI_UINT8_ARRAY, bytes) => Ok(bytes),
-            _ => Err(Failure::invalid(format!("{what} must be a Uint8Array"))),
-        }
+        self.bytes_within(value, what, |_| Ok(()))
+    }
+
+    /// The bytes of a `Uint8Array`, after `check` accepts their length.
+    fn bytes_within(
+        self,
+        value: napi_value,
+        what: &str,
+        check: impl FnOnce(usize) -> Outcome<()>,
+    ) -> Outcome<Vec<u8>> {
+        self.typed_array(value, what, |kind, len| {
+            if kind != NAPI_UINT8_ARRAY {
+                return Err(Failure::invalid(format!("{what} must be a Uint8Array")));
+            }
+            check(len)
+        })
     }
 
     fn slots(self, value: napi_value, what: &str, count: usize) -> Outcome<Vec<f64>> {
-        let (kind, bytes) = self.typed_array(value, what)?;
-        if kind != NAPI_FLOAT64_ARRAY || bytes.len() != count * 8 {
-            return Err(Failure::invalid(format!(
-                "{what} must be a Float64Array of {count} slots"
-            )));
-        }
+        let bytes = self.typed_array(value, what, |kind, len| {
+            if kind != NAPI_FLOAT64_ARRAY || len != count * 8 {
+                return Err(Failure::invalid(format!(
+                    "{what} must be a Float64Array of {count} slots"
+                )));
+            }
+            Ok(())
+        })?;
         Ok(bytes
             .chunks_exact(8)
             .map(|chunk| f64::from_ne_bytes(chunk.try_into().unwrap_or_default()))
@@ -1031,7 +1053,7 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
         |env, [engine, input, path, overrides, cancel, ms_left]| {
             let slot: &EngineSlot = env.handle(engine, &ENGINE_TAG, "engine")?;
             // A path is a string or the bytes of a Uint8Array. Its length
-            // is checked before a long string is copied.
+            // is checked before a long path is copied.
             let path = match env.type_of(path)? {
                 NAPI_UNDEFINED => Vec::new(),
                 NAPI_STRING => {
@@ -1039,7 +1061,7 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
                     check_path_len(len)?;
                     env.utf8(path, len)?
                 }
-                NAPI_OBJECT => env.bytes(path, "path")?,
+                NAPI_OBJECT => env.bytes_within(path, "path", |len| Ok(check_path_len(len)?))?,
                 _ => return Err(Failure::invalid("path must be a string or a Uint8Array")),
             };
             let overrides = if env.is_undefined(overrides)? {
@@ -1061,11 +1083,11 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
             // Check the arguments, then the size, then whether the engine
             // is closed, before the input is taken or copied.
             options::scan_request(&path, overrides.as_deref(), ms_left)?;
-            let text = env.type_of(input)? == NAPI_STRING;
-            let input_slot = if text {
+            // A string is measured once, since strings do not change.
+            let input = if env.type_of(input)? == NAPI_STRING {
                 let len = env.utf8_len(input)?;
                 check_size(slot, len)?;
-                None
+                Input::Text(input, len)
             } else {
                 let input_slot: &InputSlot = env.handle(input, &INPUT_TAG, "input")?;
                 let len = input_slot
@@ -1075,15 +1097,12 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
                     .map(Vec::len)
                     .ok_or_else(|| Failure::invalid("the input handle was already used"))?;
                 check_size(slot, len)?;
-                Some(input_slot)
+                Input::Handle(input_slot)
             };
             let engine = slot.engine()?;
-            let bytes = match input_slot {
-                None => {
-                    let len = env.utf8_len(input)?;
-                    env.utf8(input, len)?
-                }
-                Some(input_slot) => input_slot
+            let bytes = match input {
+                Input::Text(text, len) => env.utf8(text, len)?,
+                Input::Handle(input_slot) => input_slot
                     .0
                     .borrow_mut()
                     .take()
@@ -1101,6 +1120,13 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
             }))
         },
     )
+}
+
+/// The input of a scan, after its size check: a string and its UTF-8
+/// length, or an input handle.
+enum Input<'a> {
+    Text(napi_value, usize),
+    Handle(&'a InputSlot),
 }
 
 /// The input size check, with the limit that the engine had when it was
