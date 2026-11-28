@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import ctypes
 import os
+import platform
 import re
+import sys
 import tomllib
 import unittest
 from ctypes import POINTER, byref, c_size_t
@@ -190,12 +192,23 @@ class LibraryTest(unittest.TestCase):
         missing = os.path.join(os.path.dirname(support.library_path()), "no-such-library")
         with self.assertRaises(rustleaks.LibraryError) as caught:
             _native.load(missing)
-        self.assertIn("missing", str(caught.exception))
+        message = str(caught.exception)
+        self.assertIn("missing", message)
         self.assertEqual(caught.exception.kind, "load")
+        # The message says what to check next.
+        self.assertIn(missing, message)
+        machine = platform.machine() or "unknown machine"
+        self.assertIn(f" on {sys.platform} {machine}).", message)
+        self.assertIn("Reinstall rustleaks with the interpreter that runs this program", message)
+        self.assertIn("docs/user/python.md#install-problems", message)
+
 
     def test_file_that_is_not_a_library(self) -> None:
-        with self.assertRaises(rustleaks.LibraryError):
+        with self.assertRaises(rustleaks.LibraryError) as caught:
             _native.load(support.header_path())
+        self.assertIn("cannot load", str(caught.exception))
+        self.assertIn("#install-problems", str(caught.exception))
+        self.assertEqual(caught.exception.kind, "load")
 
     def test_version_mismatch(self) -> None:
         version = _native.__version__

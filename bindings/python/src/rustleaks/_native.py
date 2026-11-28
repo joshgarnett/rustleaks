@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import platform as _platform
 import re
 import sys
 import threading
@@ -332,6 +333,23 @@ def _check_identity(library: ctypes.CDLL, path: str) -> None:
         )
 
 
+_GUIDE = "https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#install-problems"
+
+
+def _hint() -> str:
+    """What a load error adds: the interpreter and platform, and what to
+    check."""
+    version = ".".join(str(part) for part in sys.version_info[:3])
+    interpreter = f"{_platform.python_implementation()} {version}"
+    machine = _platform.machine() or "unknown machine"
+    return (
+        f" ({interpreter} on {sys.platform} {machine})."
+        " Reinstall rustleaks with the interpreter that runs this program, and check"
+        " that a wheel exists for this platform and that the library matches this"
+        f" interpreter's architecture; see {_GUIDE}"
+    )
+
+
 def load(path: str) -> ctypes.CDLL:
     """Loads the library at ``path``, declares its exports and checks its ABI
     number and version.
@@ -341,7 +359,7 @@ def load(path: str) -> ctypes.CDLL:
     another ABI number or version.
     """
     if not os.path.isfile(path):
-        raise LibraryError(f"the Rustleaks native library is missing: {path}")
+        raise LibraryError(f"the Rustleaks native library is missing: {path}{_hint()}")
     try:
         # An absolute path, so the library itself is never searched for. The
         # Windows library needs only system DLLs, so its dependencies are
@@ -353,11 +371,13 @@ def load(path: str) -> ctypes.CDLL:
         else:
             loaded = ctypes.CDLL(path)
     except OSError as error:
-        raise LibraryError(f"cannot load the Rustleaks native library {path}: {error}") from error
+        raise LibraryError(
+            f"cannot load the Rustleaks native library {path}: {error}{_hint()}"
+        ) from error
     try:
         _declare(loaded)
     except AttributeError as error:
-        raise LibraryError(f"{path} lacks an export: {error}") from error
+        raise LibraryError(f"{path} lacks an export: {error}{_hint()}") from error
     _check_identity(loaded, path)
     return loaded
 

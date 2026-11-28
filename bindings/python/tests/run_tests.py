@@ -9,6 +9,7 @@ import unittest
 import support
 
 MODULES = [
+    "api_test",
     "concurrency_test",
     "corpus_test",
     "docs_test",

@@ -10,7 +10,7 @@ import time
 import weakref
 from collections.abc import Callable, Iterable
 from ctypes import POINTER, byref, c_int32, c_size_t, c_uint64, c_void_p
-from typing import Literal, NoReturn
+from typing import Literal, NoReturn, TypeAlias
 
 from . import _native
 from ._errors import (
@@ -27,9 +27,10 @@ from ._errors import (
 )
 from ._types import UNLIMITED, Budget, Finding, Rule, Usage
 
-__all__ = ["CancelToken", "Engine"]
+__all__ = ["Base64Mode", "CancelToken", "Engine"]
 
-Base64Mode = Literal["compatible", "extended"]
+# The values of the base64_mode option.
+Base64Mode: TypeAlias = Literal["compatible", "extended"]
 
 _BASE64_MODES = {
     "compatible": _native.BASE64_COMPATIBLE,
@@ -204,9 +205,13 @@ def _check(status: int, what: str) -> None:
 class CancelToken:
     """Stops the scans that it is passed to.
 
+    Pass it as ``cancel=`` to ``Engine.scan`` or ``Engine.scan_text``.
     ``cancel()`` can be called from any thread, before or during a scan. A
     cancelled token stays cancelled, and every scan that uses it raises
     ``ScanCancelledError``. One token can serve many scans.
+
+    Cancellation is not immediate: the engine checks the token between
+    steps, and one pattern search cannot be interrupted.
     """
 
     __slots__ = ("__weakref__", "_cancelled", "_handle", "_library")
@@ -266,17 +271,58 @@ _test_hook_after_engine_new: Callable[[], None] | None = None
 class Engine:
     """A compiled set of rules that scans bytes for secrets.
 
-    With no arguments the engine has every built-in rule. ``config`` is a
-    TOML configuration that replaces the built-in rules; with
-    ``[extend] useDefault = true`` it adds to them. ``[extend] path`` fails,
-    because the package reads no files. ``rules`` keeps only the named
-    rules. The other options set the defaults of every scan; ``None`` keeps
-    the library default.
+    Every argument is a keyword argument, and ``None``, the default, keeps
+    the library default given below.
 
-    An engine can scan on many threads at once. It runs at most ``workers``
-    scans at a time; other scans wait for a free worker. Building an engine
-    compiles every rule, so build it once and reuse it. Close it with
-    ``close()`` or a ``with`` block.
+    ``rules``
+        A list of rule IDs to keep, such as ``["aws-access-token"]``. The
+        default keeps every rule. An unknown ID raises ``ConfigError`` with
+        ``kind == "rule_selection"``; an empty list raises ``ValueError``.
+    ``config``
+        A TOML configuration as ``str`` or UTF-8 ``bytes``. Its rules
+        replace the built-in rules; with ``[extend] useDefault = true`` they
+        are added to them. ``[extend] path`` raises ``ConfigError``, because
+        the package reads no files. The default is the built-in rules.
+    ``workers``
+        How many scans run at once, from 1 to 256. The default is one per
+        CPU, up to 12. Other scans wait for a free worker, and the wait
+        counts against their ``timeout``.
+    ``max_input_bytes``
+        The longest input in bytes, from 0 to ``UNLIMITED``. The default is
+        10,000,000. A longer input raises ``InputTooLargeError``; it is
+        never cut or skipped. ``UNLIMITED`` turns the limit off.
+    ``budget``
+        A ``Budget`` with limits for every scan. The default is 100,000
+        finding records and no other limit.
+    ``allow_comments``
+        Whether a ``rustleaks:allow`` or ``gitleaks:allow`` comment on a
+        line hides the findings on that line. The default is ``True``.
+    ``decode_depth``
+        How many levels of base64, hex, percent and Unicode escapes to
+        decode, 0 or more. The default is 0, which does not decode. The
+        ``rustleaks`` command decodes 5.
+    ``base64_mode``
+        ``"compatible"``, the default, or ``"extended"``, which also decodes
+        padded URL-safe and unpadded standard base64 and keeps binary
+        output. It matters only when ``decode_depth`` is above 0.
+    ``redaction``
+        The percent of each secret to hide in ``secret``, ``match`` and
+        ``line``, from 0 to 100. The default is 0. 100 replaces each secret
+        with ``REDACTED``.
+
+    ``scan`` and ``scan_text`` take ``budget``, ``allow_comments``,
+    ``decode_depth``, ``base64_mode`` and ``redaction`` too, for one scan.
+
+    For content that other people write, such as uploads or messages, set
+    ``allow_comments=False``, because anyone who writes the content can
+    hide a secret with an allow comment, and set a ``timeout`` or a
+    ``Budget``, so one input cannot hold a worker for long.
+
+    An engine can scan on many threads at once. Building an engine compiles
+    every rule, so build it once and reuse it. Close it with ``close()`` or
+    a ``with`` block. Wrong argument types raise ``TypeError`` and values
+    out of range raise ``ValueError``. ``LibraryError`` means the native
+    library cannot be loaded or used.
     """
 
     def __init__(
@@ -366,7 +412,8 @@ class Engine:
         return self._closed
 
     def rules(self) -> list[Rule]:
-        """The rules that can report findings, in report order."""
+        """The rules that can report findings, in report order, after the
+        ``rules`` selection."""
         return list(self._rules)
 
     def scan(
@@ -384,17 +431,42 @@ class Engine:
     ) -> list[Finding]:
         """Scans bytes and returns the findings in report order.
 
-        ``data`` is any bytes-like object. A ``bytes`` object is scanned
-        without a copy in Python; any other object is copied once, before the
-        scan, so changes to it during the scan do not matter. ``path`` is
-        the path that path rules and path allowlists test, and that findings
-        report. ``timeout`` in seconds covers the wait for a worker and the
-        scan. The other options override the engine's options for this scan.
+        An empty list means that the whole input was scanned and nothing was
+        found. A scan that stops early raises an ``IncompleteScanError`` and
+        never returns a partial list.
 
-        Raises ``InputTooLargeError`` when the input is longer than the
-        engine's input limit, ``ScanCancelledError``, ``ScanTimeoutError`` or
-        ``BudgetExceededError`` when the scan stops early, and
-        ``ClosedError`` when the engine is closed.
+        ``data``
+            Any bytes-like object, such as ``bytes``, ``bytearray`` or
+            ``memoryview``. A ``bytes`` object is scanned without a copy in
+            Python; any other object is copied once, before the scan, so
+            changes to it during the scan do not matter. A ``str`` raises
+            ``TypeError``; use ``scan_text``.
+        ``path``
+            A ``str`` or ``os.PathLike`` path that path rules and path
+            allowlists test, and that findings report. The package does not
+            open it. The default and ``""`` mean no path.
+        ``timeout``
+            Seconds, 0 or more. It covers the wait for a free worker and the
+            scan. The default is no timeout.
+        ``cancel``
+            A ``CancelToken`` that stops the scan when it is cancelled.
+        ``budget``, ``allow_comments``, ``decode_depth``, ``base64_mode``, ``redaction``
+            Override the engine's option of the same name for this scan; see
+            ``Engine``. A ``budget`` overrides the engine's budget field by
+            field. ``None`` keeps the engine's value.
+
+        Raises:
+
+        - ``TypeError`` for an argument of the wrong type, and
+          ``ValueError`` for a value out of range.
+        - ``InputTooLargeError`` when the input is longer than
+          ``max_input_bytes``.
+        - ``ScanTimeoutError``, ``ScanCancelledError`` or
+          ``BudgetExceededError``, all ``IncompleteScanError``, when the
+          scan stops early.
+        - ``TextEncodingError`` for a ``path`` that UTF-8 cannot encode.
+        - ``ClosedError`` when the engine is closed.
+        - ``LibraryError`` when the native library fails inside.
         """
         if isinstance(data, str):
             raise TypeError("scan() needs a bytes-like object; use scan_text() for str")
@@ -438,9 +510,12 @@ class Engine:
     ) -> list[Finding]:
         """Scans text encoded as strict UTF-8, as ``scan`` scans bytes.
 
+        It takes the same options and raises the same errors as ``scan``.
         Byte offsets and columns in the findings count UTF-8 bytes, not
-        characters. Raises ``TextEncodingError`` for text that UTF-8 cannot
-        encode, such as a lone surrogate.
+        characters, and ``max_input_bytes`` applies to the encoded bytes.
+        Raises ``TypeError`` for a value that is not a ``str``, and
+        ``TextEncodingError`` for text that UTF-8 cannot encode, such as a
+        lone surrogate.
         """
         if not isinstance(text, str):
             raise TypeError(f"scan_text() needs a str, not {type(text).__name__}")

@@ -102,6 +102,22 @@ class DocsTest(unittest.TestCase):
             with self.subTest(broken), self.assertRaises(ValueError):
                 readme.render(broken)
 
+    def test_docstrings_describe_every_option(self) -> None:
+        engine_doc = inspect.getdoc(rustleaks.Engine) or ""
+        for name in inspect.signature(rustleaks.Engine).parameters:
+            with self.subTest(f"Engine {name}"):
+                self.assertIn(f"``{name}``", engine_doc)
+        scan_doc = inspect.getdoc(rustleaks.Engine.scan) or ""
+        for name in inspect.signature(rustleaks.Engine.scan).parameters:
+            if name != "self":
+                with self.subTest(f"scan {name}"):
+                    self.assertIn(f"``{name}``", scan_doc)
+        for cls in (rustleaks.Budget, rustleaks.Finding, rustleaks.Rule):
+            doc = inspect.getdoc(cls) or ""
+            for field in cls.__dataclass_fields__:
+                with self.subTest(f"{cls.__name__}.{field}"):
+                    self.assertIn(f"``{field}``", doc)
+
 
 if __name__ == "__main__":
     unittest.main()
