@@ -10,14 +10,14 @@ comments written for Gitleaks. If you use Gitleaks now, start with
 
 ## Status
 
-The current release is 0.3.0-alpha.1, a pre-release of 0.3.0. It adds the
-first Go and Python packages. The current stable release is 0.2.0, which
-Homebrew and Scoop install. Rustleaks keeps commands, flags,
-configuration files, ignore files, baselines, allow comments, report fields
-and exit codes working. A release that removes or changes one of them says
-so in the [changelog](CHANGELOG.md). Before 1.0, a minor release, such as
-0.3.0, can also change the library API. A patch release, such as 0.2.1, does
-not change the library API.
+The current release is 0.3.0-alpha.2, a pre-release of 0.3.0. It improves
+the Go and Python packages that 0.3.0-alpha.1 added. The current stable
+release is 0.2.0, which Homebrew and Scoop install. Rustleaks keeps
+commands, flags, configuration files, ignore files, baselines, allow
+comments, report fields and exit codes working. A release that removes or
+changes one of them says so in the [changelog](CHANGELOG.md). Before 1.0, a
+minor release, such as 0.3.0, can also change the library API. A patch
+release, such as 0.2.1, does not change the library API.
 
 The `rustleaks` command is not on crates.io. The `rustleaks-core` library is,
 at [crates.io/crates/rustleaks-core](https://crates.io/crates/rustleaks-core).
