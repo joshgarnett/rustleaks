@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 #![allow(missing_docs)]
 
+use std::sync::Arc;
+
 use rustleaks_core::config::{ConfigLoader, ConfigOrigin, VirtualResolver};
 use rustleaks_core::model::{ByteRange, ByteText, FindingRange, Fragment, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl, ScanScratch};
@@ -228,6 +230,60 @@ regex = '''secret=([a-z]+)'''
     );
 
     assert_send_sync::<Engine>();
+}
+
+#[test]
+fn findings_share_a_shared_fragment_path_and_are_unchanged() {
+    let engine = build_engine(
+        r#"
+[[rules]]
+id = "token"
+regex = '''token=([a-z]+)'''
+keywords = ["token="]
+
+[[rules]]
+id = "env-file"
+path = '''\.env$'''
+"#,
+    );
+    let raw = b"token=first\ntoken=second\n";
+    let path = Arc::new(b"config/app.env".to_vec());
+    let shared = Fragment::builder(raw)
+        .file_path(ByteText::from_shared(Arc::clone(&path)))
+        .build();
+    let owned = Fragment::builder(raw).file_path("config/app.env").build();
+
+    let shared = engine.scan_fragment(&shared, &ScanOptions::default());
+    let owned = engine.scan_fragment(&owned, &ScanOptions::default());
+    assert!(shared.is_complete());
+    assert_eq!(shared.findings(), owned.findings());
+    let mut summary = shared
+        .findings()
+        .iter()
+        .map(|finding| {
+            (
+                finding.rule_id().as_bytes(),
+                finding.secret().as_bytes(),
+                finding.file().as_bytes(),
+                finding.location().start_line(),
+            )
+        })
+        .collect::<Vec<_>>();
+    summary.sort_unstable();
+    assert_eq!(
+        summary,
+        [
+            (&b"env-file"[..], &b""[..], &b"config/app.env"[..], 0),
+            (b"token", b"first", b"config/app.env", 1),
+            (b"token", b"second", b"config/app.env", 2),
+        ]
+    );
+    for finding in shared.findings() {
+        assert_eq!(finding.file().as_bytes().as_ptr(), path.as_ptr());
+    }
+    // A public clone still owns its bytes.
+    let cloned = shared.findings()[0].clone();
+    assert_ne!(cloned.file().as_bytes().as_ptr(), path.as_ptr());
 }
 
 #[test]

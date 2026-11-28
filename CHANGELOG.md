@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- In `rustleaks-core`, the findings of a fragment whose path is a
+  `ByteText::from_shared` value share that one copy of the path instead of
+  each holding its own. Git scans of the `rustleaks` command build paths
+  this way, so a file with many findings uses less memory. Findings,
+  spans and fingerprints do not change.
+
 ## [0.3.0-alpha.2] - 2026-11-28
 
 - The Go package's README is its full user guide, on GitHub, on pkg.go.dev
