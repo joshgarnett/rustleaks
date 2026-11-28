@@ -281,7 +281,6 @@ const fn wide<const N: usize>(ascii: &[u8; N]) -> [u16; N] {
 /// On Linux and macOS the loader binds the functions, so there is nothing
 /// to find.
 #[cfg(not(windows))]
-#[expect(clippy::unnecessary_wraps, reason = "the Windows lookup can fail")]
 pub const fn resolve() -> Result<(), &'static str> {
     Ok(())
 }
