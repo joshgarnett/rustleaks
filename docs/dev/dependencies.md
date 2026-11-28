@@ -85,15 +85,17 @@ and interpreter override in `MODULE.bazel` to download from a host that a
 family in `crates/xtask/src/pins.rs` covers. A new download source therefore
 also needs a change to the inventory.
 
-Moving an existing pin to a newer release of the same line, with hashes from
-the upstream checksum source, is a normal reviewed pull request. So is
-replacing an Alpine hash with the current revision of the same package and
-branch, which Alpine publishes when it rebuilds a package and removes the
-old one. Alpine 3.21 has reached end of life, so it is not expected to
-rebuild these packages. A new pin, a new line, a new source host, and the
-crate, Bazel module, action, Rust toolchain and `rules_rust` changes under
-[Approval boundaries](../../AGENTS.md#approval-boundaries) need maintainer
-approval first. The [build maintenance
+Every change to a pin needs maintainer approval first, as [Approval
+boundaries](../../AGENTS.md#approval-boundaries) says for dependencies and
+toolchains. That includes a bump of an existing pin to a newer release of
+the same line, with hashes from the upstream checksum source. It includes a
+new Alpine hash for the current revision of the same package and branch.
+Alpine publishes one when it rebuilds a package and removes the old one;
+Alpine 3.21 has reached end of life, so it is not expected to rebuild these
+packages. It also includes a new pin, a new line, a new source host, and
+crate, Bazel module, action, Rust toolchain and `rules_rust` changes. The
+weekly check only reports; each bump is a reviewed pull request that the
+maintainer approves. The [build maintenance
 skill](../../.agents/skills/rustleaks-build-maintenance/SKILL.md) has the
 refresh procedure.
 

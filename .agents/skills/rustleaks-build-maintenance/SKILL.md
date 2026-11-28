@@ -42,12 +42,13 @@ Do not use an unlocked Cargo command to mask a Bazel or lock error.
 
 ## Refresh pinned tools and downloads
 
-The pins and the approval rule for each change are in [Pinned tools and
+The pins and the approval rule are in [Pinned tools and
 downloads](../../../docs/dev/dependencies.md#pinned-tools-and-downloads).
 
 1. Run `cargo xtask pins check`. It lists dead URLs, failures and newer
    releases, and changes nothing.
-2. Ask for approval once for the changes that need it, listed together.
+2. Ask the maintainer once to approve every pin change, listed together.
+   A bump of an existing pin needs approval too.
 3. Change the pins in one pull request. Take each hash from the upstream
    checksum source: `SHASUMS256.txt` of the Node release, the go.dev JSON
    (`https://go.dev/dl/?mode=json`), the npm `dist.integrity` field, the
