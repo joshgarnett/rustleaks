@@ -22,7 +22,8 @@ between them, and where to make common changes. For using the library, see
 - Regex types do not appear in the public API of `rustleaks-core`.
   Configuration and baseline parse errors carry the `toml` and `serde_json`
   error as their source.
-- Owned crates forbid unsafe Rust, except `rustleaks-ffi`. See
+- Owned crates forbid unsafe Rust, except `rustleaks-ffi`, which holds the
+  C ABI and the Node-API addon. See
   [Dependencies](dependencies.md#unsafe-code-in-rustleaks-ffi).
 - Every limit is explicit. See [Engine internals](engine-internals.md) and
   [Resource limits](../user/resource-limits.md).
@@ -35,7 +36,7 @@ between them, and where to make common changes. For using the library, see
 | `rustleaks-sources` | Files, directories, standard input, archives, Git, links to findings, cancellation and the bounded source runner | No |
 | `rustleaks-report` | JSON, CSV, JUnit, SARIF and safe template reports | No |
 | `rustleaks-cli` | The `rustleaks` command: arguments, configuration discovery, running a scan, output and exit codes | No |
-| `rustleaks-ffi` | The private C ABI that the Go and Python bindings call: options, engines, scans, results, errors and cancellation, with `include/rustleaks.h` | No |
+| `rustleaks-ffi` | The private C ABI that the Go and Python bindings call: options, engines, scans, results, errors and cancellation, with `include/rustleaks.h`. With the `node` feature, also the Node-API addon of the Node package | No |
 | `rustleaks-eval` | Quality evaluation and performance workloads | No |
 | `xtask` | Repository checks, generators, release, security, fuzz and performance tools | No |
 | `rustleaks-bzip2`, `rustleaks-rar-codec`, `rustleaks-sevenz` | Safe forks of archive decoders, used only by `rustleaks-sources` (and `rustleaks-sevenz` uses `rustleaks-bzip2`) | No |
@@ -43,7 +44,8 @@ between them, and where to make common changes. For using the library, see
 Dependencies point one way: `rustleaks-sources` and `rustleaks-report` depend
 on `rustleaks-core`, `rustleaks-cli` depends on all three, and `rustleaks-ffi`
 depends only on `rustleaks-core`. Nothing depends on `rustleaks-cli`,
-`rustleaks-ffi`, `rustleaks-eval` or `xtask`.
+`rustleaks-ffi`, `rustleaks-eval` or `xtask`, so `rustleaks-core` never
+builds the unsafe code of the C ABI or the addon.
 
 The archive decoders sit behind the `archives` feature of
 `rustleaks-sources`. No decoder type crosses the source API, and no decoder
@@ -139,6 +141,33 @@ ABI, and a unit test checks it against the exports. The ABI is private: a
 wrapper ships with a library of the same version and checks the exact ABI
 number.
 
+### Node addon
+
+The Node package has two parts. The TypeScript code in `bindings/node/src/`
+is the public API: it reads and checks every option, queues scans for each
+engine, loads the addon of the platform package and builds every value and
+error that users see. The addon is the `node` module of `rustleaks-ffi`,
+built from the same crate root with the `node` feature:
+
+- `src/node/sys.rs` declares the Node-API functions and the system
+  functions for the image pin and the Windows lookup.
+- `src/node/glue.rs` registers the addon and holds the native functions,
+  the work callbacks and the finalizers.
+- `src/node/options.rs` turns the option slots into engine options and
+  scan arguments, and `src/node/pack.rs` packs the findings of a scan into
+  one buffer, which `bindings/node/src/result.ts` reads. Both are safe Rust
+  and also build without the feature.
+
+The addon runs engine builds and scans on Node's thread pool, with the
+caller-thread option of the C ABI, and starts no threads. Bazel builds
+`//crates/rustleaks-ffi:rustleaks_node`, the shipped addon, and
+`rustleaks_node_test`, which adds test hooks with the `node-test-hooks`
+feature. `rustleaks_node_addon` and `rustleaks_node_test_addon` copy them
+to `.node` files, and `rustleaks_node_compile_check` compiles the module for
+every target of the platform matrix. `//bindings/node:package` builds the
+package from the TypeScript code. The Node rules are in
+`bazel/node/defs.bzl`. See [Using Rustleaks from Node.js](../user/node.md).
+
 ## Names
 
 The project uses the name `rustleaks`, including the tool name in SARIF and
@@ -199,6 +228,23 @@ identify the product.
 4. Add unit tests, extend the fuzz harness in `harness.rs` and, for a
    behavior that every binding must share, add a case to
    [`testdata/bindings/`](../../testdata/bindings/README.md).
+
+### A Node option or native function
+
+1. Read and check the option in `bindings/node/src/options.ts`, and pass it
+   to the addon as a number in an option slot. `src/node/options.rs` reads
+   the slots.
+2. A new native function goes in `register` in `src/node/glue.rs` and in
+   the `Addon` interface in `bindings/node/src/loader.ts`. A new Node-API
+   function goes in the `node_api!` block of `src/node/sys.rs` and in
+   `node_api.bzl`; a unit test checks that both name the same functions,
+   and `node_api_signature_test` checks the signature against the Node
+   headers.
+3. A change to the result buffer changes `src/node/pack.rs` and
+   `bindings/node/src/result.ts` together and raises `FORMAT_VERSION` and
+   `RESULT_FORMAT`.
+4. Add tests under `bindings/node/tests/`, document the option in
+   `docs/user/node.md`, and run `bazelisk run //bindings/node:readme`.
 
 ### A CLI flag
 

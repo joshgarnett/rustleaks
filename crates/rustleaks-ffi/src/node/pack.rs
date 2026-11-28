@@ -17,8 +17,7 @@
 //! stored once, and both records point to it. No path is stored. Every
 //! number is an integer below 2^53, except the entropy, and -1 marks a
 //! range that has no exact offsets. The slot numbers are the `H_*` and
-//! `R_*` constants; `.tmp/node-binding-plan-2026-11-27/native-contract.md`
-//! describes them for the TypeScript reader.
+//! `R_*` constants, and `bindings/node/src/result.ts` reads them.
 
 use std::collections::BTreeMap;
 

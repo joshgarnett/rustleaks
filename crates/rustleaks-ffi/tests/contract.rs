@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 #![allow(missing_docs)]
 //! Runs every case of the shared binding corpus in `testdata/bindings/`
-//! through the C ABI. The Go and Python tests read the same cases.
+//! through the C ABI. The Go, Python and Node tests read the same cases.
 
 use std::path::{Path, PathBuf};
 

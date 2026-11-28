@@ -1,6 +1,6 @@
 //! Registration, the native functions and the work callbacks of the Node
-//! addon. `.tmp/node-binding-plan-2026-11-27/native-contract.md` lists the
-//! functions for the TypeScript code, which is their only caller.
+//! addon. The TypeScript code is their only caller; the `Addon` interface
+//! in `bindings/node/src/loader.ts` lists them.
 //!
 //! Rules that the code below keeps:
 //!

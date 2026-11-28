@@ -1,5 +1,6 @@
 //! A small, private C ABI over `rustleaks-core` for the Go and Python
-//! bindings in this repository.
+//! bindings in this repository, and with the `node` feature the Node-API
+//! addon of the Node.js package.
 //!
 //! The ABI is not a public interface. A wrapper always ships with a library
 //! of the same version and checks the exact ABI number. The functions and
@@ -10,16 +11,19 @@
 //! unsafe block has a `SAFETY:` comment. The exports only check and read the
 //! pointers that a C caller passes, write out parameters and turn handles
 //! into boxes and back; the hidden `harness` module is a safe Rust client of
-//! the exports for the tests and the fuzz target. Detection runs in safe
-//! `rustleaks-core` code.
+//! the exports for the tests and the fuzz target. The `node` module calls
+//! Node-API functions and is called back by Node; its unsafe code is
+//! limited in the same way and listed there, and only its `sys` module
+//! declares foreign functions. Detection runs in safe `rustleaks-core`
+//! code.
 //!
 //! The library builds each engine on its own thread and, by default, runs
 //! scans on threads that the engine owns, each with an 8 MiB stack, because
 //! callers can have much smaller stacks than pattern compilation needs.
 //!
-//! With the `node` feature, the crate is also the Node-API addon of the
-//! Node.js package; see the `node` module. Its unsafe code is limited in
-//! the same way and listed there.
+//! The Node addon sets the caller-thread option, so its engine builds and
+//! scans run on Node's own thread pool and the crate starts no threads for
+//! it.
 #![deny(
     unsafe_op_in_unsafe_fn,
     clippy::undocumented_unsafe_blocks,

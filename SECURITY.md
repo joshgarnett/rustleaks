@@ -29,15 +29,22 @@ date.
   [Resource limits](docs/user/resource-limits.md).
 - Rustleaks code uses no unsafe Rust, except the C ABI crate
   `rustleaks-ffi` that the Go and Python bindings call, with its tests and
-  test harness. Its exported functions check that each pointer that a
-  caller passes is aligned, and not null where a value is required, read
+  test harness, and the Node-API addon of the Node package, which is built
+  from the same crate. Its exported functions check that each pointer that
+  a caller passes is aligned, and not null where a value is required, read
   and write only through those pointers, and free only handles that the
-  library made. It marks its
-  pointer views, and the harness marks its engine and cancel wrappers, as
-  safe to share between threads. Detection stays in safe code. The Go
-  package calls the library through cgo, Go's `unsafe` package and, on
-  Windows, `syscall`; the Python package calls it through `ctypes`. Some
-  dependencies use unsafe Rust; see [Dependencies](docs/dev/dependencies.md).
+  library made. It marks its pointer views, and the harness marks its
+  engine and cancel wrappers, as safe to share between threads. The addon
+  uses unsafe code for these things only. It calls Node-API functions on
+  the thread that Node called it on, copies bytes out of a typed array and
+  into a new `ArrayBuffer`, and turns job and handle pointers into boxes and
+  back in the callbacks that Node invokes. It keeps its own image loaded on
+  macOS and Windows, and on Windows it looks up the Node-API functions in
+  the Node process. Detection stays in safe code. The Go package calls the library
+  through cgo, Go's `unsafe` package and, on Windows, `syscall`; the Python
+  package calls it through `ctypes`; the TypeScript code of the Node
+  package checks every option before it calls the addon. Some dependencies
+  use unsafe Rust; see [Dependencies](docs/dev/dependencies.md).
 
 Findings and reports hold secrets:
 
@@ -46,6 +53,9 @@ Findings and reports hold secrets:
   files](docs/user/reports.md#report-files) for how Rustleaks creates report
   files.
 - `Debug` output of findings, baselines and fragments leaves out their bytes.
+  In the Node package, `console.log`, `util.inspect` and `JSON.stringify` of
+  a finding leave out `secret`, `match` and `line`; see [Logging findings
+  safely](docs/user/node.md#logging-findings-safely).
 - Rustleaks does not clear secret bytes from memory after use.
 - A redacted report can still hold other text from the scanned files, such as
   file names and commit messages.

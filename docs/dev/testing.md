@@ -132,19 +132,30 @@ Ubuntu host. Bazel doc tests are marked incompatible on Windows and musl;
 the Linux GNU and macOS lanes run them. The workflow's `Required` job fails
 unless every lane passes.
 
-`//:test` includes the Go and Python binding tests, so every lane runs them
-natively:
+`//:test` includes the Go, Python and Node binding tests, so every lane runs
+them natively:
 
 - Go uses the Go SDK that `MODULE.bazel` pins. On Linux and macOS the tests
   link the FFI static library through cgo. On Windows they build without cgo
   and load the FFI DLL.
 - Python uses the CPython builds that `MODULE.bazel` pins: 3.12 and 3.15 on
   every lane. The release dry run also installs the wheels on 3.13 and 3.14. The tests load the FFI shared library with `ctypes`.
+- Node uses the Node 24 and 26 builds that `MODULE.bazel` pins, on all
+  eight lanes. `//bindings/node:all_tests` runs the package tests on both
+  lines, through the compiled package and the addon that Bazel built.
+  `//crates/rustleaks-ffi:node_addon_test` calls the addon directly, also
+  with a test addon that can make a callback panic, and
+  `//crates/rustleaks-ffi:node_api_signature_test` compares `src/node/sys.rs`
+  with the Node-API headers of both lines. The consumer type check of the
+  package declarations runs TypeScript 5.7.3 and 6.0.3 on every lane, and
+  7.0.2 only on Linux x86_64.
 - On musl, the binding tests build for `//platforms:linux_<cpu>_musl_c`,
   which selects the LLVM toolchain's musl C library (see
   `bazel/musl_c.bzl`). The Go test programs are static musl executables.
-  The Python tests run a dynamic musl CPython, so the musl lanes install the
-  Ubuntu `musl` package, which provides the musl loader.
+  The Python and Node tests run a dynamic musl CPython or Node, so the musl
+  lanes install the Ubuntu `musl` package, which provides the musl loader.
+  The Node tests also get the pinned Alpine 3.21 runtime libraries, as the
+  next item says.
 - `//bazel/node:all_tests` checks the Node rules in `bazel/node/defs.bzl`
   with the Node 24 and 26 builds that `MODULE.bazel` pins. It compiles a
   small TypeScript package with TypeScript 6.0.3 and runs the output with
@@ -170,9 +181,9 @@ natively:
   test-only tool that scans the fixture files, a few other `testdata` files
   and a file of all generator samples with every built-in rule through core.
   It also scans each text file with CRLF line breaks and without its final
-  line break, and writes the findings as JSON. The Go `TestReferenceFindings` and the Python
-  `reference_test` scan the same inputs and require the same findings in
-  the same order.
+  line break, and writes the findings as JSON. The Go `TestReferenceFindings`, the Python
+  `reference_test` and `//bindings/node:reference_test` scan the same
+  inputs and require the same findings in the same order.
 
 Every lane runs the Node tests on both pinned Node lines, with the npm that
 ships with each:
