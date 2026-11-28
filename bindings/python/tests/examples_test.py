@@ -175,7 +175,9 @@ class ExamplesTest(unittest.TestCase):
         hidden = key_line().rstrip(b"\n") + b"  # rustleaks:allow\n"
         result = run(module, self.write("upload.txt", hidden))
         self.assertEqual((result.code, result.stdout), (1, "line 1: aws-access-token\n"))
-        self.assertEqual(result.stderr, "used 1 finding records\n")
+        # The count depends on the built-in rules; the scan made at least
+        # the one record that it reports.
+        self.assertRegex(result.stderr, r"\Afinding records used: [1-9][0-9]*\n\Z")
         self.assertEqual(run(module, "-", stdin=b"hello\n").code, 0)
         too_long = run(module, self.write("long.txt", b"x" * (module.MAX_INPUT_BYTES + 1)))
         self.assertEqual(too_long.code, 2)

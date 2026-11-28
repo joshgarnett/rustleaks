@@ -68,7 +68,7 @@ def main(argv: list[str]) -> int:
     for finding in result.findings:
         print(f"line {finding.start_line}: {finding.rule_id}")
     # What the scan used, in the units of the budget, to tune the limits.
-    print(f"used {result.usage.finding_records} finding records", file=sys.stderr)
+    print(f"finding records used: {result.usage.finding_records}", file=sys.stderr)
     return 1 if result.findings else 0
 
 
