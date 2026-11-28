@@ -90,7 +90,7 @@ Then run the broader command that fits the change:
 | Prose, links, Clippy, Rustdoc, build and the eight-target compile check | `just check` |
 | Any code | `just test` |
 | Go or Python binding, the C ABI crate or the binding package tools | `just test-go` and `just test-python`, then `just test` |
-| Node package in `bindings/node/`, the Node addon, or Node or TypeScript build rules in `bazel/node/` | `just test-node`, then `just test`; after a change to `docs/user/node.md`, `bazelisk run //bindings/node:readme` |
+| Node package in `bindings/node/`, the Node addon, or Node or TypeScript build rules in `bazel/node/` | `just test-node`, then `just test`. The guide is `docs/user/node.md`; after a change to it, `bazelisk run //bindings/node:readme` writes `bindings/node/README.md` from it |
 | Pinned tools or downloads, such as Node, Go, npm or Alpine pins | `cargo xtask pins check`, then `just ci` |
 | Timers, cancellation, subprocesses, directory traversal, temporary paths or concurrency | `just flake-check` (all ten runs must pass) |
 | Public API, manifests, features, packaged assets or release inputs | `just package-check` |

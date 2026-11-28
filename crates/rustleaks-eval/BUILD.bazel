@@ -54,7 +54,7 @@ rust_binary(
     visibility = ["//visibility:public"],
 )
 
-# Writes the core findings that the Go and Python differential tests
+# Writes the core findings that the Go, Python and Node reference tests
 # compare with. See :binding_reference.
 rust_binary(
     name = "rustleaks_binding_reference",
@@ -71,7 +71,7 @@ rust_binary(
     visibility = ["//visibility:public"],
 )
 
-# The files that the Go and Python differential tests scan: every fixture
+# The files that the Go, Python and Node reference tests scan: every fixture
 # file, which includes binary files and files without a final line break,
 # and a pinned list of text files.
 filegroup(
