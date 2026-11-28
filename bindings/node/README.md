@@ -49,8 +49,8 @@ release yet:
 npm install --save-exact rustleaks@0.3.0-alpha.2
 ```
 
-pnpm, Yarn and Bun install the platform package the same way:
-`pnpm add rustleaks@0.3.0-alpha.2`, `yarn add rustleaks@0.3.0-alpha.2`.
+With pnpm or Yarn: `pnpm add rustleaks@0.3.0-alpha.2` or
+`yarn add rustleaks@0.3.0-alpha.2`. Only npm is tested.
 Do not install with `--omit=optional`, `--no-optional` or
 `--ignore-optional`: those leave the addon out.
 
@@ -538,8 +538,9 @@ freed. The same is true of your input and of the copies the package makes.
 
 ## TypeScript
 
-The package ships its declaration files, built with TypeScript 6.0, and
-works with TypeScript 5.7 and later. Every export, option and error has a
+The package ships its declaration files, built with TypeScript 6.0. The
+tests compile a program against them with TypeScript 5.7, 6.0 and 7.0;
+older releases are not supported. Every export, option and error has a
 doc comment that editors show. The declarations use Node's types, such as
 `AbortSignal`, from `@types/node`, an optional peer dependency. Install it
 and, with TypeScript 6 or later, which no longer loads every `@types`
@@ -561,8 +562,8 @@ await using engine = await createEngine({ allowComments: false });
 const findings: readonly Finding[] = (await engine.scanText("text", options)).findings;
 ```
 
-`await using` needs TypeScript 5.2 or later with `"target"` `es2022` or
-later and the `esnext.disposable` library, which `@types/node` adds.
+`await using` needs the `esnext.disposable` library, which `@types/node`
+adds.
 
 Besides the functions and error classes, the package exports these types:
 `Engine`, `EngineOptions`, `ScanOptions`, `DetectionOptions`, `Budget`,
