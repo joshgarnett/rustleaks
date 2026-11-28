@@ -27,15 +27,15 @@ func run() error {
 	// The key is built at run time so the repository self-scan does not
 	// report this file.
 	input := "string AWSToken = \"AKIA" + "LALEMEL33243OLIB\";\n"
-	findings, err := engine.ScanString(context.Background(), input)
+	result, err := engine.ScanString(context.Background(), input)
 	if err != nil {
 		return err
 	}
-	for _, finding := range findings {
+	for _, finding := range result.Findings {
 		if finding.RuleID == "aws-access-token" {
 			fmt.Printf("found %s on line %d with %d rules loaded\n", finding.RuleID, finding.StartLine, len(engine.Rules()))
 			return nil
 		}
 	}
-	return fmt.Errorf("no aws-access-token finding in %d findings", len(findings))
+	return fmt.Errorf("no aws-access-token finding in %d findings", len(result.Findings))
 }

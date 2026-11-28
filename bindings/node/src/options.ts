@@ -1,0 +1,429 @@
+// Reads and checks the options of createEngine and of each scan. Every
+// option is read once, so a getter or a Proxy runs once, and before any
+// native call. The checked values cross to the addon as numbers in fixed
+// slots of a Float64Array, where NaN means "not set".
+
+import * as os from "node:os";
+import { types } from "node:util";
+
+import { TextEncodingError } from "./errors";
+import type { Budget, BudgetName } from "./types";
+
+/** The longest path, in UTF-8 bytes. The addon checks the same limit. @internal */
+export const MAX_PATH_BYTES = 32_768;
+
+/** The largest worker count that the addon takes. */
+const MAX_WORKERS = 256;
+
+/** The default of maxQueuedBytes. @internal */
+export const DEFAULT_QUEUED_BYTES = 64 * 1024 * 1024;
+
+/** The longest timeout that setTimeout takes. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+const DETECTION_SLOTS = 10;
+const ENGINE_SLOTS = 13;
+
+// The budget fields, in slot order from slot 4, and the names that the
+// result buffer uses for them, from 1.
+/** @internal */
+export const BUDGET_FIELDS: readonly BudgetName[] = [
+  "decodedBytes",
+  "workUnits",
+  "findingRecords",
+  "findingPayloadBytes",
+  "collectedSpans",
+  "normalizationBytes",
+];
+
+const DETECTION_KEYS = ["decodeDepth", "base64Mode", "redaction", "allowComments", "budget"] as const;
+const ENGINE_KEYS = new Set<string>([
+  ...DETECTION_KEYS,
+  "config",
+  "rules",
+  "workers",
+  "maxInputBytes",
+  "maxResultBytes",
+  "maxQueuedBytes",
+]);
+const SCAN_KEYS = new Set<string>([...DETECTION_KEYS, "path", "signal", "timeoutMs"]);
+const BUDGET_KEYS = new Set<string>(BUDGET_FIELDS);
+
+// Intrinsic getters, so that a subclass or an own property of a typed array
+// cannot change what is checked.
+const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype) as object;
+const getBuffer = getter(typedArrayPrototype, "buffer") as (this: Uint8Array) => ArrayBufferLike;
+const getByteLength = getter(typedArrayPrototype, "byteLength") as (this: Uint8Array) => number;
+const getDetached = getter(ArrayBuffer.prototype, "detached") as (this: ArrayBuffer) => boolean;
+const getResizable = getter(ArrayBuffer.prototype, "resizable") as (this: ArrayBuffer) => boolean;
+
+function getter(prototype: object, name: string): () => unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
+  if (descriptor?.get === undefined) {
+    throw new Error(`this Node has no ${name} getter`);
+  }
+  return descriptor.get;
+}
+
+/** The type of a value for an error message, without its contents. @internal */
+export function describe(value: unknown): string {
+  if (value === null) {
+    return "null";
+  }
+  if (Array.isArray(value)) {
+    return "an array";
+  }
+  if (typeof value === "object") {
+    const name = types.isProxy(value) ? undefined : (Object.getPrototypeOf(value) as { constructor?: { name?: unknown } } | null)?.constructor?.name;
+    return typeof name === "string" && name !== "" && name !== "Object" ? `a ${name}` : "an object";
+  }
+  return typeof value === "undefined" ? "undefined" : `a ${typeof value}`;
+}
+
+/** Reads the own and inherited known keys of an options object once. */
+function readOptions(what: string, value: unknown, known: ReadonlySet<string>): Record<string, unknown> {
+  if (value === undefined) {
+    return {};
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new TypeError(`${what} must be an object, not ${describe(value)}`);
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key === "symbol") {
+      continue;
+    }
+    if (!known.has(key)) {
+      throw new TypeError(`${what} has an unknown option ${JSON.stringify(key)}`);
+    }
+  }
+  const options: Record<string, unknown> = {};
+  for (const key of known) {
+    options[key] = (value as Record<string, unknown>)[key];
+  }
+  return options;
+}
+
+function checkWhole(name: string, value: unknown, minimum: number, maximum: number): number {
+  if (typeof value !== "number") {
+    throw new TypeError(`${name} must be a number, not ${describe(value)}`);
+  }
+  if (!Number.isInteger(value) || value < minimum || value > maximum) {
+    throw new RangeError(`${name} must be a whole number from ${minimum} to ${maximum}, not ${value}`);
+  }
+  return value;
+}
+
+/** A limit: a whole number from 0 to MAX_SAFE_INTEGER, or Infinity. */
+function checkLimit(name: string, value: unknown): number {
+  if (value === Infinity) {
+    return value;
+  }
+  if (typeof value !== "number") {
+    throw new TypeError(`${name} must be a number, not ${describe(value)}`);
+  }
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`${name} must be a whole number from 0 to ${Number.MAX_SAFE_INTEGER} or Infinity, not ${value}`);
+  }
+  return value;
+}
+
+function checkBoolean(name: string, value: unknown): boolean {
+  if (typeof value !== "boolean") {
+    throw new TypeError(`${name} must be a boolean, not ${describe(value)}`);
+  }
+  return value;
+}
+
+/** The UTF-16 index of the first lone surrogate of a string. */
+function loneSurrogate(text: string): number {
+  for (let index = 0; index < text.length; index += 1) {
+    const unit = text.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        index += 1;
+        continue;
+      }
+      return index;
+    }
+    if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+/** Rejects a string that UTF-8 cannot encode without replacement. @internal */
+export function checkText(field: string, text: string): void {
+  if (!text.isWellFormed()) {
+    const index = loneSurrogate(text);
+    throw new TextEncodingError(`${field} holds a lone surrogate at index ${index}, which UTF-8 cannot encode`, { field, index });
+  }
+}
+
+/**
+ * Checks that a value is a Uint8Array on an ArrayBuffer that is not
+ * detached, shared or resizable, and returns its length.
+ *
+ * @internal
+ */
+export function checkBytes(name: string, value: unknown): number {
+  if (!types.isUint8Array(value)) {
+    throw new TypeError(`${name} must be a Uint8Array, not ${describe(value)}`);
+  }
+  const buffer = getBuffer.call(value);
+  if (types.isSharedArrayBuffer(buffer)) {
+    throw new TypeError(`${name} must not be a view on a SharedArrayBuffer`);
+  }
+  if (getDetached.call(buffer as ArrayBuffer)) {
+    throw new TypeError(`${name} is a view on a detached ArrayBuffer`);
+  }
+  if (getResizable.call(buffer as ArrayBuffer)) {
+    throw new TypeError(`${name} must not be a view on a resizable ArrayBuffer`);
+  }
+  return getByteLength.call(value);
+}
+
+/** A copy of checked bytes, on a new ArrayBuffer. @internal */
+export function copyBytes(value: Uint8Array): Uint8Array<ArrayBuffer> {
+  return Uint8Array.prototype.slice.call(value) as Uint8Array<ArrayBuffer>;
+}
+
+/** Detection options and the budget, read and checked. */
+interface Detection {
+  decodeDepth?: number;
+  base64Mode?: number;
+  redaction?: number;
+  allowComments?: boolean;
+  budget?: Partial<Record<BudgetName, number>>;
+}
+
+function readBudget(value: unknown): Partial<Record<BudgetName, number>> {
+  const fields = readOptions("budget", value as Budget | undefined, BUDGET_KEYS);
+  const budget: Partial<Record<BudgetName, number>> = {};
+  for (const name of BUDGET_FIELDS) {
+    if (fields[name] !== undefined) {
+      budget[name] = checkLimit(`budget.${name}`, fields[name]);
+    }
+  }
+  return budget;
+}
+
+function readDetection(options: Record<string, unknown>): Detection {
+  const detection: Detection = {};
+  if (options.decodeDepth !== undefined) {
+    detection.decodeDepth = checkWhole("decodeDepth", options.decodeDepth, 0, Number.MAX_SAFE_INTEGER);
+  }
+  if (options.base64Mode !== undefined) {
+    const mode = options.base64Mode;
+    if (typeof mode !== "string") {
+      throw new TypeError(`base64Mode must be a string, not ${describe(mode)}`);
+    }
+    if (mode !== "compatible" && mode !== "extended") {
+      throw new RangeError('base64Mode must be "compatible" or "extended"');
+    }
+    detection.base64Mode = mode === "compatible" ? 0 : 1;
+  }
+  if (options.redaction !== undefined) {
+    detection.redaction = checkWhole("redaction", options.redaction, 0, 100);
+  }
+  if (options.allowComments !== undefined) {
+    detection.allowComments = checkBoolean("allowComments", options.allowComments);
+  }
+  if (options.budget !== undefined) {
+    detection.budget = readBudget(options.budget);
+  }
+  return detection;
+}
+
+function fillDetection(slots: Float64Array, detection: Detection): void {
+  if (detection.decodeDepth !== undefined) {
+    slots[0] = detection.decodeDepth;
+  }
+  if (detection.base64Mode !== undefined) {
+    slots[1] = detection.base64Mode;
+  }
+  if (detection.redaction !== undefined) {
+    slots[2] = detection.redaction;
+  }
+  if (detection.allowComments !== undefined) {
+    slots[3] = detection.allowComments ? 1 : 0;
+  }
+  if (detection.budget !== undefined) {
+    BUDGET_FIELDS.forEach((name, index) => {
+      const limit = detection.budget?.[name];
+      if (limit !== undefined) {
+        slots[4 + index] = limit;
+      }
+    });
+  }
+}
+
+function isEmpty(detection: Detection): boolean {
+  return (
+    detection.decodeDepth === undefined &&
+    detection.base64Mode === undefined &&
+    detection.redaction === undefined &&
+    detection.allowComments === undefined &&
+    (detection.budget === undefined || Object.keys(detection.budget).length === 0)
+  );
+}
+
+let poolSize: number | undefined;
+
+/**
+ * The size of Node's thread pool, as libuv reads UV_THREADPOOL_SIZE when
+ * the pool starts: 4 when unset, the leading decimal number otherwise, 0
+ * as 1, and at most 1,024. Read once, at the first engine: the first engine
+ * build starts the pool if nothing did before, and its size is fixed then.
+ *
+ * @internal
+ */
+export function threadPoolSize(): number {
+  if (poolSize === undefined) {
+    poolSize = parsePoolSize(process.env.UV_THREADPOOL_SIZE);
+  }
+  return poolSize;
+}
+
+/** libuv's reading of UV_THREADPOOL_SIZE, with C atoi and an unsigned int. @internal */
+export function parsePoolSize(value: string | undefined): number {
+  if (value === undefined) {
+    return 4;
+  }
+  const match = /^[\t\n\v\f\r ]*([+-]?)(\d*)/.exec(value);
+  const digits = match?.[2] ?? "";
+  let size = digits === "" ? 0 : Number(digits.slice(0, 20));
+  if (match?.[1] === "-" && size !== 0) {
+    // A negative int read as an unsigned int is above the maximum.
+    size = Infinity;
+  }
+  if (size === 0) {
+    return 1;
+  }
+  return Math.min(size, 1024);
+}
+
+/** The engine options, checked, with the values that the addon takes. @internal */
+export interface EngineRequest {
+  readonly config: string | Uint8Array<ArrayBuffer> | undefined;
+  readonly rules: string[] | undefined;
+  readonly slots: Float64Array;
+  readonly workers: number;
+  readonly maxQueuedBytes: number;
+}
+
+/** Reads and checks the options of createEngine. @internal */
+export function readEngineOptions(value: unknown): EngineRequest {
+  const options = readOptions("options", value, ENGINE_KEYS);
+  let config: string | Uint8Array<ArrayBuffer> | undefined;
+  if (options.config !== undefined) {
+    if (typeof options.config === "string") {
+      checkText("config", options.config);
+      config = options.config;
+    } else if (types.isUint8Array(options.config)) {
+      checkBytes("config", options.config);
+      config = copyBytes(options.config);
+    } else {
+      throw new TypeError(`config must be a string or a Uint8Array, not ${describe(options.config)}`);
+    }
+  }
+  let rules: string[] | undefined;
+  if (options.rules !== undefined) {
+    const list = options.rules;
+    if (!Array.isArray(list)) {
+      throw new TypeError(`rules must be an array of strings, not ${describe(list)}`);
+    }
+    const length = (list as unknown[]).length;
+    rules = [];
+    for (let index = 0; index < length; index += 1) {
+      const id: unknown = (list as unknown[])[index];
+      if (typeof id !== "string") {
+        throw new TypeError(`rules[${index}] must be a string, not ${describe(id)}`);
+      }
+      checkText(`rules[${index}]`, id);
+      rules.push(id);
+    }
+    if (rules.length === 0) {
+      throw new RangeError("rules must name at least one rule; leave it out for every rule");
+    }
+  }
+  const detection = readDetection(options);
+  const pool = threadPoolSize();
+  let workers: number;
+  if (options.workers !== undefined) {
+    const maximum = Math.min(pool, MAX_WORKERS);
+    workers = checkWhole("workers", options.workers, 1, MAX_WORKERS);
+    if (workers > maximum) {
+      throw new RangeError(
+        `workers is ${workers}, more than ${maximum}, the size of Node's thread pool; set UV_THREADPOOL_SIZE before the pool starts to raise it`,
+      );
+    }
+  } else {
+    workers = Math.max(1, Math.min(os.availableParallelism(), pool, 12));
+  }
+  const slots = new Float64Array(ENGINE_SLOTS).fill(Number.NaN);
+  fillDetection(slots, detection);
+  slots[10] = workers;
+  if (options.maxInputBytes !== undefined) {
+    slots[11] = checkLimit("maxInputBytes", options.maxInputBytes);
+  }
+  if (options.maxResultBytes !== undefined) {
+    slots[12] = checkLimit("maxResultBytes", options.maxResultBytes);
+  }
+  const maxQueuedBytes = options.maxQueuedBytes === undefined ? DEFAULT_QUEUED_BYTES : checkLimit("maxQueuedBytes", options.maxQueuedBytes);
+  return { config, rules, slots, workers, maxQueuedBytes };
+}
+
+/** The scan options, checked, with the values that the addon takes. @internal */
+export interface ScanRequest {
+  /** The path for the addon: undefined, a string or a copy of the bytes. */
+  readonly path: string | Uint8Array<ArrayBuffer> | undefined;
+  /** The path that findings report. */
+  readonly findingPath: string | Uint8Array<ArrayBuffer> | undefined;
+  readonly overrides: Float64Array | undefined;
+  readonly signal: AbortSignal | undefined;
+  readonly timeoutMs: number | undefined;
+}
+
+/** Reads and checks the options of a scan. @internal */
+export function readScanOptions(value: unknown): ScanRequest {
+  const options = readOptions("options", value, SCAN_KEYS);
+  let path: string | Uint8Array<ArrayBuffer> | undefined;
+  if (options.path !== undefined) {
+    if (typeof options.path === "string") {
+      checkText("path", options.path);
+      const length = Buffer.byteLength(options.path, "utf8");
+      if (length > MAX_PATH_BYTES) {
+        throw new RangeError(`the path is ${length} bytes, more than the limit of ${MAX_PATH_BYTES} bytes`);
+      }
+      path = options.path === "" ? undefined : options.path;
+    } else if (types.isUint8Array(options.path)) {
+      const length = checkBytes("path", options.path);
+      if (length > MAX_PATH_BYTES) {
+        throw new RangeError(`the path is ${length} bytes, more than the limit of ${MAX_PATH_BYTES} bytes`);
+      }
+      path = length === 0 ? undefined : copyBytes(options.path);
+    } else {
+      throw new TypeError(`path must be a string or a Uint8Array, not ${describe(options.path)}`);
+    }
+  }
+  let signal: AbortSignal | undefined;
+  if (options.signal !== undefined) {
+    if (!(options.signal instanceof AbortSignal)) {
+      throw new TypeError(`signal must be an AbortSignal, not ${describe(options.signal)}`);
+    }
+    signal = options.signal;
+  }
+  let timeoutMs: number | undefined;
+  if (options.timeoutMs !== undefined) {
+    timeoutMs = checkWhole("timeoutMs", options.timeoutMs, 1, MAX_TIMEOUT_MS);
+  }
+  const detection = readDetection(options);
+  let overrides: Float64Array | undefined;
+  if (!isEmpty(detection)) {
+    overrides = new Float64Array(DETECTION_SLOTS).fill(Number.NaN);
+    fillDetection(overrides, detection);
+  }
+  return { path, findingPath: path, overrides, signal, timeoutMs };
+}

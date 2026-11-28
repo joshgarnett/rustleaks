@@ -38,10 +38,10 @@ def keyword_input(engine: rustleaks.Engine) -> bytes:
 
 def work() -> dict[str, object]:
     with rustleaks.Engine(config=DEEP_CONFIG) as engine:
-        deep = [finding.match.decode() for finding in engine.scan(b"xax")]
+        deep = [finding.match.decode() for finding in engine.scan(b"xax").findings]
     with rustleaks.Engine() as engine:
-        findings = engine.scan(keyword_input(engine), path="config/app.env", decode_depth=5)
-    return {"deep": deep, "builtin_scan_returned": isinstance(findings, list)}
+        findings = engine.scan(keyword_input(engine), path="config/app.env", decode_depth=5).findings
+    return {"deep": deep, "builtin_scan_returned": isinstance(findings, tuple)}
 
 
 def child(stack_kib: int) -> int:

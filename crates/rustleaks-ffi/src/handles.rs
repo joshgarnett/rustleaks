@@ -32,7 +32,7 @@ pub const DEFAULT_MAX_INPUT_BYTES: u64 = 10_000_000;
 /// Default finding record budget.
 pub const DEFAULT_MAX_FINDING_RECORDS: u64 = 100_000;
 /// The longest path a scan takes, in bytes. An empty path means no path.
-pub const MAX_PATH_BYTES: usize = 32_768;
+pub use crate::abi::MAX_PATH_BYTES;
 /// Most workers that the default count gives, as in the `rustleaks` command.
 const MAX_DEFAULT_WORKERS: usize = 12;
 /// Estimated search cache bytes that all workers of an engine keep together.
@@ -484,7 +484,7 @@ pub(crate) struct EngineInner {
 #[derive(Debug)]
 pub(crate) struct ScanJob {
     fragment: Fragment,
-    path: Vec<u8>,
+    path: Arc<Vec<u8>>,
     detection: Detection,
     deadline: Option<Instant>,
     cancel: Option<Arc<CancelFlag>>,
@@ -713,12 +713,14 @@ impl EngineHandle {
     }
 
     /// Scans one input. The input and path are copied once, before the scan
-    /// starts, and the deadline counts from this call.
+    /// starts, and the deadline counts from this call. The findings share
+    /// the one copy of the path.
     ///
     /// # Errors
     ///
-    /// Returns `ERROR_INPUT_TOO_LARGE` when the input is over the limit,
-    /// `ERROR_INVALID_ARGUMENT` for a bad scan argument value, and
+    /// Returns `ERROR_INVALID_ARGUMENT` when the path is longer than
+    /// `MAX_PATH_BYTES`, `ERROR_INPUT_TOO_LARGE` when the input is over the
+    /// limit, `ERROR_INVALID_ARGUMENT` for a bad scan argument value, and
     /// `ERROR_PANIC` when the scan panics.
     pub fn scan(
         &self,
@@ -727,6 +729,7 @@ impl EngineHandle {
         cancel: Option<Arc<CancelFlag>>,
     ) -> Result<ResultHandle, FfiError> {
         let deadline = request.deadline_from(Instant::now());
+        check_path(request.path)?;
         self.check_input_size(input.len())?;
         let job = self.job(input.to_vec(), request, cancel, deadline)?;
         match &self.threads {
@@ -770,12 +773,13 @@ impl EngineHandle {
         deadline: Option<Instant>,
     ) -> Result<ScanJob, FfiError> {
         let detection = request.apply(self.inner.detection)?;
-        let (file_path, windows_path) = source_paths(request.path, cfg!(windows));
+        let path = Arc::new(request.path.to_vec());
+        let (file_path, windows_path) = source_paths(&path, cfg!(windows));
         let fragment =
             Fragment::new(input).with_source_paths(file_path, ByteText::default(), windows_path);
         Ok(ScanJob {
             fragment,
-            path: request.path.to_vec(),
+            path,
             detection,
             deadline,
             cancel,
@@ -829,15 +833,19 @@ fn check_input_size(len: usize, max: u64) -> Result<(), FfiError> {
 
 /// Returns the `/`-separated path and, on Windows when the path holds a
 /// `\`, the original path, as `Fragment::with_source_paths` takes them.
-fn source_paths(path: &[u8], windows: bool) -> (ByteText, ByteText) {
+/// Both share `path` when it needs no change.
+fn source_paths(path: &Arc<Vec<u8>>, windows: bool) -> (ByteText, ByteText) {
     if windows && path.contains(&b'\\') {
         let normalized = path
             .iter()
             .map(|byte| if *byte == b'\\' { b'/' } else { *byte })
             .collect::<Vec<_>>();
-        (ByteText::new(normalized), ByteText::new(path.to_vec()))
+        (
+            ByteText::new(normalized),
+            ByteText::from_shared(Arc::clone(path)),
+        )
     } else {
-        (ByteText::new(path.to_vec()), ByteText::default())
+        (ByteText::from_shared(Arc::clone(path)), ByteText::default())
     }
 }
 
@@ -878,7 +886,7 @@ impl PreparedScan {
 pub struct ResultHandle {
     /// The scan outcome, or `None` for a scan that stopped before it started.
     outcome: Option<ScanOutcome>,
-    path: Vec<u8>,
+    path: Arc<Vec<u8>>,
     termination: i32,
     /// Tag views of every finding, built at the first `finding` call. A C
     /// caller only reaches a result through the pointer of its box, so by
@@ -888,7 +896,7 @@ pub struct ResultHandle {
 }
 
 impl ResultHandle {
-    fn new(outcome: ScanOutcome, path: Vec<u8>, termination: i32) -> Self {
+    fn new(outcome: ScanOutcome, path: Arc<Vec<u8>>, termination: i32) -> Self {
         Self {
             outcome: Some(outcome),
             path,
@@ -899,7 +907,7 @@ impl ResultHandle {
 
     /// The result of a scan that stopped before it started: no findings
     /// and zero usage.
-    fn stopped(path: Vec<u8>, termination: i32) -> Self {
+    fn stopped(path: Arc<Vec<u8>>, termination: i32) -> Self {
         Self {
             outcome: None,
             path,
@@ -1018,17 +1026,39 @@ mod tests {
 
     #[test]
     fn windows_paths_keep_the_original_beside_the_slash_form() {
-        let (file, windows) = source_paths(br"config\app.env", true);
+        let backslash = Arc::new(br"config\app.env".to_vec());
+        let (file, windows) = source_paths(&backslash, true);
         assert_eq!(file.as_bytes(), b"config/app.env");
         assert_eq!(windows.as_bytes(), br"config\app.env");
+        assert_eq!(windows.as_bytes().as_ptr(), backslash.as_ptr());
 
-        let (file, windows) = source_paths(b"config/app.env", true);
+        let slash = Arc::new(b"config/app.env".to_vec());
+        let (file, windows) = source_paths(&slash, true);
         assert_eq!(file.as_bytes(), b"config/app.env");
+        assert_eq!(file.as_bytes().as_ptr(), slash.as_ptr());
         assert!(windows.is_empty());
 
-        let (file, windows) = source_paths(br"config\app.env", false);
+        let (file, windows) = source_paths(&backslash, false);
         assert_eq!(file.as_bytes(), br"config\app.env");
+        assert_eq!(file.as_bytes().as_ptr(), backslash.as_ptr());
         assert!(windows.is_empty());
+    }
+
+    #[test]
+    fn path_limit_includes_its_value() {
+        assert_eq!(MAX_PATH_BYTES, 32_768);
+        assert!(check_path(&[]).is_ok());
+        assert!(check_path(&[b'a'; MAX_PATH_BYTES]).is_ok());
+        let error = check_path(&[b'a'; MAX_PATH_BYTES + 1]).unwrap_err();
+        assert_eq!(error.kind(), ERROR_INVALID_ARGUMENT);
+        assert_eq!(
+            error.message(),
+            "the path is 32769 bytes, more than the limit of 32768 bytes"
+        );
+        assert_eq!(
+            check_path_len(MAX_PATH_BYTES + 1).unwrap_err().kind(),
+            ERROR_INVALID_ARGUMENT
+        );
     }
 
     #[test]

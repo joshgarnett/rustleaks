@@ -48,7 +48,7 @@ def as_range(value: list[int] | None) -> range | None:
     return None if value is None else range(value[0], value[1])
 
 
-def compare(got: list[rustleaks.Finding], want: list[dict[str, Any]], path: str) -> list[str]:
+def compare(got: tuple[rustleaks.Finding, ...], want: list[dict[str, Any]], path: str) -> list[str]:
     """The differences between the package findings and the core findings."""
     out = []
     if len(got) != len(want):
@@ -97,7 +97,7 @@ class ReferenceTest(unittest.TestCase):
             rule_count = len(engine.rules())
             for item in inputs:
                 data = content(files[item["path"]], item["variant"])
-                got = engine.scan(data, path=item["path"])
+                got = engine.scan(data, path=item["path"]).findings
                 difference = compare(got, item["findings"], item["path"])
                 if difference:
                     failures.append(f"{item['path']} ({item['variant']}): {difference}")

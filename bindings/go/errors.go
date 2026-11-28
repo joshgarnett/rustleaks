@@ -14,10 +14,30 @@ import (
 // engine of the parent process there.
 var ErrClosed = errors.New("rustleaks: engine is closed")
 
-// ErrInputTooLarge is returned, wrapped with the sizes, for an input longer
-// than the engine's input limit. Test for it with [errors.Is]. See
-// [WithMaxInputBytes].
+// ErrInputTooLarge is what an [*InputTooLargeError] wraps. Test for it with
+// [errors.Is]. See [WithMaxInputBytes].
 var ErrInputTooLarge = errors.New("rustleaks: input is larger than the input limit")
+
+// InputTooLargeError is returned for an input longer than the engine's input
+// limit. The input is never cut or skipped. It wraps [ErrInputTooLarge], so
+// errors.Is(err, ErrInputTooLarge) is true; use [errors.As] to read the
+// sizes.
+type InputTooLargeError struct {
+	// Size is the length of the input in bytes.
+	Size uint64
+	// Limit is the engine's inclusive input limit in bytes, as
+	// [Engine.MaxInputBytes] returns it.
+	Limit uint64
+}
+
+// Error returns the sizes. It never includes the scanned input.
+func (e *InputTooLargeError) Error() string {
+	return ErrInputTooLarge.Error() + ": input is " + strconv.FormatUint(e.Size, 10) +
+		" bytes, more than the limit of " + strconv.FormatUint(e.Limit, 10) + " bytes"
+}
+
+// Unwrap returns [ErrInputTooLarge].
+func (e *InputTooLargeError) Unwrap() error { return ErrInputTooLarge }
 
 // ConfigErrorKind says why [New] could not build an engine.
 type ConfigErrorKind int
@@ -234,16 +254,13 @@ func statusError(op string, status int32) error {
 	return &LibraryError{Kind: libraryKind(status), Op: op, Message: statusText(status)}
 }
 
-// scanError turns the error kind and message of a failed scan into an error.
+// scanError turns the error kind and message of a failed scan into an
+// error. The caller handles errorInputTooLarge, which needs the sizes.
 func scanError(kind int32, message string) error {
-	switch kind {
-	case errorInputTooLarge:
-		return &inputSizeError{message: message}
-	case errorClosed:
+	if kind == errorClosed {
 		return ErrClosed
-	default:
-		return &LibraryError{Kind: libraryKind(kind), Op: "scan", Message: message}
 	}
+	return &LibraryError{Kind: libraryKind(kind), Op: "scan", Message: message}
 }
 
 // libraryKind is the LibraryErrorKind of a native status or error kind.

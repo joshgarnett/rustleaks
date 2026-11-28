@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -47,7 +45,8 @@ type Range struct {
 // slices, maps and exported struct fields. fmt cannot call these methods
 // for a Finding in an unexported struct field, and prints its fields,
 // including the secret. To store or send the secret, copy it into a type of
-// your own. Use [Finding.Redacted] for a copy with the secret masked.
+// your own. Use [WithRedaction] to mask the secret in the findings that a
+// scan returns.
 type Finding struct {
 	// RuleID and Description name the rule that matched.
 	RuleID      string
@@ -187,40 +186,4 @@ func (f Finding) MarshalJSON() ([]byte, error) {
 		Entropy:     f.Entropy,
 		Path:        f.Path,
 	})
-}
-
-// Redacted returns a copy with percent of the secret masked, the same way
-// as [WithRedaction]. Secret keeps its first (100 - percent) percent of bytes,
-// rounded half to even, followed by "...". At 100 or more, Secret becomes
-// REDACTED. The secret is replaced in Match and Line. For a finding in
-// decoded text, which has a tag that starts with "decoded:", the whole Line
-// is replaced, because it holds the secret in encoded form. At 0 or less,
-// Redacted returns an unchanged copy, as WithRedaction(0) masks nothing.
-func (f Finding) Redacted(percent int) Finding {
-	out := f
-	out.Tags = slices.Clone(f.Tags)
-	if percent <= 0 {
-		return out
-	}
-	var replacement string
-	switch {
-	case percent >= 100:
-		replacement = "REDACTED"
-	case f.Secret == "":
-		replacement = ""
-	default:
-		kept := int(math.RoundToEven(float64(len(f.Secret)) * float64(100-percent) / 100))
-		replacement = f.Secret[:kept] + "..."
-	}
-	decoded := slices.ContainsFunc(f.Tags, func(tag string) bool {
-		return strings.HasPrefix(tag, "decoded:")
-	})
-	if decoded {
-		out.Line = replacement
-	} else {
-		out.Line = strings.ReplaceAll(f.Line, f.Secret, replacement)
-	}
-	out.Match = strings.ReplaceAll(f.Match, f.Secret, replacement)
-	out.Secret = replacement
-	return out
 }

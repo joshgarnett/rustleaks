@@ -143,7 +143,7 @@ fn main() {
 
 | Builder method | Meaning |
 | --- | --- |
-| `file_path` | The path reported in `Finding::file`. Path rules and path allowlists test this value. |
+| `file_path` | The path reported in `Finding::file`. Path rules and path allowlists test this value. Pass a `ByteText::from_shared` value to have every finding of the fragment share it instead of holding its own copy. |
 | `start_line` | The line number of the first line. The default is 1, which numbers lines like the CLI. A finding of a rule that has only a `path` pattern has line 0. |
 | `commit`, `commit_metadata` | Git details reported in findings. |
 | `symlink_file` | The link path for a file reached through a symbolic link. |
