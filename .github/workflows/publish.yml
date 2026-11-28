@@ -65,7 +65,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "${CANDIDATE}"
           git fetch --no-tags origin main
           test "$(git rev-parse origin/main)" = "${CANDIDATE}"
-          test -z "$(git status --short)"
+          status="$(git status --short)"
+          test -z "${status}"
           actual_version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "rustleaks-core") | .version')"
           test "${actual_version}" = "${EXPECTED_VERSION}"
       - name: Confirm no static publication credentials are present

@@ -141,7 +141,54 @@ start:
   only.
 
 The release also has one `rustleaks-VERSION-corresponding-source.tar.gz`
-archive with source material for the Linux glibc builds.
+archive with source material for the Linux glibc builds, and the two files
+of the next section.
+
+#### Checking the Go and Python package files
+
+Releases after 0.3.0-alpha.1 also have
+`rustleaks-bindings-VERSION.SHA256SUMS`, with the checksums of the eight
+Python wheels and of the eight native libraries in the Go modules, and
+`rustleaks-bindings-VERSION.attestation.jsonl`, the GitHub attestation
+bundle that names each of those files. The attestation says which workflow
+and commit of this repository built the file.
+
+To check a wheel or a library that pip or Go downloaded, run
+`gh attestation verify` on the file. This example checks a Linux x86_64
+wheel and the Go library of the same platform from the Go module cache:
+
+```sh
+# The release version and its Python form, for example:
+VERSION=1.2.3-beta.1
+PYTHON_VERSION=1.2.3b1
+gh attestation verify "rustleaks-${PYTHON_VERSION}-py3-none-manylinux_2_28_x86_64.whl" \
+  --repo joshgarnett/rustleaks \
+  --signer-workflow joshgarnett/rustleaks/.github/workflows/bindings.yml
+gh attestation verify \
+  "$(go env GOMODCACHE)/github.com/joshgarnett/rustleaks-go/lib/linux-amd64@v${VERSION}/native/librustleaks_ffi.a" \
+  --repo joshgarnett/rustleaks \
+  --signer-workflow joshgarnett/rustleaks/.github/workflows/bindings.yml
+```
+
+`gh attestation verify` finds the attestation online by the file's SHA-256.
+A wheel's digest can have several GitHub attestations, such as the PyPI
+publish attestation; `--signer-workflow` with `bindings.yml` selects the
+build provenance attestation.
+To check without that lookup, download the bundle from the release and add
+`--bundle rustleaks-bindings-VERSION.attestation.jsonl`. On Windows, the Go
+module holds the library as `rustleaks_ffi.dll.gz`; check that file.
+
+Wheels on PyPI also carry a PEP 740 attestation, which says that the
+`publish-python.yml` workflow of this repository uploaded them. To check it,
+install [`pypi-attestations`](https://pypi.org/project/pypi-attestations/)
+and run:
+
+```sh
+pypi-attestations verify pypi --repository https://github.com/joshgarnett/rustleaks \
+  "pypi:rustleaks-${PYTHON_VERSION}-py3-none-manylinux_2_28_x86_64.whl"
+```
+
+pip does not check either attestation when it installs a wheel.
 
 ### Build from source
 

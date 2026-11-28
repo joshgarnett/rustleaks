@@ -64,13 +64,35 @@ Never send vulnerability details to a public issue.
 ## 5. Coordinate disclosure and recovery
 
 - Prepare a GitHub Security Advisory when available. Request a CVE through
-  the advisory when the issue needs one.
-- Coordinate with RustSec when a Rust package is affected. Give factual
-  affected ranges, patched versions, severity reasoning, mitigations, and
-  credits agreed with the reporter.
+  the advisory when the issue needs one. List every affected package in it:
+  the crate `rustleaks-core` (crates.io), the pip package `rustleaks`
+  (PyPI), and the Go module `github.com/joshgarnett/rustleaks-go` with its
+  `lib/<platform>` modules when the native library is affected. Give the
+  versions in each ecosystem's form, such as `0.3.0a1` for pip.
+- Give each advisory database factual affected ranges, patched versions,
+  severity reasoning, mitigations, and credits agreed with the reporter:
+  - Rust: coordinate with RustSec when a Rust package is affected.
+  - Python: a reviewed GitHub advisory reaches OSV, which PyPI's JSON API
+    and `pip-audit` read. Check that the PyPI advisory appears in OSV and in
+    the PyPA advisory database (`pypa/advisory-database`), and file it there
+    if it does not.
+  - Go: `govulncheck` reads only the Go vulnerability database, which is
+    curated separately. Check that the advisory appears there, and report it
+    in `golang/vulndb` if it does not.
 - Yank affected crates.io versions when new installs would create risk.
   Yanking does not delete a version and does not replace a patched release or
   an advisory.
+- Yank an affected PyPI release, with a reason, when new installs would
+  create risk. pip then skips it unless a requirement pins that exact
+  version, so pinned users still get it. A yanked file name can never be
+  uploaded again; publish a fixed release.
+- A Go version cannot be removed or replaced: the checksum database keeps
+  its hashes. Add a `retract` directive for it to `bindings/go/go.mod`,
+  with the reason in a comment on the same line, such as
+  `retract v1.2.3 // Published by mistake.`, and publish a new version,
+  which `go-layout` writes with that directive. Never move, delete or reuse
+  a tag in `joshgarnett/rustleaks-go`; Go users would get a checksum error,
+  not the fix.
 - Tell known downstream users through the least public channel available,
   without credentials or unneeded exploit detail.
 - Restore CI, caches, release permissions and publication only after the

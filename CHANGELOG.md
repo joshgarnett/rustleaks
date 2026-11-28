@@ -42,6 +42,16 @@
   the platform and the next step to take.
 - The PyPI metadata of the Python package adds a `Security Policy` link and
   more classifiers and keywords.
+- Each GitHub release has `rustleaks-bindings-VERSION.SHA256SUMS`, with the
+  checksums of the eight Python wheels and of the native library in each Go
+  platform module, and `rustleaks-bindings-VERSION.attestation.jsonl`, a
+  GitHub build provenance attestation that names each of those files. Check
+  a wheel or a library from the Go module cache with `gh attestation verify
+  FILE --repo joshgarnett/rustleaks`. See [Checking the Go and Python
+  package files](docs/user/getting-started.md#checking-the-go-and-python-package-files).
+- The Python wheels are uploaded to PyPI with PEP 740 attestations, so PyPI
+  shows that `publish-python.yml` in this repository published them. Check
+  one with `pypi-attestations verify pypi`. The 0.3.0a1 wheels have none.
 
 ## [0.3.0-alpha.1] - 2026-11-27
 

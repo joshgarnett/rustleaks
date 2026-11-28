@@ -67,6 +67,8 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
         .map_err(|error| format!("cannot read Go publication workflow: {error}"))?;
     let publish_python = fs::read_to_string(directory.join("publish-python.yml"))
         .map_err(|error| format!("cannot read Python publication workflow: {error}"))?;
+    let bindings = fs::read_to_string(directory.join("bindings.yml"))
+        .map_err(|error| format!("cannot read binding packages workflow: {error}"))?;
     let scorecard = fs::read_to_string(directory.join("scorecard.yml"))
         .map_err(|error| format!("cannot read Scorecard workflow: {error}"))?;
     let codeql = fs::read_to_string(directory.join("codeql.yml"))
@@ -81,6 +83,7 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
     validate_packages_workflow(&packages)?;
     validate_binding_publish_workflow(&publish_go, BindingPublish::Go)?;
     validate_binding_publish_workflow(&publish_python, BindingPublish::Python)?;
+    validate_bindings_workflow(&bindings)?;
     validate_scorecard_workflow(&scorecard)?;
     validate_codeql_workflow(&codeql)?;
     validate_secret_scanning_config(&secret_scanning)?;
@@ -408,7 +411,22 @@ fn validate_github_release_workflow(source: &str) -> Result<(), String> {
         "gh release create \"${tag}\"",
         "--target \"${CANDIDATE}\"",
         "--prerelease",
-        "test \"$(jq '.assets | length' <<<\"${release_json}\")\" = 67",
+        // Only "not found" counts as an absent tag or release.
+        "tag_status=\"$(gh api --include \"repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}\" 2>/dev/null | head -n 1 | awk '{print $2}' || true)\"",
+        "if [[ \"${tag_status}\" != 404 ]]; then",
+        "if release_view=\"$(gh release view \"${tag}\" --repo \"${GITHUB_REPOSITORY}\" --json tagName 2>&1)\"; then",
+        "elif [[ \"${release_view}\" != \"release not found\" ]]; then",
+        "test \"$(find \"${assets}\" -maxdepth 1 -type f | wc -l | tr -d ' ')\" = 69",
+        "test \"$(jq '.assets | length' <<<\"${release_json}\")\" = 69",
+        "            \"rustleaks-bindings-${EXPECTED_VERSION}-packages\"\n          )\n",
+        "--name \"rustleaks-bindings-${EXPECTED_VERSION}-packages\"",
+        "(cd \"${packages}\" && sha256sum --check --strict --quiet SHA256SUMS)",
+        FILE_SET_CHECK,
+        "--signer-workflow \"${GITHUB_REPOSITORY}/.github/workflows/bindings.yml\"",
+        "--bundle \"${packages}/files/rustleaks-bindings-${EXPECTED_VERSION}.attestation.jsonl\"",
+        "done < \"${files}\"",
+        "install -m 0644 \"${bindings}/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS\" \"${assets}/\"",
+        "install -m 0644 \"${bindings}/rustleaks-bindings-${EXPECTED_VERSION}.attestation.jsonl\" \"${assets}/\"",
         "test \"$(jq -r '.prerelease' <<<\"${release_json}\")\" = \"${prerelease}\"",
         "install -m 0644 \"${bundle}/${stem}.deb\" \"${assets}/\"",
         "install -m 0644 \"${bundle}/${stem}.rpm\" \"${assets}/\"",
@@ -713,6 +731,21 @@ fn published_native_bindings(platform: &str) -> &'static [&'static str] {
 /// its `SHA256SUMS` lists.
 const FILE_SET_CHECK: &str = "diff <(cd \"${packages}\" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\\./||' | LC_ALL=C sort) \\\n            <(awk '{print $2}' \"${packages}/SHA256SUMS\" | LC_ALL=C sort)";
 
+/// The pinned action that signs the PyPI publish attestation of a wheel.
+const ATTEST_ACTION: &str = "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2";
+
+/// The platform tags of the eight wheels.
+const WHEEL_TAGS: &[&str] = &[
+    "manylinux_2_28_x86_64",
+    "manylinux_2_28_aarch64",
+    "musllinux_1_2_x86_64",
+    "musllinux_1_2_aarch64",
+    "macosx_14_0_x86_64",
+    "macosx_14_0_arm64",
+    "win_amd64",
+    "win_arm64",
+];
+
 /// How a binding publication workflow decides whether the GitHub release
 /// must be a pre-release: exactly as `release.yml` creates it.
 const BINDING_PRERELEASE: &str = "          if [[ \"${EXPECTED_VERSION}\" = *-* ]]; then
@@ -739,7 +772,7 @@ const GO_PUBLISH_CHECKOUT: &[&str] = &[
     "          if [[ -z \"${EXPECTED_HEAD}\" ]]; then\n",
     "            git init --quiet --initial-branch=main \"${checkout}\"\n            git -C \"${checkout}\" remote add origin https://github.com/joshgarnett/rustleaks-go.git\n          else\n            git clone --branch main https://github.com/joshgarnett/rustleaks-go.git \"${checkout}\"\n",
     "            test \"$(git -C \"${checkout}\" rev-parse HEAD)\" = \"${EXPECTED_HEAD}\"\n            git -C \"${checkout}\" rm -r --quiet --ignore-unmatch -- .\n          fi\n",
-    "            test -z \"$(git -C \"${checkout}\" ls-remote origin)\"\n          fi\n",
+    "            remote_refs=\"$(git -C \"${checkout}\" ls-remote origin)\"\n            test -z \"${remote_refs}\"\n          fi\n",
     "          refs=(HEAD:refs/heads/main)\n",
 ];
 
@@ -846,6 +879,20 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 "test \"$(git -C \"${checkout}\" rev-parse HEAD)\" = \"${EXPECTED_HEAD}\"",
                 "already has a tag for v${EXPECTED_VERSION}",
                 "https://sum.golang.org/lookup/",
+                // The mirror can keep a failed first fetch for about 30
+                // minutes, so the lookups share one longer deadline, retry
+                // only the missing modules, and log each failure's status
+                // and body.
+                "deadline=$((SECONDS + 45 * 60))",
+                "pending=(\"${modules[@]}\")",
+                "--output \"${lookup}\" --write-out '%{http_code}'",
+                "printf '%s: HTTP %s\\n' \"${module}\" \"${status}\"",
+                "head -c 2000 \"${lookup}\" | sed 's/^/| /'",
+                "--connect-timeout 20 --max-time 120",
+                "missing+=(\"${module}\")",
+                "pending=(\"${missing[@]}\")",
+                "if ((SECONDS + 30 > deadline)); then",
+                "grep -qxF \"${expected}\" \"${lookup}\"",
                 // A Go module version is a semantic version; a capital
                 // letter would need escaping in the module proxy.
                 "[[ \"${EXPECTED_VERSION}\" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9a-z.-]+)?$ ]]",
@@ -862,6 +909,9 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 ("attestations:", 0),
                 ("if [[ -z \"${EXPECTED_HEAD}\" ]]; then", 2),
                 ("EXPECTED_HEAD: ${{ needs.check.outputs.head }}", 2),
+                ("sleep 30", 1),
+                ("curl --fail", 0),
+                ("timeout-minutes: 60", 1),
             ],
         ),
         BindingPublish::Python => (
@@ -877,7 +927,20 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 "[[ \"${EXPECTED_VERSION}\" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+(-(alpha|beta|rc)\\.[0-9]+)?$ ]]",
                 "test \"${cargo_version}\" = \"${EXPECTED_VERSION}\"",
                 "[[ \"${python_version}\" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+((a|b|rc)[0-9]+)?$ ]]",
+                // pyproject.toml holds the PEP 440 form of the input.
+                "          expected_python=\"${EXPECTED_VERSION/-alpha./a}\"\n          expected_python=\"${expected_python/-beta./b}\"\n          expected_python=\"${expected_python/-rc./rc}\"\n          test \"${python_version}\" = \"${expected_python}\"\n",
                 "printf 'python=%s\\n' \"${python_version}\" >> \"${GITHUB_OUTPUT}\"",
+                // PEP 740: each wheel is uploaded with its publish
+                // attestation, which PyPI verifies, and every published
+                // wheel must have provenance from this workflow.
+                "      attestations: write\n      contents: read\n      id-token: write\n",
+                "predicate: \"{}\"",
+                "\"https://github.com/joshgarnett/rustleaks/.github/workflows/publish-python.yml@refs/heads/main\" >/dev/null\n          done\n          identity=",
+                "https://upload.pypi.org/legacy/ \"${!bundle}\"",
+                "--header 'Accept: application/vnd.pypi.simple.v1+json'",
+                "(.provenance | type) == \"string\")] | length' \"${index}\")\" = 8",
+                "'[{\"kind\":\"GitHub\",\"repository\":\"joshgarnett/rustleaks\",\"workflow\":\"publish-python.yml\"}]'",
+                "test \"$(jq '[.attestation_bundles[].attestations[]] | length' \"${provenance}\")\" = 1",
                 "test -f \"${packages}/wheels/rustleaks-${PYTHON_VERSION}-py3-none-${tag}.whl\"",
                 "\"https://pypi.org/pypi/rustleaks/${PYTHON_VERSION}/json\"",
                 "test \"$(jq -r '.info.version' \"${metadata}\")\" = \"${PYTHON_VERSION}\"",
@@ -888,11 +951,34 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 (FILE_SET_CHECK, 1),
                 ("gh attestation verify", 1),
                 ("id-token: write", 1),
+                ("attestations: write", 1),
                 ("upload.py upload", 1),
-                ("PYTHON_VERSION: ${{ steps.version.outputs.python }}", 2),
+                ("upload.py attestation", 1),
+                ("PYTHON_VERSION: ${{ steps.version.outputs.python }}", 3),
+                (ATTEST_ACTION, 8),
+                (
+                    "predicate-type: https://docs.pypi.org/attestations/publish/v1",
+                    8,
+                ),
             ],
         ),
     };
+    if let BindingPublish::Python = kind {
+        for tag in WHEEL_TAGS {
+            for needle in [
+                format!(
+                    "        id: pypi-{tag}\n        uses: {ATTEST_ACTION}\n        with:\n          subject-path: ${{{{ runner.temp }}}}/packages/wheels/rustleaks-${{{{ steps.version.outputs.python }}}}-py3-none-{tag}.whl\n          predicate-type: https://docs.pypi.org/attestations/publish/v1\n"
+                ),
+                format!("BUNDLE_{tag}: ${{{{ steps.pypi-{tag}.outputs.bundle-path }}}}"),
+            ] {
+                if !source.contains(&needle) {
+                    return Err(format!(
+                        "{context} omits the PEP 740 attestation of the {tag} wheel: {needle:?}"
+                    ));
+                }
+            }
+        }
+    }
     for needle in required {
         if !source.contains(needle) {
             return Err(format!("{context} omits required boundary {needle:?}"));
@@ -925,6 +1011,12 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 ));
             }
         }
+        // The job outlasts the 45 minute lookup deadline.
+        if !workflow_job(source, "verify")?.contains("\n    timeout-minutes: 60\n") {
+            return Err(format!(
+                "{context} verify job must have a 60 minute timeout"
+            ));
+        }
     }
     if !protected.contains("environment: release") {
         return Err(format!(
@@ -939,6 +1031,86 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
         return Err(format!(
             "{context} must keep {credential:?} in its protected job"
         ));
+    }
+    Ok(())
+}
+
+/// Checks the attestations of `bindings.yml`: when the release dry run sets
+/// `attest`, every wheel gets a PyPI publish attestation, every wheel and
+/// native library is a subject of a build provenance attestation, and the
+/// artifact's `SHA256SUMS`, written after those bundles so that it lists
+/// them, is attested last.
+fn validate_bindings_workflow(source: &str) -> Result<(), String> {
+    let context = "binding packages workflow";
+    let layout = workflow_job(source, "layout")?;
+    for needle in [
+        "files=\"${work}/out/files/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS\"",
+        "(cd \"${work}/out/wheels\" && sha256sum -- *.whl) > \"${files}\"",
+        "(cd \"${work}/out/rustleaks-go\" && sha256sum -- \"${libraries[@]}\") >> \"${files}\"",
+        "test \"$(wc -l < \"${files}\")\" = 16",
+        "subject-checksums: ${{ runner.temp }}/bindings/out/files/rustleaks-bindings-${{ inputs.version }}.SHA256SUMS",
+        "install -m 0644 \"${FILES_BUNDLE}\" \"${bundle}\"",
+        "done < \"${out}/files/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS\"",
+        "--signer-workflow \"${GITHUB_REPOSITORY}/.github/workflows/bindings.yml\"",
+        "kept=\"${out}/pypi-attestations/$(basename \"${wheel}\").sigstore.json\"",
+        "python3 -I release/python/upload.py attestation \"${wheel}\" \"${kept}\"",
+        "\"https://github.com/${GITHUB_REPOSITORY}/.github/workflows/bindings.yml@refs/heads/main\"",
+        "subject-path: ${{ runner.temp }}/bindings/out/SHA256SUMS",
+        "find . -type f ! -name 'SHA256SUMS*'",
+    ] {
+        if !layout.contains(needle) {
+            return Err(format!("{context} layout job omits {needle:?}"));
+        }
+    }
+    for tag in WHEEL_TAGS {
+        for needle in [
+            format!(
+                "        if: inputs.attest\n        id: pypi-{tag}\n        uses: {ATTEST_ACTION}\n        with:\n          subject-path: ${{{{ runner.temp }}}}/bindings/out/wheels/rustleaks-${{{{ steps.layout.outputs.python }}}}-py3-none-{tag}.whl\n          predicate-type: https://docs.pypi.org/attestations/publish/v1\n"
+            ),
+            format!("BUNDLE_{tag}: ${{{{ steps.pypi-{tag}.outputs.bundle-path }}}}"),
+        ] {
+            if !layout.contains(&needle) {
+                return Err(format!(
+                    "{context} omits the PEP 740 attestation of the {tag} wheel: {needle:?}"
+                ));
+            }
+        }
+    }
+    for (needle, expected) in [
+        (ATTEST_ACTION, 8),
+        (
+            "predicate-type: https://docs.pypi.org/attestations/publish/v1",
+            8,
+        ),
+        (
+            "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2",
+            2,
+        ),
+        ("if: inputs.attest\n", 12),
+        ("gh attestation verify", 2),
+    ] {
+        let actual = source.matches(needle).count();
+        if actual != expected {
+            return Err(format!(
+                "{context} contains {actual} instances of {needle:?}; expected {expected}"
+            ));
+        }
+    }
+    let position = |step: &str| {
+        layout
+            .find(&format!("      - name: {step}\n"))
+            .ok_or_else(|| format!("{context} layout job omits the step {step:?}"))
+    };
+    let files = position("Verify and retain the file attestations")?;
+    let sums = position("Write the checksums")?;
+    let attest = position("Attest the checksums")?;
+    if !(files < sums && sums < attest) {
+        return Err(format!(
+            "{context} must write SHA256SUMS after the file attestations and attest it after that"
+        ));
+    }
+    if layout[sums..attest].contains("if: inputs.attest") {
+        return Err(format!("{context} must write SHA256SUMS in every run"));
     }
     Ok(())
 }
@@ -1264,6 +1436,37 @@ fn validate_workflow(
             return Err(format!(
                 "{} contains forbidden workflow text {forbidden:?}",
                 path.display()
+            ));
+        }
+    }
+    // `set -e` does not see a command that fails inside the arguments of
+    // `test`, so `test -z "$(command)"` passes when the command fails and
+    // prints nothing, and `test -n "$(command)"` hides the failure in the
+    // result. Assign the output to a variable first.
+    for unchecked in [
+        "test -z \"$(",
+        "[[ -z \"$(",
+        "[ -z \"$(",
+        "test -n \"$(",
+        "[[ -n \"$(",
+        "[ -n \"$(",
+    ] {
+        if let Some(index) = source.lines().position(|line| line.contains(unchecked)) {
+            return Err(format!(
+                "{}:{} tests the output of a command inside {unchecked:?}, so a failure of the command is not seen; assign it to a variable first",
+                path.display(),
+                index + 1
+            ));
+        }
+    }
+    // An existence check such as `if gh api ... >/dev/null 2>&1; then` reads
+    // every failure of the command as "absent". Check the status instead.
+    for hidden in [">/dev/null 2>&1; then", "&>/dev/null; then"] {
+        if let Some(index) = source.lines().position(|line| line.contains(hidden)) {
+            return Err(format!(
+                "{}:{} hides every failure of a condition with {hidden:?}; check for the expected status instead",
+                path.display(),
+                index + 1
             ));
         }
     }
@@ -1642,6 +1845,66 @@ mod tests {
             &mut BTreeSet::new(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn rejects_tests_of_unchecked_command_output() {
+        for run in [
+            "test -z \"$(git status --short)\"",
+            "test -n \"$(git ls-remote origin)\"",
+            "[[ -z \"$(git status --short)\" ]]",
+            "if [[ -n \"$(git status --short)\" ]]; then exit 1; fi",
+            "[ -z \"$(git status --short)\" ]",
+            "[ -n \"$(git status --short)\" ]",
+        ] {
+            let job =
+                format!("    permissions:\n      contents: read\n    steps:\n      - run: {run}\n");
+            let error = validate_workflow(
+                Path::new("test.yml"),
+                &checkout_workflow(&job),
+                &mut BTreeSet::new(),
+            )
+            .unwrap_err();
+            assert!(error.contains("assign it to a variable first"), "{error}");
+        }
+        validate_workflow(
+            Path::new("test.yml"),
+            &checkout_workflow(
+                "    permissions:\n      contents: read\n    steps:\n      - run: |\n          status=\"$(git status --short)\"\n          test -z \"${status}\"\n",
+            ),
+            &mut BTreeSet::new(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn rejects_existence_checks_that_hide_failures() {
+        for run in [
+            "if gh api repos/o/r/git/ref/tags/v1 >/dev/null 2>&1; then exit 1; fi",
+            "if gh release view v1 &>/dev/null; then exit 1; fi",
+        ] {
+            let job =
+                format!("    permissions:\n      contents: read\n    steps:\n      - run: {run}\n");
+            let error = validate_workflow(
+                Path::new("test.yml"),
+                &checkout_workflow(&job),
+                &mut BTreeSet::new(),
+            )
+            .unwrap_err();
+            assert!(error.contains("check for the expected status"), "{error}");
+        }
+        let release = github_release_fixture();
+        for (before, after) in [
+            ("if [[ \"${tag_status}\" != 404 ]]; then", "if false; then"),
+            (
+                "elif [[ \"${release_view}\" != \"release not found\" ]]; then",
+                "elif false; then",
+            ),
+        ] {
+            assert!(release.contains(before), "release.yml omits {before:?}");
+            let changed = release.replacen(before, after, 1);
+            assert!(validate_github_release_workflow(&changed).is_err());
+        }
     }
 
     #[test]
@@ -2099,9 +2362,10 @@ mod tests {
                 "if [[ -z \"${head:-}\" ]]; then",
             ),
             ("--initial-branch=main", "--initial-branch=master"),
+            ("test -z \"${remote_refs}\"", "true"),
             (
-                "test -z \"$(git -C \"${checkout}\" ls-remote origin)\"",
-                "true",
+                "remote_refs=\"$(git -C \"${checkout}\" ls-remote origin)\"",
+                "remote_refs=\"$(git -C \"${checkout}\" ls-remote origin || true)\"",
             ),
             (
                 "test \"$(git -C \"${checkout}\" rev-parse HEAD)\" = \"${EXPECTED_HEAD}\"",
@@ -2115,6 +2379,45 @@ mod tests {
             (
                 "            git init --quiet",
                 "            git clone --branch main https://github.com/joshgarnett/rustleaks-go.git \"${checkout}\" || git init --quiet",
+            ),
+        ] {
+            assert!(go.contains(before), "publish-go.yml omits {before:?}");
+            let changed = go.replacen(before, after, 1);
+            assert!(
+                validate_binding_publish_workflow(&changed, BindingPublish::Go).is_err(),
+                "publish-go.yml accepted {after:?} in place of {before:?}"
+            );
+        }
+        // The checksum database wait outlasts the mirror's 30 minute cache
+        // of a failed fetch, retries only missing modules and logs why.
+        for (before, after) in [
+            (
+                "deadline=$((SECONDS + 45 * 60))",
+                "deadline=$((SECONDS + 5 * 60))",
+            ),
+            ("    timeout-minutes: 60\n", "    timeout-minutes: 30\n"),
+            ("            sleep 30\n", "            sleep 10\n"),
+            (
+                "            pending=(\"${missing[@]}\")\n",
+                "            pending=(\"${modules[@]}\")\n",
+            ),
+            (
+                "              status=\"$(curl --silent",
+                "              status=\"$(curl --fail --silent",
+            ),
+            (
+                "                  head -c 2000 \"${lookup}\" | sed 's/^/| /'\n",
+                "",
+            ),
+            (
+                "head -c 2000 \"${lookup}\" | sed 's/^/| /'",
+                "head -c 2000 \"${lookup}\"",
+            ),
+            ("--connect-timeout 20 --max-time 120 ", ""),
+            ("                missing+=(\"${module}\")\n", ""),
+            (
+                "                grep -qxF \"${expected}\" \"${lookup}\"\n",
+                "                true\n",
             ),
         ] {
             assert!(go.contains(before), "publish-go.yml omits {before:?}");
@@ -2151,6 +2454,44 @@ mod tests {
                 "          PYTHON_VERSION: ${{ steps.version.outputs.python }}\n",
                 "          PYTHON_VERSION: ${{ inputs.version }}\n",
             ),
+            (
+                "test \"${python_version}\" = \"${expected_python}\"",
+                "true",
+            ),
+            (
+                "expected_python=\"${expected_python/-rc./rc}\"",
+                "expected_python=\"${expected_python}\"",
+            ),
+            // Each wheel goes up with its PEP 740 attestation.
+            ("      attestations: write\n", ""),
+            (
+                "https://upload.pypi.org/legacy/ \"${!bundle}\"",
+                "https://upload.pypi.org/legacy/",
+            ),
+            (
+                "-py3-none-win_arm64.whl\n          predicate-type: https://docs.pypi.org/attestations/publish/v1",
+                "-py3-none-win_arm64.whl\n          predicate-type: https://slsa.dev/provenance/v1",
+            ),
+            (
+                "rustleaks-${{ steps.version.outputs.python }}-py3-none-macosx_14_0_arm64.whl\n",
+                "rustleaks-${{ steps.version.outputs.python }}-py3-none-*.whl\n",
+            ),
+            (
+                "BUNDLE_musllinux_1_2_x86_64: ${{ steps.pypi-musllinux_1_2_x86_64.outputs.bundle-path }}",
+                "BUNDLE_musllinux_1_2_x86_64: ${{ steps.pypi-musllinux_1_2_aarch64.outputs.bundle-path }}",
+            ),
+            (
+                "\"https://github.com/joshgarnett/rustleaks/.github/workflows/publish-python.yml@refs/heads/main\" >/dev/null\n",
+                "\"https://github.com/joshgarnett/rustleaks/.github/workflows/publish-python.yml@refs/heads/main\" >/dev/null || true\n",
+            ),
+            (
+                "test \"$(jq '[.attestation_bundles[].attestations[]] | length' \"${provenance}\")\" = 1",
+                "true",
+            ),
+            (
+                "\"workflow\":\"publish-python.yml\"}]'",
+                "\"workflow\":\"other.yml\"}]'",
+            ),
         ] {
             assert!(
                 python.contains(before),
@@ -2160,6 +2501,60 @@ mod tests {
             assert!(
                 validate_binding_publish_workflow(&changed, BindingPublish::Python).is_err(),
                 "publish-python.yml accepted {after:?} in place of {before:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn binding_packages_attest_each_user_file_and_wheel() {
+        use super::validate_bindings_workflow;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = std::fs::read_to_string(root.join(".github/workflows/bindings.yml"))
+            .expect("read binding packages workflow");
+        validate_bindings_workflow(&source).unwrap();
+        let reordered = {
+            let start = source.find("      - name: Write the checksums\n").unwrap();
+            let end = source.find("      - name: Attest the checksums\n").unwrap();
+            let step = &source[start..end];
+            let without = source.replacen(step, "", 1);
+            let files = without
+                .find("      - name: Attest each wheel and native library\n")
+                .unwrap();
+            format!("{}{step}{}", &without[..files], &without[files..])
+        };
+        assert!(validate_bindings_workflow(&reordered).is_err());
+        for (before, after) in [
+            (
+                "subject-checksums: ${{ runner.temp }}/bindings/out/files/",
+                "subject-path: ${{ runner.temp }}/bindings/out/files/",
+            ),
+            ("test \"$(wc -l < \"${files}\")\" = 16", "true"),
+            (
+                "-py3-none-win_amd64.whl\n          predicate-type: https://docs.pypi.org/attestations/publish/v1",
+                "-py3-none-win_amd64.whl\n          predicate-type: https://slsa.dev/provenance/v1",
+            ),
+            (
+                "        if: inputs.attest\n        id: pypi-manylinux_2_28_aarch64\n",
+                "        id: pypi-manylinux_2_28_aarch64\n",
+            ),
+            (
+                "      - name: Write the checksums\n        run:",
+                "      - name: Write the checksums\n        if: inputs.attest\n        run:",
+            ),
+            (
+                "python3 -I release/python/upload.py attestation \"${wheel}\" \"${kept}\"",
+                "true \"${wheel}\" \"${kept}\"",
+            ),
+            (
+                "          done < \"${out}/files/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS\"\n",
+                "          done < /dev/null\n",
+            ),
+        ] {
+            assert!(source.contains(before), "bindings.yml omits {before:?}");
+            let changed = source.replacen(before, after, 1);
+            assert!(
+                validate_bindings_workflow(&changed).is_err(),
+                "bindings.yml accepted {after:?} in place of {before:?}"
             );
         }
     }
