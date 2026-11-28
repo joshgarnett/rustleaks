@@ -62,7 +62,7 @@ async function main(args) {
     console.log(`line ${finding.startLine}: ${finding.ruleId}`);
   }
   // What the scan used, in the units of the budget, to tune the limits.
-  console.error(`used ${result.usage.findingRecords} finding records`);
+  console.error(`finding records used: ${result.usage.findingRecords}`);
   return result.findings.length > 0 ? 1 : 0;
 }
 

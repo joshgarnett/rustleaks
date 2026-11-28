@@ -287,6 +287,10 @@ test("the example programs run", async () => {
   assert.ok(!child.stdout.includes(awsKey()));
   child = await run("scan_file", ["-"], "nothing\n");
   assert.deepEqual([child.code, child.stdout, child.stderr], [0, "", ""]);
+  // Standard input is scanned as bytes: two bytes that are not UTF-8 move
+  // the column by two, not by the six of two replacement characters.
+  child = await run("scan_file", ["-"], Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(secret)]));
+  assert.deepEqual([child.code, child.stdout, child.stderr], [1, "-:1:23: aws-access-token\n", ""]);
   child = await run("scan_file", [path.join(folder, "missing")]);
   assert.equal(child.code, 2);
   assert.match(child.stderr, /^cannot read /);
@@ -300,7 +304,9 @@ test("the example programs run", async () => {
   child = await run("untrusted_input", ["-"], `${secret.trimEnd()} # rustleaks:allow\n`);
   assert.equal(child.code, 1, child.stderr);
   assert.equal(child.stdout, "line 1: aws-access-token\n");
-  assert.equal(child.stderr, "used 1 finding records\n");
+  // The count depends on the built-in rules; the allow comment is ignored,
+  // so the scan made at least the one record that it reports.
+  assert.match(child.stderr, /^finding records used: [1-9]\d*\n$/);
   child = await run("untrusted_input", ["-"], secret.repeat(1_001));
   assert.equal(child.code, 3, child.stderr);
   assert.equal(child.stderr, "incomplete: the findingRecords budget ran out\n");

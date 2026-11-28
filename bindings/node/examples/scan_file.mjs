@@ -7,7 +7,7 @@
 // when it finds a secret, 0 when it finds none and 2 when it cannot scan.
 
 import { readFile } from "node:fs/promises";
-import { text } from "node:stream/consumers";
+import { buffer } from "node:stream/consumers";
 
 import { createEngine, InputTooLargeError } from "rustleaks";
 
@@ -19,7 +19,7 @@ async function main(args) {
   const [path] = args;
   let data;
   try {
-    data = path === "-" ? Buffer.from(await text(process.stdin)) : await readFile(path);
+    data = path === "-" ? await buffer(process.stdin) : await readFile(path);
   } catch (error) {
     console.error(`cannot read ${path}: ${error.message}`);
     return 2;
