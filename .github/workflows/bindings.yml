@@ -4,7 +4,9 @@ name: Binding Packages
 # a user would, on each of the eight native lanes. It publishes nothing and
 # uses no credential. The release dry run calls it with `attest` set, so the
 # checksums of its packages carry a build provenance attestation that the
-# publish workflows check. The weekly workflow and a run by hand do not
+# publish workflows check, each wheel and native library carries one that
+# users can check, and each wheel also gets a PyPI publish attestation for
+# the PEP 740 conversion check. The weekly workflow and a run by hand do not
 # attest.
 #
 # 1. Each lane builds its optimized native library and its wheel.
@@ -26,7 +28,7 @@ on:
         required: true
         type: string
       attest:
-        description: Attest the checksums of the packages. Only the release dry run sets it.
+        description: Attest the packages, their checksums and each user file. Only the release dry run sets it.
         required: false
         type: boolean
         default: false
@@ -223,7 +225,8 @@ jobs:
           rust-components: ""
           install-just: "false"
           install-bazelisk: "false"
-      - name: Write the layout, the proxy and the checksums
+      - name: Write the layout, the proxy and the file checksums
+        id: layout
         working-directory: rustleaks
         env:
           EXPECTED_VERSION: ${{ inputs.version }}
@@ -241,11 +244,151 @@ jobs:
           cargo xtask bindings go-proxy "${work}/out/rustleaks-go" "${work}/out/proxy"
           test "$(find "${work}/wheels" -name '*.whl' | wc -l)" = 8
           mv "${work}/wheels" "${work}/out/wheels"
-          # SHA256SUMS lists every file of the artifact: the rustleaks-go
-          # layout, the module proxy and the wheels.
-          (cd "${work}/out" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS)
-          cat "${work}/out/SHA256SUMS"
+          # The checksums of the files that users get: each wheel by its
+          # file name, and each native library by its path in the Go
+          # module. The release publishes this list and its attestation.
+          files="${work}/out/files/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS"
+          mkdir -p "${work}/out/files"
+          (cd "${work}/out/wheels" && sha256sum -- *.whl) > "${files}"
+          libraries=()
+          for platform in linux-amd64 linux-arm64 linux-amd64-musl linux-arm64-musl darwin-amd64 darwin-arm64; do
+            libraries+=("lib/${platform}/native/librustleaks_ffi.a")
+          done
+          libraries+=(lib/windows-amd64/rustleaks_ffi.dll.gz lib/windows-arm64/rustleaks_ffi.dll.gz)
+          (cd "${work}/out/rustleaks-go" && sha256sum -- "${libraries[@]}") >> "${files}"
+          test "$(wc -l < "${files}")" = 16
+          cat "${files}"
           cat "${work}/out/rustleaks-go/go.sum"
+          python_version="$(cargo xtask bindings python-version "${EXPECTED_VERSION}")"
+          printf 'python=%s\n' "${python_version}" >> "${GITHUB_OUTPUT}"
+      # The release dry run signs each wheel with the PyPI publish predicate,
+      # as Publish Python Package does, so that the conversion to a PEP 740
+      # attestation can be checked before a release. PyPI accepts only the
+      # attestations of Publish Python Package itself.
+      - name: Attest the manylinux_2_28_x86_64 wheel for PyPI
+        if: inputs.attest
+        id: pypi-manylinux_2_28_x86_64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-manylinux_2_28_x86_64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the manylinux_2_28_aarch64 wheel for PyPI
+        if: inputs.attest
+        id: pypi-manylinux_2_28_aarch64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-manylinux_2_28_aarch64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the musllinux_1_2_x86_64 wheel for PyPI
+        if: inputs.attest
+        id: pypi-musllinux_1_2_x86_64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-musllinux_1_2_x86_64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the musllinux_1_2_aarch64 wheel for PyPI
+        if: inputs.attest
+        id: pypi-musllinux_1_2_aarch64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-musllinux_1_2_aarch64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the macosx_14_0_x86_64 wheel for PyPI
+        if: inputs.attest
+        id: pypi-macosx_14_0_x86_64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-macosx_14_0_x86_64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the macosx_14_0_arm64 wheel for PyPI
+        if: inputs.attest
+        id: pypi-macosx_14_0_arm64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-macosx_14_0_arm64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the win_amd64 wheel for PyPI
+        if: inputs.attest
+        id: pypi-win_amd64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-win_amd64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the win_arm64 wheel for PyPI
+        if: inputs.attest
+        id: pypi-win_arm64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-win_arm64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest each wheel and native library
+        if: inputs.attest
+        id: attest-files
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/bindings/out/files/rustleaks-bindings-${{ inputs.version }}.SHA256SUMS
+      - name: Verify and retain the file attestations
+        if: inputs.attest
+        working-directory: rustleaks
+        env:
+          BUNDLE_manylinux_2_28_x86_64: ${{ steps.pypi-manylinux_2_28_x86_64.outputs.bundle-path }}
+          BUNDLE_manylinux_2_28_aarch64: ${{ steps.pypi-manylinux_2_28_aarch64.outputs.bundle-path }}
+          BUNDLE_musllinux_1_2_x86_64: ${{ steps.pypi-musllinux_1_2_x86_64.outputs.bundle-path }}
+          BUNDLE_musllinux_1_2_aarch64: ${{ steps.pypi-musllinux_1_2_aarch64.outputs.bundle-path }}
+          BUNDLE_macosx_14_0_x86_64: ${{ steps.pypi-macosx_14_0_x86_64.outputs.bundle-path }}
+          BUNDLE_macosx_14_0_arm64: ${{ steps.pypi-macosx_14_0_arm64.outputs.bundle-path }}
+          BUNDLE_win_amd64: ${{ steps.pypi-win_amd64.outputs.bundle-path }}
+          BUNDLE_win_arm64: ${{ steps.pypi-win_arm64.outputs.bundle-path }}
+          CANDIDATE: ${{ inputs.candidate }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          FILES_BUNDLE: ${{ steps.attest-files.outputs.bundle-path }}
+          GH_TOKEN: ${{ github.token }}
+          PYTHON_VERSION: ${{ steps.layout.outputs.python }}
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/bindings/out"
+          bundle="${out}/files/rustleaks-bindings-${EXPECTED_VERSION}.attestation.jsonl"
+          install -m 0644 "${FILES_BUNDLE}" "${bundle}"
+          while read -r _ name; do
+            if [[ "${name}" = *.whl ]]; then
+              file="${out}/wheels/${name}"
+            else
+              file="${out}/rustleaks-go/${name}"
+            fi
+            gh attestation verify "${file}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --bundle "${bundle}" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
+              --source-digest "${CANDIDATE}"
+          done < "${out}/files/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS"
+          mkdir -p "${out}/pypi-attestations"
+          for tag in manylinux_2_28_x86_64 manylinux_2_28_aarch64 musllinux_1_2_x86_64 musllinux_1_2_aarch64 \
+            macosx_14_0_x86_64 macosx_14_0_arm64 win_amd64 win_arm64; do
+            wheel="${out}/wheels/rustleaks-${PYTHON_VERSION}-py3-none-${tag}.whl"
+            variable="BUNDLE_${tag}"
+            kept="${out}/pypi-attestations/$(basename "${wheel}").sigstore.json"
+            install -m 0644 "${!variable}" "${kept}"
+            # The same conversion that the upload uses, for this workflow's
+            # identity.
+            python3 -I release/python/upload.py attestation "${wheel}" "${kept}" \
+              "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/bindings.yml@refs/heads/main" >/dev/null
+          done
+      # SHA256SUMS lists every file of the artifact: the rustleaks-go layout,
+      # the module proxy, the wheels, the file checksums and, when attested,
+      # the attestation bundles of the files and wheels.
+      - name: Write the checksums
+        run: |
+          set -euo pipefail
+          (cd "${RUNNER_TEMP}/bindings/out" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS)
+          cat "${RUNNER_TEMP}/bindings/out/SHA256SUMS"
       - name: Attest the checksums
         if: inputs.attest
         id: attest
@@ -267,7 +410,7 @@ jobs:
             --bundle "${out}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
             --source-digest "${CANDIDATE}"
-      - name: Upload the layout, the proxy and the wheels
+      - name: Upload the layout, the proxy, the wheels and the attestations
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rustleaks-bindings-${{ inputs.version }}-packages

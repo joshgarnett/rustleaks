@@ -35,6 +35,7 @@ jobs:
     environment: release
     permissions:
       actions: read
+      attestations: write
       contents: read
       id-token: write
     steps:
@@ -133,12 +134,93 @@ jobs:
             test -f "${packages}/wheels/rustleaks-${PYTHON_VERSION}-py3-none-${tag}.whl"
           done
           test "$(find "${packages}/wheels" -type f | wc -l)" = 8
+      # PEP 740 attestations: one publish attestation per wheel, signed
+      # with this workflow's identity, which PyPI checks against its trusted
+      # publisher at upload. One step per wheel, because PyPI requires
+      # exactly one subject, and one attestation of several files names
+      # them all.
+      - name: Attest the manylinux_2_28_x86_64 wheel for PyPI
+        id: pypi-manylinux_2_28_x86_64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/packages/wheels/rustleaks-${{ steps.version.outputs.python }}-py3-none-manylinux_2_28_x86_64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the manylinux_2_28_aarch64 wheel for PyPI
+        id: pypi-manylinux_2_28_aarch64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/packages/wheels/rustleaks-${{ steps.version.outputs.python }}-py3-none-manylinux_2_28_aarch64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the musllinux_1_2_x86_64 wheel for PyPI
+        id: pypi-musllinux_1_2_x86_64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/packages/wheels/rustleaks-${{ steps.version.outputs.python }}-py3-none-musllinux_1_2_x86_64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the musllinux_1_2_aarch64 wheel for PyPI
+        id: pypi-musllinux_1_2_aarch64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/packages/wheels/rustleaks-${{ steps.version.outputs.python }}-py3-none-musllinux_1_2_aarch64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the macosx_14_0_x86_64 wheel for PyPI
+        id: pypi-macosx_14_0_x86_64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/packages/wheels/rustleaks-${{ steps.version.outputs.python }}-py3-none-macosx_14_0_x86_64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the macosx_14_0_arm64 wheel for PyPI
+        id: pypi-macosx_14_0_arm64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/packages/wheels/rustleaks-${{ steps.version.outputs.python }}-py3-none-macosx_14_0_arm64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the win_amd64 wheel for PyPI
+        id: pypi-win_amd64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/packages/wheels/rustleaks-${{ steps.version.outputs.python }}-py3-none-win_amd64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
+      - name: Attest the win_arm64 wheel for PyPI
+        id: pypi-win_arm64
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/packages/wheels/rustleaks-${{ steps.version.outputs.python }}-py3-none-win_arm64.whl
+          predicate-type: https://docs.pypi.org/attestations/publish/v1
+          predicate: "{}"
       # PyPI trusted publishing: GitHub signs an identity token for this
       # workflow and environment, and PyPI exchanges it for an upload token
       # that lasts a few minutes. No credential is stored in the repository.
       - name: Upload the wheels to PyPI
+        env:
+          BUNDLE_manylinux_2_28_x86_64: ${{ steps.pypi-manylinux_2_28_x86_64.outputs.bundle-path }}
+          BUNDLE_manylinux_2_28_aarch64: ${{ steps.pypi-manylinux_2_28_aarch64.outputs.bundle-path }}
+          BUNDLE_musllinux_1_2_x86_64: ${{ steps.pypi-musllinux_1_2_x86_64.outputs.bundle-path }}
+          BUNDLE_musllinux_1_2_aarch64: ${{ steps.pypi-musllinux_1_2_aarch64.outputs.bundle-path }}
+          BUNDLE_macosx_14_0_x86_64: ${{ steps.pypi-macosx_14_0_x86_64.outputs.bundle-path }}
+          BUNDLE_macosx_14_0_arm64: ${{ steps.pypi-macosx_14_0_arm64.outputs.bundle-path }}
+          BUNDLE_win_amd64: ${{ steps.pypi-win_amd64.outputs.bundle-path }}
+          BUNDLE_win_arm64: ${{ steps.pypi-win_arm64.outputs.bundle-path }}
+          PYTHON_VERSION: ${{ steps.version.outputs.python }}
         run: |
           set -euo pipefail
+          tags=(manylinux_2_28_x86_64 manylinux_2_28_aarch64 musllinux_1_2_x86_64 musllinux_1_2_aarch64
+            macosx_14_0_x86_64 macosx_14_0_arm64 win_amd64 win_arm64)
+          # Every wheel must have its attestation before the first upload,
+          # so a bad bundle cannot leave a release with only some files.
+          for tag in "${tags[@]}"; do
+            bundle="BUNDLE_${tag}"
+            python3 -I release/python/upload.py attestation \
+              "${RUNNER_TEMP}/packages/wheels/rustleaks-${PYTHON_VERSION}-py3-none-${tag}.whl" "${!bundle}" \
+              "https://github.com/joshgarnett/rustleaks/.github/workflows/publish-python.yml@refs/heads/main" >/dev/null
+          done
           identity="$(curl --fail --silent --show-error \
             --header "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=pypi" | jq -r '.value')"
@@ -149,11 +231,14 @@ jobs:
           # PyPI builds the release metadata from the upload form, and keeps
           # the first upload's for good. upload.py sends every core metadata
           # field of the wheel and refuses a wheel whose metadata differs
-          # from pyproject.toml.
-          for wheel in "${RUNNER_TEMP}"/packages/wheels/*.whl; do
+          # from pyproject.toml. It also sends the wheel's attestation, and
+          # PyPI rejects the upload if it cannot verify it.
+          for tag in "${tags[@]}"; do
+            wheel="${RUNNER_TEMP}/packages/wheels/rustleaks-${PYTHON_VERSION}-py3-none-${tag}.whl"
+            bundle="BUNDLE_${tag}"
             PYPI_TOKEN="${token}" python3 -I release/python/upload.py upload \
-              "${wheel}" bindings/python/pyproject.toml https://upload.pypi.org/legacy/
-            printf 'Uploaded %s\n' "$(basename "${wheel}")" >> "${GITHUB_STEP_SUMMARY}"
+              "${wheel}" bindings/python/pyproject.toml https://upload.pypi.org/legacy/ "${!bundle}"
+            printf 'Uploaded %s with its attestation\n' "$(basename "${wheel}")" >> "${GITHUB_STEP_SUMMARY}"
           done
       - name: Verify the published files
         env:
@@ -189,4 +274,29 @@ jobs:
             name="$(basename "${wheel}")"
             digest="$(sha256sum "${wheel}" | awk '{print $1}')"
             test "$(jq -r --arg name "${name}" '.urls[] | select(.filename == $name) | .digests.sha256' "${metadata}")" = "${digest}"
+          done
+          # Every wheel must have PEP 740 provenance from this workflow. The
+          # simple index lists a provenance URL for each file that has one.
+          index="${RUNNER_TEMP}/simple.json"
+          for attempt in {1..20}; do
+            if curl --fail --silent --show-error --location \
+              --user-agent rustleaks-release-verifier/0.1 \
+              --header 'Accept: application/vnd.pypi.simple.v1+json' \
+              https://pypi.org/simple/rustleaks/ --output "${index}" \
+              && test "$(jq --arg prefix "rustleaks-${PYTHON_VERSION}-" '[.files[] | select((.filename | startswith($prefix)) and (.provenance | type) == "string")] | length' "${index}")" = 8; then
+              break
+            fi
+            test "${attempt}" -lt 20
+            sleep 3
+          done
+          provenance="${RUNNER_TEMP}/provenance.json"
+          for wheel in "${RUNNER_TEMP}"/packages/wheels/*.whl; do
+            name="$(basename "${wheel}")"
+            url="$(jq -r --arg name "${name}" '.files[] | select(.filename == $name) | .provenance' "${index}")"
+            [[ "${url}" = https://pypi.org/integrity/* ]]
+            curl --fail --silent --show-error --user-agent rustleaks-release-verifier/0.1 "${url}" --output "${provenance}"
+            test "$(jq -c '[.attestation_bundles[].publisher | {kind, repository, workflow}] | unique' "${provenance}")" = \
+              '[{"kind":"GitHub","repository":"joshgarnett/rustleaks","workflow":"publish-python.yml"}]'
+            test "$(jq '[.attestation_bundles[].attestations[]] | length' "${provenance}")" = 1
+            printf 'PyPI has the attestation of %s\n' "${name}" >> "${GITHUB_STEP_SUMMARY}"
           done

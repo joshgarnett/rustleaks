@@ -97,6 +97,7 @@ jobs:
             "rustleaks-${EXPECTED_VERSION}-aarch64-apple-darwin"
             "rustleaks-${EXPECTED_VERSION}-x86_64-pc-windows-msvc"
             "rustleaks-${EXPECTED_VERSION}-aarch64-pc-windows-msvc"
+            "rustleaks-bindings-${EXPECTED_VERSION}-packages"
           )
           for name in "${required[@]}"; do
             jq -e --arg name "${name}" \
@@ -128,6 +129,9 @@ jobs:
             gh run download "${DRY_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
               --name "${name}" --dir "${artifacts}/${name}"
           done
+          gh run download "${DRY_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
+            --name "rustleaks-bindings-${EXPECTED_VERSION}-packages" \
+            --dir "${artifacts}/rustleaks-bindings-${EXPECTED_VERSION}-packages"
       - name: Verify provenance, checksums, SBOMs, and manifests
         env:
           CANDIDATE: ${{ inputs.candidate }}
@@ -176,6 +180,36 @@ jobs:
                 --deny-self-hosted-runners
             done
           done
+          # The binding packages: the release publishes the checksums of
+          # each wheel and native library and their attestation, so users
+          # can check a file that pip or Go gave them.
+          packages="${artifacts}/rustleaks-bindings-${EXPECTED_VERSION}-packages"
+          (cd "${packages}" && sha256sum --check --strict --quiet SHA256SUMS)
+          diff <(cd "${packages}" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\./||' | LC_ALL=C sort) \
+            <(awk '{print $2}' "${packages}/SHA256SUMS" | LC_ALL=C sort)
+          gh attestation verify "${packages}/SHA256SUMS" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
+          files="${packages}/files/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS"
+          test "$(wc -l < "${files}")" = 16
+          while read -r _ name; do
+            if [[ "${name}" = *.whl ]]; then
+              file="${packages}/wheels/${name}"
+            else
+              file="${packages}/rustleaks-go/${name}"
+            fi
+            gh attestation verify "${file}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --bundle "${packages}/files/rustleaks-bindings-${EXPECTED_VERSION}.attestation.jsonl" \
+              --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
+              --source-digest "${CANDIDATE}" \
+              --source-ref refs/heads/main \
+              --deny-self-hosted-runners
+          done < "${files}"
       - name: Assemble uniquely named release assets and notes
         env:
           EXPECTED_VERSION: ${{ inputs.version }}
@@ -189,6 +223,9 @@ jobs:
           install -m 0644 "${package}/rustleaks-core-${EXPECTED_VERSION}.files.txt" "${assets}/"
           install -m 0644 "${package}/rustleaks-core-${EXPECTED_VERSION}.reproducibility.txt" "${assets}/"
           install -m 0644 "${package}/rustleaks-core-${EXPECTED_VERSION}.attestation.jsonl" "${assets}/"
+          bindings="${artifacts}/rustleaks-bindings-${EXPECTED_VERSION}-packages/files"
+          install -m 0644 "${bindings}/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS" "${assets}/"
+          install -m 0644 "${bindings}/rustleaks-bindings-${EXPECTED_VERSION}.attestation.jsonl" "${assets}/"
           targets=(
             x86_64-unknown-linux-gnu
             aarch64-unknown-linux-gnu
@@ -244,7 +281,7 @@ jobs:
             exit 1
           fi
           assets="${RUNNER_TEMP}/release-assets"
-          test "$(find "${assets}" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 67
+          test "$(find "${assets}" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 69
           # Without --prerelease, GitHub decides from version and date which release is the latest.
           if [[ "${EXPECTED_VERSION}" = *-* ]]; then
             kind=(--prerelease)
@@ -265,7 +302,7 @@ jobs:
           test "$(jq -r '.target_commitish' <<<"${release_json}")" = "${CANDIDATE}"
           test "$(jq -r '.draft' <<<"${release_json}")" = false
           test "$(jq -r '.prerelease' <<<"${release_json}")" = "${prerelease}"
-          test "$(jq '.assets | length' <<<"${release_json}")" = 67
+          test "$(jq '.assets | length' <<<"${release_json}")" = 69
           for asset in "${assets}/"*; do
             jq -e --arg name "$(basename "${asset}")" \
               '.assets | any(.name == $name)' <<<"${release_json}" >/dev/null

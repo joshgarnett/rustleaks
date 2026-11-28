@@ -1,5 +1,8 @@
-"""Tests for upload.py: the PyPI upload form."""
+"""Tests for upload.py: the PyPI upload form and its attestation."""
 
+import base64
+import hashlib
+import json
 import os
 import sys
 import tempfile
@@ -137,6 +140,174 @@ class CheckTest(unittest.TestCase):
             with self.subTest(file_version=file_version, metadata_version=metadata_version):
                 with self.assertRaises(SystemExit):
                     upload.check(self.wheel(file_version, metadata_version), self.pyproject)
+
+
+IDENTITY = "https://github.com/example/project/.github/workflows/publish.yml@refs/heads/main"
+
+
+def subject_alternative_name(identity):
+    """The DER bytes of a URI GeneralName, as a certificate holds it."""
+    value = identity.encode()
+    return b"\x86" + bytes([len(value)]) + value
+
+
+class AttestationTest(unittest.TestCase):
+    """`attestation` turns the Sigstore bundle that actions/attest writes into
+    the PEP 740 object that PyPI's upload form takes. The bundle here is a
+    synthetic one with the same structure: its certificate is not DER and
+    its signature is not real."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.wheel = os.path.join(self.directory.name, "rustleaks-1.2.3-py3-none-any.whl")
+        with zipfile.ZipFile(self.wheel, "w") as archive:
+            archive.writestr("rustleaks/__init__.py", "")
+            archive.writestr("rustleaks-1.2.3.dist-info/METADATA", METADATA)
+        with open(self.wheel, "rb") as file:
+            self.digest = hashlib.sha256(file.read()).hexdigest()
+        self.certificate = b"\x30\x82synthetic certificate " + subject_alternative_name(IDENTITY) + b"\x30"
+        self.entry = {
+            "logIndex": "12345",
+            "logId": {"keyId": base64.b64encode(b"synthetic log").decode()},
+            "kindVersion": {"kind": "dsse", "version": "0.0.1"},
+            "integratedTime": "1700000000",
+            "inclusionPromise": {"signedEntryTimestamp": base64.b64encode(b"timestamp").decode()},
+            "canonicalizedBody": base64.b64encode(b"{}").decode(),
+        }
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def statement(self, **changes):
+        statement = {
+            "_type": "https://in-toto.io/Statement/v1",
+            "subject": [{"name": "rustleaks-1.2.3-py3-none-any.whl", "digest": {"sha256": self.digest}}],
+            "predicateType": "https://docs.pypi.org/attestations/publish/v1",
+            "predicate": {},
+        }
+        statement.update(changes)
+        return json.dumps(statement).encode()
+
+    def bundle(self, statement=None, lines=1, **changes):
+        bundle = {
+            "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+            "verificationMaterial": {
+                "certificate": {"rawBytes": base64.b64encode(self.certificate).decode()},
+                "tlogEntries": [self.entry],
+                "timestampVerificationData": {},
+            },
+            "dsseEnvelope": {
+                "payload": base64.b64encode(statement or self.statement()).decode(),
+                "payloadType": "application/vnd.in-toto+json",
+                "signatures": [{"sig": base64.b64encode(b"synthetic signature").decode()}],
+            },
+        }
+        for path, value in changes.items():
+            target = bundle
+            *parents, last = path.split(".")
+            for parent in parents:
+                target = target[parent]
+            target[last] = value
+        path = os.path.join(self.directory.name, "bundle.jsonl")
+        with open(path, "w", encoding="utf-8") as file:
+            file.write((json.dumps(bundle) + "\n") * lines)
+        return path
+
+    def test_moves_the_bundle_fields_into_the_pep_740_object(self):
+        statement = self.statement()
+        attested = upload.attestation(self.wheel, self.bundle(statement), IDENTITY)
+        self.assertEqual(
+            attested,
+            {
+                "version": 1,
+                "verification_material": {
+                    "certificate": base64.b64encode(self.certificate).decode(),
+                    "transparency_entries": [self.entry],
+                },
+                "envelope": {
+                    "statement": base64.b64encode(statement).decode(),
+                    "signature": base64.b64encode(b"synthetic signature").decode(),
+                },
+            },
+        )
+
+    def test_accepts_a_null_predicate_and_a_certificate_chain(self):
+        chain = {"certificates": [{"rawBytes": base64.b64encode(self.certificate).decode()}]}
+        path = self.bundle(self.statement(predicate=None))
+        with open(path, encoding="utf-8") as file:
+            bundle = json.load(file)
+        del bundle["verificationMaterial"]["certificate"]
+        bundle["verificationMaterial"]["x509CertificateChain"] = chain
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(bundle, file)
+        attested = upload.attestation(self.wheel, path, IDENTITY)
+        self.assertEqual(
+            attested["verification_material"]["certificate"],
+            base64.b64encode(self.certificate).decode(),
+        )
+
+    def test_rejects_a_bundle_that_does_not_attest_exactly_this_wheel(self):
+        this = {"name": "rustleaks-1.2.3-py3-none-any.whl", "digest": {"sha256": self.digest}}
+        other = {"name": "rustleaks-1.2.3-py3-none-other.whl", "digest": {"sha256": self.digest}}
+        cases = {
+            "two subjects": self.bundle(self.statement(subject=[this, other])),
+            "another file name": self.bundle(self.statement(subject=[other])),
+            "another digest": self.bundle(
+                self.statement(subject=[{"name": "rustleaks-1.2.3-py3-none-any.whl", "digest": {"sha256": "0" * 64}}])
+            ),
+            "SLSA provenance": self.bundle(self.statement(predicateType="https://slsa.dev/provenance/v1")),
+            "a predicate body": self.bundle(self.statement(predicate={"extra": True})),
+            "an old statement type": self.bundle(self.statement(_type="https://in-toto.io/Statement/v0.1")),
+        }
+        for name, path in cases.items():
+            with self.subTest(name):
+                with self.assertRaises(SystemExit):
+                    upload.attestation(self.wheel, path, IDENTITY)
+
+    def test_rejects_another_signer_and_malformed_bundles(self):
+        for identity in [
+            IDENTITY.replace("publish.yml", "other.yml"),
+            IDENTITY.removesuffix("main"),
+            IDENTITY + "x",
+        ]:
+            with self.subTest(identity=identity):
+                with self.assertRaises(SystemExit):
+                    upload.attestation(self.wheel, self.bundle(), identity)
+        signature = {"sig": base64.b64encode(b"synthetic signature").decode()}
+        cases = {
+            "two bundles": self.bundle(lines=2),
+            "another media type": self.bundle(mediaType="application/json"),
+            "two log entries": self.bundle(**{"verificationMaterial.tlogEntries": [self.entry, self.entry]}),
+            "no log entry": self.bundle(**{"verificationMaterial.tlogEntries": []}),
+            "two signatures": self.bundle(**{"dsseEnvelope.signatures": [signature, signature]}),
+            "another payload type": self.bundle(**{"dsseEnvelope.payloadType": "text/plain"}),
+            "a payload that is not base64": self.bundle(**{"dsseEnvelope.payload": "not base64!"}),
+            "no certificate": self.bundle(**{"verificationMaterial.certificate": {}}),
+        }
+        for name, path in cases.items():
+            with self.subTest(name):
+                with self.assertRaises(SystemExit):
+                    upload.attestation(self.wheel, path, IDENTITY)
+
+    def test_upload_form_sends_the_attestation_for_the_publish_workflow(self):
+        certificate = b"\x30" + subject_alternative_name(upload.PUBLISH_IDENTITY)
+        self.certificate = certificate
+        fields = upload.upload_fields(self.wheel, self.bundle())
+        names = [name for name, _ in fields]
+        self.assertEqual(names[-1], "attestations")
+        self.assertEqual(names.count("attestations"), 1)
+        self.assertLessEqual(set(names), WAREHOUSE_FIELDS | {"attestations"})
+        sent = json.loads(fields[-1][1])
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["version"], 1)
+        self.assertEqual(
+            base64.b64decode(sent[0]["verification_material"]["certificate"]),
+            certificate,
+        )
+        # A bundle made by another workflow is never sent.
+        self.certificate = b"\x30" + subject_alternative_name(IDENTITY)
+        with self.assertRaises(SystemExit):
+            upload.upload_fields(self.wheel, self.bundle())
 
 
 if __name__ == "__main__":
