@@ -569,7 +569,7 @@ faster for much more CPU time.
 ## C ABI threads and limits
 
 The C ABI in `crates/rustleaks-ffi` sets these defaults for the Go and
-Python bindings:
+Python bindings, and the Node addon uses the same code:
 
 | Item | Value | Code |
 | --- | --- | --- |
@@ -579,6 +579,17 @@ Python bindings:
 | Search caches | 128 MiB divided by the workers, at least 8 MiB, for each pooled scratch value. The pool keeps one value for each worker. | `cache_limit` |
 | Threads | One thread for each engine build, and one scan thread for each worker unless `RUSTLEAKS_OPTION_SCAN_ON_CALLER_THREAD` is set, each with an 8 MiB stack | `SCAN_STACK_BYTES` in `src/threads.rs` |
 | Deadline and cancel handle | Checked at every poll, between engine work units. The deadline reads the clock at each poll. | `ScanSignal` in `src/cancel.rs` |
+| Scan path | At most 32,768 bytes. A longer path is an error before the scan. | `MAX_PATH_BYTES` in `src/abi.rs` |
+
+The Node addon changes these:
+
+| Item | Value | Code |
+| --- | --- | --- |
+| Threads | None. The addon sets `RUSTLEAKS_OPTION_SCAN_ON_CALLER_THREAD`, so engine builds and scans run on Node's thread pool, whose threads have an 8 MiB stack. | `options.rs`, `glue.rs` in `src/node/` |
+| Workers | One per CPU that the process may use, up to the pool size and 12. `workers` above the pool size is a `RangeError`. | `bindings/node/src/options.ts` |
+| Result buffer | 64 MiB by default (`maxResultBytes`). The packer adds up the size first and fails with the result-size error before it allocates. | `DEFAULT_MAX_RESULT_BYTES` in `src/node/options.rs`, `src/node/pack.rs` |
+| Waiting byte inputs | 64 MiB for each engine (`maxQueuedBytes`). A byte scan that would wait and go over is a `BusyError`; a waiting text scan is not counted. | `bindings/node/src/engine.ts` |
+| Deadline | Fixed when the scan is called, so time spent waiting for a worker and for a pool thread counts. | `bindings/node/src/engine.ts`, `src/node/glue.rs` |
 
 Core compiles a pattern with at most 200 groups on the thread that loads the
 configuration or runs the first search. A Go program on musl calls C on
@@ -927,7 +938,8 @@ the example profile in both modes and needed less than 250,000 work units.
 An 8 MiB source limit is not an 8 MiB memory limit. Record an exhausted
 budget as incomplete coverage, not as a fast clean scan.
 
-Owned code forbids unsafe Rust, except the C ABI in `rustleaks-ffi`; see
+Owned code forbids unsafe Rust, except the C ABI and the Node addon in
+`rustleaks-ffi`; see
 [Dependencies](dependencies.md#unsafe-code-in-rustleaks-ffi). CI runs the
 resource-limit tests natively on all eight required targets. These tests do
 not measure time or memory. See [Testing](testing.md#platforms).
