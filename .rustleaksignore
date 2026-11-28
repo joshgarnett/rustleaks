@@ -24,12 +24,6 @@ crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:89
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:90
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:129
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:130
-crates/rustleaks-core/tests/engine.rs:generic-api-key:390
-crates/rustleaks-core/tests/engine.rs:generic-api-key:391
-crates/rustleaks-core/tests/engine.rs:generic-api-key:400
-crates/rustleaks-core/tests/engine.rs:generic-api-key:401
-crates/rustleaks-core/tests/engine.rs:generic-api-key:447
-crates/rustleaks-core/tests/engine.rs:generic-api-key:448
 
 # Reviewed synthetic private key in the benchmark data.
 crates/rustleaks-eval/src/perf/benchmark_data.rs:private-key:276
