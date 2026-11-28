@@ -6,12 +6,14 @@ it in this process, which loads the library that Bazel built.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import importlib.util
 import io
 import os
 import sys
 import tempfile
+import time
 import types
 import unittest
 
@@ -96,7 +98,9 @@ class ExamplesTest(unittest.TestCase):
             with self.subTest(name):
                 module = example(name)
                 self.assertTrue(module.__doc__)
-                self.assertEqual(run(module, "--help", "x", "y").code, 2)
+                usage = run(module, "--help", "x", "y")
+                self.assertEqual(usage.code, 2)
+                self.assertIn("Usage: python " + name + ".py", usage.stderr)
 
     def test_scan_file(self) -> None:
         module = example("scan_file")
@@ -190,6 +194,46 @@ class ExamplesTest(unittest.TestCase):
         missing = run(module, clean, os.path.join(self.folder, "missing"))
         self.assertEqual(missing.code, 2)
         self.assertIn("not scanned", missing.stderr)
+
+    def test_async_scan_deadline(self) -> None:
+        module = example("async_scan")
+        # A deadline of 0 passes at the first wait, before any scan ends.
+        module.DEADLINE = 0
+        result = run(module, self.write("found.env", key_line()))
+        self.assertEqual((result.code, result.stdout), (2, ""))
+        self.assertEqual(result.stderr, "the deadline of 0 seconds passed\n")
+
+    def test_async_scan_cancels_the_scan_with_its_task(self) -> None:
+        module = example("async_scan")
+        tokens: list[rustleaks.CancelToken] = []
+
+        class Token(rustleaks.CancelToken):
+            def __init__(self) -> None:
+                super().__init__()
+                tokens.append(self)
+
+        names = {name: getattr(rustleaks, name) for name in rustleaks.__all__}
+        module.rustleaks = types.SimpleNamespace(**{**names, "CancelToken": Token})
+        engine = support.slow_engine()
+        self.addCleanup(engine.close)
+        data = support.slow_input(engine)
+
+        async def cancel_while_scanning() -> None:
+            task = asyncio.create_task(module.scan(engine, data))
+            limit = time.monotonic() + 120
+            while engine._in_flight == 0 and not task.done():
+                self.assertLess(time.monotonic(), limit, "the scan did not start")
+                await asyncio.sleep(0.001)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        asyncio.run(cancel_while_scanning())
+        self.assertEqual(len(tokens), 1)
+        self.assertTrue(tokens[0].cancelled)
+        # close() waits for the scan, which stops because its token is set.
+        engine.close()
+        self.assertEqual(engine._in_flight, 0)
 
     def test_safe_logging(self) -> None:
         module = example("safe_logging")

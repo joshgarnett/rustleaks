@@ -34,15 +34,12 @@
   musl and macOS versions that the wheels support, and what to do when pip
   finds no wheel. `bindings/python/examples/` has six example programs.
 - The Python package exports the type aliases `Base64Mode`, `BudgetName`,
-  `ConfigErrorKind`, `LibraryKind` and `Termination`. Its public classes
-  report `rustleaks` as their module, so `help()`, reprs, tracebacks and
-  pickles name `rustleaks.Engine` and `rustleaks.ConfigError`, not a
-  private module. Errors pickled by 0.3.0a1 still load. The docstrings give
-  the default, range and meaning of every option and the errors that
-  `scan` raises.
+  `ConfigErrorKind`, `LibraryKind` and `Termination`, so you can annotate
+  options and error attributes with them. The docstrings give the default,
+  range and meaning of every option and the errors that `scan` raises.
 - A `LibraryError` that the Python package raises when its native library
-  is missing or cannot load names the interpreter, the platform and the
-  next step to take.
+  is missing, cannot load or has another version names the interpreter,
+  the platform and the next step to take.
 - The PyPI metadata of the Python package adds a `Security Policy` link and
   more classifiers and keywords.
 

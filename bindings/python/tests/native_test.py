@@ -219,6 +219,8 @@ class LibraryTest(unittest.TestCase):
         finally:
             _native.__version__ = version
         self.assertIn("version", str(caught.exception))
+        self.assertIn("Reinstall rustleaks", str(caught.exception))
+        self.assertIn("#install-problems", str(caught.exception))
         self.assertEqual(caught.exception.kind, "version")
 
     def test_library_has_the_package_version(self) -> None:

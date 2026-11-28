@@ -69,7 +69,7 @@ async def run(paths: list[str]) -> int:
 
 
 def main(argv: list[str]) -> int:
-    if not argv:
+    if not argv or any(arg.startswith("-") for arg in argv):
         print(__doc__, file=sys.stderr)
         return 2
     return asyncio.run(run(argv))

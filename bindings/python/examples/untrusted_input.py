@@ -4,10 +4,14 @@ Usage: python untrusted_input.py PATH
        python untrusted_input.py - < PATH
 
 Anyone who writes the content can hide a secret with a rustleaks:allow
-comment, so allow comments are off. A timeout and a budget stop a scan
-that would take too long, and a scan that stops is never treated as clean.
+comment, so allow comments are off. The timeout bounds how long a scan
+takes. The budget bounds the finding records and the bytes that findings
+hold, so input full of secret-shaped text cannot make a huge result. A
+scan that stops is never treated as clean.
+
 It exits with 1 when it finds a secret, 0 when the whole input was scanned
-and holds none, and 3 when the scan stopped early.
+and holds none, 2 when it cannot read the input or the input is too long,
+and 3 when the scan stopped early.
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ TIMEOUT = 5
 
 # Limits for one scan. Fields left as None keep the library defaults.
 BUDGET = rustleaks.Budget(
-    # Stop a scan that would report too much.
+    # Stop a scan that would report too much. These limits do not bound time.
     finding_records=1_000,
     finding_payload_bytes=1_000_000,
 )

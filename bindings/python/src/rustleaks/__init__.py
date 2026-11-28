@@ -92,10 +92,3 @@ __all__ = [
     "Usage",
     "__version__",
 ]
-
-# The public classes report this package as their module, so help(), reprs,
-# tracebacks and pickles name rustleaks.Engine and not a private module.
-for _value in list(globals().values()):
-    if isinstance(_value, type) and _value.__module__.startswith(__name__ + "._"):
-        _value.__module__ = __name__
-del _value

@@ -312,33 +312,12 @@ def python_version(version: str) -> str | None:
     return f"{release}{_PRE_RELEASE[kind]}{number}"
 
 
-def _check_identity(library: ctypes.CDLL, path: str) -> None:
-    abi = c_uint32()
-    if library.rustleaks_abi_version(ctypes.byref(abi)) != OK:
-        raise LibraryError(f"cannot read the ABI number of {path}", "version")
-    if abi.value != ABI_VERSION:
-        raise LibraryError(
-            f"{path} has ABI number {abi.value}, but this package needs {ABI_VERSION}",
-            "version",
-        )
-    pointer = c_void_p()
-    length = c_size_t()
-    if library.rustleaks_version(ctypes.byref(pointer), ctypes.byref(length)) != OK:
-        raise LibraryError(f"cannot read the version of {path}", "version")
-    version = ctypes.string_at(pointer.value or 0, length.value).decode("utf-8", "replace")
-    if python_version(version) != __version__:
-        raise LibraryError(
-            f"{path} has version {version}, but this package has version {__version__}",
-            "version",
-        )
-
-
 _GUIDE = "https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#install-problems"
 
 
 def _hint() -> str:
-    """What a load error adds: the interpreter and platform, and what to
-    check."""
+    """What a load or version error adds: the interpreter and platform, and
+    what to check."""
     version = ".".join(str(part) for part in sys.version_info[:3])
     interpreter = f"{_platform.python_implementation()} {version}"
     machine = _platform.machine() or "unknown machine"
@@ -348,6 +327,29 @@ def _hint() -> str:
         " that a wheel exists for this platform and that the library matches this"
         f" interpreter's architecture; see {_GUIDE}"
     )
+
+
+def _check_identity(library: ctypes.CDLL, path: str) -> None:
+    abi = c_uint32()
+    if library.rustleaks_abi_version(ctypes.byref(abi)) != OK:
+        raise LibraryError(f"cannot read the ABI number of {path}{_hint()}", "version")
+    if abi.value != ABI_VERSION:
+        raise LibraryError(
+            f"{path} has ABI number {abi.value}, but this package needs {ABI_VERSION}"
+            + _hint(),
+            "version",
+        )
+    pointer = c_void_p()
+    length = c_size_t()
+    if library.rustleaks_version(ctypes.byref(pointer), ctypes.byref(length)) != OK:
+        raise LibraryError(f"cannot read the version of {path}{_hint()}", "version")
+    version = ctypes.string_at(pointer.value or 0, length.value).decode("utf-8", "replace")
+    if python_version(version) != __version__:
+        raise LibraryError(
+            f"{path} has version {version}, but this package has version {__version__}"
+            + _hint(),
+            "version",
+        )
 
 
 def load(path: str) -> ctypes.CDLL:

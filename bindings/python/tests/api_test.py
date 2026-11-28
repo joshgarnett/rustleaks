@@ -1,5 +1,5 @@
-"""Tests of the public names: exports, module paths, docstrings, type hints
-and pickling."""
+"""Tests of the public names: exports, docstrings, source, type hints and
+pickling."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import unittest
 import support
 
 import rustleaks
-from rustleaks import _engine, _errors, _native, _types
+from rustleaks import _engine, _errors, _types
 
 PRIVATE_MODULES = (_engine, _errors, _types)
 
@@ -45,16 +45,17 @@ class PublicNamesTest(unittest.TestCase):
         budget_fields = tuple(rustleaks.Budget.__dataclass_fields__)
         self.assertEqual(typing.get_args(rustleaks.BudgetName), budget_fields)
 
-    def test_classes_report_the_package_as_their_module(self) -> None:
+    def test_public_classes_have_docstrings_and_source(self) -> None:
         for name in rustleaks.__all__:
             value = getattr(rustleaks, name)
             if inspect.isclass(value):
                 with self.subTest(name):
-                    self.assertEqual(value.__module__, "rustleaks")
-                    self.assertEqual(repr(value), f"<class 'rustleaks.{name}'>")
                     self.assertTrue(inspect.getdoc(value))
-        # The ctypes declarations keep their own module.
-        self.assertEqual(_native.Engine.__module__, "rustleaks._native")
+                    # Editors, debuggers and IPython's ?? read the source.
+                    self.assertTrue(inspect.getsourcefile(value))
+                    self.assertIn(f"class {name}", inspect.getsource(value))
+        self.assertIn("def scan(", inspect.getsource(rustleaks.Engine))
+        self.assertTrue(inspect.getsourcefile(rustleaks.Engine).endswith("_engine.py"))
 
     def test_type_hints_resolve(self) -> None:
         for name in rustleaks.__all__:
@@ -68,7 +69,7 @@ class PublicNamesTest(unittest.TestCase):
                         typing.get_type_hints(member)
         typing.get_type_hints(rustleaks.Engine.__init__)
 
-    def test_values_and_errors_pickle_by_their_public_names(self) -> None:
+    def test_values_and_errors_can_be_pickled(self) -> None:
         values = [
             rustleaks.Budget(work_units=5, collected_spans=rustleaks.UNLIMITED),
             rustleaks.Usage(decoded_bytes=3),
@@ -77,9 +78,7 @@ class PublicNamesTest(unittest.TestCase):
         for value in values:
             for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
                 with self.subTest(type(value).__name__, protocol=protocol):
-                    data = pickle.dumps(value, protocol)
-                    self.assertNotIn(b"rustleaks._types", data)
-                    self.assertEqual(pickle.loads(data), value)
+                    self.assertEqual(pickle.loads(pickle.dumps(value, protocol)), value)
         errors = [
             rustleaks.ConfigError("bad", "config"),
             rustleaks.InputTooLargeError("long", 5, 4),
@@ -93,27 +92,6 @@ class PublicNamesTest(unittest.TestCase):
                 self.assertIs(type(copied), type(error))
                 self.assertEqual(vars(copied), vars(error))
                 self.assertEqual(str(copied), str(error))
-                self.assertTrue(repr(copied).startswith(type(error).__name__ + "("))
-
-    def test_pickles_that_name_the_private_modules_still_load(self) -> None:
-        # Version 0.3.0a1 pickled errors and values under rustleaks._errors
-        # and rustleaks._types.
-        cases = [
-            (rustleaks.ConfigError, "rustleaks._errors", rustleaks.ConfigError("bad", "config")),
-            (rustleaks.Usage, "rustleaks._types", rustleaks.Usage(work_units=2)),
-        ]
-        for cls, old_module, value in cases:
-            with self.subTest(cls.__name__):
-                cls.__module__ = old_module
-                try:
-                    data = pickle.dumps(value)
-                finally:
-                    cls.__module__ = "rustleaks"
-                self.assertIn(old_module.encode(), data)
-                copied = pickle.loads(data)
-                self.assertIs(type(copied), cls)
-                self.assertEqual(repr(copied), repr(value))
-                self.assertEqual(getattr(copied, "kind", None), getattr(value, "kind", None))
 
     def test_engine_and_token_reprs(self) -> None:
         with rustleaks.Engine(config=support.MARKER_CONFIG) as engine:

@@ -12,8 +12,9 @@ transform is fixed:
 - the text between the "pypi-readme: skip" and "pypi-readme: end skip"
   comments is left out;
 - links relative to the guide become absolute GitHub links, because PyPI
-  does not resolve relative links; links to a heading of the guide stay as
-  they are, because the README has the same headings;
+  does not resolve relative links; links to a heading of the guide point
+  at that heading of the guide on GitHub, because a version's PyPI page
+  cannot be changed and its heading anchors are not guaranteed;
 - a license section is added at the end.
 """
 
@@ -57,8 +58,10 @@ LINK = re.compile(r"\]\(([^)\s]+)\)")
 
 def absolute(target: str) -> str:
     """The absolute link for a link target of the guide."""
-    if target.startswith("#") or re.match(r"^[a-z][a-z0-9+.-]*:", target):
+    if re.match(r"^[a-z][a-z0-9+.-]*:", target):
         return target
+    if target.startswith("#"):
+        return f"{REPOSITORY}/blob/{REF}/{GUIDE}{target}"
     path, _, anchor = target.partition("#")
     resolved = posixpath.normpath(posixpath.join(posixpath.dirname(GUIDE), path))
     if resolved.startswith("../"):

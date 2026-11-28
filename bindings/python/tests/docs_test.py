@@ -7,6 +7,7 @@ import doctest
 import inspect
 import os
 import re
+import tomllib
 import unittest
 
 import readme
@@ -39,8 +40,8 @@ def public_objects() -> list[tuple[str, object]]:
 
 class DocsTest(unittest.TestCase):
     def test_docstrings(self) -> None:
-        # The public classes name rustleaks as their module, so the examples
-        # of each one are collected from the object itself.
+        # The public classes live in private modules, so the examples of
+        # each one are collected from the object that rustleaks exports.
         runner = doctest.DocTestRunner(optionflags=doctest.ELLIPSIS)
         tests = doctest.DocTestFinder(recurse=False).find(rustleaks, "rustleaks")
         for name, value in public_objects():
@@ -74,6 +75,14 @@ class DocsTest(unittest.TestCase):
             "bindings/python/README.md is out of date; run bazelisk run //bindings/python:readme",
         )
 
+    def test_guide_installs_the_package_version(self) -> None:
+        with open(support.runfile(os.environ["RUSTLEAKS_TEST_PYPROJECT"]), "rb") as file:
+            version = tomllib.load(file)["project"]["version"]
+        with open(doc_path("python.md"), encoding="utf-8") as file:
+            pins = re.findall(r"rustleaks==([^\s`]+)", file.read())
+        self.assertGreater(len(pins), 3)
+        self.assertEqual(set(pins), {version})
+
     def test_readme_transform(self) -> None:
         guide = (
             "# Using it\n\nSee [rules](built-in-rules.md#list), [errors](#errors),"
@@ -85,7 +94,7 @@ class DocsTest(unittest.TestCase):
         base = "https://github.com/joshgarnett/rustleaks"
         self.assertTrue(rendered.startswith(readme.HEADER + "\n# rustleaks for Python\n\n"))
         self.assertIn(f"[rules]({base}/blob/main/docs/user/built-in-rules.md#list)", rendered)
-        self.assertIn("[errors](#errors)", rendered)
+        self.assertIn(f"[errors]({base}/blob/main/docs/user/python.md#errors)", rendered)
         self.assertIn(f"[code]({base}/tree/main/bindings/python/examples/)", rendered)
         self.assertIn("[site](https://example.com/)", rendered)
         self.assertNotIn("Only in the guide", rendered)

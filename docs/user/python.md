@@ -121,22 +121,33 @@ def scan_file(engine: rustleaks.Engine, path: str) -> list[rustleaks.Finding] | 
     return engine.scan(data, path=name, timeout=30)
 
 
-def scan_folder(
-    engine: rustleaks.Engine, folder: str
-) -> dict[str, list[rustleaks.Finding] | None]:
+Result = list[rustleaks.Finding] | None | OSError
+
+
+def scan_folder(engine: rustleaks.Engine, folder: str) -> dict[str, Result]:
+    def scan(path: str) -> Result:
+        try:
+            return scan_file(engine, path)
+        except OSError as error:
+            # An unreadable file or a broken link does not stop the others.
+            return error
+
     paths = [
         os.path.join(parent, name)
         for parent, _folders, names in os.walk(folder)
         for name in sorted(names)
     ]
     with concurrent.futures.ThreadPoolExecutor(max_workers=engine.workers) as pool:
-        return dict(zip(paths, pool.map(lambda path: scan_file(engine, path), paths)))
+        return dict(zip(paths, pool.map(scan, paths)))
 
 
 with tempfile.TemporaryDirectory() as folder, rustleaks.Engine() as engine:
     with open(os.path.join(folder, "app.env"), "wb") as file:
         file.write(b'aws_key = "AKIALALEMEL33243OLIB"\n')  # rustleaks:allow
     for path, findings in scan_folder(engine, folder).items():
+        if isinstance(findings, OSError):
+            print(path, "cannot be read:", findings.strerror)
+            continue
         if findings is None:
             print(path, "is too large to scan")
             continue
@@ -152,6 +163,10 @@ scan them with the `rustleaks` command, which reads large files in parts.
 A file that grows between the size check and the read raises
 `InputTooLargeError` in `scan`. The command also opens archives, scans Git
 history and writes reports; this package does none of that.
+
+[`scan_tree.py`](../../bindings/python/examples/scan_tree.py) is a complete
+program built on this recipe. It skips `.git` folders, reports each file it
+cannot scan and sets its exit code from the results.
 
 ## Choosing rules
 
