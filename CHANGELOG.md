@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0-alpha.2] - 2026-11-28
+
 - The Go package's README is its full user guide, on GitHub, on pkg.go.dev
   and in the module cache. `docs/user/go.md` now points to it. The module
   also publishes its examples, so pkg.go.dev and `go doc` show them and
@@ -874,7 +876,7 @@ Hosted native workflows cover the declared Linux, Windows, macOS, and musl
 target matrix. The crates.io package and GitHub release identify the published
 version and exact source commit.
 
-[Unreleased]: https://github.com/joshgarnett/rustleaks/compare/v0.3.0-alpha.1...HEAD
+[Unreleased]: https://github.com/joshgarnett/rustleaks/compare/v0.3.0-alpha.2...HEAD
 [0.1.0-alpha.1]: https://crates.io/crates/rustleaks-core/0.1.0-alpha.1
 [0.1.0-alpha.2]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.1.0-alpha.2
 [0.1.0-alpha.3]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.1.0-alpha.3
@@ -889,3 +891,4 @@ version and exact source commit.
 [0.1.0-alpha.12]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.1.0-alpha.12
 [0.2.0]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.2.0
 [0.3.0-alpha.1]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.0-alpha.1
+[0.3.0-alpha.2]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.0-alpha.2
