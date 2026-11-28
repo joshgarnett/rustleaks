@@ -97,6 +97,17 @@ test("bytes that are not a whole ELF file are an error", () => {
   for (const [bytes, message] of cases) {
     assert.throws(() => loader.elfInterpreter(reader(bytes)), message);
   }
+  // A table of 65,535 entries of 65,535 bytes is refused before it is read.
+  const huge = Buffer.from(good);
+  huge.writeUInt16LE(0xffff, 54);
+  huge.writeUInt16LE(0xffff, 56);
+  const lengths = [];
+  const read = (offset, length) => {
+    lengths.push(length);
+    return reader(huge)(offset, length);
+  };
+  assert.throws(() => loader.elfInterpreter(read), /program header table is 4294836225 bytes, more than 1048576/);
+  assert.deepEqual(lengths, [64]);
 });
 
 test("the Node executable of this test is read as the system says", (t) => {
@@ -265,6 +276,40 @@ rustleaks.createEngine().then(
   } else {
     assert.equal(error.kind, "unsupportedPlatform");
   }
+});
+
+test("a Node older than 24 is kind unsupportedPlatform, and 24 and later are not", () => {
+  for (const version of ["24.0.0", "24.22.3", "26.13.1", "30.0.0-pre"]) {
+    assert.equal(loader.unsupportedNode(version), undefined, version);
+  }
+  for (const version of ["22.12.0", "23.11.1", "18.20.8", ""]) {
+    const error = loader.unsupportedNode(version);
+    assert.ok(error instanceof rustleaks.LibraryError, version);
+    assert.equal(error.kind, "unsupportedPlatform");
+    assert.equal(error.message, `rustleaks needs Node.js 24 or later, and this is Node.js ${version}`);
+  }
+});
+
+test("on a Node older than 24, importing works and createEngine rejects with the version", async () => {
+  // The child poses as Node 22 and lacks the ArrayBuffer detached getter,
+  // which older Node lines do not have.
+  const { directory } = installedPackage();
+  const script = `
+Object.defineProperty(process.versions, "node", { value: "22.12.0" });
+delete ArrayBuffer.prototype.detached;
+const rustleaks = require("rustleaks");
+rustleaks.createEngine({ config: new Uint8Array(1) }).then(
+  () => console.log("built"),
+  (error) => console.log(JSON.stringify({ name: error.name, kind: error.kind, message: error.message })),
+);
+`;
+  const child = await runNode(["-e", script], { cwd: directory, packagePath: "", addon: "" });
+  assert.deepEqual([child.code, child.stderr], [0, ""]);
+  assert.deepEqual(JSON.parse(child.stdout), {
+    name: "LibraryError",
+    kind: "unsupportedPlatform",
+    message: "rustleaks needs Node.js 24 or later, and this is Node.js 22.12.0",
+  });
 });
 
 test("the test hook checks the addon's versions too", () => {

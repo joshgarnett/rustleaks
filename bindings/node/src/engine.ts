@@ -18,7 +18,7 @@ import {
   ScanCancelledError,
   ScanTimeoutError,
 } from "./errors";
-import { type Addon, type CancelHandle, type EngineHandle, type InputHandle, loadAddon, type NativeFailure } from "./loader";
+import { type Addon, type CancelHandle, type EngineHandle, type InputHandle, loadAddon, type NativeFailure, unsupportedNode } from "./loader";
 import { checkBytes, checkText, describe, readEngineOptions, readScanOptions, type ScanRequest } from "./options";
 import { readResult, ZERO_USAGE } from "./result";
 import type { Engine, EngineOptions, Rule, ScanOptions, ScanResult } from "./types";
@@ -92,7 +92,12 @@ let warnedUnclosed = false;
 // native engine at once, and warn once per process. The native handle also
 // frees the engine when it is collected, so the warning is the main effect.
 const unclosed = new FinalizationRegistry<{ addon: Addon; handle: EngineHandle }>((held) => {
-  held.addon.engineClose(held.handle).catch(() => undefined);
+  try {
+    held.addon.engineClose(held.handle).catch(() => undefined);
+  } catch {
+    // The addon can throw while Node shuts down. The native handle frees
+    // the engine when it is collected.
+  }
   if (!warnedUnclosed) {
     warnedUnclosed = true;
     process.emitWarning("a rustleaks engine was garbage collected without close(); call close() or use await using when you are done with it", {
@@ -454,13 +459,17 @@ Object.defineProperty(RustleaksEngine.prototype, Symbol.toStringTag, { value: "E
  * option; {@link TextEncodingError} for a `config` or rule ID with a lone
  * surrogate; {@link ConfigError} for a configuration that does not load or
  * an unknown rule ID; {@link LibraryError} when the addon cannot be loaded
- * or fails.
+ * or fails, and with `kind` `"unsupportedPlatform"` on a Node older than 24.
  *
  * @param options See {@link EngineOptions}. Default: every built-in rule
  *   and the defaults of each option.
  */
 export function createEngine(options?: EngineOptions): Promise<Engine> {
   try {
+    const oldNode = unsupportedNode(process.versions.node);
+    if (oldNode !== undefined) {
+      throw oldNode;
+    }
     const request = readEngineOptions(options);
     const addon = loadAddon();
     let build: Promise<EngineHandle>;

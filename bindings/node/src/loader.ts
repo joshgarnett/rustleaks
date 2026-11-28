@@ -117,6 +117,10 @@ export interface LoaderHost {
   readonly version: string;
 }
 
+// The largest program header table that the loader reads. A real one has
+// tens of entries; a malformed header could ask for up to 4 GiB.
+const MAX_PROGRAM_HEADERS = 1 << 20;
+
 /**
  * Returns the ELF interpreter of an executable, such as
  * `/lib/ld-musl-x86_64.so.1`, or `undefined` when it has none, as a
@@ -153,6 +157,9 @@ export function elfInterpreter(read: (offset: number, length: number) => Uint8Ar
   if (entrySize < minimum) {
     throw new Error(`its program header entries are ${entrySize} bytes, fewer than ${minimum}`);
   }
+  if (entrySize * entries > MAX_PROGRAM_HEADERS) {
+    throw new Error(`its program header table is ${entrySize * entries} bytes, more than ${MAX_PROGRAM_HEADERS}`);
+  }
   const table = read(tableOffset, entrySize * entries);
   if (table.length < entrySize * entries) {
     throw new Error("its program header table is cut short");
@@ -181,6 +188,21 @@ export function elfInterpreter(read: (offset: number, length: number) => Uint8Ar
 
 function failure(kind: LibraryErrorKind, message: string, cause?: unknown): LibraryError {
   return new LibraryError(message, cause === undefined ? { kind } : { kind, cause });
+}
+
+/**
+ * The error for a Node older than 24, or undefined. createEngine checks it
+ * first, so importing the package works on an older Node and only
+ * createEngine rejects.
+ *
+ * @internal
+ */
+export function unsupportedNode(nodeVersion: string): LibraryError | undefined {
+  const major = Number.parseInt(nodeVersion, 10);
+  if (major >= 24) {
+    return undefined;
+  }
+  return failure("unsupportedPlatform", `rustleaks needs Node.js 24 or later, and this is Node.js ${nodeVersion}`);
 }
 
 const REINSTALL = "Run npm install (or your package manager's install) again on this system, with optional dependencies";

@@ -60,12 +60,30 @@ const SCAN_KEYS = new Set<string>([...DETECTION_KEYS, "path", "signal", "timeout
 const BUDGET_KEYS = new Set<string>(BUDGET_FIELDS);
 
 // Intrinsic getters, so that a subclass or an own property of a typed array
-// cannot change what is checked.
-const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype) as object;
-const getBuffer = getter(typedArrayPrototype, "buffer") as (this: Uint8Array) => ArrayBufferLike;
-const getByteLength = getter(typedArrayPrototype, "byteLength") as (this: Uint8Array) => number;
-const getDetached = getter(ArrayBuffer.prototype, "detached") as (this: ArrayBuffer) => boolean;
-const getResizable = getter(ArrayBuffer.prototype, "resizable") as (this: ArrayBuffer) => boolean;
+// cannot change what is checked. They are looked up at the first check, not
+// at import, so importing works on a Node that lacks one; createEngine
+// rejects on such a Node before any check runs.
+interface Intrinsics {
+  readonly buffer: (this: Uint8Array) => ArrayBufferLike;
+  readonly byteLength: (this: Uint8Array) => number;
+  readonly detached: (this: ArrayBuffer) => boolean;
+  readonly resizable: (this: ArrayBuffer) => boolean;
+}
+
+let intrinsics: Intrinsics | undefined;
+
+function getIntrinsics(): Intrinsics {
+  if (intrinsics === undefined) {
+    const typedArrayPrototype = Object.getPrototypeOf(Uint8Array.prototype) as object;
+    intrinsics = {
+      buffer: getter(typedArrayPrototype, "buffer") as Intrinsics["buffer"],
+      byteLength: getter(typedArrayPrototype, "byteLength") as Intrinsics["byteLength"],
+      detached: getter(ArrayBuffer.prototype, "detached") as Intrinsics["detached"],
+      resizable: getter(ArrayBuffer.prototype, "resizable") as Intrinsics["resizable"],
+    };
+  }
+  return intrinsics;
+}
 
 function getter(prototype: object, name: string): () => unknown {
   const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
@@ -192,6 +210,7 @@ export function checkBytes(name: string, value: unknown): number {
   if (!types.isUint8Array(value)) {
     throw new TypeError(`${name} must be a Uint8Array, not ${describe(value)}`);
   }
+  const { buffer: getBuffer, byteLength: getByteLength, detached: getDetached, resizable: getResizable } = getIntrinsics();
   const buffer = getBuffer.call(value);
   if (types.isSharedArrayBuffer(buffer)) {
     throw new TypeError(`${name} must not be a view on a SharedArrayBuffer`);
