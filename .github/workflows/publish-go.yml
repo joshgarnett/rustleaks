@@ -315,6 +315,22 @@ jobs:
               printf 'Still missing after 45 minutes: %s\n' "${missing[*]}" >&2
               exit 1
             fi
+            # The mirror keeps a failed fetch for the exact version only, and
+            # can keep it past 30 minutes. A request for @latest makes it
+            # resolve the module again, which can clear that failure. The
+            # body is prefixed for the same reason as above.
+            for module in "${missing[@]}"; do
+              rm -f "${lookup}"
+              status="$(curl --silent --show-error --user-agent rustleaks-release-verifier/0.1 \
+                --connect-timeout 20 --max-time 120 \
+                --output "${lookup}" --write-out '%{http_code}' \
+                "https://proxy.golang.org/${module}/@latest")" || status="${status:-000} (curl exit $?)"
+              printf '%s: @latest HTTP %s\n' "${module}" "${status}"
+              if [[ -f "${lookup}" ]]; then
+                head -c 2000 "${lookup}" | sed 's/^/| /'
+                echo
+              fi
+            done
             pending=("${missing[@]}")
             sleep 30
           done
