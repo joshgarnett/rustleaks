@@ -1,4 +1,4 @@
-//! Release packaging for the Go and Python bindings.
+//! Release packaging for the Go, Python and Node bindings.
 //!
 //! - `go-layout` writes the `rustleaks-go` repository: the main module from
 //!   `bindings/go/`, one module per platform under `lib/` with the native
@@ -11,6 +11,8 @@
 //!   scan.
 //! - `python-version` prints the PEP 440 form of a release version, which
 //!   the Python package and its wheel file names use.
+//! - `npm-packages`, `node-addon-check` and `npm-local` write, pack and check
+//!   the npm packages of the Node binding; see the `npm` module.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -24,6 +26,7 @@ use sha2::{Digest, Sha256};
 
 use crate::tooling::{command_output, sha256_bytes};
 
+mod npm;
 mod wheel;
 mod zip;
 
@@ -34,6 +37,9 @@ pub(crate) const SUBCOMMANDS: &[&str] = &[
     "finish-wheel",
     "dry-run",
     "python-version",
+    "npm-packages",
+    "node-addon-check",
+    "npm-local",
 ];
 
 /// The published Go module path.
@@ -251,6 +257,41 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
             println!("{}", python_version(version)?);
             Ok(())
         }
+        [
+            command,
+            version,
+            libraries,
+            node,
+            npm_cli,
+            output,
+            root_package @ ..,
+        ] if command == "npm-packages" && !root_package.is_empty() => {
+            let root_package = root_package.iter().map(PathBuf::from).collect::<Vec<_>>();
+            npm::npm_packages(
+                root,
+                version,
+                Path::new(libraries),
+                Path::new(node),
+                Path::new(npm_cli),
+                Path::new(output),
+                &root_package,
+                false,
+            )
+            .map(|_| ())
+        }
+        [command, config, addon, nm, readobj] if command == "node-addon-check" => {
+            npm::node_addon_check(
+                root,
+                config,
+                Path::new(addon),
+                Path::new(nm),
+                Path::new(readobj),
+            )
+        }
+        [command, work] if command == "npm-local" => npm::npm_local(root, Path::new(work), None),
+        [command, work, libraries] if command == "npm-local" => {
+            npm::npm_local(root, Path::new(work), Some(Path::new(libraries)))
+        }
         _ => Err(usage()),
     }
 }
@@ -267,7 +308,10 @@ const USAGE_LINES: &str = "cargo xtask bindings go-layout <version> <libraries-d
      cargo xtask bindings go-proxy <layout-dir> <proxy-dir>\n       \
      cargo xtask bindings finish-wheel <config> <wheel> <output-dir>\n       \
      cargo xtask bindings dry-run <config> <go-root> <proxy-dir> <wheel> <work-dir> <python>...\n       \
-     cargo xtask bindings python-version <version>";
+     cargo xtask bindings python-version <version>\n       \
+     cargo xtask bindings npm-packages <version> <libraries-dir> <node> <npm-cli> <output-dir> <root-package>...\n       \
+     cargo xtask bindings node-addon-check <config> <addon> <llvm-nm> <llvm-readobj>\n       \
+     cargo xtask bindings npm-local <work-dir> [<libraries-dir>]";
 
 fn platform_for_config(config: &str) -> Result<&'static Platform, String> {
     let config = config.strip_prefix("release-").unwrap_or(config);
@@ -537,7 +581,7 @@ fn npm_manifest_version(manifest: &str) -> Result<String, String> {
         ));
     }
     for (name, wanted) in platforms {
-        if !name.starts_with("@rustleaks/binding-") || wanted.as_str() != Some(version) {
+        if !npm::package_names().contains(name) || wanted.as_str() != Some(version) {
             return Err(format!(
                 "{PATH} needs {name} at the exact version {version}, not {wanted}"
             ));

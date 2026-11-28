@@ -81,12 +81,15 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 # The Node binding tests run on Node 24 and 26. Each archive is a nodejs.org
 # release build, except the ARM64 musl build, which Node publishes only on its
 # unofficial-builds site. The hashes are from each release's SHASUMS256.txt.
-# //bazel/node selects the archive for the target platform.
+# //bazel/node selects the archive for the target platform. Each archive
+# also holds the npm that ships with that Node release, which the npm
+# package consumer tests run.
 [
     http_archive(
         name = "node{}_{}".format(line, platform.replace("-", "_")),
-        build_file_content = 'alias(name = "node", actual = "{}", visibility = ["//visibility:public"])\n'.format(
+        build_file_content = 'alias(name = "node", actual = "{}", visibility = ["//visibility:public"])\nfilegroup(name = "npm", srcs = glob(["{}"]), visibility = ["//visibility:public"])\n'.format(
             "node.exe" if platform.startswith("win-") else "bin/node",
+            "node_modules/npm/**" if platform.startswith("win-") else "lib/node_modules/npm/**",
         ),
         sha256 = sha256,
         strip_prefix = "node-v{}-{}".format(version, platform),

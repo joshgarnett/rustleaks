@@ -14,6 +14,12 @@
   `console.log`, `JSON.stringify` and spread, and cannot be cloned. Install
   pre-releases with `npm install rustleaks@next`. See [Using Rustleaks from
   Node.js](docs/user/node.md).
+- `rustleaks-bindings-VERSION.SHA256SUMS` and its attestation bundle on each
+  GitHub release also list the nine npm tarballs, so you can check a
+  tarball from the registry with `gh attestation verify`. Each platform
+  package holds one `THIRD_PARTY_NOTICES.txt` that lists only the
+  components of its addon. See [Checking the Go and Python package
+  files](docs/user/getting-started.md#checking-the-go-and-python-package-files).
 - Breaking change in the Python package: `Engine.scan` and
   `Engine.scan_text` return a frozen `rustleaks.ScanResult` instead of a
   list. `result.findings` is a tuple of the findings, and `result.usage` is
