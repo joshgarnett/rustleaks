@@ -1,4 +1,4 @@
-//! Release packaging for the Go and Python bindings.
+//! Release packaging for the Go, Python and Node bindings.
 //!
 //! - `go-layout` writes the `rustleaks-go` repository: the main module from
 //!   `bindings/go/`, one module per platform under `lib/` with the native

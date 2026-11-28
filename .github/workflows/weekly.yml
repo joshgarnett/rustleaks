@@ -114,9 +114,12 @@ jobs:
           test -n "${version}"
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
-  # Builds the Go and Python packages on the eight native lanes and installs
-  # them as a user would, with CPython 3.12, 3.13, 3.14 and 3.15. Pull
-  # requests test 3.12 and 3.15 in //:test; this covers the other two.
+  # Builds the Go, Python and npm packages on the eight native lanes and
+  # installs them as a user would: the wheels with CPython 3.12, 3.13, 3.14
+  # and 3.15, and the npm tarballs with the npm of Node 24 and 26. Pull
+  # requests test CPython 3.12 and 3.15 in //:test; this covers the other
+  # two, and the npm consumer test runs only here and in the release dry
+  # run.
   bindings:
     name: Binding packages
     needs: binding-version

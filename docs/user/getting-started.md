@@ -150,7 +150,8 @@ Releases after 0.3.0-alpha.1 also have
 `rustleaks-bindings-VERSION.SHA256SUMS`, with the checksums of the eight
 Python wheels and of the eight native libraries in the Go modules, and
 `rustleaks-bindings-VERSION.attestation.jsonl`, the GitHub attestation
-bundle that names each of those files. The attestation says which workflow
+bundle that names each of those files. From the first release with the npm
+packages, both also cover the nine npm tarballs. The attestation says which workflow
 and commit of this repository built the file.
 
 To check a wheel or a library that pip or Go downloaded, run
