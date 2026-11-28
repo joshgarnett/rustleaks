@@ -30,14 +30,17 @@
   Test `result.findings`.
 - The Python `path` argument also takes `bytes` and `os.PathLike[bytes]`,
   so path rules and path allowlists work for file names that are not valid
-  UTF-8. Findings report such a path as `bytes`. A `str` path is still
+  UTF-8. Findings report such a path as `bytes`, so the type of
+  `Finding.path` is now `str | bytes | None`. A `str` path is still
   encoded as strict UTF-8.
 - The Python package raises `ConfigError` with `kind == "rule_selection"`
   when `rules` names more than 4,096 IDs, as the Go package does, instead of
   `rustleaks.Error`.
 - A Python scan whose `timeout` has already passed raises
   `ScanTimeoutError` before it takes a worker, after the checks for a
-  closed engine and a cancelled token, as the Go package does.
+  closed engine and a cancelled token, as the Go package does. So
+  `timeout=0` always raises before the scan starts, with a `usage` of all
+  zeros.
 - Breaking change in the Go package: `Engine.ScanString` and
   `Engine.ScanBytes` return `(Result, error)` instead of
   `([]Finding, error)`. `Result.Findings` holds the findings, and
@@ -55,11 +58,12 @@
   done. The scan checks its options, the input size, a closed engine, a
   cancelled context and a passed deadline in that order, as the Python
   package does.
-- The Go and Python packages reject a scan path longer than 32,768 bytes
-  before the scan starts: Go returns an error from the scan, and Python
-  raises `ValueError`. The native library rejects such a path too, and its
-  ABI number is now 2, so a package works only with the library of its
-  own release. The findings of one scan share one copy of the path.
+- Breaking change in the Go and Python packages: a scan path longer than
+  32,768 bytes is rejected before the scan starts. Go returns an error
+  from the scan, and Python raises `ValueError`. The native library
+  rejects such a path too, and its ABI number is now 2, so a package works
+  only with the library of its own release. The findings of one scan
+  share one copy of the path.
 - In `rustleaks-core`, the findings of a fragment whose path is a
   `ByteText::from_shared` value share that one copy of the path instead of
   each holding its own. Git scans of the `rustleaks` command build paths
