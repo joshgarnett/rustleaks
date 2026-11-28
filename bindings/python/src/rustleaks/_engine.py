@@ -25,7 +25,7 @@ from ._errors import (
     ScanTimeoutError,
     TextEncodingError,
 )
-from ._types import UNLIMITED, Budget, Finding, Rule, Usage
+from ._types import UNLIMITED, Budget, Finding, Rule, ScanResult, Usage
 
 __all__ = ["Base64Mode", "CancelToken", "Engine"]
 
@@ -152,15 +152,29 @@ def _encode_text(name: str, value: str) -> bytes:
     )
 
 
-def _check_path(value: object) -> tuple[str | None, bytes]:
+def _check_path(value: object) -> tuple[str | bytes | None, bytes]:
+    """Returns the path that findings report and the bytes that the library
+    gets. A ``str`` path is encoded as strict UTF-8; ``bytes`` pass
+    unchanged."""
     if value is None:
         return None, b""
     path = os.fspath(value) if isinstance(value, os.PathLike) else value
-    if not isinstance(path, str):
-        raise TypeError(f"path must be a str or None, not {type(value).__name__}")
+    if isinstance(path, str):
+        encoded = _encode_text("path", path)
+    elif type(path) is bytes:
+        encoded = path
+    else:
+        raise TypeError(
+            f"path must be a str, bytes, os.PathLike or None, not {type(value).__name__}"
+        )
     if not path:
         return None, b""
-    return path, _encode_text("path", path)
+    if len(encoded) > _native.MAX_PATH_BYTES:
+        raise ValueError(
+            f"path is {len(encoded)} bytes, more than the limit of "
+            f"{_native.MAX_PATH_BYTES} bytes"
+        )
+    return path, encoded
 
 
 def _status_error(kind: int, message: str) -> Error:
@@ -420,7 +434,7 @@ class Engine:
         self,
         data: bytes | bytearray | memoryview,
         *,
-        path: str | os.PathLike[str] | None = None,
+        path: str | bytes | os.PathLike[str] | os.PathLike[bytes] | None = None,
         timeout: float | None = None,
         cancel: CancelToken | None = None,
         budget: Budget | None = None,
@@ -428,12 +442,13 @@ class Engine:
         decode_depth: int | None = None,
         base64_mode: Base64Mode | None = None,
         redaction: int | None = None,
-    ) -> list[Finding]:
-        """Scans bytes and returns the findings in report order.
+    ) -> ScanResult:
+        """Scans bytes and returns a ``ScanResult`` with the findings in
+        report order and what the scan used.
 
-        An empty list means that the whole input was scanned and nothing was
-        found. A scan that stops early raises an ``IncompleteScanError`` and
-        never returns a partial list.
+        Empty ``findings`` mean that the whole input was scanned and nothing
+        was found. A scan that stops early raises an ``IncompleteScanError``
+        and never returns partial findings.
 
         ``data``
             Any bytes-like object, such as ``bytes``, ``bytearray`` or
@@ -442,9 +457,12 @@ class Engine:
             changes to it during the scan do not matter. A ``str`` raises
             ``TypeError``; use ``scan_text``.
         ``path``
-            A ``str`` or ``os.PathLike`` path that path rules and path
-            allowlists test, and that findings report. The package does not
-            open it. The default and ``""`` mean no path.
+            The path that path rules and path allowlists test, and that
+            findings report: a ``str``, ``bytes`` or ``os.PathLike``. A
+            ``str`` path is encoded as strict UTF-8, and ``bytes`` pass
+            unchanged, so a file name that is not UTF-8 works as ``bytes``.
+            At most 32,768 bytes. The package does not open it. The default,
+            ``""`` and ``b""`` mean no path.
         ``timeout``
             Seconds, 0 or more. It covers the wait for a free worker and the
             scan. The default is no timeout.
@@ -455,17 +473,21 @@ class Engine:
             ``Engine``. A ``budget`` overrides the engine's budget field by
             field. ``None`` keeps the engine's value.
 
-        Raises:
+        Raises, checking in this order:
 
-        - ``TypeError`` for an argument of the wrong type, and
-          ``ValueError`` for a value out of range.
+        - ``TypeError`` for an argument of the wrong type, ``ValueError``
+          for a value out of range, such as a ``path`` longer than 32,768
+          bytes, and ``TextEncodingError`` for a ``str`` path that UTF-8
+          cannot encode.
         - ``InputTooLargeError`` when the input is longer than
           ``max_input_bytes``.
+        - ``ClosedError`` when the engine is closed.
+        - ``ScanCancelledError`` when ``cancel`` is cancelled, and
+          ``ScanTimeoutError`` when the ``timeout`` has passed, before or
+          while the scan waits for a worker.
         - ``ScanTimeoutError``, ``ScanCancelledError`` or
           ``BudgetExceededError``, all ``IncompleteScanError``, when the
           scan stops early.
-        - ``TextEncodingError`` for a ``path`` that UTF-8 cannot encode.
-        - ``ClosedError`` when the engine is closed.
         - ``LibraryError`` when the native library fails inside.
         """
         if isinstance(data, str):
@@ -499,7 +521,7 @@ class Engine:
         self,
         text: str,
         *,
-        path: str | os.PathLike[str] | None = None,
+        path: str | bytes | os.PathLike[str] | os.PathLike[bytes] | None = None,
         timeout: float | None = None,
         cancel: CancelToken | None = None,
         budget: Budget | None = None,
@@ -507,15 +529,15 @@ class Engine:
         decode_depth: int | None = None,
         base64_mode: Base64Mode | None = None,
         redaction: int | None = None,
-    ) -> list[Finding]:
+    ) -> ScanResult:
         """Scans text encoded as strict UTF-8, as ``scan`` scans bytes.
 
-        It takes the same options and raises the same errors as ``scan``.
-        Byte offsets and columns in the findings count UTF-8 bytes, not
-        characters, and ``max_input_bytes`` applies to the encoded bytes.
-        Raises ``TypeError`` for a value that is not a ``str``, and
-        ``TextEncodingError`` for text that UTF-8 cannot encode, such as a
-        lone surrogate.
+        It takes the same options, returns the same ``ScanResult`` and raises
+        the same errors as ``scan``. Byte offsets and columns in the
+        findings count UTF-8 bytes, not characters, and ``max_input_bytes``
+        applies to the encoded bytes. Raises ``TypeError`` for a value that
+        is not a ``str``, and ``TextEncodingError`` for text that UTF-8
+        cannot encode, such as a lone surrogate.
         """
         if not isinstance(text, str):
             raise TypeError(f"scan_text() needs a str, not {type(text).__name__}")
@@ -640,25 +662,23 @@ class Engine:
                         termination="cancelled",
                         usage=Usage(),
                     )
-                # A free worker is taken even when the timeout has passed;
-                # the scan then gets a deadline of 0.
+                remaining = None if deadline is None else deadline - time.monotonic()
+                if remaining is not None and remaining <= 0:
+                    raise ScanTimeoutError(
+                        "the timeout passed before the scan started",
+                        termination="timeout",
+                        usage=Usage(),
+                    )
                 if len(self._active) < self._workers:
                     self._active[key] = threading.get_ident()
                     return
             pause = wait
-            if deadline is not None:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise ScanTimeoutError(
-                        "the timeout passed while the scan waited for a worker",
-                        termination="timeout",
-                        usage=Usage(),
-                    )
+            if remaining is not None:
                 pause = min(pause, remaining)
             time.sleep(pause)
             wait = min(wait * 2, _LONGEST_WAIT)
 
-    def _run(self, payload: bytes, request: _ScanRequest) -> list[Finding]:
+    def _run(self, payload: bytes, request: _ScanRequest) -> ScanResult:
         if self._closed:
             raise ClosedError("the engine is closed")
         deadline = None
@@ -684,7 +704,7 @@ class Engine:
         payload: bytes,
         request: _ScanRequest,
         deadline: float | None,
-    ) -> list[Finding]:
+    ) -> ScanResult:
         library = self._library
         args = request.args
         if deadline is not None:
@@ -741,10 +761,12 @@ class _EngineSettings:
                 "options_set_config",
             )
         for rule_id in self.rule_ids:
-            _check(
-                library.rustleaks_options_add_rule_id(options, rule_id, len(rule_id)),
-                "options_add_rule_id",
-            )
+            status = library.rustleaks_options_add_rule_id(options, rule_id, len(rule_id))
+            # The package checks UTF-8 first, so the library rejects an ID
+            # only when the selection is over its limit.
+            if status == _native.ERROR_INVALID_ARGUMENT:
+                raise ConfigError("too many rule IDs", "rule_selection")
+            _check(status, "options_add_rule_id")
         for key, value in self.u64:
             _check(library.rustleaks_options_set_u64(options, key, value), "options_set_u64")
         for key, flag in self.bools:
@@ -811,7 +833,7 @@ class _ScanRequest:
     def __init__(
         self,
         args: _native.ScanArgs,
-        path: str | None,
+        path: str | bytes | None,
         timeout: float | None,
         cancel: CancelToken | None,
     ) -> None:
@@ -833,7 +855,7 @@ def _scan_request(
     redaction: object,
 ) -> _ScanRequest:
     args = _native.ScanArgs()
-    text_path, path_bytes = _check_path(path)
+    reported_path, path_bytes = _check_path(path)
     if path_bytes:
         args.path = path_bytes
         args.path_len = len(path_bytes)
@@ -860,7 +882,7 @@ def _scan_request(
         overrides |= _native.SCAN_SET_REDACTION_PERCENT
         args.redaction_percent = _check_int("redaction", redaction, 0, 100)
     args.overrides = overrides
-    return _ScanRequest(args, text_path, seconds, cancel)  # type: ignore[arg-type]
+    return _ScanRequest(args, reported_path, seconds, cancel)  # type: ignore[arg-type]
 
 
 def _read_rules(library: ctypes.CDLL, handle: ctypes._Pointer[_native.Engine]) -> tuple[Rule, ...]:
@@ -924,8 +946,8 @@ def _incomplete(status: _native.StatusView) -> IncompleteScanError:
 
 
 def _read_result(
-    library: ctypes.CDLL, result: ctypes._Pointer[_native.Result], path: str | None
-) -> list[Finding]:
+    library: ctypes.CDLL, result: ctypes._Pointer[_native.Result], path: str | bytes | None
+) -> ScanResult:
     status = _native.StatusView()
     _check(library.rustleaks_result_status(result, byref(status)), "result_status")
     if status.termination != _native.TERMINATION_COMPLETE:
@@ -976,7 +998,7 @@ def _read_result(
                 path=path,
             )
         )
-    return findings
+    return ScanResult(findings=tuple(findings), usage=_usage(status))
 
 
 def _after_fork_in_child() -> None:

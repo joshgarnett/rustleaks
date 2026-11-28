@@ -29,7 +29,7 @@ def files(folder: str) -> list[str]:
     return paths
 
 
-def scan_file(engine: rustleaks.Engine, path: str) -> list[rustleaks.Finding]:
+def scan_file(engine: rustleaks.Engine, path: str) -> tuple[rustleaks.Finding, ...]:
     with open(path, "rb") as file:
         size = os.fstat(file.fileno()).st_size
         if size > engine.max_input_bytes:
@@ -38,9 +38,8 @@ def scan_file(engine: rustleaks.Engine, path: str) -> list[rustleaks.Finding]:
             # command, which reads large files in parts.
             raise ValueError(f"{size} bytes is more than the limit of {engine.max_input_bytes}")
         data = file.read()
-    # A file name that is not valid UTF-8 cannot be passed as it is.
-    name = os.fsencode(path).decode("utf-8", "replace")
-    return engine.scan(data, path=name, timeout=TIMEOUT)
+    # The bytes of the file name, also when it is not valid UTF-8.
+    return engine.scan(data, path=os.fsencode(path), timeout=TIMEOUT).findings
 
 
 def main(argv: list[str]) -> int:

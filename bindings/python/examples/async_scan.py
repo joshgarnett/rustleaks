@@ -22,25 +22,26 @@ DEADLINE = 60
 
 
 async def scan(
-    engine: rustleaks.Engine, data: bytes, path: str | None = None
-) -> list[rustleaks.Finding]:
+    engine: rustleaks.Engine, data: bytes, path: str | bytes | None = None
+) -> tuple[rustleaks.Finding, ...]:
     """Scans on a thread. Cancelling the task also cancels the scan."""
     token = rustleaks.CancelToken()
     try:
-        return await asyncio.to_thread(engine.scan, data, path=path, cancel=token)
+        result = await asyncio.to_thread(engine.scan, data, path=path, cancel=token)
     except asyncio.CancelledError:
         token.cancel()
         raise
+    return result.findings
 
 
-async def scan_file(engine: rustleaks.Engine, path: str) -> list[rustleaks.Finding]:
+async def scan_file(engine: rustleaks.Engine, path: str) -> tuple[rustleaks.Finding, ...]:
     def read() -> bytes:
         with open(path, "rb") as file:
             return file.read()
 
     data = await asyncio.to_thread(read)
-    # A file name that is not valid UTF-8 cannot be passed as it is.
-    return await scan(engine, data, os.fsencode(path).decode("utf-8", "replace"))
+    # The bytes of the file name, also when it is not valid UTF-8.
+    return await scan(engine, data, os.fsencode(path))
 
 
 async def run(paths: list[str]) -> int:

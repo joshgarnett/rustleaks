@@ -9,15 +9,16 @@
 // # Quick start
 //
 // Build an [Engine] once with [New] and reuse it, because New compiles every
-// rule. [Engine.ScanString] and [Engine.ScanBytes] return the findings of
-// one input, or nil when there are none:
+// rule. [Engine.ScanString] and [Engine.ScanBytes] return a [Result] with
+// the findings of one input, nil when there are none, and what the scan
+// used:
 //
 //	engine, err := rustleaks.New()
 //	if err != nil {
 //		return err
 //	}
 //	defer engine.Close()
-//	findings, err := engine.ScanString(ctx, input, rustleaks.WithPath("config/app.env"))
+//	result, err := engine.ScanString(ctx, input, rustleaks.WithPath("config/app.env"))
 //
 // # Requirements
 //
@@ -43,8 +44,8 @@
 //
 //   - The decode depth is 0. The command decodes 5 levels; use
 //     WithDecodeDepth(5) to match it.
-//   - An input longer than 10,000,000 bytes fails with an error that wraps
-//     [ErrInputTooLarge]. The command has no such limit.
+//   - An input longer than 10,000,000 bytes fails with an
+//     [*InputTooLargeError]. The command has no such limit.
 //   - A scan stops with an [*IncompleteError] after 100,000 finding records
 //     ([BudgetFindingRecords]). The command sets no such limit.
 //
@@ -57,12 +58,12 @@
 //
 // New returns a [*ConfigError] when the configuration or the rule selection
 // fails, and a [*LibraryError] when the native library cannot be loaded or
-// cannot build the engine. A scan returns an [*IncompleteError] when its
-// context, deadline or a budget stops it, an error that wraps
-// [ErrInputTooLarge] for an input over the limit, and [ErrClosed] after
-// [Engine.Close]. A nil context is an error. A scan that returns an error
-// returns no findings, because partial findings are not a full result.
-// Error messages never include the scanned input.
+// cannot build the engine. A scan returns an [*InputTooLargeError] for an
+// input over the limit, [ErrClosed] after [Engine.Close], and an
+// [*IncompleteError] when its context, deadline or a budget stops it, in
+// that order of checks after its options. A nil context is an error. A scan
+// that returns an error returns a zero [Result], because partial findings
+// are not a full result. Error messages never include the scanned input.
 //
 // # Concurrency
 //
@@ -75,8 +76,8 @@
 // A [Finding] holds the secret in its Secret, Match and Line fields. Its
 // String, GoString, Format, LogValue and MarshalJSON methods leave those
 // fields out, so fmt, log/slog and encoding/json do not write the secret.
-// [Finding.Redacted] returns a copy with the secret masked. The package does
-// not erase inputs or findings from memory.
+// [WithRedaction] masks the secret in the findings. The package does not
+// erase inputs or findings from memory.
 //
 // Lines count from 1. Columns count bytes, from 1 on the first line of the
 // input and from 2 on each later line, as the rustleaks command reports
