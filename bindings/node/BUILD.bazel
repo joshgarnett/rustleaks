@@ -70,6 +70,15 @@ _TEST_ENV = {
     for name, size, data, env, node_options in [
         ("api_test", "small", [], {}, []),
         ("cancel_test", "medium", [], {}, []),
+        ("exit_test", "medium", [], {}, []),
+        (
+            "lifetime_test",
+            "medium",
+            ["//crates/rustleaks-ffi:rustleaks_node_test_addon"],
+            {"RUSTLEAKS_TEST_HOOK_ADDON": "$(rlocationpath //crates/rustleaks-ffi:rustleaks_node_test_addon)"},
+            ["--expose-gc"],
+        ),
+        ("output_test", "small", [], {}, []),
         ("queue_test", "medium", [], {}, []),
         (
             "corpus_test",
@@ -97,6 +106,9 @@ test_suite(
         ":api_test",
         ":cancel_test",
         ":corpus_test",
+        ":exit_test",
+        ":lifetime_test",
+        ":output_test",
         ":queue_test",
         ":reference_test",
     ],
