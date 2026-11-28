@@ -77,9 +77,15 @@ approval.
       `bazelisk run //crates/rustleaks-eval:rustleaks_quality -- baseline`
       (`testdata/quality-corpus/baseline-v1.json`) and
       `bazelisk run //bindings/python:readme` (`bindings/python/README.md`,
-      the PyPI page, from `docs/user/python.md`).
+      the PyPI page, from `docs/user/python.md`) and
+      `bazelisk run //bindings/node:readme` (`bindings/node/README.md`, the
+      npm page, from `docs/user/node.md`).
 - [ ] `DEFAULT_CONFIG_SHA256` in `rustleaks-core` and `DEFAULT_RULES_SHA256`
       in `xtask` agree.
+- [ ] For the first release that includes the npm packages, the
+      placeholders of the [npm release gate](#npm-release-gate) are
+      published and its pull request that removes `--dry-run` is merged.
+      If not, hold the release.
 - [ ] The candidate is merged to `main`.
 
 ### 2. Run the local checks
@@ -129,8 +135,6 @@ finding counts that changed.
       [Non-publishing release candidate](#non-publishing-release-candidate).
 - [ ] The PEP 740 attestations of the dry run's wheels pass the [check
       before publishing](#checking-the-pep-740-attestations-before-publishing).
-- [ ] For the first npm release only, the [npm setup before the first
-      release](#before-the-first-npm-release) is done.
 - [ ] The CodeQL run for the candidate's push to `main` is green.
 
 ### 4. Ask for approval
@@ -151,6 +155,10 @@ finding counts that changed.
       run.
 - [ ] Evidence that can change without a source edit, such as the advisory
       database result, is still fresh.
+- [ ] For the first release that includes the npm packages, every item of
+      the [npm release gate](#npm-release-gate) is done, with the trusted
+      publishers set up today. If one is not, hold the release: do not
+      tag it.
 
 The release checks are bound to the candidate commit and tree. Reuse a
 successful result while the commit, version, lockfiles, workflow definitions,
@@ -458,7 +466,9 @@ Before any external action, present:
 - native target evidence and command results;
 - the public API comparison;
 - compatibility and security risks;
-- checksums, SBOM reconciliation and provenance; and
+- checksums, SBOM reconciliation and provenance;
+- the npm dist-tag that the version gets: `next` for a version with a
+  pre-release suffix, `latest` otherwise; and
 - the requested external actions, and the rollback or yank plan.
 
 Stop if a required check is missing, failing, pending, stale or unexplained.
@@ -994,6 +1004,28 @@ npm does not document, with the placeholder of the root package. The first
 is that `npm stage publish` accepts a tarball path. The second is that a
 staged publish counts as the first publish that a new trusted publisher
 configuration must see within about 2 days. Then remove `--dry-run` in a reviewed pull request.
+
+#### npm release gate
+
+Do not tag the first release that includes the npm packages until all of
+these are done:
+
+- the approved `0.0.0` placeholder publishes of the eight platform
+  packages, as [Before the first npm release](#before-the-first-npm-release)
+  describes;
+- the trusted publisher setup of all nine packages, on release day before
+  the tag; and
+- a reviewed pull request that removes `--dry-run` from `publish-node.yml`,
+  merged to `main` before the candidate.
+
+Until then the `verify` step of `Publish npm Packages` cannot pass,
+`docs/user/node.md` names a version that npm does not have, and
+`rustleaks-bindings-VERSION.SHA256SUMS` lists npm tarballs that the
+registry does not serve. That checksum file and its attestation cover the
+Go, Python and npm files together, so the Go and Python packages of the
+version cannot go out without the npm ones. If any item is not done, hold
+the release: do not tag it and do not publish any of its packages. Finish
+the missing items, then make a new candidate and run the dry run again.
 
 #### Before the first npm release
 
