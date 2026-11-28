@@ -7,9 +7,10 @@
 //! On Linux and macOS the Node-API functions are imported by name, and the
 //! dynamic loader binds them to the functions of the Node process that
 //! loads the addon. Windows has no such lookup for a DLL, so [`resolve`]
-//! finds each function in the executable of the process with
-//! `GetModuleHandleW(NULL)` and `GetProcAddress`, and the wrappers below
-//! call through the addresses it stored. On every system the functions are
+//! finds each function with `GetModuleHandleW` and `GetProcAddress` in a
+//! module that the process loaded already: the executable, or else
+//! `node.dll` or `libnode.dll`. The wrappers below call through the
+//! addresses it stored. On every system the functions are
 //! called the same way, as `sys::napi_create_object(env, &mut value)`.
 
 #![allow(
@@ -166,8 +167,8 @@ macro_rules! node_api {
             pub unsafe fn $name($($arg: $type),*) -> napi_status {
                 let found = address::$name.load(std::sync::atomic::Ordering::Acquire);
                 // SAFETY: `resolve` stores only the address of the export of
-                // this name in the host executable, whose type is the
-                // signature declared here, or nothing. A null pointer is
+                // this name in a Node module of the process, whose type is
+                // the signature declared here, or null. A null pointer is
                 // `None` in the `Option` of a function pointer.
                 let function = unsafe {
                     std::mem::transmute::<
@@ -183,39 +184,106 @@ macro_rules! node_api {
             }
         )*
 
-        /// Finds every Node-API function in the executable of the process.
-        /// Returns false when one is missing; the addon then registers
-        /// nothing.
+        /// Finds every Node-API function in one module of the process: the
+        /// executable, or else `node.dll` or `libnode.dll` when the process
+        /// loaded one of them already, as a host that embeds Node as a DLL
+        /// does. It loads no module. When no module has every function, it
+        /// stores what the first module has and returns the name of the
+        /// first function missing there, which the addon then registers
+        /// as `missingNodeApi`.
         #[cfg(windows)]
-        pub fn resolve() -> bool {
-            // SAFETY: a null name asks for the executable of the process,
-            // whose handle stays valid while the process runs.
-            let host = unsafe { GetModuleHandleW(std::ptr::null()) };
-            if host.is_null() {
-                return false;
+        pub fn resolve() -> Result<(), &'static str> {
+            let mut first = None;
+            for name in HOST_MODULES {
+                // SAFETY: a null name asks for the executable of the
+                // process, and a name, a NUL-terminated UTF-16 string, asks
+                // only for a DLL that the process loaded already. A module
+                // that exports Node-API to this addon stays loaded while
+                // JavaScript runs, so the handle and the addresses found in
+                // it stay valid while the addon is called.
+                let module = unsafe {
+                    GetModuleHandleW(name.map_or(std::ptr::null(), <[u16]>::as_ptr))
+                };
+                if module.is_null() {
+                    continue;
+                }
+                match missing(module) {
+                    None => {
+                        store(module);
+                        return Ok(());
+                    }
+                    Some(function) => {
+                        first.get_or_insert((module, function));
+                    }
+                }
             }
+            let Some((module, function)) = first else {
+                return Err("GetModuleHandleW");
+            };
+            store(module);
+            Err(function)
+        }
+
+        /// The first Node-API function that `module` does not export.
+        #[cfg(windows)]
+        fn missing(module: *mut c_void) -> Option<&'static str> {
             $(
-                // SAFETY: `host` is a module handle and the name is a
+                // SAFETY: `module` is a module handle and the name is a
                 // NUL-terminated ASCII string.
                 let found = unsafe {
-                    GetProcAddress(host, concat!(stringify!($name), "\0").as_ptr().cast())
+                    GetProcAddress(module, concat!(stringify!($name), "\0").as_ptr().cast())
                 };
                 if found.is_null() {
-                    return false;
+                    return Some(stringify!($name));
                 }
+            )*
+            None
+        }
+
+        /// Stores the address of each Node-API function in `module`, or
+        /// null for one that it does not export.
+        #[cfg(windows)]
+        fn store(module: *mut c_void) {
+            $(
+                // SAFETY: as in `missing`.
+                let found = unsafe {
+                    GetProcAddress(module, concat!(stringify!($name), "\0").as_ptr().cast())
+                };
                 address::$name.store(found, std::sync::atomic::Ordering::Release);
             )*
-            true
         }
     };
+}
+
+/// The modules that [`resolve`] searches, in order: the executable, then
+/// the DLL names of Node built as a shared library.
+#[cfg(windows)]
+const HOST_MODULES: [Option<&[u16]>; 3] = [None, Some(&NODE_DLL), Some(&LIBNODE_DLL)];
+
+#[cfg(windows)]
+const NODE_DLL: [u16; 9] = wide(b"node.dll\0");
+
+#[cfg(windows)]
+const LIBNODE_DLL: [u16; 12] = wide(b"libnode.dll\0");
+
+/// An ASCII string as UTF-16.
+#[cfg(windows)]
+const fn wide<const N: usize>(ascii: &[u8; N]) -> [u16; N] {
+    let mut wide = [0; N];
+    let mut index = 0;
+    while index < N {
+        wide[index] = u16::from_le_bytes([ascii[index], 0]);
+        index += 1;
+    }
+    wide
 }
 
 /// On Linux and macOS the loader binds the functions, so there is nothing
 /// to find.
 #[cfg(not(windows))]
-#[must_use]
-pub fn resolve() -> bool {
-    true
+#[expect(clippy::unnecessary_wraps, reason = "the Windows lookup can fail")]
+pub const fn resolve() -> Result<(), &'static str> {
+    Ok(())
 }
 
 node_api! {

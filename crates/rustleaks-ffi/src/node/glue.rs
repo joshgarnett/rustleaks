@@ -1210,9 +1210,11 @@ pub unsafe extern "C" fn node_api_module_get_api_version_v1() -> i32 {
 /// Registers the addon in one environment. Node calls it once for each
 /// environment that loads the addon: the main thread and each Worker.
 ///
-/// It returns null, and so registers nothing, when a Node-API function is
-/// missing from the host process on Windows; the TypeScript loader then
-/// finds no version constants.
+/// When a Node-API function is missing from the host process on Windows,
+/// it registers no function and no version constant, only the string
+/// `missingNodeApi`, the name of the first missing function, if the
+/// functions that set it are there. The TypeScript loader then names the
+/// cause.
 ///
 /// # Safety
 ///
@@ -1220,8 +1222,15 @@ pub unsafe extern "C" fn node_api_module_get_api_version_v1() -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn napi_register_module_v1(env: napi_env, exports: napi_value) -> napi_value {
     catch_unwind(AssertUnwindSafe(|| {
-        if !sys::resolve() {
-            return ptr::null_mut();
+        if let Err(missing) = sys::resolve() {
+            // SAFETY: Node passed `env` to this callback. A wrapper whose
+            // function is missing returns a failure status.
+            let env = unsafe { Env::new(env) };
+            if let Ok(name) = env.text(missing) {
+                let _ = env.set(exports, "missingNodeApi\0", name);
+            }
+            env.clear_exception();
+            return exports;
         }
         if !PINNED.swap(true, Ordering::AcqRel) && !sys::pin_own_image() {
             PINNED.store(false, Ordering::Release);
