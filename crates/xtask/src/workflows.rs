@@ -1005,7 +1005,7 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 // which is the only one before any version is public, and
                 // the root package is staged only after it passed.
                 "    if: inputs.step != 'platforms'\n",
-                "    if: always() && needs.check.result == 'success' && (inputs.step == 'platforms' || (inputs.step == 'root' && needs.public.result == 'success'))\n",
+                "    if: needs.check.result == 'success' && !cancelled() && (inputs.step == 'platforms' || (inputs.step == 'root' && needs.public.result == 'success'))\n",
                 "bash release/node/verify_public.sh \"${EXPECTED_VERSION}\" \"${TAG}\" \"${tarballs[@]}\"",
                 "printf '%s  %s\\n' \"${NODE_SHA256}\" \"${archive}\" | sha256sum --check --strict",
                 "\"https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz\"",
@@ -2718,6 +2718,8 @@ mod tests {
                 "(inputs.step == 'root' && needs.public.result == 'success')",
                 "inputs.step == 'root'",
             ),
+            // A cancelled run stages nothing.
+            ("&& !cancelled() &&", "&& always() &&"),
             ("    if: inputs.step != 'platforms'\n", ""),
             (
                 "    permissions:\n      actions: read\n      contents: read\n    steps:\n      - name: Check out the candidate\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ inputs.candidate }}\n          persist-credentials: false\n      - name: Compare",
