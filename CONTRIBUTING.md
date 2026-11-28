@@ -91,6 +91,7 @@ Then run the broader command that fits the change:
 | Any code | `just test` |
 | Go or Python binding, the C ABI crate or the binding package tools | `just test-go` and `just test-python`, then `just test` |
 | Node or TypeScript build rules in `bazel/node/` | `just test-node`, then `just test` |
+| Pinned tools or downloads, such as Node, Go, npm or Alpine pins | `cargo xtask pins check`, then `just ci` |
 | Timers, cancellation, subprocesses, directory traversal, temporary paths or concurrency | `just flake-check` (all ten runs must pass) |
 | Public API, manifests, features, packaged assets or release inputs | `just package-check` |
 | Publish metadata or package contents | `just release-dry-run` (it includes `just package-check`) |
