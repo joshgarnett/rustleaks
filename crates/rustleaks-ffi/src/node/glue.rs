@@ -217,10 +217,17 @@ impl<'a> Env<'a> {
         self.utf8(value, len)
     }
 
-    /// The element type and bytes of a typed array on an `ArrayBuffer`
-    /// that is not detached, copied into a new `Vec`. The copy is made in
-    /// this call, and no JavaScript runs during it.
-    fn typed_array(self, value: napi_value, what: &str) -> Outcome<(i32, Vec<u8>)> {
+    /// The bytes of a typed array on an `ArrayBuffer` that is not
+    /// detached, copied into a new `Vec`. `accept` sees the element type
+    /// and the length in bytes first, so that a view of the wrong type or
+    /// length fails before anything is copied. The copy is made in this
+    /// call, and no JavaScript runs during it.
+    fn typed_array(
+        self,
+        value: napi_value,
+        what: &str,
+        accept: impl FnOnce(i32, usize) -> Outcome<()>,
+    ) -> Outcome<Vec<u8>> {
         let mut kind = 0;
         let mut length = 0;
         let mut data = ptr::null_mut();
@@ -272,6 +279,7 @@ impl<'a> Env<'a> {
         let len = length
             .checked_mul(width)
             .ok_or_else(|| Failure::invalid(format!("{what} is too long")))?;
+        accept(kind, len)?;
         let mut bytes = allocate(len)?;
         if len > 0 {
             // SAFETY: Node reports that `data` points to the `length`
@@ -283,23 +291,37 @@ impl<'a> Env<'a> {
                 bytes.set_len(len);
             }
         }
-        Ok((kind, bytes))
+        Ok(bytes)
     }
 
     fn bytes(self, value: napi_value, what: &str) -> Outcome<Vec<u8>> {
-        match self.typed_array(value, what)? {
-            (NAPI_UINT8_ARRAY, bytes) => Ok(bytes),
-            _ => Err(Failure::invalid(format!("{what} must be a Uint8Array"))),
-        }
+        self.bytes_within(value, what, |_| Ok(()))
+    }
+
+    /// The bytes of a `Uint8Array`, after `check` accepts their length.
+    fn bytes_within(
+        self,
+        value: napi_value,
+        what: &str,
+        check: impl FnOnce(usize) -> Outcome<()>,
+    ) -> Outcome<Vec<u8>> {
+        self.typed_array(value, what, |kind, len| {
+            if kind != NAPI_UINT8_ARRAY {
+                return Err(Failure::invalid(format!("{what} must be a Uint8Array")));
+            }
+            check(len)
+        })
     }
 
     fn slots(self, value: napi_value, what: &str, count: usize) -> Outcome<Vec<f64>> {
-        let (kind, bytes) = self.typed_array(value, what)?;
-        if kind != NAPI_FLOAT64_ARRAY || bytes.len() != count * 8 {
-            return Err(Failure::invalid(format!(
-                "{what} must be a Float64Array of {count} slots"
-            )));
-        }
+        let bytes = self.typed_array(value, what, |kind, len| {
+            if kind != NAPI_FLOAT64_ARRAY || len != count * 8 {
+                return Err(Failure::invalid(format!(
+                    "{what} must be a Float64Array of {count} slots"
+                )));
+            }
+            Ok(())
+        })?;
         Ok(bytes
             .chunks_exact(8)
             .map(|chunk| f64::from_ne_bytes(chunk.try_into().unwrap_or_default()))
@@ -567,36 +589,37 @@ unsafe extern "C" fn finalize<T>(_env: napi_env, data: *mut c_void, _hint: *mut 
 /// The resolver of a Promise, not yet settled.
 struct Deferred(napi_deferred);
 
-/// Type tags of the handle kinds: a hash of the kind, the version and the
-/// native contract, so that a handle of another build of the addon with a
-/// different layout is rejected.
-const fn tag(kind: &str) -> napi_type_tag {
-    const fn fnv(seed: u64, parts: &[&[u8]]) -> u64 {
+/// A byte whose address differs between loaded images of the addon.
+static IMAGE: u8 = 0;
+
+/// Type tags of the handle kinds: a hash of the kind, the version, the
+/// native contract and the address of [`IMAGE`]. A handle of another build
+/// of the addon, such as the test addon, or of another copy of the same
+/// file is rejected, since its boxes may have another layout and belong to
+/// another image.
+fn tag(kind: &str) -> napi_type_tag {
+    fn fnv(seed: u64, parts: &[&[u8]]) -> u64 {
         let mut hash = seed;
-        let mut part = 0;
-        while part < parts.len() {
-            let bytes = parts[part];
-            let mut index = 0;
-            while index < bytes.len() {
-                hash ^= bytes[index] as u64;
-                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-                index += 1;
-            }
-            part += 1;
+        for byte in parts.iter().flat_map(|part| part.iter()) {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
         hash
     }
     let abi = NATIVE_ABI.to_le_bytes();
-    let parts: [&[u8]; 4] = [b"rustleaks-node", kind.as_bytes(), VERSION.as_bytes(), &abi];
+    let image = (&raw const IMAGE).addr().to_le_bytes();
+    let parts: [&[u8]; 5] = [
+        b"rustleaks-node",
+        kind.as_bytes(),
+        VERSION.as_bytes(),
+        &abi,
+        &image,
+    ];
     napi_type_tag {
         lower: fnv(0xcbf2_9ce4_8422_2325, &parts),
         upper: fnv(0x6c62_272e_07bb_0142, &parts),
     }
 }
-
-static ENGINE_TAG: napi_type_tag = tag("engine");
-static INPUT_TAG: napi_type_tag = tag("input");
-static CANCEL_TAG: napi_type_tag = tag("cancel");
 
 /// The object behind an engine handle. It lives on the JavaScript thread;
 /// scans hold their own reference to the engine.
@@ -726,18 +749,23 @@ unsafe extern "C" fn complete<T: Task>(env: napi_env, status: napi_status, data:
         work,
         task,
     } = *job;
-    let outcome = if status == NAPI_CANCELLED {
-        Err(Failure::new(ERROR_ENGINE, "the work was cancelled"))
-    } else if status == NAPI_OK {
-        catch_unwind(AssertUnwindSafe(|| {
+    // The task is consumed or dropped inside `catch_unwind` on every path,
+    // since its drop can free an engine.
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        if status == NAPI_OK {
             #[cfg(feature = "node-test-hooks")]
             hooks::fire(hooks::SCAN_COMPLETE);
             task.finish(env)
-        }))
-        .unwrap_or_else(|_| Err(Failure::panic()))
-    } else {
-        Err(Failure::napi("the async work", status))
-    };
+        } else {
+            drop(task);
+            if status == NAPI_CANCELLED {
+                Err(Failure::new(ERROR_ENGINE, "the work was cancelled"))
+            } else {
+                Err(Failure::napi("the async work", status))
+            }
+        }
+    }))
+    .unwrap_or_else(|_| Err(Failure::panic()));
     let _ = catch_unwind(AssertUnwindSafe(|| env.settle(deferred, outcome)));
     // SAFETY: `work` is this job's work, and its callbacks are done.
     let _ = unsafe { sys::napi_delete_async_work(env.raw, work) };
@@ -769,7 +797,7 @@ impl Task for BuildTask {
             max_result_bytes: self.max_result_bytes,
             engine: RefCell::new(Some(Arc::new(engine))),
         };
-        env.external(&ENGINE_TAG, slot)
+        env.external(&tag("engine"), slot)
     }
 }
 
@@ -932,7 +960,7 @@ unsafe extern "C" fn engine_new(env: napi_env, info: napi_callback_info) -> napi
 /// `engineInfo(engine)`: workers, limits and rules.
 unsafe extern "C" fn engine_info(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [engine]| {
-        let slot: &EngineSlot = env.handle(engine, &ENGINE_TAG, "engine")?;
+        let slot: &EngineSlot = env.handle(engine, &tag("engine"), "engine")?;
         let engine = slot.engine()?;
         let result = env.object()?;
         #[expect(clippy::cast_precision_loss, reason = "at most 256 workers")]
@@ -977,7 +1005,7 @@ unsafe extern "C" fn engine_info(env: napi_env, info: napi_callback_info) -> nap
 /// the pool once no scan holds it.
 unsafe extern "C" fn engine_close(env: napi_env, info: napi_callback_info) -> napi_value {
     promise_entry::<1, CloseTask>(env, info, |env, [engine]| {
-        let slot: &EngineSlot = env.handle(engine, &ENGINE_TAG, "engine")?;
+        let slot: &EngineSlot = env.handle(engine, &tag("engine"), "engine")?;
         let taken = slot.engine.borrow_mut().take();
         Ok(match taken {
             Some(engine) => Start::Queue(CloseTask {
@@ -992,14 +1020,14 @@ unsafe extern "C" fn engine_close(env: napi_env, info: napi_callback_info) -> na
 unsafe extern "C" fn input_new(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [bytes]| {
         let bytes = env.bytes(bytes, "input")?;
-        env.external(&INPUT_TAG, InputSlot(RefCell::new(Some(bytes))))
+        env.external(&tag("input"), InputSlot(RefCell::new(Some(bytes))))
     })
 }
 
 /// `inputFree(input)`: drops the copy of an input that no scan took.
 unsafe extern "C" fn input_free(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [input]| {
-        let slot: &InputSlot = env.handle(input, &INPUT_TAG, "input")?;
+        let slot: &InputSlot = env.handle(input, &tag("input"), "input")?;
         drop(slot.0.borrow_mut().take());
         env.undefined()
     })
@@ -1008,14 +1036,14 @@ unsafe extern "C" fn input_free(env: napi_env, info: napi_callback_info) -> napi
 /// `cancelNew()`: a new cancel handle.
 unsafe extern "C" fn cancel_new(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<0>(env, info, |env, []| {
-        env.external(&CANCEL_TAG, CancelHandle::default())
+        env.external(&tag("cancel"), CancelHandle::default())
     })
 }
 
 /// `cancelSet(cancel)`: sets the flag of a cancel handle.
 unsafe extern "C" fn cancel_set(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [cancel]| {
-        let cancel: &CancelHandle = env.handle(cancel, &CANCEL_TAG, "cancel")?;
+        let cancel: &CancelHandle = env.handle(cancel, &tag("cancel"), "cancel")?;
         cancel.set();
         env.undefined()
     })
@@ -1029,9 +1057,9 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
         env,
         info,
         |env, [engine, input, path, overrides, cancel, ms_left]| {
-            let slot: &EngineSlot = env.handle(engine, &ENGINE_TAG, "engine")?;
+            let slot: &EngineSlot = env.handle(engine, &tag("engine"), "engine")?;
             // A path is a string or the bytes of a Uint8Array. Its length
-            // is checked before a long string is copied.
+            // is checked before a long path is copied.
             let path = match env.type_of(path)? {
                 NAPI_UNDEFINED => Vec::new(),
                 NAPI_STRING => {
@@ -1039,7 +1067,7 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
                     check_path_len(len)?;
                     env.utf8(path, len)?
                 }
-                NAPI_OBJECT => env.bytes(path, "path")?,
+                NAPI_OBJECT => env.bytes_within(path, "path", |len| Ok(check_path_len(len)?))?,
                 _ => return Err(Failure::invalid("path must be a string or a Uint8Array")),
             };
             let overrides = if env.is_undefined(overrides)? {
@@ -1050,7 +1078,7 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
             let cancel = if env.is_undefined(cancel)? {
                 None
             } else {
-                let cancel: &CancelHandle = env.handle(cancel, &CANCEL_TAG, "cancel")?;
+                let cancel: &CancelHandle = env.handle(cancel, &tag("cancel"), "cancel")?;
                 Some(cancel.flag())
             };
             let ms_left = match env.type_of(ms_left)? {
@@ -1061,13 +1089,13 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
             // Check the arguments, then the size, then whether the engine
             // is closed, before the input is taken or copied.
             options::scan_request(&path, overrides.as_deref(), ms_left)?;
-            let text = env.type_of(input)? == NAPI_STRING;
-            let input_slot = if text {
+            // A string is measured once, since strings do not change.
+            let input = if env.type_of(input)? == NAPI_STRING {
                 let len = env.utf8_len(input)?;
                 check_size(slot, len)?;
-                None
+                Input::Text(input, len)
             } else {
-                let input_slot: &InputSlot = env.handle(input, &INPUT_TAG, "input")?;
+                let input_slot: &InputSlot = env.handle(input, &tag("input"), "input")?;
                 let len = input_slot
                     .0
                     .borrow()
@@ -1075,15 +1103,12 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
                     .map(Vec::len)
                     .ok_or_else(|| Failure::invalid("the input handle was already used"))?;
                 check_size(slot, len)?;
-                Some(input_slot)
+                Input::Handle(input_slot)
             };
             let engine = slot.engine()?;
-            let bytes = match input_slot {
-                None => {
-                    let len = env.utf8_len(input)?;
-                    env.utf8(input, len)?
-                }
-                Some(input_slot) => input_slot
+            let bytes = match input {
+                Input::Text(text, len) => env.utf8(text, len)?,
+                Input::Handle(input_slot) => input_slot
                     .0
                     .borrow_mut()
                     .take()
@@ -1101,6 +1126,13 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
             }))
         },
     )
+}
+
+/// The input of a scan, after its size check: a string and its UTF-8
+/// length, or an input handle.
+enum Input<'a> {
+    Text(napi_value, usize),
+    Handle(&'a InputSlot),
 }
 
 /// The input size check, with the limit that the engine had when it was
@@ -1178,9 +1210,11 @@ pub unsafe extern "C" fn node_api_module_get_api_version_v1() -> i32 {
 /// Registers the addon in one environment. Node calls it once for each
 /// environment that loads the addon: the main thread and each Worker.
 ///
-/// It returns null, and so registers nothing, when a Node-API function is
-/// missing from the host process on Windows; the TypeScript loader then
-/// finds no version constants.
+/// When a Node-API function is missing from the host process on Windows,
+/// it registers no function and no version constant, only the string
+/// `missingNodeApi`, the name of the first missing function, if the
+/// functions that set it are there. The TypeScript loader then names the
+/// cause.
 ///
 /// # Safety
 ///
@@ -1188,8 +1222,15 @@ pub unsafe extern "C" fn node_api_module_get_api_version_v1() -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn napi_register_module_v1(env: napi_env, exports: napi_value) -> napi_value {
     catch_unwind(AssertUnwindSafe(|| {
-        if !sys::resolve() {
-            return ptr::null_mut();
+        if let Err(missing) = sys::resolve() {
+            // SAFETY: Node passed `env` to this callback. A wrapper whose
+            // function is missing returns a failure status.
+            let env = unsafe { Env::new(env) };
+            if let Ok(name) = env.text(missing) {
+                let _ = env.set(exports, "missingNodeApi\0", name);
+            }
+            env.clear_exception();
+            return exports;
         }
         if !PINNED.swap(true, Ordering::AcqRel) && !sys::pin_own_image() {
             PINNED.store(false, Ordering::Release);

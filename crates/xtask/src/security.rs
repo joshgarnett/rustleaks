@@ -787,7 +787,8 @@ const FOREIGN_DECLARATIONS: &str = "crates/rustleaks-ffi/src/node/sys.rs";
 
 /// Checks that no owned Rust file but [`FOREIGN_DECLARATIONS`] declares
 /// foreign functions. It reads every Rust file under `crates/`, the FFI
-/// crate included, and under [`RUST_OUTSIDE_CRATES`].
+/// crate included, and under [`RUST_OUTSIDE_CRATES`], and fails for an
+/// include of a file that it does not read.
 fn foreign_declaration_check() -> Result<(), String> {
     let root = workspace_root()?;
     let mut files = rust_files_outside_unsafe_crate(&root)?;
@@ -814,13 +815,21 @@ fn foreign_declaration_check() -> Result<(), String> {
 }
 
 /// Fails for the first file, given as a relative path and its source, that
-/// declares foreign functions outside [`FOREIGN_DECLARATIONS`], and when
-/// that file is not among them.
+/// declares foreign functions outside [`FOREIGN_DECLARATIONS`] or includes
+/// a file other than a `.rs` file, and when [`FOREIGN_DECLARATIONS`] is not
+/// among them. The search reads every `.rs` file, so an `include!` or
+/// `#[path]` of another file could hide a foreign block from it, also in
+/// the FFI crate.
 fn validate_foreign_declarations<'a>(
     files: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Result<(), String> {
     let mut found = false;
     for (relative, source) in files {
+        if let Some(include) = non_rust_include(source) {
+            return Err(format!(
+                "{relative} includes {include:?}, which the foreign declaration search does not read; include only .rs files"
+            ));
+        }
         if relative == FOREIGN_DECLARATIONS {
             found = true;
         } else if declares_foreign_items(source) {
@@ -1685,6 +1694,31 @@ mod tests {
         }
         // A rename of the file fails instead of passing an empty search.
         assert!(validate([("crates/rustleaks-ffi/src/exports.rs", export)]).is_err());
+        // An include that the search does not read fails in every file, the
+        // FFI crate and the declaration file included.
+        for other in [
+            "crates/rustleaks-ffi/src/node/glue.rs",
+            FOREIGN_DECLARATIONS,
+            "crates/rustleaks-core/src/lib.rs",
+        ] {
+            for include in [
+                "include!(\"sys.inc\");\n",
+                "#[path = \"sys.txt\"]\nmod sys;\n",
+            ] {
+                let error =
+                    validate([(FOREIGN_DECLARATIONS, block), (other, include)]).unwrap_err();
+                assert!(error.starts_with(other), "{error}");
+                assert!(error.contains("include only .rs files"), "{error}");
+            }
+        }
+        validate([
+            (FOREIGN_DECLARATIONS, block),
+            (
+                "crates/rustleaks-ffi/src/node/mod.rs",
+                "include!(\"sys.rs\");\n",
+            ),
+        ])
+        .unwrap();
     }
 
     #[test]

@@ -263,8 +263,17 @@ test("the packages name one version and the platform packages", () => {
   }
 });
 
+// The flags of the install for this system. npm decides the C library from
+// the host, such as its /usr/bin/ldd, not from the Node that runs it. The
+// musl CI lanes run a musl Node on a glibc Ubuntu host, where npm would pick
+// the glibc package, so on musl the test names the C library. These lanes
+// cannot test npm's own detection of musl; the release demo on Alpine does.
+function hostFlags() {
+  return host.endsWith("-musl") ? ["--libc=musl"] : [];
+}
+
 test("npm installs rustleaks and only the platform package of this system", async (t) => {
-  const project = install([]);
+  const project = install(hostFlags());
   assert.deepEqual(bindings(project), [`binding-${host}`]);
   assert.deepEqual(downloaded().sort(), [`@rustleaks/binding-${host}`, "rustleaks"].sort());
   for (const name of ["rustleaks", `@rustleaks/binding-${host}`]) {

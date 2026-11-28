@@ -1039,16 +1039,25 @@ fn dead_urls(pins: &[Pin]) -> Vec<String> {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();
+    failed_urls(&urls, head)
+}
+
+/// The URLs that `check` fails for, eight at a time, each with its error.
+/// A check that panics counts as a failure, so no URL goes unchecked.
+fn failed_urls(urls: &[&str], check: impl Fn(&str) -> Result<(), String> + Sync) -> Vec<String> {
+    let check = &check;
     let mut dead = Vec::new();
     for chunk in urls.chunks(8) {
         thread::scope(|scope| {
             let handles = chunk
                 .iter()
-                .map(|url| scope.spawn(move || head(url).err().map(|error| (*url, error))))
+                .map(|url| (*url, scope.spawn(move || check(url))))
                 .collect::<Vec<_>>();
-            for handle in handles {
-                if let Ok(Some((url, error))) = handle.join() {
-                    dead.push(format!("{url}: {error}"));
+            for (url, handle) in handles {
+                match handle.join() {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => dead.push(format!("{url}: {error}")),
+                    Err(_) => dead.push(format!("{url}: the check panicked")),
                 }
             }
         });
@@ -1274,9 +1283,11 @@ fn parse_version(value: &str) -> Option<Version> {
 }
 
 /// Compares versions as semver where both parse, and by text otherwise.
+/// Every family that calls it has releases, so finding none is a failure:
+/// the index changed its format or dropped the pinned line.
 fn newer_or_current(pinned: &str, newest: Option<&str>, suffix: &str) -> Status {
     let Some(newest) = newest else {
-        return Status::Note(format!("no release found{suffix}"));
+        return Status::Failure(format!("no release found{suffix}"));
     };
     let newer = match (parse_version(pinned), parse_version(newest)) {
         (Some(pinned), Some(newest)) => newest > pinned,
@@ -1778,6 +1789,30 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
         assert_eq!(
             newer_or_current("9.2.0", Some("9.10.0"), ""),
             Status::Newer("newer 9.10.0".into())
+        );
+        assert_eq!(
+            newer_or_current("3.12.16", None, " in python-build-standalone x"),
+            Status::Failure("no release found in python-build-standalone x".into())
+        );
+    }
+
+    #[test]
+    fn a_url_check_that_fails_or_panics_counts_as_dead() {
+        let urls = (0..10)
+            .map(|index| format!("https://example.test/{index}"))
+            .collect::<Vec<_>>();
+        let urls = urls.iter().map(String::as_str).collect::<Vec<_>>();
+        let dead = super::failed_urls(&urls, |url| match url.rsplit('/').next() {
+            Some("3") => Err("HTTP 404".into()),
+            Some("9") => panic!("synthetic panic"),
+            _ => Ok(()),
+        });
+        assert_eq!(
+            dead,
+            [
+                "https://example.test/3: HTTP 404",
+                "https://example.test/9: the check panicked"
+            ]
         );
     }
 }

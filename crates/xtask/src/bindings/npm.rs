@@ -1054,6 +1054,26 @@ fn import_problems(
     problems.into_iter().collect()
 }
 
+/// What a Windows addon imports, as `(dll, symbol)` pairs: only system
+/// DLLs, and no Node-API function, which the addon looks up in the process.
+fn coff_import_problems(imports: &[(String, String)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (dll, symbol) in imports {
+        let lower = dll.to_ascii_lowercase();
+        if !WINDOWS_SYSTEM_DLLS.contains(&lower.as_str()) && !lower.starts_with("api-ms-win-") {
+            problems.push(format!(
+                "imports {symbol} from {dll}, which is not a system DLL"
+            ));
+        }
+        if symbol.starts_with("napi_") || symbol.starts_with("node_api_") {
+            problems.push(format!(
+                "imports {symbol} from {dll} instead of looking it up in the process"
+            ));
+        }
+    }
+    problems
+}
+
 /// Ties the runtime components of the addon's notices to the symbols it
 /// defines, and rejects C++ library symbols.
 fn runtime_problems(platform: &Platform, defined: &BTreeSet<String>) -> Vec<String> {
@@ -1169,22 +1189,18 @@ pub(super) fn node_addon_check(
             ));
         }
         _ => {
+            // A Windows DLL has no symbol table: the linker writes the
+            // symbols to the PDB, which the lane does not keep. So the C++
+            // symbol and runtime evidence checks of the other systems do not
+            // run here. The MSVC runtime notice rests on the static runtime
+            // that the addon links (`+crt-static` in
+            // crates/rustleaks-ffi/BUILD.bazel), and on this import check,
+            // which rejects any C runtime DLL.
             exports = coff_exports(&tool(readobj, &["--coff-exports"])?);
-            for (dll, symbol) in coff_imports(&tool(readobj, &["--coff-imports"])?) {
-                let lower = dll.to_ascii_lowercase();
-                if !WINDOWS_SYSTEM_DLLS.contains(&lower.as_str())
-                    && !lower.starts_with("api-ms-win-")
-                {
-                    problems.push(format!(
-                        "imports {symbol} from {dll}, which is not a system DLL"
-                    ));
-                }
-                if symbol.starts_with("napi_") {
-                    problems.push(format!(
-                        "imports {symbol} from {dll} instead of looking it up in the process"
-                    ));
-                }
-            }
+            problems.extend(coff_import_problems(&coff_imports(&tool(
+                readobj,
+                &["--coff-imports"],
+            )?)));
         }
     }
     let missing = expected.difference(&exports).collect::<Vec<_>>();
@@ -1652,6 +1668,22 @@ mod tests {
                 ("VCRUNTIME140.dll".to_owned(), String::new()),
             ]
         );
+        let pair = |dll: &str, symbol: &str| (dll.to_owned(), symbol.to_owned());
+        assert!(
+            coff_import_problems(&[
+                pair("KERNEL32.dll", "GetProcAddress"),
+                pair("api-ms-win-core-synch-l1-2-0.dll", "WaitOnAddress"),
+            ])
+            .is_empty()
+        );
+        let problems = coff_import_problems(&[
+            pair("VCRUNTIME140.dll", ""),
+            pair("node.exe", "napi_create_object"),
+            pair("node.exe", "node_api_get_module_file_name"),
+        ]);
+        assert_eq!(problems.len(), 5, "{problems:?}");
+        assert!(problems.iter().any(|problem| problem
+            == "imports node_api_get_module_file_name from node.exe instead of looking it up in the process"));
     }
 
     #[test]

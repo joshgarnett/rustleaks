@@ -222,7 +222,7 @@ jobs:
     # The platforms step stages the eight platform packages. The root step
     # stages rustleaks only after the public job found the eight on the
     # registry with the tested bytes.
-    if: always() && needs.check.result == 'success' && (inputs.step == 'platforms' || (inputs.step == 'root' && needs.public.result == 'success'))
+    if: needs.check.result == 'success' && !cancelled() && (inputs.step == 'platforms' || (inputs.step == 'root' && needs.public.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release

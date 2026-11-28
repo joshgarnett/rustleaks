@@ -444,7 +444,9 @@ keywords = ["secret"]
 tags = ["credential"]
 "#,
     );
-    let fragment = Fragment::builder(b"prefix\nsecret=ZGVjb2RlZC1zZWNyZXQ=\nsuffix")
+    let encoded = base64(b"decoded-secret");
+    let raw = format!("prefix\nsecret={encoded}\nsuffix");
+    let fragment = Fragment::builder(raw.as_bytes())
         .file_path("encoded.txt")
         .build();
     let options = ScanOptions::builder().max_decode_depth(1).build();
@@ -454,7 +456,10 @@ tags = ["credential"]
     let finding = &outcome.findings()[0];
     assert_eq!(finding.match_text().as_bytes(), b"secret=decoded-secret");
     assert_eq!(finding.secret().as_bytes(), b"decoded-secret");
-    assert_eq!(finding.line().as_bytes(), b"\nsecret=ZGVjb2RlZC1zZWNyZXQ=");
+    assert_eq!(
+        finding.line().as_bytes(),
+        format!("\nsecret={encoded}").as_bytes()
+    );
     assert_eq!(finding.location().start_line(), 2);
     assert_eq!(finding.location().end_line(), 2);
     assert_eq!(finding.location().start_column(), 2);
@@ -501,7 +506,8 @@ secretGroup = 1
 keywords = ["secret"]
 "#,
     );
-    let nested = Fragment::new(b"c2VjcmV0PVpHVmpiMlJsWkMxelpXTnlaWFE9");
+    let nested = base64(format!("secret={}", base64(b"decoded-secret")).as_bytes());
+    let nested = Fragment::new(nested.as_bytes());
     let one_pass = ScanOptions::builder().max_decode_depth(1).build();
     assert!(
         engine

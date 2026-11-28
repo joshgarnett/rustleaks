@@ -1005,7 +1005,7 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 // which is the only one before any version is public, and
                 // the root package is staged only after it passed.
                 "    if: inputs.step != 'platforms'\n",
-                "    if: always() && needs.check.result == 'success' && (inputs.step == 'platforms' || (inputs.step == 'root' && needs.public.result == 'success'))\n",
+                "    if: needs.check.result == 'success' && !cancelled() && (inputs.step == 'platforms' || (inputs.step == 'root' && needs.public.result == 'success'))\n",
                 "bash release/node/verify_public.sh \"${EXPECTED_VERSION}\" \"${TAG}\" \"${tarballs[@]}\"",
                 "printf '%s  %s\\n' \"${NODE_SHA256}\" \"${archive}\" | sha256sum --check --strict",
                 "\"https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz\"",
@@ -1139,10 +1139,19 @@ fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), Stri
 
 /// Checks `release/node/verify_public.sh`: it reads each package document,
 /// never a version URL, compares integrity, install fields and the public
-/// tarball with the tested one, and retries under one deadline with logs
-/// that cannot act as workflow commands.
+/// tarball with the tested one, requires provenance from `publish-node.yml`
+/// on `main`, and retries under one deadline with logs that cannot act as
+/// workflow commands.
 fn validate_npm_registry_check(source: &str) -> Result<(), String> {
     for required in [
+        "echo \"::stop-commands::${resume}\"",
+        "trap 'rm -rf \"${work}\"; echo \"::${resume}::\"' EXIT",
+        "printf '%s' \"$1\" | LC_ALL=C tr -c '[:print:]' '?'",
+        "expected_workflow='[{\"repository\":\"https://github.com/joshgarnett/rustleaks\",\"path\":\".github/workflows/publish-node.yml\",\"ref\":\"refs/heads/main\"}]'",
+        "if [[ \"${attestations_url}\" != \"${registry}/-/npm/v1/attestations/\"* ]]; then",
+        "select(.predicateType == \"https://slsa.dev/provenance/v1\")",
+        "| .predicate.buildDefinition.externalParameters.workflow\n      | {repository, path, ref}]'",
+        "if [[ \"${workflow}\" != \"${expected_workflow}\" ]]; then",
         "set -euo pipefail",
         "\"${registry}/${name/\\//%2f}\")\" || status=",
         "'.versions[$version] != null'",
@@ -2718,6 +2727,8 @@ mod tests {
                 "(inputs.step == 'root' && needs.public.result == 'success')",
                 "inputs.step == 'root'",
             ),
+            // A cancelled run stages nothing.
+            ("&& !cancelled() &&", "&& always() &&"),
             ("    if: inputs.step != 'platforms'\n", ""),
             (
                 "    permissions:\n      actions: read\n      contents: read\n    steps:\n      - name: Check out the candidate\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ inputs.candidate }}\n          persist-credentials: false\n      - name: Compare",
@@ -2750,6 +2761,13 @@ mod tests {
                 "deadline=$((SECONDS + 30 * 60))",
                 "deadline=$((SECONDS + 30))",
             ),
+            (
+                "if [[ \"${workflow}\" != \"${expected_workflow}\" ]]; then",
+                "if false; then",
+            ),
+            ("\"ref\":\"refs/heads/main\"", "\"ref\":\"refs/heads/next\""),
+            ("echo \"::stop-commands::${resume}\"", "true"),
+            ("LC_ALL=C tr -c '[:print:]' '?'", "cat"),
         ] {
             assert!(script.contains(before), "verify_public.sh omits {before:?}");
             assert!(validate_npm_registry_check(&script.replacen(before, after, 1)).is_err());
