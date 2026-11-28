@@ -89,7 +89,18 @@ test("every Promise method rejects and never throws", async () => {
     () => marker.scanText.call(undefined, "x"),
     () => marker.scanBytes.call({}, new Uint8Array(1)),
     () => marker.close.call({}),
+    () => marker[Symbol.asyncDispose].call(undefined),
   ];
+  // An object made from the engine prototype passes instanceof but is not
+  // an engine.
+  const lookalike = Object.create(Object.getPrototypeOf(marker));
+  assert.ok(lookalike instanceof Object.getPrototypeOf(marker).constructor);
+  calls.push(
+    () => marker.scanText.call(lookalike, "x"),
+    () => marker.scanBytes.call(lookalike, new Uint8Array(1)),
+    () => marker.close.call(lookalike),
+    () => marker[Symbol.asyncDispose].call(lookalike),
+  );
   for (const call of calls) {
     const promise = call();
     assert.ok(promise instanceof Promise, String(call));
@@ -113,6 +124,8 @@ test("bad engine options reject with TypeError or RangeError that names the opti
     [{ maxInputBytes: Number.NaN }, RangeError, "maxInputBytes"],
     [{ maxInputBytes: 2 ** 53 }, RangeError, "maxInputBytes"],
     [{ maxResultBytes: "1" }, TypeError, "maxResultBytes"],
+    [{ maxResultBytes: 0 }, RangeError, "maxResultBytes must be at least 160"],
+    [{ maxResultBytes: 159 }, RangeError, "maxResultBytes must be at least 160"],
     [{ maxQueuedBytes: -Infinity }, RangeError, "maxQueuedBytes"],
     [{ decodeDepth: -1 }, RangeError, "decodeDepth"],
     [{ decodeDepth: Infinity }, RangeError, "decodeDepth"],
@@ -358,6 +371,43 @@ test("options can be getters or a Proxy, and each is read once", async () => {
   assert.equal(reads.get("proxy budget"), 1);
 });
 
+test("only own option properties are read, so inherited keys change nothing", async () => {
+  // Options inherited from a prototype, and from Object.prototype itself.
+  const inherited = Object.create({ redaction: 100, budget: { findingRecords: 0 } });
+  const [finding] = (await marker.scanText("MARK-ABCD", inherited)).findings;
+  assert.equal(finding.secret, "ABCD");
+  let scans;
+  let build;
+  Object.prototype.allowComments = false;
+  try {
+    // Each call reads its options before it returns.
+    scans = [marker.scanText("MARK-ABCD # rustleaks:allow\n", {}), marker.scanText("MARK-ABCD # rustleaks:allow\n")];
+    build = createEngine({ config: markerConfig, budget: {} });
+  } finally {
+    delete Object.prototype.allowComments;
+  }
+  for (const scan of scans) {
+    assert.deepEqual((await scan).findings, []);
+  }
+  const engine = await build;
+  assert.deepEqual((await engine.scanText("MARK-ABCD # rustleaks:allow\n")).findings, []);
+  await engine.close();
+});
+
+test("an option getter that detaches the input rejects instead of scanning no bytes", async () => {
+  const input = Buffer.from("MARK-ABCD");
+  const bytes = new Uint8Array(input.buffer.slice(input.byteOffset, input.byteOffset + input.length));
+  const options = {
+    get path() {
+      bytes.buffer.transfer();
+      return undefined;
+    },
+  };
+  const error = await rejection(marker.scanBytes(bytes, options));
+  assert.ok(error instanceof TypeError, String(error));
+  assert.equal(error.message, "input is a view on a detached ArrayBuffer");
+});
+
 test("a byte path reaches path rules and findings carry a copy of it", async () => {
   const engine = await createEngine({ rules: ["pkcs12-file"] });
   // A file name that is not UTF-8.
@@ -477,6 +527,14 @@ test("a result over maxResultBytes rejects with its limit and usage", async () =
   // An empty result fits.
   assert.deepEqual((await engine.scanText("nothing")).findings, []);
   await engine.close();
+  // The limit covers the whole buffer: at the 160-byte header, only an
+  // empty result fits.
+  const smallest = await createEngine({ config: markerConfig, maxResultBytes: 160 });
+  assert.deepEqual((await smallest.scanText("nothing")).findings, []);
+  const tooLarge = await rejection(smallest.scanText("MARK-ABCD"));
+  assert.ok(tooLarge instanceof rustleaks.ResultTooLargeError);
+  assert.equal(tooLarge.limit, 160);
+  await smallest.close();
 });
 
 test("await using closes the engine", async () => {

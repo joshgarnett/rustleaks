@@ -1,7 +1,8 @@
-// Reads and checks the options of createEngine and of each scan. Every
-// option is read once, so a getter or a Proxy runs once, and before any
-// native call. The checked values cross to the addon as numbers in fixed
-// slots of a Float64Array, where NaN means "not set".
+// Reads and checks the options of createEngine and of each scan. Only own
+// properties are read, so a key inherited from a prototype changes
+// nothing. Every option is read once, so a getter or a Proxy runs once,
+// and before any native call. The checked values cross to the addon as
+// numbers in fixed slots of a Float64Array, where NaN means "not set".
 
 import * as os from "node:os";
 import { types } from "node:util";
@@ -17,6 +18,15 @@ const MAX_WORKERS = 256;
 
 /** The default of maxQueuedBytes. @internal */
 export const DEFAULT_QUEUED_BYTES = 64 * 1024 * 1024;
+
+/**
+ * The slots of the result header. A result buffer is never smaller than
+ * the header, so maxResultBytes cannot be below its size. @internal
+ */
+export const RESULT_HEADER_SLOTS = 20;
+
+/** The smallest maxResultBytes: the size of the result header in bytes. */
+const MIN_RESULT_BYTES = RESULT_HEADER_SLOTS * 8;
 
 /** The longest timeout that setTimeout takes. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -80,14 +90,21 @@ export function describe(value: unknown): string {
   return typeof value === "undefined" ? "undefined" : `a ${typeof value}`;
 }
 
-/** Reads the own and inherited known keys of an options object once. */
+/**
+ * Reads the own known keys of an options object, each once. An inherited
+ * key is not read, so a polluted Object.prototype changes no option.
+ */
 function readOptions(what: string, value: unknown, known: ReadonlySet<string>): Record<string, unknown> {
+  // The records that hold the values have no prototype, so a key added to
+  // Object.prototype is not read from them either.
+  const options = Object.create(null) as Record<string, unknown>;
   if (value === undefined) {
-    return {};
+    return options;
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new TypeError(`${what} must be an object, not ${describe(value)}`);
   }
+  const own: string[] = [];
   for (const key of Reflect.ownKeys(value)) {
     if (typeof key === "symbol") {
       continue;
@@ -95,10 +112,14 @@ function readOptions(what: string, value: unknown, known: ReadonlySet<string>): 
     if (!known.has(key)) {
       throw new TypeError(`${what} has an unknown option ${JSON.stringify(key)}`);
     }
+    own.push(key);
   }
-  const options: Record<string, unknown> = {};
+  // Read in the order of the known keys, so that getters run in a fixed
+  // order whatever the order of the object's keys.
   for (const key of known) {
-    options[key] = (value as Record<string, unknown>)[key];
+    if (own.includes(key)) {
+      options[key] = (value as Record<string, unknown>)[key];
+    }
   }
   return options;
 }
@@ -200,7 +221,7 @@ interface Detection {
 
 function readBudget(value: unknown): Partial<Record<BudgetName, number>> {
   const fields = readOptions("budget", value as Budget | undefined, BUDGET_KEYS);
-  const budget: Partial<Record<BudgetName, number>> = {};
+  const budget = Object.create(null) as Partial<Record<BudgetName, number>>;
   for (const name of BUDGET_FIELDS) {
     if (fields[name] !== undefined) {
       budget[name] = checkLimit(`budget.${name}`, fields[name]);
@@ -210,7 +231,7 @@ function readBudget(value: unknown): Partial<Record<BudgetName, number>> {
 }
 
 function readDetection(options: Record<string, unknown>): Detection {
-  const detection: Detection = {};
+  const detection = Object.create(null) as Detection;
   if (options.decodeDepth !== undefined) {
     detection.decodeDepth = checkWhole("decodeDepth", options.decodeDepth, 0, Number.MAX_SAFE_INTEGER);
   }
@@ -369,7 +390,13 @@ export function readEngineOptions(value: unknown): EngineRequest {
     slots[11] = checkLimit("maxInputBytes", options.maxInputBytes);
   }
   if (options.maxResultBytes !== undefined) {
-    slots[12] = checkLimit("maxResultBytes", options.maxResultBytes);
+    const limit = checkLimit("maxResultBytes", options.maxResultBytes);
+    if (limit < MIN_RESULT_BYTES) {
+      throw new RangeError(
+        `maxResultBytes must be at least ${MIN_RESULT_BYTES}, the size of the result header, not ${limit}`,
+      );
+    }
+    slots[12] = limit;
   }
   const maxQueuedBytes = options.maxQueuedBytes === undefined ? DEFAULT_QUEUED_BYTES : checkLimit("maxQueuedBytes", options.maxQueuedBytes);
   return { config, rules, slots, workers, maxQueuedBytes };

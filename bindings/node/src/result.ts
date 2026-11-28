@@ -14,13 +14,13 @@ import {
   ScanCancelledError,
   ScanTimeoutError,
 } from "./errors";
-import { BUDGET_FIELDS } from "./options";
+import { BUDGET_FIELDS, RESULT_HEADER_SLOTS } from "./options";
 import type { Finding, FindingJSON, ScanResult, Usage } from "./types";
 
 /** The version of the result layout that this code reads. @internal */
 export const RESULT_FORMAT = 1;
 
-const HEADER = 20;
+const HEADER = RESULT_HEADER_SLOTS;
 const RECORD = 20;
 const decoder = new TextDecoder();
 

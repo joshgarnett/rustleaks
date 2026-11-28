@@ -79,7 +79,9 @@ export type Base64Mode = "compatible" | "extended";
  * keeps the value that applies already: the engine's value for a scan, the
  * default for an engine. `null`, an unknown key, a value of the wrong type
  * and a number out of range reject: a wrong type with `TypeError`, a value
- * out of range with `RangeError`. The error names the option.
+ * out of range with `RangeError`. The error names the option. Only own
+ * properties of an options object are read, each once; inherited ones are
+ * ignored. Getters and Proxies work.
  */
 export interface DetectionOptions {
   /**
@@ -152,10 +154,12 @@ export interface EngineOptions extends DetectionOptions {
    */
   readonly maxInputBytes?: number | undefined;
   /**
-   * The largest result in bytes, a whole number or `Infinity`. The findings
-   * of a scan cross to JavaScript in one buffer of this size or less. A
-   * scan whose result is larger rejects with {@link ResultTooLargeError}.
-   * Default: 67,108,864 (64 MiB).
+   * The largest result in bytes, a whole number from 160 or `Infinity`.
+   * The findings of a scan cross to JavaScript in one buffer of this size
+   * or less, and the limit covers the whole buffer, with its 160-byte
+   * header. A value below 160 rejects with `RangeError`. A scan whose
+   * result is larger rejects with {@link ResultTooLargeError}. Default:
+   * 67,108,864 (64 MiB).
    */
   readonly maxResultBytes?: number | undefined;
   /**

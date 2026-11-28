@@ -103,6 +103,11 @@ const unclosed = new FinalizationRegistry<{ addon: Addon; handle: EngineHandle }
 
 /** The class behind the Engine interface. Users get instances from createEngine only. */
 class RustleaksEngine implements Engine {
+  /** Whether a value is an engine that the constructor built, not a look-alike such as Object.create(prototype). */
+  static #is(value: unknown): value is RustleaksEngine {
+    return typeof value === "object" && value !== null && #handle in value;
+  }
+
   readonly #addon: Addon;
   readonly #handle: EngineHandle;
   readonly #workers: number;
@@ -159,7 +164,7 @@ class RustleaksEngine implements Engine {
 
   scanText(input: string, options?: ScanOptions): Promise<ScanResult> {
     try {
-      if (!(this instanceof RustleaksEngine)) {
+      if (!RustleaksEngine.#is(this)) {
         throw new TypeError("scanText must be called on an engine");
       }
       if (typeof input !== "string") {
@@ -176,14 +181,17 @@ class RustleaksEngine implements Engine {
 
   scanBytes(input: Uint8Array, options?: ScanOptions): Promise<ScanResult> {
     try {
-      if (!(this instanceof RustleaksEngine)) {
+      if (!RustleaksEngine.#is(this)) {
         throw new TypeError("scanBytes must be called on an engine");
       }
       if (typeof input === "string") {
         throw new TypeError("scanBytes takes a Uint8Array, not a string; use scanText for text");
       }
-      const size = checkBytes("input", input);
+      checkBytes("input", input);
       const request = readScanOptions(options);
+      // An option getter can detach the buffer, so check it again after the
+      // options and take the size from this check.
+      const size = checkBytes("input", input);
       return this.#submit(input, size, true, request);
     } catch (error) {
       return Promise.reject(error);
@@ -191,7 +199,7 @@ class RustleaksEngine implements Engine {
   }
 
   close(): Promise<void> {
-    if (!(this instanceof RustleaksEngine)) {
+    if (!RustleaksEngine.#is(this)) {
       return Promise.reject(new TypeError("close must be called on an engine"));
     }
     this.#closing ??= this.#close();
@@ -199,7 +207,11 @@ class RustleaksEngine implements Engine {
   }
 
   [Symbol.asyncDispose](): Promise<void> {
-    return this.close();
+    if (!RustleaksEngine.#is(this)) {
+      return Promise.reject(new TypeError("Symbol.asyncDispose must be called on an engine"));
+    }
+    this.#closing ??= this.#close();
+    return this.#closing;
   }
 
   // util.inspect and console.log show a summary, not the rule list.
