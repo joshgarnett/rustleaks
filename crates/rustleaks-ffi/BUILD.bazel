@@ -265,6 +265,16 @@ rustleaks_integration_test(
     deps = [":rustleaks_ffi"],
 )
 
+rustleaks_integration_test(
+    name = "node_fuzz_test",
+    src = "tests/node_fuzz.rs",
+    data = glob([
+        "fuzz/seeds/node_options/*",
+        "fuzz/seeds/node_pack/*",
+    ]),
+    deps = [":rustleaks_ffi"],
+)
+
 # Links the static library and a second Rust static library into one cgo
 # program. Each Rust static library carries a copy of the Rust standard
 # library, so this checks that the release archive does not cause duplicate
@@ -317,6 +327,7 @@ test_suite(
         ":linktest_test",
         ":node_addon_test",
         ":node_api_signature_test",
+        ":node_fuzz_test",
         ":rustleaks_ffi_doc_test",
         ":rustleaks_ffi_unit_test",
     ],

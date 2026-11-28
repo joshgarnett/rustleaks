@@ -10,7 +10,9 @@
 //! the image pin and the Windows lookup. `glue` registers the addon and
 //! holds the native functions and the work callbacks. `pack` and
 //! `options` are safe Rust and also build without the feature, so their
-//! tests and Miri run in plain test builds.
+//! tests and Miri run in plain test builds. The hidden `harness` module,
+//! also safe Rust, reads packed results back and drives both for the
+//! tests and the `node_options` and `node_pack` fuzz targets.
 //!
 //! Unsafe code here does only this: call the declared Node-API functions on
 //! the thread Node called on, copy bytes out of a typed array and into a
@@ -21,6 +23,8 @@
 
 #[cfg(feature = "node")]
 mod glue;
+#[doc(hidden)]
+pub mod harness;
 pub mod options;
 pub mod pack;
 #[cfg(feature = "node")]

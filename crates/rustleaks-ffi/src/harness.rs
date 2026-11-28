@@ -680,16 +680,16 @@ pub const fn scan_args(path: &[u8]) -> Scan<'_> {
 }
 
 /// Reads fuzz input in small pieces. Missing bytes read as zero.
-struct Reader<'a>(&'a [u8]);
+pub(crate) struct Reader<'a>(pub(crate) &'a [u8]);
 
 impl<'a> Reader<'a> {
-    fn byte(&mut self) -> u8 {
+    pub(crate) fn byte(&mut self) -> u8 {
         let (first, rest) = self.0.split_first().map_or((0, &[][..]), |(f, r)| (*f, r));
         self.0 = rest;
         first
     }
 
-    fn u64(&mut self) -> u64 {
+    pub(crate) fn u64(&mut self) -> u64 {
         let mut value = 0_u64;
         for _ in 0..8 {
             value = (value << 8) | u64::from(self.byte());
@@ -697,13 +697,13 @@ impl<'a> Reader<'a> {
         value
     }
 
-    fn take(&mut self, len: usize) -> &'a [u8] {
+    pub(crate) fn take(&mut self, len: usize) -> &'a [u8] {
         let (taken, rest) = self.0.split_at(len.min(self.0.len()));
         self.0 = rest;
         taken
     }
 
-    fn rest(&mut self) -> &'a [u8] {
+    pub(crate) fn rest(&mut self) -> &'a [u8] {
         self.take(self.0.len())
     }
 }

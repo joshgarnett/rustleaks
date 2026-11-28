@@ -381,96 +381,15 @@ mod tests {
     use crate::abi::{
         BUDGET_FINDING_RECORDS, BUDGET_NONE, TERMINATION_BUDGET, TERMINATION_CANCELLED,
     };
+    use crate::node::harness::{Unpacked, UnpackedFinding, index, slots, unpack};
 
-    /// A finding read back from a buffer, as the TypeScript reader reads it.
-    #[derive(Debug, PartialEq)]
-    struct Unpacked {
-        rule_id: Vec<u8>,
-        description: Vec<u8>,
-        tags: Vec<Vec<u8>>,
-        secret: Vec<u8>,
-        matched: Vec<u8>,
-        line: Vec<u8>,
-        line_offset: f64,
-        location: [f64; 4],
-        secret_range: [f64; 2],
-        match_range: [f64; 2],
-        entropy: f64,
-    }
-
-    fn slots(buffer: &[u8], count: usize) -> Vec<f64> {
-        buffer[..count * SLOT_BYTES]
-            .chunks_exact(SLOT_BYTES)
-            .map(|chunk| f64::from_le_bytes(chunk.try_into().unwrap()))
-            .collect()
-    }
-
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "checked to be a small whole number first"
-    )]
-    fn index(value: f64) -> usize {
-        assert!(
-            (0.0..1e12).contains(&value) && value.fract() == 0.0,
-            "{value}"
-        );
-        value as usize
-    }
-
-    /// Reads a buffer back: its header and its findings.
-    fn unpack(buffer: &[u8]) -> (Vec<f64>, Vec<Unpacked>) {
-        let header = slots(buffer, HEADER_SLOTS);
-        assert_eq!(header[H_FORMAT], f64::from(FORMAT_VERSION));
-        let findings = index(header[H_FINDINGS]);
-        let strings = index(header[H_STRINGS]);
-        let tags = index(header[H_TAGS]);
-        let bytes_offset = index(header[H_BYTES_OFFSET]);
-        assert_eq!(
-            bytes_offset,
-            (HEADER_SLOTS + 2 * strings + RECORD_SLOTS * findings + tags) * SLOT_BYTES
-        );
-        assert_eq!(bytes_offset + index(header[H_BYTES_LENGTH]), buffer.len());
-        assert_eq!(index(header[H_REQUIRED]), buffer.len());
-        let all = slots(buffer, bytes_offset / SLOT_BYTES);
-        let region = &buffer[bytes_offset..];
-        let span = |offset: f64, length: f64| {
-            let start = index(offset);
-            region[start..start + index(length)].to_vec()
-        };
-        let table: Vec<Vec<u8>> = (0..strings)
-            .map(|at| {
-                let slot = HEADER_SLOTS + 2 * at;
-                span(all[slot], all[slot + 1])
-            })
-            .collect();
-        let records = HEADER_SLOTS + 2 * strings;
-        let tag_slots = records + RECORD_SLOTS * findings;
-        let unpacked = (0..findings)
-            .map(|at| {
-                let record = &all[records + RECORD_SLOTS * at..][..RECORD_SLOTS];
-                let tag_start = tag_slots + index(record[R_TAG_START]);
-                Unpacked {
-                    rule_id: table[index(record[R_RULE_ID])].clone(),
-                    description: table[index(record[R_DESCRIPTION])].clone(),
-                    tags: all[tag_start..tag_start + index(record[R_TAG_COUNT])]
-                        .iter()
-                        .map(|tag| table[index(*tag)].clone())
-                        .collect(),
-                    secret: span(record[R_SECRET], record[R_SECRET + 1]),
-                    matched: span(record[R_MATCH], record[R_MATCH + 1]),
-                    line: span(record[R_LINE], record[R_LINE + 1]),
-                    line_offset: record[R_LINE],
-                    location: record[R_LOCATION..R_LOCATION + 4].try_into().unwrap(),
-                    secret_range: record[R_SECRET_RANGE..R_SECRET_RANGE + 2]
-                        .try_into()
-                        .unwrap(),
-                    match_range: record[R_MATCH_RANGE..R_MATCH_RANGE + 2].try_into().unwrap(),
-                    entropy: record[R_ENTROPY],
-                }
-            })
-            .collect();
-        (header, unpacked)
+    /// The header and the findings of a buffer, read as the TypeScript
+    /// reader reads them.
+    fn read_back(buffer: &[u8]) -> (Vec<f64>, Vec<UnpackedFinding>) {
+        let Unpacked {
+            header, findings, ..
+        } = unpack(buffer);
+        (header, findings)
     }
 
     fn complete() -> StatusView {
@@ -517,7 +436,7 @@ mod tests {
     fn an_empty_complete_result_is_the_header_with_its_usage() {
         let buffer = pack(&[], &complete(), UNLIMITED).unwrap();
         assert_eq!(buffer.len(), HEADER_SLOTS * SLOT_BYTES);
-        let (header, findings) = unpack(&buffer);
+        let (header, findings) = read_back(&buffer);
         assert!(findings.is_empty());
         assert_eq!(header[H_TERMINATION], 0.0);
         assert_eq!(header[H_USAGE..H_USAGE + 6], [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
@@ -553,7 +472,7 @@ mod tests {
             ),
         ];
         let buffer = pack(&findings, &complete(), UNLIMITED).unwrap();
-        let (header, read) = unpack(&buffer);
+        let (header, read) = read_back(&buffer);
         // Strings: two rule IDs, two descriptions and two tags, each once.
         assert_eq!(header[H_STRINGS], 6.0);
         assert_eq!(header[H_TAGS], 3.0);
@@ -576,7 +495,7 @@ mod tests {
         assert_eq!(read[2].entropy, 2.5);
         // The shared line is stored once; the second record points to it.
         assert_eq!(read[1].line, *shared);
-        assert_eq!(read[1].line_offset, read[0].line_offset);
+        assert_eq!(read[1].offsets[2], read[0].offsets[2]);
         let strings = b"firstfirst descriptionabsecondsecond description".len();
         let finding_bytes = (2 + 6 + shared.len()) + (2 + 6) + (2 + 6 + 10);
         assert_eq!(index(header[H_BYTES_LENGTH]), strings + finding_bytes);
@@ -588,9 +507,9 @@ mod tests {
             finding("r", &[], "s1", ByteText::from(&b"same"[..]), 1, None),
             finding("r", &[], "s2", ByteText::from(&b"same"[..]), 1, None),
         ];
-        let (_, read) = unpack(&pack(&findings, &complete(), UNLIMITED).unwrap());
+        let (_, read) = read_back(&pack(&findings, &complete(), UNLIMITED).unwrap());
         assert_eq!(read[0].line, read[1].line);
-        assert_ne!(read[0].line_offset, read[1].line_offset);
+        assert_ne!(read[0].offsets[2], read[1].offsets[2]);
     }
 
     #[test]
@@ -638,7 +557,7 @@ mod tests {
             ..StatusView::default()
         };
         let buffer = pack(&findings, &status, UNLIMITED).unwrap();
-        let (header, read) = unpack(&buffer);
+        let (header, read) = read_back(&buffer);
         assert!(read.is_empty());
         assert_eq!(header[H_TERMINATION], 3.0);
         assert_eq!(header[H_BUDGET], 3.0);
@@ -649,7 +568,7 @@ mod tests {
             termination: TERMINATION_CANCELLED,
             ..StatusView::default()
         };
-        let (header, read) = unpack(&pack(&findings, &cancelled, 0).unwrap());
+        let (header, read) = read_back(&pack(&findings, &cancelled, 0).unwrap());
         assert!(read.is_empty());
         assert_eq!(header[H_TERMINATION], 1.0);
         assert_eq!(header[H_USAGE..H_USAGE + 6], [0.0; 6]);

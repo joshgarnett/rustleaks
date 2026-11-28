@@ -1,0 +1,17 @@
+# Numbers: eight bytes after a 0xf0 byte, kept below 2^53.
+max_safe_integer="\xf0\x00\x1f\xff\xff\xff\xff\xff\xff"
+two_to_32="\xf0\x00\x00\x00\x01\x00\x00\x00\x00"
+two_to_31="\xf0\x00\x00\x00\x00\x80\x00\x00\x00"
+all_ones="\xf0\xff\xff\xff\xff\xff\xff\xff\xff"
+# A complete status with zero usage, and a budget termination.
+complete="\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+budget="\x06\x03\x0a\x0a\x01"
+# Line kinds: the first and second shared line, a copy of the first, an own line.
+first_shared_line="\x00"
+second_shared_line="\x01"
+copied_line="\x02"
+own_line="\x03"
+# An exact range and raw entropy bits.
+exact_range="\x01\x00\x08"
+nan_entropy="\x00\x7f\xc0\x00\x00"
+infinite_entropy="\x00\x7f\x80\x00\x00"

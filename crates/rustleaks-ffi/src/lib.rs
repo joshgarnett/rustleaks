@@ -42,7 +42,9 @@ pub mod exports;
 pub mod handles;
 #[doc(hidden)]
 pub mod harness;
-#[cfg(any(feature = "node", test))]
+// Without the `node` feature, the module holds only its safe option
+// reader, result packer and fuzz harness, for the tests and fuzz targets.
+#[cfg_attr(not(feature = "node"), doc(hidden))]
 pub mod node;
 mod threads;
 
