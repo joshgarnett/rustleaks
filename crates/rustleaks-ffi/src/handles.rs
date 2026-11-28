@@ -731,7 +731,9 @@ impl EngineHandle {
         let deadline = request.deadline_from(Instant::now());
         check_path(request.path)?;
         self.check_input_size(input.len())?;
-        let job = self.job(input.to_vec(), request, cancel, deadline)?;
+        // The arguments are checked before the input is copied.
+        let detection = request.apply(self.inner.detection)?;
+        let job = Self::job(input.to_vec(), request.path, detection, cancel, deadline);
         match &self.threads {
             None => Ok(self.inner.run(job)),
             Some(threads) => threads.run(Arc::clone(&self.inner), job),
@@ -757,33 +759,33 @@ impl EngineHandle {
         let deadline = request.deadline_from(Instant::now());
         check_path(request.path)?;
         self.check_input_size(input.len())?;
-        let job = self.job(input, request, cancel, deadline)?;
+        let detection = request.apply(self.inner.detection)?;
+        let job = Self::job(input, request.path, detection, cancel, deadline);
         Ok(PreparedScan {
             engine: Arc::clone(&self.inner),
             job,
         })
     }
 
-    /// The job of one scan, after the size check.
+    /// The job of one scan, after the size and argument checks.
     fn job(
-        &self,
         input: Vec<u8>,
-        request: &ScanRequest<'_>,
+        path: &[u8],
+        detection: Detection,
         cancel: Option<Arc<CancelFlag>>,
         deadline: Option<Instant>,
-    ) -> Result<ScanJob, FfiError> {
-        let detection = request.apply(self.inner.detection)?;
-        let path = Arc::new(request.path.to_vec());
+    ) -> ScanJob {
+        let path = Arc::new(path.to_vec());
         let (file_path, windows_path) = source_paths(&path, cfg!(windows));
         let fragment =
             Fragment::new(input).with_source_paths(file_path, ByteText::default(), windows_path);
-        Ok(ScanJob {
+        ScanJob {
             fragment,
             path,
             detection,
             deadline,
             cancel,
-        })
+        }
     }
 
     /// Checks `len` against the input limit without scanning.
