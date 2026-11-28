@@ -748,18 +748,23 @@ unsafe extern "C" fn complete<T: Task>(env: napi_env, status: napi_status, data:
         work,
         task,
     } = *job;
-    let outcome = if status == NAPI_CANCELLED {
-        Err(Failure::new(ERROR_ENGINE, "the work was cancelled"))
-    } else if status == NAPI_OK {
-        catch_unwind(AssertUnwindSafe(|| {
+    // The task is consumed or dropped inside `catch_unwind` on every path,
+    // since its drop can free an engine.
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        if status == NAPI_OK {
             #[cfg(feature = "node-test-hooks")]
             hooks::fire(hooks::SCAN_COMPLETE);
             task.finish(env)
-        }))
-        .unwrap_or_else(|_| Err(Failure::panic()))
-    } else {
-        Err(Failure::napi("the async work", status))
-    };
+        } else {
+            drop(task);
+            if status == NAPI_CANCELLED {
+                Err(Failure::new(ERROR_ENGINE, "the work was cancelled"))
+            } else {
+                Err(Failure::napi("the async work", status))
+            }
+        }
+    }))
+    .unwrap_or_else(|_| Err(Failure::panic()));
     let _ = catch_unwind(AssertUnwindSafe(|| env.settle(deferred, outcome)));
     // SAFETY: `work` is this job's work, and its callbacks are done.
     let _ = unsafe { sys::napi_delete_async_work(env.raw, work) };
