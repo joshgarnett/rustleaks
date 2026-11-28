@@ -1,0 +1,80 @@
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("//bazel/node:defs.bzl", "node_test", "ts_compile")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["package.json"])
+
+# The compiled package: readable CommonJS and one declaration file per
+# source, at the root of the package/ folder.
+ts_compile(
+    name = "package_ts",
+    srcs = glob(["src/*.ts"]),
+    data = ["package.json"],
+    out_dir = "package",
+    root_dir = "src",
+    tsconfig = "tsconfig.json",
+)
+
+[
+    copy_file(
+        name = "package_" + name.lower().replace(".", "_"),
+        src = src,
+        out = "package/" + name,
+        allow_symlink = False,
+    )
+    for name, src in [
+        ("LICENSE", "//:LICENSE"),
+        ("NOTICE", "//:NOTICE"),
+        ("README.md", "README.md"),
+        ("package.json", "package.json"),
+    ]
+]
+
+# The files of the root npm package `rustleaks` in their npm layout, in
+# bazel-bin/bindings/node/package/. The platform packages hold the addon.
+filegroup(
+    name = "package",
+    srcs = [
+        ":package_license",
+        ":package_notice",
+        ":package_package_json",
+        ":package_readme_md",
+        ":package_ts",
+    ],
+)
+
+_TEST_DATA = [
+    "tests/preload.cjs",
+    "tests/support.cjs",
+    ":package",
+    ":package_package_json",
+    "//crates/rustleaks-ffi:rustleaks_node_addon",
+]
+
+_TEST_ENV = {
+    "RUSTLEAKS_TEST_ADDON": "$(rlocationpath //crates/rustleaks-ffi:rustleaks_node_addon)",
+    "RUSTLEAKS_TEST_PACKAGE": "$(rlocationpath :package_package_json)",
+}
+
+# One node_test per test file, each on Node 24 and 26.
+[
+    node_test(
+        name = name,
+        size = size,
+        srcs = ["tests/{}.cjs".format(name)],
+        data = _TEST_DATA + data,
+        env = _TEST_ENV | env,
+        node_options = node_options,
+    )
+    for name, size, data, env, node_options in [
+        ("api_test", "small", [], {}, []),
+    ]
+]
+
+test_suite(
+    name = "all_tests",
+    tests = [
+        ":api_test",
+    ],
+)
