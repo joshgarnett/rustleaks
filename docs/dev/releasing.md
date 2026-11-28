@@ -774,12 +774,19 @@ The first lookup of a new version makes the Go module mirror fetch it, and
 the mirror keeps a failed fetch, a 404 or 410, for up to about 30 minutes.
 So `verify` asks for each module once, then asks again only for the
 missing ones every 30 seconds, for up to 45 minutes. It logs the module,
-the HTTP status and the response body of each failed lookup. A hash that
-differs from the dry run fails at once. The job only reads, so:
+the HTTP status and the response body of each failed lookup. After each
+round it asks the mirror for `@latest` of each missing module. The mirror
+can keep a failed fetch of the exact version for longer than 30 minutes,
+and that request makes it resolve the module again, which can clear the
+failure. A hash that differs from the dry run fails at once. The job only
+reads, so:
 
 - Fix a `verify` that failed on missing modules with "Re-run failed
-  jobs" after 30 minutes. That reruns only `verify`. Never start a new run
-  of the workflow: its `check` job refuses a version that has tags.
+  jobs" after 30 minutes. If a module is still missing, request
+  `https://proxy.golang.org/MODULE/@latest` once, check that
+  `https://sum.golang.org/lookup/MODULE@vVERSION` answers, and then rerun.
+  That reruns only `verify`. Never start a new run of the workflow: its
+  `check` job refuses a version that has tags.
 - Before the workflow has pushed the tags, nobody may run `go get` or
   `go list -m` for the new version or open its pkg.go.dev page, because
   that request is what makes the mirror cache the version as missing.

@@ -888,6 +888,7 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 "--output \"${lookup}\" --write-out '%{http_code}'",
                 "printf '%s: HTTP %s\\n' \"${module}\" \"${status}\"",
                 "head -c 2000 \"${lookup}\" | sed 's/^/| /'",
+                "\"https://proxy.golang.org/${module}/@latest\")\" || status=",
                 "--connect-timeout 20 --max-time 120",
                 "missing+=(\"${module}\")",
                 "pending=(\"${missing[@]}\")",
@@ -910,6 +911,9 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 ("if [[ -z \"${EXPECTED_HEAD}\" ]]; then", 2),
                 ("EXPECTED_HEAD: ${{ needs.check.outputs.head }}", 2),
                 ("sleep 30", 1),
+                ("head -c 2000 \"${lookup}\" | sed 's/^/| /'", 2),
+                ("head -c 2000", 2),
+                ("--connect-timeout 20 --max-time 120 ", 2),
                 ("curl --fail", 0),
                 ("timeout-minutes: 60", 1),
             ],
@@ -944,6 +948,11 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 "test -f \"${packages}/wheels/rustleaks-${PYTHON_VERSION}-py3-none-${tag}.whl\"",
                 "\"https://pypi.org/pypi/rustleaks/${PYTHON_VERSION}/json\"",
                 "test \"$(jq -r '.info.version' \"${metadata}\")\" = \"${PYTHON_VERSION}\"",
+                // PyPI keeps the first upload's license files, so the check
+                // reads the wheel that the upload step sends first.
+                "tags=(manylinux_2_28_x86_64 ",
+                "first_wheel=\"${RUNNER_TEMP}/packages/wheels/rustleaks-${PYTHON_VERSION}-py3-none-manylinux_2_28_x86_64.whl\"",
+                "print(\"\\n\".join(sorted(metadata.get_all(\"License-File\") or [])))' \"${first_wheel}\")\"",
             ],
             &[
                 ("environment: release", 1),
