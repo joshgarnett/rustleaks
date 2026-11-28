@@ -44,4 +44,17 @@ approved the exact unchanged action, do not ask a second time.
   separate approval.
 - A Go version or tag in `rustleaks-go` and a PyPI file name can never be
   replaced. Fix a bad one with a new version (and a Go `retract`), never by
-  moving a tag.
+  moving a tag. A published npm version cannot be replaced either; deprecate
+  it and publish a new version.
+- The npm packages use the release version as is. A pre-release is staged
+  with the dist-tag `next`, never `latest`.
+- `Publish npm Packages` stages, and the maintainer approves on npm with
+  2FA, in this order: the eight platform packages (`step` platforms, one
+  approval), the credential-free registry check and the root package
+  (`step` root, a second approval), then `step` verify. Never dispatch
+  `root` or `verify` before the maintainer approved what they check. See
+  [Publishing the npm packages](../../../docs/dev/releasing.md#publishing-the-npm-packages).
+- Until a reviewed change removes `--dry-run` from `publish-node.yml`, it
+  stages nothing. The first npm release also needs the hand-published
+  `0.0.0` placeholders of the eight platform packages and nine trusted
+  publisher configurations, each a separate approval.

@@ -190,6 +190,23 @@ pypi-attestations verify pypi --repository https://github.com/joshgarnett/rustle
 
 pip does not check either attestation when it installs a wheel.
 
+Releases with the npm packages also list the nine npm tarballs in
+`rustleaks-bindings-VERSION.SHA256SUMS`, by the file names that `npm pack`
+gives them, such as `rustleaks-binding-linux-x64-gnu-VERSION.tgz`. The
+registry serves the same bytes, so you can check a tarball that you
+download with `npm pack`:
+
+```sh
+npm pack "@rustleaks/binding-linux-x64-gnu@${VERSION}"
+gh attestation verify "rustleaks-binding-linux-x64-gnu-${VERSION}.tgz" \
+  --repo joshgarnett/rustleaks \
+  --signer-workflow joshgarnett/rustleaks/.github/workflows/bindings.yml
+```
+
+npm also shows the provenance of each package, which says that
+`publish-node.yml` of this repository published it. npm does not check the
+GitHub attestation when it installs a package.
+
 ### Build from source
 
 Building from source needs [Bazelisk](https://github.com/bazelbuild/bazelisk)

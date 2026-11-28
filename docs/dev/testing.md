@@ -174,10 +174,33 @@ natively:
   `reference_test` scan the same inputs and require the same findings in
   the same order.
 
-The release dry run also runs `Binding Packages` on all eight lanes: it builds
+Every lane runs the Node tests on both pinned Node lines, with the npm that
+ships with each:
+
+| Lane | Node 24 | Node 26 | TypeScript checks |
+| --- | --- | --- | --- |
+| `x86_64-unknown-linux-gnu` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3, 7.0.2 |
+| `aarch64-unknown-linux-gnu` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3 |
+| `x86_64-unknown-linux-musl` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3, 7.0.2 |
+| `aarch64-unknown-linux-musl` | 24.22.3 (unofficial build), npm 11.19.1 | 26.13.1 (unofficial build), npm 11.20.0 | 5.7.3, 6.0.3 |
+| `x86_64-apple-darwin` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3 |
+| `aarch64-apple-darwin` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3 |
+| `x86_64-pc-windows-msvc` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3 |
+| `aarch64-pc-windows-msvc` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3 |
+
+The ARM64 musl builds come from Node's unofficial-builds site; every other
+build is a nodejs.org release. Type checking does not depend on the
+platform, so TypeScript 7, which ships one native compiler per platform,
+runs only on Linux x86_64.
+
+The release dry run also runs `Binding Packages` on all eight lanes. It builds
 a Go program from the packed `rustleaks-go` modules with the host C compiler
 and installs each wheel into a new virtual environment without network
-access. See [Binding packages](releasing.md#binding-packages).
+access. It installs the nine npm tarballs with the npm of each Node line
+from a registry on 127.0.0.1 (`//release/node:consumer_test`). The consumer test
+is not in `//:test`: it needs the tarballs of all eight targets, which exist
+together only after the eight lanes, and npm's choice among them is what it
+tests. See [Binding packages](releasing.md#binding-packages).
 
 Other CI jobs, such as `just ci` and the Cargo stable and MSRV checks, run
 on `ubuntu-24.04` (`x86_64`) only.
