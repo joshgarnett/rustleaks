@@ -323,7 +323,7 @@ class InputTest(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.engine.close()
 
-    def secrets(self, findings: list[rustleaks.Finding]) -> list[bytes]:
+    def secrets(self, findings: tuple[rustleaks.Finding, ...]) -> list[bytes]:
         return [finding.secret for finding in findings]
 
     def test_bytes_like_inputs(self) -> None:

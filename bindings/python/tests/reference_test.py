@@ -48,7 +48,7 @@ def as_range(value: list[int] | None) -> range | None:
     return None if value is None else range(value[0], value[1])
 
 
-def compare(got: list[rustleaks.Finding], want: list[dict[str, Any]], path: str) -> list[str]:
+def compare(got: tuple[rustleaks.Finding, ...], want: list[dict[str, Any]], path: str) -> list[str]:
     """The differences between the package findings and the core findings."""
     out = []
     if len(got) != len(want):
