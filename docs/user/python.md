@@ -3,7 +3,9 @@
 This guide is for Python developers who want to scan bytes or text for
 secrets inside their own program. The `rustleaks` package runs the same
 engine as the `rustleaks` command, in your process. It scans data that you
-give it; it does not read files, run Git or write reports.
+give it; it does not read files, run Git or write reports. It does not
+install the `rustleaks` command; [Getting started](getting-started.md)
+shows how to install that.
 
 The package was first released in 0.3.0-alpha.1, a pre-release, so its API
 can still change.
@@ -11,8 +13,17 @@ can still change.
 ## Requirements
 
 - CPython 3.12, 3.13, 3.14 or 3.15, in the standard build with the GIL.
-- One of the eight supported targets: Linux x86_64 or ARM64 with glibc or
-  musl, macOS on Intel or Apple silicon, or Windows x86_64 or ARM64.
+- One of the eight supported targets, which each have a wheel:
+
+| Platform | Wheel tags | Oldest system |
+| --- | --- | --- |
+| Linux x86_64 or ARM64 with glibc | `manylinux_2_28_x86_64`, `manylinux_2_28_aarch64` | glibc 2.28 |
+| Linux x86_64 or ARM64 with musl, such as Alpine | `musllinux_1_2_x86_64`, `musllinux_1_2_aarch64` | musl 1.2 |
+| macOS on Intel or Apple silicon | `macosx_14_0_x86_64`, `macosx_14_0_arm64` | macOS 14 |
+| Windows x86_64 or ARM64 | `win_amd64`, `win_arm64` | |
+
+If pip finds no wheel for your system, see [Install
+problems](#install-problems).
 
 The package uses only the Python standard library. It loads the native
 library from the `_native` folder inside the package, by absolute path. It
@@ -37,6 +48,15 @@ what else PyPI holds:
 python -m pip install rustleaks==0.3.0a1
 ```
 
+pip, uv and Poetry prefer a stable release and choose a pre-release only
+when no stable release fits the requirement. Pin the version with them too:
+
+```sh
+uv add rustleaks==0.3.0a1
+poetry add rustleaks==0.3.0a1
+```
+
+<!-- pypi-readme: skip -->
 To build the package from a checkout of this repository, build the wheel
 for your platform with Bazel and install it with pip. Pick the
 `release-bindings-*` configuration in `.bazelrc` that matches your
@@ -46,6 +66,7 @@ platform, for example on Linux x86_64 with glibc:
 bazelisk build --config=release-bindings-linux-x86_64-gnu //release/python:wheel
 python -m pip install bazel-bin/release/python/rustleaks-*.whl
 ```
+<!-- pypi-readme: end skip -->
 
 ## A first scan
 
@@ -73,6 +94,79 @@ comment is outside the scanned bytes and does not change the result.
 `scan` returns a list of `Finding` values in report order. An empty list
 means that the whole input was scanned and nothing was found. A scan that
 stops early raises an error instead; see [Errors](#errors).
+
+## Scanning files and folders
+
+The package scans bytes, so your program reads the files. Open them in
+binary mode, pass the file name as `path`, so that path rules and path
+allowlists apply, and scan a folder on a thread pool, because scans on
+different threads run in parallel.
+
+```python
+import concurrent.futures
+import os
+import tempfile
+
+import rustleaks
+
+
+def scan_file(engine: rustleaks.Engine, path: str) -> list[rustleaks.Finding] | None:
+    """Returns the findings of one file, or None when it is too large."""
+    with open(path, "rb") as file:
+        if os.fstat(file.fileno()).st_size > engine.max_input_bytes:
+            return None
+        data = file.read()
+    # A file name that is not valid UTF-8 cannot be passed as it is.
+    name = os.fsencode(path).decode("utf-8", "replace")
+    return engine.scan(data, path=name, timeout=30)
+
+
+Result = list[rustleaks.Finding] | None | OSError
+
+
+def scan_folder(engine: rustleaks.Engine, folder: str) -> dict[str, Result]:
+    def scan(path: str) -> Result:
+        try:
+            return scan_file(engine, path)
+        except OSError as error:
+            # An unreadable file or a broken link does not stop the others.
+            return error
+
+    paths = [
+        os.path.join(parent, name)
+        for parent, _folders, names in os.walk(folder)
+        for name in sorted(names)
+    ]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=engine.workers) as pool:
+        return dict(zip(paths, pool.map(scan, paths)))
+
+
+with tempfile.TemporaryDirectory() as folder, rustleaks.Engine() as engine:
+    with open(os.path.join(folder, "app.env"), "wb") as file:
+        file.write(b'aws_key = "AKIALALEMEL33243OLIB"\n')  # rustleaks:allow
+    for path, findings in scan_folder(engine, folder).items():
+        if isinstance(findings, OSError):
+            print(path, "cannot be read:", findings.strerror)
+            continue
+        if findings is None:
+            print(path, "is too large to scan")
+            continue
+        for finding in findings:
+            print(path, finding.start_line, finding.rule_id)
+        assert [finding.rule_id for finding in findings] == ["aws-access-token"]
+```
+
+A file longer than `engine.max_input_bytes`, 10,000,000 bytes by default,
+cannot be scanned whole. Raise the limit with `max_input_bytes`, up to
+`rustleaks.UNLIMITED`, if your program can hold such files in memory, or
+scan them with the `rustleaks` command, which reads large files in parts.
+A file that grows between the size check and the read raises
+`InputTooLargeError` in `scan`. The command also opens archives, scans Git
+history and writes reports; this package does none of that.
+
+[`scan_tree.py`](../../bindings/python/examples/scan_tree.py) is a complete
+program built on this recipe. It skips `.git` folders, reports each file it
+cannot scan and sets its exit code from the results.
 
 ## Choosing rules
 
@@ -309,7 +403,7 @@ between native calls, so an interrupt during a scan waits until the scan
 returns. To stop long scans on Ctrl-C, give them a `timeout`, or set their
 `CancelToken` from the signal handler.
 
-## Threads and closing
+## Threads, asyncio and closing
 
 An `Engine` can be used from many threads at once. Native calls release the
 GIL, so scans on different threads run in parallel. The engine runs at most
@@ -317,7 +411,44 @@ GIL, so scans on different threads run in parallel. The engine runs at most
 the wait counts against their timeout.
 
 Detection is synchronous. To scan from `asyncio` code, run the scan on a
-thread, for example with `asyncio.to_thread(engine.scan, data)`.
+thread, for example with `asyncio.to_thread`. Cancelling the asyncio task
+does not stop the scan on its thread, so pass a `CancelToken` and cancel it
+too, or give the scan a `timeout`:
+
+```python
+import asyncio
+
+import rustleaks
+
+
+async def scan(
+    engine: rustleaks.Engine, data: bytes, **options: object
+) -> list[rustleaks.Finding]:
+    """Scans on a thread. Cancelling the task also cancels the scan."""
+    token = rustleaks.CancelToken()
+    try:
+        return await asyncio.to_thread(engine.scan, data, cancel=token, **options)
+    except asyncio.CancelledError:
+        token.cancel()
+        raise
+
+
+async def main() -> None:
+    with rustleaks.Engine() as engine:
+        results = await asyncio.gather(
+            scan(engine, b"first = 1\n"),
+            scan(engine, b"second = 2\n", timeout=10),
+        )
+    assert results == [[], []]
+
+
+asyncio.run(main())
+```
+
+Two limits apply to how many scans run at once: the threads of the
+executor and `engine.workers`. The default executor, which
+`asyncio.to_thread` uses, has as many threads as CPUs plus 4, up to 32. A
+scan that waits for a worker holds its executor thread while it waits.
 
 `close()` stops new scans, waits for the scans that are running, and frees
 the engine. It does not cancel them. Later scans raise `ClosedError`.
@@ -366,3 +497,61 @@ freed. The same is true of your input.
   encoded form.
 - `dataclasses.asdict(finding)` and similar helpers copy every field,
   including the secret.
+
+## Examples
+
+The [examples folder](../../bindings/python/examples/) holds short programs
+that use only the standard library. Each one runs in the package's tests.
+
+| Program | What it shows |
+| --- | --- |
+| [`scan_file.py`](../../bindings/python/examples/scan_file.py) | Scan one file or standard input and exit with 1 when it holds a secret. |
+| [`custom_rules.py`](../../bindings/python/examples/custom_rules.py) | Add a rule to the built-in rules and select rules by ID. |
+| [`scan_tree.py`](../../bindings/python/examples/scan_tree.py) | Scan a folder on a thread pool, with a timeout for each file. |
+| [`untrusted_input.py`](../../bindings/python/examples/untrusted_input.py) | Scan content that other people write, with allow comments off, a budget and a timeout. |
+| [`async_scan.py`](../../bindings/python/examples/async_scan.py) | Scan from `asyncio` code and cancel scans with their task. |
+| [`safe_logging.py`](../../bindings/python/examples/safe_logging.py) | Log findings without their secrets. |
+
+## Common mistakes
+
+- Building a new `Engine` for each scan. Building one compiles every rule.
+  Build it once and reuse it, also from many threads.
+- Passing a `str` to `scan`. It raises `TypeError`; use `scan_text`.
+  Offsets and columns count bytes, also for `scan_text`.
+- Treating a scan that stopped as clean. An empty list means the whole
+  input was scanned. A scan that stops early raises
+  `IncompleteScanError`; it never returns a partial list.
+- Logging `secret`, `match` or `line`. Log the finding or the fields you
+  need. `dataclasses.asdict(finding)` copies the secret.
+- Scanning content that other people write with the defaults. Set
+  `allow_comments=False`, and a `timeout` or a `Budget`.
+- Expecting decoded findings. `decode_depth` is 0 here and 5 in the
+  command.
+- Passing inputs over 10,000,000 bytes. They raise `InputTooLargeError`;
+  see [Scanning files and folders](#scanning-files-and-folders).
+- Cancelling an asyncio task and expecting the scan to stop. Cancel its
+  `CancelToken` too.
+- Expecting the package to read files or to install the `rustleaks`
+  command. It does neither.
+- Installing without a version while the package is a pre-release. Pin it.
+
+## Install problems
+
+There is no source distribution, so pip installs only a wheel. On a
+system that no wheel fits, pip says `No matching distribution found for
+rustleaks` and does not say why. `python -m pip debug --verbose` lists the
+wheel tags that your interpreter accepts. Compare them with the tags in
+[Requirements](#requirements).
+
+| Case | Cause and fix |
+| --- | --- |
+| CPython 3.11 or older | The package needs CPython 3.12 or later. |
+| macOS 13 or older | The macOS wheels are tagged `macosx_14_0` and need macOS 14 or later. |
+| glibc older than 2.28, such as Amazon Linux 2, CentOS 7 or Ubuntu 18.04 | The glibc wheels are tagged `manylinux_2_28`. `ldd --version` prints the glibc version. |
+| musl older than 1.2, such as Alpine before 3.13 | The musl wheels are tagged `musllinux_1_2`. |
+| 32-bit Python, another CPU such as armv7, ppc64le, s390x or riscv64, or another system such as FreeBSD | No wheel exists. |
+| An old pip | `manylinux_2_28` tags need pip 20.3 or later, and `musllinux_1_2` tags need pip 21.2 or later. The pip that comes with CPython 3.12 reads both. Run `python -m pip install --upgrade pip`. |
+| pip, uv or Poetry does not choose the pre-release | They choose a pre-release only when no stable release fits the requirement. Pin the version, as in [Install](#install). |
+| PyPy or free-threaded CPython | The wheel tags name no interpreter, so pip can install the wheel on such a build of Python 3.12 or later, but these builds are not tested. |
+| `LibraryError` with `kind == "load"` | The library in the package is missing or cannot load, for example in an environment copied from another machine, or shared by an x86_64 and an arm64 Python on a Mac with Apple silicon. The message names the library path, the interpreter and the platform. Reinstall the package with the interpreter that runs your program: `python -m pip install --force-reinstall rustleaks==0.3.0a1`. |
+| `LibraryError` with `kind == "version"` | The Python files and the library come from different versions, as after a partly failed upgrade. Reinstall the package as above. |

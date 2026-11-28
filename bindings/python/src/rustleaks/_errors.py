@@ -8,25 +8,31 @@ input.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, TypeAlias
 
 from ._types import Usage
 
 __all__ = [
     "BudgetExceededError",
+    "BudgetName",
     "ClosedError",
     "ConfigError",
+    "ConfigErrorKind",
     "Error",
     "IncompleteScanError",
     "InputTooLargeError",
     "LibraryError",
+    "LibraryKind",
     "ScanCancelledError",
     "ScanTimeoutError",
+    "Termination",
     "TextEncodingError",
 ]
 
-Termination = Literal["cancelled", "timeout", "budget", "other"]
-BudgetName = Literal[
+# The values of IncompleteScanError.termination.
+Termination: TypeAlias = Literal["cancelled", "timeout", "budget", "other"]
+# The values of IncompleteScanError.budget: the Budget field that ran out.
+BudgetName: TypeAlias = Literal[
     "decoded_bytes",
     "work_units",
     "finding_records",
@@ -43,7 +49,12 @@ def _rebuild(cls: type[Error], message: str) -> Error:
 
 
 class Error(Exception):
-    """The base class of every rustleaks error."""
+    """The base class of every rustleaks error.
+
+    A status that this version of the package does not name raises
+    ``Error`` itself. Wrong argument types raise ``TypeError`` and values
+    out of range raise ``ValueError``; those are not ``Error``.
+    """
 
     def __reduce__(self) -> tuple[object, ...]:
         # The subclasses take more arguments than the message, so rebuild
@@ -52,11 +63,20 @@ class Error(Exception):
         return (_rebuild, (type(self), message), self.__dict__)
 
 
-LibraryKind = Literal["load", "version", "engine", "panic"]
+# The values of LibraryError.kind.
+LibraryKind: TypeAlias = Literal["load", "version", "engine", "panic"]
+# The values of ConfigError.kind.
+ConfigErrorKind: TypeAlias = Literal["config", "rule_selection"]
 
 
 class LibraryError(Error):
     """The native library cannot be used, or failed inside.
+
+    The first engine or token loads the library, so a ``"load"`` or
+    ``"version"`` error comes from ``Engine()`` or ``CancelToken()``. Its
+    message names the library path and the platform. Reinstall the package
+    with the interpreter that runs the program; see "Install problems" in
+    the guide.
 
     ``kind`` is ``"load"`` when the library is missing, cannot load or lacks
     an export, ``"version"`` when it has another ABI number or version,
@@ -81,9 +101,9 @@ class ConfigError(Error):
     configuration text.
     """
 
-    kind: Literal["config", "rule_selection"]
+    kind: ConfigErrorKind
 
-    def __init__(self, message: str, kind: Literal["config", "rule_selection"]) -> None:
+    def __init__(self, message: str, kind: ConfigErrorKind) -> None:
         super().__init__(message)
         self.kind = kind
 
@@ -105,7 +125,10 @@ class InputTooLargeError(Error):
 
 
 class ClosedError(Error):
-    """The engine is closed, or was created before this process forked."""
+    """The engine is closed, or was created before this process forked.
+
+    ``with`` on a closed engine raises it too.
+    """
 
 
 class TextEncodingError(Error):

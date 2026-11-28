@@ -74,6 +74,7 @@ py_wheel(
     classifiers = [
         "Development Status :: 3 - Alpha",
         "Intended Audience :: Developers",
+        "Intended Audience :: Information Technology",
         "Operating System :: MacOS",
         "Operating System :: Microsoft :: Windows",
         "Operating System :: POSIX :: Linux",
@@ -86,6 +87,8 @@ py_wheel(
         "Programming Language :: Python :: Implementation :: CPython",
         "Programming Language :: Rust",
         "Topic :: Security",
+        "Topic :: Software Development :: Libraries :: Python Modules",
+        "Topic :: Software Development :: Quality Assurance",
         "Typing :: Typed",
     ],
     description_content_type = "text/markdown",
@@ -102,6 +105,7 @@ py_wheel(
         "Documentation": "https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md",
         "Homepage": "https://github.com/joshgarnett/rustleaks",
         "Issues": "https://github.com/joshgarnett/rustleaks/issues",
+        "Security Policy": "https://github.com/joshgarnett/rustleaks/blob/main/SECURITY.md",
         "Source": "https://github.com/joshgarnett/rustleaks/tree/main/bindings/python",
     },
     python_requires = ">=3.12",
@@ -130,7 +134,8 @@ py_binary(
 )
 
 # Pins the PyPI upload form: the field names PyPI reads and the values taken
-# from a wheel's METADATA.
+# from a wheel's METADATA. It also checks that the metadata given to py_wheel
+# above matches bindings/python/pyproject.toml.
 py_test(
     name = "upload_test",
     size = "small",
@@ -138,6 +143,14 @@ py_test(
         "upload.py",
         "upload_test.py",
     ],
+    data = [
+        "BUILD.bazel",
+        "//bindings/python:pyproject.toml",
+    ],
+    env = {
+        "RUSTLEAKS_TEST_BUILD": "$(rlocationpath BUILD.bazel)",
+        "RUSTLEAKS_TEST_PYPROJECT": "$(rlocationpath //bindings/python:pyproject.toml)",
+    },
     main = "upload_test.py",
     visibility = ["//visibility:public"],
 )

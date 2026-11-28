@@ -8,14 +8,31 @@
 # `cargo xtask bindings go-layout` takes the files from one folder per
 # platform.
 
+load("//bazel:no_cxx_library.bzl", "no_cxx_library")
 load("//bazel:pick_file.bzl", "pick_file")
+
+# On Linux, rules_rust copies the C toolchain's static runtime libraries into
+# a Rust static library: libc++, libc++abi and the LLVM unwinder. The Rust
+# code calls only the unwinder, so the Go archive leaves the C++ libraries
+# out. The binding dry run checks that the archive defines no C++ library
+# or C library symbols.
+no_cxx_library(
+    name = "static_library",
+    src = "//crates/rustleaks-ffi:rustleaks_ffi_static",
+    target_compatible_with = select({
+        "//platforms:musl_c_libc": [],
+        "//platforms:musl_any_libc": ["@platforms//:incompatible"],
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
 
 # Rust's precompiled standard library embeds LLVM bitcode in its objects,
 # and a Rust static library carries those objects. Go refuses a cgo library
 # with bitcode sections, so the Go archive drops them. The code is unchanged.
 genrule(
     name = "go_archive",
-    srcs = ["//crates/rustleaks-ffi:rustleaks_ffi_static"],
+    srcs = [":static_library"],
     outs = ["librustleaks_ffi_static.a"],
     cmd = "$(execpath @llvm//tools:llvm-objcopy) " + select({
         "@platforms//os:macos": "--remove-section=__LLVM,__bitcode --remove-section=__LLVM,__cmdline",

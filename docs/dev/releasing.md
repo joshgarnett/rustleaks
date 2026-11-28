@@ -42,24 +42,28 @@ approval.
         `bazel/rust_crate.bzl`;
       - `CHANGELOG.md` and the Status section of `README.md`;
       - the install examples in `docs/user/getting-started.md`,
-        `docs/user/ci.md`, `docs/user/library.md`, `docs/user/go.md` and
+        `docs/user/ci.md`, `docs/user/library.md` and
         `docs/user/python.md`;
-      - `packageVersion` in `bindings/go/library.go`; and
+      - `packageVersion` in `bindings/go/library.go` and the `go get`
+        lines of `bindings/go/README.md`; and
       - in the [PEP 440 form](#python-version), `RUSTLEAKS_PYTHON_VERSION`
         in `bazel/rust_crate.bzl`, `version` in
         `bindings/python/pyproject.toml` and `__version__` in
         `bindings/python/src/rustleaks/_version.py`.
 
       `cargo xtask build-system-check`, which `just test` runs, fails when
-      `MODULE.bazel`, `RUSTLEAKS_VERSION` or `bindings/go/library.go`
-      differs from the Cargo version, or when one of the three Python
+      `MODULE.bazel`, `RUSTLEAKS_VERSION`, `bindings/go/library.go` or the
+      `go get` lines of `bindings/go/README.md` differ from the Cargo
+      version, or when one of the three Python
       versions differs from its PEP 440 form.
 - [ ] The generated files that name the version are regenerated:
       `just deps-repin` (`Cargo.lock` and `cargo-bazel-lock.json`),
       `cargo xtask generate vet-inventory`,
-      `cargo xtask release-artifact notices` and
+      `cargo xtask release-artifact notices`,
       `bazelisk run //crates/rustleaks-eval:rustleaks_quality -- baseline`
-      (`testdata/quality-corpus/baseline-v1.json`).
+      (`testdata/quality-corpus/baseline-v1.json`) and
+      `bazelisk run //bindings/python:readme` (`bindings/python/README.md`,
+      the PyPI page, from `docs/user/python.md`).
 - [ ] `DEFAULT_CONFIG_SHA256` in `rustleaks-core` and `DEFAULT_RULES_SHA256`
       in `xtask` agree.
 - [ ] The candidate is merged to `main`.
@@ -558,7 +562,11 @@ run sets its `attest` input, which adds the attestations described in step
    Mach-O UUID like the executables, because dyld does not load a dylib
    without one. The Go
    archive leaves out the LLVM bitcode sections that Rust's standard library
-   objects carry, because Go refuses a cgo library with bitcode.
+   objects carry, because Go refuses a cgo library with bitcode. It is
+   built with `--@llvm//config:nostdlibxx` (`bazel/no_cxx_library.bzl`), so
+   on Linux it holds the LLVM unwinder but not libc++ and libc++abi, which
+   rules_rust would otherwise copy into every Rust static library and which
+   the Rust code does not use.
 2. `cargo xtask bindings finish-wheel` turns the Bazel wheel into the
    release wheel. It adds the target's third-party license texts and
    notices from the native notice catalog (the same files the CLI archive
@@ -568,15 +576,28 @@ run sets its `attest` input, which adds the attestations described in step
    `index.json` describes the CLI binary of that target. It also writes core metadata 2.4 with
    `License-Expression`, `Keywords` and one `License-File` per license file.
 3. `cargo xtask bindings go-layout` writes the `rustleaks-go` repository
-   from `bindings/go/`, the templates in `release/go/` and the eight
-   libraries: the main module, one module per platform under `lib/`, and
-   the main module's `go.sum`. Each `lib/<platform>` module holds
-   `LICENSE`, `NOTICE` and the target's `licenses/` tree. A Unix module
+   from `bindings/go/`, the files and templates in `release/go/` and the
+   eight libraries: the main module, one module per platform under `lib/`,
+   and the main module's `go.sum`. The main module keeps
+   `bindings/go/README.md`, the user guide, byte for byte, and
+   `example_test.go`, so that pkg.go.dev shows the examples; it leaves out
+   the other tests. `CONTRIBUTING.md` and `SECURITY.md` come from
+   `release/go/`. Each `lib/<platform>` module holds `LICENSE`, `NOTICE`
+   and one generated `THIRD_PARTY_NOTICES.txt`. That file lists only what
+   the library holds. These are the crates of the `rustleaks-ffi` closure
+   in `Cargo.lock` that the notice catalog lists for the target, the Rust
+   standard library and compiler-builtins, the LLVM unwinder on Linux and
+   the Microsoft C runtime on Windows. It gives each distinct text once,
+   writes the standard library's `COPYRIGHT-library.html` as text, and
+   names the CLI archive whose `licenses/` folder holds the full catalog.
+   It sits next to `lib.go`, so `go mod vendor` copies it. A Unix module
    keeps its static library in the Go package `native/`, which links it
-   with cgo and holds nothing else. Go checks every library-named file
-   under a `-L` folder, and the glibc notice `COPYING.LIB` is not a
-   library. The folder is a package so that `go mod vendor` copies the
-   archive.
+   with cgo and holds only Go files besides the archive, because Go checks
+   every library-named file under a `-L` folder. The folder is a package
+   so that `go mod vendor` copies the archive. Its `nocgo.go` makes a build
+   without cgo fail with an undefined name that says to set
+   `CGO_ENABLED=1`, and on Linux its cgo preamble stops the C compiler
+   when the C library does not match the `musl` tag.
    `cargo xtask bindings go-proxy` writes a file-based Go module proxy of
    the nine modules and their `go.sum` lines in `hashes.txt`.
 4. The job keeps the layout (`rustleaks-go/`), the proxy (`proxy/`), the
@@ -611,15 +632,24 @@ run sets its `attest` input, which adds the attestations described in step
    from that proxy with the Bazel-pinned Go SDK and the lane's C compiler
    (`musl-gcc` with `-tags musl` and static linking on musl, no cgo on
    Windows) and runs a scan. Every `go.sum` line Go records must equal one
-   that xtask computed. It then runs `go mod vendor`, builds the program
-   again with `-mod=vendor` and no module proxy, and requires the same
-   output. On Linux the vendored archive must define `_Unwind_Resume`
-   exactly once. Then `release/python/upload.py check` builds the
+   that xtask computed. It runs `go test` on the published package, which
+   runs the examples from the module cache. On Linux and macOS a build with
+   `CGO_ENABLED=0` must fail and name the fix, and on Linux a build for the
+   other C library must fail in the C compiler with its message. It then
+   runs `go mod vendor`, requires `THIRD_PARTY_NOTICES.txt` of every
+   platform module in `vendor/`, builds the program again with
+   `-mod=vendor` and no module proxy, and requires the same output. On
+   Linux and macOS each member of the vendored archive must belong to a
+   component that the notices list, by its name in `ar t`. On Linux the
+   vendored archive must also define `_Unwind_Resume` exactly once
+   and no C library or C++ library symbol, so that its notices stay true.
+   Then `release/python/upload.py check` builds the
    PyPI upload form from the wheel and requires every field to be present
    and to match `bindings/python/pyproject.toml`. The dry run installs the
    wheel into a new virtual environment of each of CPython 3.12, 3.13, 3.14
    and 3.15 with `pip --no-index`, compares the installed metadata with
-   `pyproject.toml` and runs a scan. Last, it checks the library against its
+   `pyproject.toml` and the long description with its README, and runs a
+   scan. Last, it checks the library against its
    wheel tag. On glibc no symbol may be newer than the `manylinux` version.
    On musl the library may need only `libc.so` and must bind at load, so
    loading it under the host's musl 1.2 resolves every symbol. On macOS it
@@ -757,9 +787,10 @@ differs from the dry run fails at once. The job only reads, so:
   can get it with `GOPROXY=direct` and
   `GONOSUMDB=github.com/joshgarnett/rustleaks-go`.
 
-The README and CONTRIBUTING files
-of `rustleaks-go` come from `release/go/`; they say that the repository is a
-published copy and that issues and pull requests go to this repository.
+The README of `rustleaks-go` is `bindings/go/README.md`, and its
+CONTRIBUTING and SECURITY files come from `release/go/`; they say that the
+repository is a published copy and that issues, pull requests and security
+reports go to this repository.
 
 The first Go publication also needs:
 

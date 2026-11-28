@@ -13,7 +13,8 @@ import (
 const packageVersion = "0.3.0-alpha.1"
 
 // LibraryPathEnv names the environment variable that gives the absolute
-// path of the Rustleaks DLL on Windows.
+// path of the Rustleaks DLL on Windows. [SetLibraryPath] takes precedence
+// over it. Linux and macOS ignore it.
 const LibraryPathEnv = "RUSTLEAKS_LIBRARY_PATH"
 
 // embeddedDLL is a Rustleaks DLL embedded in the program.
@@ -40,12 +41,15 @@ var library struct {
 }
 
 // SetLibraryPath sets the absolute path of the Rustleaks DLL on Windows. It
-// takes precedence over RUSTLEAKS_LIBRARY_PATH and over a library embedded
-// by a platform module. Call it before the first New; after the library is
-// loaded it returns a *LibraryError.
+// takes precedence over the [LibraryPathEnv] variable and over the DLL that
+// the platform module embeds. Call it before the first [New]; after the
+// library is loaded it returns a [*LibraryError]. A DLL of another version
+// makes New return a *LibraryError of kind [LibraryVersion].
 //
-// On Linux and macOS cgo links the library into the program, and
-// SetLibraryPath does nothing and returns nil.
+// Most programs do not need it: on Windows the package writes the embedded
+// DLL once to the user cache folder and loads it from there. On Linux and
+// macOS cgo links the library into the program, and SetLibraryPath does
+// nothing and returns nil.
 func SetLibraryPath(path string) error {
 	if !libraryPathUsed {
 		return nil

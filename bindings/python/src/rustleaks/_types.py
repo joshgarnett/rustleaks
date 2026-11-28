@@ -8,13 +8,22 @@ from typing import NoReturn
 
 __all__ = ["UNLIMITED", "Budget", "Finding", "Rule", "Usage"]
 
-#: A budget or input limit with this value is off.
+#: A budget or input limit with this value is off. It is 2**64 - 1.
 UNLIMITED: int = 2**64 - 1
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Rule:
-    """A rule of an engine that can report findings."""
+    """A rule of an engine that can report findings, as ``Engine.rules()``
+    returns it.
+
+    ``id`` is the rule ID, the value of ``Finding.rule_id`` and of the
+    ``rules`` option of ``Engine``. ``description`` is the rule's
+    description, or an empty string. ``tags`` are the rule's tags.
+    ``keywords`` are the rule's keywords: the rule is tried only on input
+    that holds one of them, ignoring case, and on every input when it has
+    none.
+    """
 
     id: str
     description: str
@@ -26,16 +35,27 @@ class Rule:
 class Finding:
     """One finding.
 
-    ``secret``, ``match`` and ``line`` are bytes of the input. ``repr`` and
-    ``str`` leave them out. ``start_line``, ``end_line``, ``start_column``
-    and ``end_column`` follow the rules of the ``rustleaks`` reports: lines
-    count from 1, and columns count bytes from 1, plus 1 on every line after
-    the first. A finding of a rule with only a path pattern has line and
-    column 0. On every line after the first, ``line`` starts with the line
-    break that ends the line before it. ``secret_range`` and
-    ``match_range`` are byte offsets into the input, or ``None`` when no
-    exact range exists, as for decoded text.
-    ``path`` is the path given to the scan.
+    ``rule_id``, ``description`` and ``tags`` come from the rule that
+    matched. A finding in decoded text also has a ``decoded:NAME`` tag for
+    each decoder, such as ``decoded:base64``, and a ``decode-depth:N`` tag.
+
+    ``secret``, ``match`` and ``line`` are bytes: the secret, the text that
+    the rule matched, and the line that holds the match. ``repr`` and
+    ``str`` leave them out. With the ``redaction`` option, part or all of
+    the secret is replaced in all three. On every line after the first,
+    ``line`` starts with the line break that ends the line before it.
+
+    ``start_line``, ``end_line``, ``start_column`` and ``end_column`` follow
+    the rules of the ``rustleaks`` reports: lines count from 1, and columns
+    count bytes from 1, plus 1 on every line after the first. A finding of a
+    rule with only a path pattern has line and column 0.
+
+    ``secret_range`` and ``match_range`` are ranges of byte offsets into the
+    input, or ``None`` when no exact range exists, as for decoded text. Use
+    them, not the columns, to find the secret in the input.
+
+    ``entropy`` is the Shannon entropy of the secret.
+    ``path`` is the path given to the scan, or ``None``.
 
     Findings cannot be pickled, because they hold secrets.
     """
@@ -78,11 +98,33 @@ def _check_limit(name: str, value: object) -> None:
 class Budget:
     """Limits for one scan.
 
-    Each field is a number, ``UNLIMITED`` to turn that limit off, or
-    ``None`` to keep the value that applies already: the engine's value for
-    a scan, or the library default for an engine. The library default is
-    100,000 finding records and no other limit. A scan that reaches a limit
-    raises ``BudgetExceededError``.
+    Each field is a number from 0 to ``UNLIMITED``, ``UNLIMITED`` to turn
+    that limit off, or ``None`` to keep the value that applies already: the
+    engine's value for a scan, or the library default for an engine. The
+    library default is 100,000 finding records and no other limit. A scan
+    that reaches a limit raises ``BudgetExceededError`` and returns no
+    findings.
+
+    ``decoded_bytes``
+        Bytes produced by decoding, with ``decode_depth`` above 0.
+    ``work_units``
+        An internal count of detection steps. It has no fixed time cost,
+        and the count for the same input can change between releases.
+    ``finding_records``
+        Finding records. The engine counts a record before its last
+        filters, so a scan can stop at this limit with fewer findings.
+    ``finding_payload_bytes``
+        Bytes held by findings.
+    ``collected_spans``
+        Candidate matches. Any limit here, even a large one, turns off the
+        literal-anchored search that the engine uses for some rules with
+        keywords, so those rules search more of the input and scans can
+        take longer.
+    ``normalization_bytes``
+        Bytes produced by text normalization.
+
+    For content that other people write, set a budget or a ``timeout``, so
+    that one input cannot hold a worker for long.
     """
 
     decoded_bytes: int | None = None
@@ -99,7 +141,10 @@ class Budget:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Usage:
-    """What a scan used, in the units of the matching ``Budget`` fields."""
+    """What a scan used, in the units of the matching ``Budget`` fields.
+
+    ``IncompleteScanError.usage`` holds it for a scan that stopped early.
+    """
 
     decoded_bytes: int = 0
     work_units: int = 0

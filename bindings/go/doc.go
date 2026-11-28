@@ -1,8 +1,16 @@
-// Package rustleaks scans bytes for secrets in process with the Rustleaks
-// engine, a Rust library that the package calls through a small C ABI.
+// Package rustleaks scans bytes and text for secrets in process with the
+// Rustleaks engine, the same engine and built-in rules as the rustleaks
+// command. The engine is a Rust library that the package calls through a
+// small C ABI.
 //
-// Build an Engine once with New and reuse it. With no options it uses every
-// built-in rule. ScanString and ScanBytes return the findings of one input:
+// The package scans what you pass to it. It does not read files, archives or
+// Git history, and it has no baselines, ignore files or fingerprints.
+//
+// # Quick start
+//
+// Build an [Engine] once with [New] and reuse it, because New compiles every
+// rule. [Engine.ScanString] and [Engine.ScanBytes] return the findings of
+// one input, or nil when there are none:
 //
 //	engine, err := rustleaks.New()
 //	if err != nil {
@@ -11,14 +19,72 @@
 //	defer engine.Close()
 //	findings, err := engine.ScanString(ctx, input, rustleaks.WithPath("config/app.env"))
 //
-// On Linux and macOS the package links the Rust static library with cgo,
-// so it needs a C compiler and CGO_ENABLED=1. On Windows it loads the Rust
-// DLL with the syscall package and needs neither.
+// # Requirements
 //
-// Findings hold secret bytes. Their String, GoString, Format, LogValue and
-// MarshalJSON methods leave the secret out. The package does not erase inputs or
-// findings from memory.
+// The package needs Go 1.27 or later. On Linux and macOS it links the Rust
+// static library with cgo, so it needs a C compiler and CGO_ENABLED=1. A
+// build without cgo fails with the undefined name
+// rustleaks_needs_cgo_on_linux_and_macos_set_CGO_ENABLED_1. On Linux with
+// musl, such as Alpine Linux, build with -tags musl. On Windows the package
+// loads the Rust DLL with the syscall package and needs neither cgo nor a C
+// compiler; see [SetLibraryPath].
 //
-// The user guide is at
-// https://github.com/joshgarnett/rustleaks/blob/main/docs/user/go.md.
+// # Options and defaults
+//
+// [New] takes engine options: [WithConfig] and [WithRules] choose the rules,
+// [WithWorkers] sets how many scans run at once, and [WithMaxInputBytes]
+// sets the largest input. A scan takes [WithPath]. The detection options
+// [WithDecodeDepth], [WithBase64Mode], [WithAllowComments], [WithRedaction]
+// and [WithBudget] work in both places: on New they set the engine default,
+// and on a scan they change that scan only. A bad option value makes New or
+// the scan return an error before the library runs.
+//
+// Three defaults differ from the rustleaks command:
+//
+//   - The decode depth is 0. The command decodes 5 levels; use
+//     WithDecodeDepth(5) to match it.
+//   - An input longer than 10,000,000 bytes fails with an error that wraps
+//     [ErrInputTooLarge]. The command has no such limit.
+//   - A scan stops with an [*IncompleteError] after 100,000 finding records
+//     ([BudgetFindingRecords]). The command sets no such limit.
+//
+// Allow comments (rustleaks:allow and gitleaks:allow) hide findings by
+// default, as in the command. Anyone who can write the scanned content can
+// add one, so use WithAllowComments(false) for content that other people
+// write.
+//
+// # Errors
+//
+// New returns a [*ConfigError] when the configuration or the rule selection
+// fails, and a [*LibraryError] when the native library cannot be loaded or
+// cannot build the engine. A scan returns an [*IncompleteError] when its
+// context, deadline or a budget stops it, an error that wraps
+// [ErrInputTooLarge] for an input over the limit, and [ErrClosed] after
+// [Engine.Close]. A nil context is an error. A scan that returns an error
+// returns no findings, because partial findings are not a full result.
+// Error messages never include the scanned input.
+//
+// # Concurrency
+//
+// An Engine is safe for concurrent use. Up to [Engine.Workers] scans run at
+// once, and other callers wait for a free worker until their context ends.
+// Close frees the engine after the running scans return.
+//
+// # Secrets in findings
+//
+// A [Finding] holds the secret in its Secret, Match and Line fields. Its
+// String, GoString, Format, LogValue and MarshalJSON methods leave those
+// fields out, so fmt, log/slog and encoding/json do not write the secret.
+// [Finding.Redacted] returns a copy with the secret masked. The package does
+// not erase inputs or findings from memory.
+//
+// Lines count from 1. Columns count bytes, from 1 on the first line of the
+// input and from 2 on each later line, as the rustleaks command reports
+// them. To change the scanned bytes, use the byte offsets in
+// [Finding.SecretRange] and [Finding.MatchRange].
+//
+// The [user guide] covers installation, troubleshooting and each option in
+// more detail.
+//
+// [user guide]: https://github.com/joshgarnett/rustleaks/blob/main/bindings/go/README.md
 package rustleaks

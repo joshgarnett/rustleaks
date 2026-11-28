@@ -1,8 +1,12 @@
 load("@rules_go//go:def.bzl", "go_library", "go_test")
 load("//bazel:musl_c.bzl", "musl_c_test")
 
-# The release version check reads the package version.
-exports_files(["library.go"])
+# The release version check reads the versions that the package and its
+# guide name.
+exports_files([
+    "README.md",
+    "library.go",
+])
 
 # The package. On Linux and macOS cgo links the Rust static library. On
 # Windows the tests build it without cgo, and it loads the Rust DLL.
@@ -36,7 +40,9 @@ go_library(
 
 _TEST_SRCS = glob(["*_test.go"])
 
-_TEST_DATA = [
+# The README tests read the guide and parse the package sources.
+_TEST_DATA = glob(["*.go"]) + [
+    "README.md",
     "rustleaks.h",
     "//crates/rustleaks-eval:binding_reference",
     "//crates/rustleaks-eval:binding_reference_files",

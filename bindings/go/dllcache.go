@@ -180,8 +180,10 @@ const tempPattern = ".rustleaks-*.tmp"
 // removeTemporaryFiles removes the temporary files in dir. It matches
 // tempPattern against each entry name only, so pattern characters such as
 // [ or * in dir change nothing, and it skips everything that is not a
-// regular file, so it never follows a link. Failures are ignored, because a
-// file that stays only takes space.
+// regular file, so it never follows a link. It changes no file mode: on
+// Unix the folder mode decides removal, and on Windows os.Remove clears the
+// read-only attribute itself. Failures are ignored, because a file that
+// stays only takes space.
 func removeTemporaryFiles(dir string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -194,15 +196,16 @@ func removeTemporaryFiles(dir string) {
 		if matched, err := filepath.Match(tempPattern, entry.Name()); err != nil || !matched {
 			continue
 		}
-		path := filepath.Join(dir, entry.Name())
-		_ = os.Chmod(path, 0o600)
-		_ = os.Remove(path)
+		_ = os.Remove(filepath.Join(dir, entry.Name()))
 	}
 }
 
 // writeReadOnly writes data to a temporary file in dir, makes it read-only
 // and renames it to target. A file already at target, which failed its hash
 // check, is removed first.
+//
+// The mode is set through the open handle of the file that os.CreateTemp
+// created, so it cannot reach another file through a link in the folder.
 func writeReadOnly(dir, target string, data []byte) (err error) {
 	tmp, err := os.CreateTemp(dir, tempPattern)
 	if err != nil {
@@ -211,7 +214,6 @@ func writeReadOnly(dir, target string, data []byte) (err error) {
 	name := tmp.Name()
 	defer func() {
 		if err != nil {
-			_ = os.Chmod(name, 0o600)
 			_ = os.Remove(name)
 		}
 	}()
@@ -223,14 +225,14 @@ func writeReadOnly(dir, target string, data []byte) (err error) {
 		_ = tmp.Close()
 		return err
 	}
+	if err = tmp.Chmod(0o400); err != nil {
+		_ = tmp.Close()
+		return err
+	}
 	if err = tmp.Close(); err != nil {
 		return err
 	}
-	if err = os.Chmod(name, 0o400); err != nil {
-		return err
-	}
 	if _, statErr := os.Lstat(target); statErr == nil {
-		_ = os.Chmod(target, 0o600)
 		if err = os.Remove(target); err != nil {
 			return err
 		}

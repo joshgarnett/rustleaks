@@ -54,7 +54,8 @@ struct Platform {
     build: &'static str,
     description: &'static str,
     /// Linker flags after the static library, from rustc's
-    /// `--print native-static-libs`. Empty on Windows.
+    /// `--print native-static-libs`. Empty on Windows. macOS leaves out
+    /// `-lSystem`, which the C compiler always adds.
     system_libraries: &'static str,
     /// The wheel platform tag that `//release/python:wheel` writes.
     wheel_tag: &'static str,
@@ -69,7 +70,7 @@ const PLATFORMS: &[Platform] = &[
         target: "x86_64-apple-darwin",
         build: "darwin && amd64",
         description: "macOS on x86_64",
-        system_libraries: "-lSystem -lc -lm",
+        system_libraries: "-lc -lm",
         wheel_tag: "macosx_14_0_x86_64",
         windows: false,
         musl: false,
@@ -80,7 +81,7 @@ const PLATFORMS: &[Platform] = &[
         target: "aarch64-apple-darwin",
         build: "darwin && arm64",
         description: "macOS on ARM64",
-        system_libraries: "-lSystem -lc -lm",
+        system_libraries: "-lc -lm",
         wheel_tag: "macosx_14_0_arm64",
         windows: false,
         musl: false,
@@ -153,16 +154,65 @@ const PLATFORMS: &[Platform] = &[
     },
 ];
 
+/// The runtime components that the Go library of `platform` holds, as ID
+/// prefixes in the notice catalog. Every library holds the Rust standard
+/// library and compiler-builtins, with the compiler-rt code that it builds.
+/// The GNU archives also hold the LLVM unwinder of the hermetic toolchain,
+/// the musl archives the unwinder of Rust's musl standard library, and the
+/// DLLs the static Microsoft C runtime. The archives hold no C library and
+/// no C++ library, which the dry run checks on Linux.
+fn go_library_runtimes(platform: &Platform) -> Vec<&'static str> {
+    let mut runtimes = vec![
+        "runtime:rust-standard-library-",
+        "runtime:rust-compiler-builtins-",
+    ];
+    if platform.windows {
+        runtimes.push("runtime:microsoft-msvc-runtime-");
+    } else if platform.musl {
+        runtimes.push("runtime:rust-llvm-runtime-");
+    } else if platform.config.starts_with("linux") {
+        runtimes.push("runtime:hermetic-llvm-libunwind-");
+    }
+    runtimes
+}
+
+/// Lines of the cgo preamble of a Linux `native` package that stop the C
+/// compiler when the C library does not match the archive. Without them a
+/// glibc archive built against musl fails only at link time, with undefined
+/// references such as `open64`. glibc defines `__GLIBC__` in `features.h`,
+/// and musl does not.
+fn c_library_check(platform: &Platform) -> &'static str {
+    if platform.musl {
+        "// #include <features.h>\n\
+         // #ifdef __GLIBC__\n\
+         // #error \"rustleaks-go: -tags musl selects the musl library, but the C library is glibc. Build without -tags musl.\"\n\
+         // #endif\n"
+    } else if platform.config.starts_with("linux") {
+        "// #include <features.h>\n\
+         // #ifndef __GLIBC__\n\
+         // #error \"rustleaks-go: the C library is not glibc. On musl, such as Alpine Linux, build with -tags musl.\"\n\
+         // #endif\n"
+    } else {
+        ""
+    }
+}
+
 /// The file the Bazel static library target writes.
 const STATIC_LIBRARY: &str = "librustleaks_ffi_static.a";
 /// The static library's name in a platform module, for `-lrustleaks_ffi`.
 const MODULE_STATIC_LIBRARY: &str = "librustleaks_ffi.a";
 /// The Go package of a Unix `lib` module that holds the static library and
 /// links it with cgo. Go 1.27 checks every file in a `-L` tree whose name
-/// looks like a library, so `licenses/glibc-2.28/COPYING.LIB` must stay
-/// outside the `-L` folder. The folder is a Go package, not a plain folder,
-/// so that `go mod vendor` copies the archive.
+/// looks like a library, so the folder holds only the archive and Go files.
+/// It is a Go package, not a plain folder, so that `go mod vendor` copies
+/// the archive.
 const MODULE_NATIVE_DIRECTORY: &str = "native";
+/// The third-party notices of a `lib` module. `go mod vendor` copies every
+/// file of a package folder, so the file sits next to `lib.go`.
+const MODULE_NOTICES: &str = "THIRD_PARTY_NOTICES.txt";
+/// The test file that the published main module keeps, so that pkg.go.dev
+/// and `go doc` show the examples.
+const PUBLISHED_TEST_FILE: &str = "example_test.go";
 /// The DLL's name, which the Go package also uses for the extracted file.
 const DLL: &str = "rustleaks_ffi.dll";
 
@@ -439,15 +489,15 @@ fn go_sum_lines(module: &str, version: &str, root: &Path) -> Result<[String; 2],
     ])
 }
 
-/// Copies `bindings/go/` without Bazel files and tests.
+/// Copies `bindings/go/` without Bazel files and tests, except the
+/// examples. The README is the user guide and is published as it is.
 fn copy_go_sources(source: &Path, output: &Path) -> Result<(), String> {
     for file in module_files(source)? {
         let name = file.rsplit('/').next().unwrap_or(&file);
         let skipped = name == "BUILD.bazel"
             || name == "BUILD"
             || name == "go.mod"
-            || name == "README.md"
-            || name.ends_with("_test.go")
+            || (name.ends_with("_test.go") && file != PUBLISHED_TEST_FILE)
             || file.split('/').any(|part| part == "testdata");
         if !skipped {
             write(&output.join(&file), &read(&source.join(&file))?)?;
@@ -465,6 +515,30 @@ fn go_package_version(library_go: &str) -> Result<&str, String> {
         .ok_or_else(|| "bindings/go/library.go has no packageVersion constant".into())
 }
 
+/// Returns the version that the `go get` lines of the Go README install.
+/// Every such line must name the same version.
+fn go_readme_version(readme: &str) -> Result<String, String> {
+    let needle = format!("go get {GO_MODULE}@v");
+    let versions = readme
+        .match_indices(&needle)
+        .map(|(start, _)| {
+            readme[start + needle.len()..]
+                .split(|character: char| character.is_whitespace() || character == '`')
+                .next()
+                .unwrap_or_default()
+        })
+        .collect::<BTreeSet<_>>();
+    match (versions.first(), versions.len()) {
+        (Some(version), 1) => Ok((*version).to_owned()),
+        (_, 0) => Err(format!(
+            "bindings/go/README.md has no `{needle}VERSION` line"
+        )),
+        _ => Err(format!(
+            "bindings/go/README.md installs more than one version: {versions:?}"
+        )),
+    }
+}
+
 fn gzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
     // A fixed header: no file name and modification time 0, so the output
     // depends only on the input.
@@ -478,9 +552,67 @@ fn gzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|error| format!("cannot compress the DLL: {error}"))
 }
 
-/// The third-party license texts and notices of `target`, keyed by their
-/// path under the module or wheel.
-type Notices<'a> = &'a dyn Fn(&str) -> Result<BTreeMap<String, Vec<u8>>, String>;
+/// Writes the third-party notices file of a platform module for a version.
+type Notices<'a> = &'a dyn Fn(&Platform, &str) -> Result<String, String>;
+
+/// The start of a platform module's `THIRD_PARTY_NOTICES.txt`.
+fn go_notices_header(platform: &Platform, version: &str) -> String {
+    let library = if platform.windows {
+        DLL
+    } else {
+        MODULE_STATIC_LIBRARY
+    };
+    let target = platform.target;
+    let paragraphs = [
+        format!(
+            "Third-party notices for {GO_MODULE}/lib/{} v{version}",
+            platform.name
+        ),
+        format!(
+            "This module holds {library}, the Rustleaks native library for {}, which \
+             Rustleaks {version} built for the Rust target {target}. This file lists the \
+             third-party components in that library and gives each license and notice \
+             text once. The LICENSE and NOTICE files next to this file cover Rustleaks \
+             itself.",
+            platform.description
+        ),
+        "The crates are those of the rustleaks-ffi closure in Cargo.lock that the release \
+         build uses. Some of them, such as procedural macros, run only at build time."
+            .to_owned(),
+        format!(
+            "The full notice catalog of the release build for this target, which also covers \
+             the rustleaks command, is the licenses/ folder of \
+             rustleaks-{version}-{target}.tar.gz in \
+             https://github.com/joshgarnett/rustleaks/releases/tag/v{version}"
+        ),
+    ];
+    // The title stays on one line.
+    std::iter::once(format!("{}\n", paragraphs[0]))
+        .chain(paragraphs[1..].iter().map(|paragraph| wrap(paragraph, 76)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Wraps a paragraph at `width` columns and ends it with a line break. A
+/// word longer than the width, such as a URL, gets a line of its own.
+fn wrap(paragraph: &str, width: usize) -> String {
+    let mut text = String::new();
+    let mut line = String::new();
+    for word in paragraph.split_whitespace() {
+        if !line.is_empty() && line.len() + 1 + word.len() > width {
+            text.push_str(&line);
+            text.push('\n');
+            line.clear();
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    text.push_str(&line);
+    text.push('\n');
+    text
+}
 
 /// Writes the `rustleaks-go` repository for `version` into `output`.
 ///
@@ -493,7 +625,14 @@ fn go_layout(
     libraries: &Path,
     output: &Path,
 ) -> Result<Vec<String>, String> {
-    let notices = |target: &str| crate::release_artifact::target_notice_files(root, target);
+    let notices = |platform: &Platform, version: &str| {
+        crate::release_artifact::library_notice_text(
+            root,
+            platform.target,
+            &go_library_runtimes(platform),
+            &go_notices_header(platform, version),
+        )
+    };
     go_layout_from(
         root,
         &root.join("bindings/go"),
@@ -534,12 +673,14 @@ fn go_layout_from(
     for (file, bytes) in [("LICENSE", &license), ("NOTICE", &notice)] {
         write(&output.join(file), bytes)?;
     }
-    for file in ["README.md", "CONTRIBUTING.md"] {
-        let text = render(
-            &read_text(&root.join("release/go").join(file))?,
-            &[("version", version)],
+    if !output.join("README.md").is_file() {
+        return Err("bindings/go has no README.md".into());
+    }
+    for file in ["CONTRIBUTING.md", "SECURITY.md"] {
+        write(
+            &output.join(file),
+            &read(&root.join("release/go").join(file))?,
         )?;
-        write(&output.join(file), text.as_bytes())?;
     }
 
     let mut sums = Vec::new();
@@ -574,11 +715,17 @@ fn go_layout_from(
             )?;
             let mut values = values_build.to_vec();
             values.push(("system_libraries", platform.system_libraries));
-            let native_go = render(&read_text(&templates.join("native_unix.go.tmpl"))?, &values)?;
-            write(
-                &directory.join(MODULE_NATIVE_DIRECTORY).join("native.go"),
-                native_go.as_bytes(),
-            )?;
+            values.push(("c_library_check", c_library_check(platform)));
+            for (template, file) in [
+                ("native_unix.go.tmpl", "native.go"),
+                ("native_nocgo.go.tmpl", "nocgo.go"),
+            ] {
+                let text = render(&read_text(&templates.join(template))?, &values)?;
+                write(
+                    &directory.join(MODULE_NATIVE_DIRECTORY).join(file),
+                    text.as_bytes(),
+                )?;
+            }
             render(&read_text(&templates.join("lib_unix.go.tmpl"))?, &values)?
         };
         write(&directory.join("lib.go"), lib_go.as_bytes())?;
@@ -589,9 +736,10 @@ fn go_layout_from(
         write(&directory.join("go.mod"), go_mod.as_bytes())?;
         write(&directory.join("LICENSE"), &license)?;
         write(&directory.join("NOTICE"), &notice)?;
-        for (path, bytes) in notices(platform.target)? {
-            write(&directory.join(path), &bytes)?;
-        }
+        write(
+            &directory.join(MODULE_NOTICES),
+            notices(platform, version)?.as_bytes(),
+        )?;
 
         let import = if platform.windows {
             "import_windows.go.tmpl"
@@ -846,14 +994,17 @@ fn go_dry_run(
     } else {
         "dryrun"
     };
-    let mut build = vec!["build", "-trimpath", "-o", output];
-    if platform.musl {
-        build.extend([
+    let flags: &[&str] = if platform.musl {
+        &[
             "-tags",
             "musl",
             "-ldflags=-linkmode=external -extldflags=-static",
-        ]);
-    }
+        ]
+    } else {
+        &[]
+    };
+    let mut build = vec!["build", "-trimpath", "-o", output];
+    build.extend(flags);
     build.push(".");
     command_output(&mut go_command(&build))?;
     let program = consumer.join(output);
@@ -888,9 +1039,72 @@ fn go_dry_run(
         check_static(&program)?;
     }
 
+    // The published examples build and pass from the module cache, as
+    // `go test github.com/joshgarnett/rustleaks-go` runs them for a user.
+    let mut test = vec!["test", "-count=1"];
+    test.extend(flags);
+    test.push(GO_MODULE);
+    let tested = command_output(&mut go_command(&test))?;
+    if !tested.starts_with(&format!("ok  \t{GO_MODULE}")) {
+        return Err(format!(
+            "go test of the published package printed {tested:?}"
+        ));
+    }
+    println!("published examples: {tested}");
+
+    // Without cgo, a Linux or macOS build fails with an error that names
+    // the fix.
+    if !platform.windows {
+        let mut nocgo = go_command(&["build", "-o", "dryrun-nocgo", "."]);
+        nocgo.env("CGO_ENABLED", "0");
+        match command_output(&mut nocgo) {
+            Ok(_) => return Err("a build with CGO_ENABLED=0 succeeded".into()),
+            Err(error) if error.contains(NOCGO_IDENTIFIER) => {}
+            Err(error) => {
+                return Err(format!(
+                    "a build with CGO_ENABLED=0 failed without naming {NOCGO_IDENTIFIER}: {error}"
+                ));
+            }
+        }
+    }
+
+    // On Linux, a build for the other C library fails in the C compiler
+    // with an error that names the fix, not with undefined references at
+    // link time.
+    if platform.config.starts_with("linux") {
+        let wrong: &[&str] = if platform.musl {
+            &["build", "-o", "dryrun-glibc", "."]
+        } else {
+            &["build", "-tags", "musl", "-o", "dryrun-musl", "."]
+        };
+        let needle = if platform.musl {
+            "rustleaks-go: the C library is not glibc"
+        } else {
+            "rustleaks-go: -tags musl selects the musl library"
+        };
+        match command_output(&mut go_command(wrong)) {
+            Ok(_) => return Err(format!("{wrong:?} succeeded with the other C library")),
+            Err(error) if error.contains(needle) => {}
+            Err(error) => {
+                return Err(format!(
+                    "{wrong:?} failed without the C library message: {error}"
+                ));
+            }
+        }
+    }
+
     // A consumer that vendors its dependencies must build from vendor/
-    // alone, with no module proxy.
+    // alone, with no module proxy, and gets each platform's notices.
     command_output(&mut go_command(&["mod", "vendor"]))?;
+    for other in PLATFORMS {
+        let notices = consumer
+            .join("vendor")
+            .join(format!("{GO_MODULE}/lib/{}", other.name))
+            .join(MODULE_NOTICES);
+        if !notices.is_file() {
+            return Err(format!("go mod vendor did not copy {}", notices.display()));
+        }
+    }
     if !platform.windows {
         let archive = consumer
             .join("vendor")
@@ -900,8 +1114,9 @@ fn go_dry_run(
         if !archive.is_file() {
             return Err(format!("go mod vendor did not copy {}", archive.display()));
         }
+        check_archive_members(platform, &archive)?;
         if !platform.config.starts_with("macos") {
-            check_one_unwinder(&archive)?;
+            check_linux_archive(&archive)?;
         }
     }
     let vendored_output = if platform.windows {
@@ -927,30 +1142,186 @@ fn go_dry_run(
     Ok(())
 }
 
-/// A Linux archive must define the unwinder once. Two copies, as when the
-/// toolchain and a Bazel dependency both bundle one, make a consumer's link
-/// depend on which member the linker pulls first.
-fn check_one_unwinder(archive: &Path) -> Result<(), String> {
-    let symbols = command_output(Command::new("nm").arg("--defined-only").arg(archive))?;
-    let definitions = unwinder_definitions(&symbols);
-    if definitions != 1 {
-        return Err(format!(
-            "{} defines _Unwind_Resume {definitions} times, not once",
-            archive.display()
-        ));
+/// Checks the member names of a Unix Go archive against the runtime
+/// components that its notices list, so that a runtime that the build
+/// starts to copy into the archive fails here instead of being left out of
+/// `THIRD_PARTY_NOTICES.txt`. `ar t` is GNU ar on the Linux runners and the
+/// Xcode ar on the macOS runners.
+fn check_archive_members(platform: &Platform, archive: &Path) -> Result<(), String> {
+    let members = command_output(Command::new("ar").arg("t").arg(archive))?;
+    let problems = member_problems(platform, &members);
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{}: {}", archive.display(), problems.join("; ")))
     }
-    Ok(())
 }
 
-fn unwinder_definitions(symbols: &str) -> usize {
-    symbols
-        .lines()
-        .filter(|line| {
-            let mut fields = line.split_whitespace().rev();
-            fields.next() == Some("_Unwind_Resume")
-                && fields.next().is_some_and(|kind| kind == "T" || kind == "W")
-        })
-        .count()
+/// The objects of the LLVM unwinder, by name without the suffix.
+const UNWINDER_OBJECTS: &[&str] = &[
+    "Unwind-EHABI",
+    "Unwind-seh",
+    "Unwind-sjlj",
+    "Unwind-wasm",
+    "UnwindLevel1",
+    "UnwindLevel1-gcc-ext",
+    "UnwindRegistersRestore",
+    "UnwindRegistersSave",
+    "libunwind",
+];
+
+/// Lists the members of an `ar t` listing that no notice component of the
+/// platform's Go library covers.
+///
+/// - One object of the library crate holds Rustleaks, its crates and the
+///   Rust standard library, which link-time optimization merges.
+/// - `compiler_builtins-*` objects are Rust compiler-builtins.
+/// - Objects named `<16 hex digits>-<name>.o` come from Rust's prebuilt
+///   standard library: the compiler-rt code that compiler-builtins builds,
+///   and on musl the unwinder of Rust's LLVM runtime.
+/// - `<name>.pic.o` objects are the hermetic toolchain's LLVM unwinder on
+///   GNU Linux.
+fn member_problems(platform: &Platform, members: &str) -> Vec<String> {
+    let runtimes = go_library_runtimes(platform);
+    let covered = |prefix: &str| runtimes.contains(&prefix);
+    let mut library_objects = 0;
+    let mut problems = BTreeSet::new();
+    for member in members.lines().map(str::trim).filter(|m| !m.is_empty()) {
+        if member.starts_with("__.SYMDEF") {
+            continue;
+        }
+        let hashed = member
+            .split_once('-')
+            .filter(|(hash, _)| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|(_, rest)| rest.strip_suffix(".o"));
+        let allowed = if member.starts_with("rustleaks_ffi_static.") && member.ends_with(".o") {
+            library_objects += 1;
+            true
+        } else if member.starts_with("compiler_builtins-") {
+            covered("runtime:rust-compiler-builtins-")
+        } else if let Some(name) = hashed {
+            if UNWINDER_OBJECTS.contains(&name) {
+                covered("runtime:rust-llvm-runtime-")
+            } else {
+                covered("runtime:rust-compiler-builtins-")
+            }
+        } else if let Some(name) = member.strip_suffix(".pic.o") {
+            UNWINDER_OBJECTS.contains(&name) && covered("runtime:hermetic-llvm-libunwind-")
+        } else {
+            false
+        };
+        if !allowed {
+            problems.insert(format!(
+                "member {member} is not covered by the notices of {}",
+                platform.name
+            ));
+        }
+    }
+    let total = problems.len();
+    let mut problems = problems.into_iter().take(10).collect::<Vec<_>>();
+    if total > problems.len() {
+        problems.push(format!("and {} more", total - problems.len()));
+    }
+    if library_objects != 1 {
+        problems.insert(
+            0,
+            format!("has {library_objects} objects of the library crate, not one"),
+        );
+    }
+    problems
+}
+
+/// The undefined name in the `!cgo` files of the package and of each Unix
+/// `native` package, which a build without cgo reports.
+const NOCGO_IDENTIFIER: &str = "rustleaks_needs_cgo_on_linux_and_macos_set_CGO_ENABLED_1";
+
+/// Checks the symbols of a Linux Go archive, so that its notices stay true.
+///
+/// It must define the unwinder once. Two copies, as when the toolchain and
+/// a Bazel dependency both bundle one, make a consumer's link depend on
+/// which member the linker pulls first. It must define no C library symbol,
+/// because the consumer's C toolchain supplies the C library, and no C++
+/// library symbol, because the Rust code needs no C++ library.
+fn check_linux_archive(archive: &Path) -> Result<(), String> {
+    let symbols = command_output(Command::new("nm").arg("--defined-only").arg(archive))?;
+    let problems = archive_problems(&symbols);
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{}: {}", archive.display(), problems.join("; ")))
+    }
+}
+
+/// C library functions that a C library defines and no Rust archive should.
+const C_LIBRARY_SYMBOLS: &[&str] = &[
+    "_start",
+    "__libc_start_main",
+    "__libc_csu_init",
+    "__errno_location",
+    "abort",
+    "atexit",
+    "free",
+    "fstat",
+    "fstat64",
+    "malloc",
+    "memcpy",
+    "memset",
+    "open",
+    "open64",
+    "pthread_atfork",
+    "pthread_create",
+    "stat",
+    "stat64",
+    "strlen",
+];
+
+/// Prefixes of the symbols that libc++ and libc++abi define.
+const CXX_LIBRARY_PREFIXES: &[&str] = &[
+    "_ZNSt",
+    "_ZNKSt",
+    "_ZSt",
+    "_ZTVN10__cxxabiv1",
+    "__cxa_",
+    "__gxx_personality",
+];
+
+/// Lists what is wrong with the `nm --defined-only` output of an archive.
+fn archive_problems(symbols: &str) -> Vec<String> {
+    let mut unwinders = 0;
+    let mut problems = BTreeSet::new();
+    for line in symbols.lines() {
+        let mut fields = line.split_whitespace().rev();
+        let (Some(name), Some(kind)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        if kind.len() != 1 || kind == "U" || kind == "w" || kind == "v" {
+            continue;
+        }
+        if name == "_Unwind_Resume" && (kind == "T" || kind == "W") {
+            unwinders += 1;
+        }
+        if C_LIBRARY_SYMBOLS.contains(&name) {
+            problems.insert(format!("defines the C library symbol {name}"));
+        }
+        if CXX_LIBRARY_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+        {
+            problems.insert(format!("defines the C++ library symbol {name}"));
+        }
+    }
+    let total = problems.len();
+    let mut problems = problems.into_iter().take(10).collect::<Vec<_>>();
+    if total > problems.len() {
+        problems.push(format!("and {} more", total - problems.len()));
+    }
+    if unwinders != 1 {
+        problems.insert(
+            0,
+            format!("defines _Unwind_Resume {unwinders} times, not once"),
+        );
+    }
+    problems
 }
 
 fn check_static(program: &Path) -> Result<(), String> {
@@ -1178,6 +1549,8 @@ pub(crate) fn binding_versions(root: &Path) -> Result<BTreeMap<&'static str, Str
         "bindings/go/library.go",
         go_package_version(&library)?.to_owned(),
     );
+    let readme = read_text(&root.join("bindings/go/README.md"))?;
+    versions.insert("bindings/go/README.md", go_readme_version(&readme)?);
     let pyproject = read_text(&root.join("bindings/python/pyproject.toml"))?;
     let pyproject = pyproject
         .parse::<toml::Table>()
@@ -1309,15 +1682,118 @@ mod tests {
     }
 
     #[test]
-    fn counts_unwinder_definitions() {
+    fn archive_checks_count_unwinders_and_find_c_and_cxx_libraries() {
         let one = "\nUnwindLevel1.pic.o:\n0000000000000000 T _Unwind_Resume\n0000000000000010 T _Unwind_ResumeOrRethrow\n";
-        assert_eq!(unwinder_definitions(one), 1);
+        assert!(archive_problems(one).is_empty());
         let two =
             format!("{one}\n84445457d4afd1cb-UnwindLevel1.o:\n0000000000000000 T _Unwind_Resume\n");
-        assert_eq!(unwinder_definitions(&two), 2);
         assert_eq!(
-            unwinder_definitions("                 U _Unwind_Resume\n"),
-            0
+            archive_problems(&two),
+            ["defines _Unwind_Resume 2 times, not once"]
+        );
+        assert_eq!(
+            archive_problems("                 U _Unwind_Resume\n"),
+            ["defines _Unwind_Resume 0 times, not once"]
+        );
+        // Undefined and weak references are not definitions.
+        let references = format!(
+            "{one}                 U malloc\n                 w __cxa_thread_atexit_impl\n"
+        );
+        assert!(archive_problems(&references).is_empty());
+        let libraries = format!(
+            "{one}\nmalloc.o:\n0000000000000000 T malloc\n\nlocale.pic.o:\n0000000000000000 B _ZNSt3__14coutE\n0000000000000000 T __cxa_guard_acquire\n"
+        );
+        assert_eq!(
+            archive_problems(&libraries),
+            [
+                "defines the C library symbol malloc",
+                "defines the C++ library symbol _ZNSt3__14coutE",
+                "defines the C++ library symbol __cxa_guard_acquire",
+            ]
+        );
+        let many = (0..20)
+            .map(|index| format!("0000000000000000 T _ZNSt3__1{index}E\n"))
+            .collect::<String>();
+        let problems = archive_problems(&format!("{one}{many}"));
+        assert_eq!(problems.len(), 11);
+        assert_eq!(problems[10], "and 10 more");
+    }
+
+    #[test]
+    fn readme_names_one_install_version() {
+        let readme = "Install with:\n\n```sh\ngo get github.com/joshgarnett/rustleaks-go@v1.2.3-alpha.1\n```\n\
+                      Or `go get github.com/joshgarnett/rustleaks-go@v1.2.3-alpha.1` in a script.\n";
+        assert_eq!(go_readme_version(readme).unwrap(), "1.2.3-alpha.1");
+        assert!(go_readme_version("no install line\n").is_err());
+        let two = format!("{readme}go get github.com/joshgarnett/rustleaks-go@v1.2.2\n");
+        assert!(go_readme_version(&two).is_err());
+    }
+
+    #[test]
+    fn archive_members_must_be_covered_by_the_notices() {
+        let platform = |name: &str| PLATFORMS.iter().find(|p| p.name == name).unwrap();
+        let library = "rustleaks_ffi_static.rustleaks_ffi_static.afa7ef1af160399b-cgu.0.rcgu.o\n";
+        let builtins = "compiler_builtins-5c0c0b1d0e8f3a2b.compiler_builtins.a1b2-cgu.000.rcgu.o\n\
+                        45c91108d938afe8-absvdi2.o\n45c91108d938afe8-int_util.o\n";
+        let gnu_unwinder = "UnwindLevel1.pic.o\nlibunwind.pic.o\nUnwindRegistersSave.pic.o\n";
+        let rust_unwinder = "84445457d4afd1cb-UnwindLevel1.o\n86638c09e3108cba-libunwind.o\n";
+        let darwin = format!("__.SYMDEF SORTED\n{library}{builtins}");
+        assert!(member_problems(platform("darwin-arm64"), &darwin).is_empty());
+        let gnu = format!("{library}{builtins}{gnu_unwinder}");
+        assert!(member_problems(platform("linux-amd64"), &gnu).is_empty());
+        let musl = format!("{library}{builtins}{rust_unwinder}");
+        assert!(member_problems(platform("linux-arm64-musl"), &musl).is_empty());
+        // libc++ objects, or an unwinder that the notices do not list, fail.
+        assert_eq!(
+            member_problems(platform("linux-amd64"), &format!("{gnu}locale.pic.o\n")),
+            ["member locale.pic.o is not covered by the notices of linux-amd64"]
+        );
+        assert_eq!(
+            member_problems(
+                platform("linux-arm64-musl"),
+                &format!("{musl}{gnu_unwinder}")
+            )
+            .len(),
+            3
+        );
+        assert_eq!(
+            member_problems(
+                platform("darwin-amd64"),
+                &format!("{darwin}{rust_unwinder}")
+            )
+            .len(),
+            2
+        );
+        assert_eq!(
+            member_problems(platform("darwin-arm64"), &format!("{darwin}malloc.o\n")),
+            ["member malloc.o is not covered by the notices of darwin-arm64"]
+        );
+        assert_eq!(
+            member_problems(platform("darwin-arm64"), builtins),
+            ["has 0 objects of the library crate, not one"]
+        );
+    }
+
+    #[test]
+    fn go_library_runtimes_match_each_archive() {
+        let runtimes =
+            |name: &str| go_library_runtimes(PLATFORMS.iter().find(|p| p.name == name).unwrap());
+        let base = [
+            "runtime:rust-standard-library-",
+            "runtime:rust-compiler-builtins-",
+        ];
+        assert_eq!(runtimes("darwin-arm64"), base);
+        assert_eq!(
+            runtimes("linux-amd64")[2..],
+            ["runtime:hermetic-llvm-libunwind-"]
+        );
+        assert_eq!(
+            runtimes("linux-arm64-musl")[2..],
+            ["runtime:rust-llvm-runtime-"]
+        );
+        assert_eq!(
+            runtimes("windows-arm64")[2..],
+            ["runtime:microsoft-msvc-runtime-"]
         );
     }
 
@@ -1397,13 +1873,16 @@ mod tests {
         )
         .unwrap();
         write(&source.join("library_test.go"), b"package rustleaks\n").unwrap();
+        write(&source.join("example_test.go"), b"package rustleaks_test\n").unwrap();
+        write(&source.join("README.md"), b"# rustleaks-go\n\nThe guide.\n").unwrap();
         write(&source.join("BUILD.bazel"), b"# Bazel\n").unwrap();
         let layout = temp.path.join("layout");
-        let notices = |target: &str| {
-            Ok(BTreeMap::from([(
-                "licenses/index.json".to_owned(),
-                format!("{{\"target\":\"{target}\"}}").into_bytes(),
-            )]))
+        let notices = |platform: &Platform, version: &str| {
+            Ok(format!(
+                "{}synthetic notices for {}\n",
+                go_notices_header(platform, version),
+                platform.target
+            ))
         };
         let sums = go_layout_from(&root, &source, version, &libraries, &layout, &notices).unwrap();
         assert_eq!(sums.len(), 2 * PLATFORMS.len());
@@ -1431,33 +1910,90 @@ mod tests {
         assert!(native_go.starts_with("//go:build linux && amd64 && !musl\n"));
         assert!(native_go.contains("package native\n"));
         assert!(native_go.contains("#cgo LDFLAGS: -L${SRCDIR} -lrustleaks_ffi "));
+        assert!(native_go.contains(" -lgcc_s -lutil -lrt -lpthread -lm -ldl -lc\n// #include <features.h>\n// #ifndef __GLIBC__\n// #error \"rustleaks-go: the C library is not glibc. On musl, such as Alpine Linux, build with -tags musl.\"\n// #endif\nimport \"C\"\n"), "{native_go}");
+        let musl = read_text(&layout.join("lib/linux-arm64-musl/native/native.go")).unwrap();
+        assert!(
+            musl.contains("-lrustleaks_ffi -lc\n// #include <features.h>\n// #ifdef __GLIBC__\n"),
+            "{musl}"
+        );
+        let darwin = read_text(&layout.join("lib/darwin-arm64/native/native.go")).unwrap();
+        assert!(
+            darwin.ends_with("-lrustleaks_ffi -lc -lm\nimport \"C\"\n"),
+            "{darwin}"
+        );
+        // Without cgo the package keeps one file, which names the fix.
+        let nocgo = read_text(&layout.join("lib/linux-amd64/native/nocgo.go")).unwrap();
+        assert!(nocgo.starts_with("//go:build linux && amd64 && !musl && !cgo\n"));
+        assert!(nocgo.contains(&format!("var _ = {NOCGO_IDENTIFIER}\n")));
         // Go checks every library-named file under the -L folder, and
         // go mod vendor copies only the files of a package folder. So the
-        // folder holds exactly the archive and its Go file.
+        // folder holds exactly the archive and its Go files.
         let mut native = fs::read_dir(layout.join("lib/linux-amd64/native"))
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
             .collect::<Vec<_>>();
         native.sort();
-        assert_eq!(native, ["librustleaks_ffi.a", "native.go"]);
+        assert_eq!(native, ["librustleaks_ffi.a", "native.go", "nocgo.go"]);
         assert!(!layout.join("lib/windows-amd64/native").exists());
         assert!(
             layout
                 .join("lib/windows-amd64/rustleaks_ffi.dll.gz")
                 .is_file()
         );
-        assert!(
-            read_text(&layout.join("lib/linux-arm64-musl/licenses/index.json"))
+        // Each platform module has one notices file next to lib.go, which
+        // go mod vendor copies, and no licenses folder.
+        for platform in PLATFORMS {
+            let directory = layout.join("lib").join(platform.name);
+            let mut files = fs::read_dir(&directory)
                 .unwrap()
-                .contains("aarch64-unknown-linux-musl")
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect::<Vec<_>>();
+            files.sort();
+            let library = if platform.windows {
+                "rustleaks_ffi.dll.gz"
+            } else {
+                "native"
+            };
+            let mut expected = vec![
+                "LICENSE",
+                "NOTICE",
+                MODULE_NOTICES,
+                "go.mod",
+                "lib.go",
+                library,
+            ];
+            expected.sort_unstable();
+            assert_eq!(files, expected, "{}", platform.name);
+            let notices = read_text(&directory.join(MODULE_NOTICES)).unwrap();
+            assert!(notices.starts_with(&format!(
+                "Third-party notices for {GO_MODULE}/lib/{} v{version}\n",
+                platform.name
+            )));
+            assert!(notices.contains(&format!("synthetic notices for {}\n", platform.target)));
+            assert!(notices.contains(&format!("rustleaks-{version}-{}.tar.gz", platform.target)));
+        }
+        // The README and the examples are published as they are; other
+        // tests and Bazel files are not.
+        assert_eq!(
+            read(&layout.join("README.md")).unwrap(),
+            b"# rustleaks-go\n\nThe guide.\n"
         );
+        assert!(layout.join("example_test.go").is_file());
         assert!(!layout.join("BUILD.bazel").exists());
-        assert!(
+        assert_eq!(
             module_files(&layout)
                 .unwrap()
                 .iter()
-                .all(|file| !file.ends_with("_test.go"))
+                .filter(|file| file.ends_with("_test.go"))
+                .collect::<Vec<_>>(),
+            ["example_test.go"]
         );
+        for file in ["CONTRIBUTING.md", "SECURITY.md"] {
+            assert_eq!(
+                read(&layout.join(file)).unwrap(),
+                read(&root.join("release/go").join(file)).unwrap()
+            );
+        }
         let proxy = temp.path.join("proxy");
         let hashes = go_proxy(&layout, &proxy).unwrap();
         for line in sums {

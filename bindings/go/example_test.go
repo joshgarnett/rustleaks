@@ -2,9 +2,16 @@ package rustleaks_test
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
+	"os"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	rustleaks "github.com/joshgarnett/rustleaks-go"
@@ -31,6 +38,129 @@ func Example() {
 	}
 	// Output:
 	// {RuleID:aws-access-token Path:src/app.go StartLine:1 EndLine:1 StartColumn:20 EndColumn:39}
+}
+
+func ExampleNew() {
+	// Options for content that other people write: no allow comments,
+	// decoding as the rustleaks command does, and two scans at once.
+	engine, err := rustleaks.New(
+		rustleaks.WithAllowComments(false),
+		rustleaks.WithDecodeDepth(5),
+		rustleaks.WithWorkers(2),
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+	fmt.Println(engine.Workers())
+
+	// A bad option value makes New fail before it loads the library.
+	_, err = rustleaks.New(rustleaks.WithDecodeDepth(-1))
+	fmt.Println(err)
+	// Output:
+	// 2
+	// rustleaks: WithDecodeDepth: -1 is negative
+}
+
+func ExampleEngine_ScanString() {
+	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+
+	input := "// settings\nstring AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";\n"
+	findings, err := engine.ScanString(context.Background(), input)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, f := range findings {
+		// Lines count from 1. Columns count bytes, from 1 on the first
+		// line and from 2 on later lines.
+		fmt.Println(f.RuleID, f.StartLine, f.StartColumn, f.EndColumn)
+	}
+	// Output:
+	// aws-access-token 2 21 40
+}
+
+func ExampleEngine_ScanBytes() {
+	engine, err := rustleaks.New()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+
+	findings, err := engine.ScanBytes(context.Background(), []byte("name = \"example\"\n"),
+		rustleaks.WithPath("config/app.toml"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	// A scan that finds nothing returns nil.
+	fmt.Println(len(findings), findings == nil)
+	// Output:
+	// 0 true
+}
+
+func ExampleEngine_ScanBytes_deadline() {
+	engine, err := rustleaks.New()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+
+	// Set a deadline for untrusted input.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	findings, err := engine.ScanBytes(ctx, []byte("nothing to find here\n"))
+	if errors.Is(err, context.DeadlineExceeded) {
+		fmt.Println("the scan ran out of time")
+		return
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(findings), "findings")
+	// Output:
+	// 0 findings
+}
+
+func ExampleEngine_Rules() {
+	config := []byte(`
+[[rules]]
+id = "example-ticket"
+description = "Example ticket token"
+regex = '''TICKET-[0-9]{6}'''
+tags = ["example"]
+keywords = ["ticket-"]
+`)
+	engine, err := rustleaks.New(rustleaks.WithConfig(config))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+
+	for _, rule := range engine.Rules() {
+		fmt.Println(rule.ID, rule.Description, rule.Tags, rule.Keywords)
+	}
+	// Output:
+	// example-ticket Example ticket token [example] [ticket-]
+}
+
+func ExampleEngine_Close() {
+	engine, err := rustleaks.New()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := engine.Close(); err != nil {
+		log.Fatal(err)
+	}
+	// Close can be called again, and later scans return ErrClosed.
+	fmt.Println(engine.Close())
+	_, err = engine.ScanString(context.Background(), "text\n")
+	fmt.Println(errors.Is(err, rustleaks.ErrClosed))
+	// Output:
+	// <nil>
+	// true
 }
 
 func ExampleWithConfig() {
@@ -75,43 +205,12 @@ func ExampleWithRules() {
 
 	_, err = rustleaks.New(rustleaks.WithRules("no-such-rule"))
 	var configErr *rustleaks.ConfigError
-	fmt.Println(errors.As(err, &configErr), configErr.Kind)
+	if errors.As(err, &configErr) {
+		fmt.Println(configErr.Kind)
+	}
 	// Output:
 	// aws-access-token
-	// true rule selection
-}
-
-func ExampleEngine_ScanBytes_deadline() {
-	engine, err := rustleaks.New()
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer engine.Close()
-
-	// Set a deadline for untrusted input.
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	findings, err := engine.ScanBytes(ctx, []byte("nothing to find here\n"))
-	if errors.Is(err, context.DeadlineExceeded) {
-		fmt.Println("the scan ran out of time")
-		return
-	}
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println(len(findings), "findings")
-	// Output:
-	// 0 findings
-}
-
-func ExampleFinding_Redacted() {
-	f := rustleaks.Finding{RuleID: "example", Secret: "abcdefgh", Match: "key=abcdefgh", Line: "key=abcdefgh"}
-	masked := f.Redacted(50)
-	fmt.Println(masked.Secret, masked.Match)
-	fmt.Println(f.Redacted(100).Line)
-	// Output:
-	// abcd... key=abcd...
-	// key=REDACTED
+	// rule selection
 }
 
 func ExampleWithAllowComments() {
@@ -136,4 +235,236 @@ keywords = ["ticket-"]
 	fmt.Println(len(findings))
 	// Output:
 	// 1
+}
+
+func ExampleWithDecodeDepth() {
+	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+
+	key := "string AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";"
+	input := "data = \"" + base64.StdEncoding.EncodeToString([]byte(key)) + "\"\n"
+	for _, depth := range []int{0, 1} {
+		findings, err := engine.ScanString(context.Background(), input, rustleaks.WithDecodeDepth(depth))
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("depth", depth, "findings", len(findings))
+		for _, f := range findings {
+			// The secret is in decoded text, so it has no exact range in
+			// the input.
+			fmt.Println(f.RuleID, slices.Contains(f.Tags, "decoded:base64"), f.SecretRange.OK)
+		}
+	}
+	// Output:
+	// depth 0 findings 0
+	// depth 1 findings 1
+	// aws-access-token true false
+}
+
+func ExampleWithRedaction() {
+	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"), rustleaks.WithRedaction(100))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+
+	input := "string AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";\n"
+	findings, err := engine.ScanString(context.Background(), input)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, f := range findings {
+		fmt.Println(f.Secret)
+		fmt.Println(strings.TrimSpace(f.Line))
+	}
+	// Output:
+	// REDACTED
+	// string AWSToken = "REDACTED";
+}
+
+func ExampleWithMaxInputBytes() {
+	engine, err := rustleaks.New(rustleaks.WithMaxInputBytes(16))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+
+	// An input of exactly the limit is scanned; a longer one is an error.
+	_, err = engine.ScanString(context.Background(), strings.Repeat("a", 16))
+	fmt.Println(err)
+	_, err = engine.ScanString(context.Background(), strings.Repeat("a", 17))
+	fmt.Println(errors.Is(err, rustleaks.ErrInputTooLarge))
+	fmt.Println(err)
+	// Output:
+	// <nil>
+	// true
+	// rustleaks: input is larger than the input limit: input is 17 bytes, more than the limit of 16 bytes
+}
+
+func ExampleIncompleteError() {
+	// A budget of 0 finding records stops the scan at the first candidate.
+	engine, err := rustleaks.New(rustleaks.WithBudget(rustleaks.BudgetFindingRecords, 0))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+
+	input := "string AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";\n"
+	findings, err := engine.ScanString(context.Background(), input)
+	var incomplete *rustleaks.IncompleteError
+	if errors.As(err, &incomplete) {
+		// A stopped scan returns no findings.
+		fmt.Println(len(findings), incomplete.Termination, incomplete.Budget, incomplete.Limit)
+	}
+	// Output:
+	// 0 budget exceeded finding records 0
+}
+
+func Example_errors() {
+	engine, err := rustleaks.New()
+	if err != nil {
+		log.Fatal(err)
+	}
+	engine.Close()
+
+	_, err = engine.ScanString(context.Background(), "text\n")
+	var configErr *rustleaks.ConfigError
+	var incomplete *rustleaks.IncompleteError
+	var libraryErr *rustleaks.LibraryError
+	switch {
+	case err == nil:
+		fmt.Println("the scan finished")
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		fmt.Println("the context stopped the scan")
+	case errors.As(err, &incomplete) && incomplete.Termination == rustleaks.TerminationBudget:
+		fmt.Println("a budget stopped the scan:", incomplete.Budget)
+	case errors.As(err, &incomplete):
+		fmt.Println("the library stopped the scan:", incomplete.Termination)
+	case errors.Is(err, rustleaks.ErrInputTooLarge):
+		fmt.Println("the input is over the limit")
+	case errors.Is(err, rustleaks.ErrClosed):
+		fmt.Println("the engine is closed")
+	case errors.As(err, &configErr):
+		fmt.Println("the configuration failed:", configErr.Kind)
+	case errors.As(err, &libraryErr):
+		fmt.Println("the native library failed:", libraryErr.Kind)
+	default:
+		fmt.Println("an option is wrong:", err)
+	}
+	// Output:
+	// the engine is closed
+}
+
+func ExampleFinding() {
+	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+
+	input := "// settings\nstring AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";\n"
+	findings, err := engine.ScanString(context.Background(), input)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Remove each secret from the input with its byte range. Work from the
+	// end, so earlier ranges stay valid.
+	cleaned := input
+	for _, f := range slices.Backward(findings) {
+		if r := f.SecretRange; r.OK {
+			cleaned = cleaned[:r.Start] + "<removed>" + cleaned[r.End:]
+		}
+	}
+	fmt.Print(cleaned)
+	// Output:
+	// // settings
+	// string AWSToken = "<removed>";
+}
+
+func ExampleFinding_LogValue() {
+	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+
+	secret := "AKIA" + "LALEMEL33243OLIB"
+	input := "string AWSToken = \"" + secret + "\";\n"
+	findings, err := engine.ScanString(context.Background(), input, rustleaks.WithPath("src/app.go"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// The slog handlers log the rule and position, never the secret. This
+	// handler leaves out the time so that the output does not change.
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey && len(groups) == 0 {
+				return slog.Attr{}
+			}
+			return a
+		},
+	}))
+	for _, f := range findings {
+		logger.Warn("secret found", "finding", f)
+		// json.Marshal writes every field except Secret, Match and Line.
+		data, err := json.Marshal(f)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(strings.Contains(string(data), secret))
+	}
+	// Output:
+	// {"level":"WARN","msg":"secret found","finding":{"rule_id":"aws-access-token","path":"src/app.go","start_line":1,"end_line":1,"start_column":20,"end_column":39}}
+	// false
+}
+
+func ExampleFinding_Redacted() {
+	f := rustleaks.Finding{RuleID: "example", Secret: "abcdefgh", Match: "key=abcdefgh", Line: "key=abcdefgh"}
+	masked := f.Redacted(50)
+	fmt.Println(masked.Secret, masked.Match)
+	fmt.Println(f.Redacted(100).Line)
+	// Output:
+	// abcd... key=abcd...
+	// key=REDACTED
+}
+
+func Example_concurrent() {
+	// One engine serves many goroutines. Up to Workers scans run at once,
+	// and the others wait for a free worker.
+	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+
+	key := "string AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";\n"
+	inputs := []string{"nothing here\n", key, "still nothing\n", key + key}
+	counts := make([]int, len(inputs))
+	var wg sync.WaitGroup
+	for i, input := range inputs {
+		wg.Go(func() {
+			findings, err := engine.ScanString(context.Background(), input)
+			if err != nil {
+				log.Fatal(err)
+			}
+			counts[i] = len(findings)
+		})
+	}
+	wg.Wait()
+	fmt.Println(counts)
+	// Output:
+	// [0 1 0 2]
+}
+
+func ExampleSetLibraryPath() {
+	// On Windows, load a DLL from a path of your own instead of the one
+	// that the platform module embeds. Call it before the first New. On
+	// Linux and macOS it does nothing.
+	if err := rustleaks.SetLibraryPath(`C:\Program Files\Example\rustleaks_ffi.dll`); err != nil {
+		log.Fatal(err)
+	}
 }

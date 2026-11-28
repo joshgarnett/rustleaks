@@ -99,6 +99,19 @@ pub(crate) fn target_notice_files(
     notices::load(root, target, None).map(|bundle| bundle.files)
 }
 
+/// The third-party notices of a binding library for `target` as one text
+/// file: the crates of the `rustleaks-core` closure in `Cargo.lock` and the
+/// runtime components whose catalog IDs start with one of `runtimes`, from
+/// the committed notice catalog, after `header`.
+pub(crate) fn library_notice_text(
+    root: &Path,
+    target: &str,
+    runtimes: &[&str],
+    header: &str,
+) -> Result<String, String> {
+    notices::library::text(root, target, runtimes, header)
+}
+
 /// Checks that `bytes` is a macOS dynamic library for the Apple `target`
 /// with the `LC_UUID` load command that dyld needs to load it.
 pub(crate) fn check_mach_o_library(target: &str, bytes: &[u8]) -> Result<(), String> {

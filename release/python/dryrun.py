@@ -2,9 +2,10 @@
 
 Usage: python -I dryrun.py <path to bindings/python/pyproject.toml>
 
-It checks that the installed metadata matches pyproject.toml, that the
-package was imported from the virtual environment and not from the
-repository, and that a scan of one synthetic AWS access key reports it.
+It checks that the installed metadata, the long description included,
+matches pyproject.toml and its README, that the package was imported from
+the virtual environment and not from the repository, and that a scan of
+one synthetic AWS access key reports it.
 """
 
 import importlib.metadata
@@ -37,6 +38,12 @@ def check_metadata(pyproject_path):
     urls = dict(line.split(", ", 1) for line in metadata.get_all("Project-URL") or [])
     if urls != project["urls"]:
         sys.exit(f"wheel project URLs {urls} differ from pyproject.toml")
+    # The package docstring names this call as the way to read the guide.
+    readme_path = os.path.join(os.path.dirname(pyproject_path), project["readme"])
+    with open(readme_path, encoding="utf-8") as file:
+        readme = file.read()
+    if (metadata["Description"] or "").rstrip("\n") != readme.rstrip("\n"):
+        sys.exit(f"the installed long description differs from {project['readme']}")
     if rustleaks.__version__ != project["version"]:
         sys.exit(f"rustleaks.__version__ is {rustleaks.__version__}, not {project['version']}")
 

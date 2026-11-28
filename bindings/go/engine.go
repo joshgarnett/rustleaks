@@ -13,10 +13,10 @@ import (
 
 // Engine scans bytes for secrets with a fixed set of rules.
 //
-// An Engine is safe for concurrent use. Build it once and reuse it, because
-// building it compiles every rule. Up to Workers scans run at once; other
-// callers wait for a free worker, and the wait honors their context. Call
-// Close when you are done with it.
+// An Engine is safe for concurrent use. Build it once with [New] and reuse
+// it, because building it compiles every rule. Up to [Engine.Workers] scans
+// run at once; other callers wait for a free worker, and the wait honors
+// their context. Call [Engine.Close] when you are done with it.
 type Engine struct {
 	native  unsafe.Pointer // the engine handle; nil after Close frees it
 	workers int
@@ -42,9 +42,15 @@ type Engine struct {
 // depth 0, allow comments honored, an input limit of 10,000,000 bytes and a
 // limit of 100,000 finding records.
 //
-// New returns a *ConfigError when the configuration or the rule selection
-// fails, and a *LibraryError when the native library cannot be loaded, does
-// not match this package or cannot build the engine.
+// New compiles every rule, so call it once and share the engine. Options
+// apply in order: a later option of the same kind replaces an earlier one,
+// except that [WithRules] options add up. A bad option value, such as a
+// negative decode depth, makes New return an error before the library is
+// loaded.
+//
+// New returns a [*ConfigError] when the configuration or the rule
+// selection fails, and a [*LibraryError] when the native library cannot be
+// loaded, does not match this package or cannot build the engine.
 func New(opts ...Option) (*Engine, error) {
 	var settings engineSettings
 	for _, opt := range opts {
@@ -218,8 +224,9 @@ func (e *Engine) readEngine() error {
 	return nil
 }
 
-// Rules returns the rules that can report findings, in report order. The
-// result is a copy. Rules keeps working after Close.
+// Rules returns the rules that can report findings, in report order. A
+// rule that [WithRules] keeps only because another rule needs it is not
+// listed. The result is a copy. Rules keeps working after [Engine.Close].
 func (e *Engine) Rules() []Rule {
 	if e == nil {
 		return nil
@@ -233,7 +240,8 @@ func (e *Engine) Rules() []Rule {
 	return out
 }
 
-// Workers returns how many scans of the engine can run at once.
+// Workers returns how many scans of the engine can run at once. See
+// [WithWorkers].
 func (e *Engine) Workers() int {
 	if e == nil {
 		return 0
@@ -242,9 +250,11 @@ func (e *Engine) Workers() int {
 }
 
 // Close stops new scans and frees the engine after the scans that are
-// running return. It does not cancel them; scans that wait for a worker
-// return ErrClosed. Close can be called many times and from many
-// goroutines. Every call returns after the engine is freed.
+// running return. It does not cancel them; scans that wait for a worker,
+// and scans that start later, return [ErrClosed]. Close can be called many
+// times and from many goroutines. Every call returns after the engine is
+// freed. An engine that is dropped without Close is freed by the garbage
+// collector eventually.
 func (e *Engine) Close() error {
 	if e == nil {
 		return nil
@@ -271,20 +281,34 @@ func (e *Engine) Close() error {
 	return e.closeErr
 }
 
-// ScanString scans s and returns its findings in report order.
+// ScanString scans s and returns its findings in report order, or nil when
+// there are none.
 //
 // The scan waits for a free worker first. It stops early when ctx is
-// cancelled or its deadline passes, and then returns an *IncompleteError
+// cancelled or its deadline passes, and then returns an [*IncompleteError]
 // that wraps the context error. A scan that a budget stops also returns an
-// *IncompleteError. ScanString never returns while the library still reads
-// s.
+// *IncompleteError. An input longer than the engine's input limit returns
+// an error that wraps [ErrInputTooLarge], and a closed engine returns
+// [ErrClosed]. A nil ctx is an error. A scan that returns an error returns
+// no findings. ScanString never returns while the library still reads s.
 func (e *Engine) ScanString(ctx context.Context, s string, opts ...ScanOption) ([]Finding, error) {
 	return e.scan(ctx, stringPointer(s), len(s), opts)
 }
 
-// ScanBytes scans b and returns its findings in report order. See
-// ScanString. The library copies b when the scan starts; do not change b
-// until ScanBytes returns.
+// ScanBytes scans b and returns its findings in report order, or nil when
+// there are none.
+//
+// The scan waits for a free worker first. It stops early when ctx is
+// cancelled or its deadline passes, and then returns an [*IncompleteError]
+// that wraps the context error. A scan that a budget stops also returns an
+// *IncompleteError. An input longer than the engine's input limit returns
+// an error that wraps [ErrInputTooLarge], and a closed engine returns
+// [ErrClosed]. A nil ctx is an error. A scan that returns an error returns
+// no findings.
+//
+// The library copies b when the scan starts; do not change b until
+// ScanBytes returns. ScanBytes never returns while the library still reads
+// b.
 func (e *Engine) ScanBytes(ctx context.Context, b []byte, opts ...ScanOption) ([]Finding, error) {
 	return e.scan(ctx, bytesPointer(b), len(b), opts)
 }

@@ -1,11 +1,14 @@
-"""Tests for upload.py: the PyPI upload form and its attestation."""
+"""Tests for upload.py: the PyPI upload form, its attestation, and the
+metadata that BUILD.bazel gives the wheel."""
 
+import ast
 import base64
 import hashlib
 import json
 import os
 import sys
 import tempfile
+import tomllib
 import unittest
 import zipfile
 
@@ -140,6 +143,57 @@ class CheckTest(unittest.TestCase):
             with self.subTest(file_version=file_version, metadata_version=metadata_version):
                 with self.assertRaises(SystemExit):
                     upload.check(self.wheel(file_version, metadata_version), self.pyproject)
+
+
+def runfile(variable):
+    root = os.environ.get("RUNFILES_DIR") or os.environ["TEST_SRCDIR"]
+    return os.path.join(root, *os.environ[variable].split("/"))
+
+
+def py_wheel_arguments(build_file):
+    """The literal arguments of the py_wheel call in a BUILD file. BUILD
+    files are Starlark, which Python can parse."""
+    with open(build_file, encoding="utf-8") as file:
+        tree = ast.parse(file.read(), build_file)
+    calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "py_wheel"
+    ]
+    if len(calls) != 1:
+        raise AssertionError(f"{build_file} has {len(calls)} py_wheel calls")
+    arguments = {}
+    for keyword in calls[0].keywords:
+        try:
+            arguments[keyword.arg] = ast.literal_eval(keyword.value)
+        except ValueError:
+            pass
+    return arguments
+
+
+class BuildMetadataTest(unittest.TestCase):
+    """release/python/BUILD.bazel writes the wheel's metadata, apart from
+    the license expression and keywords, which finish-wheel takes from
+    pyproject.toml. Both files must give the same values, because PyPI
+    keeps the metadata of a version for good."""
+
+    def test_wheel_metadata_matches_pyproject(self):
+        with open(runfile("RUSTLEAKS_TEST_PYPROJECT"), "rb") as file:
+            project = tomllib.load(file)["project"]
+        wheel = py_wheel_arguments(runfile("RUSTLEAKS_TEST_BUILD"))
+        self.assertEqual(wheel["distribution"], project["name"])
+        self.assertEqual(wheel["summary"], project["description"])
+        self.assertEqual(wheel["python_requires"], project["requires-python"])
+        self.assertEqual(wheel["license"], project["license"])
+        self.assertEqual(wheel["description_content_type"], "text/markdown")
+        self.assertEqual(wheel["description_file"], "//bindings/python:" + project["readme"])
+        # The dry run requires the same order in the installed metadata.
+        self.assertEqual(wheel["classifiers"], project["classifiers"])
+        self.assertEqual(wheel["project_urls"], project["urls"])
+        self.assertFalse(
+            [value for value in project["classifiers"] if value.startswith("License ::")],
+            "the license expression replaces License classifiers",
+        )
 
 
 IDENTITY = "https://github.com/example/project/.github/workflows/publish.yml@refs/heads/main"

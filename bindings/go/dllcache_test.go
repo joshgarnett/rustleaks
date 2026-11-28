@@ -311,6 +311,52 @@ func TestExtractLibraryRemovesLeftoverTemporaryFiles(t *testing.T) {
 	}
 }
 
+func TestExtractLibraryChangesNoModeThroughAHardLink(t *testing.T) {
+	// Hard links in the cache folder, one named like a temporary file and
+	// one at the library name, point to a read-only file outside it. The
+	// extraction removes both links and must not make the outside file
+	// writable, as a mode change by path would.
+	base := cacheRoot(t)
+	root := filepath.Join(base, "cache")
+	lib := fakeLibrary(t, []byte("library next to hard links"))
+	dir := filepath.Dir(lockPath(t, root, lib))
+	outside := filepath.Join(base, "outside.txt")
+	if err := os.WriteFile(outside, []byte("not a library"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".rustleaks-link.tmp", embeddedLibraryName} {
+		if err := os.Link(outside, filepath.Join(dir, name)); err != nil {
+			t.Skipf("hard links are not available here: %v", err)
+		}
+	}
+	path, err := extractLibraryWait(root, lib, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "library next to hard links" {
+		t.Fatalf("library holds %q, %v", got, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".rustleaks-link.tmp")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the linked temporary file is still there: %v", err)
+	}
+	got, err := os.ReadFile(outside)
+	if err != nil || string(got) != "not a library" {
+		t.Fatalf("the outside file holds %q, %v", got, err)
+	}
+	// On Windows the read-only attribute belongs to the file, not to a
+	// link, and os.Remove clears it to delete a read-only link. Only the
+	// mode bits on Unix show what this package itself changed.
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(outside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o400 {
+			t.Errorf("the outside file has mode %v, not 0400", info.Mode().Perm())
+		}
+	}
+}
+
 func TestExtractLibraryIgnoresALeftoverLockFile(t *testing.T) {
 	root := cacheRoot(t)
 	lib := fakeLibrary(t, []byte("leftover lock library"))
