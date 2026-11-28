@@ -950,7 +950,10 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 ("upload.py attestation", 1),
                 ("PYTHON_VERSION: ${{ steps.version.outputs.python }}", 3),
                 (ATTEST_ACTION, 8),
-                ("predicate-type: https://docs.pypi.org/attestations/publish/v1", 8),
+                (
+                    "predicate-type: https://docs.pypi.org/attestations/publish/v1",
+                    8,
+                ),
             ],
         ),
     };
@@ -1827,7 +1830,8 @@ mod tests {
             "[[ -z \"$(git status --short)\" ]]",
             "if [[ -n \"$(git status --short)\" ]]; then exit 1; fi",
         ] {
-            let job = format!("    permissions:\n      contents: read\n    steps:\n      - run: {run}\n");
+            let job =
+                format!("    permissions:\n      contents: read\n    steps:\n      - run: {run}\n");
             let error = validate_workflow(
                 Path::new("test.yml"),
                 &checkout_workflow(&job),
@@ -2330,7 +2334,10 @@ mod tests {
         // The checksum database wait outlasts the mirror's 30 minute cache
         // of a failed fetch, retries only missing modules and logs why.
         for (before, after) in [
-            ("deadline=$((SECONDS + 45 * 60))", "deadline=$((SECONDS + 5 * 60))"),
+            (
+                "deadline=$((SECONDS + 45 * 60))",
+                "deadline=$((SECONDS + 5 * 60))",
+            ),
             ("    timeout-minutes: 60\n", "    timeout-minutes: 30\n"),
             ("            sleep 30\n", "            sleep 10\n"),
             (
@@ -2343,7 +2350,10 @@ mod tests {
             ),
             ("                  head -c 2000 \"${lookup}\"\n", ""),
             ("                missing+=(\"${module}\")\n", ""),
-            ("                grep -qxF \"${expected}\" \"${lookup}\"\n", "                true\n"),
+            (
+                "                grep -qxF \"${expected}\" \"${lookup}\"\n",
+                "                true\n",
+            ),
         ] {
             assert!(go.contains(before), "publish-go.yml omits {before:?}");
             let changed = go.replacen(before, after, 1);
@@ -2413,7 +2423,10 @@ mod tests {
                 "test \"$(jq '[.attestation_bundles[].attestations[]] | length' \"${provenance}\")\" = 1",
                 "true",
             ),
-            ("\"workflow\":\"publish-python.yml\"}]'", "\"workflow\":\"other.yml\"}]'"),
+            (
+                "\"workflow\":\"publish-python.yml\"}]'",
+                "\"workflow\":\"other.yml\"}]'",
+            ),
         ] {
             assert!(
                 python.contains(before),
