@@ -246,7 +246,8 @@ jobs:
     name: Verify the module through the Go checksum database
     needs: publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The lookups below wait up to 45 minutes.
+    timeout-minutes: 60
     permissions:
       actions: read
       contents: read
@@ -274,18 +275,43 @@ jobs:
           for platform in linux-amd64 linux-arm64 linux-amd64-musl linux-arm64-musl darwin-amd64 darwin-arm64 windows-amd64 windows-arm64; do
             modules+=("github.com/joshgarnett/rustleaks-go/lib/${platform}")
           done
-          for module in "${modules[@]}"; do
-            lookup="${RUNNER_TEMP}/lookup.txt"
-            for attempt in {1..30}; do
-              if curl --fail --silent --show-error --user-agent rustleaks-release-verifier/0.1 \
-                "https://sum.golang.org/lookup/${module}@v${EXPECTED_VERSION}" --output "${lookup}"; then
-                break
+          # The first lookup of a new version makes the Go module mirror
+          # fetch it, and the mirror can keep a failed fetch for about 30
+          # minutes. So each module is asked once, then only the missing
+          # ones every 30 seconds, all under one 45 minute deadline. A hash
+          # that differs from the dry run fails at once.
+          lookup="${RUNNER_TEMP}/lookup.txt"
+          deadline=$((SECONDS + 45 * 60))
+          pending=("${modules[@]}")
+          while true; do
+            missing=()
+            for module in "${pending[@]}"; do
+              rm -f "${lookup}"
+              status="$(curl --silent --show-error --user-agent rustleaks-release-verifier/0.1 \
+                --output "${lookup}" --write-out '%{http_code}' \
+                "https://sum.golang.org/lookup/${module}@v${EXPECTED_VERSION}")" || status="${status:-000} (curl exit $?)"
+              if [[ "${status}" != 200 ]]; then
+                printf '%s: HTTP %s\n' "${module}" "${status}"
+                if [[ -f "${lookup}" ]]; then
+                  head -c 2000 "${lookup}"
+                  echo
+                fi
+                missing+=("${module}")
+                continue
               fi
-              test "${attempt}" -lt 30
-              sleep 10
+              for line in "${module} v${EXPECTED_VERSION} " "${module} v${EXPECTED_VERSION}/go.mod "; do
+                expected="$(grep -F "${line}" "${packages}/proxy/hashes.txt")"
+                grep -qxF "${expected}" "${lookup}"
+              done
+              printf '%s: the checksum database has the dry run hashes\n' "${module}"
             done
-            for line in "${module} v${EXPECTED_VERSION} " "${module} v${EXPECTED_VERSION}/go.mod "; do
-              expected="$(grep -F "${line}" "${packages}/proxy/hashes.txt")"
-              grep -qxF "${expected}" "${lookup}"
-            done
+            if [[ "${#missing[@]}" -eq 0 ]]; then
+              break
+            fi
+            if ((SECONDS + 30 > deadline)); then
+              printf 'Still missing after 45 minutes: %s\n' "${missing[*]}" >&2
+              exit 1
+            fi
+            pending=("${missing[@]}")
+            sleep 30
           done

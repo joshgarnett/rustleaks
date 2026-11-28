@@ -170,7 +170,10 @@ crates.io credential.
       Homebrew and Scoop install jobs of `Update Package Managers` pass,
       and its push job updated both repositories.
 - [ ] The `verify` job of `Publish Go Module` passes: the Go checksum
-      database has the dry run's hashes for all nine modules.
+      database has the dry run's hashes for all nine modules. If it fails
+      because a module is still missing, wait 30 minutes and use "Re-run
+      failed jobs"; never start a new run. Announce the Go version only
+      after `verify` passes.
 - [ ] `Publish Python Package` found all eight wheels on PyPI with the dry
       run's SHA-256.
 - [ ] On a clean machine, `go get github.com/joshgarnett/rustleaks-go@vVERSION`
@@ -661,7 +664,26 @@ in an empty repository. It commits the layout as the
 `rustleaks-packaging` App, and pushes the commit, the `vVERSION` tag and the
 eight `lib/<platform>/vVERSION` tags in one atomic push. The `verify` job then
 waits for the Go checksum database and compares its hashes for all nine
-modules with the dry run's `hashes.txt`. The README and CONTRIBUTING files
+modules with the dry run's `hashes.txt`.
+
+The first lookup of a new version makes the Go module mirror fetch it, and
+the mirror keeps a failed fetch, a 404 or 410, for up to about 30 minutes.
+So `verify` asks for each module once, then asks again only for the
+missing ones every 30 seconds, for up to 45 minutes. It logs the module,
+the HTTP status and the response body of each failed lookup. A hash that
+differs from the dry run fails at once. The job only reads, so:
+
+- Fix a `verify` that failed on missing modules with "Re-run failed
+  jobs" after 30 minutes. That reruns only `verify`. Never start a new run
+  of the workflow: its `check` job refuses a version that has tags.
+- Before the workflow has pushed the tags, nobody may run `go get` or
+  `go list -m` for the new version or open its pkg.go.dev page, because
+  that request is what makes the mirror cache the version as missing.
+- Do not announce the Go version before `verify` passes. Until then, a user
+  can get it with `GOPROXY=direct` and
+  `GONOSUMDB=github.com/joshgarnett/rustleaks-go`.
+
+The README and CONTRIBUTING files
 of `rustleaks-go` come from `release/go/`; they say that the repository is a
 published copy and that issues and pull requests go to this repository.
 

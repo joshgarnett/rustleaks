@@ -846,6 +846,19 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 "test \"$(git -C \"${checkout}\" rev-parse HEAD)\" = \"${EXPECTED_HEAD}\"",
                 "already has a tag for v${EXPECTED_VERSION}",
                 "https://sum.golang.org/lookup/",
+                // The mirror can keep a failed first fetch for about 30
+                // minutes, so the lookups share one longer deadline, retry
+                // only the missing modules, and log each failure's status
+                // and body.
+                "deadline=$((SECONDS + 45 * 60))",
+                "pending=(\"${modules[@]}\")",
+                "--output \"${lookup}\" --write-out '%{http_code}'",
+                "printf '%s: HTTP %s\\n' \"${module}\" \"${status}\"",
+                "head -c 2000 \"${lookup}\"",
+                "missing+=(\"${module}\")",
+                "pending=(\"${missing[@]}\")",
+                "if ((SECONDS + 30 > deadline)); then",
+                "grep -qxF \"${expected}\" \"${lookup}\"",
                 // A Go module version is a semantic version; a capital
                 // letter would need escaping in the module proxy.
                 "[[ \"${EXPECTED_VERSION}\" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9a-z.-]+)?$ ]]",
@@ -862,6 +875,9 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 ("attestations:", 0),
                 ("if [[ -z \"${EXPECTED_HEAD}\" ]]; then", 2),
                 ("EXPECTED_HEAD: ${{ needs.check.outputs.head }}", 2),
+                ("sleep 30", 1),
+                ("curl --fail", 0),
+                ("timeout-minutes: 60", 1),
             ],
         ),
         BindingPublish::Python => (
@@ -924,6 +940,12 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                     "{context} publish job omits the rustleaks-go checkout rule {needle:?}"
                 ));
             }
+        }
+        // The job outlasts the 45 minute lookup deadline.
+        if !workflow_job(source, "verify")?.contains("\n    timeout-minutes: 60\n") {
+            return Err(format!(
+                "{context} verify job must have a 60 minute timeout"
+            ));
         }
     }
     if !protected.contains("environment: release") {
@@ -2156,6 +2178,31 @@ mod tests {
                 "            git init --quiet",
                 "            git clone --branch main https://github.com/joshgarnett/rustleaks-go.git \"${checkout}\" || git init --quiet",
             ),
+        ] {
+            assert!(go.contains(before), "publish-go.yml omits {before:?}");
+            let changed = go.replacen(before, after, 1);
+            assert!(
+                validate_binding_publish_workflow(&changed, BindingPublish::Go).is_err(),
+                "publish-go.yml accepted {after:?} in place of {before:?}"
+            );
+        }
+        // The checksum database wait outlasts the mirror's 30 minute cache
+        // of a failed fetch, retries only missing modules and logs why.
+        for (before, after) in [
+            ("deadline=$((SECONDS + 45 * 60))", "deadline=$((SECONDS + 5 * 60))"),
+            ("    timeout-minutes: 60\n", "    timeout-minutes: 30\n"),
+            ("            sleep 30\n", "            sleep 10\n"),
+            (
+                "            pending=(\"${missing[@]}\")\n",
+                "            pending=(\"${modules[@]}\")\n",
+            ),
+            (
+                "              status=\"$(curl --silent",
+                "              status=\"$(curl --fail --silent",
+            ),
+            ("                  head -c 2000 \"${lookup}\"\n", ""),
+            ("                missing+=(\"${module}\")\n", ""),
+            ("                grep -qxF \"${expected}\" \"${lookup}\"\n", "                true\n"),
         ] {
             assert!(go.contains(before), "publish-go.yml omits {before:?}");
             let changed = go.replacen(before, after, 1);
