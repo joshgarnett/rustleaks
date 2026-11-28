@@ -15,7 +15,9 @@ the version you install.
 
 ## Requirements
 
-- Node.js 24 or later. The package is tested with Node 24 and 26.
+- Node.js 24 or later. The package is tested with Node 24 and 26. On an
+  older Node, importing the package works and `createEngine()` rejects
+  with a `LibraryError`; see [Troubleshooting](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#troubleshooting).
 - One of eight systems. npm installs the addon for your system from one
   platform package, an optional dependency of `rustleaks`:
 
@@ -214,7 +216,9 @@ with `id`, `description`, `tags` and `keywords`.
 Every engine option is a key of the object given to `createEngine`. An
 option that is left out, or `undefined`, keeps its default. `null`, an
 unknown key, a value of the wrong type and a number out of range reject,
-with an error that names the option.
+with an error that names the option. Only the object's own properties are
+read, each once, so a key inherited from a prototype is ignored. Getters
+and Proxies work.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -222,7 +226,7 @@ with an error that names the option.
 | `rules` | Every rule | The rule IDs to use, 1 to 4,096 of them. |
 | `workers` | One per CPU, up to the thread pool size and at most 12 | How many scans of the engine run at once, from 1 to the size of Node's thread pool. See [Threads and the thread pool](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#threads-and-the-thread-pool). |
 | `maxInputBytes` | 10,000,000 | The largest input, in bytes, inclusive. A longer input rejects with `InputTooLargeError`; it is never skipped. `Infinity` turns the limit off. |
-| `maxResultBytes` | 67,108,864 (64 MiB) | The largest result buffer. The findings of a scan cross from the addon in one buffer; a larger one rejects with `ResultTooLargeError`. |
+| `maxResultBytes` | 67,108,864 (64 MiB) | The largest result buffer, at least 160 bytes. The findings of a scan cross from the addon in one buffer, and the limit covers the whole buffer with its 160-byte header; a larger one rejects with `ResultTooLargeError`. A value below 160 rejects with `RangeError`. |
 | `maxQueuedBytes` | 67,108,864 (64 MiB) | The most bytes that byte scans waiting for a worker may hold. A byte scan that would go over rejects with `BusyError`. |
 | `budget` | 100,000 finding records | Limits for each scan. See [Budgets, timeouts and cancellation](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#budgets-timeouts-and-cancellation). |
 | `allowComments` | `true` | Whether a `rustleaks:allow` or `gitleaks:allow` comment on a line hides its findings. |
@@ -346,7 +350,7 @@ given and with `/` separators.
 | `secret`, `match`, `line` | Strings: the secret, the text that the rule matched, and the line that holds the match, decoded from UTF-8 with invalid bytes replaced by U+FFFD. |
 | `secretBytes()`, `matchBytes()`, `lineBytes()` | The exact bytes of the same three, in a new `Uint8Array` on each call. |
 | `startLine`, `endLine`, `startColumn`, `endColumn` | The same values as the report fields of the command. See [Line and column numbers](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/reports.md#line-and-column-numbers). |
-| `secretRange`, `matchRange` | `[start, end]` byte offsets into the input, or `null` when no exact range exists, as for decoded text. |
+| `secretRange`, `matchRange` | `[start, end]` byte offsets into the input, from `start` up to but not including `end`, so `subarray(start, end)` gives the bytes; or `null` when no exact range exists, as for decoded text. |
 | `entropy` | The Shannon entropy of the secret. |
 | `path` | The `path` given to the scan, or `undefined`. |
 
@@ -420,8 +424,10 @@ counts.
 `timeoutMs` counts from the call. It covers the wait for a worker of the
 engine, the wait for a thread of Node's pool and the scan itself. When it
 passes, the scan rejects with `ScanTimeoutError`. A scan whose timeout
-passes while it waits never starts. Set a timeout or a budget when you scan
-input that other people control.
+passes while it waits for a worker never starts. A scan that waits for a
+pool thread cannot leave the pool's queue, so it rejects when a thread
+picks it up. Set a timeout or a budget when you scan input that other
+people control.
 
 `signal` cancels a scan that waits or runs. An `AbortController` or
 `AbortSignal.timeout(ms)` gives one; one signal can cancel many scans. A
@@ -646,6 +652,7 @@ Each message starts as below.
 | `rustleaks needs @rustleaks/binding-linux-x64-gnu, which is not installed.` (with your system's package) | The platform package was left out, by `--omit=optional`, `--no-optional`, `--ignore-optional` or a lockfile made without it, or a bundler replaced the `require`. Install again with optional dependencies: `npm install rustleaks@0.3.0-alpha.2`. Mark the package external in a bundler. |
 | `rustleaks needs @rustleaks/binding-linux-x64-gnu on this system, but found only @rustleaks/binding-darwin-arm64: node_modules was installed on another system and copied here.` | `node_modules` came from another system, such as a Mac build copied into a Linux container. Run the install on the target system, or install for it as in [Bundlers, Next.js and serverless](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#bundlers-nextjs-and-serverless). |
 | `... This Node uses musl, and the package found is for glibc.` | `node_modules` was installed on a glibc system, such as Debian, and runs on musl, such as Alpine, or the other way round. Install in the same image that runs the program. |
+| `rustleaks needs Node.js 24 or later, and this is Node.js 22.12.0` (with your version) | The `LibraryError` has `kind` `"unsupportedPlatform"`. Upgrade Node to 24 or later. |
 | `rustleaks has no native addon for freebsd x64.` (with your system) | No platform package exists for this system or CPU. Use the `rustleaks` command there. |
 | `rustleaks has no native addon for a Node executable with no ELF interpreter (a static build) on linux x64.` | A statically linked Node cannot load addons. Use an official Node build. |
 | `@rustleaks/binding-linux-x64-gnu did not load as a Node-API addon: it has no version constants.` | A bundler replaced the addon with a file path or a stub. Mark `rustleaks` as external, or add it to `serverExternalPackages` in Next.js. |

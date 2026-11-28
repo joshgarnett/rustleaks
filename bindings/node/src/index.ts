@@ -6,14 +6,16 @@
  * ```js
  * const { createEngine } = require("rustleaks");
  *
- * const engine = await createEngine();
- * try {
- *   const { findings } = await engine.scanText(text, { path: "config/app.env" });
- *   for (const finding of findings) {
- *     console.log(`${finding.path}:${finding.startLine} ${finding.ruleId}`);
+ * async function scan(text) {
+ *   const engine = await createEngine();
+ *   try {
+ *     const { findings } = await engine.scanText(text, { path: "config/app.env" });
+ *     for (const finding of findings) {
+ *       console.log(`${finding.path}:${finding.startLine} ${finding.ruleId}`);
+ *     }
+ *   } finally {
+ *     await engine.close();
  *   }
- * } finally {
- *   await engine.close();
  * }
  * ```
  *

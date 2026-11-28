@@ -202,8 +202,9 @@ export interface ScanOptions extends DetectionOptions {
    * Node's pool and the scan. When it passes, the scan rejects with
    * {@link ScanTimeoutError}. A running scan stops at the engine's next
    * check, so it can stop after the deadline, and a scan that completes
-   * first returns its findings. 0 rejects with `RangeError`, because other
-   * Node APIs use 0 for no timeout. Default: no timeout.
+   * first returns its findings. A scan that waits for a pool thread
+   * rejects when a thread picks it up. 0 rejects with `RangeError`,
+   * because other Node APIs use 0 for no timeout. Default: no timeout.
    */
   readonly timeoutMs?: number | undefined;
 }
