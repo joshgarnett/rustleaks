@@ -15,6 +15,7 @@ mod embedded_python;
 mod fuzzing;
 mod package;
 mod performance;
+mod pins;
 mod qualify;
 mod release_artifact;
 mod security;
@@ -76,6 +77,7 @@ fn run(args: &[String]) -> Result<(), String> {
             security_deep::run(&workspace_root()?, arguments)
         }
         [command] if command == "docs-check" => docs_check::run(&workspace_root()?),
+        [command, arguments @ ..] if command == "pins" => pins::run(&workspace_root()?, arguments),
         [command, arguments @ ..] if command == "compare-quality" => {
             comparison_quality::run(&workspace_root()?, arguments)
         }
@@ -129,6 +131,7 @@ const XTASK_COMMANDS: &[&str] = &[
     "security-check",
     "security-deep",
     "docs-check",
+    "pins",
     "fuzz-build",
     "fuzz-smoke",
     "fuzz",
@@ -159,6 +162,7 @@ fn usage() -> String {
                 format!("{command} [ARGS]")
             }
             "perf" => format!("perf <{}> [ARGS]", PERF_SUBCOMMANDS.join("|")),
+            "pins" => format!("pins <{}>", pins::PINS_SUBCOMMANDS.join("|")),
             "compare" => format!(
                 "compare <{}> [ARGS]",
                 comparison::COMPARE_SUBCOMMANDS.join("|")

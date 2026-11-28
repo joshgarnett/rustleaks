@@ -56,6 +56,10 @@ approval.
       `go get` lines of `bindings/go/README.md` differ from the Cargo
       version, or when one of the three Python
       versions differs from its PEP 440 form.
+- [ ] `cargo xtask pins check` reports no dead URL and no failure. Other
+      newer releases are updated in an approved pull request, or left with
+      the reason in the approval packet. See [Pinned tools and
+      downloads](dependencies.md#pinned-tools-and-downloads).
 - [ ] The generated files that name the version are regenerated:
       `just deps-repin` (`Cargo.lock` and `cargo-bazel-lock.json`),
       `cargo xtask generate vet-inventory`,

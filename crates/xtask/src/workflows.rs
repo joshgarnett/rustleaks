@@ -88,6 +88,7 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
     validate_codeql_workflow(&codeql)?;
     validate_secret_scanning_config(&secret_scanning)?;
     validate_workflow_efficiency(&ci, &weekly)?;
+    validate_pinned_inputs_job(&weekly)?;
     validate_dependabot(root)?;
     let setup = fs::read_to_string(root.join(".github/actions/setup/action.yml"))
         .map_err(|error| format!("cannot read setup action: {error}"))?;
@@ -1752,6 +1753,31 @@ fn validate_workflow_efficiency(ci: &str, weekly: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The weekly pinned input check reads public indexes and writes only the
+/// job summary, so it keeps read-only permissions and opens no issues.
+fn validate_pinned_inputs_job(weekly: &str) -> Result<(), String> {
+    let job = workflow_job(weekly, "pinned-inputs")?;
+    for required in [
+        "name: Pinned inputs",
+        "    permissions:\n      contents: read\n    steps:",
+        "set -euo pipefail\n          cargo xtask pins check | tee -a \"${GITHUB_STEP_SUMMARY}\"",
+    ] {
+        if !job.contains(required) {
+            return Err(format!("weekly pinned inputs job omits {required:?}"));
+        }
+    }
+    if job.contains(": write")
+        || job.contains("gh issue")
+        || job.contains("secrets.")
+        || job.contains("continue-on-error")
+    {
+        return Err(
+            "weekly pinned inputs job must stay read-only, open no issues and fail closed".into(),
+        );
+    }
+    Ok(())
+}
+
 fn validate_dependabot(root: &Path) -> Result<(), String> {
     let source = fs::read_to_string(root.join(".github/dependabot.yml"))
         .map_err(|error| format!("cannot read Dependabot configuration: {error}"))?;
@@ -1778,7 +1804,7 @@ mod tests {
 
     use super::{
         CODEQL_ACTION_PIN, SECRET_SCANNING_CONFIG, validate_codeql_workflow,
-        validate_github_release_workflow, validate_publish_workflow,
+        validate_github_release_workflow, validate_pinned_inputs_job, validate_publish_workflow,
         validate_release_qualification_setup, validate_scorecard_workflow,
         validate_secret_scanning_config, validate_target_execution_platform, validate_workflow,
         validate_workflow_efficiency,
@@ -1964,6 +1990,32 @@ mod tests {
         let error = validate_workflow_efficiency("run: just security\n", "run: just security\n")
             .unwrap_err();
         assert!(error.contains("duplicates the scheduled CI security boundary"));
+    }
+
+    #[test]
+    fn weekly_pinned_inputs_job_stays_read_only() {
+        let weekly = "jobs:\n  pinned-inputs:\n    name: Pinned inputs\n    runs-on: ubuntu-24.04\n    permissions:\n      contents: read\n    steps:\n      - name: Check\n        run: |\n          set -euo pipefail\n          cargo xtask pins check | tee -a \"${GITHUB_STEP_SUMMARY}\"\n\n  next:\n    permissions:\n      issues: write\n";
+        validate_pinned_inputs_job(weekly).unwrap();
+        let writes = weekly.replacen(
+            "      contents: read\n",
+            "      contents: read\n      issues: write\n",
+            1,
+        );
+        assert!(validate_pinned_inputs_job(&writes).is_err());
+        let issue = weekly.replacen(
+            "    steps:\n",
+            "    steps:\n      - run: gh issue create\n",
+            1,
+        );
+        assert!(
+            validate_pinned_inputs_job(&issue)
+                .unwrap_err()
+                .contains("read-only")
+        );
+        let unchecked = weekly.replacen("set -euo pipefail\n", "", 1);
+        assert!(validate_pinned_inputs_job(&unchecked).is_err());
+        let missing = weekly.replacen("  pinned-inputs:\n", "  other-inputs:\n", 1);
+        assert!(validate_pinned_inputs_job(&missing).is_err());
     }
 
     #[test]

@@ -67,6 +67,35 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Sends a HEAD request to every pinned download and reads the public
+  # release indexes. A dead URL, a newer security release of a pinned Node
+  # line or a newer patch of the pinned Go line fails the job. Other newer
+  # releases are listed in the job summary. See "Pinned tools and downloads"
+  # in docs/dev/dependencies.md.
+  pinned-inputs:
+    name: Pinned inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out Rustleaks
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: rustleaks
+          persist-credentials: false
+      - name: Set up tools
+        uses: ./rustleaks/.github/actions/setup
+        with:
+          install-just: "false"
+          install-bazelisk: "false"
+      - name: Check pinned URLs and newer releases
+        working-directory: rustleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo xtask pins check | tee -a "${GITHUB_STEP_SUMMARY}"
+
   binding-version:
     name: Binding package version
     runs-on: ubuntu-24.04

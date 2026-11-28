@@ -150,11 +150,14 @@ natively:
   small TypeScript package with TypeScript 6.0.3 and runs the output with
   `node --test`. It type checks a consumer with TypeScript 5.7.3 and 6.0.3,
   and with 7.0.2 on Linux x86_64. The tests run the pinned Node, not a host
-  Node. On musl they
-  are skipped: both musl Node builds need musl builds of `libgcc_s`, and the
-  x86_64 build also `libstdc++`, which the Ubuntu hosts lack. Setting
-  `--//bazel/node:musl_runtime=host` runs them where the host library path
-  has those libraries.
+  Node. The musl Node builds need musl builds of `libgcc_s`, and the x86_64
+  builds also `libstdc++` and `libatomic`, which the Ubuntu hosts lack.
+  `MODULE.bazel` pins the Alpine 3.21 packages of these libraries, and the
+  musl configs in `.bazelrc` set `--//bazel/node:musl_runtime=pinned`, which
+  puts them on `LD_LIBRARY_PATH` of every Node test. The tests run on the
+  host's musl loader, which on Ubuntu 24.04 is musl 1.2.4.
+  `--//bazel/node:musl_runtime=host` uses the host library path instead, and
+  `none` skips the Node tests on musl.
 - `//crates/rustleaks-ffi:linktest_test` links the FFI static library and a
   second Rust static library into one cgo program, on every lane but
   Windows.

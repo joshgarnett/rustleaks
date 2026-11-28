@@ -159,6 +159,30 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
     ]
 ]
 
+# The musl Node builds load musl builds of libgcc_s, libstdc++ and
+# libatomic, which the Ubuntu CI hosts lack. These are the Alpine 3.21
+# packages of GCC 14.2.0, test-only runtime libraries that //bazel/node puts
+# on LD_LIBRARY_PATH for the musl Node tests. Alpine 3.21 has reached end of
+# life, so its packages are no longer rebuilt, and a rebuild is what removes
+# a pinned revision. Bazel extracts an .apk as a gzip tar archive.
+[
+    http_archive(
+        name = "alpine_{}_{}".format(package.replace("+", "x"), arch),
+        build_file_content = 'filegroup(name = "libs", srcs = glob(["usr/lib/*.so*"]), visibility = ["//visibility:public"])\n',
+        sha256 = sha256,
+        type = "tar.gz",
+        urls = ["https://dl-cdn.alpinelinux.org/alpine/v3.21/main/{}/{}-14.2.0-r4.apk".format(arch, package)],
+    )
+    for arch, package, sha256 in [
+        ("aarch64", "libatomic", "8afbb130d4b3499cbf07540ee20f5f0f163951c8fffa04e9a0e495d775c77aa0"),
+        ("aarch64", "libgcc", "7cfdc00f102d3b98fe563b31e7a59a7b7ab61850c1751915f34e419e83ef2653"),
+        ("aarch64", "libstdc++", "93dded5af4e42ca59a2e981ffc5acc59c5d7110cec4adaeb15b84dc224526b63"),
+        ("x86_64", "libatomic", "888fc0cd460a584258cbec9a9d5cdea31060a23f18cdc9c75ff0fb9d35ff7fc5"),
+        ("x86_64", "libgcc", "8675867db77b5af11b88fd19186450333202d94cccd84a76a066dccd5b6e8cf1"),
+        ("x86_64", "libstdc++", "5899f66390aba2ac908f0912fc62a49775830f523fa38fab406c1761821dfb07"),
+    ]
+]
+
 # The .rpm release package is built with the host rpmbuild. Only the
 # GNU release lanes build //release/linux-packages, and they install rpm
 # first; other builds never resolve this toolchain.

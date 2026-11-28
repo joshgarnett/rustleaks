@@ -658,7 +658,7 @@ fn check_module(root: &Path) -> Result<(), String> {
     if module.contains("git_override") || module.contains("git_repository") {
         return Err("MODULE.bazel contains a forbidden Git dependency".into());
     }
-    Ok(())
+    crate::pins::check_module_downloads(&module)
 }
 
 fn check_interface(root: &Path) -> Result<(), String> {

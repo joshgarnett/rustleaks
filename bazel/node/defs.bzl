@@ -56,6 +56,10 @@ _LAUNCHER_ARGS = ["bazel/node/test_launcher.cjs"]
 _TYPECHECK_ARGS = ["bazel/node/typecheck.cjs"]
 _INCOMPATIBLE = ["@platforms//:incompatible"]
 
+# Empty unless --//bazel/node:musl_runtime=pinned selects the pinned musl
+# runtime libraries of the target platform.
+_MUSL_RUNTIME_LIBRARIES = "//bazel/node:musl_runtime_libraries"
+
 def _rlocation(ctx, file):
     """Returns the runfiles path of a file, as $(rlocationpath) would."""
     if file.short_path.startswith("../"):
@@ -229,7 +233,8 @@ def node_test(
         and `$(rlocationpaths ...)` of srcs, data and library_dirs.
       node_options: Node options before `--test`, such as `--expose-gc`.
       library_dirs: Shared libraries whose directories go on
-        LD_LIBRARY_PATH, the hook for pinned musl runtime libraries.
+        LD_LIBRARY_PATH. The pinned musl runtime libraries are added on
+        musl; see //bazel/node:musl_runtime.
       target_compatible_with: Added to the libc and musl runtime checks.
       **kwargs: Common test attributes, such as size, tags or timeout.
     """
@@ -249,7 +254,7 @@ def node_test(
             kwargs,
             data = data,
             env = env,
-            library_dirs = library_dirs,
+            library_dirs = library_dirs + [_MUSL_RUNTIME_LIBRARIES],
             node_options = node_options,
             srcs = srcs,
         ),
@@ -483,7 +488,7 @@ def ts_typecheck_test(
             data = data,
             entry = version.entry,
             env = env,
-            library_dirs = library_dirs,
+            library_dirs = library_dirs + [_MUSL_RUNTIME_LIBRARIES],
             line = NODE_LINES[0],
             modules = modules,
             native = version.native,

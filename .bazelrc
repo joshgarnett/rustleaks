@@ -24,6 +24,10 @@ build:linux-x86_64-musl --force_pic
 build:linux-aarch64-musl --force_pic
 build:linux-x86_64-gnu --platforms=//platforms:linux_x86_64_gnu
 build:linux-aarch64-gnu --platforms=//platforms:linux_aarch64_gnu
+# The musl Node tests load the pinned Alpine runtime libraries; see
+# //bazel/node:musl_runtime.
+build:linux-x86_64-musl --//bazel/node:musl_runtime=pinned
+build:linux-aarch64-musl --//bazel/node:musl_runtime=pinned
 build:linux-x86_64-musl --platforms=//platforms:linux_x86_64_musl
 build:linux-x86_64-musl --@rules_python//python/config_settings:py_linux_libc=musl
 build:linux-x86_64-musl --extra_toolchains=@rust_musl_linux_aarch64__x86_64-unknown-linux-musl__stable//:toolchain
