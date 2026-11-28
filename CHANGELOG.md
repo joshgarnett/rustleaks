@@ -28,6 +28,11 @@
   file mode in that folder.
 - The `rustleaks-go` repository has a `SECURITY.md` that points to the
   Rustleaks security policy.
+- The PyPI page of the Python package, and the long description in each
+  wheel's metadata, hold the full Python guide. The guide adds scanning
+  files and folders, an asyncio example, common mistakes, the oldest glibc,
+  musl and macOS versions that the wheels support, and what to do when pip
+  finds no wheel. `bindings/python/examples/` has six example programs.
 
 ## [0.3.0-alpha.1] - 2026-11-27
 

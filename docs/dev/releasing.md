@@ -59,9 +59,11 @@ approval.
 - [ ] The generated files that name the version are regenerated:
       `just deps-repin` (`Cargo.lock` and `cargo-bazel-lock.json`),
       `cargo xtask generate vet-inventory`,
-      `cargo xtask release-artifact notices` and
+      `cargo xtask release-artifact notices`,
       `bazelisk run //crates/rustleaks-eval:rustleaks_quality -- baseline`
-      (`testdata/quality-corpus/baseline-v1.json`).
+      (`testdata/quality-corpus/baseline-v1.json`) and
+      `bazelisk run //bindings/python:readme` (`bindings/python/README.md`,
+      the PyPI page, from `docs/user/python.md`).
 - [ ] `DEFAULT_CONFIG_SHA256` in `rustleaks-core` and `DEFAULT_RULES_SHA256`
       in `xtask` agree.
 - [ ] The candidate is merged to `main`.
@@ -607,7 +609,8 @@ the checksums.
    and to match `bindings/python/pyproject.toml`. The dry run installs the
    wheel into a new virtual environment of each of CPython 3.12, 3.13, 3.14
    and 3.15 with `pip --no-index`, compares the installed metadata with
-   `pyproject.toml` and runs a scan. Last, it checks the library against its
+   `pyproject.toml` and the long description with its README, and runs a
+   scan. Last, it checks the library against its
    wheel tag. On glibc no symbol may be newer than the `manylinux` version.
    On musl the library may need only `libc.so` and must bind at load, so
    loading it under the host's musl 1.2 resolves every symbol. On macOS it

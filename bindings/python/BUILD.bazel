@@ -1,3 +1,4 @@
+load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//bazel:musl_c.bzl", "musl_c_test")
@@ -12,6 +13,23 @@ py_library(
     srcs = glob(["src/rustleaks/*.py"]),
     data = ["src/rustleaks/py.typed"],
     imports = ["src"],
+)
+
+# Writes README.md, the PyPI long description, from docs/user/python.md:
+#
+#   bazelisk run //bindings/python:readme
+#
+# The package tests fail when the two differ.
+py_binary(
+    name = "readme",
+    srcs = ["readme.py"],
+    main = "readme.py",
+)
+
+py_library(
+    name = "readme_lib",
+    srcs = ["readme.py"],
+    imports = ["."],
 )
 
 # The example programs. The package tests run each one.
@@ -65,7 +83,10 @@ _NAMES = ["python_" + version.replace(".", "_") for version in _PYTHON_VERSIONS]
             "//platforms:musl_any_libc": ["@platforms//:incompatible"],
             "//conditions:default": [],
         }),
-        deps = [":rustleaks"],
+        deps = [
+            ":readme_lib",
+            ":rustleaks",
+        ],
     )
     for name, version in zip(_NAMES, _PYTHON_VERSIONS)
 ]
