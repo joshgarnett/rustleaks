@@ -45,6 +45,7 @@ filegroup(
         "justfile",
         "rust-toolchain.toml",
         "//bazel:build_contract_files",
+        "//bazel/node:build_contract_files",
         "//bindings/go:README.md",
         "//bindings/go:library.go",
         "//bindings/python:pyproject.toml",
@@ -258,12 +259,13 @@ rust_clippy_test(
     transitive = True,
 )
 
-# The Go and Python binding tests run natively on every lane. They are not in
-# the cross-compile check above, which cannot link a program or shared library
-# for another system.
+# The Go and Python binding tests and the Node tests run natively on every
+# lane. They are not in the cross-compile check above, which cannot link a
+# program or shared library for another system.
 test_suite(
     name = "test",
     tests = [
+        "//bazel/node:all_tests",
         "//bindings/go:all_tests",
         "//bindings/python:all_tests",
         "//release/python:upload_test",
