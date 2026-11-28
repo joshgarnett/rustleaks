@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+- The Go package's README is its full user guide, on GitHub, on pkg.go.dev
+  and in the module cache. `docs/user/go.md` now points to it. The module
+  also publishes its examples, so pkg.go.dev and `go doc` show them and
+  `go test github.com/joshgarnett/rustleaks-go` runs them. The package
+  documentation has an overview with headings and links.
+- On Linux and macOS, a Go build with `CGO_ENABLED=0` now fails with
+  `undefined: rustleaks_needs_cgo_on_linux_and_macos_set_CGO_ENABLED_1`
+  instead of `build constraints exclude all Go files`. On Linux, a build
+  with a musl C compiler and without `-tags musl`, or with a glibc C
+  compiler and `-tags musl`, now stops in the C compiler with a message
+  that names the fix, instead of failing to link.
+- Each `lib/<platform>` Go module now holds one `THIRD_PARTY_NOTICES.txt`
+  instead of a `licenses/` folder. It lists only the components of that
+  module's native library, gives each license text once and writes the
+  Rust standard library notices as text. `go mod vendor` copies it, so a
+  vendored program keeps the notices. The full catalog stays in the
+  `licenses/` folder of each release archive.
+- The Linux Go archives no longer carry libc++ and libc++abi objects, which
+  the Rust code does not use. The archives are about 3 MB smaller.
+- macOS Go builds no longer print `ld: warning: ignoring duplicate
+  libraries: '-lSystem'`.
+- On Windows, the Go package sets the read-only mode of the DLL it writes
+  to the user cache folder through the open file, and changes no other
+  file mode in that folder.
+- The `rustleaks-go` repository has a `SECURITY.md` that points to the
+  Rustleaks security policy.
+
 ## [0.3.0-alpha.1] - 2026-11-27
 
 - A Go package, `github.com/joshgarnett/rustleaks-go`, scans bytes for
