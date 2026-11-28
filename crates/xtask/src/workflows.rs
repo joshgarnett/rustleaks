@@ -739,7 +739,7 @@ const GO_PUBLISH_CHECKOUT: &[&str] = &[
     "          if [[ -z \"${EXPECTED_HEAD}\" ]]; then\n",
     "            git init --quiet --initial-branch=main \"${checkout}\"\n            git -C \"${checkout}\" remote add origin https://github.com/joshgarnett/rustleaks-go.git\n          else\n            git clone --branch main https://github.com/joshgarnett/rustleaks-go.git \"${checkout}\"\n",
     "            test \"$(git -C \"${checkout}\" rev-parse HEAD)\" = \"${EXPECTED_HEAD}\"\n            git -C \"${checkout}\" rm -r --quiet --ignore-unmatch -- .\n          fi\n",
-    "            test -z \"$(git -C \"${checkout}\" ls-remote origin)\"\n          fi\n",
+    "            remote_refs=\"$(git -C \"${checkout}\" ls-remote origin)\"\n            test -z \"${remote_refs}\"\n          fi\n",
     "          refs=(HEAD:refs/heads/main)\n",
 ];
 
@@ -1267,6 +1267,18 @@ fn validate_workflow(
             ));
         }
     }
+    // `set -e` does not see a command that fails inside the arguments of
+    // `test`, so `test -z "$(command)"` passes when the command fails and
+    // prints nothing. Assign the output to a variable first.
+    for unchecked in ["test -z \"$(", "[[ -z \"$(", "test -n \"$(", "[[ -n \"$("] {
+        if let Some(index) = source.lines().position(|line| line.contains(unchecked)) {
+            return Err(format!(
+                "{}:{} tests the output of a command inside {unchecked:?}, which passes when the command fails; assign it to a variable first",
+                path.display(),
+                index + 1
+            ));
+        }
+    }
     // Other checks find write grants line by line, so a flow mapping such as
     // `permissions: { contents: write }` would hide one.
     if let Some(index) = source.lines().position(|line| {
@@ -1638,6 +1650,33 @@ mod tests {
             Path::new("test.yml"),
             &checkout_workflow(
                 "    permissions:\n      contents: read\n    steps:\n      - run: true\n",
+            ),
+            &mut BTreeSet::new(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn rejects_tests_of_unchecked_command_output() {
+        for run in [
+            "test -z \"$(git status --short)\"",
+            "test -n \"$(git ls-remote origin)\"",
+            "[[ -z \"$(git status --short)\" ]]",
+            "if [[ -n \"$(git status --short)\" ]]; then exit 1; fi",
+        ] {
+            let job = format!("    permissions:\n      contents: read\n    steps:\n      - run: {run}\n");
+            let error = validate_workflow(
+                Path::new("test.yml"),
+                &checkout_workflow(&job),
+                &mut BTreeSet::new(),
+            )
+            .unwrap_err();
+            assert!(error.contains("assign it to a variable first"), "{error}");
+        }
+        validate_workflow(
+            Path::new("test.yml"),
+            &checkout_workflow(
+                "    permissions:\n      contents: read\n    steps:\n      - run: |\n          status=\"$(git status --short)\"\n          test -z \"${status}\"\n",
             ),
             &mut BTreeSet::new(),
         )
@@ -2099,9 +2138,10 @@ mod tests {
                 "if [[ -z \"${head:-}\" ]]; then",
             ),
             ("--initial-branch=main", "--initial-branch=master"),
+            ("test -z \"${remote_refs}\"", "true"),
             (
-                "test -z \"$(git -C \"${checkout}\" ls-remote origin)\"",
-                "true",
+                "remote_refs=\"$(git -C \"${checkout}\" ls-remote origin)\"",
+                "remote_refs=\"$(git -C \"${checkout}\" ls-remote origin || true)\"",
             ),
             (
                 "test \"$(git -C \"${checkout}\" rev-parse HEAD)\" = \"${EXPECTED_HEAD}\"",

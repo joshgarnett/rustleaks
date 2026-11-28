@@ -60,15 +60,20 @@ jobs:
           test "$(git rev-parse HEAD)" = "${CANDIDATE}"
           git fetch --no-tags origin main
           test "$(git rev-parse origin/main)" = "${CANDIDATE}"
-          test -z "$(git status --short)"
+          status="$(git status --short)"
+          test -z "${status}"
           cargo_version="$(python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["workspace"]["package"]["version"])' Cargo.toml)"
           test "${cargo_version}" = "${EXPECTED_VERSION}"
           # The Python package uses the PEP 440 form of the release version,
-          # such as 0.3.0a1 for 0.3.0-alpha.1. The xtask build system check,
-          # which CI and the dry run ran on this commit, requires
-          # pyproject.toml to hold that form of the Cargo version.
+          # such as 0.3.0a1 for 0.3.0-alpha.1, with the mapping of the xtask
+          # python-version command. pyproject.toml must hold that form of the
+          # input version.
           python_version="$(python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["project"]["version"])' bindings/python/pyproject.toml)"
           [[ "${python_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ ]]
+          expected_python="${EXPECTED_VERSION/-alpha./a}"
+          expected_python="${expected_python/-beta./b}"
+          expected_python="${expected_python/-rc./rc}"
+          test "${python_version}" = "${expected_python}"
           printf 'python=%s\n' "${python_version}" >> "${GITHUB_OUTPUT}"
       - name: Require the GitHub release of this commit
         env:

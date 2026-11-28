@@ -62,7 +62,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "${CANDIDATE}"
           git fetch --no-tags origin main
           test "$(git rev-parse origin/main)" = "${CANDIDATE}"
-          test -z "$(git status --short)"
+          status="$(git status --short)"
+          test -z "${status}"
           grep -qx "const packageVersion = \"${EXPECTED_VERSION}\"" bindings/go/library.go
       - name: Require the GitHub release of this commit
         env:
@@ -218,8 +219,10 @@ jobs:
           gh auth setup-git
           if [[ -z "${EXPECTED_HEAD}" ]]; then
             # This commit creates main. A branch or tag created in the
-            # repository since the check stops the publication.
-            test -z "$(git -C "${checkout}" ls-remote origin)"
+            # repository since the check stops the publication. The output
+            # is assigned first, so a failed ls-remote stops the step.
+            remote_refs="$(git -C "${checkout}" ls-remote origin)"
+            test -z "${remote_refs}"
           fi
           bot_id="$(gh api "users/${APP_SLUG}%5Bbot%5D" --jq '.id')"
           author=(-c user.name="${APP_SLUG}[bot]" -c user.email="${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com")
