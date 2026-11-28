@@ -90,7 +90,7 @@ Then run the broader command that fits the change:
 | Prose, links, Clippy, Rustdoc, build and the eight-target compile check | `just check` |
 | Any code | `just test` |
 | Go or Python binding, the C ABI crate or the binding package tools | `just test-go` and `just test-python`, then `just test` |
-| Node or TypeScript build rules in `bazel/node/` | `just test-node`, then `just test` |
+| Node package in `bindings/node/`, the Node addon, or Node or TypeScript build rules in `bazel/node/` | `just test-node`, then `just test`; after a change to `docs/user/node.md`, `bazelisk run //bindings/node:readme` |
 | Pinned tools or downloads, such as Node, Go, npm or Alpine pins | `cargo xtask pins check`, then `just ci` |
 | Timers, cancellation, subprocesses, directory traversal, temporary paths or concurrency | `just flake-check` (all ten runs must pass) |
 | Public API, manifests, features, packaged assets or release inputs | `just package-check` |
@@ -191,10 +191,12 @@ Choose the narrowest type:
 | `style` | Apply formatting only, with no change in meaning. |
 | `chore` | Narrow maintenance that fits no other type. |
 
-When useful, choose the narrowest stable lowercase scope: `core`, `sources`,
-`report`, `cli`, `ffi` (the C ABI crate), `go` (the Go package), `python`
-(the Python package), `eval`, `xtask`, `bazel`, `deps`, `docs`, `ci`,
-`security` (the security policy and checks) or `release`. Omit the scope for
+When useful, choose the narrowest stable lowercase scope. The crate and
+package scopes are `core`, `sources`, `report`, `cli`, `ffi` (the C ABI
+crate and the Node addon), `go` (the Go package), `python` (the Python
+package), `node` (the Node package), `eval` and `xtask`. The other scopes
+are `bazel`, `deps`, `docs`, `ci`, `security` (the security policy and
+checks) and `release`. Omit the scope for
 a change that crosses many areas. Never use a goal, agent, review round,
 ticket or temporary task as a scope.
 

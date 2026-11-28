@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- A Node.js package, `rustleaks` on npm, scans text and bytes for secrets
+  inside your program, with the built-in rules, a rule selection or your
+  own TOML configuration. It needs Node 24 or later and installs a prebuilt
+  addon for each of the eight supported systems from a
+  `@rustleaks/binding-*` optional dependency, with no install script.
+  `createEngine()` builds an engine; `scanText` and `scanBytes` run on
+  Node's thread pool and resolve with `{ findings, usage }`. Scans take an
+  `AbortSignal`, a `timeoutMs` and budgets, and the package ships
+  TypeScript declarations. Findings keep the secret, match and line out of
+  `console.log`, `JSON.stringify` and spread, and cannot be cloned. Install
+  pre-releases with `npm install rustleaks@next`. See [Using Rustleaks from
+  Node.js](docs/user/node.md).
 - Breaking change in the Python package: `Engine.scan` and
   `Engine.scan_text` return a frozen `rustleaks.ScanResult` instead of a
   list. `result.findings` is a tuple of the findings, and `result.usage` is
