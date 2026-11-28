@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- The Go and Python packages reject a scan path longer than 32,768 bytes
+  before the scan starts: Go returns an error from the scan, and Python
+  raises `ValueError`. The native library rejects such a path too, and its
+  ABI number is now 2, so a package works only with the library of its
+  own release. The findings of one scan share one copy of the path.
 - In `rustleaks-core`, the findings of a fragment whose path is a
   `ByteText::from_shared` value share that one copy of the path instead of
   each holding its own. Git scans of the `rustleaks` command build paths

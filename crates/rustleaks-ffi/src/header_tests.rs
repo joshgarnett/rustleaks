@@ -225,6 +225,7 @@ fn rust_constants() -> BTreeMap<String, u64> {
         ),
         ("OPTION_WORKERS", u64::from(abi::OPTION_WORKERS)),
         ("MAX_WORKERS", abi::MAX_WORKERS),
+        ("MAX_PATH_BYTES", abi::MAX_PATH_BYTES),
         (
             "OPTION_ALLOW_COMMENTS",
             u64::from(abi::OPTION_ALLOW_COMMENTS),

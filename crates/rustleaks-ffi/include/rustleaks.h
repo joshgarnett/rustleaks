@@ -63,7 +63,7 @@
 extern "C" {
 #endif
 
-#define RUSTLEAKS_ABI_VERSION 1
+#define RUSTLEAKS_ABI_VERSION 2
 
 /* Status and error kinds. */
 #define RUSTLEAKS_OK 0
@@ -101,6 +101,12 @@ extern "C" {
  */
 #define RUSTLEAKS_OPTION_WORKERS 11
 #define RUSTLEAKS_MAX_WORKERS 256
+
+/*
+ * The longest scan path in bytes. A longer path gives
+ * RUSTLEAKS_ERROR_INVALID_ARGUMENT before the input is copied.
+ */
+#define RUSTLEAKS_MAX_PATH_BYTES 32768
 
 /* Keys for rustleaks_options_set_bool. */
 #define RUSTLEAKS_OPTION_ALLOW_COMMENTS 1              /* default 1 */
@@ -165,7 +171,8 @@ typedef struct rustleaks_bytes {
  * Per-scan arguments. A field applies only when its RUSTLEAKS_SCAN_SET_* bit
  * is set in overrides; otherwise the engine option applies. Unknown bits
  * give RUSTLEAKS_ERROR_INVALID_ARGUMENT. path applies when path_len is not
- * 0. deadline_ns counts nanoseconds from the start of the call.
+ * 0, and path_len is at most RUSTLEAKS_MAX_PATH_BYTES. deadline_ns counts
+ * nanoseconds from the start of the call.
  * allow_comments is 0 or 1. Budgets take RUSTLEAKS_UNLIMITED.
  */
 typedef struct rustleaks_scan_args {
@@ -276,11 +283,13 @@ int32_t rustleaks_cancel_set(const rustleaks_cancel *cancel);
 int32_t rustleaks_cancel_free(rustleaks_cancel *cancel);
 
 /*
- * Scans input_len bytes. args and cancel can be NULL. An input longer than
- * the engine's input limit fails with RUSTLEAKS_ERROR_INPUT_TOO_LARGE. A
- * scan that stops early still returns RUSTLEAKS_OK and a result; check its
- * status. A scan that completes is complete even if its deadline passed
- * after the last check.
+ * Scans input_len bytes. args and cancel can be NULL. A path longer than
+ * RUSTLEAKS_MAX_PATH_BYTES fails with RUSTLEAKS_ERROR_INVALID_ARGUMENT, and
+ * an input longer than the engine's input limit fails with
+ * RUSTLEAKS_ERROR_INPUT_TOO_LARGE; the path is checked first. A scan that
+ * stops early still returns RUSTLEAKS_OK and a result; check its status. A
+ * scan that completes is complete even if its deadline passed after the
+ * last check.
  *
  * The deadline and the cancel handle are checked between engine work
  * units, not during one. One long step, such as one pattern search or the

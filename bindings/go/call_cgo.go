@@ -63,6 +63,8 @@ const (
 	_ = uint((scanSetDeadline<<1 - 1) - C.RUSTLEAKS_SCAN_SET_ALL)
 	_ = uint(C.RUSTLEAKS_MAX_WORKERS - maxWorkers)
 	_ = uint(maxWorkers - C.RUSTLEAKS_MAX_WORKERS)
+	_ = uint(C.RUSTLEAKS_MAX_PATH_BYTES - maxPathBytes)
+	_ = uint(maxPathBytes - C.RUSTLEAKS_MAX_PATH_BYTES)
 	_ = uint(C.RUSTLEAKS_OPTION_WORKERS - optionWorkers)
 	_ = uint(optionWorkers - C.RUSTLEAKS_OPTION_WORKERS)
 	_ = uint(C.RUSTLEAKS_ERROR_PANIC - errorPanic)

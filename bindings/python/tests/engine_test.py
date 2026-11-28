@@ -401,6 +401,16 @@ class InputTest(unittest.TestCase):
         with self.assertRaises(rustleaks.TextEncodingError):
             self.engine.scan(marker_input(), path="\udc80.env")
 
+    def test_path_limit(self) -> None:
+        # The limit counts the bytes of the encoded path: "é" is two bytes.
+        at = "p" * 32766 + "é"
+        (finding,) = self.engine.scan(marker_input(), path=at)
+        self.assertEqual(finding.path, at)
+        with self.assertRaisesRegex(
+            ValueError, "path is 32769 bytes, more than the limit of 32768 bytes"
+        ):
+            self.engine.scan(marker_input(), path=at + "p")
+
     def test_path_rule_with_a_windows_path(self) -> None:
         with rustleaks.Engine(rules=["pkcs12-file"]) as engine:
             (finding,) = engine.scan(b"", path="certs\\site.p12")

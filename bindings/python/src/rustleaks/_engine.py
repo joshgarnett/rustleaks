@@ -160,7 +160,13 @@ def _check_path(value: object) -> tuple[str | None, bytes]:
         raise TypeError(f"path must be a str or None, not {type(value).__name__}")
     if not path:
         return None, b""
-    return path, _encode_text("path", path)
+    encoded = _encode_text("path", path)
+    if len(encoded) > _native.MAX_PATH_BYTES:
+        raise ValueError(
+            f"path is {len(encoded)} bytes, more than the limit of "
+            f"{_native.MAX_PATH_BYTES} bytes"
+        )
+    return path, encoded
 
 
 def _status_error(kind: int, message: str) -> Error:

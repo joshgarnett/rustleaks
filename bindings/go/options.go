@@ -228,10 +228,16 @@ func WithMaxInputBytes(n uint64) Option {
 
 // WithPath gives the path of the scanned content. Findings report it in
 // [Finding.Path], and rule path patterns and path allowlists test it. Rules
-// that match only a path report a finding even for empty content. The
+// that match only a path report a finding even for empty content. The path
+// can hold any bytes, and an empty path means no path. A path longer than
+// 32,768 bytes makes the scan return an error before the library runs. The
 // package does not open the path.
 func WithPath(path string) ScanOption {
 	return scanOption(func(s *scanSettings) {
+		if len(path) > maxPathBytes {
+			s.detection.fail("WithPath: the path is %d bytes, more than the limit of %d bytes", len(path), maxPathBytes)
+			return
+		}
 		s.path = path
 	})
 }

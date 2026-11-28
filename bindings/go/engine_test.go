@@ -281,6 +281,22 @@ func TestInputLimit(t *testing.T) {
 	}
 }
 
+func TestPathLimit(t *testing.T) {
+	ctx := context.Background()
+	e := markerEngine(t)
+	at := strings.Repeat("p", 32768)
+	findings, err := e.ScanString(ctx, "MARK-ABCD\n", WithPath(at))
+	if err != nil || len(findings) != 1 || findings[0].Path != at {
+		t.Fatalf("path at the limit: %d findings, %v", len(findings), err)
+	}
+	called := false
+	setHook(t, &testHookBeforeNativeScan, func() { called = true })
+	_, err = e.ScanString(ctx, "MARK-ABCD\n", WithPath(at+"p"))
+	if err == nil || !strings.Contains(err.Error(), "32769 bytes, more than the limit of 32768 bytes") || called {
+		t.Fatalf("path over the limit: %v, native call %t", err, called)
+	}
+}
+
 // TestLibraryInputLimitCheck calls the library with an input over the limit
 // directly, past the package's own check, to cover the library's error.
 func TestLibraryInputLimitCheck(t *testing.T) {
