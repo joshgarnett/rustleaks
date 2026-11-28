@@ -65,7 +65,7 @@ pub const MAX_WORKERS: u64 = 256;
 
 /// The longest scan path in bytes. A scan with a longer path fails with
 /// `ERROR_INVALID_ARGUMENT` before the library copies its input.
-pub const MAX_PATH_BYTES: u64 = 32_768;
+pub const MAX_PATH_BYTES: usize = 32_768;
 
 /// `rustleaks_options_set_bool` key: honor allow comments, default true.
 pub const OPTION_ALLOW_COMMENTS: u32 = 1;

@@ -16,6 +16,10 @@
 //! The library builds each engine on its own thread and, by default, runs
 //! scans on threads that the engine owns, each with an 8 MiB stack, because
 //! callers can have much smaller stacks than pattern compilation needs.
+//!
+//! With the `node` feature, the crate is also the Node-API addon of the
+//! Node.js package; see the `node` module. Its unsafe code is limited in
+//! the same way and listed there.
 #![deny(
     unsafe_op_in_unsafe_fn,
     clippy::undocumented_unsafe_blocks,
@@ -34,6 +38,8 @@ pub mod exports;
 pub mod handles;
 #[doc(hidden)]
 pub mod harness;
+#[cfg(any(feature = "node", test))]
+pub mod node;
 mod threads;
 
 #[cfg(test)]

@@ -1,7 +1,11 @@
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@rules_go//go:def.bzl", "go_test")
-load("@rules_rust//rust:defs.bzl", "rust_shared_library", "rust_static_library")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_shared_library", "rust_static_library")
 load("//bazel:musl_c.bzl", "musl_c_test")
+load("//bazel/node:defs.bzl", "node_test")
+load("//bazel:pick_file.bzl", "pick_file")
 load("//bazel:rust_crate.bzl", "RUSTLEAKS_VERSION", "rustleaks_build_contract_files", "rustleaks_integration_test", "rustleaks_library")
+load(":node_api.bzl", "NODE_API_FUNCTIONS")
 
 exports_files([
     "Cargo.toml",
@@ -21,10 +25,14 @@ _RUSTC_ENV = {
 }
 
 # The Rust library form, for the Rust tests, Clippy, the docs and the
-# target compile check. The unit tests read the header.
+# target compile check. The unit tests read the header, and compare the
+# Node-API list of the addon's macOS link with `src/node/sys.rs`.
 rustleaks_library(
     name = "rustleaks_ffi",
-    compile_data = ["include/rustleaks.h"],
+    compile_data = [
+        "include/rustleaks.h",
+        "node_api.bzl",
+    ],
     crate_name = "rustleaks_ffi",
     deps = _DEPS,
     edition = "2024",
@@ -67,24 +75,169 @@ rust_static_library(
 #   for //platforms:linux_<cpu>_musl_c through //bazel:musl_c.bzl.
 # - GNU Linux links the LLVM unwinder, because the hermetic toolchain stubs out
 #   libgcc_s and the library must not depend on the host process for it.
+_SHARED_DEPS = _DEPS + select({
+    "//platforms:gnu": ["//bazel:llvm_unwind"],
+    "//platforms:musl": ["//bazel:musl_libc_shared"],
+    "//conditions:default": [],
+})
+
+_SHARED_RUSTC_FLAGS = select({
+    "//platforms:musl": ["-Ctarget-feature=-crt-static"],
+    "@platforms//os:windows": ["-Ctarget-feature=+crt-static"],
+    "//conditions:default": [],
+})
+
 rust_shared_library(
     name = "rustleaks_ffi_shared",
     crate_name = "rustleaks_ffi",
     crate_root = "src/lib.rs",
-    deps = _DEPS + select({
-        "//platforms:gnu": ["//bazel:llvm_unwind"],
-        "//platforms:musl": ["//bazel:musl_libc_shared"],
-        "//conditions:default": [],
-    }),
-    rustc_flags = select({
-        "//platforms:musl": ["-Ctarget-feature=-crt-static"],
-        "@platforms//os:windows": ["-Ctarget-feature=+crt-static"],
-        "//conditions:default": [],
-    }),
+    deps = _SHARED_DEPS,
+    rustc_flags = _SHARED_RUSTC_FLAGS,
     edition = "2024",
     rustc_env = _RUSTC_ENV,
     srcs = _SRCS,
     visibility = ["//visibility:public"],
+)
+
+# The Node-API addon of the Node.js package: the same crate with the `node`
+# feature, linked as the C ABI library above, plus:
+#
+# - macOS leaves the declared Node-API functions undefined, for the Node
+#   process to provide. Nothing else may be undefined. It also drops the
+#   load commands of system libraries that the addon does not use, such as
+#   libc++, which the C toolchain adds to every link.
+# - GNU Linux marks the library never to be unloaded, because Node closes
+#   an addon that a Worker loaded when the Worker ends. On macOS and Windows
+#   the addon pins itself when it registers; on musl, closing a library
+#   does nothing.
+# - Windows finds the Node-API functions in the host process at load, so the
+#   DLL imports only system DLLs.
+_NODE_RUSTC_FLAGS = _SHARED_RUSTC_FLAGS + select({
+    "@platforms//os:macos": ["-Clink-arg=-Wl,-dead_strip_dylibs"] + [
+        "-Clink-arg=-Wl,-U,_" + function
+        for function in NODE_API_FUNCTIONS
+    ],
+    "//platforms:gnu": ["-Clink-arg=-Wl,-z,nodelete"],
+    "//conditions:default": [],
+})
+
+_NODE_LIBRARY_EXTENSION = select({
+    "@platforms//os:macos": ".dylib",
+    "@platforms//os:windows": ".dll",
+    "//conditions:default": ".so",
+})
+
+rust_shared_library(
+    name = "rustleaks_node",
+    crate_features = ["node"],
+    crate_name = "rustleaks_node",
+    crate_root = "src/lib.rs",
+    deps = _SHARED_DEPS,
+    rustc_flags = _NODE_RUSTC_FLAGS,
+    edition = "2024",
+    rustc_env = _RUSTC_ENV,
+    srcs = _SRCS,
+    # Listed in //:clippy, //:format and //:build.
+    visibility = ["//:__pkg__"],
+)
+
+# The addon of the Node tests: the same, with the `node-test-hooks`
+# feature, which adds `testPanic`. Only tests use it; the package ships the
+# addon above, which has no hook.
+rust_shared_library(
+    name = "rustleaks_node_test",
+    crate_features = [
+        "node",
+        "node-test-hooks",
+    ],
+    crate_name = "rustleaks_node_test",
+    crate_root = "src/lib.rs",
+    deps = _SHARED_DEPS,
+    rustc_flags = _NODE_RUSTC_FLAGS,
+    edition = "2024",
+    rustc_env = _RUSTC_ENV,
+    srcs = _SRCS,
+    testonly = True,
+    visibility = ["//:__pkg__"],
+)
+
+# The Node module as a Rust library, so that the cross-compile check of
+# //:platform_matrix compiles it for every target. That check cannot link
+# a shared library for another system.
+rust_library(
+    name = "rustleaks_node_compile_check",
+    crate_features = [
+        "node",
+        "node-test-hooks",
+    ],
+    crate_name = "rustleaks_node_compile_check",
+    crate_root = "src/lib.rs",
+    deps = _DEPS,
+    edition = "2024",
+    rustc_env = _RUSTC_ENV,
+    srcs = _SRCS,
+    visibility = ["//:__pkg__"],
+)
+
+# The addons as `.node` files. A copy, not a symlink: Node picks the
+# loader by the extension of the resolved path.
+[
+    (
+        pick_file(
+            name = name + "_library",
+            src = ":" + name,
+            extension = _NODE_LIBRARY_EXTENSION,
+            out = name + "_picked" + _NODE_LIBRARY_EXTENSION,
+            testonly = testonly,
+        ),
+        copy_file(
+            name = name + "_addon",
+            src = ":" + name + "_library",
+            out = name + ".node",
+            allow_symlink = False,
+            testonly = testonly,
+            visibility = ["//visibility:public"],
+        ),
+    )
+    for name, testonly in [
+        ("rustleaks_node", False),
+        ("rustleaks_node_test", True),
+    ]
+]
+
+# The native layer of the Node package, through the shipped addon and the
+# test addon, on each Node line.
+node_test(
+    name = "node_addon_test",
+    size = "medium",
+    srcs = ["tests/node/addon_test.cjs"],
+    data = [
+        "tests/node/result.cjs",
+        ":rustleaks_node_addon",
+        ":rustleaks_node_test_addon",
+    ],
+    env = {
+        "RUSTLEAKS_NODE_ADDON": "$(rlocationpath :rustleaks_node_addon)",
+        "RUSTLEAKS_NODE_TEST_ADDON": "$(rlocationpath :rustleaks_node_test_addon)",
+    },
+)
+
+# The Node-API declarations in src/node/sys.rs against the headers of each
+# Node line.
+node_test(
+    name = "node_api_signature_test",
+    size = "small",
+    srcs = ["tests/node/signature_test.cjs"],
+    data = [
+        "src/node/sys.rs",
+        "//bazel/node:node24_api_headers",
+        "//bazel/node:node26_api_headers",
+    ],
+    env = {
+        "NODE24_API_HEADERS": "$(rlocationpaths //bazel/node:node24_api_headers)",
+        "NODE26_API_HEADERS": "$(rlocationpaths //bazel/node:node26_api_headers)",
+        "SYS_RS": "$(rlocationpath src/node/sys.rs)",
+    },
 )
 
 rustleaks_integration_test(
@@ -162,6 +315,8 @@ test_suite(
         ":exports_fuzz_test",
         ":linktest_musl_test",
         ":linktest_test",
+        ":node_addon_test",
+        ":node_api_signature_test",
         ":rustleaks_ffi_doc_test",
         ":rustleaks_ffi_unit_test",
     ],

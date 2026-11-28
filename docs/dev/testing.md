@@ -145,6 +145,16 @@ natively:
   `bazel/musl_c.bzl`). The Go test programs are static musl executables.
   The Python tests run a dynamic musl CPython, so the musl lanes install the
   Ubuntu `musl` package, which provides the musl loader.
+- `//bazel/node:all_tests` checks the Node rules in `bazel/node/defs.bzl`
+  with the Node 24 and 26 builds that `MODULE.bazel` pins. It compiles a
+  small TypeScript package with TypeScript 6.0.3 and runs the output with
+  `node --test`. It type checks a consumer with TypeScript 5.7.3 and 6.0.3,
+  and with 7.0.2 on Linux x86_64. The tests run the pinned Node, not a host
+  Node. On musl they
+  are skipped: both musl Node builds need musl builds of `libgcc_s`, and the
+  x86_64 build also `libstdc++`, which the Ubuntu hosts lack. Setting
+  `--//bazel/node:musl_runtime=host` runs them where the host library path
+  has those libraries.
 - `//crates/rustleaks-ffi:linktest_test` links the FFI static library and a
   second Rust static library into one cgo program, on every lane but
   Windows.

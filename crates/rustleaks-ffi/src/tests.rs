@@ -501,20 +501,19 @@ fn path_limit_is_inclusive_and_checked_before_the_input() {
         options.set_u64(OPTION_MAX_INPUT_BYTES, 5).unwrap();
     })
     .unwrap();
-    let limit = usize::try_from(MAX_PATH_BYTES).unwrap();
-    let path = vec![b'p'; limit];
+    let path = vec![b'p'; MAX_PATH_BYTES];
     let outcome = engine.scan(b"TOKEN", Some(&scan_args(&path)), None).unwrap();
     assert_eq!(outcome.findings.len(), 1);
     assert_eq!(outcome.findings[0].path, path);
 
-    let longer = vec![b'p'; limit + 1];
+    let longer = vec![b'p'; MAX_PATH_BYTES + 1];
     let error = engine
         .scan(b"TOKEN", Some(&scan_args(&longer)), None)
         .unwrap_err();
     assert_eq!(error.kind, ERROR_INVALID_ARGUMENT);
     assert_eq!(
         error.message,
-        "the scan path is 32769 bytes, more than the limit of 32768 bytes"
+        "the path is 32769 bytes, more than the limit of 32768 bytes"
     );
     // The path is checked before the input size and before the input
     // pointer is read.

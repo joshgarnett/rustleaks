@@ -45,6 +45,7 @@ filegroup(
         "justfile",
         "rust-toolchain.toml",
         "//bazel:build_contract_files",
+        "//bazel/node:build_contract_files",
         "//bindings/go:README.md",
         "//bindings/go:library.go",
         "//bindings/python:pyproject.toml",
@@ -91,6 +92,7 @@ filegroup(
         "//crates/rustleaks-eval:rustleaks_quality",
         "//crates/rustleaks-ffi:rustleaks_ffi_shared",
         "//crates/rustleaks-ffi:rustleaks_ffi_static",
+        "//crates/rustleaks-ffi:rustleaks_node_addon",
         "//crates/rustleaks-sources:panic_abort_policy",
         "//crates/xtask:xtask",
     ],
@@ -101,6 +103,7 @@ filegroup(
     name = "platform_compile_inputs",
     srcs = [
         ":libraries",
+        "//crates/rustleaks-ffi:rustleaks_node_compile_check",
         "//crates/xtask:xtask_compile_check",
     ],
 )
@@ -208,6 +211,8 @@ _RUST_TARGETS = [
     "//crates/rustleaks-ffi:linktest_other_static",
     "//crates/rustleaks-ffi:rustleaks_ffi",
     "//crates/rustleaks-ffi:rustleaks_ffi_unit_test",
+    "//crates/rustleaks-ffi:rustleaks_node",
+    "//crates/rustleaks-ffi:rustleaks_node_test",
     "//crates/rustleaks-rar-codec:rustleaks_rar_codec",
     "//crates/rustleaks-rar-codec:rustleaks_rar_codec_unit_test",
     "//crates/rustleaks-report:report_corpus_test",
@@ -258,12 +263,13 @@ rust_clippy_test(
     transitive = True,
 )
 
-# The Go and Python binding tests run natively on every lane. They are not in
-# the cross-compile check above, which cannot link a program or shared library
-# for another system.
+# The Go and Python binding tests and the Node tests run natively on every
+# lane. They are not in the cross-compile check above, which cannot link a
+# program or shared library for another system.
 test_suite(
     name = "test",
     tests = [
+        "//bazel/node:all_tests",
         "//bindings/go:all_tests",
         "//bindings/python:all_tests",
         "//release/python:upload_test",
