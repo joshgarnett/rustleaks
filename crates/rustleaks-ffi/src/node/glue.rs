@@ -589,36 +589,37 @@ unsafe extern "C" fn finalize<T>(_env: napi_env, data: *mut c_void, _hint: *mut 
 /// The resolver of a Promise, not yet settled.
 struct Deferred(napi_deferred);
 
-/// Type tags of the handle kinds: a hash of the kind, the version and the
-/// native contract, so that a handle of another build of the addon with a
-/// different layout is rejected.
-const fn tag(kind: &str) -> napi_type_tag {
-    const fn fnv(seed: u64, parts: &[&[u8]]) -> u64 {
+/// A byte whose address differs between loaded images of the addon.
+static IMAGE: u8 = 0;
+
+/// Type tags of the handle kinds: a hash of the kind, the version, the
+/// native contract and the address of [`IMAGE`]. A handle of another build
+/// of the addon, such as the test addon, or of another copy of the same
+/// file is rejected, since its boxes may have another layout and belong to
+/// another image.
+fn tag(kind: &str) -> napi_type_tag {
+    fn fnv(seed: u64, parts: &[&[u8]]) -> u64 {
         let mut hash = seed;
-        let mut part = 0;
-        while part < parts.len() {
-            let bytes = parts[part];
-            let mut index = 0;
-            while index < bytes.len() {
-                hash ^= bytes[index] as u64;
-                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-                index += 1;
-            }
-            part += 1;
+        for byte in parts.iter().flat_map(|part| part.iter()) {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
         hash
     }
     let abi = NATIVE_ABI.to_le_bytes();
-    let parts: [&[u8]; 4] = [b"rustleaks-node", kind.as_bytes(), VERSION.as_bytes(), &abi];
+    let image = (&raw const IMAGE).addr().to_le_bytes();
+    let parts: [&[u8]; 5] = [
+        b"rustleaks-node",
+        kind.as_bytes(),
+        VERSION.as_bytes(),
+        &abi,
+        &image,
+    ];
     napi_type_tag {
         lower: fnv(0xcbf2_9ce4_8422_2325, &parts),
         upper: fnv(0x6c62_272e_07bb_0142, &parts),
     }
 }
-
-static ENGINE_TAG: napi_type_tag = tag("engine");
-static INPUT_TAG: napi_type_tag = tag("input");
-static CANCEL_TAG: napi_type_tag = tag("cancel");
 
 /// The object behind an engine handle. It lives on the JavaScript thread;
 /// scans hold their own reference to the engine.
@@ -796,7 +797,7 @@ impl Task for BuildTask {
             max_result_bytes: self.max_result_bytes,
             engine: RefCell::new(Some(Arc::new(engine))),
         };
-        env.external(&ENGINE_TAG, slot)
+        env.external(&tag("engine"), slot)
     }
 }
 
@@ -959,7 +960,7 @@ unsafe extern "C" fn engine_new(env: napi_env, info: napi_callback_info) -> napi
 /// `engineInfo(engine)`: workers, limits and rules.
 unsafe extern "C" fn engine_info(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [engine]| {
-        let slot: &EngineSlot = env.handle(engine, &ENGINE_TAG, "engine")?;
+        let slot: &EngineSlot = env.handle(engine, &tag("engine"), "engine")?;
         let engine = slot.engine()?;
         let result = env.object()?;
         #[expect(clippy::cast_precision_loss, reason = "at most 256 workers")]
@@ -1004,7 +1005,7 @@ unsafe extern "C" fn engine_info(env: napi_env, info: napi_callback_info) -> nap
 /// the pool once no scan holds it.
 unsafe extern "C" fn engine_close(env: napi_env, info: napi_callback_info) -> napi_value {
     promise_entry::<1, CloseTask>(env, info, |env, [engine]| {
-        let slot: &EngineSlot = env.handle(engine, &ENGINE_TAG, "engine")?;
+        let slot: &EngineSlot = env.handle(engine, &tag("engine"), "engine")?;
         let taken = slot.engine.borrow_mut().take();
         Ok(match taken {
             Some(engine) => Start::Queue(CloseTask {
@@ -1019,14 +1020,14 @@ unsafe extern "C" fn engine_close(env: napi_env, info: napi_callback_info) -> na
 unsafe extern "C" fn input_new(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [bytes]| {
         let bytes = env.bytes(bytes, "input")?;
-        env.external(&INPUT_TAG, InputSlot(RefCell::new(Some(bytes))))
+        env.external(&tag("input"), InputSlot(RefCell::new(Some(bytes))))
     })
 }
 
 /// `inputFree(input)`: drops the copy of an input that no scan took.
 unsafe extern "C" fn input_free(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [input]| {
-        let slot: &InputSlot = env.handle(input, &INPUT_TAG, "input")?;
+        let slot: &InputSlot = env.handle(input, &tag("input"), "input")?;
         drop(slot.0.borrow_mut().take());
         env.undefined()
     })
@@ -1035,14 +1036,14 @@ unsafe extern "C" fn input_free(env: napi_env, info: napi_callback_info) -> napi
 /// `cancelNew()`: a new cancel handle.
 unsafe extern "C" fn cancel_new(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<0>(env, info, |env, []| {
-        env.external(&CANCEL_TAG, CancelHandle::default())
+        env.external(&tag("cancel"), CancelHandle::default())
     })
 }
 
 /// `cancelSet(cancel)`: sets the flag of a cancel handle.
 unsafe extern "C" fn cancel_set(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [cancel]| {
-        let cancel: &CancelHandle = env.handle(cancel, &CANCEL_TAG, "cancel")?;
+        let cancel: &CancelHandle = env.handle(cancel, &tag("cancel"), "cancel")?;
         cancel.set();
         env.undefined()
     })
@@ -1056,7 +1057,7 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
         env,
         info,
         |env, [engine, input, path, overrides, cancel, ms_left]| {
-            let slot: &EngineSlot = env.handle(engine, &ENGINE_TAG, "engine")?;
+            let slot: &EngineSlot = env.handle(engine, &tag("engine"), "engine")?;
             // A path is a string or the bytes of a Uint8Array. Its length
             // is checked before a long path is copied.
             let path = match env.type_of(path)? {
@@ -1077,7 +1078,7 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
             let cancel = if env.is_undefined(cancel)? {
                 None
             } else {
-                let cancel: &CancelHandle = env.handle(cancel, &CANCEL_TAG, "cancel")?;
+                let cancel: &CancelHandle = env.handle(cancel, &tag("cancel"), "cancel")?;
                 Some(cancel.flag())
             };
             let ms_left = match env.type_of(ms_left)? {
@@ -1094,7 +1095,7 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
                 check_size(slot, len)?;
                 Input::Text(input, len)
             } else {
-                let input_slot: &InputSlot = env.handle(input, &INPUT_TAG, "input")?;
+                let input_slot: &InputSlot = env.handle(input, &tag("input"), "input")?;
                 let len = input_slot
                     .0
                     .borrow()

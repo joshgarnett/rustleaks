@@ -47,6 +47,31 @@ test("the shipped addon exports the version constants and no test hook", () => {
   assert.equal(typeof addon.testPanic, "function");
 });
 
+test("each addon image rejects the handles of the other", async () => {
+  const shipped = require(shippedPath);
+  for (const [owner, other] of [
+    [addon, shipped],
+    [shipped, addon],
+  ]) {
+    const engine = await owner.engineNew(tokenConfig, undefined, engineSlots());
+    const input = owner.inputNew(new Uint8Array(4));
+    const cancel = owner.cancelNew();
+    assert.equal(throws(() => other.engineInfo(engine)).status, 1);
+    assert.equal((await rejects(other.scan(engine, "TOK1"))).status, 1);
+    assert.equal(throws(() => other.inputFree(input)).status, 1);
+    assert.equal(throws(() => other.cancelSet(cancel)).status, 1);
+    const own = await other.engineNew(tokenConfig, undefined, engineSlots());
+    assert.equal((await rejects(other.scan(own, input))).status, 1);
+    assert.equal((await rejects(other.scan(own, "TOK1", undefined, undefined, cancel))).status, 1);
+    // The handles still work in the image that made them.
+    assert.equal(read(await owner.scan(engine, input)).findings.length, 0);
+    owner.cancelSet(cancel);
+    assert.equal(read(await owner.scan(engine, "TOK1", undefined, undefined, cancel)).termination, 1);
+    await other.engineClose(own);
+    await owner.engineClose(engine);
+  }
+});
+
 test("the built-in rules scan text and bytes", async () => {
   const engine = await addon.engineNew(undefined, undefined, engineSlots());
   const info = addon.engineInfo(engine);
