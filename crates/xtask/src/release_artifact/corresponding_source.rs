@@ -74,6 +74,11 @@ const INPUTS: &[Input] = &[
     },
 ];
 
+/// The download URLs of the pinned inputs, for `cargo xtask pins`.
+pub(crate) fn input_urls() -> impl Iterator<Item = &'static str> {
+    INPUTS.iter().map(|input| input.url)
+}
+
 const PATCHES: &[(&str, &str)] = &[
     (
         "0001-Add-empty-config.h.patch",
