@@ -27,14 +27,14 @@ def main(argv: list[str]) -> int:
         else:
             with open(path, "rb") as file:
                 data = file.read()
-            # A file name that is not valid UTF-8 cannot be passed as it is.
-            name = os.fsencode(path).decode("utf-8", "replace")
+            # The bytes of the file name, also when it is not valid UTF-8.
+            name = os.fsencode(path)
     except OSError as error:
         print(f"cannot read {path}: {error.strerror}", file=sys.stderr)
         return 2
     with rustleaks.Engine() as engine:
         try:
-            findings = engine.scan(data, path=name)
+            findings = engine.scan(data, path=name).findings
         except rustleaks.InputTooLargeError as error:
             print(f"{path} has {error.size} bytes, more than {error.limit}", file=sys.stderr)
             return 2

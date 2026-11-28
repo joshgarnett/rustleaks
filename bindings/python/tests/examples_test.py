@@ -175,6 +175,7 @@ class ExamplesTest(unittest.TestCase):
         hidden = key_line().rstrip(b"\n") + b"  # rustleaks:allow\n"
         result = run(module, self.write("upload.txt", hidden))
         self.assertEqual((result.code, result.stdout), (1, "line 1: aws-access-token\n"))
+        self.assertEqual(result.stderr, "used 1 finding records\n")
         self.assertEqual(run(module, "-", stdin=b"hello\n").code, 0)
         too_long = run(module, self.write("long.txt", b"x" * (module.MAX_INPUT_BYTES + 1)))
         self.assertEqual(too_long.code, 2)

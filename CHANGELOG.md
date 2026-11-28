@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+- Breaking change in the Python package: `Engine.scan` and
+  `Engine.scan_text` return a frozen `rustleaks.ScanResult` instead of a
+  list. `result.findings` is a tuple of the findings, and `result.usage` is
+  a `Usage` with what the scan used. Replace `for f in engine.scan(data)`
+  with `for f in engine.scan(data).findings`, and compare with `()` instead
+  of `[]`.
+- The Python `path` argument also takes `bytes` and `os.PathLike[bytes]`,
+  so path rules and path allowlists work for file names that are not valid
+  UTF-8. Findings report such a path as `bytes`. A `str` path is still
+  encoded as strict UTF-8.
+- The Python package raises `ConfigError` with `kind == "rule_selection"`
+  when `rules` names more than 4,096 IDs, as the Go package does, instead of
+  `rustleaks.Error`.
+- A Python scan whose `timeout` has already passed raises
+  `ScanTimeoutError` before it takes a worker, after the checks for a
+  closed engine and a cancelled token, as the Go package does.
 - Breaking change in the Go package: `Engine.ScanString` and
   `Engine.ScanBytes` return `(Result, error)` instead of
   `([]Finding, error)`. `Result.Findings` holds the findings, and

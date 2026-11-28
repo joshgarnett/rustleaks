@@ -48,7 +48,7 @@ def main(argv: list[str]) -> int:
     name = os.fsencode(path).decode("utf-8", "replace")
     with rustleaks.Engine(redaction=100) as engine:
         try:
-            findings = engine.scan(data, path=name)
+            findings = engine.scan(data, path=name).findings
         except rustleaks.Error as error:
             # The message never holds scanned bytes. Do not send the error
             # to a reporter that records the local variables of its

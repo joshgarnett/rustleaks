@@ -97,7 +97,7 @@ class ReferenceTest(unittest.TestCase):
             rule_count = len(engine.rules())
             for item in inputs:
                 data = content(files[item["path"]], item["variant"])
-                got = engine.scan(data, path=item["path"])
+                got = engine.scan(data, path=item["path"]).findings
                 difference = compare(got, item["findings"], item["path"])
                 if difference:
                     failures.append(f"{item['path']} ({item['variant']}): {difference}")

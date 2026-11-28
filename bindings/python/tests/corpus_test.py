@@ -79,7 +79,7 @@ class CorpusTest(unittest.TestCase):
     def run_case(self, case: dict[str, Any]) -> list[rustleaks.Finding]:
         engine = self.engine(case["engine"])
         scan = case["scan"]
-        return engine.scan(segments(scan["input"]), path=scan.get("path"))
+        return engine.scan(segments(scan["input"]), path=scan.get("path")).findings
 
     def test_corpus_is_well_formed(self) -> None:
         names = [case["name"] for case in self.cases]

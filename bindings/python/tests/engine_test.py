@@ -52,7 +52,7 @@ class BuiltinRulesTest(unittest.TestCase):
 
     def test_builtin_finding(self) -> None:
         data = b'aws = "' + aws_key() + b'"\n'
-        findings = self.engine.scan(data, path="config/app.env")
+        findings = self.engine.scan(data, path="config/app.env").findings
         self.assertEqual(len(findings), 1)
         finding = findings[0]
         self.assertEqual(finding.rule_id, "aws-access-token")
@@ -98,7 +98,7 @@ class OptionsTest(unittest.TestCase):
             ids = {rule.id for rule in engine.rules()}
             self.assertIn("synthetic-marker", ids)
             self.assertIn("aws-access-token", ids)
-            findings = engine.scan(marker_input() + b"aws = " + aws_key() + b"\n")
+            findings = engine.scan(marker_input() + b"aws = " + aws_key() + b"\n").findings
             self.assertEqual(
                 sorted(finding.rule_id for finding in findings),
                 ["aws-access-token", "synthetic-marker"],
@@ -128,10 +128,19 @@ class OptionsTest(unittest.TestCase):
             rustleaks.Engine(config=MARKER_CONFIG, rules=["no-such-rule"])
         self.assertEqual(caught.exception.kind, "rule_selection")
 
+    def test_too_many_rule_ids_is_a_selection_error(self) -> None:
+        # The library takes at most 4,096 rule IDs.
+        with rustleaks.Engine(config=MARKER_CONFIG, rules=["synthetic-marker"] * 4096) as engine:
+            self.assertEqual([rule.id for rule in engine.rules()], ["synthetic-marker"])
+        with self.assertRaises(rustleaks.ConfigError) as caught:
+            rustleaks.Engine(config=MARKER_CONFIG, rules=["synthetic-marker"] * 4097)
+        self.assertEqual(caught.exception.kind, "rule_selection")
+        self.assertEqual(str(caught.exception), "too many rule IDs")
+
     def test_input_limit_comes_from_the_library(self) -> None:
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
             self.assertEqual(engine.max_input_bytes, 10_000_000)
-            self.assertEqual(len(engine.scan(bytes(10_000_000))), 0)
+            self.assertEqual(len(engine.scan(bytes(10_000_000)).findings), 0)
             with self.assertRaises(rustleaks.InputTooLargeError) as caught:
                 engine.scan(bytes(10_000_001))
             self.assertEqual(caught.exception.limit, 10_000_000)
@@ -190,8 +199,8 @@ class OptionsTest(unittest.TestCase):
         encoded = b"value = " + base64.b64encode(b"token MARK-" + MARKER_SECRET.encode()) + b"\n"
         allowed = marker_input().rstrip(b"\n") + b" # rustleaks:allow\n"
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
-            self.assertEqual(engine.scan(encoded), [])
-            self.assertEqual(engine.scan(allowed), [])
+            self.assertEqual(engine.scan(encoded).findings, ())
+            self.assertEqual(engine.scan(allowed).findings, ())
         options = {
             "decode_depth": 1,
             "allow_comments": False,
@@ -199,11 +208,11 @@ class OptionsTest(unittest.TestCase):
             "base64_mode": "extended",
         }
         with rustleaks.Engine(config=MARKER_CONFIG, **options) as engine:  # type: ignore[arg-type]
-            (decoded,) = engine.scan(encoded)
+            (decoded,) = engine.scan(encoded).findings
             self.assertIn("decoded:base64", decoded.tags)
             self.assertIsNone(decoded.secret_range)
             self.assertIsNone(decoded.match_range)
-            (finding,) = engine.scan(allowed)
+            (finding,) = engine.scan(allowed).findings
             self.assertEqual(finding.secret, b"REDACTED")
 
     def test_redaction(self) -> None:
@@ -213,20 +222,20 @@ class OptionsTest(unittest.TestCase):
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
             for percent, replacement in ((100, b"REDACTED"), (50, half)):
                 with self.subTest(percent=percent):
-                    (finding,) = engine.scan(marker_input(), redaction=percent)
+                    (finding,) = engine.scan(marker_input(), redaction=percent).findings
                     # The secret is replaced in the secret, the match and
                     # the line.
                     self.assertEqual(finding.secret, replacement)
                     self.assertEqual(finding.match, b"MARK-" + replacement)
                     self.assertEqual(finding.line, b"name = MARK-" + replacement)
                     self.assertEqual(finding.secret_range, range(12, 16))
-            (decoded,) = engine.scan(encoded, decode_depth=1, redaction=100)
+            (decoded,) = engine.scan(encoded, decode_depth=1, redaction=100).findings
             # The line of a decoded finding holds the secret in encoded
             # form, so the whole line is replaced.
             self.assertEqual(decoded.secret, b"REDACTED")
             self.assertEqual(decoded.line, b"REDACTED")
             self.assertNotIn(secret, decoded.match)
-            (unredacted,) = engine.scan(marker_input())
+            (unredacted,) = engine.scan(marker_input()).findings
             self.assertEqual(unredacted.line, b"name = MARK-" + secret)
 
     def test_scan_overrides(self) -> None:
@@ -234,9 +243,9 @@ class OptionsTest(unittest.TestCase):
         allowed = marker_input().rstrip(b"\n") + b" # gitleaks:allow\n"
         two = marker_input() * 2
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
-            self.assertEqual(len(engine.scan(encoded, decode_depth=1)), 1)
-            self.assertEqual(len(engine.scan(encoded, decode_depth=1, base64_mode="extended")), 1)
-            self.assertEqual(len(engine.scan(allowed, allow_comments=False)), 1)
+            self.assertEqual(len(engine.scan(encoded, decode_depth=1).findings), 1)
+            self.assertEqual(len(engine.scan(encoded, decode_depth=1, base64_mode="extended").findings), 1)
+            self.assertEqual(len(engine.scan(allowed, allow_comments=False).findings), 1)
             with self.assertRaises(rustleaks.BudgetExceededError):
                 engine.scan(two, budget=rustleaks.Budget(finding_records=1))
         # The engine's budget applies unless a scan overrides it.
@@ -245,7 +254,7 @@ class OptionsTest(unittest.TestCase):
             with self.assertRaises(rustleaks.BudgetExceededError):
                 engine.scan(two)
             unlimited = rustleaks.Budget(finding_records=rustleaks.UNLIMITED)
-            self.assertEqual(len(engine.scan(two, budget=unlimited)), 2)
+            self.assertEqual(len(engine.scan(two, budget=unlimited).findings), 2)
             with self.assertRaises(rustleaks.BudgetExceededError):
                 engine.scan(two, budget=rustleaks.Budget())
 
@@ -270,12 +279,13 @@ class OptionsTest(unittest.TestCase):
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
             for timeout in (sys.float_info.max, 10**400, 2**64):
                 with self.subTest(timeout=timeout):
-                    self.assertEqual(len(engine.scan(marker_input(), timeout=timeout)), 1)
+                    self.assertEqual(len(engine.scan(marker_input(), timeout=timeout).findings), 1)
 
     def test_bad_scan_arguments(self) -> None:
         cases = [
             ({"path": 1}, TypeError),
-            ({"path": b"config/app.env"}, TypeError),
+            ({"path": bytearray(b"config/app.env")}, TypeError),
+            ({"path": memoryview(b"config/app.env")}, TypeError),
             ({"timeout": -1}, ValueError),
             ({"timeout": -(10**400)}, ValueError),
             ({"timeout": -(2**1024)}, ValueError),
@@ -331,15 +341,15 @@ class InputTest(unittest.TestCase):
             "array": array.array("B", data),
             "strided": memoryview(bytes(b for byte in data for b in (byte, 0)))[::2],
         }
-        expected = self.engine.scan(data)
+        expected = self.engine.scan(data).findings
         self.assertEqual(len(expected), 1)
         for name, value in inputs.items():
             with self.subTest(name):
-                self.assertEqual(self.engine.scan(value), expected)
+                self.assertEqual(self.engine.scan(value).findings, expected)
 
     def test_buffer_is_released_and_copied(self) -> None:
         buffer = bytearray(marker_input())
-        (finding,) = self.engine.scan(buffer)
+        (finding,) = self.engine.scan(buffer).findings
         # A held export would make the resize fail.
         buffer.extend(b"more")
         buffer[:] = b"x" * len(buffer)
@@ -347,7 +357,7 @@ class InputTest(unittest.TestCase):
 
     def test_input_limit(self) -> None:
         at_limit = marker_input().ljust(64, b" ")
-        self.assertEqual(len(self.engine.scan(at_limit)), 1)
+        self.assertEqual(len(self.engine.scan(at_limit).findings), 1)
         for value in (at_limit + b" ", bytearray(65), memoryview(bytes(1000))):
             with self.subTest(type(value).__name__):
                 with self.assertRaises(rustleaks.InputTooLargeError) as caught:
@@ -356,7 +366,7 @@ class InputTest(unittest.TestCase):
                 self.assertGreater(caught.exception.size, 64)
 
     def test_text(self) -> None:
-        (finding,) = self.engine.scan_text("é name = MARK-" + MARKER_SECRET)
+        (finding,) = self.engine.scan_text("é name = MARK-" + MARKER_SECRET).findings
         # Offsets and columns count UTF-8 bytes; "é" takes two.
         self.assertEqual(finding.secret_range, range(15, 19))
         self.assertEqual(finding.start_column, 11)
@@ -370,7 +380,7 @@ class InputTest(unittest.TestCase):
         with self.assertRaises(rustleaks.InputTooLargeError) as caught:
             self.engine.scan_text("é" * 40)
         self.assertEqual(caught.exception.size, 80)
-        self.assertEqual(len(self.engine.scan_text("é" * 32)), 0)
+        self.assertEqual(len(self.engine.scan_text("é" * 32).findings), 0)
 
     def test_lone_surrogate(self) -> None:
         text = "MARK-" + MARKER_SECRET + " \ud800 tail"
@@ -392,19 +402,44 @@ class InputTest(unittest.TestCase):
         }
         for path, expected in cases.items():
             with self.subTest(path):
-                (finding,) = self.engine.scan(marker_input(), path=path)
+                (finding,) = self.engine.scan(marker_input(), path=path).findings
                 self.assertEqual(finding.path, expected)
-        (finding,) = self.engine.scan(marker_input(), path=pathlib.PurePosixPath("a/b.env"))
+        (finding,) = self.engine.scan(marker_input(), path=pathlib.PurePosixPath("a/b.env")).findings
         self.assertEqual(finding.path, "a/b.env")
-        (finding,) = self.engine.scan(marker_input())
+        (finding,) = self.engine.scan(marker_input()).findings
         self.assertIsNone(finding.path)
         with self.assertRaises(rustleaks.TextEncodingError):
             self.engine.scan(marker_input(), path="\udc80.env")
+        # A bytes path is reported as bytes, and b"" means no path.
+        (finding,) = self.engine.scan(marker_input(), path=b"config/app.env").findings
+        self.assertEqual(finding.path, b"config/app.env")
+        (finding,) = self.engine.scan(marker_input(), path=b"").findings
+        self.assertIsNone(finding.path)
+        (finding,) = self.engine.scan_text("MARK-" + MARKER_SECRET, path=BytesPath(b"a/b.env")).findings
+        self.assertEqual(finding.path, b"a/b.env")
+
+    def test_byte_paths_reach_path_rules(self) -> None:
+        # A file name that is not UTF-8, as os.listdir(b".") returns it.
+        name = b"secrets/\xff\xfe.env"
+        config = "[[rules]]\nid = \"env-file\"\npath = '\\.env$'\n"
+        with rustleaks.Engine(config=config) as engine:
+            for path in (name, BytesPath(name)):
+                with self.subTest(path=path):
+                    (finding,) = engine.scan(b"", path=path).findings
+                    self.assertEqual(finding.rule_id, "env-file")
+                    self.assertEqual(finding.path, name)
+                    self.assertEqual((finding.start_line, finding.start_column), (0, 0))
+            self.assertEqual(engine.scan(b"", path=b"secrets/\xff\xfe.txt").findings, ())
+            limit = b"p" * 32764 + b".env"
+            (finding,) = engine.scan(b"", path=limit).findings
+            self.assertEqual(finding.path, limit)
+            with self.assertRaisesRegex(ValueError, "path is 32769 bytes"):
+                engine.scan(b"", path=b"p" + limit)
 
     def test_path_limit(self) -> None:
         # The limit counts the bytes of the encoded path: "é" is two bytes.
         at = "p" * 32766 + "é"
-        (finding,) = self.engine.scan(marker_input(), path=at)
+        (finding,) = self.engine.scan(marker_input(), path=at).findings
         self.assertEqual(finding.path, at)
         with self.assertRaisesRegex(
             ValueError, "path is 32769 bytes, more than the limit of 32768 bytes"
@@ -413,7 +448,7 @@ class InputTest(unittest.TestCase):
 
     def test_path_rule_with_a_windows_path(self) -> None:
         with rustleaks.Engine(rules=["pkcs12-file"]) as engine:
-            (finding,) = engine.scan(b"", path="certs\\site.p12")
+            (finding,) = engine.scan(b"", path="certs\\site.p12").findings
         self.assertEqual(finding.path, "certs\\site.p12")
         self.assertEqual((finding.start_line, finding.start_column), (0, 0))
         self.assertIsNone(finding.secret_range)
@@ -422,18 +457,78 @@ class InputTest(unittest.TestCase):
         # The library shares one copy of a long line between its findings.
         line = b"MARK-AAAA " + b"x" * 5000 + b" MARK-BBBB\n"
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
-            first, second = engine.scan(line)
+            first, second = engine.scan(line).findings
         self.assertEqual(first.line, line[:-1])
         self.assertIs(first.line, second.line)
         self.assertIs(first.tags, second.tags)
         self.assertIs(first.rule_id, second.rule_id)
 
 
+class BytesPath:
+    """An ``os.PathLike[bytes]``."""
+
+    def __init__(self, path: bytes) -> None:
+        self.path = path
+
+    def __fspath__(self) -> bytes:
+        return self.path
+
+
+class ScanResultTest(unittest.TestCase):
+    def test_findings_and_usage(self) -> None:
+        with rustleaks.Engine(config=MARKER_CONFIG) as engine:
+            result = engine.scan(marker_input() * 2)
+            self.assertIsInstance(result, rustleaks.ScanResult)
+            self.assertIsInstance(result.findings, tuple)
+            self.assertEqual(len(result.findings), 2)
+            # Each candidate finding is one record, and a scan does work.
+            self.assertEqual(result.usage.finding_records, 2)
+            self.assertGreater(result.usage.work_units, 0)
+            empty = engine.scan_text("mark- but no marker")
+            self.assertEqual(empty.findings, ())
+            self.assertEqual(empty.usage.finding_records, 0)
+            self.assertGreater(empty.usage.work_units, 0)
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            result.findings = ()  # type: ignore[misc]
+        self.assertNotIn(MARKER_SECRET, repr(result))
+        for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
+            with self.subTest(protocol), self.assertRaises(TypeError):
+                pickle.dumps(result, protocol)
+        self.assertIs(copy.copy(result), result)
+        self.assertIs(copy.deepcopy(result), result)
+
+
+class CheckOrderTest(unittest.TestCase):
+    """A scan with several faults raises the first in this order: argument
+    types and encoding, input size, closed engine, cancelled token, passed
+    timeout, and only then does it wait for a worker."""
+
+    def test_order(self) -> None:
+        engine = rustleaks.Engine(config=MARKER_CONFIG, max_input_bytes=4)
+        engine.close()
+        token = rustleaks.CancelToken()
+        token.cancel()
+        faults = {"cancel": token, "timeout": 0}
+        with self.assertRaises(TypeError):
+            engine.scan(b"12345", path=1, **faults)  # type: ignore[arg-type]
+        with self.assertRaises(rustleaks.TextEncodingError):
+            engine.scan(b"12345", path="\udc80", **faults)  # type: ignore[arg-type]
+        with self.assertRaises(rustleaks.InputTooLargeError):
+            engine.scan(b"12345", **faults)  # type: ignore[arg-type]
+        with self.assertRaises(rustleaks.ClosedError):
+            engine.scan(b"1234", **faults)  # type: ignore[arg-type]
+        with rustleaks.Engine(config=MARKER_CONFIG, workers=1) as open_engine:
+            with self.assertRaises(rustleaks.ScanCancelledError):
+                open_engine.scan(b"1234", **faults)  # type: ignore[arg-type]
+            with self.assertRaises(rustleaks.ScanTimeoutError):
+                open_engine.scan(b"1234", timeout=0)
+
+
 class FindingTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
-            (cls.finding,) = engine.scan(marker_input(), path="config/app.env")
+            (cls.finding,) = engine.scan(marker_input(), path="config/app.env").findings
 
     def test_repr_leaves_out_secret_bytes(self) -> None:
         for text in (repr(self.finding), str(self.finding), repr([self.finding])):
@@ -489,7 +584,7 @@ class LifecycleTest(unittest.TestCase):
 
     def test_context_manager(self) -> None:
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
-            self.assertEqual(len(engine.scan(marker_input())), 1)
+            self.assertEqual(len(engine.scan(marker_input()).findings), 1)
         self.assertTrue(engine.closed)
 
     def test_garbage_collected_engine_is_freed(self) -> None:

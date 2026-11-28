@@ -68,22 +68,26 @@ import rustleaks
 
 data = b'aws_key = "AKIALALEMEL33243OLIB"\n'  # rustleaks:allow
 with rustleaks.Engine() as engine:
-    findings = engine.scan(data, path="config/app.env")
+    result = engine.scan(data, path="config/app.env")
 
-finding = findings[0]
+finding = result.findings[0]
 assert finding.rule_id == "aws-access-token"
 assert finding.secret == data[11:31]
 assert finding.start_line == 1
 assert finding.path == "config/app.env"
+assert result.usage.work_units > 0
 print(finding)  # The repr leaves out the secret.
 ```
 
 The value in the example is synthetic test data. The `rustleaks:allow`
 comment is outside the scanned bytes and does not change the result.
 
-`scan` returns a list of `Finding` values in report order. An empty list
-means that the whole input was scanned and nothing was found. A scan that
-stops early raises an error instead; see [Errors](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#errors).
+`scan` returns a `ScanResult`, a frozen dataclass with two fields.
+`findings` is a tuple of `Finding` values in report order; an empty tuple
+means that the whole input was scanned and nothing was found. `usage` is a
+`Usage` value with what the scan used, in the units of the
+[budgets](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#budgets-timeouts-and-cancellation). A scan that stops early
+raises an error instead; see [Errors](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#errors).
 
 ## Scanning files and folders
 
@@ -100,18 +104,17 @@ import tempfile
 import rustleaks
 
 
-def scan_file(engine: rustleaks.Engine, path: str) -> list[rustleaks.Finding] | None:
+def scan_file(engine: rustleaks.Engine, path: str) -> tuple[rustleaks.Finding, ...] | None:
     """Returns the findings of one file, or None when it is too large."""
     with open(path, "rb") as file:
         if os.fstat(file.fileno()).st_size > engine.max_input_bytes:
             return None
         data = file.read()
-    # A file name that is not valid UTF-8 cannot be passed as it is.
-    name = os.fsencode(path).decode("utf-8", "replace")
-    return engine.scan(data, path=name, timeout=30)
+    # The bytes of the file name, also when it is not valid UTF-8.
+    return engine.scan(data, path=os.fsencode(path), timeout=30).findings
 
 
-Result = list[rustleaks.Finding] | None | OSError
+Result = tuple[rustleaks.Finding, ...] | None | OSError
 
 
 def scan_folder(engine: rustleaks.Engine, folder: str) -> dict[str, Result]:
@@ -163,7 +166,7 @@ cannot scan and sets its exit code from the results.
 | Argument | Rules |
 | --- | --- |
 | Nothing | Every built-in rule. |
-| `rules=["aws-access-token", "github-pat"]` | Only the named rules, like `--enable-rule`. An unknown ID raises `ConfigError` with `kind == "rule_selection"`. |
+| `rules=["aws-access-token", "github-pat"]` | Only the named rules, like `--enable-rule`. An unknown ID, or more than 4,096 IDs, raises `ConfigError` with `kind == "rule_selection"`. |
 | `config=toml` | The rules in your TOML configuration, in the format described in [Configuration](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/configuration.md). They replace the built-in rules. |
 | `config=toml` with `[extend] useDefault = true` | The built-in rules and your rules. |
 
@@ -189,8 +192,8 @@ keywords = ["mark-"]
 
 with rustleaks.Engine(config=config, rules=["example-marker"]) as engine:
     print([rule.id for rule in engine.rules()])
-    findings = engine.scan(b"token: MARK-ABCD\n")
-    assert [finding.secret for finding in findings] == [b"ABCD"]
+    result = engine.scan(b"token: MARK-ABCD\n")
+    assert [finding.secret for finding in result.findings] == [b"ABCD"]
 ```
 
 `Engine.rules()` returns the rules that can report findings, in report
@@ -242,9 +245,9 @@ keywords = ["mark-"]
 
 with rustleaks.Engine(config=config, allow_comments=False) as engine:
     line = b"token: MARK-ABCD  # rustleaks:allow\n"
-    assert len(engine.scan(line)) == 1
-    assert engine.scan(line, allow_comments=True) == []
-    (finding,) = engine.scan(b"token: MARK-ABCD\n", redaction=100)
+    assert len(engine.scan(line).findings) == 1
+    assert engine.scan(line, allow_comments=True).findings == ()
+    (finding,) = engine.scan(b"token: MARK-ABCD\n", redaction=100).findings
     assert finding.secret == b"REDACTED"
 ```
 
@@ -276,7 +279,7 @@ keywords = ["mark-"]
 
 with rustleaks.Engine(config=config) as engine:
     text = "é MARK-ABCD"
-    (finding,) = engine.scan_text(text)
+    (finding,) = engine.scan_text(text).findings
     # "é" takes two bytes in UTF-8.
     assert finding.secret_range == range(8, 12)
     assert text.encode()[finding.secret_range.start:finding.secret_range.stop] == b"ABCD"
@@ -286,10 +289,14 @@ The input limit applies to the encoded bytes. `scan_text` rejects a `str`
 with more characters than the limit before it encodes it.
 `engine.max_input_bytes` gives the engine's limit.
 
-`path` is the path that path rules and path allowlists test, as a `str` or
-an `os.PathLike` value. Findings report it unchanged. An empty path is the
-same as no path. On Windows, rule path patterns test a path with `\`
-separators both as given and with `/` separators.
+`path` is the path that path rules and path allowlists test, as a `str`,
+`bytes` or `os.PathLike` value, of at most 32,768 bytes. A `str` path is
+encoded as strict UTF-8. A `bytes` path is passed unchanged, so a file name
+that is not valid UTF-8 works as `bytes`, such as `os.fsencode(name)` or a
+name from `os.listdir(b".")`. Findings report the path as given: `str` for
+a `str` path and `bytes` for a `bytes` path. An empty path is the same as
+no path. A longer path raises `ValueError`. On Windows, rule path patterns
+test a path with `\` separators both as given and with `/` separators.
 
 ## Findings
 
@@ -302,7 +309,7 @@ A `Finding` is a frozen dataclass:
 | `start_line`, `end_line`, `start_column`, `end_column` | The same values as the report fields of the command. See [Line and column numbers](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/reports.md#line-and-column-numbers). |
 | `secret_range`, `match_range` | `range` of byte offsets into the input, or `None` when no exact range exists, as for decoded text. |
 | `entropy` | The Shannon entropy of the secret. |
-| `path` | The `path` given to the scan, or `None`. |
+| `path` | The `path` given to the scan, as `str` or `bytes`, or `None`. |
 
 Lines count from 1. Columns count bytes from 1 on the first line of the
 input, and are 1 higher on every later line, as in the command's reports. A
@@ -322,15 +329,20 @@ argument types raise `TypeError` and bad values raise `ValueError`. A
 
 | Error | When |
 | --- | --- |
-| `ConfigError` | The configuration does not load (`kind == "config"`) or a selected rule does not exist (`kind == "rule_selection"`). The message can quote configuration text. |
+| `ConfigError` | The configuration does not load (`kind == "config"`), or a selected rule does not exist or `rules` names more than 4,096 IDs (`kind == "rule_selection"`). The message can quote configuration text. |
 | `InputTooLargeError` | The input is longer than `max_input_bytes`. It has `size` and `limit`. |
 | `IncompleteScanError` | The scan stopped early. Its subclasses are `ScanCancelledError`, `ScanTimeoutError` and `BudgetExceededError`. |
 | `ClosedError` | The engine is closed, or was created before the process forked. |
 | `LibraryError` | The native library cannot be used, or failed inside. `kind` is `"load"` (missing, cannot load or lacks an export), `"version"` (another ABI number or version), `"engine"` (a failure outside the configuration, such as a thread that cannot start in a restricted process) or `"panic"` (the library caught an internal error). |
-| `TextEncodingError` | Text that UTF-8 cannot encode, such as a lone surrogate: the text given to `scan_text`, a `path`, a `config` string or a rule ID. A path from `os.listdir` or `os.walk` with a name that is not valid in the file system encoding holds such surrogates. |
+| `TextEncodingError` | Text that UTF-8 cannot encode, such as a lone surrogate: the text given to `scan_text`, a `str` path, a `config` string or a rule ID. A path from `os.listdir` or `os.walk` with a name that is not valid in the file system encoding holds such surrogates; pass `os.fsencode(path)` instead. |
 
 A status that this version of the package does not name raises
 `rustleaks.Error` itself.
+
+A scan checks its arguments in this order and raises the first error:
+argument types, values and encoding, then the input size, a closed engine,
+a cancelled `CancelToken` and a passed `timeout`. Only then does it wait for
+a free worker.
 
 An `IncompleteScanError` has `termination` (`"cancelled"`, `"timeout"`,
 `"budget"` or `"other"`) and `usage`, a `Usage` value with what the scan
@@ -413,7 +425,7 @@ import rustleaks
 
 async def scan(
     engine: rustleaks.Engine, data: bytes, **options: object
-) -> list[rustleaks.Finding]:
+) -> rustleaks.ScanResult:
     """Scans on a thread. Cancelling the task also cancels the scan."""
     token = rustleaks.CancelToken()
     try:
@@ -429,7 +441,7 @@ async def main() -> None:
             scan(engine, b"first = 1\n"),
             scan(engine, b"second = 2\n", timeout=10),
         )
-    assert results == [[], []]
+    assert [result.findings for result in results] == [(), ()]
 
 
 asyncio.run(main())
@@ -453,8 +465,8 @@ the thread is still starting or ending a scan, `close()` can wait forever.
 In a signal handler, set a `CancelToken` or a flag, and close the engine
 after the scan returns.
 
-Engines, tokens and findings cannot be pickled. Engines and tokens cannot be
-copied.
+Engines, tokens, scan results and findings cannot be pickled. Engines and
+tokens cannot be copied.
 
 ## Fork
 
@@ -508,9 +520,9 @@ that use only the standard library. Each one runs in the package's tests.
   Build it once and reuse it, also from many threads.
 - Passing a `str` to `scan`. It raises `TypeError`; use `scan_text`.
   Offsets and columns count bytes, also for `scan_text`.
-- Treating a scan that stopped as clean. An empty list means the whole
+- Treating a scan that stopped as clean. Empty `findings` mean the whole
   input was scanned. A scan that stops early raises
-  `IncompleteScanError`; it never returns a partial list.
+  `IncompleteScanError`; it never returns partial findings.
 - Logging `secret`, `match` or `line`. Log the finding or the fields you
   need. `dataclasses.asdict(finding)` copies the secret.
 - Scanning content that other people write with the defaults. Set
