@@ -10,14 +10,15 @@ load(":defs.bzl", "tool_locations")
 
 package(default_visibility = ["//visibility:public"])
 
-# The templates and the stand-in, for the xtask unit tests and the version
-# check, through //:workspace_files.
+# The templates, the stand-in and the registry check, for the xtask unit
+# tests, the version check and the workflow checks, through
+# //:workspace_files.
 filegroup(
     name = "package_files",
     srcs = glob([
         "standin/**",
         "templates/**",
-    ]),
+    ]) + ["verify_public.sh"],
 )
 
 # The addon of a platform package. Build it with the lane's

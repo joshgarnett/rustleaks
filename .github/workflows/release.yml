@@ -181,8 +181,9 @@ jobs:
             done
           done
           # The binding packages: the release publishes the checksums of
-          # each wheel and native library and their attestation, so users
-          # can check a file that pip or Go gave them.
+          # each wheel, native library and npm tarball and their
+          # attestation, so users can check a file that pip, Go or npm gave
+          # them.
           packages="${artifacts}/rustleaks-bindings-${EXPECTED_VERSION}-packages"
           (cd "${packages}" && sha256sum --check --strict --quiet SHA256SUMS)
           diff <(cd "${packages}" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\./||' | LC_ALL=C sort) \
@@ -195,10 +196,12 @@ jobs:
             --source-ref refs/heads/main \
             --deny-self-hosted-runners
           files="${packages}/files/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS"
-          test "$(wc -l < "${files}")" = 16
+          test "$(wc -l < "${files}")" = 25
           while read -r _ name; do
             if [[ "${name}" = *.whl ]]; then
               file="${packages}/wheels/${name}"
+            elif [[ "${name}" = *.tgz ]]; then
+              file="${packages}/npm/${name}"
             else
               file="${packages}/rustleaks-go/${name}"
             fi
