@@ -8,7 +8,8 @@ exports_files([
     "LICENSE",
     "NOTICE",
     "cargo-bazel-lock.json",
-    # The Python binding tests run the examples in its guide.
+    # The Node and Python binding tests run the examples in their guides.
+    "docs/user/node.md",
     "docs/user/python.md",
 ])
 
@@ -48,6 +49,7 @@ filegroup(
         "//bazel/node:build_contract_files",
         "//bindings/go:README.md",
         "//bindings/go:library.go",
+        "//bindings/node:package.json",
         "//bindings/python:pyproject.toml",
         "//bindings/python:src/rustleaks/_version.py",
         "//crates/rustleaks-bzip2:build_contract_files",

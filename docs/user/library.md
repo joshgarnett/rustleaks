@@ -6,8 +6,9 @@ engine, scanning, limits, findings, ignore files and baselines, choosing
 rule files and review records.
 
 The full API reference is on [docs.rs](https://docs.rs/rustleaks-core).
-To scan from Go or Python, see [Using the Go package](go.md) or
-[Using Rustleaks from Python](python.md).
+To scan from Go, Python or Node.js, see [Using the Go package](go.md),
+[Using Rustleaks from Python](python.md) or [Using Rustleaks from
+Node.js](node.md).
 
 ## Add the library
 
