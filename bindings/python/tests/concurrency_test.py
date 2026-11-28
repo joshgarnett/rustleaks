@@ -167,10 +167,21 @@ class CancelAndTimeoutTest(unittest.TestCase):
     def test_timeout_reaches_the_native_scan(self) -> None:
         # The timeout passes after the scan took a free worker, so the scan
         # starts with a deadline that has already passed, and the library
-        # stops it at its first check.
-        with before_native(lambda engine: time.sleep(0.01)):
+        # stops it at its first check. The hook waits on the clock that the
+        # deadline uses, not for a fixed time, because that clock can tick
+        # in steps of about 16 ms on Windows. The deadline was set before
+        # the hook ran, so once the clock has moved past the hook's start
+        # plus the timeout, the deadline has passed too.
+        timeout = 0.05
+
+        def wait_past_the_deadline(engine: rustleaks.Engine) -> None:
+            end = time.monotonic() + timeout
+            while time.monotonic() <= end:
+                time.sleep(0.005)
+
+        with before_native(wait_past_the_deadline):
             with self.assertRaises(rustleaks.ScanTimeoutError) as caught:
-                self.engine.scan(marker_input(), timeout=0.001)
+                self.engine.scan(marker_input(), timeout=timeout)
         self.assertEqual(caught.exception.termination, "timeout")
         self.assertIn("before the scan finished", str(caught.exception))
 
