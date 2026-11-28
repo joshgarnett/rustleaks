@@ -1,0 +1,110 @@
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load(":defs.bzl", "NODE_LINES")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "runfiles.cjs",
+    "test_launcher.cjs",
+    "typecheck.cjs",
+])
+
+# The Node archive for each target platform, named as in MODULE.bazel. The
+# musl settings refine the Linux ones, so a Linux platform without a libc
+# constraint, such as a detected host, selects the glibc build.
+_NODE_PLATFORMS = {
+    "darwin_arm64": [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:macos",
+    ],
+    "darwin_x64": [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:macos",
+    ],
+    "linux_arm64": [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:linux",
+    ],
+    "linux_arm64_musl": [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:linux",
+        "//platforms:musl",
+    ],
+    "linux_x64": [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    "linux_x64_musl": [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+        "//platforms:musl",
+    ],
+    "win_arm64": [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:windows",
+    ],
+    "win_x64": [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:windows",
+    ],
+}
+
+[
+    config_setting(
+        name = "node_" + platform,
+        constraint_values = constraints,
+    )
+    for platform, constraints in _NODE_PLATFORMS.items()
+]
+
+# The Node executable for the target platform: :node24 and :node26.
+[
+    alias(
+        name = "node" + line,
+        actual = select({
+            ":node_" + platform: "@node{}_{}//:node".format(line, platform)
+            for platform in _NODE_PLATFORMS
+        }),
+    )
+    for line in NODE_LINES
+]
+
+# The Node-API headers of each line, node_api.h and js_native_api.h with
+# their _types.h companions: :node24_api_headers and :node26_api_headers.
+[
+    alias(
+        name = "node{}_api_headers".format(line),
+        actual = "@node{}_headers//:node_api_headers".format(line),
+    )
+    for line in NODE_LINES
+]
+
+# Both musl Node builds load musl builds of libgcc_s, and the x86_64 build
+# also libstdc++. The Ubuntu CI hosts have only the musl loader, so on musl
+# the Node tests are incompatible, and reported as skipped, until this is
+# set to a source of those libraries. "host" means the host library path
+# already has them, as in an Alpine container.
+string_flag(
+    name = "musl_runtime",
+    build_setting_default = "none",
+    values = [
+        "host",
+        "none",
+    ],
+)
+
+config_setting(
+    name = "musl_runtime_missing",
+    constraint_values = ["//platforms:musl"],
+    flag_values = {":musl_runtime": "none"},
+)
+
+test_suite(
+    name = "all_tests",
+    tests = ["//bazel/node/testdata:all_tests"],
+)
+
+filegroup(
+    name = "build_contract_files",
+    srcs = glob(["**"]),
+)

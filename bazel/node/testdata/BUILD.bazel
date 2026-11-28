@@ -1,0 +1,47 @@
+load("//bazel/node:defs.bzl", "node_test", "ts_compile", "ts_typecheck_test")
+
+# A small package that checks the Node rules: compile TypeScript, run the
+# output on each Node line, and type check a consumer of the declarations.
+ts_compile(
+    name = "smoke_ts",
+    srcs = glob(["src/*.ts"]),
+    out_dir = "smoke_ts",
+    root_dir = "src",
+    tsconfig = "tsconfig.json",
+)
+
+node_test(
+    name = "smoke_test",
+    size = "small",
+    srcs = ["smoke_test.cjs"],
+    data = [
+        ":smoke_ts",
+        "src/index.ts",
+    ],
+    env = {"SMOKE_SOURCE": "$(rlocationpath src/index.ts)"},
+)
+
+[
+    ts_typecheck_test(
+        name = "consumer_typescript_{}_test".format(version.replace(".", "_")),
+        size = "small",
+        srcs = ["consumer.ts"],
+        modules = {":smoke_ts": "smoke"},
+        typescript = version,
+    )
+    for version in [
+        "5.7.3",
+        "6.0.3",
+        "7.0.2",
+    ]
+]
+
+test_suite(
+    name = "all_tests",
+    tests = [
+        ":consumer_typescript_5_7_3_test",
+        ":consumer_typescript_6_0_3_test",
+        ":consumer_typescript_7_0_2_test",
+        ":smoke_test",
+    ],
+)
