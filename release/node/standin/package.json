@@ -1,0 +1,39 @@
+{
+  "name": "rustleaks",
+  "version": "0.3.0-alpha.2",
+  "description": "Stand-in for the rustleaks npm package, for the packaging tests until //bindings/node:package exists.",
+  "license": "MIT AND BSD-3-Clause AND Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joshgarnett/rustleaks.git",
+    "directory": "bindings/node"
+  },
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "optionalDependencies": {
+    "@rustleaks/binding-darwin-arm64": "0.3.0-alpha.2",
+    "@rustleaks/binding-darwin-x64": "0.3.0-alpha.2",
+    "@rustleaks/binding-linux-arm64-gnu": "0.3.0-alpha.2",
+    "@rustleaks/binding-linux-arm64-musl": "0.3.0-alpha.2",
+    "@rustleaks/binding-linux-x64-gnu": "0.3.0-alpha.2",
+    "@rustleaks/binding-linux-x64-musl": "0.3.0-alpha.2",
+    "@rustleaks/binding-win32-arm64-msvc": "0.3.0-alpha.2",
+    "@rustleaks/binding-win32-x64-msvc": "0.3.0-alpha.2"
+  },
+  "peerDependencies": {
+    "@types/node": ">=24"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
+  }
+}

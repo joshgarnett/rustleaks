@@ -26,6 +26,7 @@ filegroup(
         "LICENSE",
         "NOTICE",
         "cargo-bazel-lock.json",
+        "//release/node:package_files",
     ],
     visibility = ["//visibility:public"],
 )

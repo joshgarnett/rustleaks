@@ -118,6 +118,12 @@ pub(crate) fn check_mach_o_library(target: &str, bytes: &[u8]) -> Result<(), Str
     executable::validate_mach_o(target, executable::MH_DYLIB, bytes)
 }
 
+/// Returns the libraries that a 64-bit Mach-O file loads, one entry per
+/// load command, in file order.
+pub(crate) fn mach_o_dylibs(bytes: &[u8]) -> Result<Vec<String>, String> {
+    executable::mach_o_dylibs(bytes)
+}
+
 pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
     match args {
         [command] if command == "notices" => notices::generate(root, false),

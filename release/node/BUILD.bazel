@@ -1,0 +1,127 @@
+# The npm packages of a release: the root package `rustleaks` and eight
+# platform packages `@rustleaks/binding-<suffix>`, each with the addon of one
+# target. `cargo xtask bindings npm-packages` writes and packs them from
+# the addons of the eight lanes and :root_package. See the binding packages
+# section of docs/dev/releasing.md.
+
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("//bazel/node:defs.bzl", "node_test")
+load(":defs.bzl", "tool_locations")
+
+package(default_visibility = ["//visibility:public"])
+
+# The templates and the stand-in, for the xtask unit tests and the version
+# check, through //:workspace_files.
+filegroup(
+    name = "package_files",
+    srcs = glob([
+        "standin/**",
+        "templates/**",
+    ]),
+)
+
+# The addon of a platform package. Build it with the lane's
+# release-bindings config.
+alias(
+    name = "addon",
+    actual = "//crates/rustleaks-ffi:rustleaks_node_addon",
+)
+
+# The tools that `cargo xtask bindings node-addon-check` reads the addon
+# with, for the host.
+alias(
+    name = "llvm_nm",
+    actual = "@llvm//tools:llvm-nm",
+)
+
+alias(
+    name = "llvm_readobj",
+    actual = "@llvm//tools:llvm-readobj",
+)
+
+# The files of the root package in npm layout, with package.json at the
+# top. A stand-in until //bindings/node:package exists; then point this
+# alias there and delete standin/.
+alias(
+    name = "root_package",
+    actual = ":standin_package",
+)
+
+[
+    copy_file(
+        name = "standin_" + name.replace(".", "_"),
+        src = source,
+        out = "standin_package/" + name,
+        allow_symlink = False,
+    )
+    for name, source in [
+        ("LICENSE", "//:LICENSE"),
+        ("NOTICE", "//:NOTICE"),
+        ("README.md", "standin/README.md"),
+        ("index.d.ts", "standin/index.d.ts"),
+        ("index.js", "standin/index.js"),
+        ("package.json", "standin/package.json"),
+    ]
+]
+
+filegroup(
+    name = "standin_package",
+    srcs = [
+        ":standin_LICENSE",
+        ":standin_NOTICE",
+        ":standin_README_md",
+        ":standin_index_d_ts",
+        ":standin_index_js",
+        ":standin_package_json",
+    ],
+)
+
+config_setting(
+    name = "linux_x86_64",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+)
+
+# The tools of the consumer test. TypeScript 7 is a native compiler with one
+# npm package per platform, and type checking does not depend on the
+# platform, so only Linux x86_64 runs it, as in //bazel/node.
+tool_locations(
+    name = "consumer_tools",
+    tools = {
+        "//bazel/node:npm24": "npm24=npm/bin/npm-cli.js",
+        "//bazel/node:npm26": "npm26=npm/bin/npm-cli.js",
+        "@npm_types_node_24_19_4//:package": "types-node=node/index.d.ts",
+        "@npm_typescript_5_7_3//:package": "typescript-5.7.3=lib/tsc.js",
+        "@npm_typescript_6_0_3//:package": "typescript-6.0.3=lib/tsc.js",
+        "@npm_undici_types_7_24_6//:package": "undici-types=index.d.ts",
+    } | select({
+        ":linux_x86_64": {"@npm_typescript_linux_x64_7_0_2//:package": "typescript-7.0.2=lib/tsc"},
+        "//conditions:default": {},
+    }),
+)
+
+# Installs the nine tarballs in the folder that RUSTLEAKS_NPM_PACKAGES
+# names, with each Node line and the npm it ships, and runs them. The binding
+# dry run passes the folder with --test_env. The test needs the packages of
+# all eight targets, which exist together only after the eight lanes of the
+# dry run, so it is not in //:test.
+node_test(
+    name = "consumer_test",
+    size = "large",
+    srcs = ["consumer/consumer_test.cjs"],
+    data = [
+        "consumer/failure.cjs",
+        "consumer/program.cjs",
+        "consumer/program.mts",
+        "consumer/program.ts",
+        "consumer/registry.cjs",
+        ":consumer_tools",
+    ],
+    env = {"RUSTLEAKS_CONSUMER_TOOLS": "$(rlocationpath :consumer_tools)"},
+    tags = [
+        "external",
+        "manual",
+    ],
+)
