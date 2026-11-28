@@ -8,16 +8,18 @@ import (
 	"unsafe"
 )
 
-// ErrClosed is returned by a scan on an engine that Close has closed or is
-// closing, and when the library refuses an engine that another process
-// made.
+// ErrClosed is returned by a scan on an engine that [Engine.Close] has
+// closed or is closing. It is also returned in a child process that a fork
+// made from a process with engines, because the library does not use an
+// engine of the parent process there.
 var ErrClosed = errors.New("rustleaks: engine is closed")
 
 // ErrInputTooLarge is returned, wrapped with the sizes, for an input longer
-// than the engine's input limit. See WithMaxInputBytes.
+// than the engine's input limit. Test for it with [errors.Is]. See
+// [WithMaxInputBytes].
 var ErrInputTooLarge = errors.New("rustleaks: input is larger than the input limit")
 
-// ConfigErrorKind says why New could not build an engine.
+// ConfigErrorKind says why [New] could not build an engine.
 type ConfigErrorKind int
 
 const (
@@ -25,8 +27,8 @@ const (
 	// because it is not valid TOML, a pattern does not compile, or it uses
 	// [extend] path.
 	KindConfig ConfigErrorKind = iota + 1
-	// KindRuleSelection means a rule ID given to WithRules does not exist,
-	// or the selection is over a limit.
+	// KindRuleSelection means a rule ID given to [WithRules] does not
+	// exist, or the selection is over a limit.
 	KindRuleSelection
 )
 
@@ -42,16 +44,17 @@ func (k ConfigErrorKind) String() string {
 	}
 }
 
-// ConfigError is returned by New when the configuration or the rule
-// selection fails.
-//
-// Message is the full message from rustleaks-core. It can quote text from
-// the configuration, so treat it as you would the configuration.
+// ConfigError is returned by [New] when the configuration or the rule
+// selection fails. Test for it with [errors.As].
 type ConfigError struct {
-	Kind    ConfigErrorKind
+	// Kind says whether the configuration or the rule selection failed.
+	Kind ConfigErrorKind
+	// Message is the full message from rustleaks-core. It can quote text
+	// from the configuration, so treat it as you would the configuration.
 	Message string
 }
 
+// Error returns the kind and the message.
 func (e *ConfigError) Error() string {
 	return "rustleaks: " + e.Kind.String() + " error: " + e.Message
 }
@@ -87,19 +90,29 @@ func (t Termination) String() string {
 	}
 }
 
-// Usage is what a scan used before it ended.
+// Usage is what a scan used before it ended. Each field counts the work
+// that the [BudgetKind] of the same name limits.
 type Usage struct {
-	DecodedBytes        uint64
-	WorkUnits           uint64
-	FindingRecords      uint64
+	// DecodedBytes is the bytes the decoder produced ([BudgetDecodedBytes]).
+	DecodedBytes uint64
+	// WorkUnits is the detection steps ([BudgetWorkUnits]).
+	WorkUnits uint64
+	// FindingRecords is the candidate findings ([BudgetFindingRecords]).
+	FindingRecords uint64
+	// FindingPayloadBytes is the bytes that findings held
+	// ([BudgetFindingPayloadBytes]).
 	FindingPayloadBytes uint64
-	CollectedSpans      uint64
-	NormalizationBytes  uint64
+	// CollectedSpans is the candidate matches collected
+	// ([BudgetCollectedSpans]).
+	CollectedSpans uint64
+	// NormalizationBytes is the bytes produced when text was normalized
+	// for matching ([BudgetNormalizationBytes]).
+	NormalizationBytes uint64
 }
 
 // IncompleteError is returned when a scan stopped before it finished. The
 // scan returns no findings with it, because partial findings are not a full
-// result.
+// result. Test for it with [errors.As].
 //
 // For a cancelled context or a passed deadline, errors.Is(err,
 // context.Canceled) or errors.Is(err, context.DeadlineExceeded) is true.
@@ -121,6 +134,8 @@ type IncompleteError struct {
 	cause error
 }
 
+// Error says why the scan stopped and, for a budget, its numbers. It never
+// includes the scanned input.
 func (e *IncompleteError) Error() string {
 	if e.Termination == TerminationBudget {
 		return fmt.Sprintf("rustleaks: scan stopped: %s budget exceeded (limit %d, used %d, requested %d)",
@@ -179,7 +194,7 @@ func (k LibraryErrorKind) String() string {
 // LibraryError is returned when the native library cannot be loaded, has a
 // different ABI number or version than this package, cannot build an
 // engine, or fails in a way that a correct call does not cause, such as an
-// internal panic. Kind says which.
+// internal panic. Kind says which. Test for it with [errors.As].
 type LibraryError struct {
 	// Kind says how the library failed.
 	Kind LibraryErrorKind
@@ -193,6 +208,8 @@ type LibraryError struct {
 	Err error
 }
 
+// Error returns the operation, the kind, the message and the path. It never
+// includes the scanned input.
 func (e *LibraryError) Error() string {
 	text := "rustleaks: " + e.Op + ": " + e.Kind.String() + ": " + e.Message
 	if e.Path != "" {

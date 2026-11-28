@@ -45,6 +45,7 @@ filegroup(
         "justfile",
         "rust-toolchain.toml",
         "//bazel:build_contract_files",
+        "//bindings/go:README.md",
         "//bindings/go:library.go",
         "//bindings/python:pyproject.toml",
         "//bindings/python:src/rustleaks/_version.py",

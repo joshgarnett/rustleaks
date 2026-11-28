@@ -11,21 +11,32 @@ import (
 	"strings"
 )
 
-// Rule describes one rule of an engine.
+// Rule describes one rule of an engine. [Engine.Rules] lists them.
 type Rule struct {
-	ID          string
+	// ID names the rule in findings ([Finding.RuleID]) and in [WithRules].
+	ID string
+	// Description says what the rule finds.
 	Description string
-	Tags        []string
-	Keywords    []string
+	// Tags are the rule's tags from the configuration.
+	Tags []string
+	// Keywords are the words that make the rule run: it runs only when one
+	// of them appears in the input, ignoring case. A rule without keywords
+	// runs on every input.
+	Keywords []string
 }
 
-// Range is a span of bytes in the scanned input, from Start up to but not
-// including End. OK is false when no exact span exists, for example for a
-// secret found in decoded text or by a rule that matches only a path.
+// Range is a span of bytes in the input passed to the scan, from Start up
+// to but not including End, so input[r.Start:r.End] is the span when OK is
+// true. OK is false when no exact span exists, for example for a secret
+// found in decoded text or by a rule that matches only a path; then Start
+// and End are 0 and must not be used.
 type Range struct {
+	// Start is the byte offset of the first byte.
 	Start int
-	End   int
-	OK    bool
+	// End is the byte offset just past the last byte.
+	End int
+	// OK reports whether Start and End give an exact span.
+	OK bool
 }
 
 // Finding is one secret that a scan found.
@@ -36,7 +47,7 @@ type Range struct {
 // slices, maps and exported struct fields. fmt cannot call these methods
 // for a Finding in an unexported struct field, and prints its fields,
 // including the secret. To store or send the secret, copy it into a type of
-// your own. Use Redacted for a copy with the secret masked.
+// your own. Use [Finding.Redacted] for a copy with the secret masked.
 type Finding struct {
 	// RuleID and Description name the rule that matched.
 	RuleID      string
@@ -48,24 +59,27 @@ type Finding struct {
 	Secret string
 	// Match is the full text that the rule matched.
 	Match string
-	// Line is the source line that holds the match. Findings of one scan
-	// with equal lines share one string.
+	// Line is the source line that holds the match. On every line after
+	// the first, it starts with the line break that ends the line before
+	// it. Findings of one scan with equal lines share one string.
 	Line string
 	// StartLine, EndLine, StartColumn and EndColumn give the position of
-	// the match with the same values as the rustleaks command reports. A
-	// finding of a rule that matches only a path has 0 for all four.
+	// the match with the same values as the rustleaks command reports.
+	// Lines count from 1. Columns count bytes, from 1 on the first line of
+	// the input and from 2 on every later line. A finding of a rule that
+	// matches only a path has 0 for all four.
 	StartLine   int
 	EndLine     int
 	StartColumn int
 	EndColumn   int
 	// SecretRange and MatchRange are the byte offsets of the secret and
 	// the match in the input. Use them, not lines and columns, to change
-	// the scanned bytes.
+	// the scanned bytes, and only when their OK field is true.
 	SecretRange Range
 	MatchRange  Range
 	// Entropy is the Shannon entropy of the secret.
 	Entropy float64
-	// Path is the path given with WithPath.
+	// Path is the path given with [WithPath].
 	Path string
 }
 
@@ -176,7 +190,7 @@ func (f Finding) MarshalJSON() ([]byte, error) {
 }
 
 // Redacted returns a copy with percent of the secret masked, the same way
-// as WithRedaction. Secret keeps its first (100 - percent) percent of bytes,
+// as [WithRedaction]. Secret keeps its first (100 - percent) percent of bytes,
 // rounded half to even, followed by "...". At 100 or more, Secret becomes
 // REDACTED. The secret is replaced in Match and Line. For a finding in
 // decoded text, which has a tag that starts with "decoded:", the whole Line

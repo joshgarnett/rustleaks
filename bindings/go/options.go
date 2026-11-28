@@ -8,21 +8,29 @@ import (
 	"unicode/utf8"
 )
 
-// Unlimited turns a budget or the input limit off.
+// Unlimited turns a budget or the input limit off. Pass it to [WithBudget]
+// or [WithMaxInputBytes].
 const Unlimited uint64 = math.MaxUint64
 
-// Option configures New.
+// Option configures [New]. [WithConfig], [WithRules], [WithWorkers] and
+// [WithMaxInputBytes] return one, and a [DetectionOption] is one too. A nil
+// Option is ignored.
 type Option interface {
 	applyEngine(*engineSettings)
 }
 
-// ScanOption configures one call of ScanString or ScanBytes.
+// ScanOption configures one call of [Engine.ScanString] or
+// [Engine.ScanBytes]. [WithPath] returns one, and a [DetectionOption] is one
+// too. A nil ScanOption is ignored.
 type ScanOption interface {
 	applyScan(*scanSettings)
 }
 
-// DetectionOption changes detection. New takes it to set the engine
-// default, and ScanString and ScanBytes take it to change one scan.
+// DetectionOption changes detection. It is both an [Option] and a
+// [ScanOption]: [New] takes it to set the engine default, and a scan takes
+// it to change that scan only. [WithDecodeDepth], [WithBase64Mode],
+// [WithAllowComments], [WithRedaction] and [WithBudget] return one. The
+// zero value changes nothing.
 type DetectionOption struct {
 	set func(*detectionSettings)
 }
@@ -72,7 +80,7 @@ func (m Base64Mode) String() string {
 	}
 }
 
-// BudgetKind names a scan budget. See WithBudget.
+// BudgetKind names a scan budget. See [WithBudget].
 type BudgetKind int
 
 const (
@@ -161,9 +169,11 @@ func (s *scanSettings) err() error { return errors.Join(s.detection.errs...) }
 // WithConfig builds the engine from a configuration in the Gitleaks TOML
 // format instead of the built-in rules. A configuration with
 // [extend] useDefault = true keeps the built-in rules and adds its own. A
-// configuration with [extend] path fails with a *ConfigError, because the
-// package reads no files. An empty configuration builds an engine with no
-// rules, which finds nothing. The bytes are copied.
+// configuration with [extend] path fails with a [*ConfigError] of kind
+// [KindConfig], because the package reads no files, and so does one that is
+// not valid TOML or has a pattern that does not compile. An empty
+// configuration builds an engine with no rules, which finds nothing. The
+// bytes are copied.
 func WithConfig(toml []byte) Option {
 	config := append([]byte(nil), toml...)
 	return engineOption(func(s *engineSettings) {
@@ -174,7 +184,7 @@ func WithConfig(toml []byte) Option {
 // WithRules keeps only the named rules for findings, like the --enable-rule
 // flag of the rustleaks command. A rule that a kept rule needs through
 // [[rules.required]] stays, but does not report findings. An unknown ID
-// makes New fail with a *ConfigError of kind KindRuleSelection. Several
+// makes [New] fail with a [*ConfigError] of kind [KindRuleSelection]. Several
 // WithRules options add up.
 func WithRules(ids ...string) Option {
 	ids = append([]string(nil), ids...)
@@ -208,7 +218,7 @@ func WithWorkers(n int) Option {
 
 // WithMaxInputBytes sets the largest input the engine scans, in bytes. An
 // input of exactly n bytes is scanned; a longer input fails with an error
-// that wraps ErrInputTooLarge. The default is 10,000,000. Unlimited turns
+// that wraps [ErrInputTooLarge]. The default is 10,000,000. [Unlimited] turns
 // the limit off.
 func WithMaxInputBytes(n uint64) Option {
 	return engineOption(func(s *engineSettings) {
@@ -216,9 +226,10 @@ func WithMaxInputBytes(n uint64) Option {
 	})
 }
 
-// WithPath gives the path of the scanned content. Findings report it, and
-// rule path patterns and path allowlists test it. Rules that match only a
-// path report a finding even for empty content.
+// WithPath gives the path of the scanned content. Findings report it in
+// [Finding.Path], and rule path patterns and path allowlists test it. Rules
+// that match only a path report a finding even for empty content. The
+// package does not open the path.
 func WithPath(path string) ScanOption {
 	return scanOption(func(s *scanSettings) {
 		s.path = path
@@ -227,7 +238,8 @@ func WithPath(path string) ScanOption {
 
 // WithDecodeDepth sets how many levels of encoded text the scan decodes:
 // base64, hex, percent-encoded and Unicode-escaped text. The default is 0, no
-// decoding. The rustleaks command uses 5.
+// decoding. The rustleaks command uses 5. A finding in decoded text has a
+// tag such as decoded:base64, and its [Finding.SecretRange] is not exact.
 func WithDecodeDepth(depth int) DetectionOption {
 	return DetectionOption{func(d *detectionSettings) {
 		if depth < 0 {
@@ -239,7 +251,8 @@ func WithDecodeDepth(depth int) DetectionOption {
 }
 
 // WithBase64Mode chooses which base64 text the decoder reads. The default
-// is Base64Compatible. It matters only with a decode depth above 0.
+// is [Base64Compatible]. It matters only with a decode depth above 0. See
+// [Base64Extended].
 func WithBase64Mode(mode Base64Mode) DetectionOption {
 	return DetectionOption{func(d *detectionSettings) {
 		if mode != Base64Compatible && mode != Base64Extended {
@@ -253,6 +266,7 @@ func WithBase64Mode(mode Base64Mode) DetectionOption {
 // WithRedaction masks percent of each secret in the findings that the
 // library returns: Secret, and the secret inside Match and Line. 100
 // replaces the secret with REDACTED. The default is 0, no masking.
+// [Finding.Redacted] masks a finding the same way after the scan.
 func WithRedaction(percent int) DetectionOption {
 	return DetectionOption{func(d *detectionSettings) {
 		if percent < 0 || percent > 100 {
@@ -265,8 +279,9 @@ func WithRedaction(percent int) DetectionOption {
 
 // WithAllowComments sets whether a rustleaks:allow or gitleaks:allow
 // comment on a line hides the findings on that line. The default is true.
-// Set it to false when you scan content that other people write, because
-// anyone who can write the content can add the comment.
+// Set it to false when you scan content that other people write, such as
+// uploads or pull requests, because anyone who can write the content can
+// add the comment and hide a secret.
 func WithAllowComments(honor bool) DetectionOption {
 	return DetectionOption{func(d *detectionSettings) {
 		d.allowComments.put(honor)
@@ -274,8 +289,8 @@ func WithAllowComments(honor bool) DetectionOption {
 }
 
 // WithBudget limits one kind of scan work to limit units, inclusive. A scan
-// that needs more stops with an *IncompleteError. Unlimited turns a budget
-// off. Only BudgetFindingRecords has a default, 100,000. Several WithBudget
+// that needs more stops with an [*IncompleteError]. [Unlimited] turns a budget
+// off. Only [BudgetFindingRecords] has a default, 100,000. Several WithBudget
 // options set several budgets.
 func WithBudget(kind BudgetKind, limit uint64) DetectionOption {
 	return DetectionOption{func(d *detectionSettings) {
