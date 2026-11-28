@@ -1308,6 +1308,20 @@ fn miri_check() -> Result<(), String> {
             "rustleaks-ffi",
             "tests::an_engine_from_another_process_is_closed_and_free_releases_nothing",
         ),
+        // The Node result buffer: string table, shared lines, ranges, the
+        // result limit and incomplete scans.
+        (
+            "rustleaks-ffi",
+            "node::pack::tests::findings_carry_their_text_positions_and_tags",
+        ),
+        (
+            "rustleaks-ffi",
+            "node::pack::tests::a_result_over_the_limit_is_the_header_with_the_size_it_needed",
+        ),
+        (
+            "rustleaks-ffi",
+            "node::pack::tests::an_incomplete_scan_gives_no_findings_and_its_budget_details",
+        ),
     ];
     for (package, case) in cases {
         command_status_with_timeout(
