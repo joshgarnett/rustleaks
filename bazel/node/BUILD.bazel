@@ -69,6 +69,20 @@ _NODE_PLATFORMS = {
     for line in NODE_LINES
 ]
 
+# The npm that ships with each Node line, for the target platform: :npm24
+# and :npm26. Its entry point is `npm/bin/npm-cli.js`, which the Node of
+# the same line runs.
+[
+    alias(
+        name = "npm" + line,
+        actual = select({
+            ":node_" + platform: "@node{}_{}//:npm".format(line, platform)
+            for platform in _NODE_PLATFORMS
+        }),
+    )
+    for line in NODE_LINES
+]
+
 # The Node-API headers of each line, node_api.h and js_native_api.h with
 # their _types.h companions: :node24_api_headers and :node26_api_headers.
 [
