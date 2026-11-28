@@ -238,8 +238,9 @@ Rules for the crate:
   another macro. It also does not follow an include. It accepts a literal
   `.rs` target of `include!` or `#[path]` as written. So it does not read a
   target in `crates/rustleaks-ffi`, a target outside `crates/`, `bazel/`,
-  `bindings/` and `release/`, or a file named only `.rs`. The compiler's `forbid(unsafe_code)` lint and review are
-  the controls; the search catches unsafe code added by mistake.
+  `bindings/` and `release/`, or a file named only `.rs`. The compiler's
+  `forbid(unsafe_code)` lint and review are the controls; the search
+  catches unsafe code added by mistake.
 
 The Go `unsafe`, cgo and `syscall` code and the Python ctypes code under
 `bindings/` are part of the same reviewed boundary. Review them with the
