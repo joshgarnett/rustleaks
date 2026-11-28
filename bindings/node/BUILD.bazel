@@ -15,6 +15,24 @@ node_binary(
     main = "readme.cjs",
 )
 
+# The performance script, at quick settings. Run it in a release
+# configuration, such as:
+#
+#   bazelisk run --config=release-macos-aarch64 //bindings/node:perf
+node_binary(
+    name = "perf",
+    data = [
+        ":package",
+        ":package_package_json",
+        "//crates/rustleaks-ffi:rustleaks_node_addon",
+    ],
+    env = {
+        "RUSTLEAKS_PERF_ADDON": "$(rlocationpath //crates/rustleaks-ffi:rustleaks_node_addon)",
+        "RUSTLEAKS_PERF_PACKAGE": "$(rlocationpath :package_package_json)",
+    },
+    main = "perf.cjs",
+)
+
 # The example programs. The package tests run each one.
 filegroup(
     name = "examples",
