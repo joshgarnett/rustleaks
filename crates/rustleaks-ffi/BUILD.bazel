@@ -1,6 +1,6 @@
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@rules_go//go:def.bzl", "go_test")
-load("@rules_rust//rust:defs.bzl", "rust_shared_library", "rust_static_library")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_shared_library", "rust_static_library")
 load("//bazel:musl_c.bzl", "musl_c_test")
 load("//bazel:pick_file.bzl", "pick_file")
 load("//bazel:rust_crate.bzl", "RUSTLEAKS_VERSION", "rustleaks_build_contract_files", "rustleaks_integration_test", "rustleaks_library")
@@ -157,6 +157,24 @@ rust_shared_library(
     rustc_env = _RUSTC_ENV,
     srcs = _SRCS,
     testonly = True,
+    visibility = ["//:__pkg__"],
+)
+
+# The Node module as a Rust library, so that the cross-compile check of
+# //:platform_matrix compiles it for every target. That check cannot link
+# a shared library for another system.
+rust_library(
+    name = "rustleaks_node_compile_check",
+    crate_features = [
+        "node",
+        "node-test-hooks",
+    ],
+    crate_name = "rustleaks_node_compile_check",
+    crate_root = "src/lib.rs",
+    deps = _DEPS,
+    edition = "2024",
+    rustc_env = _RUSTC_ENV,
+    srcs = _SRCS,
     visibility = ["//:__pkg__"],
 )
 
