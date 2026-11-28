@@ -69,6 +69,8 @@ _TEST_ENV = {
     )
     for name, size, data, env, node_options in [
         ("api_test", "small", [], {}, []),
+        ("cancel_test", "medium", [], {}, []),
+        ("queue_test", "medium", [], {}, []),
         (
             "corpus_test",
             "small",
@@ -93,7 +95,9 @@ test_suite(
     name = "all_tests",
     tests = [
         ":api_test",
+        ":cancel_test",
         ":corpus_test",
+        ":queue_test",
         ":reference_test",
     ],
 )
