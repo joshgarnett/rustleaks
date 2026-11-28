@@ -9,6 +9,7 @@ executable for the target platform.
   and emits CommonJS JavaScript and one declaration file per source file.
 - `ts_typecheck_test` type checks a consumer program against declarations
   with TypeScript 5.7.3, 6.0.3 or 7.0.2.
+- `node_binary` runs a script with Node 24 for `bazelisk run`.
 
 Test executables are the Node executable itself, started on a small launcher
 script that is passed as the first argument. Node runs the same way on every
@@ -496,4 +497,55 @@ def ts_typecheck_test(
             srcs = srcs,
             tsconfig = tsconfig,
         ),
+    )
+
+def _node_binary_impl(ctx):
+    executable = _node_executable(ctx)
+    runfiles = _merged_runfiles(ctx, [executable, ctx.file.main] + ctx.files.data, ctx.attr.data)
+    environment = {
+        key: ctx.expand_location(value, ctx.attr.data)
+        for key, value in ctx.attr.env.items()
+    }
+    return [
+        DefaultInfo(executable = executable, runfiles = runfiles),
+        RunEnvironmentInfo(environment = environment),
+    ]
+
+_node_binary = rule(
+    implementation = _node_binary_impl,
+    attrs = {
+        "data": attr.label_list(allow_files = True),
+        "env": attr.string_dict(),
+        "main": attr.label(allow_single_file = [".cjs", ".js", ".mjs"], mandatory = True),
+        "node": attr.label(allow_single_file = True, mandatory = True),
+        "_windows": attr.label(default = "@platforms//os:windows"),
+    },
+    executable = True,
+)
+
+def node_binary(name, main, data = [], env = {}, **kwargs):
+    """Runs a script with the pinned Node 24, for `bazelisk run`.
+
+    The executable is the Node executable, started on main, which is passed
+    as the first argument relative to the runfiles tree. Bazel starts it in
+    the main repository directory of the runfiles tree, and sets
+    BUILD_WORKSPACE_DIRECTORY to the workspace.
+
+    Args:
+      name: Name of the target.
+      main: The script, a `.js`, `.cjs` or `.mjs` file in this package.
+      data: Runfiles for the script.
+      env: Environment for the script. Values expand `$(rlocationpath ...)`
+        and `$(rlocationpaths ...)` of data.
+      **kwargs: Common attributes, such as tags or testonly.
+    """
+    package = native.package_name()
+    _node_binary(
+        name = name,
+        args = [(package + "/" if package else "") + main] + kwargs.pop("args", []),
+        data = data,
+        env = env,
+        main = main,
+        node = "//bazel/node:node" + NODE_LINES[0],
+        **kwargs
     )
