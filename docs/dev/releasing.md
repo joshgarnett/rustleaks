@@ -602,7 +602,9 @@ the checksums.
    runs `go mod vendor`, requires `THIRD_PARTY_NOTICES.txt` of every
    platform module in `vendor/`, builds the program again with
    `-mod=vendor` and no module proxy, and requires the same output. On
-   Linux the vendored archive must define `_Unwind_Resume` exactly once
+   Linux and macOS each member of the vendored archive must belong to a
+   component that the notices list, by its name in `ar t`. On Linux the
+   vendored archive must also define `_Unwind_Resume` exactly once
    and no C library or C++ library symbol, so that its notices stay true.
    Then `release/python/upload.py check` builds the
    PyPI upload form from the wheel and requires every field to be present

@@ -63,7 +63,7 @@ func ExampleNew() {
 }
 
 func ExampleEngine_ScanString() {
-	engine, err := rustleaks.New()
+	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func ExampleEngine_ScanBytes_deadline() {
 	defer engine.Close()
 
 	// Set a deadline for untrusted input.
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	findings, err := engine.ScanBytes(ctx, []byte("nothing to find here\n"))
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -205,10 +205,12 @@ func ExampleWithRules() {
 
 	_, err = rustleaks.New(rustleaks.WithRules("no-such-rule"))
 	var configErr *rustleaks.ConfigError
-	fmt.Println(errors.As(err, &configErr), configErr.Kind)
+	if errors.As(err, &configErr) {
+		fmt.Println(configErr.Kind)
+	}
 	// Output:
 	// aws-access-token
-	// true rule selection
+	// rule selection
 }
 
 func ExampleWithAllowComments() {
@@ -263,7 +265,7 @@ func ExampleWithDecodeDepth() {
 }
 
 func ExampleWithRedaction() {
-	engine, err := rustleaks.New(rustleaks.WithRedaction(100))
+	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"), rustleaks.WithRedaction(100))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -337,8 +339,10 @@ func Example_errors() {
 		fmt.Println("the scan finished")
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		fmt.Println("the context stopped the scan")
-	case errors.As(err, &incomplete):
+	case errors.As(err, &incomplete) && incomplete.Termination == rustleaks.TerminationBudget:
 		fmt.Println("a budget stopped the scan:", incomplete.Budget)
+	case errors.As(err, &incomplete):
+		fmt.Println("the library stopped the scan:", incomplete.Termination)
 	case errors.Is(err, rustleaks.ErrInputTooLarge):
 		fmt.Println("the input is over the limit")
 	case errors.Is(err, rustleaks.ErrClosed):
@@ -355,7 +359,7 @@ func Example_errors() {
 }
 
 func ExampleFinding() {
-	engine, err := rustleaks.New()
+	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -381,7 +385,7 @@ func ExampleFinding() {
 }
 
 func ExampleFinding_LogValue() {
-	engine, err := rustleaks.New()
+	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -431,7 +435,7 @@ func ExampleFinding_Redacted() {
 func Example_concurrent() {
 	// One engine serves many goroutines. Up to Workers scans run at once,
 	// and the others wait for a free worker.
-	engine, err := rustleaks.New()
+	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"))
 	if err != nil {
 		log.Fatal(err)
 	}

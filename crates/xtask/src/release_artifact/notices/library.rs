@@ -19,6 +19,14 @@ use super::{CATALOG, array, components, read_json, read_regular, string};
 /// The crate that the binding libraries build.
 const LIBRARY_CRATE: &str = "rustleaks-ffi";
 
+/// The crates of the `rustleaks-ffi` closure in `Cargo.lock` that the
+/// notice catalog does not list. `Cargo.lock` lists `indexmap` as a
+/// dependency of `toml`, and `equivalent` and `hashbrown` as dependencies of
+/// `indexmap`, but `toml` and `serde_json` use `indexmap` only through an
+/// optional feature that the release build does not turn on, so the release
+/// build of the library does not link them.
+const OMITTED_FROM_CATALOG: &[&str] = &["equivalent", "hashbrown", "indexmap"];
+
 /// Returns the notices file of the binding library for `target`.
 ///
 /// `runtimes` lists catalog ID prefixes of the runtime components that the
@@ -68,6 +76,22 @@ fn select<'a>(
             ))
         })
         .collect::<Result<BTreeSet<_>, String>>()?;
+    // The closure crates that the catalog leaves out are reviewed: each is
+    // a dependency of a feature that only another workspace crate turns
+    // on. A change to the set must be reviewed again. The library crate
+    // itself is Rustleaks, which the module's LICENSE and NOTICE cover.
+    let omitted = closure
+        .iter()
+        .filter(|key| key.0 != LIBRARY_CRATE && !known.contains(*key))
+        .map(|(name, _)| name.as_str())
+        .collect::<BTreeSet<_>>();
+    if omitted != OMITTED_FROM_CATALOG.iter().copied().collect() {
+        return Err(format!(
+            "the {LIBRARY_CRATE} closure in Cargo.lock has the crates {omitted:?} outside the \
+             notice catalog, not the reviewed {OMITTED_FROM_CATALOG:?}; check whether the \
+             library links them and update OMITTED_FROM_CATALOG"
+        ));
+    }
     for dependency in lock.direct(LIBRARY_CRATE)? {
         let key = (dependency.name.clone(), dependency.version.clone());
         if !known.contains(&key) {
@@ -472,7 +496,12 @@ fn html_text(html: &str, block: &mut dyn FnMut(String) -> String) -> Result<Stri
                 flush(&mut out, &mut line);
                 blank_line(&mut out);
             }
-            _ => {}
+            // Inline markup and the document type carry no text of their
+            // own.
+            ("b" | "code" | "summary" | "!doctype", _) => {}
+            // An element that this function does not know might hold text
+            // that needs its own treatment, so it is an error.
+            _ => return Err(format!("an HTML notice has the unknown tag <{tag}>")),
         }
     }
     push_inline(&mut line, &decode(rest)?);
@@ -695,6 +724,11 @@ mod tests {
         assert_eq!(blocks, ["  Line <1>\n"]);
         assert!(html_text("<p>&bogus;</p>", &mut |_| String::new()).is_err());
         assert!(html_text("<pre>never closed", &mut |_| String::new()).is_err());
+        assert!(
+            html_text("<p><span>hidden</span></p>", &mut |_| String::new())
+                .unwrap_err()
+                .contains("unknown tag <span>")
+        );
     }
 
     #[test]
@@ -816,6 +850,26 @@ version = "1.0.0"
             text(root, "x86_64-unknown-linux-gnu", &["runtime:no-such-"], "")
                 .unwrap_err()
                 .contains("0 runtime components")
+        );
+        // A new crate in the closure that the catalog lacks changes the
+        // reviewed set, so the file is not written.
+        let bundle = super::super::load(root, "x86_64-unknown-linux-gnu", None).unwrap();
+        let catalog = read_json(root, CATALOG).unwrap();
+        let lock = String::from_utf8(read_regular(root, "Cargo.lock").unwrap()).unwrap();
+        let core = "name = \"rustleaks-core\"\n";
+        let start = lock.find(core).unwrap();
+        let list = start + lock[start..].find("dependencies = [\n").unwrap() + 17;
+        let changed = format!(
+            "{} \"synthetic-new-crate\",\n{}\n[[package]]\nname = \"synthetic-new-crate\"\nversion = \"1.0.0\"\n",
+            &lock[..list],
+            &lock[list..]
+        );
+        let runtimes = ["runtime:rust-standard-library-"];
+        assert!(select(&catalog, &bundle.index, &lock, &runtimes).is_ok());
+        assert!(
+            select(&catalog, &bundle.index, &changed, &runtimes)
+                .unwrap_err()
+                .contains("synthetic-new-crate")
         );
     }
 }

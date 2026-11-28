@@ -1114,6 +1114,7 @@ fn go_dry_run(
         if !archive.is_file() {
             return Err(format!("go mod vendor did not copy {}", archive.display()));
         }
+        check_archive_members(platform, &archive)?;
         if !platform.config.starts_with("macos") {
             check_linux_archive(&archive)?;
         }
@@ -1139,6 +1140,95 @@ fn go_dry_run(
     }
     println!("vendored Go program: {vendored_result}");
     Ok(())
+}
+
+/// Checks the member names of a Unix Go archive against the runtime
+/// components that its notices list, so that a runtime that the build
+/// starts to copy into the archive fails here instead of being left out of
+/// `THIRD_PARTY_NOTICES.txt`. `ar t` is GNU ar on the Linux runners and the
+/// Xcode ar on the macOS runners.
+fn check_archive_members(platform: &Platform, archive: &Path) -> Result<(), String> {
+    let members = command_output(Command::new("ar").arg("t").arg(archive))?;
+    let problems = member_problems(platform, &members);
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{}: {}", archive.display(), problems.join("; ")))
+    }
+}
+
+/// The objects of the LLVM unwinder, by name without the suffix.
+const UNWINDER_OBJECTS: &[&str] = &[
+    "Unwind-EHABI",
+    "Unwind-seh",
+    "Unwind-sjlj",
+    "Unwind-wasm",
+    "UnwindLevel1",
+    "UnwindLevel1-gcc-ext",
+    "UnwindRegistersRestore",
+    "UnwindRegistersSave",
+    "libunwind",
+];
+
+/// Lists the members of an `ar t` listing that no notice component of the
+/// platform's Go library covers.
+///
+/// - One object of the library crate holds Rustleaks, its crates and the
+///   Rust standard library, which link-time optimization merges.
+/// - `compiler_builtins-*` objects are Rust compiler-builtins.
+/// - Objects named `<16 hex digits>-<name>.o` come from Rust's prebuilt
+///   standard library: the compiler-rt code that compiler-builtins builds,
+///   and on musl the unwinder of Rust's LLVM runtime.
+/// - `<name>.pic.o` objects are the hermetic toolchain's LLVM unwinder on
+///   GNU Linux.
+fn member_problems(platform: &Platform, members: &str) -> Vec<String> {
+    let runtimes = go_library_runtimes(platform);
+    let covered = |prefix: &str| runtimes.contains(&prefix);
+    let mut library_objects = 0;
+    let mut problems = BTreeSet::new();
+    for member in members.lines().map(str::trim).filter(|m| !m.is_empty()) {
+        if member.starts_with("__.SYMDEF") {
+            continue;
+        }
+        let hashed = member
+            .split_once('-')
+            .filter(|(hash, _)| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|(_, rest)| rest.strip_suffix(".o"));
+        let allowed = if member.starts_with("rustleaks_ffi_static.") && member.ends_with(".o") {
+            library_objects += 1;
+            true
+        } else if member.starts_with("compiler_builtins-") {
+            covered("runtime:rust-compiler-builtins-")
+        } else if let Some(name) = hashed {
+            if UNWINDER_OBJECTS.contains(&name) {
+                covered("runtime:rust-llvm-runtime-")
+            } else {
+                covered("runtime:rust-compiler-builtins-")
+            }
+        } else if let Some(name) = member.strip_suffix(".pic.o") {
+            UNWINDER_OBJECTS.contains(&name) && covered("runtime:hermetic-llvm-libunwind-")
+        } else {
+            false
+        };
+        if !allowed {
+            problems.insert(format!(
+                "member {member} is not covered by the notices of {}",
+                platform.name
+            ));
+        }
+    }
+    let total = problems.len();
+    let mut problems = problems.into_iter().take(10).collect::<Vec<_>>();
+    if total > problems.len() {
+        problems.push(format!("and {} more", total - problems.len()));
+    }
+    if library_objects != 1 {
+        problems.insert(
+            0,
+            format!("has {library_objects} objects of the library crate, not one"),
+        );
+    }
+    problems
 }
 
 /// The undefined name in the `!cgo` files of the package and of each Unix
@@ -1637,6 +1727,51 @@ mod tests {
         assert!(go_readme_version("no install line\n").is_err());
         let two = format!("{readme}go get github.com/joshgarnett/rustleaks-go@v1.2.2\n");
         assert!(go_readme_version(&two).is_err());
+    }
+
+    #[test]
+    fn archive_members_must_be_covered_by_the_notices() {
+        let platform = |name: &str| PLATFORMS.iter().find(|p| p.name == name).unwrap();
+        let library = "rustleaks_ffi_static.rustleaks_ffi_static.afa7ef1af160399b-cgu.0.rcgu.o\n";
+        let builtins = "compiler_builtins-5c0c0b1d0e8f3a2b.compiler_builtins.a1b2-cgu.000.rcgu.o\n\
+                        45c91108d938afe8-absvdi2.o\n45c91108d938afe8-int_util.o\n";
+        let gnu_unwinder = "UnwindLevel1.pic.o\nlibunwind.pic.o\nUnwindRegistersSave.pic.o\n";
+        let rust_unwinder = "84445457d4afd1cb-UnwindLevel1.o\n86638c09e3108cba-libunwind.o\n";
+        let darwin = format!("__.SYMDEF SORTED\n{library}{builtins}");
+        assert!(member_problems(platform("darwin-arm64"), &darwin).is_empty());
+        let gnu = format!("{library}{builtins}{gnu_unwinder}");
+        assert!(member_problems(platform("linux-amd64"), &gnu).is_empty());
+        let musl = format!("{library}{builtins}{rust_unwinder}");
+        assert!(member_problems(platform("linux-arm64-musl"), &musl).is_empty());
+        // libc++ objects, or an unwinder that the notices do not list, fail.
+        assert_eq!(
+            member_problems(platform("linux-amd64"), &format!("{gnu}locale.pic.o\n")),
+            ["member locale.pic.o is not covered by the notices of linux-amd64"]
+        );
+        assert_eq!(
+            member_problems(
+                platform("linux-arm64-musl"),
+                &format!("{musl}{gnu_unwinder}")
+            )
+            .len(),
+            3
+        );
+        assert_eq!(
+            member_problems(
+                platform("darwin-amd64"),
+                &format!("{darwin}{rust_unwinder}")
+            )
+            .len(),
+            2
+        );
+        assert_eq!(
+            member_problems(platform("darwin-arm64"), &format!("{darwin}malloc.o\n")),
+            ["member malloc.o is not covered by the notices of darwin-arm64"]
+        );
+        assert_eq!(
+            member_problems(platform("darwin-arm64"), builtins),
+            ["has 0 objects of the library crate, not one"]
+        );
     }
 
     #[test]

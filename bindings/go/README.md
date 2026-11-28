@@ -136,7 +136,7 @@ limit, so that one input cannot hold a worker for long:
 
 ```go
 // Set a deadline for untrusted input.
-ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 defer cancel()
 findings, err := engine.ScanBytes(ctx, []byte("nothing to find here\n"))
 if errors.Is(err, context.DeadlineExceeded) {
@@ -202,7 +202,7 @@ and prints `false`. See [Safe logging](#safe-logging).
 `Finding.Redacted` masks a finding the same way after the scan.
 
 ```go
-engine, err := rustleaks.New(rustleaks.WithRedaction(100))
+engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"), rustleaks.WithRedaction(100))
 ```
 
 ### Remove secrets from the input
@@ -250,8 +250,10 @@ case err == nil:
 	fmt.Println("the scan finished")
 case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 	fmt.Println("the context stopped the scan")
-case errors.As(err, &incomplete):
+case errors.As(err, &incomplete) && incomplete.Termination == rustleaks.TerminationBudget:
 	fmt.Println("a budget stopped the scan:", incomplete.Budget)
+case errors.As(err, &incomplete):
+	fmt.Println("the library stopped the scan:", incomplete.Termination)
 case errors.Is(err, rustleaks.ErrInputTooLarge):
 	fmt.Println("the input is over the limit")
 case errors.Is(err, rustleaks.ErrClosed):
@@ -481,12 +483,11 @@ On Linux and macOS the library is linked into the program, and
 
 | Message | Cause and fix |
 | --- | --- |
-| `undefined: rustleaks_needs_cgo_on_linux_and_macos_set_CGO_ENABLED_1` | cgo is off. Set `CGO_ENABLED=1` and install a C compiler. Go turns cgo off when it finds no C compiler and when it cross-compiles. Version 0.3.0-alpha.1 reports `build constraints exclude all Go files in .../lib/<system>/native` instead. |
+| `undefined: rustleaks_needs_cgo_on_linux_and_macos_set_CGO_ENABLED_1` | cgo is off. Set `CGO_ENABLED=1` and install a C compiler. Go turns cgo off when it finds no C compiler and when it cross-compiles. |
 | `cgo: C compiler "gcc" not found` | Install a C compiler: `build-essential` on Debian and Ubuntu, `build-base` on Alpine, the Xcode Command Line Tools on macOS. |
-| `#error "rustleaks-go: the C library is not glibc. On musl, such as Alpine Linux, build with -tags musl."` | The C compiler uses musl. Build with `-tags musl`. Version 0.3.0-alpha.1 fails at link time instead, with `undefined reference to 'open64'` and similar names. |
+| `#error "rustleaks-go: the C library is not glibc. On musl, such as Alpine Linux, build with -tags musl."` | The C compiler uses musl. Build with `-tags musl`. |
 | `#error "rustleaks-go: -tags musl selects the musl library, but the C library is glibc. Build without -tags musl."` | Build without `-tags musl`, or with a C compiler for musl. |
 | `fatal error: 'stdlib.h' file not found` (macOS) | The C compiler cannot find the macOS SDK. Install the Command Line Tools with `xcode-select --install`. If you set `CC` to a compiler other than `/usr/bin/clang`, also set `SDKROOT="$(xcrun --show-sdk-path)"`. |
-| `ld: warning: ignoring duplicate libraries: '-lSystem'` (macOS) | Harmless. Version 0.3.0-alpha.1 prints it on every macOS build. |
 | `*LibraryError` of kind `LibraryLoad` on Windows | The DLL could not be written to or loaded from the user cache folder. See [Windows library](#windows-library). |
 | `*LibraryError` of kind `LibraryVersion` | A DLL set with `SetLibraryPath` or `RUSTLEAKS_LIBRARY_PATH` is from another version. |
 
