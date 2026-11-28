@@ -34,6 +34,8 @@ const SOURCE_INPUTS: &[&str] = &[
 ];
 const COVERAGE: &str = "Selected release build graph, including build and proc-macro inputs, plus explicitly mapped native runtime notices; this is not a runtime reachability claim.";
 
+pub(super) mod library;
+
 pub(super) struct Bundle {
     pub(super) index: Value,
     pub(super) files: BTreeMap<String, Vec<u8>>,

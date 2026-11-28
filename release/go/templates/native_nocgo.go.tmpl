@@ -1,0 +1,9 @@
+//go:build {{build}} && !cgo
+
+package native
+
+// The package links librustleaks_ffi.a with cgo. Without cgo Go would
+// leave out every file of the package and report only that build
+// constraints exclude them, so this file names the fix instead: build with
+// CGO_ENABLED=1 and a C compiler.
+var _ = rustleaks_needs_cgo_on_linux_and_macos_set_CGO_ENABLED_1
