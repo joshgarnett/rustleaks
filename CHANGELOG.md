@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+- Breaking change in the Go package: `Engine.ScanString` and
+  `Engine.ScanBytes` return `(Result, error)` instead of
+  `([]Finding, error)`. `Result.Findings` holds the findings, and
+  `Result.Usage` says what a finished scan used. Replace
+  `findings, err := engine.ScanString(...)` with
+  `result, err := engine.ScanString(...)` and read `result.Findings`.
+- Breaking change in the Go package: `Finding.Redacted` is removed. Use the
+  `WithRedaction` option, which masks the secret in the same way.
+- The Go package returns an `*InputTooLargeError`, with the input `Size`
+  and the `Limit`, for an input over the input limit. It wraps
+  `ErrInputTooLarge`, so `errors.Is` checks keep working.
+  `Engine.MaxInputBytes` returns the limit.
+- A Go scan now checks whether the engine is closed before it checks the
+  context, so a closed engine returns `ErrClosed` even when the context is
+  done. The scan checks its options, the input size, a closed engine, a
+  cancelled context and a passed deadline in that order, as the Python
+  package does.
 - The Go and Python packages reject a scan path longer than 32,768 bytes
   before the scan starts: Go returns an error from the scan, and Python
   raises `ValueError`. The native library rejects such a path too, and its

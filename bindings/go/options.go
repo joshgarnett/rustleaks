@@ -217,9 +217,9 @@ func WithWorkers(n int) Option {
 }
 
 // WithMaxInputBytes sets the largest input the engine scans, in bytes. An
-// input of exactly n bytes is scanned; a longer input fails with an error
-// that wraps [ErrInputTooLarge]. The default is 10,000,000. [Unlimited] turns
-// the limit off.
+// input of exactly n bytes is scanned; a longer input fails with an
+// [*InputTooLargeError]. The default is 10,000,000. [Unlimited] turns the
+// limit off. [Engine.MaxInputBytes] returns the limit.
 func WithMaxInputBytes(n uint64) Option {
 	return engineOption(func(s *engineSettings) {
 		s.maxInputBytes.put(n)
@@ -272,7 +272,6 @@ func WithBase64Mode(mode Base64Mode) DetectionOption {
 // WithRedaction masks percent of each secret in the findings that the
 // library returns: Secret, and the secret inside Match and Line. 100
 // replaces the secret with REDACTED. The default is 0, no masking.
-// [Finding.Redacted] masks a finding the same way after the scan.
 func WithRedaction(percent int) DetectionOption {
 	return DetectionOption{func(d *detectionSettings) {
 		if percent < 0 || percent > 100 {

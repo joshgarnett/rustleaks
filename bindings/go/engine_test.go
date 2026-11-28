@@ -49,6 +49,9 @@ func markerEngine(t testing.TB, opts ...Option) *Engine {
 	return newEngine(t, append([]Option{WithConfig([]byte(markerConfig))}, opts...)...)
 }
 
+// findingsOf returns the findings and the error of a scan.
+func findingsOf(r Result, err error) ([]Finding, error) { return r.Findings, err }
+
 func setHook[F any](t *testing.T, target *F, hook F) {
 	t.Helper()
 	*target = hook
@@ -73,7 +76,7 @@ func TestBuiltInRulesByDefault(t *testing.T) {
 	if w := e.Workers(); w < 1 || w > 12 {
 		t.Errorf("Workers() = %d, want 1 to 12 by default", w)
 	}
-	findings, err := e.ScanString(context.Background(), "string AWSToken = \""+awsKey()+"\";")
+	findings, err := findingsOf(e.ScanString(context.Background(), "string AWSToken = \""+awsKey()+"\";"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +105,7 @@ func TestRulesListsConfigRulesAndIsACopy(t *testing.T) {
 
 func TestFindingFields(t *testing.T) {
 	e := markerEngine(t)
-	findings, err := e.ScanString(context.Background(), "a MARK-ABCD b MARK-EFGH\n", WithPath("config/app.env"))
+	findings, err := findingsOf(e.ScanString(context.Background(), "a MARK-ABCD b MARK-EFGH\n", WithPath("config/app.env")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +132,7 @@ func TestFindingFields(t *testing.T) {
 	// A long line, which the library shares between findings, is also one
 	// string.
 	long := strings.Repeat("z", 5000)
-	findings, err = e.ScanString(context.Background(), "x\n"+long+" MARK-ABCD MARK-EFGH "+long+"\ny\n")
+	findings, err = findingsOf(e.ScanString(context.Background(), "x\n"+long+" MARK-ABCD MARK-EFGH "+long+"\ny\n"))
 	if err != nil || len(findings) != 2 {
 		t.Fatalf("long line: %v, %v", findings, err)
 	}
@@ -145,12 +148,12 @@ func TestFindingFields(t *testing.T) {
 func TestEmptyAndNilInput(t *testing.T) {
 	e := markerEngine(t)
 	for _, input := range [][]byte{nil, {}} {
-		findings, err := e.ScanBytes(context.Background(), input)
+		findings, err := findingsOf(e.ScanBytes(context.Background(), input))
 		if err != nil || findings != nil {
 			t.Fatalf("ScanBytes(%v) = %v, %v", input, findings, err)
 		}
 	}
-	if findings, err := e.ScanString(context.Background(), ""); err != nil || findings != nil {
+	if findings, err := findingsOf(e.ScanString(context.Background(), "")); err != nil || findings != nil {
 		t.Fatalf("ScanString(\"\") = %v, %v", findings, err)
 	}
 }
@@ -160,10 +163,10 @@ func TestScanOptionsOverrideTheEngine(t *testing.T) {
 	e := markerEngine(t)
 	// "id: MARK-ABCD okay" in base64.
 	encoded := "aWQ6IE1BUkstQUJDRCBva2F5\n"
-	if findings, _ := e.ScanString(ctx, encoded); len(findings) != 0 {
+	if findings, _ := findingsOf(e.ScanString(ctx, encoded)); len(findings) != 0 {
 		t.Fatalf("decoded without WithDecodeDepth: %v", findings)
 	}
-	findings, err := e.ScanString(ctx, encoded, WithDecodeDepth(1))
+	findings, err := findingsOf(e.ScanString(ctx, encoded, WithDecodeDepth(1)))
 	if err != nil || len(findings) != 1 || findings[0].Secret != "ABCD" {
 		t.Fatalf("WithDecodeDepth(1): %v, %v", findings, err)
 	}
@@ -173,23 +176,23 @@ func TestScanOptionsOverrideTheEngine(t *testing.T) {
 	if findings[0].SecretRange.OK || findings[0].MatchRange.OK {
 		t.Errorf("decoded text has exact ranges %v %v", findings[0].SecretRange, findings[0].MatchRange)
 	}
-	again, _ := e.ScanString(ctx, encoded)
+	again, _ := findingsOf(e.ScanString(ctx, encoded))
 	if len(again) != 0 {
 		t.Fatal("a scan option changed the engine")
 	}
 
 	allowed := "MARK-ABCD # rustleaks:allow\n"
-	if findings, _ := e.ScanString(ctx, allowed); len(findings) != 0 {
+	if findings, _ := findingsOf(e.ScanString(ctx, allowed)); len(findings) != 0 {
 		t.Fatalf("allow comment not honored by default: %v", findings)
 	}
-	if findings, _ := e.ScanString(ctx, allowed, WithAllowComments(false)); len(findings) != 1 {
+	if findings, _ := findingsOf(e.ScanString(ctx, allowed, WithAllowComments(false))); len(findings) != 1 {
 		t.Fatalf("WithAllowComments(false) on the scan: %v", findings)
 	}
 	strict := markerEngine(t, WithAllowComments(false))
-	if findings, _ := strict.ScanString(ctx, allowed); len(findings) != 1 {
+	if findings, _ := findingsOf(strict.ScanString(ctx, allowed)); len(findings) != 1 {
 		t.Fatalf("WithAllowComments(false) on the engine: %v", findings)
 	}
-	if findings, _ := strict.ScanString(ctx, allowed, WithAllowComments(true)); len(findings) != 0 {
+	if findings, _ := findingsOf(strict.ScanString(ctx, allowed, WithAllowComments(true))); len(findings) != 0 {
 		t.Fatalf("WithAllowComments(true) on the scan: %v", findings)
 	}
 }
@@ -198,33 +201,48 @@ func TestRedaction(t *testing.T) {
 	ctx := context.Background()
 	e := markerEngine(t)
 	input := "x MARK-ABCD y\n"
-	plain, err := e.ScanString(ctx, input)
-	if err != nil || len(plain) != 1 {
-		t.Fatal(plain, err)
-	}
-	for _, percent := range []int{0, 25, 50, 75, 100} {
-		native, err := e.ScanString(ctx, input, WithRedaction(percent))
-		if err != nil || len(native) != 1 {
-			t.Fatal(native, err)
+	// The secret keeps its first (100 - percent) percent of bytes, rounded
+	// half to even, followed by "...", and 100 replaces it with REDACTED.
+	for percent, secret := range map[int]string{0: "ABCD", 25: "ABC...", 50: "AB...", 75: "A...", 100: "REDACTED"} {
+		findings, err := findingsOf(e.ScanString(ctx, input, WithRedaction(percent)))
+		if err != nil || len(findings) != 1 {
+			t.Fatal(findings, err)
 		}
-		local := plain[0].Redacted(percent)
-		if native[0].Secret != local.Secret || native[0].Match != local.Match || native[0].Line != local.Line {
-			t.Errorf("percent %d: library %q %q %q, Redacted %q %q %q", percent,
-				native[0].Secret, native[0].Match, native[0].Line, local.Secret, local.Match, local.Line)
+		f := findings[0]
+		if f.Secret != secret || f.Match != "MARK-"+secret || f.Line != "x MARK-"+secret+" y" {
+			t.Errorf("percent %d: %q %q %q", percent, f.Secret, f.Match, f.Line)
 		}
 	}
-	if got := plain[0].Redacted(100); got.Secret != "REDACTED" || got.Match != "MARK-REDACTED" || got.Line != "x MARK-REDACTED y" {
-		t.Errorf("Redacted(100) = %q %q %q", got.Secret, got.Match, got.Line)
+	// The line of a finding in decoded text holds the secret in encoded
+	// form, so it is replaced as a whole.
+	findings, err := findingsOf(e.ScanString(ctx, "aWQ6IE1BUkstQUJDRCBva2F5\n", WithDecodeDepth(1), WithRedaction(100)))
+	if err != nil || len(findings) != 1 {
+		t.Fatal(findings, err)
 	}
-	if got := plain[0].Redacted(50); got.Secret != "AB..." {
-		t.Errorf("Redacted(50).Secret = %q, want AB...", got.Secret)
+	if f := findings[0]; f.Secret != "REDACTED" || f.Line != "REDACTED" {
+		t.Errorf("decoded finding: secret %q, line %q", f.Secret, f.Line)
 	}
-	if plain[0].Secret != "ABCD" {
-		t.Error("Redacted changed the original")
+}
+
+func TestResultHasTheUsage(t *testing.T) {
+	e := markerEngine(t)
+	result, err := e.ScanString(context.Background(), "MARK-ABCD MARK-EFGH\n")
+	if err != nil || len(result.Findings) != 2 {
+		t.Fatal(result, err)
 	}
-	decoded := Finding{Secret: "ABCD", Match: "MARK-ABCD", Line: "aWQ6IE1BUkstQUJDRCBva2F5", Tags: []string{"decoded:base64"}}
-	if got := decoded.Redacted(100); got.Line != "REDACTED" {
-		t.Errorf("decoded Redacted(100).Line = %q, want REDACTED", got.Line)
+	// Each candidate finding is one record, and a scan does work.
+	if result.Usage.FindingRecords != 2 || result.Usage.WorkUnits == 0 {
+		t.Errorf("usage %+v", result.Usage)
+	}
+	// A scan with no findings still reports what it used.
+	result, err = e.ScanString(context.Background(), "mark- but no marker\n")
+	if err != nil || result.Findings != nil || result.Usage.WorkUnits == 0 || result.Usage.FindingRecords != 0 {
+		t.Errorf("no findings: %+v, %v", result, err)
+	}
+	// A scan that returns an error returns a zero Result.
+	result, err = e.ScanString(context.Background(), "MARK-ABCD\n", WithBudget(BudgetWorkUnits, 0))
+	if err == nil || result.Findings != nil || result.Usage != (Usage{}) {
+		t.Errorf("stopped scan: %+v, %v", result, err)
 	}
 }
 
@@ -241,7 +259,7 @@ func TestBudgetStopsTheScan(t *testing.T) {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		t.Error("a budget error wraps a context error")
 	}
-	if findings, err := e.ScanString(context.Background(), "MARK-ABCD\n", WithBudget(BudgetWorkUnits, Unlimited)); err != nil || len(findings) != 1 {
+	if findings, err := findingsOf(e.ScanString(context.Background(), "MARK-ABCD\n", WithBudget(BudgetWorkUnits, Unlimited))); err != nil || len(findings) != 1 {
 		t.Fatalf("Unlimited budget: %v, %v", findings, err)
 	}
 }
@@ -251,13 +269,13 @@ func TestInputLimit(t *testing.T) {
 	e := markerEngine(t)
 	// The library's default limit is 10,000,000 bytes, inclusive.
 	at := []byte(strings.Repeat("x", 9_999_990) + "MARK-ABCD\n")
-	if findings, err := e.ScanBytes(ctx, at); err != nil || len(findings) != 1 {
+	if findings, err := findingsOf(e.ScanBytes(ctx, at)); err != nil || len(findings) != 1 {
 		t.Fatalf("input at the default limit: %d findings, %v", len(findings), err)
 	}
 	// The package reads the limit from the library and rejects a longer
 	// input before it waits for a worker or calls the library.
-	if e.maxInput != 10_000_000 {
-		t.Errorf("the engine reports an input limit of %d", e.maxInput)
+	if e.MaxInputBytes() != 10_000_000 {
+		t.Errorf("the engine reports an input limit of %d", e.MaxInputBytes())
 	}
 	called := false
 	setHook(t, &testHookBeforeNativeScan, func() { called = true })
@@ -266,17 +284,29 @@ func TestInputLimit(t *testing.T) {
 		t.Fatalf("input over the default limit: %v, native call %t", err, called)
 	}
 	small := markerEngine(t, WithMaxInputBytes(4))
-	if _, err := small.ScanString(ctx, "12345"); !errors.Is(err, ErrInputTooLarge) || called {
+	_, err := small.ScanString(ctx, "12345")
+	var tooLarge *InputTooLargeError
+	if !errors.As(err, &tooLarge) || *tooLarge != (InputTooLargeError{Size: 5, Limit: 4}) || called {
 		t.Fatalf("input over a set limit: %v, native call %t", err, called)
 	}
-	if findings, err := small.ScanString(ctx, "1234"); err != nil || findings != nil || !called {
+	if !errors.Is(err, ErrInputTooLarge) || err.Error() != "rustleaks: input is larger than the input limit: input is 5 bytes, more than the limit of 4 bytes" {
+		t.Errorf("error %q", err)
+	}
+	if small.MaxInputBytes() != 4 {
+		t.Errorf("MaxInputBytes() = %d, want 4", small.MaxInputBytes())
+	}
+	if findings, err := findingsOf(small.ScanString(ctx, "1234")); err != nil || findings != nil || !called {
 		t.Fatalf("input at a set limit: %v, %v, native call %t", findings, err, called)
 	}
 	unlimited := markerEngine(t, WithMaxInputBytes(Unlimited))
-	if unlimited.maxInput != Unlimited {
-		t.Errorf("Unlimited engine reports an input limit of %d", unlimited.maxInput)
+	if unlimited.MaxInputBytes() != Unlimited {
+		t.Errorf("Unlimited engine reports an input limit of %d", unlimited.MaxInputBytes())
 	}
-	if findings, err := unlimited.ScanBytes(ctx, over); err != nil || len(findings) != 1 {
+	var none *Engine
+	if none.MaxInputBytes() != 0 {
+		t.Error("a nil engine has an input limit")
+	}
+	if findings, err := findingsOf(unlimited.ScanBytes(ctx, over)); err != nil || len(findings) != 1 {
 		t.Fatalf("Unlimited input: %d findings, %v", len(findings), err)
 	}
 }
@@ -285,7 +315,7 @@ func TestPathLimit(t *testing.T) {
 	ctx := context.Background()
 	e := markerEngine(t)
 	at := strings.Repeat("p", 32768)
-	findings, err := e.ScanString(ctx, "MARK-ABCD\n", WithPath(at))
+	findings, err := findingsOf(e.ScanString(ctx, "MARK-ABCD\n", WithPath(at)))
 	if err != nil || len(findings) != 1 || findings[0].Path != at {
 		t.Fatalf("path at the limit: %d findings, %v", len(findings), err)
 	}
@@ -302,8 +332,82 @@ func TestPathLimit(t *testing.T) {
 func TestLibraryInputLimitCheck(t *testing.T) {
 	e := markerEngine(t, WithMaxInputBytes(4))
 	e.maxInput = Unlimited
-	if _, err := e.ScanString(context.Background(), "12345"); !errors.Is(err, ErrInputTooLarge) {
+	_, err := e.ScanString(context.Background(), "12345")
+	var tooLarge *InputTooLargeError
+	if !errors.As(err, &tooLarge) || tooLarge.Size != 5 || !errors.Is(err, ErrInputTooLarge) {
 		t.Fatalf("library input check: %v", err)
+	}
+}
+
+// TestCheckOrder gives each scan several faults at once. The scan reports
+// the first in this order: options, input size, closed engine, cancelled
+// context, passed deadline, and only then does it wait for a worker.
+func TestCheckOrder(t *testing.T) {
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	// A context that was cancelled before its deadline passed.
+	both, cancelBoth := context.WithDeadline(cancelled, time.Now().Add(-time.Second))
+	defer cancelBoth()
+	expired, cancelExpired := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancelExpired()
+
+	closed, err := New(WithConfig([]byte(markerConfig)), WithMaxInputBytes(4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := closed.ScanString(both, "12345", WithDecodeDepth(-1)); err == nil || !strings.Contains(err.Error(), "WithDecodeDepth") {
+		t.Errorf("bad option first: %v", err)
+	}
+	if _, err := closed.ScanString(both, "12345"); !errors.Is(err, ErrInputTooLarge) {
+		t.Errorf("input size second: %v", err)
+	}
+	if _, err := closed.ScanString(both, "1234"); !errors.Is(err, ErrClosed) {
+		t.Errorf("closed engine third: %v", err)
+	}
+
+	// One worker, held by a running scan, so a scan that gets past the
+	// context checks would wait.
+	e := markerEngine(t, WithWorkers(1))
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	setHook(t, &testHookBeforeNativeScan, func() {
+		once.Do(func() {
+			close(started)
+			<-release
+		})
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.ScanString(context.Background(), "MARK-ABCD\n")
+		done <- err
+	}()
+	<-started
+	checkStopped(t, findingsErr(e.ScanString(both, "MARK-ABCD\n")), TerminationCancelled, context.Canceled)
+	checkStopped(t, findingsErr(e.ScanString(expired, "MARK-ABCD\n")), TerminationDeadline, context.DeadlineExceeded)
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func findingsErr(_ Result, err error) error { return err }
+
+func TestTooManyRuleIDs(t *testing.T) {
+	ids := make([]string, 4097)
+	for i := range ids {
+		ids[i] = "synthetic-marker"
+	}
+	_, err := New(WithConfig([]byte(markerConfig)), WithRules(ids...))
+	var configErr *ConfigError
+	if !errors.As(err, &configErr) || configErr.Kind != KindRuleSelection {
+		t.Fatalf("4,097 rule IDs: %v", err)
+	}
+	if e := newEngine(t, WithConfig([]byte(markerConfig)), WithRules(ids[1:]...)); len(e.Rules()) != 1 {
+		t.Errorf("4,096 rule IDs: rules %v", e.Rules())
 	}
 }
 
@@ -347,7 +451,7 @@ func TestBadArgumentsFailBeforeTheLibrary(t *testing.T) {
 		t.Error("a bad argument reached the library")
 	}
 	// Nil options are skipped.
-	if findings, err := e.ScanString(context.Background(), "MARK-ABCD", nil); err != nil || len(findings) != 1 {
+	if findings, err := findingsOf(e.ScanString(context.Background(), "MARK-ABCD", nil)); err != nil || len(findings) != 1 {
 		t.Errorf("nil scan option: %v, %v", findings, err)
 	}
 }
@@ -371,7 +475,7 @@ func TestConcurrentScans(t *testing.T) {
 			defer wg.Done()
 			for i := range 20 {
 				input := strings.Repeat("x\n", g+i) + "MARK-ABCD\n"
-				findings, err := e.ScanBytes(ctx, []byte(input), WithPath("file"))
+				findings, err := findingsOf(e.ScanBytes(ctx, []byte(input), WithPath("file")))
 				if err != nil {
 					errs <- err
 					return
@@ -410,7 +514,7 @@ func TestCloseWaitsForRunningScansAndStopsNewOnes(t *testing.T) {
 
 	running := make(chan error, 1)
 	go func() {
-		findings, err := e.ScanString(ctx, "MARK-ABCD\n")
+		findings, err := findingsOf(e.ScanString(ctx, "MARK-ABCD\n"))
 		if err == nil && len(findings) != 1 {
 			err = errors.New("the running scan lost its finding")
 		}
@@ -551,7 +655,7 @@ func TestDeadline(t *testing.T) {
 			deadline = args.deadlineNS
 		}
 	})
-	findings, err := e.ScanString(ctx, "MARK-ABCD\n")
+	findings, err := findingsOf(e.ScanString(ctx, "MARK-ABCD\n"))
 	if err != nil || len(findings) != 1 {
 		t.Fatalf("scan with a far deadline: %v, %v", findings, err)
 	}
@@ -629,7 +733,7 @@ func TestGarbageCollectionAroundCalls(t *testing.T) {
 			for i := range 25 {
 				input := []byte(strings.Repeat("y", g*100+i) + " MARK-ABCD MARK-EFGH\n")
 				path := strings.Repeat("p", i+1)
-				findings, err := e.ScanBytes(context.Background(), input, WithPath(path))
+				findings, err := findingsOf(e.ScanBytes(context.Background(), input, WithPath(path)))
 				runtime.GC()
 				if err != nil || len(findings) != 2 || findings[1].Secret != "EFGH" || findings[1].Path != path {
 					t.Errorf("scan %d/%d: %v, %v", g, i, findings, err)
