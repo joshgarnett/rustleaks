@@ -22,10 +22,12 @@ a hash, and reduce it to a synthetic reproducer that does not work as a
 credential before adding a test. Do not test a suspected credential by using
 it.
 
-Owned crates must continue to forbid unsafe Rust, except `rustleaks-ffi`.
-Review its unsafe code together with the Go `unsafe`, cgo and `syscall` code
-and the Python ctypes code under `bindings/`, as one boundary; see [Unsafe
-code in
+Owned crates must continue to forbid unsafe Rust, except `rustleaks-ffi`,
+which holds the C ABI and the Node-API addon in its `node` module. Only
+`src/node/sys.rs` may declare foreign functions. Review its unsafe code
+together with the Go `unsafe`, cgo and `syscall` code, the Python ctypes
+code and the TypeScript code of the Node package under `bindings/`, as one
+boundary; see [Unsafe code in
 rustleaks-ffi](../../../docs/dev/dependencies.md#unsafe-code-in-rustleaks-ffi).
 Treat dependency unsafe inventory as a change signal, not proof of safety or
 reachability. Review any new source, build script, native link, license,

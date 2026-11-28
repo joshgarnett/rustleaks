@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "Private C ABI over rustleaks-core for the Go and Python bindings"
+description = "Private C ABI over rustleaks-core for the Go and Python bindings, and the Node-API addon of the Node package"
 
 [lib]
 crate-type = ["rlib", "staticlib", "cdylib"]

@@ -23,11 +23,11 @@ Keep `rustleaks-core` independent of archives, Git, reports, the CLI, async
 runtimes and native libraries. It reads no files except through the two
 explicit file helpers named in the architecture. Source adapters belong in
 `rustleaks-sources`, formatting in `rustleaks-report`, orchestration in
-`rustleaks-cli`, the C ABI of the Go and Python bindings in `rustleaks-ffi`,
-and unpublished regression or maintenance code in `rustleaks-eval` or
-`xtask`. Owned codec crates are source implementation details and must not
-enter the default core graph or public API. See [the
-architecture](docs/dev/architecture.md).
+`rustleaks-cli`, the C ABI of the Go and Python bindings and the Node-API
+addon of the Node package in `rustleaks-ffi`, and unpublished regression or
+maintenance code in `rustleaks-eval` or `xtask`. Owned codec crates are
+source implementation details and must not enter the default core graph or
+public API. See [the architecture](docs/dev/architecture.md).
 
 The built-in rules are the Gitleaks-based rules in
 `crates/rustleaks-core/default/gitleaks.toml` and the Rustleaks rule files
@@ -84,11 +84,19 @@ compilation.
   code checks, reads and writes only the pointers that a C caller passes,
   and frees only handles that the library made. Its `harness` module, its
   tests and the link test library `tests/linktest/other.rs` call or define
-  exports with unsafe code. Every unsafe block there has a `SAFETY:`
-  comment, and every `unsafe impl Send` or `Sync` says why its pointer views
-  or handles can be shared between threads. Detection stays in safe
-  `rustleaks-core` code. The Go
-  `unsafe`, cgo and `syscall` code and the Python ctypes code under
+  exports with unsafe code. Its `node` module, the Node-API addon, uses
+  unsafe code for these things only. It calls the Node-API functions on the
+  thread Node called it on, copies bytes out of a typed array and into a
+  new `ArrayBuffer`, and turns job and handle pointers into boxes and back
+  in the callbacks Node invokes. It pins its own image on macOS and
+  Windows, and on Windows it looks up the Node-API functions in the host
+  process. Only `src/node/sys.rs`
+  declares foreign functions: the Node-API functions and the few system
+  functions of the pin and the lookup. Every unsafe block there has a
+  `SAFETY:` comment, and every `unsafe impl Send` or `Sync` says why its
+  pointer views or handles can be shared between threads. Detection stays
+  in safe `rustleaks-core` code. The Go `unsafe`, cgo and `syscall` code,
+  the Python ctypes code and the TypeScript code of the Node package under
   `bindings/` are part of the same reviewed boundary. Apply the
   [threat model](docs/dev/threat-model.md),
   [resource limits](docs/user/resource-limits.md) with

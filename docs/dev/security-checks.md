@@ -9,7 +9,7 @@ repository root with the committed lockfiles unchanged.
 
 | Command | What it does |
 | --- | --- |
-| `just security` | Runs cargo-deny, a fresh RustSec audit, locked cargo-vet policy, exact dependency graphs, the first-party unsafe policy, the cargo-geiger inventory, pinned Miri and the `panic=abort` archive check |
+| `just security` | Runs cargo-deny, a fresh RustSec audit, locked cargo-vet policy, exact dependency graphs, the first-party unsafe policy, the check that only `crates/rustleaks-ffi/src/node/sys.rs` declares foreign functions, the cargo-geiger inventory, pinned Miri and the `panic=abort` archive check |
 | `just fuzz-build` | Builds all nine cargo-fuzz targets from their locked manifests |
 | `just fuzz-smoke` | Runs short AddressSanitizer campaigns on copies of the reviewed seeds |
 | `just fuzz` | Runs private local fuzz campaigns and corpus operations (Unix) |
@@ -435,7 +435,7 @@ Untrusted pull request code never runs from `pull_request_target`,
 
 | When | Work |
 | --- | --- |
-| Pull request | `just ci`, the worktree self-scan, `just security` (cargo-deny, RustSec, locked cargo-vet, unsafe inventory, Miri and panic policy), `just fuzz-smoke` (builds and runs the fuzz targets), `just release-dry-run`, dependency review on graph changes, current stable and MSRV, and the native platform lanes. No pull request job gets secrets |
+| Pull request | `just ci`, the worktree self-scan, `just security` (cargo-deny, RustSec, locked cargo-vet, unsafe policy and inventory, foreign declarations, Miri and panic policy), `just fuzz-smoke` (builds and runs the fuzz targets), `just release-dry-run`, dependency review on graph changes, current stable and MSRV, and the native platform lanes. No pull request job gets secrets |
 | Nightly | Longer fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 120 seconds), newest allowed dependency resolution in a checkout that is not committed, and the worktree and history self-scan |
 | Weekly | The CI workflow on its weekly schedule runs every CI job, including `just security` and all native target lanes. `weekly.yml` runs slower fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 600 seconds), which keep the smoke input limits and do not run the deep profile, a Bazel coverage review, which measures ordinary tests, not fuzz coverage, and `cargo xtask pins check` (see [Pinned tools and downloads](dependencies.md#pinned-tools-and-downloads)). |
 | CodeQL and Scorecard | CodeQL runs on every pull request, on each push to `main` and weekly. OpenSSF Scorecard runs on each push to `main` and weekly |

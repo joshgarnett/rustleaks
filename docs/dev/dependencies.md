@@ -264,11 +264,13 @@ does not test its architecture-specific unsafe paths.
 
 ## Unsafe code in rustleaks-ffi
 
-`crates/rustleaks-ffi` is the C ABI that the Go and Python bindings call. A
-C ABI must read caller memory through raw pointers, so this crate is the one
-owned crate that allows unsafe Rust. Detection stays in safe
-`rustleaks-core` code. Allowing unsafe Rust in any other crate needs
-maintainer approval.
+`crates/rustleaks-ffi` is the C ABI that the Go and Python bindings call.
+With its `node` feature, the same crate is the Node-API addon of the Node
+package. A C ABI must read caller memory through raw pointers, and an addon
+must call Node-API functions and be called back by Node, so this crate is
+the one owned crate that allows unsafe Rust. Detection stays in safe
+`rustleaks-core` code. Allowing unsafe Rust in any other crate, or adding a
+dependency for the addon, such as napi-rs, needs maintainer approval.
 
 Rules for the crate:
 
@@ -280,14 +282,30 @@ Rules for the crate:
 - Exports use edition 2024 `#[unsafe(no_mangle)]`. Every body runs inside
   `catch_unwind`, which keeps a panic from aborting the host process, and the
   crate does not compile without `panic = "unwind"`.
-- Unsafe code only checks and reads caller pointers, writes out parameters,
-  turns handles into boxes and back, and marks the lists of views that a
-  handle owns as safe to share between threads. `src/harness.rs` is a safe
+- Outside the `node` module, unsafe code only checks and reads caller
+  pointers, writes out parameters, turns handles into boxes and back, and
+  marks the lists of views that a handle owns as safe to share between
+  threads. `src/harness.rs` is a safe
   Rust client of the ABI for the tests and the fuzz target; it marks its
   engine and cancel handle wrappers as safe to share between threads, as the
   ABI allows.
-- It has `publish = false` and adds no dependency: no `libc` and no
-  cbindgen. `include/rustleaks.h` is written by hand, and a unit test checks
+- The `node` module, the addon, uses unsafe code for these things only.
+  It calls the Node-API functions on the thread that Node called it on,
+  and copies bytes out of a typed array and into a new `ArrayBuffer`. It
+  turns job and handle pointers into boxes and back in the callbacks that
+  Node invokes: the native functions, the work and completion callbacks
+  and the finalizers. It pins its own image on macOS and Windows, and on
+  Windows it looks up the Node-API functions in the host process. The work
+  callback on a pool thread calls no Node function, and the part of a job
+  that it gets holds no Node handle and is `Send`. `src/node/pack.rs` and
+  `src/node/options.rs` are safe Rust and build without the feature.
+- Only `src/node/sys.rs` declares foreign functions: the Node-API
+  functions, written by hand from `node_api.h` and `js_native_api.h`, and
+  the few system functions of the image pin and the Windows lookup. A
+  Bazel test compares the Node-API declarations with the headers of each
+  pinned Node line.
+- It has `publish = false` and adds no dependency: no `libc`, no cbindgen
+  and no napi-rs. `include/rustleaks.h` is written by hand, and a unit test checks
   its function names, parameter types, constants and struct layouts against
   the Rust code.
 - Its fuzz target and test roots forbid unsafe code, with one exception:
@@ -306,15 +324,23 @@ Rules for the crate:
   `forbid(unsafe_code)` lint and review are the controls; the search
   catches unsafe code added by mistake.
 
-The Go `unsafe`, cgo and `syscall` code and the Python ctypes code under
-`bindings/` are part of the same reviewed boundary. Review them with the
-crate when the ABI changes.
+The Go `unsafe`, cgo and `syscall` code, the Python ctypes code and the
+TypeScript code of the Node package under `bindings/` are part of the same
+reviewed boundary. The TypeScript code checks every option and passes the
+addon only numbers, strings, typed arrays and handles, so no user getter
+or Proxy runs while native code holds a pointer. Review them with the
+crate when the ABI or the addon changes.
 
 The checks: `just security` requires every other owned crate root to forbid
-unsafe code, checks the lints of this crate's root and manifest, and runs
-selected tests of the crate under Miri. The `exports` fuzz target drives
-every export with valid pointers and arbitrary bytes, lengths, keys and
-values. See [Security checks](security-checks.md).
+unsafe code, and checks the lints of this crate's root and manifest. It
+fails when a Rust file other than `src/node/sys.rs` has a foreign block,
+and runs selected tests of the crate under Miri, the Node result packer
+tests among them. The search for foreign blocks reads source text. Every
+`extern` in code counts as one, except `extern crate` and the ABI of a
+function definition, such as `pub unsafe extern "C" fn`, or of a function
+pointer type. The `exports` fuzz target drives every export with valid
+pointers and arbitrary bytes, lengths, keys and values. See [Security
+checks](security-checks.md).
 
 ## Archive codec decision
 
