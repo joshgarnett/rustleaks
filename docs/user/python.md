@@ -214,8 +214,9 @@ order, as `Rule` values with `id`, `description`, `tags` and `keywords`.
 
 ## Options and defaults
 
-Every option is a keyword argument of `Engine`. `None`, the default, keeps
-the value of the native library.
+Every option is a keyword argument of `Engine`, except `path`, which only
+`scan` and `scan_text` take. `None`, the default, keeps the value of the
+native library.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -226,6 +227,7 @@ the value of the native library.
 | `decode_depth` | 0 | How many levels of base64, hex, percent and Unicode escapes to decode. 0 does not decode. |
 | `base64_mode` | `"compatible"` | `"compatible"` or `"extended"`, as `--base64-mode` in the [command reference](cli-reference.md). |
 | `redaction` | 0 | The percent of each secret to hide, from 0 to 100. See [Logging findings safely](#logging-findings-safely). |
+| `path` (scans only) | No path | The path that path rules and path allowlists test, a `str`, `bytes` or `os.PathLike` of at most 32,768 bytes. A longer path raises `ValueError`. See [Bytes, text and offsets](#bytes-text-and-offsets). |
 
 Three defaults differ from the `rustleaks` command:
 
