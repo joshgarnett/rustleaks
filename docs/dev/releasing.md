@@ -612,12 +612,17 @@ run sets its `attest` input, which adds the attestations described in step
    the Node process, and system libraries. These are glibc symbols with a
    version on GNU and only `libc.so` on musl. On macOS the only library is
    `/usr/lib/libSystem.B.dylib`, loaded once. On Windows only system DLLs
-   may be imported, and no C runtime DLL. Linux addons must bind at load, and GNU addons must never be
-   unloaded (`-z nodelete`). A macOS addon must have one `LC_UUID`. No addon
-   may define a C++ library symbol, and each runtime component that its
-   `THIRD_PARTY_NOTICES.txt` lists must match the symbols it defines: the
-   LLVM unwinder and compiler-rt CRT objects on Linux, and the glibc
-   nonshared `stat64` wrappers on GNU.
+   may be imported, and no C runtime DLL. A Windows addon imports no
+   `napi_` or `node_api_` function. Linux addons must bind at load, and GNU
+   addons must never be unloaded (`-z nodelete`). A macOS addon must have
+   one `LC_UUID`. No Linux or macOS addon may define a C++ library symbol,
+   and each runtime component that its `THIRD_PARTY_NOTICES.txt` lists must
+   match the symbols it defines: the LLVM unwinder and compiler-rt CRT
+   objects on Linux, and the glibc nonshared `stat64` wrappers on GNU. A
+   Windows DLL has no symbol table, because the linker writes the symbols
+   to the PDB, so the C++ symbol and runtime notice checks run only on
+   Linux and macOS. On Windows the MSVC runtime notice rests on the static
+   runtime (`+crt-static`) and on the import check.
 2. `cargo xtask bindings finish-wheel` turns the Bazel wheel into the
    release wheel. It adds the target's third-party license texts and
    notices from the native notice catalog (the same files the CLI archive
@@ -983,8 +988,9 @@ cannot keep "not found" for a version that is published later. It requires
 the dry run's integrity and the install fields of each tarball's own
 `package.json`: `os`, `cpu`, `libc`, `main`, `engines`, the dependencies and
 the license. It also requires the dist-tag, that `latest` names no
-pre-release, npm provenance, and that the public tarball URL serves the
-tested bytes. It asks again every 30 seconds for what is not public yet,
+pre-release, npm provenance that names
+`.github/workflows/publish-node.yml` of `joshgarnett/rustleaks` on
+`refs/heads/main`, and that the public tarball URL serves the tested bytes. It asks again every 30 seconds for what is not public yet,
 under one 30 minute deadline. It logs the status and the start of the body
 of each failed request, with each line prefixed so that it cannot act as a
 workflow command. A value that differs fails at once. It only reads, so use
