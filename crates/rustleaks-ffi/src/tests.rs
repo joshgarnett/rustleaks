@@ -7,10 +7,10 @@ use std::sync::OnceLock;
 use crate::abi::{
     ABI_VERSION, BUDGET_FINDING_RECORDS, BUDGET_NONE, ERROR_ABI_MISMATCH, ERROR_CLOSED,
     ERROR_CONFIG, ERROR_INPUT_TOO_LARGE, ERROR_INVALID_ARGUMENT, ERROR_PANIC, ERROR_RULE_SELECTION,
-    FindingView, MAX_PATH_BYTES, OPTION_ALLOW_COMMENTS, OPTION_MAX_FINDING_RECORDS, OPTION_MAX_INPUT_BYTES,
-    OPTION_SCAN_ON_CALLER_THREAD, OPTION_WORKERS, RuleView, SCAN_SET_ALL, SCAN_SET_DEADLINE,
-    SCAN_SET_MAX_FINDING_RECORDS, STATUS_OK, StatusView, TERMINATION_BUDGET, TERMINATION_CANCELLED,
-    TERMINATION_COMPLETE, TERMINATION_DEADLINE, UNLIMITED,
+    FindingView, MAX_PATH_BYTES, OPTION_ALLOW_COMMENTS, OPTION_MAX_FINDING_RECORDS,
+    OPTION_MAX_INPUT_BYTES, OPTION_SCAN_ON_CALLER_THREAD, OPTION_WORKERS, RuleView, SCAN_SET_ALL,
+    SCAN_SET_DEADLINE, SCAN_SET_MAX_FINDING_RECORDS, STATUS_OK, StatusView, TERMINATION_BUDGET,
+    TERMINATION_CANCELLED, TERMINATION_COMPLETE, TERMINATION_DEADLINE, UNLIMITED,
 };
 use crate::exports::{
     rustleaks_abi_version, rustleaks_cancel_free, rustleaks_cancel_new, rustleaks_cancel_set,
@@ -502,7 +502,9 @@ fn path_limit_is_inclusive_and_checked_before_the_input() {
     })
     .unwrap();
     let path = vec![b'p'; MAX_PATH_BYTES];
-    let outcome = engine.scan(b"TOKEN", Some(&scan_args(&path)), None).unwrap();
+    let outcome = engine
+        .scan(b"TOKEN", Some(&scan_args(&path)), None)
+        .unwrap();
     assert_eq!(outcome.findings.len(), 1);
     assert_eq!(outcome.findings[0].path, path);
 

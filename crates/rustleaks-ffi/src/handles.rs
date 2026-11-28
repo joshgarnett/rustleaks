@@ -1055,7 +1055,10 @@ mod tests {
             error.message(),
             "the path is 32769 bytes, more than the limit of 32768 bytes"
         );
-        assert_eq!(check_path_len(MAX_PATH_BYTES + 1).unwrap_err().kind(), ERROR_INVALID_ARGUMENT);
+        assert_eq!(
+            check_path_len(MAX_PATH_BYTES + 1).unwrap_err().kind(),
+            ERROR_INVALID_ARGUMENT
+        );
     }
 
     #[test]
