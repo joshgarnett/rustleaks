@@ -297,8 +297,9 @@ Rules for the crate:
   and the finalizers. It pins its own image on macOS and Windows, and on
   Windows it looks up the Node-API functions in the host process. The work
   callback on a pool thread calls no Node function, and the part of a job
-  that it gets holds no Node handle and is `Send`. `src/node/pack.rs` and
-  `src/node/options.rs` are safe Rust and build without the feature.
+  that it gets holds no Node handle and is `Send`. `src/node/pack.rs`,
+  `src/node/options.rs` and the fuzz harness in `src/node/harness.rs` are
+  safe Rust and build without the feature.
 - Only `src/node/sys.rs` declares foreign functions: the Node-API
   functions, written by hand from `node_api.h` and `js_native_api.h`, and
   the few system functions of the image pin and the Windows lookup. A
@@ -339,7 +340,9 @@ tests among them. The search for foreign blocks reads source text. Every
 `extern` in code counts as one, except `extern crate` and the ABI of a
 function definition, such as `pub unsafe extern "C" fn`, or of a function
 pointer type. The `exports` fuzz target drives every export with valid
-pointers and arbitrary bytes, lengths, keys and values. See [Security
+pointers and arbitrary bytes, lengths, keys and values. The `node_options`
+and `node_pack` fuzz targets drive the option slot reader and the result
+packer of the Node module without Node. See [Security
 checks](security-checks.md).
 
 ## Archive codec decision

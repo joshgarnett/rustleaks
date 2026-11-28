@@ -46,6 +46,8 @@ All other dependency decisions are bound to `Cargo.lock`.
 | `rustleaks-sources/fuzz` | `git_patch` | Patch parsing, quoting, renames, copies, binary changes, submodules, numbers and line endings |
 | `rustleaks-report/fuzz` | `template` | Template parsing, evaluation, escaping, output limits and repeat rendering |
 | `rustleaks-ffi/fuzz` | `exports` | The C ABI: pointer and length pairs, option keys and values, rule IDs, scan arguments, statuses and views |
+| `rustleaks-ffi/fuzz` | `node_options` | The Node option slots: `NaN`, infinities, negative, fractional and huge values, slot counts, path lengths and the time left |
+| `rustleaks-ffi/fuzz` | `node_pack` | The Node result buffer: its size before writing, the result limit before allocation, and every field read back |
 
 The default cargo-fuzz Clang setup provides AddressSanitizer. Campaigns run
 on Apple Silicon macOS locally and on `ubuntu-24.04` x86-64 in CI. Other
@@ -65,7 +67,7 @@ reproduced as possible state leakage or nondeterminism.
 
 ### Private local fuzz evidence
 
-`just fuzz-smoke` runs all eight targets with these defaults: 16 runs, 20
+`just fuzz-smoke` runs every target with these defaults: 16 runs, 20
 seconds per target, five seconds per input, 2,048 MiB RSS, and input limits of
 4 to 16 KiB. `RUSTLEAKS_FUZZ_RUNS` (at most 1,000,000) and
 `RUSTLEAKS_FUZZ_MAX_TOTAL_TIME` (at most 600) raise the run count and time.
@@ -315,6 +317,7 @@ and 256 entries.
 | Readers and Git | `reader_schedule`, `git_patch`, larger schedules and patches | Bounded reads, parser results, byte accounting |
 | Templates | `template`, report stress driver | Source, action and output limits, complete or structured failure |
 | C ABI | `exports`, seed replay test | Known status for every call, ranges inside the input, views copied before free |
+| Node addon | `node_options`, `node_pack`, seed replay test | Slot rules with the first invalid slot named, result size and limit, every packed field read back |
 
 ## Dependency review
 

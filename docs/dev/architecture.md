@@ -233,16 +233,17 @@ identify the product.
 
 1. Read and check the option in `bindings/node/src/options.ts`, and pass it
    to the addon as a number in an option slot. `src/node/options.rs` reads
-   the slots.
+   the slots, and the slot rules in `src/node/harness.rs` check them for
+   the `node_options` fuzz target.
 2. A new native function goes in `register` in `src/node/glue.rs` and in
    the `Addon` interface in `bindings/node/src/loader.ts`. A new Node-API
    function goes in the `node_api!` block of `src/node/sys.rs` and in
    `node_api.bzl`; a unit test checks that both name the same functions,
    and `node_api_signature_test` checks the signature against the Node
    headers.
-3. A change to the result buffer changes `src/node/pack.rs` and
-   `bindings/node/src/result.ts` together and raises `FORMAT_VERSION` and
-   `RESULT_FORMAT`.
+3. A change to the result buffer changes `src/node/pack.rs`, the layout
+   reader in `src/node/harness.rs` and `bindings/node/src/result.ts`
+   together and raises `FORMAT_VERSION` and `RESULT_FORMAT`.
 4. Add tests under `bindings/node/tests/`, document the option in
    `docs/user/node.md`, and run `bazelisk run //bindings/node:readme`.
 
