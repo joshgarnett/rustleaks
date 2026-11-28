@@ -109,6 +109,8 @@ finding counts that changed.
       and the version.
 - [ ] Every job passes. See
       [Non-publishing release candidate](#non-publishing-release-candidate).
+- [ ] The PEP 740 attestations of the dry run's wheels pass the [check
+      before publishing](#checking-the-pep-740-attestations-before-publishing).
 - [ ] The CodeQL run for the candidate's push to `main` is green.
 
 ### 4. Ask for approval
@@ -170,9 +172,13 @@ crates.io credential.
       Homebrew and Scoop install jobs of `Update Package Managers` pass,
       and its push job updated both repositories.
 - [ ] The `verify` job of `Publish Go Module` passes: the Go checksum
-      database has the dry run's hashes for all nine modules.
+      database has the dry run's hashes for all nine modules. If it fails
+      because a module is still missing, wait 30 minutes and use "Re-run
+      failed jobs"; never start a new run. Announce the Go version only
+      after `verify` passes.
 - [ ] `Publish Python Package` found all eight wheels on PyPI with the dry
-      run's SHA-256.
+      run's SHA-256, each with PEP 740 provenance from
+      `publish-python.yml`.
 - [ ] On a clean machine, `go get github.com/joshgarnett/rustleaks-go@vVERSION`
       and `python -m pip install rustleaks==PYTHON_VERSION`, with the
       [Python version](#python-version), install the release, and a scan
@@ -304,8 +310,10 @@ x86_64 musl binary must be a static PIE. Rust's `aarch64-unknown-linux-musl`
 target links a static executable that is not PIE (`ET_EXEC`), so the check
 requires only static linking there and accepts either type.
 
-For macOS binaries the same check requires a thin 64-bit Mach-O executable
-for the target's CPU with one `LC_UUID` load command. dyld on recent macOS
+For macOS binaries the same check requires a thin 64-bit little-endian
+Mach-O executable for the target's CPU whose load commands fill exactly
+the `sizeofcmds` that its header names, with one `LC_UUID` load command.
+dyld on recent macOS
 refuses to start an executable that is linked against a recent SDK and has
 no UUID, and the hosted macOS runners do not enforce that, so a binary
 without one passes every smoke test there. The hermetic `ld64.lld` derives
@@ -314,8 +322,11 @@ the same UUID and stay byte identical. No build difference is normalized.
 
 The native Linux and macOS CI lanes run the same check,
 `release-artifact check-executable`, on their CLI build, and the macOS
-release lanes run it on the first build before the smoke test. The bindings
-dry run applies the `LC_UUID` check to the installed macOS library.
+release lanes run it on the first build before the smoke test.
+`release-artifact verify` runs it again on the executable inside the
+archive, so the published bundle that `release.yml` downloads is checked
+too. The bindings dry run applies the `LC_UUID` check to the installed
+macOS library.
 
 #### Linux packages
 
@@ -369,7 +380,7 @@ when Visual Studio or the MSVC major version changes.
 Provider identities are bound into the signed notice index and the release
 manifest. The raw Windows evidence is kept as
 `runtime-provider-evidence-<target>-<candidate>`, next to the nine releasable
-bundles. It is not one of the 67 public release assets. Public verification
+bundles. It is not one of the 69 public release assets. Public verification
 checks the portable evidence without a Microsoft toolchain.
 
 #### GNU corresponding source
@@ -401,8 +412,11 @@ download replacement inputs. The two GNU lanes must produce the same source
 archive. Public verification on GNU targets downloads the source archive and
 relink proof and checks their bindings before it extracts or runs the
 executable. Publication keeps one source archive and both relink proofs. With
-the four Linux packages, a release has 67 public assets. Changed source or
-runtime evidence needs new release checks and a new dry run.
+the four Linux packages and the two binding files
+`rustleaks-bindings-<version>.SHA256SUMS` and
+`rustleaks-bindings-<version>.attestation.jsonl`, a release has 69 public
+assets. Changed source or runtime evidence needs new release checks and a
+new dry run.
 
 ### Approval packet
 
@@ -450,14 +464,18 @@ release package; a branch package does not replace it.
 For an approved `<version>`, the tag is `v<version>` and the release name is
 `Rustleaks <version>`. Dispatch `Publish GitHub Release` from `release.yml`
 with the same candidate, version and dry run ID. Its protected `release` job
-downloads all nine kept artifacts, checks package and native checksums,
-manifests, SBOMs, provenance and attestations again, then creates the
-release. A version with a pre-release suffix, such as `0.2.0-rc.1`, becomes
-a GitHub pre-release. For any other version, GitHub decides from the
+downloads the kept source package, the eight target bundles and the binding
+packages artifact, checks package, native and binding checksums, manifests,
+SBOMs, provenance and attestations again, then creates the release. A
+version with a pre-release suffix, such as `0.2.0-rc.1`, becomes a GitHub
+pre-release. For any other version, GitHub decides from the
 version and date whether it becomes the latest release, so a fix for an
 older release line may not become the latest. It
-attaches the source package evidence and the evidence for all eight targets.
-It does not rebuild anything.
+attaches the source package evidence, the evidence for all eight targets,
+and `rustleaks-bindings-VERSION.SHA256SUMS` with its attestation bundle
+`rustleaks-bindings-VERSION.attestation.jsonl`, so users can check a wheel
+or native library (see [Binding packages](#binding-packages)). It does not
+rebuild anything.
 
 Afterwards the workflow runs a read-only verification on all eight native
 targets. Each job downloads its seven public assets, and on the glibc
@@ -529,8 +547,8 @@ module and the Python package of a pre-release are published as usual.
 `Binding Packages` builds and checks the Go and Python packages of one
 commit. The release dry run and the weekly workflow call it, and it can run
 by hand. It publishes nothing and uses no credential. Only the release dry
-run sets its `attest` input, which adds a build provenance attestation of
-the checksums.
+run sets its `attest` input, which adds the attestations described in step
+4.
 
 1. On each native lane it builds `//release/native:all` and
    `//release/python:wheel` with the lane's `release-bindings-*` config from
@@ -562,14 +580,33 @@ the checksums.
    `cargo xtask bindings go-proxy` writes a file-based Go module proxy of
    the nine modules and their `go.sum` lines in `hashes.txt`.
 4. The job keeps the layout (`rustleaks-go/`), the proxy (`proxy/`), the
-   eight wheels (`wheels/`) and `SHA256SUMS` as the artifact
-   `rustleaks-bindings-<version>-packages`. `SHA256SUMS` lists every other
-   file of the artifact. When `attest` is set, the job attests `SHA256SUMS`
-   with `actions/attest-build-provenance` and keeps the bundle as
-   `SHA256SUMS.attestation.jsonl`. The dry run jobs below check every
-   checksum and that the artifact holds no file that `SHA256SUMS` does not
-   list. The publish workflows also check the attestation. Weekly and
-   manual runs make no attestation.
+   eight wheels (`wheels/`), `files/` and `SHA256SUMS` as the artifact
+   `rustleaks-bindings-<version>-packages`.
+   `files/rustleaks-bindings-<version>.SHA256SUMS` lists the 16 files that
+   users get: each wheel by its file name, and each Go module's static
+   library or compressed DLL by its path in the module, such as
+   `lib/linux-amd64/native/librustleaks_ffi.a`. When `attest` is set, the
+   job:
+   - attests every file of that list as its own subject with
+     `actions/attest-build-provenance` (`subject-checksums`), checks each
+     file against the attestation, and keeps the bundle as
+     `files/rustleaks-bindings-<version>.attestation.jsonl`;
+   - signs each wheel with `actions/attest` and the PyPI publish predicate
+     `https://docs.pypi.org/attestations/publish/v1`, one attestation per
+     wheel, as `Publish Python Package` does. It keeps each Sigstore bundle
+     as `pypi-attestations/<wheel>.sigstore.json` and converts it with
+     `release/python/upload.py attestation`, which checks its subject,
+     predicate and signer. PyPI accepts only the attestations that
+     `Publish Python Package` makes; these exist for the [check
+     before publishing](#checking-the-pep-740-attestations-before-publishing).
+
+   Then it writes `SHA256SUMS`, which lists every other file of the
+   artifact, the bundles above included. When `attest` is set, the job
+   attests `SHA256SUMS` with `actions/attest-build-provenance` and keeps the
+   bundle as `SHA256SUMS.attestation.jsonl`. The dry run jobs below check
+   every checksum and that the artifact holds no file that `SHA256SUMS` does
+   not list. The publish workflows and `release.yml` also check the
+   attestation. Weekly and manual runs make no attestation.
 5. On each native lane, `cargo xtask bindings dry-run` builds a Go program
    from that proxy with the Bazel-pinned Go SDK and the lane's C compiler
    (`musl-gcc` with `-tags musl` and static linking on musl, no cgo on
@@ -632,6 +669,46 @@ release version, and the package compares the PEP 440 form of it with
 `__version__`. The Go module, its tags and the GitHub release use the
 release version itself, such as `v0.3.0-alpha.1`.
 
+#### Checking the PEP 740 attestations before publishing
+
+PyPI verifies an attestation only at upload, and rejects a wheel whose
+attestation fails, which can leave a release with only some of its files.
+So check the dry run's attestations before you ask for the PyPI approval.
+The dry run signs them with the identity of `bindings.yml`, not
+`publish-python.yml`, so this checks the bundle format, the conversion and
+the signature, not PyPI's publisher match. The check needs network access:
+it downloads the dry run artifact, and the verifier fetches the Sigstore
+trust root.
+
+Run the verifier from a scratch virtual environment outside the
+repository. It is not a repository dependency. From the repository root,
+with the dry run ID and versions of the candidate:
+
+```sh
+DRY_RUN_ID=12345678901
+VERSION=0.3.0-alpha.1
+PYTHON_VERSION=0.3.0a1
+SCRATCH="$(mktemp -d)"
+gh run download "${DRY_RUN_ID}" --repo joshgarnett/rustleaks \
+  --name "rustleaks-bindings-${VERSION}-packages" --dir "${SCRATCH}/packages"
+IDENTITY=https://github.com/joshgarnett/rustleaks/.github/workflows/bindings.yml@refs/heads/main
+for wheel in "${SCRATCH}"/packages/wheels/rustleaks-"${PYTHON_VERSION}"-*.whl; do
+  python3 -I release/python/upload.py attestation "${wheel}" \
+    "${SCRATCH}/packages/pypi-attestations/$(basename "${wheel}").sigstore.json" \
+    "${IDENTITY}" > "${wheel}.publish.attestation"
+done
+python3 -m venv "${SCRATCH}/venv"
+"${SCRATCH}/venv/bin/python" -m pip install pypi-attestations==0.0.31
+"${SCRATCH}/venv/bin/pypi-attestations" verify attestation \
+  --identity "${IDENTITY}" "${SCRATCH}"/packages/wheels/*.whl
+```
+
+`upload.py` needs Python 3.11 or later. The verifier must print `OK` for
+all eight wheels. It checks the Sigstore signature, certificate and
+transparency log entry, and that the statement names the wheel's file name
+and SHA-256 with the PyPI publish predicate. If it fails, fix the conversion
+or the signing before any upload.
+
 ### Publishing the Go and Python packages
 
 Publish the binding packages of a version only after its
@@ -661,7 +738,26 @@ in an empty repository. It commits the layout as the
 `rustleaks-packaging` App, and pushes the commit, the `vVERSION` tag and the
 eight `lib/<platform>/vVERSION` tags in one atomic push. The `verify` job then
 waits for the Go checksum database and compares its hashes for all nine
-modules with the dry run's `hashes.txt`. The README and CONTRIBUTING files
+modules with the dry run's `hashes.txt`.
+
+The first lookup of a new version makes the Go module mirror fetch it, and
+the mirror keeps a failed fetch, a 404 or 410, for up to about 30 minutes.
+So `verify` asks for each module once, then asks again only for the
+missing ones every 30 seconds, for up to 45 minutes. It logs the module,
+the HTTP status and the response body of each failed lookup. A hash that
+differs from the dry run fails at once. The job only reads, so:
+
+- Fix a `verify` that failed on missing modules with "Re-run failed
+  jobs" after 30 minutes. That reruns only `verify`. Never start a new run
+  of the workflow: its `check` job refuses a version that has tags.
+- Before the workflow has pushed the tags, nobody may run `go get` or
+  `go list -m` for the new version or open its pkg.go.dev page, because
+  that request is what makes the mirror cache the version as missing.
+- Do not announce the Go version before `verify` passes. Until then, a user
+  can get it with `GOPROXY=direct` and
+  `GONOSUMDB=github.com/joshgarnett/rustleaks-go`.
+
+The README and CONTRIBUTING files
 of `rustleaks-go` come from `release/go/`; they say that the repository is a
 published copy and that issues and pull requests go to this repository.
 
@@ -685,17 +781,36 @@ To withdraw a bad Go version, add a `retract` directive to
 `go.mod`. Then release a new version.
 
 `Publish Python Package` runs in the protected `release` environment with
-`id-token: write`. Its `version` input is the release version, such as
-`0.3.0-alpha.1`. It requires that `Cargo.toml` names that version, and takes
-the [Python version](#python-version), such as `0.3.0a1`, from
-`bindings/python/pyproject.toml` for the wheel file names and the PyPI
-release. It exchanges the GitHub identity token for a short-lived
-PyPI upload token (PyPI trusted publishing). `release/python/upload.py
-upload` then uploads each wheel with every core metadata field of the wheel
-in the form, because PyPI creates the release metadata from the first
-upload's form and never changes it. The last step checks each file's SHA-256
-and the release's `requires_python`, summary and license expression on
-PyPI. Before the first upload, the maintainer must register this
+`id-token: write` and `attestations: write`. Its `version` input is the
+release version, such as `0.3.0-alpha.1`. It requires that `Cargo.toml`
+names that version and that `bindings/python/pyproject.toml` holds its
+[Python version](#python-version), such as `0.3.0a1`, which it uses for the
+wheel file names and the PyPI release. It signs a PEP 740 publish
+attestation of each wheel with `actions/attest`, one per wheel, with the
+predicate type `https://docs.pypi.org/attestations/publish/v1` and an empty
+predicate. Before the first upload, `release/python/upload.py attestation`
+converts every bundle and checks that its one subject is the wheel's file
+name and SHA-256 and that its certificate names
+`publish-python.yml@refs/heads/main`, so a bad bundle stops the workflow
+before any file is on PyPI. It then exchanges the GitHub identity token for
+a short-lived PyPI upload token (PyPI trusted publishing).
+`release/python/upload.py upload` uploads each wheel with every core
+metadata field of the wheel in the form, because PyPI creates the release
+metadata from the first upload's form and never changes it, and with the
+wheel's attestation in the `attestations` field. It has no way to upload a
+wheel without an attestation, and PyPI rejects an upload whose attestation
+it cannot verify against the trusted publisher. The last step checks each
+file's SHA-256, the release's `requires_python`, summary and license
+expression, and that the simple index lists a provenance object from
+`joshgarnett/rustleaks` and `publish-python.yml` for each wheel.
+
+PyPI shows a warning when a release has attestations for only some files,
+or when a project stops uploading them or changes the publishing workflow.
+Keep the workflow file name and repository, and upload every file of a
+release with its attestation. A file name can never be uploaded again, so
+a release without attestations keeps that state.
+
+Before the first upload, the maintainer must register this
 repository, the workflow file `publish-python.yml` and the environment
 `release` as a trusted publisher of the PyPI project `rustleaks`; that is a
 separate approval.

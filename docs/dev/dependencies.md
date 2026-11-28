@@ -39,6 +39,18 @@ that enforce this policy are in [Security checks](security-checks.md).
 The Go package in `bindings/go/` uses only the Go standard library. No Go
 program, Gitleaks or other executable oracle is in the dependency graph.
 
+GitHub workflows use only external actions pinned to a full commit SHA,
+with the release tag in a comment. Adding or updating an action needs
+maintainer approval, like any other dependency. The release workflows use
+`actions/attest-build-provenance` for build provenance and `actions/attest`
+for the PyPI publish attestations of the wheels (PEP 740), in
+`publish-python.yml` and in the release dry run. `actions/attest` is the
+action that `actions/attest-build-provenance` wraps; the pinned
+`actions/attest-build-provenance` v4.2.2 runs `actions/attest` v4.2.1, and
+the workflows pin `actions/attest` v4.2.2. `release/python/upload.py`
+turns its Sigstore bundles into PyPI's attestation format with the Python
+standard library, without `pypi-attestations` or `sigstore`.
+
 ## Core dependencies
 
 ### Regex
@@ -235,8 +247,12 @@ Rules for the crate:
   `release/`. This search reads source text. It catches the `unsafe`
   keyword, unsafe attributes, assembly macros and includes of non-Rust files
   as written, but not a macro renamed with `use ... as` or passed through
-  another macro. The compiler's `forbid(unsafe_code)` lint and review are
-  the controls; the search catches unsafe code added by mistake.
+  another macro. It also does not follow an include. It accepts a literal
+  `.rs` target of `include!` or `#[path]` as written. So it does not read a
+  target in `crates/rustleaks-ffi`, a target outside `crates/`, `bazel/`,
+  `bindings/` and `release/`, or a file named only `.rs`. The compiler's
+  `forbid(unsafe_code)` lint and review are the controls; the search
+  catches unsafe code added by mistake.
 
 The Go `unsafe`, cgo and `syscall` code and the Python ctypes code under
 `bindings/` are part of the same reviewed boundary. Review them with the

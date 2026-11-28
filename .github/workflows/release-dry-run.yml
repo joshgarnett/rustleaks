@@ -56,7 +56,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "${CANDIDATE}"
           git fetch --no-tags origin main
           test "$(git rev-parse origin/main)" = "${CANDIDATE}"
-          test -z "$(git status --short)"
+          status="$(git status --short)"
+          test -z "${status}"
           actual_version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "rustleaks-core") | .version')"
           test "${actual_version}" = "${EXPECTED_VERSION}"
       - name: Confirm no publication credentials are present
@@ -733,7 +734,8 @@ jobs:
   bindings:
     name: Binding packages
     needs: candidate
-    # The layout job attests the checksums of the binding packages.
+    # The layout job attests the checksums of the binding packages, each
+    # wheel and native library, and each wheel for the PEP 740 check.
     permissions:
       actions: read
       attestations: write

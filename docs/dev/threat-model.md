@@ -292,8 +292,18 @@ See [Using rustleaks-core](../user/library.md#review-records).
 - Local caches are not a trust boundary for release provenance.
 - Native profile and fuzz evidence is specific to the host and workload.
 - Remote cache and untrusted CI execution policy are release requirements.
-- Only artifact builders get attestation permission. Publication jobs get
+- Only artifact builders get attestation permission, with one exception:
+  the PyPI job of `publish-python.yml` has `attestations: write` beside
+  `id-token: write`, because PyPI accepts a wheel's PEP 740 attestation
+  only from the workflow of its trusted publisher. In that job the pinned
+  `actions/attest` signs each wheel before the job asks PyPI for an upload
+  token, and the same job could ask for one. Other publication jobs get
   only what their action needs.
+- A PEP 740 attestation says that `publish-python.yml` in this repository
+  uploaded the wheel. It does not say how the wheel was built; the build
+  provenance attestation of the wheel, made by `bindings.yml` in the
+  release dry run, does. Neither says that the code is safe, and pip does
+  not check either one.
 - The packaging App key is the only stored workflow secret. Anyone who can
   approve a `release` environment job can push to the tap and bucket, which
   changes what `brew install` and `scoop install` give users. The job that
