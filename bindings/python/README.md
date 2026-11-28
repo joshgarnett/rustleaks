@@ -87,7 +87,10 @@ comment is outside the scanned bytes and does not change the result.
 means that the whole input was scanned and nothing was found. `usage` is a
 `Usage` value with what the scan used, in the units of the
 [budgets](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#budgets-timeouts-and-cancellation). A scan that stops early
-raises an error instead; see [Errors](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#errors).
+raises an error instead; see [Errors](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#errors). A `ScanResult` has no
+truth value: `if engine.scan(data):` and `bool(result)` raise
+`TypeError`, because a result is never empty. Test `result.findings`
+instead.
 
 ## Scanning files and folders
 

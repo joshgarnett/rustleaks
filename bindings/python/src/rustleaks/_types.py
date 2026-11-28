@@ -167,11 +167,20 @@ class ScanResult:
     early raises an ``IncompleteScanError`` instead, so a ``ScanResult``
     never holds partial findings.
 
-    A result cannot be pickled, because its findings hold secrets.
+    A result cannot be pickled, because its findings hold secrets. A result
+    has no truth value: ``bool(result)`` and ``if result:`` raise
+    ``TypeError``, because a result is never empty. Test
+    ``result.findings``.
     """
 
     findings: tuple[Finding, ...]
     usage: Usage
+
+    def __bool__(self) -> NoReturn:
+        raise TypeError(
+            "a rustleaks ScanResult has no truth value; test result.findings, "
+            "which is empty when the scan found nothing"
+        )
 
     def __reduce_ex__(self, protocol: object) -> NoReturn:
         raise TypeError("cannot pickle a rustleaks ScanResult, because its findings hold secrets")

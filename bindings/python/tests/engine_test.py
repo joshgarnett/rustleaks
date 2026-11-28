@@ -497,6 +497,18 @@ class ScanResultTest(unittest.TestCase):
         self.assertIs(copy.copy(result), result)
         self.assertIs(copy.deepcopy(result), result)
 
+    def test_no_truth_value(self) -> None:
+        # Code written for the list that scan returned before would read a
+        # result as true even with no findings, so it raises instead.
+        with rustleaks.Engine(config=MARKER_CONFIG) as engine:
+            for result in (engine.scan(b"nothing"), engine.scan(marker_input())):
+                with self.assertRaises(TypeError) as caught:
+                    bool(result)
+                self.assertIn("test result.findings", str(caught.exception))
+                with self.assertRaises(TypeError):
+                    if result:
+                        pass
+
 
 class CheckOrderTest(unittest.TestCase):
     """A scan with several faults raises the first in this order: argument

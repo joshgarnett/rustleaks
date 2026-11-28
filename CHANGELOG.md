@@ -25,7 +25,9 @@
   list. `result.findings` is a tuple of the findings, and `result.usage` is
   a `Usage` with what the scan used. Replace `for f in engine.scan(data)`
   with `for f in engine.scan(data).findings`, and compare with `()` instead
-  of `[]`.
+  of `[]`. A `ScanResult` has no truth value: `if engine.scan(data):` and
+  `bool(result)` raise `TypeError`, instead of being true for every scan.
+  Test `result.findings`.
 - The Python `path` argument also takes `bytes` and `os.PathLike[bytes]`,
   so path rules and path allowlists work for file names that are not valid
   UTF-8. Findings report such a path as `bytes`. A `str` path is still
