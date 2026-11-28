@@ -14,6 +14,12 @@ py_library(
     imports = ["src"],
 )
 
+# The example programs. The package tests run each one.
+filegroup(
+    name = "examples",
+    srcs = glob(["examples/*.py"]),
+)
+
 # Pull requests test the oldest and newest supported CPython versions.
 _PYTHON_VERSIONS = [
     "3.12",
@@ -31,6 +37,7 @@ _NAMES = ["python_" + version.replace(".", "_") for version in _PYTHON_VERSIONS]
         srcs = glob(["tests/*.py"]),
         data = [
             "README.md",
+            ":examples",
             "pyproject.toml",
             "//:docs/user/python.md",
             "//crates/rustleaks-eval:binding_reference",
@@ -42,6 +49,7 @@ _NAMES = ["python_" + version.replace(".", "_") for version in _PYTHON_VERSIONS]
         env = {
             "RUSTLEAKS_TEST_CORPUS": "$(rlocationpaths //testdata:bindings)",
             "RUSTLEAKS_TEST_DOCS": "$(rlocationpath README.md) $(rlocationpath //:docs/user/python.md)",
+            "RUSTLEAKS_TEST_EXAMPLES": "$(rlocationpaths :examples)",
             "RUSTLEAKS_TEST_HEADER": "$(rlocationpath //crates/rustleaks-ffi:header)",
             "RUSTLEAKS_TEST_LIBRARY": "$(rlocationpaths //crates/rustleaks-ffi:rustleaks_ffi_shared)",
             "RUSTLEAKS_TEST_PYPROJECT": "$(rlocationpath pyproject.toml)",
