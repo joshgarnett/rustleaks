@@ -240,7 +240,7 @@ func (e *Engine) Rules() []Rule {
 }
 
 // Workers returns how many scans of the engine can run at once. See
-// [WithWorkers].
+// [WithWorkers]. A nil engine returns 0.
 func (e *Engine) Workers() int {
 	if e == nil {
 		return 0
@@ -250,7 +250,7 @@ func (e *Engine) Workers() int {
 
 // MaxInputBytes returns the largest input the engine scans, in bytes, or
 // [Unlimited]. See [WithMaxInputBytes]. It keeps working after
-// [Engine.Close].
+// [Engine.Close]. A nil engine returns 0.
 func (e *Engine) MaxInputBytes() uint64 {
 	if e == nil {
 		return 0
