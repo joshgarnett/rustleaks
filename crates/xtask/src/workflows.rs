@@ -1139,10 +1139,19 @@ fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), Stri
 
 /// Checks `release/node/verify_public.sh`: it reads each package document,
 /// never a version URL, compares integrity, install fields and the public
-/// tarball with the tested one, and retries under one deadline with logs
-/// that cannot act as workflow commands.
+/// tarball with the tested one, requires provenance from `publish-node.yml`
+/// on `main`, and retries under one deadline with logs that cannot act as
+/// workflow commands.
 fn validate_npm_registry_check(source: &str) -> Result<(), String> {
     for required in [
+        "echo \"::stop-commands::${resume}\"",
+        "trap 'rm -rf \"${work}\"; echo \"::${resume}::\"' EXIT",
+        "printf '%s' \"$1\" | LC_ALL=C tr -c '[:print:]' '?'",
+        "expected_workflow='[{\"repository\":\"https://github.com/joshgarnett/rustleaks\",\"path\":\".github/workflows/publish-node.yml\",\"ref\":\"refs/heads/main\"}]'",
+        "if [[ \"${attestations_url}\" != \"${registry}/-/npm/v1/attestations/\"* ]]; then",
+        "select(.predicateType == \"https://slsa.dev/provenance/v1\")",
+        "| .predicate.buildDefinition.externalParameters.workflow\n      | {repository, path, ref}]'",
+        "if [[ \"${workflow}\" != \"${expected_workflow}\" ]]; then",
         "set -euo pipefail",
         "\"${registry}/${name/\\//%2f}\")\" || status=",
         "'.versions[$version] != null'",
@@ -2752,6 +2761,13 @@ mod tests {
                 "deadline=$((SECONDS + 30 * 60))",
                 "deadline=$((SECONDS + 30))",
             ),
+            (
+                "if [[ \"${workflow}\" != \"${expected_workflow}\" ]]; then",
+                "if false; then",
+            ),
+            ("\"ref\":\"refs/heads/main\"", "\"ref\":\"refs/heads/next\""),
+            ("echo \"::stop-commands::${resume}\"", "true"),
+            ("LC_ALL=C tr -c '[:print:]' '?'", "cat"),
         ] {
             assert!(script.contains(before), "verify_public.sh omits {before:?}");
             assert!(validate_npm_registry_check(&script.replacen(before, after, 1)).is_err());

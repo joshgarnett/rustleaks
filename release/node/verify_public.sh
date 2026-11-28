@@ -15,14 +15,17 @@
 #   dependencies, to equal the tarball's own package.json;
 # - the dist-tag TAG to name the version, and `latest` never to name a
 #   pre-release;
-# - npm provenance; and
+# - npm provenance whose workflow is publish-node.yml of
+#   joshgarnett/rustleaks on refs/heads/main; and
 # - the public tarball URL to serve the tested bytes.
 #
 # A version that is not listed yet, or a tarball URL that does not answer
 # yet, is asked again every 30 seconds under one 30 minute deadline. A value
 # that differs fails at once. Every failed request is logged with its status
 # and the start of its body, each line prefixed so that it cannot act as a
-# workflow command. The script only reads, so a rerun is safe.
+# workflow command. A registry value in a message has its control characters
+# replaced, and in GitHub Actions workflow commands are off while the script
+# runs. The script only reads, so a rerun is safe.
 
 set -euo pipefail
 
@@ -35,7 +38,15 @@ if [[ "$#" -eq 0 ]]; then
 fi
 
 work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+# Text from the registry cannot start a workflow command: commands stay off
+# until the script ends.
+if [[ "${GITHUB_ACTIONS:-}" = true ]]; then
+  resume="$(openssl rand -hex 16)"
+  echo "::stop-commands::${resume}"
+  trap 'rm -rf "${work}"; echo "::${resume}::"' EXIT
+else
+  trap 'rm -rf "${work}"' EXIT
+fi
 registry=https://registry.npmjs.org
 curl_flags=(--silent --show-error --user-agent rustleaks-release-verifier/0.1
   --connect-timeout 20 --max-time 120)
@@ -49,6 +60,15 @@ log_failure() {
     echo
   fi
 }
+
+# A registry value for a message, on one line, with every byte that is not
+# printable ASCII replaced by '?'.
+shown() {
+  printf '%s' "$1" | LC_ALL=C tr -c '[:print:]' '?'
+}
+
+# The workflow that the provenance of every version must name.
+expected_workflow='[{"repository":"https://github.com/joshgarnett/rustleaks","path":".github/workflows/publish-node.yml","ref":"refs/heads/main"}]'
 
 # The fields that npm reads to install a package, from a manifest.
 install_fields() {
@@ -85,7 +105,7 @@ while true; do
     integrity="$(jq -r '.dist.integrity' <<<"${published}")"
     if [[ "${integrity}" != "${expected}" ]]; then
       printf '%s@%s: the registry has integrity %s, the tested tarball %s\n' \
-        "${name}" "${version}" "${integrity}" "${expected}" >&2
+        "${name}" "${version}" "$(shown "${integrity}")" "${expected}" >&2
       exit 1
     fi
     if [[ "$(install_fields <<<"${published}")" != "$(install_fields <<<"${manifest}")" ]]; then
@@ -95,13 +115,13 @@ while true; do
     fi
     tagged="$(jq -r --arg tag "${tag}" '.["dist-tags"][$tag] // ""' "${document}")"
     if [[ "${tagged}" != "${version}" ]]; then
-      printf '%s: dist-tag %s names %s, not %s yet\n' "${name}" "${tag}" "${tagged}" "${version}"
+      printf '%s: dist-tag %s names %s, not %s yet\n' "${name}" "${tag}" "$(shown "${tagged}")" "${version}"
       missing+=("${tarball}")
       continue
     fi
     latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
     if [[ "${latest}" == *-* ]]; then
-      printf '%s: dist-tag latest names the pre-release %s\n' "${name}" "${latest}" >&2
+      printf '%s: dist-tag latest names the pre-release %s\n' "${name}" "$(shown "${latest}")" >&2
       exit 1
     fi
     provenance="$(jq -r '.dist.attestations.provenance.predicateType // ""' <<<"${published}")"
@@ -109,9 +129,36 @@ while true; do
       printf '%s@%s: the registry lists no npm provenance\n' "${name}" "${version}" >&2
       exit 1
     fi
+    attestations_url="$(jq -r '.dist.attestations.url // ""' <<<"${published}")"
+    if [[ "${attestations_url}" != "${registry}/-/npm/v1/attestations/"* ]]; then
+      printf '%s@%s: the attestation URL %s is not on %s\n' \
+        "${name}" "${version}" "$(shown "${attestations_url}")" "${registry}" >&2
+      exit 1
+    fi
+    attestations="${work}/attestations.json"
+    rm -f "${attestations}"
+    status="$(curl "${curl_flags[@]}" --header 'Accept: application/json' \
+      --output "${attestations}" --write-out '%{http_code}' \
+      "${attestations_url}")" || status="${status:-000} (curl exit $?)"
+    if [[ "${status}" != 200 ]]; then
+      log_failure "$(shown "${attestations_url}")" "${status}" "${attestations}"
+      missing+=("${tarball}")
+      continue
+    fi
+    # The SLSA provenance names the workflow that published the version.
+    workflow="$(jq -c '[.attestations[]
+      | select(.predicateType == "https://slsa.dev/provenance/v1")
+      | .bundle.dsseEnvelope.payload | @base64d | fromjson
+      | .predicate.buildDefinition.externalParameters.workflow
+      | {repository, path, ref}]' "${attestations}")" || workflow=unreadable
+    if [[ "${workflow}" != "${expected_workflow}" ]]; then
+      printf '%s@%s: the npm provenance names the workflows %s, not %s\n' \
+        "${name}" "${version}" "$(shown "${workflow}")" "${expected_workflow}" >&2
+      exit 1
+    fi
     url="$(jq -r '.dist.tarball' <<<"${published}")"
     if [[ "${url}" != "${registry}/"* ]]; then
-      printf '%s@%s: the tarball URL %s is not on %s\n' "${name}" "${version}" "${url}" "${registry}" >&2
+      printf '%s@%s: the tarball URL %s is not on %s\n' "${name}" "${version}" "$(shown "${url}")" "${registry}" >&2
       exit 1
     fi
     download="${work}/download.tgz"
@@ -119,15 +166,15 @@ while true; do
     status="$(curl "${curl_flags[@]}" --location --output "${download}" --write-out '%{http_code}' \
       "${url}")" || status="${status:-000} (curl exit $?)"
     if [[ "${status}" != 200 ]]; then
-      log_failure "${url}" "${status}" "${download}"
+      log_failure "$(shown "${url}")" "${status}" "${download}"
       missing+=("${tarball}")
       continue
     fi
     if ! cmp -s "${download}" "${tarball}"; then
-      printf '%s serves other bytes than the tested tarball\n' "${url}" >&2
+      printf '%s serves other bytes than the tested tarball\n' "$(shown "${url}")" >&2
       exit 1
     fi
-    printf '%s@%s: the registry serves the tested tarball, tagged %s, with provenance\n' \
+    printf '%s@%s: the registry serves the tested tarball, tagged %s, with provenance from publish-node.yml\n' \
       "${name}" "${version}" "${tag}"
   done
   if [[ "${#missing[@]}" -eq 0 ]]; then
