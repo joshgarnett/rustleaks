@@ -60,7 +60,8 @@ test("the guide's JavaScript examples run", async () => {
 
 test("the README is the generated guide", () => {
   const current = fs.readFileSync(docPath("README.md"), "utf8");
-  assert.equal(current, readme.render(guide), "bindings/node/README.md is out of date; run bazelisk run //bindings/node:readme");
+  // A plain check, so that a failure prints the fix, not both files.
+  assert.ok(current === readme.render(guide), "bindings/node/README.md is out of date; run bazelisk run //bindings/node:readme");
   // The package's README is the same file.
   assert.equal(fs.readFileSync(path.join(packageDir, "README.md"), "utf8"), current);
 });
