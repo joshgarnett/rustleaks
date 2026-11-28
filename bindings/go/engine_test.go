@@ -334,7 +334,9 @@ func TestLibraryInputLimitCheck(t *testing.T) {
 	e.maxInput = Unlimited
 	_, err := e.ScanString(context.Background(), "12345")
 	var tooLarge *InputTooLargeError
-	if !errors.As(err, &tooLarge) || tooLarge.Size != 5 || !errors.Is(err, ErrInputTooLarge) {
+	// The error reports the engine's own limit, which this test replaced
+	// with Unlimited to reach the library.
+	if !errors.As(err, &tooLarge) || *tooLarge != (InputTooLargeError{Size: 5, Limit: Unlimited}) || !errors.Is(err, ErrInputTooLarge) {
 		t.Fatalf("library input check: %v", err)
 	}
 }
@@ -391,6 +393,17 @@ func TestCheckOrder(t *testing.T) {
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+
+	// With a free worker, a done context still stops the scan before the
+	// native call.
+	free := markerEngine(t, WithWorkers(2))
+	native := false
+	setHook(t, &testHookBeforeNativeScan, func() { native = true })
+	checkStopped(t, findingsErr(free.ScanString(both, "MARK-ABCD\n")), TerminationCancelled, context.Canceled)
+	checkStopped(t, findingsErr(free.ScanString(expired, "MARK-ABCD\n")), TerminationDeadline, context.DeadlineExceeded)
+	if native {
+		t.Error("a scan with a done context reached the native call")
 	}
 }
 

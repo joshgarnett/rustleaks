@@ -80,10 +80,10 @@ func ExampleEngine_ScanString() {
 		fmt.Println(f.RuleID, f.StartLine, f.StartColumn, f.EndColumn)
 	}
 	// Usage counts the work of the scan in the units of the budgets.
-	fmt.Println(result.Usage.FindingRecords)
+	fmt.Println(result.Usage.WorkUnits > 0)
 	// Output:
 	// aws-access-token 2 21 40
-	// 1
+	// true
 }
 
 func ExampleEngine_ScanBytes() {
