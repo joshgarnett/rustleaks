@@ -944,6 +944,11 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 "test -f \"${packages}/wheels/rustleaks-${PYTHON_VERSION}-py3-none-${tag}.whl\"",
                 "\"https://pypi.org/pypi/rustleaks/${PYTHON_VERSION}/json\"",
                 "test \"$(jq -r '.info.version' \"${metadata}\")\" = \"${PYTHON_VERSION}\"",
+                // PyPI keeps the first upload's license files, so the check
+                // reads the wheel that the upload step sends first.
+                "tags=(manylinux_2_28_x86_64 ",
+                "first_wheel=\"${RUNNER_TEMP}/packages/wheels/rustleaks-${PYTHON_VERSION}-py3-none-manylinux_2_28_x86_64.whl\"",
+                "print(\"\\n\".join(sorted(metadata.get_all(\"License-File\") or [])))' \"${first_wheel}\")\"",
             ],
             &[
                 ("environment: release", 1),
