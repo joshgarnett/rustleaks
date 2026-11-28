@@ -144,7 +144,7 @@ The release also has one `rustleaks-VERSION-corresponding-source.tar.gz`
 archive with source material for the Linux glibc builds, and the two files
 of the next section.
 
-#### Checking the Go and Python package files
+#### Checking the Go, Python and Node.js package files
 
 Releases after 0.3.0-alpha.1 also have
 `rustleaks-bindings-VERSION.SHA256SUMS`, with the checksums of the eight
