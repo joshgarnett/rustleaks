@@ -272,12 +272,18 @@ jobs:
         run: |
           set -euo pipefail
           tag="v${EXPECTED_VERSION}"
-          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" >/dev/null 2>&1; then
-            echo "tag ${tag} already exists" >&2
+          # Only a "not found" answer counts as absent. Any other failure,
+          # such as a network or authentication error, stops the step.
+          tag_status="$(gh api --include "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" 2>/dev/null | head -n 1 | awk '{print $2}' || true)"
+          if [[ "${tag_status}" != 404 ]]; then
+            echo "tag ${tag} already exists or its lookup failed (HTTP status: ${tag_status:-none})" >&2
             exit 1
           fi
-          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+          if release_view="$(gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" --json tagName 2>&1)"; then
             echo "release ${tag} already exists" >&2
+            exit 1
+          elif [[ "${release_view}" != "release not found" ]]; then
+            echo "release ${tag} lookup failed: ${release_view}" >&2
             exit 1
           fi
           assets="${RUNNER_TEMP}/release-assets"

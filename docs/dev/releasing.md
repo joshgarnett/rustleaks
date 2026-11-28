@@ -109,8 +109,8 @@ finding counts that changed.
       and the version.
 - [ ] Every job passes. See
       [Non-publishing release candidate](#non-publishing-release-candidate).
-- [ ] The PEP 740 attestations of the dry run's wheels pass the [offline
-      check](#checking-the-pep-740-attestations-offline).
+- [ ] The PEP 740 attestations of the dry run's wheels pass the [check
+      before publishing](#checking-the-pep-740-attestations-before-publishing).
 - [ ] The CodeQL run for the candidate's push to `main` is green.
 
 ### 4. Ask for approval
@@ -380,7 +380,7 @@ when Visual Studio or the MSVC major version changes.
 Provider identities are bound into the signed notice index and the release
 manifest. The raw Windows evidence is kept as
 `runtime-provider-evidence-<target>-<candidate>`, next to the nine releasable
-bundles. It is not one of the 67 public release assets. Public verification
+bundles. It is not one of the 69 public release assets. Public verification
 checks the portable evidence without a Microsoft toolchain.
 
 #### GNU corresponding source
@@ -412,8 +412,11 @@ download replacement inputs. The two GNU lanes must produce the same source
 archive. Public verification on GNU targets downloads the source archive and
 relink proof and checks their bindings before it extracts or runs the
 executable. Publication keeps one source archive and both relink proofs. With
-the four Linux packages, a release has 67 public assets. Changed source or
-runtime evidence needs new release checks and a new dry run.
+the four Linux packages and the two binding files
+`rustleaks-bindings-<version>.SHA256SUMS` and
+`rustleaks-bindings-<version>.attestation.jsonl`, a release has 69 public
+assets. Changed source or runtime evidence needs new release checks and a
+new dry run.
 
 ### Approval packet
 
@@ -594,8 +597,8 @@ run sets its `attest` input, which adds the attestations described in step
      as `pypi-attestations/<wheel>.sigstore.json` and converts it with
      `release/python/upload.py attestation`, which checks its subject,
      predicate and signer. PyPI accepts only the attestations that
-     `Publish Python Package` makes; these exist for the [offline
-     check](#checking-the-pep-740-attestations-offline).
+     `Publish Python Package` makes; these exist for the [check
+     before publishing](#checking-the-pep-740-attestations-before-publishing).
 
    Then it writes `SHA256SUMS`, which lists every other file of the
    artifact, the bundles above included. When `attest` is set, the job
@@ -666,13 +669,16 @@ release version, and the package compares the PEP 440 form of it with
 `__version__`. The Go module, its tags and the GitHub release use the
 release version itself, such as `v0.3.0-alpha.1`.
 
-#### Checking the PEP 740 attestations offline
+#### Checking the PEP 740 attestations before publishing
 
 PyPI verifies an attestation only at upload, and rejects a wheel whose
 attestation fails, which can leave a release with only some of its files.
-So check the dry run's attestations before you ask for the PyPI approval. The dry run signs them with the identity of `bindings.yml`, not
+So check the dry run's attestations before you ask for the PyPI approval.
+The dry run signs them with the identity of `bindings.yml`, not
 `publish-python.yml`, so this checks the bundle format, the conversion and
-the signature, not PyPI's publisher match.
+the signature, not PyPI's publisher match. The check needs network access:
+it downloads the dry run artifact, and the verifier fetches the Sigstore
+trust root.
 
 Run the verifier from a scratch virtual environment outside the
 repository. It is not a repository dependency. From the repository root,

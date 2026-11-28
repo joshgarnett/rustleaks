@@ -19,8 +19,8 @@ PyPI publish predicate, and that the signing certificate names the signer
 identity. `upload` sends that attestation, made for the identity of
 `publish-python.yml`, with the wheel; it cannot upload a wheel without one.
 These checks do not verify the signature: PyPI does that at upload, and
-`pypi-attestations verify attestation` can do it offline. Standard library
-only.
+`pypi-attestations verify attestation` can do it before publishing.
+Standard library only.
 """
 
 import base64

@@ -171,6 +171,9 @@ gh attestation verify \
 ```
 
 `gh attestation verify` finds the attestation online by the file's SHA-256.
+A wheel's digest can have several GitHub attestations, such as the PyPI
+publish attestation; `--signer-workflow` with `bindings.yml` selects the
+build provenance attestation.
 To check without that lookup, download the bundle from the release and add
 `--bundle rustleaks-bindings-VERSION.attestation.jsonl`. On Windows, the Go
 module holds the library as `rustleaks_ffi.dll.gz`; check that file.

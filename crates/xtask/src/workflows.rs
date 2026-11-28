@@ -411,6 +411,11 @@ fn validate_github_release_workflow(source: &str) -> Result<(), String> {
         "gh release create \"${tag}\"",
         "--target \"${CANDIDATE}\"",
         "--prerelease",
+        // Only "not found" counts as an absent tag or release.
+        "tag_status=\"$(gh api --include \"repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}\" 2>/dev/null | head -n 1 | awk '{print $2}' || true)\"",
+        "if [[ \"${tag_status}\" != 404 ]]; then",
+        "if release_view=\"$(gh release view \"${tag}\" --repo \"${GITHUB_REPOSITORY}\" --json tagName 2>&1)\"; then",
+        "elif [[ \"${release_view}\" != \"release not found\" ]]; then",
         "test \"$(find \"${assets}\" -maxdepth 1 -type f | wc -l | tr -d ' ')\" = 69",
         "test \"$(jq '.assets | length' <<<\"${release_json}\")\" = 69",
         "            \"rustleaks-bindings-${EXPECTED_VERSION}-packages\"\n          )\n",
@@ -882,7 +887,8 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 "pending=(\"${modules[@]}\")",
                 "--output \"${lookup}\" --write-out '%{http_code}'",
                 "printf '%s: HTTP %s\\n' \"${module}\" \"${status}\"",
-                "head -c 2000 \"${lookup}\"",
+                "head -c 2000 \"${lookup}\" | sed 's/^/| /'",
+                "--connect-timeout 20 --max-time 120",
                 "missing+=(\"${module}\")",
                 "pending=(\"${missing[@]}\")",
                 "if ((SECONDS + 30 > deadline)); then",
@@ -1435,11 +1441,30 @@ fn validate_workflow(
     }
     // `set -e` does not see a command that fails inside the arguments of
     // `test`, so `test -z "$(command)"` passes when the command fails and
-    // prints nothing. Assign the output to a variable first.
-    for unchecked in ["test -z \"$(", "[[ -z \"$(", "test -n \"$(", "[[ -n \"$("] {
+    // prints nothing, and `test -n "$(command)"` hides the failure in the
+    // result. Assign the output to a variable first.
+    for unchecked in [
+        "test -z \"$(",
+        "[[ -z \"$(",
+        "[ -z \"$(",
+        "test -n \"$(",
+        "[[ -n \"$(",
+        "[ -n \"$(",
+    ] {
         if let Some(index) = source.lines().position(|line| line.contains(unchecked)) {
             return Err(format!(
-                "{}:{} tests the output of a command inside {unchecked:?}, which passes when the command fails; assign it to a variable first",
+                "{}:{} tests the output of a command inside {unchecked:?}, so a failure of the command is not seen; assign it to a variable first",
+                path.display(),
+                index + 1
+            ));
+        }
+    }
+    // An existence check such as `if gh api ... >/dev/null 2>&1; then` reads
+    // every failure of the command as "absent". Check the status instead.
+    for hidden in [">/dev/null 2>&1; then", "&>/dev/null; then"] {
+        if let Some(index) = source.lines().position(|line| line.contains(hidden)) {
+            return Err(format!(
+                "{}:{} hides every failure of a condition with {hidden:?}; check for the expected status instead",
                 path.display(),
                 index + 1
             ));
@@ -1829,6 +1854,8 @@ mod tests {
             "test -n \"$(git ls-remote origin)\"",
             "[[ -z \"$(git status --short)\" ]]",
             "if [[ -n \"$(git status --short)\" ]]; then exit 1; fi",
+            "[ -z \"$(git status --short)\" ]",
+            "[ -n \"$(git status --short)\" ]",
         ] {
             let job =
                 format!("    permissions:\n      contents: read\n    steps:\n      - run: {run}\n");
@@ -1848,6 +1875,36 @@ mod tests {
             &mut BTreeSet::new(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn rejects_existence_checks_that_hide_failures() {
+        for run in [
+            "if gh api repos/o/r/git/ref/tags/v1 >/dev/null 2>&1; then exit 1; fi",
+            "if gh release view v1 &>/dev/null; then exit 1; fi",
+        ] {
+            let job =
+                format!("    permissions:\n      contents: read\n    steps:\n      - run: {run}\n");
+            let error = validate_workflow(
+                Path::new("test.yml"),
+                &checkout_workflow(&job),
+                &mut BTreeSet::new(),
+            )
+            .unwrap_err();
+            assert!(error.contains("check for the expected status"), "{error}");
+        }
+        let release = github_release_fixture();
+        for (before, after) in [
+            ("if [[ \"${tag_status}\" != 404 ]]; then", "if false; then"),
+            (
+                "elif [[ \"${release_view}\" != \"release not found\" ]]; then",
+                "elif false; then",
+            ),
+        ] {
+            assert!(release.contains(before), "release.yml omits {before:?}");
+            let changed = release.replacen(before, after, 1);
+            assert!(validate_github_release_workflow(&changed).is_err());
+        }
     }
 
     #[test]
@@ -2348,7 +2405,15 @@ mod tests {
                 "              status=\"$(curl --silent",
                 "              status=\"$(curl --fail --silent",
             ),
-            ("                  head -c 2000 \"${lookup}\"\n", ""),
+            (
+                "                  head -c 2000 \"${lookup}\" | sed 's/^/| /'\n",
+                "",
+            ),
+            (
+                "head -c 2000 \"${lookup}\" | sed 's/^/| /'",
+                "head -c 2000 \"${lookup}\"",
+            ),
+            ("--connect-timeout 20 --max-time 120 ", ""),
             ("                missing+=(\"${module}\")\n", ""),
             (
                 "                grep -qxF \"${expected}\" \"${lookup}\"\n",
