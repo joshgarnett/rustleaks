@@ -1798,7 +1798,9 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 
     #[test]
     fn a_url_check_that_fails_or_panics_counts_as_dead() {
-        let urls = (0..10).map(|index| format!("https://example.test/{index}")).collect::<Vec<_>>();
+        let urls = (0..10)
+            .map(|index| format!("https://example.test/{index}"))
+            .collect::<Vec<_>>();
         let urls = urls.iter().map(String::as_str).collect::<Vec<_>>();
         let dead = super::failed_urls(&urls, |url| match url.rsplit('/').next() {
             Some("3") => Err("HTTP 404".into()),

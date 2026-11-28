@@ -1705,14 +1705,18 @@ mod tests {
                 "include!(\"sys.inc\");\n",
                 "#[path = \"sys.txt\"]\nmod sys;\n",
             ] {
-                let error = validate([(FOREIGN_DECLARATIONS, block), (other, include)]).unwrap_err();
+                let error =
+                    validate([(FOREIGN_DECLARATIONS, block), (other, include)]).unwrap_err();
                 assert!(error.starts_with(other), "{error}");
                 assert!(error.contains("include only .rs files"), "{error}");
             }
         }
         validate([
             (FOREIGN_DECLARATIONS, block),
-            ("crates/rustleaks-ffi/src/node/mod.rs", "include!(\"sys.rs\");\n"),
+            (
+                "crates/rustleaks-ffi/src/node/mod.rs",
+                "include!(\"sys.rs\");\n",
+            ),
         ])
         .unwrap();
     }
