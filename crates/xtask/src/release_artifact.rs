@@ -789,13 +789,17 @@ fn verify(root: &Path, output: &Path, packages: LinuxPackages) -> Result<Verifie
     }
     let documents = archive_documents(root, commit, &notices)?;
     let binary_sha256 = required_pointer(&manifest, "/artifact/binarySha256")?;
-    validate_archive(
+    let binary = validate_archive(
         &output.join(artifact_name),
         artifact_name,
         &documents,
         binary_sha256,
         binary_size,
     )?;
+    // The same link check as `prepare`, on the executable in the archive:
+    // ELF type and dynamic linking on Linux, the Mach-O shape and LC_UUID
+    // on macOS.
+    executable::validate(target, &binary)?;
     if let Some(identity) = &package_identity
         && !package_files.is_empty()
     {
@@ -1460,6 +1464,9 @@ struct ExpectedArchiveMember {
     sha256: String,
 }
 
+/// Checks the release archive against the expected inventory and returns
+/// the bytes of its executable, which match `binary_sha256` and
+/// `binary_size`.
 #[allow(clippy::too_many_lines)] // Check each raw header against the trusted inventory before reading its bounded payload.
 fn validate_archive(
     path: &Path,
@@ -1467,7 +1474,7 @@ fn validate_archive(
     documents: &BTreeMap<String, (Vec<u8>, u32)>,
     binary_sha256: &str,
     binary_size: u64,
-) -> Result<(), String> {
+) -> Result<Vec<u8>, String> {
     validate_binary_size(binary_size)?;
     let stem = archive_name
         .strip_suffix(".tar.gz")
@@ -1495,14 +1502,16 @@ fn validate_archive(
             )
         })
         .collect::<BTreeMap<_, _>>();
+    let binary_path = format!("{stem}/{binary_name}");
     expected.insert(
-        format!("{stem}/{binary_name}"),
+        binary_path.clone(),
         ExpectedArchiveMember {
             size: binary_size,
             mode: binary_mode,
             sha256: binary_sha256.into(),
         },
     );
+    let mut binary = Vec::new();
     if expected.len() > 4096 {
         return Err("native archive inventory exceeds its member limit".into());
     }
@@ -1613,6 +1622,7 @@ fn validate_archive(
             ));
         }
         previous.clone_from(&path);
+        let is_binary = path == binary_path;
         let mut digest = Sha256::new();
         let mut count = 0_u64;
         let mut buffer = vec![0_u8; 64 * 1024];
@@ -1628,6 +1638,9 @@ fn validate_archive(
                 return Err("release entry exceeded its exact byte limit".into());
             }
             digest.update(&buffer[..read]);
+            if is_binary {
+                binary.extend_from_slice(&buffer[..read]);
+            }
         }
         let encoded = hex_lower(&digest.finalize());
         if count != member.size || encoded != member.sha256 {
@@ -1658,7 +1671,7 @@ fn validate_archive(
     {
         return Err("release archive has trailing compressed data or multiple gzip streams".into());
     }
-    Ok(())
+    Ok(binary)
 }
 
 fn add_tar_member_size(total: u64, payload: u64) -> Result<u64, String> {
@@ -2088,7 +2101,8 @@ mod tests {
         let digest = sha256_bytes(b"synthetic binary");
         let archive_name = format!("{stem}.tar.gz");
         write_archive(&path, stem, &files).unwrap();
-        validate_archive(
+        // `verify` runs the executable check on the returned bytes.
+        let binary = validate_archive(
             &path,
             &archive_name,
             &documents,
@@ -2096,6 +2110,7 @@ mod tests {
             b"synthetic binary".len() as u64,
         )
         .unwrap();
+        assert_eq!(binary, b"synthetic binary");
         let first = fs::read(&path).unwrap();
         write_archive(&path, stem, &files).unwrap();
         assert_eq!(fs::read(&path).unwrap(), first);

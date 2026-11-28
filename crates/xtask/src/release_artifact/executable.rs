@@ -25,7 +25,7 @@ const DYNAMIC_ENTRY_SIZE: usize = 16;
 const MH_MAGIC_64: u32 = 0xfeed_facf;
 const MACH_HEADER_SIZE: usize = 32;
 const LOAD_COMMAND_SIZE: usize = 8;
-const UUID_COMMAND_SIZE: u32 = 24;
+const UUID_COMMAND_SIZE: usize = 24;
 const LC_UUID: u32 = 0x1b;
 const CPU_TYPE_X86_64: u32 = 0x0100_0007;
 const CPU_TYPE_ARM64: u32 = 0x0100_000c;
@@ -66,7 +66,8 @@ pub(super) fn validate(target: &str, bytes: &[u8]) -> Result<(), String> {
 
 /// Checks that `bytes` is a thin 64-bit little-endian Mach-O file of
 /// `file_type` for the CPU of the Apple `target`, with one well-formed
-/// `LC_UUID` load command.
+/// `LC_UUID` load command, whose load commands fill exactly the
+/// `sizeofcmds` bytes that the header names.
 pub(super) fn validate_mach_o(target: &str, file_type: u32, bytes: &[u8]) -> Result<(), String> {
     let cpu = match target {
         "x86_64-apple-darwin" => CPU_TYPE_X86_64,
@@ -108,7 +109,7 @@ pub(super) fn validate_mach_o(target: &str, file_type: u32, bytes: &[u8]) -> Res
             ));
         }
         if command == LC_UUID {
-            if mach_u32_at(bytes, offset + 4)? != UUID_COMMAND_SIZE {
+            if size != UUID_COMMAND_SIZE {
                 return Err(format!(
                     "{target} binary has an LC_UUID load command of size {size}"
                 ));
@@ -116,6 +117,12 @@ pub(super) fn validate_mach_o(target: &str, file_type: u32, bytes: &[u8]) -> Res
             identity_commands += 1;
         }
         offset += size;
+    }
+    if offset != end {
+        return Err(format!(
+            "{target} binary Mach-O load commands end {} bytes before sizeofcmds",
+            end - offset
+        ));
     }
     match identity_commands {
         1 => Ok(()),
@@ -404,6 +411,27 @@ mod tests {
                 .contains("not a thin 64-bit")
         );
         let good = mach_o(CPU_TYPE_ARM64, MH_EXECUTE, &[(LC_UUID, 24)]);
+        // A 32-bit Mach-O file, and a 64-bit file in big-endian byte order.
+        let mut thin32 = good.clone();
+        thin32[..4].copy_from_slice(&0xfeed_face_u32.to_le_bytes());
+        let mut big_endian = good.clone();
+        big_endian[..4].copy_from_slice(&MH_MAGIC_64.to_be_bytes());
+        for bytes in [thin32, big_endian] {
+            assert!(
+                validate(target, &bytes)
+                    .unwrap_err()
+                    .contains("not a thin 64-bit little-endian")
+            );
+        }
+        // sizeofcmds names more bytes than the commands fill.
+        let mut short = good.clone();
+        short[20..24].copy_from_slice(&32_u32.to_le_bytes());
+        short.resize(good.len() + 8, 0);
+        assert!(
+            validate(target, &short)
+                .unwrap_err()
+                .contains("load commands end 8 bytes before sizeofcmds")
+        );
         assert!(
             validate(target, &good[..20])
                 .unwrap_err()
