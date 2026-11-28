@@ -73,9 +73,9 @@ holds the pin. It reads only repository files.
 `cargo xtask pins check` sends a HEAD request to every pinned URL and reads
 the public release index of each family. It fails when a URL no longer
 resolves, when nodejs.org marks a newer release of a pinned Node line as a
-security release, when the pinned Go line has a newer patch or is no
-longer supported, or when it finds no release of a pinned input in its
-index. Go patch releases carry security fixes as a rule. Other
+security release, or when the pinned Go line has a newer patch or is no
+longer supported. It also fails when an index lists no release of a pinned
+input. Go patch releases carry security fixes as a rule. Other
 newer releases are listed and do not fail the check. The command changes no
 file. The weekly workflow runs it in the "Pinned inputs" job, with read-only
 permissions, and writes the table to the job summary. When that job fails,
