@@ -43,6 +43,12 @@ export interface NativeRule {
 
 /** The functions and constants of the addon. @internal */
 export interface Addon {
+  /**
+   * Set instead of everything else when the addon found a Node-API
+   * function missing from the process on Windows: the name of the first
+   * missing function.
+   */
+  readonly missingNodeApi?: string;
   readonly version: string;
   readonly nativeAbi: number;
   readonly resultFormat: number;
@@ -261,9 +267,30 @@ function isModuleNotFound(error: unknown, name: string): boolean {
   );
 }
 
-/** Checks the version constants of a loaded addon. @internal */
-export function checkAddon(addon: unknown, name: string, expected: string): Addon | LibraryError {
+/**
+ * Checks a loaded addon: first for a Node-API function missing on Windows,
+ * then its version constants.
+ *
+ * @internal
+ */
+export function checkAddon(addon: unknown, name: string, expected: string, platform: string = process.platform): Addon | LibraryError {
   const module = addon as Partial<Addon> | null;
+  if (typeof addon === "object" && module !== null && typeof module.missingNodeApi === "string") {
+    return failure(
+      "load",
+      `${name} cannot run on this Node, which does not export the Node-API function ${module.missingNodeApi} that the addon needs. ` +
+        "rustleaks supports the official Node.js builds",
+    );
+  }
+  // On Windows the addon registers nothing when a Node-API function is
+  // missing and it cannot even name it.
+  if (platform === "win32" && typeof addon === "object" && module !== null && Object.keys(module).length === 0) {
+    return failure(
+      "load",
+      `${name} has no exports: this Node does not export a Node-API function that the addon needs, or a bundler replaced the addon with a stub. ` +
+        "rustleaks supports the official Node.js builds. If a bundler built this program, mark rustleaks as external, for example serverExternalPackages in Next.js",
+    );
+  }
   if (
     typeof addon !== "object" ||
     module === null ||
@@ -272,7 +299,7 @@ export function checkAddon(addon: unknown, name: string, expected: string): Addo
     return failure(
       "load",
       `${name} did not load as a Node-API addon: it has no version constants. If a bundler built this program, it replaced the addon; ` +
-        "mark rustleaks as external, for example serverExternalPackages in Next.js. On Windows, this Node may lack a Node-API function that the addon needs",
+        "mark rustleaks as external, for example serverExternalPackages in Next.js",
     );
   }
   if (module.version !== expected || module.nativeAbi !== NATIVE_ABI || module.resultFormat !== RESULT_FORMAT) {
@@ -322,7 +349,7 @@ export function loadFrom(host: LoaderHost): Addon | LibraryError {
       error,
     );
   }
-  return checkAddon(addon, name, host.version);
+  return checkAddon(addon, name, host.version, host.platform);
 }
 
 function readExecutable(offset: number, length: number): Uint8Array {

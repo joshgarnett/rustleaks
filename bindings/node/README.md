@@ -656,6 +656,8 @@ Each message starts as below.
 | `rustleaks has no native addon for freebsd x64.` (with your system) | No platform package exists for this system or CPU. Use the `rustleaks` command there. |
 | `rustleaks has no native addon for a Node executable with no ELF interpreter (a static build) on linux x64.` | A statically linked Node cannot load addons. Use an official Node build. |
 | `@rustleaks/binding-linux-x64-gnu did not load as a Node-API addon: it has no version constants.` | A bundler replaced the addon with a file path or a stub. Mark `rustleaks` as external, or add it to `serverExternalPackages` in Next.js. |
+| `@rustleaks/binding-win32-x64-msvc cannot run on this Node, which does not export the Node-API function napi_create_external that the addon needs.` (with the function's name) | On Windows, a Node that is not an official Node.js build can lack a Node-API function that the addon needs. Use an official Node.js build. |
+| `@rustleaks/binding-win32-x64-msvc has no exports:` | On Windows, this Node lacks a Node-API function and the addon could not name it, or a bundler replaced the addon with a stub. Use an official Node.js build, and mark `rustleaks` as external in a bundler. |
 | `@rustleaks/binding-linux-x64-gnu is installed but its addon cannot load:` | Node could not load the addon file. The rest of the message is Node's error, also in `error.cause`. |
 | `@rustleaks/binding-linux-x64-gnu is version 0.3.0-alpha.1 (native ABI 1, result format 1), but the rustleaks package is version 0.3.0-alpha.2 (native ABI 1, result format 1).` | The two packages come from different versions, as after a partial upgrade or with a lockfile that pins one of them. Install the same version of both: `npm install rustleaks@0.3.0-alpha.2`. |
 

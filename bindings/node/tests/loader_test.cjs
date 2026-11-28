@@ -237,6 +237,42 @@ test("an addon that cannot load, or is not an addon, is kind load", () => {
   }
 });
 
+test("a Node without a Node-API function that the addon needs is kind load, before the version checks", () => {
+  // On Windows the addon registers only missingNodeApi when this Node lacks
+  // a function, or nothing when it cannot even set that.
+  for (const platform of ["win32", "linux"]) {
+    const suffix = platform === "win32" ? "win32-x64-msvc" : "linux-x64-gnu";
+    const error = loader.loadFrom(host({ platform, loads: { [suffix]: { missingNodeApi: "napi_create_external" } } }));
+    assert.ok(error instanceof rustleaks.LibraryError);
+    assert.equal(error.kind, "load");
+    assert.equal(
+      error.message,
+      `@rustleaks/binding-${suffix} cannot run on this Node, which does not export the Node-API function napi_create_external that the addon needs. ` +
+        "rustleaks supports the official Node.js builds",
+    );
+    assert.equal(error.cause, undefined);
+  }
+  // The name wins over version constants of another version.
+  const mixed = loader.loadFrom(host({ platform: "win32", loads: { "win32-x64-msvc": { ...addon, version: "9.9.9", missingNodeApi: "napi_get_cb_info" } } }));
+  assert.equal(mixed.kind, "load");
+  assert.match(mixed.message, /the Node-API function napi_get_cb_info that the addon needs/);
+  const empty = loader.loadFrom(host({ platform: "win32", arch: "arm64", loads: { "win32-arm64-msvc": {} } }));
+  assert.equal(empty.kind, "load");
+  assert.equal(
+    empty.message,
+    "@rustleaks/binding-win32-arm64-msvc has no exports: this Node does not export a Node-API function that the addon needs, or a bundler replaced the addon with a stub. " +
+      "rustleaks supports the official Node.js builds. If a bundler built this program, mark rustleaks as external, for example serverExternalPackages in Next.js",
+  );
+  // A file path from a bundler on Windows, and an empty object elsewhere, are the bundler case.
+  for (const [platform, value] of [["win32", "./rustleaks-1234.node"], ["linux", {}]]) {
+    const suffix = platform === "win32" ? "win32-x64-msvc" : "linux-x64-gnu";
+    const error = loader.loadFrom(host({ platform, loads: { [suffix]: value } }));
+    assert.equal(error.kind, "load");
+    assert.match(error.message, /did not load as a Node-API addon: it has no version constants/);
+    assert.doesNotMatch(error.message, /Node-API function/);
+  }
+});
+
 test("an addon of another version is kind version, with both versions", () => {
   const other = { version: "9.9.9", nativeAbi: addon.nativeAbi, resultFormat: addon.resultFormat };
   const error = loader.loadFrom(host({ platform: "win32", loads: { "win32-x64-msvc": other } }));

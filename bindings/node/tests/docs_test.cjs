@@ -166,6 +166,8 @@ test("the troubleshooting table starts each loader message as the loader writes 
     loader.loadFrom(fake({ platform: "freebsd" })),
     loader.loadFrom(fake({ requirePackage: () => "./file.node" })),
     loader.loadFrom(fake({ requirePackage: () => Object.assign(new Error("dlopen failed"), { code: "ERR_DLOPEN_FAILED" }) })),
+    loader.loadFrom(fake({ platform: "win32", requirePackage: () => ({ missingNodeApi: "napi_create_external" }) })),
+    loader.loadFrom(fake({ platform: "win32", requirePackage: () => ({}) })),
   ];
   elf = interpreter(undefined);
   messages.push(loader.loadFrom(fake()));
