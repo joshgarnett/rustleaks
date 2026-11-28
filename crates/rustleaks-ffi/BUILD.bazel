@@ -2,6 +2,7 @@ load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@rules_go//go:def.bzl", "go_test")
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_shared_library", "rust_static_library")
 load("//bazel:musl_c.bzl", "musl_c_test")
+load("//bazel/node:defs.bzl", "node_test")
 load("//bazel:pick_file.bzl", "pick_file")
 load("//bazel:rust_crate.bzl", "RUSTLEAKS_VERSION", "rustleaks_build_contract_files", "rustleaks_integration_test", "rustleaks_library")
 load(":node_api.bzl", "NODE_API_FUNCTIONS")
@@ -204,6 +205,41 @@ rust_library(
     ]
 ]
 
+# The native layer of the Node package, through the shipped addon and the
+# test addon, on each Node line.
+node_test(
+    name = "node_addon_test",
+    size = "medium",
+    srcs = ["tests/node/addon_test.cjs"],
+    data = [
+        "tests/node/result.cjs",
+        ":rustleaks_node_addon",
+        ":rustleaks_node_test_addon",
+    ],
+    env = {
+        "RUSTLEAKS_NODE_ADDON": "$(rlocationpath :rustleaks_node_addon)",
+        "RUSTLEAKS_NODE_TEST_ADDON": "$(rlocationpath :rustleaks_node_test_addon)",
+    },
+)
+
+# The Node-API declarations in src/node/sys.rs against the headers of each
+# Node line.
+node_test(
+    name = "node_api_signature_test",
+    size = "small",
+    srcs = ["tests/node/signature_test.cjs"],
+    data = [
+        "src/node/sys.rs",
+        "//bazel/node:node24_api_headers",
+        "//bazel/node:node26_api_headers",
+    ],
+    env = {
+        "NODE24_API_HEADERS": "$(rlocationpaths //bazel/node:node24_api_headers)",
+        "NODE26_API_HEADERS": "$(rlocationpaths //bazel/node:node26_api_headers)",
+        "SYS_RS": "$(rlocationpath src/node/sys.rs)",
+    },
+)
+
 rustleaks_integration_test(
     name = "contract_test",
     src = "tests/contract.rs",
@@ -279,6 +315,8 @@ test_suite(
         ":exports_fuzz_test",
         ":linktest_musl_test",
         ":linktest_test",
+        ":node_addon_test",
+        ":node_api_signature_test",
         ":rustleaks_ffi_doc_test",
         ":rustleaks_ffi_unit_test",
     ],
