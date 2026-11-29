@@ -613,6 +613,12 @@ impl GitSource {
             return Ok(SourceControl::Continue);
         }
         if file.binary {
+            // The whole path picks the binary blobs that go to the archive
+            // reader, and the reader picks the format from the file name. So
+            // a blob in a folder named like an archive, such as
+            // `site.zip/logo.png`, and a blob named like an archive whose
+            // bytes are not in its format, are scanned as plain files. Other
+            // binary blobs are skipped.
             #[cfg(feature = "archives")]
             if let Some(options) = self.archives.clone()
                 && crate::archive::name_is_archive(&file.path)
