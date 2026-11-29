@@ -73,16 +73,17 @@ class LibraryError(Error):
     """The native library cannot be used, or failed inside.
 
     The first engine or token loads the library, so a ``"load"`` or
-    ``"version"`` error comes from ``Engine()`` or ``CancelToken()``. Its
-    message names the library path and the platform. Reinstall the package
-    with the interpreter that runs the program; see "Install problems" in
-    the guide.
+    ``"version"`` error comes from ``Engine()`` or ``CancelToken()``, and
+    the next one tries to load the library again. Its message names the
+    library path and the platform. Reinstall the package with the
+    interpreter that runs the program; see "Install problems" in the guide.
 
     ``kind`` is ``"load"`` when the library is missing, cannot load or lacks
     an export, ``"version"`` when it has another ABI number or version,
     ``"engine"`` when it fails for a reason outside the configuration, such
     as a thread that cannot start, or rejects a call that the package made,
-    and ``"panic"`` when it caught an internal error.
+    and ``"panic"`` when it caught an internal error. After a ``"panic"``
+    error the engine stays usable.
     """
 
     kind: LibraryKind

@@ -309,8 +309,9 @@ class Engine:
         the package reads no files. The default is the built-in rules.
     ``workers``
         How many scans run at once, from 1 to 256. The default is one per
-        CPU, up to 12. Other scans wait for a free worker, and the wait
-        counts against their ``timeout``.
+        CPU that the process may use, up to 12. Other scans wait for a free
+        worker, in no fixed order, and the wait counts against their
+        ``timeout``.
     ``max_input_bytes``
         The longest input in bytes, from 0 to ``UNLIMITED``. The default is
         10,000,000. A longer input raises ``InputTooLargeError``; it is
@@ -342,11 +343,11 @@ class Engine:
     hide a secret with an allow comment, and set a ``timeout`` or a
     ``Budget``, so one input cannot hold a worker for long.
 
-    An engine can scan on many threads at once. Building an engine prepares
-    rule matchers and indexes, so build it once and reuse it. Close it with ``close()`` or
-    a ``with`` block. Wrong argument types raise ``TypeError`` and values
-    out of range raise ``ValueError``. ``LibraryError`` means the native
-    library cannot be loaded or used.
+    An engine can scan on many threads at once. Building an engine
+    prepares rule matchers and indexes, so build it once and reuse it.
+    Close it with ``close()`` or a ``with`` block. Wrong argument types
+    raise ``TypeError`` and values out of range raise ``ValueError``.
+    ``LibraryError`` means the native library cannot be loaded or used.
     """
 
     def __init__(
@@ -579,13 +580,14 @@ class Engine:
     def close(self) -> None:
         """Closes the engine and frees it.
 
-        New scans raise ``ClosedError``. Running scans are not cancelled:
-        ``close`` waits until they return. Calling ``close`` again does
-        nothing. Do not call it from a signal handler or from another place
-        that can run in the middle of a scan on the same thread: it would
-        wait for that scan. When that scan is already running in the
-        library, ``close`` raises ``RuntimeError``; when the thread is still
-        starting or ending the scan, ``close`` can wait forever.
+        New scans, and scans that wait for a worker, raise ``ClosedError``.
+        Running scans are not cancelled: ``close`` waits until they return.
+        Calling ``close`` again does nothing. Do not call it from a signal
+        handler or from another place that can run in the middle of a scan
+        on the same thread: it would wait for that scan. When that scan is
+        already running in the library, ``close`` raises ``RuntimeError``;
+        when the thread is still starting or ending the scan, ``close`` can
+        wait forever.
         """
         if getattr(self, "_lock", None) is None:
             return
