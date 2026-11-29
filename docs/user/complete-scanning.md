@@ -143,10 +143,11 @@ piece a fragment. The whole scan is called the operation.
 | `scm_link_bytes` | Length of one finding link. | yes |
 | `operation_scm_link_bytes` | Total length of all finding links. | yes |
 
-A work unit is an internal count of detection steps. It has no fixed time
-cost. To choose work and finding limits, run a scan on typical input with a
-large profile and read the `work_units` and other usage values from the status
-line.
+The `fragment_` and `operation_` keys set the scan budgets that
+[Scan budgets](resource-limits.md#scan-budgets) describes. A work unit is an
+internal count of detection steps. It has no fixed time cost. To choose work
+and finding limits, run a scan on typical input with a large profile and
+read the `work_units` and other usage values from the status line.
 
 The archive keys apply only when `--max-archive-depth` is above 0. The Git and
 link keys apply only to `git` scans. The Git keys limit each commit, not the

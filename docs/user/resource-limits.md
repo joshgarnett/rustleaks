@@ -43,11 +43,12 @@ cover](complete-scanning.md#what-a-complete-scan-does-not-cover).
 
 The profile keys belong to a `--complete-profile` file, so you can change
 those limits only in a complete scan. A complete scan also limits detection
-work and finding memory, with the profile keys that start with `fragment_`
-and `operation_`. Exceeding a coverage limit within the selected input scope
-makes the scan incomplete, and it exits with 2. Decode and archive depth
-set that scope; reaching them does not make the scan incomplete. See
-[Complete scanning](complete-scanning.md#what-a-complete-scan-does-not-cover).
+work and findings, with the profile keys that start with `fragment_` and
+`operation_`; see [Scan budgets](#scan-budgets). Exceeding a coverage limit
+within the selected input scope makes the scan incomplete, and it exits
+with 2. Decode and archive depth set that scope; reaching them does not
+make the scan incomplete. See [Complete
+scanning](complete-scanning.md#what-a-complete-scan-does-not-cover).
 
 Detection work grows with the input size, the number of rules and the decode
 depth. Many encoded values in one piece of input, such as one Base64 value on
@@ -77,17 +78,14 @@ before that point.
 One `git log` process uses about one CPU, so it limits how fast a history
 scan can be. With more than one detection thread, Rustleaks reads the
 history with several `git log` processes at the same time: one for each
-detection thread, up to 6. Each process reads a part of the history, and
-Rustleaks reads their output in history order. So findings, their order,
-reports, warnings and exit codes do not change.
+detection thread, up to 6. Each process reads a part of the history.
+Findings, their order, reports, warnings and exit codes do not change.
 
 Rustleaks uses one process with `--jobs 1` or the profile key `workers=1`,
 and with `--log-opts`, `--staged` or `--pre-commit`, because those options
 can change which commits Git shows. It also uses one process for a short
 history and in a few other cases. When Git fails, the error text in the log
-line comes from the process that failed. See [Git history
-processes](../dev/engine-internals.md#git-history-processes) for how the
-parts are read and joined.
+line comes from the process that failed.
 
 Memory and error output:
 
@@ -142,15 +140,10 @@ With `--complete-profile`, a piece of a file is the whole file, up to
 #### Reading files
 
 In a `dir` scan with two or more detection threads, one thread walks the
-folder in the same order as with one thread. It checks every path, size and
-symbolic link before a file is opened. Two other threads open the files that
-pass and split them into pieces. The pieces and the warnings reach the
-detection threads in walk order, so findings, their order, reports, warnings
-and exit codes are the same as with one thread.
-
-Archives, and compressed files such as `app.log.gz`, are read by the walking
-thread, so a scan still reads one archive at a time. With `--jobs 1`, the
-walking thread reads every file itself.
+folder and two other threads open and read the files. Findings, their order,
+reports, warnings and exit codes are the same as with one thread. Archives,
+and compressed files such as `app.log.gz`, are still read one at a time.
+With `--jobs 1`, one thread walks the folder and reads every file.
 
 #### More threads are not always faster
 
@@ -195,7 +188,8 @@ Temporary files:
   those steps, closing handles or process exit reclaims the storage. A
   process killed before the Unix unlink can leave the named file behind; and
 - count toward the temporary storage limit of one archive, together with the
-  copies kept in memory. Nested copies count together.
+  copies kept in memory. Nested copies count together. The copy of an
+  archive file from Git is the exception; see **Git** below.
 
 If the temporary folder is in memory, such as a `tmpfs` folder on Linux,
 temporary files use memory.
@@ -216,10 +210,10 @@ The limits work as follows:
   the total is reached, the bytes before it are scanned and the rest of the
   archive is skipped.
 - **Parts kept in memory.** Some parts cannot be streamed: a whole RAR member
-  (packed and decoded), a whole Snappy or MinLZ stream, a TAR long name, 7z
-  headers, and the decoder dictionaries of 7z, Zstandard and LZIP. Each is
-  limited to 64 MiB, or to the member limit if it is lower. A RAR member over
-  the limit skips the rest of the RAR archive. A larger dictionary or 7z
+  (packed and decoded), a whole Snappy or MinLZ stream, a TAR long name or
+  PAX record, 7z headers, and the decoder dictionaries of 7z, Zstandard and
+  LZIP. Each is limited to 64 MiB, or to the member limit if it is lower. A
+  RAR member over the limit skips the rest of the RAR archive. A larger dictionary or 7z
   header skips the stream or archive.
 - **RAR3 PPMd model.** A RAR3 member compressed with PPMd sets a model size
   of up to 256 MiB. Rustleaks reads models of up to 64 MiB. A larger model
@@ -229,6 +223,9 @@ The limits work as follows:
 - **Git.** An archive file from Git history is copied to temporary storage
   before it is read. A file larger than `git_blob_bytes` or the temporary
   storage limit is skipped with a warning, and the history scan continues.
+  This copy does not count toward the temporary storage limit of the
+  archives inside it. So one archive from Git can use its own copy and that
+  limit at the same time: up to 2 GiB with the defaults.
 
 Because members are scanned while they are read, a damaged or too large
 archive can be reported after some of its members, or part of one member,
@@ -241,8 +238,7 @@ The defaults are high because they mostly bound work and disk use, not memory.
 The member and total limits bound the work that one archive, such as a
 decompression bomb, can cause. The temporary storage limit bounds the disk
 space of nested ZIP and 7z archives and of archives from Git. A scan reads one
-archive at a time. An archive from Git can hold its own copy and the temporary
-storage of the archives inside it at the same time.
+archive at a time.
 
 ### Limits on input you give Rustleaks
 
@@ -256,7 +252,7 @@ storage of the archives inside it at the same time.
 | One configuration file, including `.gitleaks.toml` or `.rustleaks.toml` in the scanned folder and each `[extend]` file | 16 MiB. A larger file fails to load. Rustleaks reads at most one extra byte to detect an oversized input. |
 | `--baseline-path` file | 256 MiB. Rustleaks reads at most one byte beyond the limit to detect an oversized input. It logs an error and scans without the baseline, as for a baseline it cannot read. See [Baselines](configuration.md#baselines). |
 | One regular expression | 1 MiB of source, 4,096 levels of nesting, and 256 MiB for each compiled form. A repeat count can be at most 1,000, and the counts of nested repeats multiplied together can be at most 1,000. |
-| One line of an ignore file | 64 KiB. Parsing of that file stops at a longer line. Rustleaks reads an ignore file one line at a time, so it never holds more than one line of the file in memory, plus the entries it keeps. |
+| One line of an ignore file | Less than 64 KiB, not counting the line feed. A line of 64 KiB or more stops parsing of that file, and the entries before it are kept. Rustleaks reads an ignore file one line at a time, so it never holds more than one line of the file in memory, plus the entries it keeps. |
 | Report template | 1 MiB of source, 1,000,000 actions plus 1,000 actions for each finding, 128 levels of nesting. The report size has no limit, because Rustleaks writes the report while it renders. |
 | Complete-scan profile file | 16 KiB |
 
@@ -308,18 +304,71 @@ use `--complete-profile` to limit finding records and finding bytes.
 
 ## Limits for library users
 
-The `rustleaks-core` engine sets no limits by default. See [Budgets and
-cancellation](library.md#budgets-and-cancellation) for the budgets and for
+The `rustleaks-core` engine sets no limits by default. Your program sets
+them with the [scan budgets](#scan-budgets) below. See [Budgets and
+cancellation](library.md#budgets-and-cancellation) for the Rust API and for
 what your program must do.
 
 A `NativePolicy` can hold at most 32 rule files, 1 MiB of rule file TOML and
 1,024 rules in those files.
 
-The Go, Python and Node.js packages set limits by default: an input of at
-most 10,000,000 bytes, 100,000 finding records for each scan, and a scan
-path of at most 32,768 bytes. The Node.js package also limits the result
-buffer of one scan to 64 MiB (`maxResultBytes`) and the byte inputs that
-wait for a worker of one engine to 64 MiB (`maxQueuedBytes`). See [Options
-and defaults](../../bindings/go/README.md#options-and-defaults) for Go,
-[Options and defaults](python.md#options-and-defaults) for Python and
-[Options and defaults](node.md#options-and-defaults) for Node.js.
+The Go, Python and Node.js packages set an input size limit, a finding
+record limit and a path length limit by default. See Options and defaults
+for [Go](../../bindings/go/README.md#options-and-defaults),
+[Python](python.md#options-and-defaults) and
+[Node.js](node.md#options-and-defaults).
+
+### Scan budgets
+
+A scan budget limits one kind of work in one scan. The Rust library and the
+Go, Python and Node.js packages have the same six budgets:
+
+| Budget | Rust (`ScanBudget`) | Go (`BudgetKind`) | Python (`Budget`) | Node.js (`budget`) |
+| --- | --- | --- | --- | --- |
+| Decoded bytes | `max_decoded_bytes` | `BudgetDecodedBytes` | `decoded_bytes` | `decodedBytes` |
+| Work units | `max_work_units` | `BudgetWorkUnits` | `work_units` | `workUnits` |
+| Finding records | `max_finding_records` | `BudgetFindingRecords` | `finding_records` | `findingRecords` |
+| Finding payload bytes | `max_finding_payload_bytes` | `BudgetFindingPayloadBytes` | `finding_payload_bytes` | `findingPayloadBytes` |
+| Collected spans | `max_collected_spans` | `BudgetCollectedSpans` | `collected_spans` | `collectedSpans` |
+| Normalization bytes | `max_normalization_bytes` | `BudgetNormalizationBytes` | `normalization_bytes` | `normalizationBytes` |
+
+What each budget counts:
+
+- **Decoded bytes.** The bytes that decoding produces. Each decoded pass
+  counts in full before it is scanned: the input with its encoded values
+  replaced by the decoded bytes.
+- **Work units.** An internal count of detection steps. A work unit has no
+  fixed time cost, and the count for the same input can change between
+  releases.
+- **Finding records.** Finding records, including the helper findings of
+  rules with `[[rules.required]]` and records that a later step drops. So a
+  scan can stop at this limit with fewer findings than the limit.
+- **Finding payload bytes.** The total length of the text fields of every
+  finding record: the rule ID, description, tags, paths, commit details,
+  line, match and secret. A line that several findings share counts once
+  for each of them. It is not a memory limit.
+- **Collected spans.** Candidate matches that rules and decoding collect.
+  Any limit here, even a large one, turns off the literal-anchored search
+  that the engine uses for some rules with keywords, so those rules search
+  more of the input and scans can take longer.
+- **Normalization bytes.** The bytes that the engine copies, and the offset
+  table that it builds, when it prepares input that is not valid UTF-8 for
+  pattern matching. Valid UTF-8 counts 0.
+
+Each limit includes its value. A budget applies to one scan of one input. If
+you split one file or request into many scans, add your own limits for the
+total bytes, findings, work and time.
+
+When a budget runs out, the scan stops early and is not complete. The
+result names the budget, its limit, the amount used and the amount that the
+next step asked for. In Rust, a partial outcome keeps the findings of rules
+that finished. The Go, Python and Node.js packages return no findings for a
+scan that stops early. Every scan also reports what it used of each budget,
+so you can choose limits from real inputs.
+
+In the packages, a budget set on the engine applies to every scan. A budget
+given to one scan replaces the engine's value of each budget that it sets.
+
+In the `rustleaks` command, a `--complete-profile` file sets the same
+budgets, with the `fragment_` keys for each piece and the `operation_` keys
+for the whole scan. See [Profile keys](complete-scanning.md#profile-keys).
