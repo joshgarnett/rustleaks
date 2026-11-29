@@ -20,12 +20,18 @@
 # - the public tarball URL to serve the tested bytes.
 #
 # A version that is not listed yet, or a tarball URL that does not answer
-# yet, is asked again every 30 seconds under one 30 minute deadline. A value
-# that differs fails at once. Every failed request is logged with its status
-# and the start of its body, each line prefixed so that it cannot act as a
-# workflow command. A registry value in a message has its control characters
-# replaced, and in GitHub Actions workflow commands are off while the script
-# runs. The script only reads, so a rerun is safe.
+# yet, is asked again every 30 seconds under one 30 minute deadline. Each
+# request may take 120 seconds or the time left, whichever is less. No
+# request starts after the deadline and no pause runs past it: the script
+# then fails and lists every tarball that it has not confirmed. A value
+# that differs fails at once. Every failed request is logged with its
+# status and the start of its body, each line prefixed so that it cannot
+# act as a workflow command. A registry value in a message has its control
+# characters replaced, and in GitHub Actions workflow commands are off
+# while the script runs. The script only reads, so a rerun is safe.
+#
+# verify_public_test.py runs the script with its own curl, date and sleep
+# first on PATH, to check the deadline without a network.
 
 set -euo pipefail
 
@@ -51,7 +57,28 @@ else
 fi
 registry=https://registry.npmjs.org
 curl_flags=(--globoff --silent --show-error --user-agent rustleaks-release-verifier/0.1
-  --connect-timeout 20 --max-time 120)
+  --connect-timeout 20)
+
+# The clock of the deadline, in seconds.
+now() {
+  date +%s
+}
+
+# Requests a URL into the file OUTPUT and sets status to the HTTP status, or
+# to a note when curl fails or the deadline has passed. A request may take
+# 120 seconds or the time left before the deadline, whichever is less.
+request() {
+  local output="$1" left
+  shift
+  rm -f "${output}"
+  left=$((deadline - $(now)))
+  if ((left <= 0)); then
+    status='000 (the deadline passed)'
+    return 0
+  fi
+  status="$(curl "${curl_flags[@]}" --max-time "$((left < 120 ? left : 120))" \
+    --output "${output}" --write-out '%{http_code}' "$@")" || status="${status:-000} (curl exit $?)"
+}
 
 # Prints the status and the start of the body of a failed request.
 log_failure() {
@@ -78,20 +105,22 @@ install_fields() {
     optionalDependencies, peerDependencies, peerDependenciesMeta, bin}'
 }
 
-deadline=$((SECONDS + 30 * 60))
+deadline=$(($(now) + 30 * 60))
 pending=("$@")
 while true; do
   missing=()
   for tarball in "${pending[@]}"; do
+    # After the deadline, the tarballs left are not checked.
+    if (($(now) >= deadline)); then
+      missing+=("${tarball}")
+      continue
+    fi
     manifest="$(tar -xOzf "${tarball}" package/package.json)"
     name="$(jq -r '.name' <<<"${manifest}")"
     test "$(jq -r '.version' <<<"${manifest}")" = "${version}"
     expected="sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 | tr -d '\n')"
     document="${work}/document.json"
-    rm -f "${document}"
-    status="$(curl "${curl_flags[@]}" --header 'Accept: application/json' \
-      --output "${document}" --write-out '%{http_code}' \
-      "${registry}/${name/\//%2f}")" || status="${status:-000} (curl exit $?)"
+    request "${document}" --header 'Accept: application/json' "${registry}/${name/\//%2f}"
     if [[ "${status}" != 200 ]]; then
       log_failure "${name}" "${status}" "${document}"
       missing+=("${tarball}")
@@ -138,10 +167,7 @@ while true; do
       exit 1
     fi
     attestations="${work}/attestations.json"
-    rm -f "${attestations}"
-    status="$(curl "${curl_flags[@]}" --header 'Accept: application/json' \
-      --output "${attestations}" --write-out '%{http_code}' \
-      "${attestations_url}")" || status="${status:-000} (curl exit $?)"
+    request "${attestations}" --header 'Accept: application/json' "${attestations_url}"
     if [[ "${status}" != 200 ]]; then
       log_failure "$(shown "${attestations_url}")" "${status}" "${attestations}"
       missing+=("${tarball}")
@@ -164,9 +190,7 @@ while true; do
       exit 1
     fi
     download="${work}/download.tgz"
-    rm -f "${download}"
-    status="$(curl "${curl_flags[@]}" --location --output "${download}" --write-out '%{http_code}' \
-      "${url}")" || status="${status:-000} (curl exit $?)"
+    request "${download}" --location "${url}"
     if [[ "${status}" != 200 ]]; then
       log_failure "$(shown "${url}")" "${status}" "${download}"
       missing+=("${tarball}")
@@ -182,7 +206,8 @@ while true; do
   if [[ "${#missing[@]}" -eq 0 ]]; then
     break
   fi
-  if ((SECONDS + 30 > deadline)); then
+  # No sweep starts after the deadline.
+  if (($(now) + 30 >= deadline)); then
     printf 'Still not public after 30 minutes: %s\n' "${missing[*]}" >&2
     exit 1
   fi

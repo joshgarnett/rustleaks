@@ -277,6 +277,7 @@ test_suite(
         "//bindings/go:all_tests",
         "//bindings/node:all_tests",
         "//bindings/python:all_tests",
+        "//release/node:verify_public_test",
         "//release/python:upload_test",
         "//crates/rustleaks-bzip2:rustleaks_bzip2_doc_test",
         "//crates/rustleaks-bzip2:rustleaks_bzip2_unit_test",

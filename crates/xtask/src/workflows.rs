@@ -1140,8 +1140,8 @@ fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), Stri
 /// Checks `release/node/verify_public.sh`: it reads each package document,
 /// never a version URL, compares integrity, install fields and the public
 /// tarball with the tested one, requires provenance from `publish-node.yml`
-/// on `main`, and retries under one deadline with logs that cannot act as
-/// workflow commands.
+/// on `main`, and retries under one deadline, which also limits each
+/// request, with logs that cannot act as workflow commands.
 fn validate_npm_registry_check(source: &str) -> Result<(), String> {
     for required in [
         "trap 'if [[ -n \"${work}\" ]]; then rm -rf \"${work}\"; fi' EXIT\nwork=\"$(mktemp -d)\"",
@@ -1155,7 +1155,8 @@ fn validate_npm_registry_check(source: &str) -> Result<(), String> {
         "| .predicate.buildDefinition.externalParameters.workflow\n      | {repository, path, ref}]'",
         "if [[ \"${workflow}\" != \"${expected_workflow}\" ]]; then",
         "set -euo pipefail",
-        "\"${registry}/${name/\\//%2f}\")\" || status=",
+        "request \"${document}\" --header 'Accept: application/json' \"${registry}/${name/\\//%2f}\"\n",
+        "|| status=\"${status:-000} (curl exit $?)\"",
         "'.versions[$version] != null'",
         "if [[ \"${integrity}\" != \"${expected}\" ]]; then",
         "if [[ \"$(install_fields <<<\"${published}\")\" != \"$(install_fields <<<\"${manifest}\")\" ]]; then",
@@ -1163,14 +1164,24 @@ fn validate_npm_registry_check(source: &str) -> Result<(), String> {
         "'.dist.attestations.provenance.predicateType // \"\"'",
         "cmp -s \"${download}\" \"${tarball}\"",
         "head -c 2000 \"${body}\" | sed 's/^/| /'",
-        "deadline=$((SECONDS + 30 * 60))",
-        "if ((SECONDS + 30 > deadline)); then",
+        "deadline=$(($(now) + 30 * 60))",
+        "left=$((deadline - $(now)))\n  if ((left <= 0)); then",
+        "--max-time \"$((left < 120 ? left : 120))\"",
+        "  for tarball in \"${pending[@]}\"; do\n    # After the deadline, the tarballs left are not checked.\n    if (($(now) >= deadline)); then\n      missing+=(\"${tarball}\")\n      continue\n    fi\n",
+        "if (($(now) + 30 >= deadline)); then",
         "pending=(\"${missing[@]}\")",
-        "--connect-timeout 20 --max-time 120",
+        "--connect-timeout 20)",
     ] {
         if !source.contains(required) {
             return Err(format!("the npm registry check omits {required:?}"));
         }
+    }
+    // Every request goes through `request`, which limits its time.
+    if source.matches("status=\"$(curl ").count() != 1 || source.contains("SECONDS") {
+        return Err(
+            "the npm registry check runs curl outside request or reads the shell's SECONDS"
+                .to_string(),
+        );
     }
     // A request for a version that is not published yet can leave a
     // cached "not found" in front of the registry.
@@ -2761,12 +2772,26 @@ mod tests {
             ("cmp -s \"${download}\" \"${tarball}\"", "true"),
             ("sed 's/^/| /'", "cat"),
             (
-                "\"${registry}/${name/\\//%2f}\")\"",
-                "\"${registry}/${name/\\//%2f}/${version}\")\"",
+                "\"${registry}/${name/\\//%2f}\"\n",
+                "\"${registry}/${name/\\//%2f}/${version}\"\n",
             ),
             (
-                "deadline=$((SECONDS + 30 * 60))",
-                "deadline=$((SECONDS + 30))",
+                "deadline=$(($(now) + 30 * 60))",
+                "deadline=$(($(now) + 30))",
+            ),
+            (
+                "--max-time \"$((left < 120 ? left : 120))\"",
+                "--max-time 120",
+            ),
+            ("if ((left <= 0)); then", "if false; then"),
+            ("if (($(now) >= deadline)); then", "if false; then"),
+            (
+                "if (($(now) + 30 >= deadline)); then",
+                "if (($(now) > deadline)); then",
+            ),
+            (
+                "    request \"${download}\" --location \"${url}\"\n",
+                "    status=\"$(curl \"${curl_flags[@]}\" --location --output \"${download}\" --write-out '%{http_code}' \"${url}\")\" || status=000\n",
             ),
             (
                 "if [[ \"${workflow}\" != \"${expected_workflow}\" ]]; then",

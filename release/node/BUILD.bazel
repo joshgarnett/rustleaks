@@ -4,6 +4,7 @@
 # the addons of the eight lanes and :root_package. See the binding packages
 # section of docs/dev/releasing.md.
 
+load("@rules_python//python:py_test.bzl", "py_test")
 load("//bazel/node:defs.bzl", "node_test")
 load(":defs.bzl", "tool_locations")
 
@@ -14,6 +15,22 @@ package(default_visibility = ["//visibility:public"])
 filegroup(
     name = "package_files",
     srcs = glob(["templates/**"]) + ["verify_public.sh"],
+)
+
+# Runs verify_public.sh with a fake curl, clock and sleep: the registry
+# checks, the time limit of each request and the 30 minute deadline. It
+# needs bash, jq and openssl on PATH, so it does not run on Windows, where
+# the script never runs either.
+py_test(
+    name = "verify_public_test",
+    size = "small",
+    srcs = ["verify_public_test.py"],
+    data = ["verify_public.sh"],
+    env = {"RUSTLEAKS_TEST_SCRIPT": "$(rlocationpath verify_public.sh)"},
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
 )
 
 # The addon of a platform package. Build it with the lane's

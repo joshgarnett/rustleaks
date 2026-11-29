@@ -990,12 +990,16 @@ the dry run's integrity and the install fields of each tarball's own
 the license. It also requires the dist-tag, that `latest` names no
 pre-release, npm provenance that names
 `.github/workflows/publish-node.yml` of `joshgarnett/rustleaks` on
-`refs/heads/main`, and that the public tarball URL serves the tested bytes. It asks again every 30 seconds for what is not public yet,
-under one 30 minute deadline. It logs the status and the start of the body
-of each failed request, with each line prefixed so that it cannot act as a
-workflow command. A value that differs fails at once. It only reads, so use
-"Re-run failed jobs" when it times out. Never dispatch `root` or `verify`
-before the versions they check are approved.
+`refs/heads/main`, and that the public tarball URL serves the tested
+bytes. It asks again every 30 seconds for what is not public yet, under one
+30 minute deadline. Each request may take 120 seconds or the time left,
+whichever is less. No request starts after the deadline and no pause runs
+past it: the script then fails and lists every tarball that it has not
+confirmed. It logs the status and the start of the body of each failed
+request, with each line prefixed so that it cannot act as a workflow
+command. A value that differs fails at once. It only reads, so use "Re-run
+failed jobs" when it times out. Never dispatch `root` or `verify` before
+the versions they check are approved.
 
 npm refuses to stage a version that is already staged or published. If the
 `platforms` run stops part way, find what was staged with
