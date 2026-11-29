@@ -93,7 +93,7 @@ fn native_descriptors_fail_closed_and_reject_invalid_parameters() {
                 "predicate = true"
             )
         ),
-        Err(NativePolicyError::InvalidNativePredicate)
+        Err(NativePolicyError::InvalidNativePredicate { source: None })
     ));
 }
 

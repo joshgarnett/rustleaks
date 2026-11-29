@@ -400,7 +400,7 @@ impl NativePolicy {
             let rule = config
                 .rules
                 .get_mut(&id)
-                .ok_or(NativePolicyError::InvalidNativePredicate)?;
+                .ok_or(NativePolicyError::invalid_predicate())?;
             rule.native_predicate = Some(predicate);
         }
         attach_native_overlaps(&mut config, overlaps)?;
@@ -1281,7 +1281,12 @@ pub enum NativePolicyError {
     /// A bounded native predicate has malformed or unsupported parameters,
     /// or lacks the required nonempty typed byte regex.
     #[error("invalid native predicate")]
-    InvalidNativePredicate,
+    InvalidNativePredicate {
+        /// The regex error when the predicate's own regex did not compile,
+        /// or `None`. Its message gives a byte offset and a reason, not the
+        /// pattern.
+        source: Option<Box<dyn std::error::Error + Send + Sync>>,
+    },
     /// An `[[overlaps]]` entry is malformed, repeated, names no rule of its
     /// pack, names a rule with `generic` in its ID, names a missing or
     /// non-reporting rule, or chains with another entry.
@@ -1297,6 +1302,13 @@ pub enum NativePolicyError {
     /// The engine could not build its keyword prefilter.
     #[error(transparent)]
     Engine(#[from] ScanError),
+}
+
+impl NativePolicyError {
+    /// An invalid predicate without a regex error.
+    pub(crate) const fn invalid_predicate() -> Self {
+        Self::InvalidNativePredicate { source: None }
+    }
 }
 
 #[cfg(test)]

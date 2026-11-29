@@ -93,6 +93,7 @@ pub struct ResolverError {
     path: String,
     from: String,
     message: String,
+    io_kind: Option<io::ErrorKind>,
 }
 
 impl ResolverError {
@@ -107,13 +108,31 @@ impl ResolverError {
             path: path.into(),
             from: from.into(),
             message: message.into(),
+            io_kind: None,
         }
+    }
+
+    /// Records the kind of the I/O error that caused this error.
+    #[must_use]
+    pub const fn with_io_kind(mut self, kind: io::ErrorKind) -> Self {
+        self.io_kind = Some(kind);
+        self
     }
 
     /// Returns the originally requested path.
     #[must_use]
     pub fn path(&self) -> &str {
         &self.path
+    }
+
+    /// Returns the kind of the I/O error that caused this error, such as
+    /// [`io::ErrorKind::NotFound`], or `None` when no I/O error caused it.
+    ///
+    /// [`FileSystemResolver`] sets it. A file that is too large or is not
+    /// UTF-8 gives [`io::ErrorKind::InvalidData`].
+    #[must_use]
+    pub const fn io_kind(&self) -> Option<io::ErrorKind> {
+        self.io_kind
     }
 }
 
@@ -199,8 +218,10 @@ impl ConfigResolver for FileSystemResolver {
         path: &str,
     ) -> Result<ResolvedConfig, ResolverError> {
         let resolved_path = self.resolve_path(origin, Path::new(path));
-        let contents = read_config_file(&resolved_path)
-            .map_err(|error| ResolverError::new(path, display_origin(origin), error.to_string()))?;
+        let contents = read_config_file(&resolved_path).map_err(|error| {
+            ResolverError::new(path, display_origin(origin), error.to_string())
+                .with_io_kind(error.kind())
+        })?;
         Ok(ResolvedConfig::new(
             contents,
             ConfigOrigin::Path(resolved_path),
@@ -1798,6 +1819,7 @@ mod tests {
         assert_eq!(at.origin(), &ConfigOrigin::path(directory.join("at.toml")));
         let over = resolver.resolve(None, "over.toml").unwrap_err();
         assert_eq!(over.path(), "over.toml");
+        assert_eq!(over.io_kind(), Some(std::io::ErrorKind::InvalidData));
         assert_eq!(
             over.to_string(),
             "unable to resolve config path 'over.toml' from <memory>: \
@@ -1811,6 +1833,16 @@ mod tests {
             invalid.to_string(),
             "unable to resolve config path 'invalid.toml' from <memory>: \
              stream did not contain valid UTF-8"
+        );
+        assert_eq!(invalid.io_kind(), Some(std::io::ErrorKind::InvalidData));
+        let missing = resolver.resolve(None, "missing.toml").unwrap_err();
+        assert_eq!(missing.io_kind(), Some(std::io::ErrorKind::NotFound));
+        assert_eq!(
+            super::NoIoResolver
+                .resolve(None, "at.toml")
+                .unwrap_err()
+                .io_kind(),
+            None
         );
 
         let loader = ConfigLoader::new().with_resolver(resolver);
