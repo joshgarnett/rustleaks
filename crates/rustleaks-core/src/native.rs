@@ -696,15 +696,46 @@ fn parse_native_regex(value: &toml::Value) -> Result<&str, NativePolicyError> {
         .ok_or(NativePolicyError::InvalidNativeRegex)
 }
 
+/// Calls `rule` on each rule table of a pack, in order: each entry of a
+/// `rules` array, or a single `rules` table. A pack without `rules`, or with
+/// an empty `rules` table, has no rules.
+///
+/// Returns `InvalidPackStructure` when the pack or a rule is not a table,
+/// or the first error from `rule`.
+fn map_pack_rules<T>(
+    value: &mut toml::Value,
+    mut rule: impl FnMut(&mut toml::Table) -> Result<T, NativePolicyError>,
+) -> Result<Vec<T>, NativePolicyError> {
+    let mut apply = |value: &mut toml::Value| {
+        rule(
+            value
+                .as_table_mut()
+                .ok_or(NativePolicyError::InvalidPackStructure)?,
+        )
+    };
+    let table = value
+        .as_table_mut()
+        .ok_or(NativePolicyError::InvalidPackStructure)?;
+    match field_mut(table, "rules") {
+        None => Ok(Vec::new()),
+        Some(toml::Value::Array(rules)) => rules.iter_mut().map(apply).collect(),
+        Some(toml::Value::Table(rule)) if rule.is_empty() => Ok(Vec::new()),
+        Some(rule) => Ok(vec![apply(rule)?]),
+    }
+}
+
+/// Returns the value of the first key that equals `name`, ignoring ASCII
+/// case.
+fn field_mut<'a>(table: &'a mut toml::Table, name: &str) -> Option<&'a mut toml::Value> {
+    table
+        .iter_mut()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value)
+}
+
 fn extract_native_regexes(value: &mut toml::Value) -> Result<Vec<bool>, NativePolicyError> {
-    fn extract(rule: &mut toml::Value) -> Result<bool, NativePolicyError> {
-        let table = rule
-            .as_table_mut()
-            .ok_or(NativePolicyError::InvalidPackStructure)?;
-        let Some((_, regex)) = table
-            .iter_mut()
-            .find(|(key, _)| key.eq_ignore_ascii_case("regex"))
-        else {
+    map_pack_rules(value, |table| {
+        let Some(regex) = field_mut(table, "regex") else {
             return Ok(false);
         };
         if !regex.is_table() {
@@ -713,21 +744,7 @@ fn extract_native_regexes(value: &mut toml::Value) -> Result<Vec<bool>, NativePo
         let source = parse_native_regex(regex)?.to_owned();
         *regex = toml::Value::String(source);
         Ok(true)
-    }
-    let table = value
-        .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
-    let Some((_, rules)) = table
-        .iter_mut()
-        .find(|(key, _)| key.eq_ignore_ascii_case("rules"))
-    else {
-        return Ok(Vec::new());
-    };
-    match rules {
-        toml::Value::Array(rules) => rules.iter_mut().map(extract).collect(),
-        toml::Value::Table(rule) if rule.is_empty() => Ok(Vec::new()),
-        rule => Ok(vec![extract(rule)?]),
-    }
+    })
 }
 
 // The enclosing contract opts the primary and its helper evaluations into
@@ -844,32 +861,13 @@ fn parse_native_required(value: &toml::Value) -> Result<NativeRequired, NativePo
 fn extract_native_required(
     value: &mut toml::Value,
 ) -> Result<Vec<Option<NativeRequired>>, NativePolicyError> {
-    let table = value
-        .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
-    let Some((_, rules)) = table
-        .iter_mut()
-        .find(|(key, _)| key.eq_ignore_ascii_case("rules"))
-    else {
-        return Ok(Vec::new());
-    };
-    match rules {
-        toml::Value::Array(rules) => rules.iter_mut().map(extract_rule_required).collect(),
-        toml::Value::Table(rule) if rule.is_empty() => Ok(Vec::new()),
-        rule => Ok(vec![extract_rule_required(rule)?]),
-    }
+    map_pack_rules(value, extract_rule_required)
 }
 
 fn extract_rule_required(
-    value: &mut toml::Value,
+    table: &mut toml::Table,
 ) -> Result<Option<NativeRequired>, NativePolicyError> {
-    let table = value
-        .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
-    let Some((_, required)) = table
-        .iter_mut()
-        .find(|(key, _)| key.eq_ignore_ascii_case("required"))
-    else {
+    let Some(required) = field_mut(table, "required") else {
         return Ok(None);
     };
     if !native_required_table(required) {
@@ -1098,32 +1096,13 @@ fn parse_native_entropy(value: &toml::Value) -> Result<NativeEntropy, NativePoli
 fn extract_native_entropy(
     value: &mut toml::Value,
 ) -> Result<Vec<Option<NativeEntropy>>, NativePolicyError> {
-    let table = value
-        .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
-    let Some((_, rules)) = table
-        .iter_mut()
-        .find(|(key, _)| key.eq_ignore_ascii_case("rules"))
-    else {
-        return Ok(Vec::new());
-    };
-    match rules {
-        toml::Value::Array(rules) => rules.iter_mut().map(extract_rule_entropy).collect(),
-        toml::Value::Table(rule) if rule.is_empty() => Ok(Vec::new()),
-        rule => Ok(vec![extract_rule_entropy(rule)?]),
-    }
+    map_pack_rules(value, extract_rule_entropy)
 }
 
 fn extract_rule_entropy(
-    value: &mut toml::Value,
+    table: &mut toml::Table,
 ) -> Result<Option<NativeEntropy>, NativePolicyError> {
-    let table = value
-        .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
-    let Some((_, entropy)) = table
-        .iter_mut()
-        .find(|(key, _)| key.eq_ignore_ascii_case("entropy"))
-    else {
+    let Some(entropy) = field_mut(table, "entropy") else {
         return Ok(None);
     };
     if !entropy.is_table() {

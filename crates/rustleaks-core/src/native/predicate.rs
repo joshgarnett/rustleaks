@@ -166,10 +166,7 @@ pub(super) fn parse(value: &toml::Value) -> Result<NativePredicate, NativePolicy
 pub(super) fn extract(
     value: &mut toml::Value,
 ) -> Result<Vec<Option<NativePredicate>>, NativePolicyError> {
-    fn rule(value: &mut toml::Value) -> Result<Option<NativePredicate>, NativePolicyError> {
-        let table = value
-            .as_table_mut()
-            .ok_or(NativePolicyError::InvalidPackStructure)?;
+    super::map_pack_rules(value, |table| {
         let Some(key) = table
             .keys()
             .find(|key| key.eq_ignore_ascii_case("predicate"))
@@ -179,11 +176,8 @@ pub(super) fn extract(
         };
         // A valid descriptor must fail closed through the ordinary loader.
         // Typed byte regexes cannot deserialize as plain string regexes.
-        let regex = table
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case("regex"))
-            .map(|(_, value)| value)
-            .ok_or(NativePolicyError::invalid_predicate())?;
+        let regex =
+            super::field_mut(table, "regex").ok_or(NativePolicyError::invalid_predicate())?;
         if !regex.is_table() || super::parse_native_regex(regex)?.is_empty() {
             return Err(NativePolicyError::invalid_predicate());
         }
@@ -191,21 +185,7 @@ pub(super) fn extract(
             .remove(&key)
             .ok_or(NativePolicyError::invalid_predicate())?;
         Ok(Some(parse(&value)?))
-    }
-    let table = value
-        .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
-    let Some((_, rules)) = table
-        .iter_mut()
-        .find(|(key, _)| key.eq_ignore_ascii_case("rules"))
-    else {
-        return Ok(Vec::new());
-    };
-    match rules {
-        toml::Value::Array(rules) => rules.iter_mut().map(rule).collect(),
-        toml::Value::Table(table) if table.is_empty() => Ok(Vec::new()),
-        value => Ok(vec![rule(value)?]),
-    }
+    })
 }
 
 #[cfg(test)]
