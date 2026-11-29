@@ -61,6 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = ConfigLoader::new().load_default()?;
     let engine = Engine::builder(config).build()?;
     let input = b"string AWSToken = \"AKIALALEMEL33243OLIB\";"; // rustleaks:allow
+    // Set this flag from another thread to stop the scan.
     let cancelled = AtomicBool::new(false);
     let control = ScanControl::cancellable(&cancelled).with_budget(
         ScanBudget::unlimited()
@@ -95,7 +96,7 @@ built-in rules. A configuration with `[extend] path = "..."` needs file
 access, which the loader does not have by default. If `config/base.toml`
 contains your base configuration, give the loader a resolver:
 
-```rust
+```rust,no_run
 use rustleaks_core::config::{ConfigLoader, FileSystemResolver};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -205,7 +206,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(!outcome.is_complete());
     match outcome.termination() {
         Some(ScanTermination::BudgetExceeded { kind, limit, consumed, requested }) => {
-            println!("{kind:?}: limit {limit}, used {consumed}, asked for {requested}");
+            println!("{kind}: limit {limit}, used {consumed}, asked for {requested}");
         }
         Some(ScanTermination::Cancelled) => println!("cancelled"),
         _ => {}

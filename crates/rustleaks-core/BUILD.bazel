@@ -46,6 +46,23 @@ rustleaks_library(
     unit_test_tags = ["exclusive"],
 )
 
+# Runs the Rust examples in the guides under docs/user/ as doc tests. Bazel
+# builds this crate only; it is not in the published package.
+rustleaks_library(
+    name = "guides",
+    srcs = ["guides/lib.rs"],
+    compile_data = [
+        "//:docs/user/library.md",
+        "//:docs/user/review-records.md",
+    ],
+    crate_name = "rustleaks_core_guides",
+    edition = "2024",
+    unit_test = False,
+    # The root package checks its format and lints.
+    visibility = ["//:__pkg__"],
+    deps = [":rustleaks_core"],
+)
+
 # Tests that need no support module and no file under testdata/.
 _PLAIN_TESTS = [
     "controlled_scan",
@@ -189,6 +206,7 @@ test_suite(
         ":" + test + "_test"
         for test in _PLAIN_TESTS + _RULE_FILE_TESTS + _RULE_SCAN_TESTS + _TESTDATA_TESTS + _CORPUS_TESTS + _COVERAGE_TESTS
     ] + [
+        ":guides_doc_test",
         ":rule_precedence_test",
         ":rustleaks_core_doc_test",
         ":rustleaks_core_unit_test",
