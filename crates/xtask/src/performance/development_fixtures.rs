@@ -18,7 +18,6 @@ use sha2::{Digest, Sha256};
 use crate::tooling::{is_inside, private, sha256_bytes};
 mod boundaries;
 mod check;
-mod connections;
 mod density;
 #[cfg(test)]
 mod tests;
@@ -27,15 +26,10 @@ mod verification_details;
 mod verification_domain;
 mod verification_seed;
 
+/// Part of the fixture recipe. Changing it changes every generated value.
 const DEVELOPMENT_SEED: &str = "rustleaks.kingfisher-expansion.v1.dev.2026-11-13";
 const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-const FAMILIES: &[&str] = &[
-    "boundaries",
-    "density",
-    "decoded-carrier",
-    "connections",
-    "partitions",
-];
+const FAMILIES: &[&str] = &["boundaries", "density", "decoded-carrier"];
 
 /// Offsets are zero-based, half-open byte intervals in the stated byte stream.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -56,7 +50,6 @@ struct Fixture {
     /// Construction evidence and policy requirements, never observed results.
     details: Value,
     timing_eligible: bool,
-    pat_contract: bool,
 }
 
 impl Fixture {
@@ -70,7 +63,6 @@ impl Fixture {
             plants: Vec::new(),
             details: json!({}),
             timing_eligible: false,
-            pat_contract: true,
         }
     }
 
@@ -102,28 +94,26 @@ impl Fixture {
         } else if !self.layers.is_empty() {
             return Err("unencoded fixture contains encoding layers".into());
         }
-        if self.pat_contract {
-            // Independent literal grammar census, not a scanner or regex call.
-            // It also rejects an alleged negative containing a valid substring.
-            let actual = plaintext
-                .windows(40)
-                .enumerate()
-                .filter(|(_, bytes)| {
-                    bytes.starts_with(b"ghp_") && bytes[4..].iter().all(u8::is_ascii_alphanumeric)
-                })
-                .map(|(start, bytes)| (start, bytes.to_vec()))
-                .collect::<Vec<_>>();
-            let expected = self
-                .plants
-                .iter()
-                .map(|plant| (plant.span.start, plant.value.clone()))
-                .collect::<Vec<_>>();
-            if actual != expected {
-                return Err(format!(
-                    "{} literal PAT census differs from its plants",
-                    self.id
-                ));
-            }
+        // Independent literal grammar census, not a scanner or regex call.
+        // It also rejects an alleged negative containing a valid substring.
+        let actual = plaintext
+            .windows(40)
+            .enumerate()
+            .filter(|(_, bytes)| {
+                bytes.starts_with(b"ghp_") && bytes[4..].iter().all(u8::is_ascii_alphanumeric)
+            })
+            .map(|(start, bytes)| (start, bytes.to_vec()))
+            .collect::<Vec<_>>();
+        let expected = self
+            .plants
+            .iter()
+            .map(|plant| (plant.span.start, plant.value.clone()))
+            .collect::<Vec<_>>();
+        if actual != expected {
+            return Err(format!(
+                "{} literal PAT census differs from its plants",
+                self.id
+            ));
         }
         if self.details["identity_pattern"] == "unique"
             && self
@@ -161,8 +151,8 @@ impl Fixture {
             "id": self.id,
             "family": self.family,
             "partition": "development",
-            "expected_canonical_family": if self.pat_contract { Some("github-pat") } else { None },
-            "expectation_scope": if self.pat_contract { "declared-canonical-family-only; unrelated-native-findings-are-not-rejected" } else { "unscored-connection-policy-proposal" },
+            "expected_canonical_family": "github-pat",
+            "expectation_scope": "declared-canonical-family-only; unrelated-native-findings-are-not-rejected",
             "rule_identity_contract": "retain-native-identifiers; canonical-family-mapping-requires-an-audited-profile-map",
             "input_path": format!("inputs/{}/input.txt", self.id),
             "input_bytes": self.input.len(),
@@ -172,15 +162,15 @@ impl Fixture {
             "physical_source_encoded_carrier_bytes": self.outer.as_ref().map(interval),
             "encoding_layers": self.layers.iter().map(|bytes| json!({"bytes": bytes.len(), "sha256": sha256_bytes(bytes)})).collect::<Vec<_>>(),
             "plants": plants,
-            "expected_occurrences": self.pat_contract.then_some(self.plants.len()),
-            "expected_unique_values": self.pat_contract.then(|| self.plants.iter().map(|plant| &plant.value).collect::<BTreeSet<_>>().len()),
+            "expected_occurrences": self.plants.len(),
+            "expected_unique_values": self.plants.iter().map(|plant| &plant.value).collect::<BTreeSet<_>>().len(),
             "literal_planted_values": self.plants.len(),
-            "result_requirement": if self.pat_contract { "complete-with-exact-planted-occurrences" } else { "policy-review-required-before-scoring" },
+            "result_requirement": "complete-with-exact-planted-occurrences",
             "timing_eligible_after_scope_and_quality_gate": self.timing_eligible,
             "coordinate_contract": {
                 "intervals": "zero-based-half-open-physical-byte-offsets",
                 "positions": "one-based-lines-and-byte-columns-LF-delimited",
-                "legacy_columns": "not-the-physical-oracle; validate-legacy-coordinates-separately",
+                "report_columns": "not-the-physical-oracle; check-report-columns-separately",
                 "decoded_public_byte_ranges": "unavailable; retain-inner-and-outer-construction-spans-separately"
             },
             "details": self.details,
@@ -257,7 +247,7 @@ impl Request {
             match flag.as_str() {
                 "--output" if output.is_none() => output = Some(PathBuf::from(arguments.next().ok_or("missing output path")?)),
                 "--family" if family.is_none() => family = Some(arguments.next().ok_or("missing fixture family")?.clone()),
-                _ => return Err("usage: perf fixtures --family <boundaries|density|decoded-carrier|connections|partitions> --output <new-absolute-directory>".into()),
+                _ => return Err("usage: perf fixtures --family <boundaries|density|decoded-carrier> --output <new-absolute-directory>".into()),
             }
         }
         let output = output.ok_or("fixtures require --output")?;
@@ -315,8 +305,6 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
         "boundaries" => boundaries::generate(&mut emit)?,
         "density" => density::generate(&mut emit)?,
         "decoded-carrier" => density::generate_decoded(&mut emit)?,
-        "connections" => connections::generate(&mut emit)?,
-        "partitions" => boundaries::generate_partitions(&mut emit)?,
         _ => unreachable!("request validated family"),
     }
     private::json(
@@ -331,7 +319,6 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
             "partition": "development",
             "logical_case_count": inventory.len(),
             "distinct_input_count": inventory.iter().filter_map(|case| case["input_sha256"].as_str()).collect::<BTreeSet<_>>().len(),
-            "reader_schedule_expectations": if request.family == "partitions" { 16 } else { 0 },
             "cases": inventory,
             "scanners_invoked": false,
             "measurements_run": false,

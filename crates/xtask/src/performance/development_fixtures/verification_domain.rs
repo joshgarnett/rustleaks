@@ -24,39 +24,30 @@ pub(super) enum Spec {
         identity: &'static str,
         positive: bool,
     },
-    Connection {
-        form: &'static str,
-        class: &'static str,
-    },
-    Partition {
-        encoded: bool,
-    },
 }
 
 impl Spec {
-    pub(super) fn expected_occurrences(self) -> Option<usize> {
+    pub(super) fn expected_occurrences(self) -> usize {
         match self {
             Self::Boundary {
                 class: "positive", ..
-            }
-            | Self::Partition { .. } => Some(1),
+            } => 1,
             Self::Density {
                 bytes,
                 class: "positive",
                 ..
-            } => Some(bytes / 64),
+            } => bytes / 64,
             Self::Density {
                 bytes,
                 class: "alternating",
                 ..
-            } => Some(bytes / 128),
+            } => bytes / 128,
             Self::Decoded {
                 count,
                 positive: true,
                 ..
-            } => Some(count),
-            Self::Boundary { .. } | Self::Density { .. } | Self::Decoded { .. } => Some(0),
-            Self::Connection { .. } => None,
+            } => count,
+            Self::Boundary { .. } | Self::Density { .. } | Self::Decoded { .. } => 0,
         }
     }
 
@@ -65,8 +56,6 @@ impl Spec {
             Self::Boundary { .. } => "systematic-boundaries",
             Self::Density { .. } => "dense-geometric-matrix",
             Self::Decoded { .. } => "single-carrier-many-decoded",
-            Self::Connection { .. } => "connection-string-forms",
-            Self::Partition { .. } => "reader-partitions",
         }
     }
 }
@@ -76,20 +65,16 @@ pub(super) fn command_family(manifest_family: &str) -> Result<&'static str, Stri
         "systematic-boundaries" => Ok("boundaries"),
         "dense-geometric-matrix" => Ok("density"),
         "single-carrier-many-decoded" => Ok("decoded-carrier"),
-        "connection-string-forms" => Ok("connections"),
-        "reader-partitions" => Ok("partitions"),
         _ => Err("unknown manifest family".into()),
     }
 }
 
-/// Logical IDs, distinct source byte inputs, successful/error reader schedules.
-pub(super) fn counts(family: &str) -> Result<(usize, usize, usize), String> {
+/// Logical IDs and distinct source byte inputs.
+pub(super) fn counts(family: &str) -> Result<(usize, usize), String> {
     match family {
-        "boundaries" => Ok((1_908, 1_908, 0)),
-        "density" => Ok((48, 48, 0)),
-        "decoded-carrier" => Ok((32, 28, 0)),
-        "connections" => Ok((36, 30, 0)),
-        "partitions" => Ok((2, 2, 16)),
+        "boundaries" => Ok((1_908, 1_908)),
+        "density" => Ok((48, 48)),
+        "decoded-carrier" => Ok((32, 28)),
         _ => Err("unknown inventory family".into()),
     }
 }
@@ -175,41 +160,6 @@ pub(super) fn required_cases(family: &str) -> Result<BTreeMap<String, Spec>, Str
                     }
                 }
             }
-        }
-        "connections" => {
-            for form in [
-                "uri-userinfo",
-                "jdbc-query",
-                "odbc-properties",
-                "libpq-keyword",
-            ] {
-                for class in [
-                    "literal",
-                    "percent-encoded",
-                    "empty",
-                    "omitted",
-                    "environment-placeholder",
-                    "template-placeholder",
-                    "public-url",
-                    "prose",
-                    "malformed-delimiter",
-                ] {
-                    cases.insert(
-                        format!("connection-{form}-{class}"),
-                        Spec::Connection { form, class },
-                    );
-                }
-            }
-        }
-        "partitions" => {
-            cases.insert(
-                "reader-partitions-raw".into(),
-                Spec::Partition { encoded: false },
-            );
-            cases.insert(
-                "reader-partitions-base64".into(),
-                Spec::Partition { encoded: true },
-            );
         }
         _ => return Err("unknown inventory family".into()),
     }

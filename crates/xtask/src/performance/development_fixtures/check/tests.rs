@@ -425,12 +425,10 @@ fn units_cover_each_boundary_kind_and_anchor_and_the_largest_cases() {
         2
     );
 
-    for family in ["connections", "partitions", "unknown"] {
-        assert_eq!(
-            Selection::new(family).err().unwrap(),
-            "no check subset for this family"
-        );
-    }
+    assert_eq!(
+        Selection::new("unknown").err().unwrap(),
+        "no check subset for this family"
+    );
 }
 
 #[test]

@@ -129,35 +129,20 @@ fn verify_case_contract(input: &[u8], manifest: &Value, spec: Spec) -> Result<()
     {
         return Err("input identity differs from its construction manifest".into());
     }
-    let connection = matches!(spec, Spec::Connection { .. });
-    let required_policy = if connection {
-        "policy-review-required-before-scoring"
-    } else {
-        "complete-with-exact-planted-occurrences"
-    };
-    let scope = if connection {
-        "unscored-connection-policy-proposal"
-    } else {
-        "declared-canonical-family-only; unrelated-native-findings-are-not-rejected"
-    };
-    if manifest["result_requirement"] != required_policy
-        || manifest["expectation_scope"] != scope
+    if manifest["result_requirement"] != "complete-with-exact-planted-occurrences"
+        || manifest["expectation_scope"]
+            != "declared-canonical-family-only; unrelated-native-findings-are-not-rejected"
         || manifest["rule_identity_contract"]
             != "retain-native-identifiers; canonical-family-mapping-requires-an-audited-profile-map"
-        || manifest["expected_canonical_family"]
-            != if connection {
-                Value::Null
-            } else {
-                json!("github-pat")
-            }
+        || manifest["expected_canonical_family"] != "github-pat"
     {
         return Err("fixture result policy or canonical-family scope differs".into());
     }
     if manifest["coordinate_contract"]["intervals"] != "zero-based-half-open-physical-byte-offsets"
         || manifest["coordinate_contract"]["positions"]
             != "one-based-lines-and-byte-columns-LF-delimited"
-        || manifest["coordinate_contract"]["legacy_columns"]
-            != "not-the-physical-oracle; validate-legacy-coordinates-separately"
+        || manifest["coordinate_contract"]["report_columns"]
+            != "not-the-physical-oracle; check-report-columns-separately"
         || manifest["coordinate_contract"]["decoded_public_byte_ranges"]
             != "unavailable; retain-inner-and-outer-construction-spans-separately"
     {
@@ -171,7 +156,6 @@ fn verify_literal_plants(
     plaintext: &[u8],
     manifest: &Value,
     outer: Option<&Range<usize>>,
-    connection: bool,
 ) -> Result<Vec<(usize, Vec<u8>)>, String> {
     let plants = manifest["plants"]
         .as_array()
@@ -215,7 +199,7 @@ fn verify_literal_plants(
             || plant["value_sha256"] != sha256_bytes(value)
             || carrier.start > span.start
             || carrier.end < span.end
-            || !connection && carrier != span
+            || carrier != span
             || plant["physical_source_carrier_bytes"] != interval(physical)
             || plant["plaintext_position"] != position(&plaintext_positions, &span)
             || plant["source_carrier_position"] != position(&input_positions, physical)
@@ -237,43 +221,29 @@ fn verify_literal_plants(
     Ok(literals)
 }
 
-fn verify_occurrence_policy(
+fn verify_occurrences(
     plaintext: &[u8],
     manifest: &Value,
     literals: &[(usize, Vec<u8>)],
 ) -> Result<(), String> {
-    match manifest["result_requirement"].as_str() {
-        Some("complete-with-exact-planted-occurrences") => {
-            let actual = plaintext
-                .windows(40)
-                .enumerate()
-                .filter(|(_, value)| {
-                    value.starts_with(b"ghp_") && value[4..].iter().all(u8::is_ascii_alphanumeric)
-                })
-                .map(|(start, value)| (start, value.to_vec()))
-                .collect::<Vec<_>>();
-            let unique = literals
-                .iter()
-                .map(|(_, value)| value)
-                .collect::<BTreeSet<_>>()
-                .len();
-            if actual != literals
-                || number(&manifest["expected_occurrences"])? != literals.len()
-                || number(&manifest["expected_unique_values"])? != unique
-            {
-                return Err(
-                    "literal grammar census differs from declared occurrence identities".into(),
-                );
-            }
-        }
-        Some("policy-review-required-before-scoring") => {
-            if !manifest["expected_occurrences"].is_null()
-                || !manifest["expected_unique_values"].is_null()
-            {
-                return Err("unreviewed policy has assigned pass expectations".into());
-            }
-        }
-        _ => return Err("unknown fixture result requirement".into()),
+    let actual = plaintext
+        .windows(40)
+        .enumerate()
+        .filter(|(_, value)| {
+            value.starts_with(b"ghp_") && value[4..].iter().all(u8::is_ascii_alphanumeric)
+        })
+        .map(|(start, value)| (start, value.to_vec()))
+        .collect::<Vec<_>>();
+    let unique = literals
+        .iter()
+        .map(|(_, value)| value)
+        .collect::<BTreeSet<_>>()
+        .len();
+    if actual != literals
+        || number(&manifest["expected_occurrences"])? != literals.len()
+        || number(&manifest["expected_unique_values"])? != unique
+    {
+        return Err("literal grammar census differs from declared occurrence identities".into());
     }
     Ok(())
 }
@@ -317,14 +287,8 @@ fn verify_case(input: &[u8], manifest: &Value, spec: Spec) -> Result<(), String>
     if manifest["plaintext_sha256"] != sha256_bytes(&plaintext) {
         return Err("plaintext identity differs".into());
     }
-    let literals = verify_literal_plants(
-        input,
-        &plaintext,
-        manifest,
-        outer.as_ref(),
-        matches!(spec, Spec::Connection { .. }),
-    )?;
-    verify_occurrence_policy(&plaintext, manifest, &literals)?;
+    let literals = verify_literal_plants(input, &plaintext, manifest, outer.as_ref())?;
+    verify_occurrences(&plaintext, manifest, &literals)?;
     verification_details::verify(spec, input, &plaintext, manifest)
 }
 
@@ -341,7 +305,6 @@ pub(super) fn verify_inventory(inventory: &Value) -> Result<BTreeMap<String, Spe
             "partition",
             "logical_case_count",
             "distinct_input_count",
-            "reader_schedule_expectations",
             "cases",
             "scanners_invoked",
             "measurements_run",
@@ -358,7 +321,7 @@ pub(super) fn verify_inventory(inventory: &Value) -> Result<BTreeMap<String, Spe
             return Err("verifier matrix contains an inconsistent family".into());
         }
     }
-    let (logical, distinct, schedules) = domain::counts(family)?;
+    let (logical, distinct) = domain::counts(family)?;
     if inventory["schema"] != "rustleaks.development-fixtures.v1"
         || inventory["domain"] != "full-family-v1"
         || inventory["partition"] != "development"
@@ -368,7 +331,6 @@ pub(super) fn verify_inventory(inventory: &Value) -> Result<BTreeMap<String, Spe
             != "SHA256(seed || NUL || family || NUL || development || NUL || decimal-ordinal || NUL || decimal-counter); reject bytes >= 248; map accepted bytes modulo 62"
         || number(&inventory["logical_case_count"])? != logical
         || number(&inventory["distinct_input_count"])? != distinct
-        || number(&inventory["reader_schedule_expectations"])? != schedules
         || inventory["scanners_invoked"] != false
         || inventory["measurements_run"] != false
         || inventory["construction_only"] != true
