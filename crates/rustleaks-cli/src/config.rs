@@ -72,6 +72,7 @@ impl ConfigResolver for CwdResolver {
         let path = resolve(&self.cwd, Path::new(requested));
         let contents = read_config_file(&path).map_err(|error| {
             ResolverError::new(requested, self.cwd.display().to_string(), error.to_string())
+                .with_io_kind(error.kind())
         })?;
         Ok(ResolvedConfig::new(contents, ConfigOrigin::Path(path)))
     }
@@ -485,6 +486,7 @@ impl IgnoreLoader<'_> {
                             IGNORE_LINE_LIMIT / 1024
                         )
                     }
+                    _ => format!("ignore file entry is not valid file={file} line={line_number}"),
                 };
                 self.warnings
                     .try_reserve(1)

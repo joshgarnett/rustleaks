@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
-use rustleaks_core::Base64Mode;
+use rustleaks_core::model::Base64Mode;
 
 use crate::cli_spec::{self, Shell, Topic};
 
