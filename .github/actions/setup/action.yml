@@ -2,10 +2,6 @@ name: Set up Rustleaks tools
 description: Configure the native Bazel platform and install the pinned tools.
 
 inputs:
-  rust-toolchain:
-    description: Rust toolchain to make active.
-    required: false
-    default: "1.95.0"
   rust-components:
     description: Comma-separated rustup components.
     required: false
@@ -18,6 +14,8 @@ inputs:
     description: Install the pinned Bazelisk version.
     required: false
     default: "true"
+  # No workflow sets this input: `cargo xtask pins check` reads its default,
+  # and the workflow policy compares it with the nightly of xtask.
   nightly-toolchain:
     description: Pinned nightly Rust toolchain for fuzzing, Miri and the public API check.
     required: false
@@ -61,10 +59,12 @@ runs:
         printf 'build --platforms=%s\nbuild --host_platform=%s\n' \
           "${native_platform}" "${native_platform}" > "${HOME}/.bazelrc"
 
+    # The toolchain of rust-toolchain.toml. The workflow policy compares the
+    # two.
     - name: Install Rust toolchain
       shell: bash
       env:
-        RUST_TOOLCHAIN: ${{ inputs.rust-toolchain }}
+        RUST_TOOLCHAIN: "1.95.0"
         RUST_COMPONENTS: ${{ inputs.rust-components }}
       run: |
         set -euo pipefail
