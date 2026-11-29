@@ -43,7 +43,7 @@ rows.
   and through the bindings, and require the same findings. See
   [Platforms](../../docs/dev/testing.md#platforms).
 
-`cargo xtask compare-workloads` also reads the samples as scan inputs.
+`just compare-workloads` also reads the samples as scan inputs.
 
 ## Origin and changes
 

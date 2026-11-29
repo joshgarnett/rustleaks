@@ -33,7 +33,7 @@ output.
 | `association_coverage.json` | `association_coverage.rs`, `rule_precedence.rs` |
 | `remaining_verified_rules.json` | `remaining_verified_rules.rs`, `rule_precedence.rs` |
 
-`crates/xtask/src/comparison_workloads/matrix.py` also reads the `cases` array
+`benchmarks/comparison/harness/comparison_workloads/matrix.py` also reads the `cases` array
 of all five files for the scanner comparison. Update it when you rename or move
 one of them.
 

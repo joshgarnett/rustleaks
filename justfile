@@ -80,19 +80,19 @@ perf-report *arguments:
 [unix]
 [positional-arguments]
 compare *arguments:
-    bazelisk run //crates/xtask:xtask -- compare "$@"
+    bazelisk run //benchmarks/comparison/harness:compare -- "$@"
 
 # Generate or check the labeled quality corpus for the scanner comparison.
 [unix]
 [positional-arguments]
 compare-quality *arguments:
-    bazelisk run //crates/xtask:xtask -- compare-quality "$@"
+    bazelisk run //benchmarks/comparison/harness:compare_quality -- "$@"
 
 # Fetch, generate or check the workload sets for the scanner comparison.
 [unix]
 [positional-arguments]
 compare-workloads *arguments:
-    bazelisk run //crates/xtask:xtask -- compare-workloads "$@"
+    bazelisk run //benchmarks/comparison/harness:compare_workloads -- "$@"
 
 # Run formatting, lint, documentation, build, and eight-target compile gates.
 check: docs-check

@@ -28,12 +28,12 @@ The harness runs several scanner binaries on the same inputs and records:
 It never downloads, builds or updates a scanner. You give it binaries and
 their SHA-256 hashes. It checks each hash before and after a run.
 
-The harness is Python 3.9 standard-library code in
-`crates/xtask/src/comparison/`. The xtask binary embeds it and runs it with
-`python3 -I -`, so no Python package is needed and Python environment
-variables are ignored. The program goes to Python on standard input, because
-it is too large for one command-line argument on some platforms. The harness
-needs a Unix host for `wait4` and process groups.
+The harness is the standard-library Python package `comparison` in
+`benchmarks/comparison/harness/`, next to `comparison_quality`,
+`comparison_workloads` and the helpers they share in `comparison_support.py`.
+Bazel runs each package with the pinned CPython in isolated mode (`-I`), so no
+Python package needs to be installed and Python environment variables are
+ignored. The harness needs a Unix host for `wait4` and process groups.
 
 ## Commands
 
@@ -44,8 +44,14 @@ needs a Unix host for `wait4` and process groups.
 | `just compare report` | Writes `summary.json` and `report.md` for a run folder |
 | `just compare self-test` | Runs the synthetic self-test with fake scanners |
 
-Each `just compare` command runs xtask through Bazel. The self-test also
-runs in `just test` as part of the xtask unit tests.
+Each `just compare` command runs `//benchmarks/comparison/harness:compare`
+with `bazelisk run`. Relative paths are read from the folder where you run
+the command. `//benchmarks/comparison/harness:self_test` runs the self-test
+in `just test`.
+
+Every run records `harness_sha256`, a SHA-256 over the names and bytes of
+`comparison_support.py` and the modules of the `comparison` package. Runs with
+different values used different harness code.
 
 ## Inputs
 
@@ -83,11 +89,11 @@ inputs with the committed file.
 
 | File | Source | Write it with | Check it with |
 | --- | --- | --- | --- |
-| `tools.example.json` | Hand-written example | An editor | The xtask test `example_tools_manifest_names_every_family`, which checks its structure only |
+| `tools.example.json` | Hand-written example | An editor | `//benchmarks/comparison/harness:committed_files_test`, which checks its structure only |
 | `workloads/public-repos.json` | Hand-written pins | An editor, then `just compare-workloads fetch --cache DIR` | `just compare-workloads verify --cache DIR --set public-repos` |
 | `workloads/fixtures-matrix.json` | Hand-written pins and expected counts | An editor, then `just compare-workloads matrix --cache DIR` | `just compare-workloads verify --cache DIR --set fixtures-matrix` |
 | `workloads/synthetic.json` | The synthetic generators | `just compare-workloads generate --cache DIR --write-manifest`, at full scale | `just compare-workloads verify --cache DIR --set synthetic` |
-| `quality/labeled.json`, `quality/constructed-v1.expected.json` | The quality generator | `just compare-quality generate --out CACHE` into an empty cache, then copy `CACHE/quality/constructed-v1/workload.json` to `labeled.json` and `summary.json` to `constructed-v1.expected.json` | `just compare-quality verify` |
+| `quality/labeled.json`, `quality/constructed-v1.expected.json` | The quality generator | `just compare-quality generate --out CACHE --write-committed` into an empty cache | `just compare-quality verify` |
 
 [Changing the workloads](comparison-workloads.md#changing-the-workloads)
 and the [quality corpus limits](comparison-quality.md#purpose-and-limits)

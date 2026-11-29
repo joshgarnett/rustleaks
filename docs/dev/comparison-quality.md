@@ -33,11 +33,12 @@ just compare-quality self-test
 - `credata` converts a prepared CredData checkout into labels. It never
   downloads anything.
 - `self-test` runs the generator and the adapter on tiny synthetic data.
-  `//crates/xtask:xtask_unit_test` runs it under Bazel on Unix hosts.
+  `//benchmarks/comparison/harness:self_test` runs it under Bazel on Unix
+  hosts.
 
-The program is Python 3.9 standard library code in
-`crates/xtask/src/comparison_quality/`. xtask embeds it with `include_str!`
-and runs it with `python3 -I -`, which reads the program from standard input.
+The tool is the standard-library Python package `comparison_quality` in
+`benchmarks/comparison/harness/`. `just compare-quality` runs it with
+`bazelisk run` and the pinned CPython in isolated mode (`-I`).
 
 ## Labels
 
@@ -106,11 +107,13 @@ Limits to disclose with any result:
 - `summary.json`: digests and counts.
 
 The committed copies are `benchmarks/comparison/quality/labeled.json` and
-`benchmarks/comparison/quality/constructed-v1.expected.json`. A unit test
-fails when the generator sources, including
-`crates/xtask/src/embedded_python/support.py`, change without new committed
-digests. [Committed inputs](comparison.md#committed-inputs) says how to
-update them.
+`benchmarks/comparison/quality/constructed-v1.expected.json`. Its
+`generator_sha256` is a SHA-256 over the names and bytes of the files that
+decide the corpus bytes: `comparison_support.py` and the `common`, `formats`,
+`contexts` and `generator` modules. `//benchmarks/comparison/harness:committed_files_test`
+fails when one of them changes without new committed files.
+`generate --write-committed` writes both files; [Committed
+inputs](comparison.md#committed-inputs) says how to update them.
 
 ### Contents
 

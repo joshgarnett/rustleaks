@@ -1,9 +1,9 @@
 {
  "generators": {
-  "cli-synthetic-v1": "crates/xtask/src/comparison_workloads/tuned_synthetic.py",
-  "rustleaks-synthetic-v2": "crates/xtask/src/comparison_workloads/synthetic.py"
+  "cli-synthetic-v1": "benchmarks/comparison/harness/comparison_workloads/tuned_synthetic.py",
+  "rustleaks-synthetic-v2": "benchmarks/comparison/harness/comparison_workloads/synthetic.py"
  },
- "regenerate": "cargo xtask compare-workloads generate --cache DIR --write-manifest",
+ "regenerate": "just compare-workloads generate --cache DIR --write-manifest",
  "schema": "rustleaks-comparison-workloads-v1",
  "set": "synthetic",
  "smoke_digests": {

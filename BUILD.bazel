@@ -277,6 +277,7 @@ test_suite(
         ":go_tests",
         ":node_tests",
         ":python_tests",
+        "//benchmarks/comparison/harness:all_tests",
         "//crates/rustleaks-bzip2:all_tests",
         "//crates/rustleaks-cli:all_tests",
         "//crates/rustleaks-eval:all_tests",

@@ -1349,9 +1349,6 @@ fn xtask_problems(prefix: &str, arguments: &[&str]) -> Vec<String> {
         "pins" => crate::pins::PINS_SUBCOMMANDS.to_vec(),
         "generate" => crate::tooling::GENERATE_TARGETS.to_vec(),
         "perf" => crate::command_names(crate::PERF_COMMANDS),
-        "compare" => crate::comparison::COMPARE_SUBCOMMANDS.to_vec(),
-        "compare-quality" => crate::comparison_quality::SUBCOMMANDS.to_vec(),
-        "compare-workloads" => crate::comparison_workloads::SUBCOMMANDS.to_vec(),
         "fuzz" => crate::fuzzing::Operation::ALL
             .iter()
             .map(|operation| operation.name())

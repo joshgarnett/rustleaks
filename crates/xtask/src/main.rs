@@ -8,11 +8,7 @@ use std::process::{Command, ExitCode};
 mod bindings;
 mod build_system;
 mod cargo_lock;
-mod comparison;
-mod comparison_quality;
-mod comparison_workloads;
 mod docs_check;
-mod embedded_python;
 mod fuzzing;
 mod package;
 mod performance;
@@ -116,15 +112,6 @@ pub(crate) const COMMANDS: &[(&str, Handler)] = &[
         tooling::run_generate(&workspace_root()?, arguments)
     }),
     ("perf", |arguments| dispatch(PERF_COMMANDS, arguments)),
-    ("compare", |arguments| {
-        comparison::run(&workspace_root()?, arguments)
-    }),
-    ("compare-quality", |arguments| {
-        comparison_quality::run(&workspace_root()?, arguments)
-    }),
-    ("compare-workloads", |arguments| {
-        comparison_workloads::run(&workspace_root()?, arguments)
-    }),
 ];
 
 /// The subcommands of `perf`.
@@ -205,16 +192,11 @@ fn usage() -> String {
     let commands = COMMANDS
         .iter()
         .map(|(command, _)| match *command {
-            "release-artifact" | "bindings" | "security-deep" | "fuzz" | "generate"
-            | "compare-quality" | "compare-workloads" => {
+            "release-artifact" | "bindings" | "security-deep" | "fuzz" | "generate" => {
                 format!("{command} [ARGS]")
             }
             "perf" => format!("perf <{}> [ARGS]", command_names(PERF_COMMANDS).join("|")),
             "pins" => format!("pins <{}>", pins::PINS_SUBCOMMANDS.join("|")),
-            "compare" => format!(
-                "compare <{}> [ARGS]",
-                comparison::COMPARE_SUBCOMMANDS.join("|")
-            ),
             _ => (*command).to_owned(),
         })
         .collect::<Vec<_>>();

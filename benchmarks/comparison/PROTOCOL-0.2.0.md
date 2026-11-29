@@ -39,7 +39,7 @@ and after each run. The baseline for ratios is 0.1.0-alpha.12.
 
 - `public-repos`, `synthetic`, `fixtures-matrix` and `constructed-v1` as in
   the 2026-11 protocol. The first three were checked with
-  `cargo xtask compare-workloads verify --set all` (91 workloads) before the
+  `just compare-workloads verify --set all` (91 workloads) before the
   run.
 - Held-out set 1: sealed on 2026-11-17, inventory SHA-256
   `5aca16b8fd8f1b03c04680f07fba4251675214e66ad14dc98707c4705c1ec927`.
@@ -74,7 +74,7 @@ runs, and R7h2 added:
 
 ```sh
 # R7h2, with HELD2 the second sealed folder
-cargo xtask compare run --workloads HELD2/manifest.json --cache-root HELD2 \
+just compare run --workloads HELD2/manifest.json --cache-root HELD2 \
   --lanes defaults --cache warm --workload heldout-quality --warmups 0 --runs 1
 ```
 

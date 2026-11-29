@@ -40,7 +40,7 @@ The harness checks every hash before and after each run.
 ## Workloads
 
 - `public-repos`: 14 repositories pinned by tag and commit, fetched and
-  verified with `cargo xtask compare-workloads verify`. Nine are the
+  verified with `just compare-workloads verify`. Nine are the
   repositories in Kingfisher's own benchmark; reports show those and the other
   five as separate groups.
 - `synthetic`: 71 generated workloads. The 19 earlier workloads are marked
@@ -60,7 +60,7 @@ The harness checks every hash before and after each run.
 
 ## Runs
 
-Each run is a separate `cargo xtask compare run` with its own private output
+Each run is a separate `just compare run` with its own private output
 folder. Defaults: one warmup, then 3 measured runs per cell, so that all
 runs together take about 4 to 5 hours. Medians were stable at this count in
 quick trial runs; confidence intervals are wider than with more runs. Other defaults:
@@ -90,37 +90,37 @@ on a case-sensitive volume, `HELD` the sealed held-out folder, `W` the
 
 ```sh
 # R1
-cargo xtask compare run --workloads W/public-repos.json --cache-root CACHE \
+just compare run --workloads W/public-repos.json --cache-root CACHE \
   --lanes defaults --cache warm --modes dir --target-config run
 # R2: every repository except linux and gitlab
-cargo xtask compare run --workloads W/public-repos.json --cache-root CACHE \
+just compare run --workloads W/public-repos.json --cache-root CACHE \
   --lanes defaults --cache warm --modes git --target-config run \
   --workload croc --workload flask --workload jq --workload select2 \
   --workload rails --workload django --workload ruby --workload lucene \
   --workload bootstrap --workload prometheus --workload mongo --workload typescript
 # R4
-cargo xtask compare run --workloads W/synthetic.json --cache-root CACHE \
+just compare run --workloads W/synthetic.json --cache-root CACHE \
   --lanes defaults --cache warm
 # R4c
-cargo xtask compare run --workloads W/synthetic.json --cache-root CACHE \
+just compare run --workloads W/synthetic.json --cache-root CACHE \
   --lanes defaults --cache warm,cold --workload tiny-positive \
   --workload tiny-clean-file --workload tiny-clean-tree
 # R5
-cargo xtask compare run --workloads W/public-repos.json \
+just compare run --workloads W/public-repos.json \
   --workloads W/synthetic.json --cache-root CACHE \
   --lanes threads,features,shared-rules,rustleaks-2x2 --cache warm \
   --workload rails --workload django --workload keyword-dense-16mib \
   --workload mixed-source-16mib --threads 1,4,12,all
 # R6
-cargo xtask compare run --workloads HELD-manifest.json --cache-root HELD \
+just compare run --workloads HELD-manifest.json --cache-root HELD \
   --lanes defaults,threads --cache warm --workload heldout-perf-10m \
   --workload heldout-perf-100m --workload heldout-perf-500m --workload heldout-git
 # R7
-cargo xtask compare run --workloads Q/labeled.json \
+just compare run --workloads Q/labeled.json \
   --workloads W/fixtures-matrix.json --cache-root CACHE --lanes defaults \
   --cache warm --modes dir --warmups 0 --runs 1
 # R7h
-cargo xtask compare run --workloads HELD-manifest.json --cache-root HELD \
+just compare run --workloads HELD-manifest.json --cache-root HELD \
   --lanes defaults --cache warm --workload heldout-quality --warmups 0 --runs 1
 ```
 
