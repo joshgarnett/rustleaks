@@ -373,27 +373,10 @@ func TestCheckOrder(t *testing.T) {
 	// One worker, held by a running scan, so a scan that gets past the
 	// context checks would wait.
 	e := markerEngine(t, WithWorkers(1))
-	started := make(chan struct{})
-	release := make(chan struct{})
-	var once sync.Once
-	setHook(t, &testHookBeforeNativeScan, func() {
-		once.Do(func() {
-			close(started)
-			<-release
-		})
-	})
-	done := make(chan error, 1)
-	go func() {
-		_, err := e.ScanString(context.Background(), "MARK-ABCD\n")
-		done <- err
-	}()
-	<-started
+	release := holdWorker(t, e)
 	checkStopped(t, findingsErr(e.ScanString(both, "MARK-ABCD\n")), TerminationCancelled, context.Canceled)
 	checkStopped(t, findingsErr(e.ScanString(expired, "MARK-ABCD\n")), TerminationDeadline, context.DeadlineExceeded)
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	release()
 
 	// With a free worker, a done context still stops the scan before the
 	// native call.
@@ -495,9 +478,7 @@ func TestConcurrentScans(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, 64)
 	for g := range 16 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range 20 {
 				input := strings.Repeat("x\n", g+i) + "MARK-ABCD\n"
 				findings, err := findingsOf(e.ScanBytes(ctx, []byte(input), WithPath("file")))
@@ -510,7 +491,7 @@ func TestConcurrentScans(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)
@@ -691,13 +672,28 @@ func TestDeadline(t *testing.T) {
 
 func TestWaitForWorkerHonorsTheContext(t *testing.T) {
 	e := markerEngine(t, WithWorkers(1))
+	release := holdWorker(t, e)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, err := e.ScanString(ctx, "MARK-ABCD\n")
+	incomplete := checkStopped(t, err, TerminationDeadline, context.DeadlineExceeded)
+	if incomplete != nil && incomplete.Usage != (Usage{}) {
+		t.Errorf("a scan that never started has usage %+v", incomplete.Usage)
+	}
+	release()
+}
+
+// holdWorker starts a scan that holds a worker of e from its native call
+// until release is called. release then waits for that scan to return.
+func holdWorker(t *testing.T, e *Engine) (release func()) {
+	t.Helper()
 	started := make(chan struct{})
-	release := make(chan struct{})
+	unblock := make(chan struct{})
 	var once sync.Once
 	setHook(t, &testHookBeforeNativeScan, func() {
 		once.Do(func() {
 			close(started)
-			<-release
+			<-unblock
 		})
 	})
 	done := make(chan error, 1)
@@ -706,16 +702,12 @@ func TestWaitForWorkerHonorsTheContext(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	_, err := e.ScanString(ctx, "MARK-ABCD\n")
-	incomplete := checkStopped(t, err, TerminationDeadline, context.DeadlineExceeded)
-	if incomplete != nil && incomplete.Usage != (Usage{}) {
-		t.Errorf("a scan that never started has usage %+v", incomplete.Usage)
-	}
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	return func() {
+		t.Helper()
+		close(unblock)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -752,9 +744,7 @@ func TestGarbageCollectionAroundCalls(t *testing.T) {
 	}()
 	var wg sync.WaitGroup
 	for g := range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range 25 {
 				input := []byte(strings.Repeat("y", g*100+i) + " MARK-ABCD MARK-EFGH\n")
 				path := strings.Repeat("p", i+1)
@@ -765,7 +755,7 @@ func TestGarbageCollectionAroundCalls(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(stop)

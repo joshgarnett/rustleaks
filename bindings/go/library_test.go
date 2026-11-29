@@ -33,8 +33,7 @@ func TestChooseLibraryOrder(t *testing.T) {
 
 func TestSetLibraryPathAfterLoad(t *testing.T) {
 	// An engine loads the library.
-	e := markerEngine(t)
-	_ = e
+	markerEngine(t)
 	err := SetLibraryPath(filepath.Join(t.TempDir(), "other.dll"))
 	if runtime.GOOS != "windows" {
 		if err != nil {
