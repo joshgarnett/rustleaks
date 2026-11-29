@@ -18,20 +18,17 @@ use super::{
 const CATALOG: &str = "release/licenses/index.json";
 const PACKAGE_INPUT: &str = "release/notice-inputs/packages/catalog.json";
 const RUNTIME_INPUT: &str = "release/notice-inputs/runtime/catalog.json";
-const SOURCE_INPUTS: &[&str] = &[
+/// The files and folders that [`load`] reads.
+#[cfg(test)]
+pub(crate) const LOAD_INPUTS: &[&str] = &[
+    "release/licenses",
+    "release/notice-inputs",
     "Cargo.lock",
-    "Cargo.toml",
-    "cargo-bazel-lock.json",
     "MODULE.bazel",
     "MODULE.bazel.lock",
-    ".bazelrc",
-    ".bazelversion",
     "rust-toolchain.toml",
-    "bazel/BUILD.bazel",
-    "platforms/BUILD.bazel",
-    PACKAGE_INPUT,
-    RUNTIME_INPUT,
 ];
+const RUST_REPOSITORY: &str = "https://github.com/rust-lang/rust";
 const COVERAGE: &str = "Selected release build graph, including build and proc-macro inputs, plus explicitly mapped native runtime notices; this is not a runtime reachability claim.";
 
 pub(super) mod library;
@@ -50,15 +47,7 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
     let mut records = BTreeMap::<String, Value>::new();
     let mut files = BTreeMap::new();
     let mut used_supplements = BTreeSet::new();
-    let mut bindings = BTreeMap::new();
-    for &path in SOURCE_INPUTS {
-        let bytes = if path.starts_with("release/") {
-            read_regular(root, path)?
-        } else {
-            canonical_workspace_file(root, path)?
-        };
-        bindings.insert(path.to_owned(), sha256_bytes(&bytes));
-    }
+    validate_runtime_pins(&runtime, &|path| read_regular(root, path))?;
     for (target, _) in TARGETS {
         let metadata = cargo_metadata(root, target)?;
         let graph = CargoGraph::from_metadata(&metadata)?;
@@ -81,11 +70,7 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
                     &mut used_supplements,
                 )?
             } else {
-                workspace_documents(
-                    package,
-                    &|path| canonical_workspace_file(root, path),
-                    &mut bindings,
-                )?
+                workspace_documents(package, &|path| canonical_workspace_file(root, path))?
             };
             let namespace = format!("packages/{}", identity(package)?);
             let docs = add_documents(&namespace, documents, &mut files)?;
@@ -119,7 +104,7 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
             .ok_or("notice targets are not an array")?
             .sort_by(|a, b| a.as_str().cmp(&b.as_str()));
     }
-    let index = json!({"schema_version":1,"coverage":COVERAGE,"input_sha256":bindings,"runtime_target_coverage":runtime["target_coverage"],"components":components});
+    let index = json!({"schema_version":1,"coverage":COVERAGE,"runtime_target_coverage":runtime["target_coverage"],"components":components});
     files.insert("index.json".into(), json_bytes(&index)?);
     let destination = root.join("release/licenses");
     if check {
@@ -186,16 +171,13 @@ type Documents = BTreeMap<String, (Vec<u8>, Value)>;
 fn workspace_documents(
     package: &Value,
     read: &impl Fn(&str) -> Result<Vec<u8>, String>,
-    bindings: &mut BTreeMap<String, String>,
 ) -> Result<(Value, Documents), String> {
     let name = string(package, "name")?;
     let paths = workspace_paths(name)?;
     let manifest = format!("crates/{name}/Cargo.toml");
-    bindings.insert(manifest.clone(), sha256_bytes(&read(&manifest)?));
     let mut documents = BTreeMap::new();
     for path in paths {
         let bytes = read(path)?;
-        bindings.insert((*path).to_owned(), sha256_bytes(&bytes));
         documents.insert(
             (*path).to_owned(),
             (bytes, json!({"kind":"workspace","path":path})),
@@ -670,10 +652,10 @@ pub(super) fn load(root: &Path, target: &str, commit: Option<&str>) -> Result<Bu
     };
     let index: Value = serde_json::from_slice(&read(CATALOG)?)
         .map_err(|error| format!("cannot decode native notice catalog: {error}"))?;
-    validate_bindings(&index, &read)?;
     let runtime: Value =
         serde_json::from_slice(&read(RUNTIME_INPUT)?).map_err(|error| error.to_string())?;
     validate_target_coverage(&runtime, Some(target))?;
+    validate_runtime_pins(&runtime, &read)?;
     if index["runtime_target_coverage"] != runtime["target_coverage"] {
         return Err("generated runtime target coverage differs from reviewed inputs".into());
     }
@@ -778,25 +760,71 @@ fn validate_locked_sources(index: &Value, lock: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_bindings(
-    index: &Value,
+/// Checks that the reviewed runtime catalog follows the toolchain pins.
+///
+/// A component that names the Bazel module that provides it must name the
+/// version that `MODULE.bazel` pins, and a component that names a registry
+/// source record must match the hash in `MODULE.bazel.lock`. The Rust
+/// distribution must have the version of `rust-toolchain.toml`, and every
+/// component taken from the Rust repository must come from the revision of
+/// that distribution. So a toolchain or module update fails here until the
+/// runtime catalog is reviewed again.
+fn validate_runtime_pins(
+    runtime: &Value,
     read: &impl Fn(&str) -> Result<Vec<u8>, String>,
 ) -> Result<(), String> {
-    let bindings = index["input_sha256"]
-        .as_object()
-        .ok_or("notice catalog omits input bindings")?;
-    for &required in SOURCE_INPUTS {
-        if !bindings.contains_key(required) {
-            return Err(format!("notice catalog omits binding {required}"));
+    let text = |path: &str| {
+        String::from_utf8(read(path)?).map_err(|error| format!("{path} is not UTF-8: {error}"))
+    };
+    let modules = crate::pins::module_versions(&text("MODULE.bazel")?)?;
+    let lock: Value = serde_json::from_str(&text("MODULE.bazel.lock")?)
+        .map_err(|error| format!("cannot decode MODULE.bazel.lock: {error}"))?;
+    let rust = crate::pins::rust_channel(&text("rust-toolchain.toml")?)?;
+    let mut rust_revision = None;
+    for component in components(runtime)? {
+        let id = string(component, "id")?;
+        let source = &component["source"];
+        if let Some(module) = source["provider_module"].as_str() {
+            let version = string(source, "provider_version")?;
+            if modules.get(module).map(String::as_str) != Some(version) {
+                return Err(format!(
+                    "runtime component {id} names {module} {version}, which MODULE.bazel does not pin; review the runtime catalog"
+                ));
+            }
+        }
+        if let Some(url) = source["registry_source_url"].as_str() {
+            if lock["registryFileHashes"][url] != source["registry_source_sha256"] {
+                return Err(format!(
+                    "runtime component {id} names a registry source that MODULE.bazel.lock does not record; review the runtime catalog"
+                ));
+            }
+        }
+        if source["kind"] == "rust-distribution" {
+            if string(component, "version")? != rust {
+                return Err(format!(
+                    "runtime component {id} is not the Rust {rust} that rust-toolchain.toml pins; review the runtime catalog"
+                ));
+            }
+            if rust_revision.replace(string(source, "revision")?).is_some() {
+                return Err("runtime catalog has more than one Rust distribution".into());
+            }
         }
     }
-    for (path, expected) in bindings {
-        portable_path(path)?;
-        verify_digest(
-            &read(path)?,
-            expected.as_str().ok_or("notice binding is not a digest")?,
-            path,
-        )?;
+    let rust_revision = rust_revision.ok_or("runtime catalog has no Rust distribution")?;
+    for component in components(runtime)? {
+        let source = &component["source"];
+        for (repository, revision) in [
+            ("url", "revision"),
+            ("parent_repository", "parent_revision"),
+            ("rust_repository", "rust_revision"),
+        ] {
+            if source[repository] == RUST_REPOSITORY && source[revision] != rust_revision {
+                return Err(format!(
+                    "runtime component {} names a Rust revision other than that of the pinned Rust distribution",
+                    string(component, "id")?
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -848,7 +876,7 @@ pub(super) fn reconcile_package_documents(
                 &mut used_supplements,
             )?
         } else {
-            workspace_documents(package, &read, &mut BTreeMap::new())?
+            workspace_documents(package, &read)?
         };
         reconcile_package_record(bundle, package, &source, documents)?;
     }
@@ -1391,13 +1419,11 @@ mod tests {
             ))
         };
         let package = json!({"name":"rustleaks-core"});
-        let mut bindings = BTreeMap::new();
-        let (_, documents) = workspace_documents(&package, &read, &mut bindings).unwrap();
+        let (_, documents) = workspace_documents(&package, &read).unwrap();
         let namespace = "packages/rustleaks-core-0.0.0";
         let mut files = BTreeMap::new();
         let index = add_documents(namespace, documents, &mut files).unwrap();
         for &(path, bytes) in inputs {
-            assert_eq!(bindings[path], sha256_bytes(bytes));
             assert_eq!(files[&format!("{namespace}/{path}")], bytes);
             let document = index
                 .iter()
@@ -1420,7 +1446,7 @@ mod tests {
                 }
             };
             assert!(
-                workspace_documents(&package, &missing_input, &mut BTreeMap::new()).is_err(),
+                workspace_documents(&package, &missing_input).is_err(),
                 "accepted missing tokenizer license {path}"
             );
         }
@@ -1436,6 +1462,68 @@ mod tests {
             "documents":[{"original_path":"LICENSE","input_path":input,"sha256":sha256_bytes(&bytes),"source_byte_range":[0,bytes.len()]}]
         }]});
         (runtime, BTreeMap::from([(input.to_owned(), bytes)]))
+    }
+
+    /// Pin files for [`validate_runtime_pins`]: `llvm` 1.2.3, a lockfile that
+    /// records its source record, and Rust 1.90.0.
+    fn pin_inputs(rust: &str) -> impl Fn(&str) -> Result<Vec<u8>, String> {
+        let module =
+            "module(name = \"example\")\nbazel_dep(name = \"llvm\", version = \"1.2.3\")\n";
+        let lock =
+            r#"{"registryFileHashes":{"https://bcr.example/modules/llvm/1.2.3/source.json":"aa"}}"#;
+        let toolchain = format!("[toolchain]\nchannel = \"{rust}\"\n");
+        move |path: &str| match path {
+            "MODULE.bazel" => Ok(module.as_bytes().to_vec()),
+            "MODULE.bazel.lock" => Ok(lock.as_bytes().to_vec()),
+            "rust-toolchain.toml" => Ok(toolchain.clone().into_bytes()),
+            _ => Err(format!("unexpected pin input {path}")),
+        }
+    }
+
+    fn pinned_runtime() -> Value {
+        json!({"schema_version":1,"components":[
+            {"id":"rust-standard-library-1.90.0","version":"1.90.0","source":{"kind":"rust-distribution","revision":"r1"}},
+            {"id":"rust-builtins","version":"0.1","source":{"kind":"git","url":RUST_REPOSITORY,"revision":"r1"}},
+            {"id":"rust-llvm","version":"20","source":{"kind":"git-submodule","parent_repository":RUST_REPOSITORY,"parent_revision":"r1"}},
+            {"id":"musl","version":"1.2","source":{"kind":"source-archive","rust_repository":RUST_REPOSITORY,"rust_revision":"r1"}},
+            {"id":"llvm-runtime","version":"20","source":{"kind":"source-archive","provider_module":"llvm","provider_version":"1.2.3"}},
+            {"id":"llvm-support","version":"1.2.3","source":{"kind":"source-archive","registry_source_url":"https://bcr.example/modules/llvm/1.2.3/source.json","registry_source_sha256":"aa"}},
+        ]})
+    }
+
+    #[test]
+    fn runtime_pins_follow_the_module_lock_and_rust_toolchain() {
+        validate_runtime_pins(&pinned_runtime(), &pin_inputs("1.90.0")).unwrap();
+        let error = validate_runtime_pins(&pinned_runtime(), &pin_inputs("1.91.0")).unwrap_err();
+        assert!(error.contains("rust-toolchain.toml"), "{error}");
+        for (index, field, value) in [
+            (1, "revision", "r2"),
+            (2, "parent_revision", "r2"),
+            (3, "rust_revision", "r2"),
+            (4, "provider_version", "1.2.4"),
+            (5, "registry_source_sha256", "bb"),
+        ] {
+            let mut runtime = pinned_runtime();
+            runtime["components"][index]["source"][field] = json!(value);
+            assert!(
+                validate_runtime_pins(&runtime, &pin_inputs("1.90.0")).is_err(),
+                "accepted a stale {field}"
+            );
+        }
+        let mut runtime = pinned_runtime();
+        runtime["components"][4]["source"]["provider_module"] = json!("missing");
+        assert!(validate_runtime_pins(&runtime, &pin_inputs("1.90.0")).is_err());
+        let mut runtime = pinned_runtime();
+        runtime["components"].as_array_mut().unwrap().remove(0);
+        assert!(validate_runtime_pins(&runtime, &pin_inputs("1.90.0")).is_err());
+    }
+
+    #[test]
+    fn the_committed_runtime_catalog_follows_the_committed_pins() {
+        let root = crate::workspace_root().unwrap();
+        let read = |path: &str| fs::read(root.join(path)).map_err(|error| error.to_string());
+        let runtime = serde_json::from_slice(&read(RUNTIME_INPUT).unwrap()).unwrap();
+        validate_runtime_pins(&runtime, &read).unwrap();
     }
 
     #[test]

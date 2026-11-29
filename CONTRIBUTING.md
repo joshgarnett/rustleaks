@@ -119,9 +119,12 @@ just security
 ```
 
 CI also runs `cargo xtask release-artifact notices --check`, after
-`cargo fetch --locked`. It fails when a file that the notice catalog binds
-has changed, such as a lockfile, a crate manifest, `MODULE.bazel`,
-`.bazelrc`, or a license or notice file of a packaged crate. Run
+`cargo fetch --locked`. It regenerates the notice catalog and fails when the
+result differs, for example after a dependency update or a change to a
+license or notice file of a packaged crate. It also fails when the Rust
+version in `rust-toolchain.toml` or the `llvm` module in `MODULE.bazel` no
+longer matches the reviewed runtime notices in
+`release/notice-inputs/runtime/catalog.json`. Run
 `cargo xtask release-artifact notices` to regenerate the catalog.
 
 Package checks run Cargo consumers offline. In a fresh clone, run

@@ -22,6 +22,8 @@ mod package_managers;
 mod runtime_inputs;
 
 pub(crate) use corresponding_source::input_urls as source_input_urls;
+#[cfg(test)]
+pub(crate) use notices::LOAD_INPUTS as NOTICE_LOAD_INPUTS;
 
 const REPOSITORY: &str = "https://github.com/joshgarnett/rustleaks";
 const BAZEL_VERSION: &str = "9.2.0";

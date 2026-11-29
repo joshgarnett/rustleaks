@@ -135,8 +135,10 @@ the runner image, from the Ubuntu `musl` package.
    | GitHub actions | The workflow checks in `crates/xtask/src/workflows.rs` repeat some action SHAs and tags, such as the CodeQL and `actions/attest` pins |
 
 5. Run `just deps-repin` when a Bazel module changed. Run
-   `cargo xtask release-artifact notices` when `MODULE.bazel`, `.bazelrc`
-   or another input that it binds changed.
+   `cargo xtask release-artifact notices` when a crate changed. A Rust
+   toolchain or `llvm` module update also needs a review of the runtime
+   notices in `release/notice-inputs/runtime/catalog.json`, because
+   `notices --check` fails until their versions match the new pins.
 6. Run `cargo xtask pins check`, `just ci` and `just security`. A Node or
    Alpine change also needs the musl CI lanes, which run every Node test
    with the pinned Alpine libraries.

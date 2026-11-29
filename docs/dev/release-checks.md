@@ -70,6 +70,13 @@ notices. CI and release acceptance run `notices --check` after downloading
 the locked archives. Notice files are inside the archive and covered by its
 checksums and attestation.
 
+The runtime notices are reviewed by hand in
+`release/notice-inputs/runtime/catalog.json`. Generation and preparation
+check that its Rust components come from the Rust version and revision that
+`rust-toolchain.toml` pins, and that its components from Bazel modules name
+the versions in `MODULE.bazel` and the registry hashes in `MODULE.bazel.lock`.
+So a toolchain or module update fails until those notices are reviewed again.
+
 Notice collection is attribution evidence only. Any other source or
 redistribution requirement stays part of the release checks.
 

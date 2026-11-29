@@ -73,7 +73,7 @@ regexes = [
 ]
 
 [[allowlists]]
-description = "The release license index contains SHA-256 hashes of release inputs"
+description = "The release license index contains SHA-256 hashes of notice documents and their sources"
 condition = "AND"
 paths = [
   '''^release/licenses/index\.json$''',

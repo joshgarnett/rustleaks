@@ -530,16 +530,31 @@ fn bazel_modules(tokens: &[Token]) -> Result<Vec<Pin>, String> {
         .collect()
 }
 
-fn rust_pin(source: &str) -> Result<Pin, String> {
+/// Returns the version of each `bazel_dep` in `MODULE.bazel` source, by
+/// module name.
+pub(crate) fn module_versions(module: &str) -> Result<BTreeMap<String, String>, String> {
+    Ok(bazel_modules(&lex(module)?)?
+        .into_iter()
+        .map(|pin| (pin.name, pin.version))
+        .collect())
+}
+
+/// Returns the `toolchain.channel` of `rust-toolchain.toml` source.
+pub(crate) fn rust_channel(source: &str) -> Result<String, String> {
     let value = toml::from_str::<toml::Value>(source)
         .map_err(|error| format!("cannot parse rust-toolchain.toml: {error}"))?;
-    let channel = value
+    value
         .get("toolchain")
         .and_then(|toolchain| toolchain.get("channel"))
         .and_then(toml::Value::as_str)
-        .ok_or("rust-toolchain.toml omits toolchain.channel")?;
+        .map(str::to_owned)
+        .ok_or_else(|| "rust-toolchain.toml omits toolchain.channel".to_owned())
+}
+
+fn rust_pin(source: &str) -> Result<Pin, String> {
+    let channel = rust_channel(source)?;
     Ok(
-        Pin::new(Family::Rust, "rust", channel, "rust-toolchain.toml").with_urls(vec![format!(
+        Pin::new(Family::Rust, "rust", &channel, "rust-toolchain.toml").with_urls(vec![format!(
             "https://static.rust-lang.org/dist/channel-rust-{channel}.toml.sha256"
         )]),
     )

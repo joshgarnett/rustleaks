@@ -524,14 +524,7 @@ mod tests {
         }
         let root = crate::workspace_root().unwrap();
         let temp = ScopedTempDir::new("library-notices").unwrap();
-        let catalog: Value =
-            serde_json::from_slice(&std::fs::read(root.join(CATALOG)).unwrap()).unwrap();
-        let bound = catalog["input_sha256"].as_object().unwrap().keys();
-        for path in bound.map(String::as_str).chain([
-            "release/licenses",
-            "release/notice-inputs",
-            "Cargo.lock",
-        ]) {
+        for path in crate::release_artifact::NOTICE_LOAD_INPUTS {
             copy(&root.join(path), &temp.path.join(path));
         }
         temp
