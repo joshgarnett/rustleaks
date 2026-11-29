@@ -194,22 +194,26 @@ pub fn main(arguments: &[String]) -> Result<(), Box<dyn Error>> {
 }
 
 /// Chooses the steady iterations of each run of a `--seconds` loop, so that
-/// one run takes about a tenth of `duration`. Runs of 1 and 2 iterations
-/// give the time of one steady iteration apart from setup. A light workload
-/// gets up to [`MAX_ITERATIONS`], so steady work outweighs setup; a heavy
-/// one gets fewer, so the loop does not run far past `duration`.
+/// one run takes about a tenth of `duration`. One run of 2 iterations gives
+/// the time of one steady iteration from the workload's own timers: the
+/// phases that ran once per iteration, which leave out setup. A workload
+/// without such a phase falls back to the whole run. A light workload gets
+/// up to [`MAX_ITERATIONS`], so steady work outweighs setup; a heavy one gets
+/// fewer, so the loop does not run far past `duration`.
 fn loop_iterations(workload: &str, duration: Duration) -> Result<usize, Box<dyn Error>> {
     let start = Instant::now();
-    run_checked(workload, 1)?;
-    let one = start.elapsed();
-    let start = Instant::now();
-    run_checked(workload, 2)?;
-    let two = start.elapsed();
-    // Noise can make the second run faster; then count the whole first run.
-    let iteration = two
-        .checked_sub(one)
-        .filter(|cost| !cost.is_zero())
-        .unwrap_or(one);
+    let phases = run_checked(workload, 2)?;
+    let whole = start.elapsed();
+    let steady_ns = phases
+        .iter()
+        .filter(|phase| phase.iterations == 2)
+        .map(|phase| u128::from(phase.elapsed_ns))
+        .sum::<u128>();
+    let iteration = if steady_ns == 0 {
+        whole
+    } else {
+        Duration::from_nanos(u64::try_from(steady_ns / 2)?)
+    };
     let fit = duration.as_secs_f64() / 10.0 / iteration.as_secs_f64().max(1e-9);
     // The float to integer cast saturates, and the clamp bounds it anyway.
     Ok((fit as usize).clamp(1, MAX_ITERATIONS))
