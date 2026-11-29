@@ -363,8 +363,8 @@ findings on one large line do not copy it many times.
 
 Every method that returns a Promise rejects, and never throws. Wrong
 argument types reject with `TypeError` and bad values with `RangeError`.
-Every other error of the package is a subclass of `RustleaksError`, with a
-`code` that starts with `ERR_RUSTLEAKS_`:
+Every other error of the package is a subclass of `RustleaksError`. Its
+`code` is fixed by its class:
 
 | Error | `code` | When |
 | --- | --- | --- |
@@ -530,6 +530,8 @@ freed. The same is true of your input and of the copies the package makes.
   or `line`. Those are getters on the prototype over private fields. Log
   the finding itself, or the fields you need, not those three.
 - `toJSON()` returns a plain object with the fields that hold no secret.
+  A byte `path` stays a `Uint8Array`, which `JSON.stringify` writes as an
+  object with one key per byte, so convert it before you write JSON.
 - `postMessage` and `structuredClone` throw for an engine, a result, a
   finding and an array of findings, so a copy can never arrive without its
   secrets or look like "no findings". To send a finding to another thread,
@@ -574,8 +576,9 @@ adds.
 Besides the functions and error classes, the package exports these types:
 `Engine`, `EngineOptions`, `ScanOptions`, `DetectionOptions`, `Budget`,
 `BudgetName`, `Base64Mode`, `Usage`, `Rule`, `ScanResult`, `Finding`,
-`FindingJSON`, `ConfigErrorKind`, `LibraryErrorKind` and `Termination`, and
-a `...Details` type for the second argument of each error constructor.
+`FindingJSON`, `ConfigErrorKind`, `LibraryErrorKind`, `RustleaksErrorCode`
+and `Termination`, and a `...Details` type for the second argument of each
+error constructor.
 `version` is the version of the package, the same as the version of the
 addon that it loads.
 

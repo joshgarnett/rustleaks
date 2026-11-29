@@ -17,6 +17,8 @@ import {
   LibraryError,
   type LibraryErrorKind,
   type Rule,
+  RustleaksError,
+  type RustleaksErrorCode,
   type ScanOptions,
   type ScanResult,
   type Termination,
@@ -58,9 +60,12 @@ async function main(): Promise<void> {
       const termination: Termination = error.termination;
       console.log(name, termination, error.usage.workUnits);
     } else if (isRustleaksError(error)) {
-      console.log(error.code);
+      const code: RustleaksErrorCode = error.code;
+      console.log(code);
     }
   }
+  // @ts-expect-error the code of an error comes from its class.
+  console.log(new RustleaksError("m", "ERR_RUSTLEAKS_BUSY").code);
   // @ts-expect-error scanText takes a string.
   await engine.scanText(new Uint8Array(1));
   // @ts-expect-error base64Mode is one of two strings.

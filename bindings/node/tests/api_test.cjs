@@ -482,6 +482,17 @@ test("errors have their classes, codes and names, and public constructors", () =
   for (const [error] of errors.slice(8)) {
     assert.ok(error instanceof rustleaks.IncompleteScanError);
   }
+  // The code and termination come from the class, never from arguments.
+  const base = new rustleaks.RustleaksError("m", { cause: "why" });
+  assert.deepEqual([base.code, base.name, base.cause], ["ERR_RUSTLEAKS", "RustleaksError", "why"]);
+  assert.equal(new rustleaks.RustleaksError("m", "ERR_RUSTLEAKS_BUSY").code, "ERR_RUSTLEAKS");
+  const other = new rustleaks.IncompleteScanError("m", { usage }, "ERR_RUSTLEAKS_BUDGET", "budget");
+  assert.deepEqual([other.code, other.termination], ["ERR_RUSTLEAKS_INCOMPLETE", "other"]);
+  // A subclass of a program gets the values of the nearest class of the package.
+  class Late extends rustleaks.ScanTimeoutError {}
+  const late = new Late("m", { usage });
+  assert.deepEqual([late.code, late.termination, late.name], ["ERR_RUSTLEAKS_TIMEOUT", "timeout", "TimeoutError"]);
+  assert.ok(Object.hasOwn(late, "code"));
   assert.ok(!rustleaks.isRustleaksError(new Error("m")));
   assert.ok(!rustleaks.isRustleaksError({ code: "ERR_RUSTLEAKS_BUSY" }));
   assert.ok(!rustleaks.isRustleaksError(null));

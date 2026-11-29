@@ -311,6 +311,8 @@ export interface FindingJSON {
    * The `path` option of the scan: the same string, or for a `Uint8Array`
    * path one copy made when the scan was called and shared by every finding
    * of the result. `undefined` when the scan had no path or an empty one.
+   * `JSON.stringify` writes a `Uint8Array` as an object with one key per
+   * byte, so convert a byte path before you write JSON.
    */
   readonly path: string | Uint8Array | undefined;
   /** The line of the start of the match, from 1. 0 for a rule with only a path pattern. */
