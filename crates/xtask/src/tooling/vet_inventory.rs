@@ -7,6 +7,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
+use super::support::{first_difference, locked_packages};
 use super::{command_output, read_toml, sha256_file};
 
 const CORE_PACKAGE: &str = "rustleaks-core";
@@ -46,11 +47,7 @@ pub(crate) fn check_vet_inventory(root: &Path, candidate: &Path) -> Result<(), S
     let actual = fs::read(candidate)
         .map_err(|error| format!("cannot read {}: {error}", candidate.display()))?;
     if actual != generated {
-        let offset = actual
-            .iter()
-            .zip(&generated)
-            .position(|(left, right)| left != right)
-            .unwrap_or(actual.len().min(generated.len()));
+        let offset = first_difference(&generated, &actual);
         return Err(format!(
             "cargo-vet inventory {} differs at byte {offset}: expected {} bytes, got {}",
             candidate.display(),
@@ -302,26 +299,14 @@ fn package_record(
 fn lock_checksums(
     lock: &toml::Value,
 ) -> Result<BTreeMap<(String, String, String), String>, String> {
-    let packages = lock
-        .get("package")
-        .and_then(toml::Value::as_array)
-        .ok_or("Cargo.lock omits package records")?;
     let mut checksums = BTreeMap::new();
-    for package in packages {
-        let Some(source) = package.get("source").and_then(toml::Value::as_str) else {
+    for package in locked_packages(lock)? {
+        let Some(source) = package.source else {
             continue;
         };
-        let name = package
-            .get("name")
-            .and_then(toml::Value::as_str)
-            .ok_or("Cargo.lock package omits name")?;
-        let version = package
-            .get("version")
-            .and_then(toml::Value::as_str)
-            .ok_or_else(|| format!("Cargo.lock package {name} omits version"))?;
+        let (name, version) = (package.name, package.version);
         let checksum = package
-            .get("checksum")
-            .and_then(toml::Value::as_str)
+            .checksum
             .ok_or_else(|| format!("Cargo.lock package {name}@{version} omits checksum"))?;
         checksums.insert(
             (name.to_owned(), version.to_owned(), source.to_owned()),

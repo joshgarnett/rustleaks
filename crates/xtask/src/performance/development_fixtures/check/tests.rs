@@ -432,17 +432,16 @@ fn units_cover_each_boundary_kind_and_anchor_and_the_largest_cases() {
 }
 
 #[test]
-fn original_limits_equal_the_documented_example_profile() {
-    let path = crate::workspace_root()
-        .unwrap()
-        .join("docs/user/complete-scanning.md");
-    let document = fs::read_to_string(path).unwrap();
-    let start = document
-        .find("```text\n# Example profile.")
-        .expect("documented example profile")
-        + "```text\n".len();
-    let length = document[start..].find("```").unwrap();
-    assert_eq!(&document[start..start + length], ORIGINAL_LIMITS);
+fn the_default_profile_is_the_documented_example_profile() {
+    let profile = example_profile(&crate::workspace_root().unwrap()).unwrap();
+    assert!(profile.starts_with("# Example profile."));
+    assert!(profile.ends_with('\n'));
+    let mut keys = profile
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| line.split_once('=').expect("key=value line").0);
+    assert_eq!(keys.next(), Some("version"));
+    assert!(keys.any(|key| key == "operation_original_bytes"));
 }
 
 #[test]

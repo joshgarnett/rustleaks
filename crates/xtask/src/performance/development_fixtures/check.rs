@@ -19,45 +19,9 @@ use crate::tooling::is_inside;
 #[cfg(test)]
 mod tests;
 
-/// The example profile in `docs/user/complete-scanning.md`, byte for byte.
-/// It is a diagnosis profile, not a production default.
-const ORIGINAL_LIMITS: &str = "\
-# Example profile. These values are a starting point, not tuned defaults.
-version=1
-target_bytes=8388608
-operation_original_bytes=268435456
-operation_fragments=200000
-operation_issues=1024
-workers=1
-queue_capacity=1
-fragment_decoded_bytes=33554432
-operation_decoded_bytes=134217728
-fragment_work_units=10000000
-operation_work_units=100000000
-fragment_finding_records=100000
-operation_finding_records=200000
-fragment_finding_payload_bytes=33554432
-operation_finding_payload_bytes=67108864
-fragment_collected_spans=500000
-operation_collected_spans=2000000
-fragment_normalization_bytes=268435456
-operation_normalization_bytes=536870912
-archive_entries=10000
-archive_member_bytes=8388608
-archive_total_bytes=33554432
-archive_spool_bytes=8388608
-git_patch_bytes=33554432
-git_patch_lines=500000
-git_stderr_bytes=1048576
-git_blob_bytes=8388608
-git_metadata_bytes=1048576
-git_path_bytes=65536
-git_files=100000
-git_hunks=200000
-scm_link_bytes=4194304
-operation_scm_link_bytes=33554432
-";
-
+/// The user guide that holds the example profile, a diagnosis profile that
+/// the check uses when `--profile` is not given.
+const EXAMPLE_PROFILE_GUIDE: &str = "docs/user/complete-scanning.md";
 const USAGE: &str = "usage: perf fixtures --check <absolute-fixture-directory> [--cli <absolute-path>] [--profile <absolute-path>]";
 const DEFAULT_CLI: &str = "bazel-bin/crates/rustleaks-cli/rustleaks";
 const JUDGED_RULE: &str = "github-pat";
@@ -484,11 +448,14 @@ pub(super) fn run(arguments: &[String]) -> Result<(), String> {
     }
     verification::run(&request.directory)?;
     let cli = resolve_cli(request.cli.as_deref(), &root)?;
-    if let Some(profile) = &request.profile {
+    let profile = if let Some(profile) = &request.profile {
         private::regular_file(profile, PROFILE_LIMIT).map_err(
             |_| "the profile must be a regular file of at most 16 KiB with no symlinks in its path",
         )?;
-    }
+        Profile::File(profile)
+    } else {
+        Profile::Example(example_profile(&root)?)
+    };
     let inventory = private::read_json(&request.directory.join("inventory.json"))?;
     let family = inventory["family"]
         .as_str()
@@ -512,13 +479,7 @@ pub(super) fn run(arguments: &[String]) -> Result<(), String> {
         let _ = fs::remove_dir(&bundle.path);
         return Err("the scratch folder must be outside the checkout; set TMPDIR".into());
     }
-    let result = scan_units(
-        &bundle.path,
-        &request.directory,
-        &selection,
-        &cli,
-        request.profile.as_deref(),
-    );
+    let result = scan_units(&bundle.path, &request.directory, &selection, &cli, &profile);
     if let Err(error) = &result {
         eprintln!("fixture-check: {error}");
         eprintln!(
@@ -547,6 +508,29 @@ fn resolve_cli(cli: Option<&Path>, root: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// Returns the example profile from the user guide: the `text` block that
+/// starts with `# Example profile.`.
+fn example_profile(root: &Path) -> Result<String, String> {
+    let guide = fs::read_to_string(root.join(EXAMPLE_PROFILE_GUIDE))
+        .map_err(|error| format!("cannot read {EXAMPLE_PROFILE_GUIDE}: {error}"))?;
+    let start = guide
+        .find("```text\n# Example profile.")
+        .ok_or_else(|| format!("{EXAMPLE_PROFILE_GUIDE} has no example profile"))?
+        + "```text\n".len();
+    let length = guide[start..]
+        .find("```")
+        .ok_or_else(|| format!("{EXAMPLE_PROFILE_GUIDE} does not close its example profile"))?;
+    Ok(guide[start..start + length].to_owned())
+}
+
+/// The profile that every unit runs with.
+enum Profile<'a> {
+    /// The file named with `--profile`.
+    File(&'a Path),
+    /// The example profile text from the user guide.
+    Example(String),
+}
+
 /// The fixed CLI invocation shared by every unit.
 struct Scanner {
     cli: PathBuf,
@@ -557,10 +541,13 @@ struct Scanner {
 }
 
 impl Scanner {
-    fn new(bundle: &Path, cli: &Path, profile: Option<&Path>) -> Result<Self, String> {
+    fn new(bundle: &Path, cli: &Path, profile: &Profile) -> Result<Self, String> {
         let scanner = Self {
             cli: cli.to_owned(),
-            profile: profile.map_or_else(|| bundle.join("original.limits"), Path::to_owned),
+            profile: match profile {
+                Profile::File(path) => path.to_path_buf(),
+                Profile::Example(_) => bundle.join("example.limits"),
+            },
             ignore: bundle.join("empty-ignore"),
             home: bundle.join("home"),
             temporary: bundle.join("tmp"),
@@ -568,8 +555,8 @@ impl Scanner {
         private::directory(&scanner.home)?;
         private::directory(&scanner.temporary)?;
         private::write(&scanner.ignore, b"")?;
-        if profile.is_none() {
-            private::write(&scanner.profile, ORIGINAL_LIMITS.as_bytes())?;
+        if let Profile::Example(text) = profile {
+            private::write(&scanner.profile, text.as_bytes())?;
         }
         Ok(scanner)
     }
@@ -639,7 +626,7 @@ fn scan_units(
     directory: &Path,
     selection: &Selection,
     cli: &Path,
-    profile: Option<&Path>,
+    profile: &Profile,
 ) -> Result<(), String> {
     let scanner = Scanner::new(bundle, cli, profile)?;
     let cli_sha256 =
