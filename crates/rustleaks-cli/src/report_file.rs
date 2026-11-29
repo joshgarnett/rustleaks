@@ -11,6 +11,7 @@
 //! - A path with nothing at it gets a new file. `create_new` does not follow
 //!   a symbolic link, and on Unix the new file has mode `0600`.
 //! - A symbolic link at the path is refused. Its target is not opened.
+//! - A folder at the path is refused before the scan starts.
 //! - An existing regular file is opened without truncation. It is truncated
 //!   only after the opened file is checked to be the file that was found at
 //!   the path, so a link put in its place after the check is never
@@ -41,6 +42,8 @@ use std::path::Path;
 pub(crate) enum OpenError {
     /// The path is a symbolic link.
     SymbolicLink,
+    /// The path is a folder.
+    Folder,
     /// The entry at the path changed between the check and the open.
     Changed,
     /// The operating system refused the operation.
@@ -53,6 +56,7 @@ impl std::fmt::Display for OpenError {
             Self::SymbolicLink => {
                 formatter.write_str("the path is a symbolic link, which is not followed")
             }
+            Self::Folder => formatter.write_str("the path is a folder"),
             Self::Changed => formatter.write_str("the path changed while it was opened"),
             Self::Io(error) => error.fmt(formatter),
         }
@@ -65,7 +69,8 @@ impl From<io::Error> for OpenError {
     }
 }
 
-/// Fails when the path is a symbolic link that the report would not follow.
+/// Fails when the path is a symbolic link that the report would not follow,
+/// or a folder that the report cannot be written to.
 ///
 /// This lets a scan fail before it starts. [`open`] checks again.
 pub(crate) fn check(path: &Path) -> Result<(), OpenError> {
@@ -74,6 +79,7 @@ pub(crate) fn check(path: &Path) -> Result<(), OpenError> {
     }
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() => Err(OpenError::SymbolicLink),
+        Ok(metadata) if metadata.is_dir() => Err(OpenError::Folder),
         Ok(_) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),
@@ -408,6 +414,17 @@ mod tests {
         assert!(matches!(check(&dangling), Err(OpenError::SymbolicLink)));
         assert!(matches!(open(&dangling), Err(OpenError::SymbolicLink)));
         assert!(!missing.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_is_refused_before_the_scan() {
+        let root = temporary_directory("folder");
+        assert!(matches!(check(&root), Err(OpenError::Folder)));
+        assert_eq!(
+            check(&root).unwrap_err().to_string(),
+            "the path is a folder"
+        );
         fs::remove_dir_all(root).unwrap();
     }
 

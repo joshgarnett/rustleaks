@@ -223,27 +223,36 @@ fn failed_setup_never_truncates_existing_report() {
 }
 
 #[test]
-fn report_open_failure_is_observed_by_the_fresh_process() {
+fn a_report_path_that_is_a_folder_fails_before_the_scan() {
     let fixture = Fixture::new();
     fixture.write("config.toml", no_match_config());
-    let result = output(
-        &fixture.0,
-        &[
-            "stdin",
-            "--no-banner",
-            "-c",
-            "config.toml",
-            "-r",
-            ".",
-            "-f",
-            "json",
-        ],
-    );
-    assert_eq!(result.status.code(), Some(1));
-    assert!(result.stdout.is_empty());
-    let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(stderr.contains("could not write json report"), "{stderr}");
-    assert!(stderr.contains("could not open report"), "{stderr}");
+    fs::create_dir(fixture.0.join("reports")).unwrap();
+    for path in [".", "reports"] {
+        let result = output(
+            &fixture.0,
+            &[
+                "stdin",
+                "--no-banner",
+                "-c",
+                "config.toml",
+                "-r",
+                path,
+                "-f",
+                "json",
+            ],
+        );
+        assert_eq!(result.status.code(), Some(1), "{path}");
+        assert!(result.stdout.is_empty(), "{path}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        let lines = stderr.lines().collect::<Vec<_>>();
+        assert_eq!(lines.len(), 1, "{path}: {stderr}");
+        assert!(
+            lines[0].starts_with("fatal could not use report path ")
+                && lines[0].ends_with(": the path is a folder"),
+            "{path}: {stderr}"
+        );
+    }
+    assert!(fixture.0.join("reports").is_dir());
 }
 
 #[test]
