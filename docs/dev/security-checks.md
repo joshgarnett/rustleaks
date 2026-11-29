@@ -20,14 +20,16 @@ repository root with the committed lockfiles unchanged.
 
 `just security` needs these exact host tools:
 
-- `cargo-audit 0.22.2`, which reports its version as `cargo-audit-audit 0.22.2`
-- `cargo-deny 0.19.9`
-- `cargo-geiger 0.13.0`
-- `cargo-vet 0.10.2`
+- `cargo-audit 0.23.0`, which reports its version as `cargo-audit-audit 0.23.0`
+- `cargo-deny 0.22.2`
+- `cargo-geiger 0.14.0`, built with `nightly-2026-08-21`, because it needs
+  rustc 1.97 or newer to build:
+  `cargo +nightly-2026-08-21 install cargo-geiger --locked --version 0.14.0`
+- `cargo-vet 0.10.3`
 - Miri from `nightly-2026-08-21`
 
 The fuzz commands need `cargo-fuzz 0.13.2`. The normal Rust toolchain is
-pinned in `rust-toolchain.toml`, and the MSRV is Rust 1.95. The security check
+pinned in `rust-toolchain.toml`, and the MSRV is Rust 1.97. The security check
 fails when a tool version differs.
 
 The RustSec check updates its advisory database, so it needs the network.

@@ -1423,7 +1423,7 @@ fn truncated_and_damaged_history_parses_alike_in_any_chunking() {
     // A newline or a letter in place of any byte moves or breaks a record
     // start, a hunk count or a path.
     for position in (0..STREAM_PATCH.len()).step_by(3) {
-        for replacement in [b'\n', b'x'] {
+        for replacement in *b"\nx" {
             let mut damaged = STREAM_PATCH.to_vec();
             damaged[position] = replacement;
             assert_chunking_is_invisible(&damaged, GitLimits::default());

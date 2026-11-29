@@ -1071,7 +1071,7 @@ mod tests {
     #[test]
     fn source_reader_rejects_oversized_extension_metadata_before_payload() {
         let expected = parser_members();
-        for kind in [b'L', b'K', b'x', b'g'] {
+        for kind in *b"LKxg" {
             let header = parser_header("metadata", MAX_TAR_STREAM_BYTES + 1, kind);
             let mut reader = Cursor::new(header.as_bytes());
             assert!(

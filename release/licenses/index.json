@@ -5731,7 +5731,7 @@
           }
         ],
         "rust_repository": "https://github.com/rust-lang/rust",
-        "rust_revision": "59807616e1fa2540724bfbac14d7976d7e4a3860",
+        "rust_revision": "8bab26f4f68e0e26f0bb7960be334d5b520ea452",
         "url": "https://musl.libc.org/releases/musl-1.2.5.tar.gz"
       },
       "status": "complete",
@@ -5766,11 +5766,11 @@
       "name": "Rust compiler-builtins",
       "source": {
         "kind": "git",
-        "license_url": "https://raw.githubusercontent.com/rust-lang/rust/59807616e1fa2540724bfbac14d7976d7e4a3860/library/compiler-builtins/LICENSE.txt",
+        "license_url": "https://raw.githubusercontent.com/rust-lang/rust/8bab26f4f68e0e26f0bb7960be334d5b520ea452/library/compiler-builtins/LICENSE.txt",
         "manifest_path": "library/compiler-builtins/compiler-builtins/Cargo.toml",
-        "manifest_sha256": "4d434596c0576fd1454e2de88f826d91518688fa2c3c46fff75c1f31471c4b01",
+        "manifest_sha256": "d89e31fed70f2cad9c6e91b787bf4c0fb680c631196b2a7215c81745aaf7fb7e",
         "path": "library/compiler-builtins",
-        "revision": "59807616e1fa2540724bfbac14d7976d7e4a3860",
+        "revision": "8bab26f4f68e0e26f0bb7960be334d5b520ea452",
         "url": "https://github.com/rust-lang/rust"
       },
       "status": "complete",
@@ -5792,14 +5792,14 @@
           "Rust target self-contained crtbegin/crtend objects",
           "Rust target self-contained libunwind.a"
         ],
-        "text": "Rust self-contained musl CRT begin objects and libunwind.a come from the LLVM revision pinned by Rust 1.95.0. Native musl linker maps at candidate d5f62ac2fbeb9e91dc46e99bf509a7d1d93b11f5 take the five unwind members UnwindLevel1, UnwindLevel1-gcc-ext, UnwindRegistersSave, UnwindRegistersRestore and libunwind from that libunwind.a. Both source license files retain the LLVM exception and historical terms."
+        "text": "Rust self-contained musl CRT begin objects and libunwind.a come from the LLVM revision pinned by Rust 1.97.1. Native musl linker maps at candidate d5f62ac2fbeb9e91dc46e99bf509a7d1d93b11f5 take the five unwind members UnwindLevel1, UnwindLevel1-gcc-ext, UnwindRegistersSave, UnwindRegistersRestore and libunwind from that libunwind.a. Both source license files retain the LLVM exception and historical terms."
       },
       "disposition": "embedded-runtime",
       "documents": [
         {
-          "archive_path": "licenses/runtime/rust-llvm-runtime-22.1.2/compiler-rt/LICENSE.TXT",
+          "archive_path": "licenses/runtime/rust-llvm-runtime-22.1.6/compiler-rt/LICENSE.TXT",
           "origin": {
-            "input_path": "release/notice-inputs/runtime/rust-llvm-runtime-22.1.2/compiler-rt/LICENSE.TXT",
+            "input_path": "release/notice-inputs/runtime/rust-llvm-runtime-22.1.6/compiler-rt/LICENSE.TXT",
             "original_path": "compiler-rt/LICENSE.TXT",
             "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
           },
@@ -5807,9 +5807,9 @@
           "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
         },
         {
-          "archive_path": "licenses/runtime/rust-llvm-runtime-22.1.2/libunwind/LICENSE.TXT",
+          "archive_path": "licenses/runtime/rust-llvm-runtime-22.1.6/libunwind/LICENSE.TXT",
           "origin": {
-            "input_path": "release/notice-inputs/runtime/rust-llvm-runtime-22.1.2/libunwind/LICENSE.TXT",
+            "input_path": "release/notice-inputs/runtime/rust-llvm-runtime-22.1.6/libunwind/LICENSE.TXT",
             "original_path": "libunwind/LICENSE.TXT",
             "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d"
           },
@@ -5817,15 +5817,15 @@
           "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d"
         }
       ],
-      "id": "runtime:rust-llvm-runtime-22.1.2",
+      "id": "runtime:rust-llvm-runtime-22.1.6",
       "license_expression": "Apache-2.0 WITH LLVM-exception",
       "name": "Rust LLVM runtime sources",
       "source": {
         "kind": "git-submodule",
         "parent_path": "src/llvm-project",
         "parent_repository": "https://github.com/rust-lang/rust",
-        "parent_revision": "59807616e1fa2540724bfbac14d7976d7e4a3860",
-        "revision": "1cb4e3833c1919c2e6fb579a23ac0e2b22587b7e",
+        "parent_revision": "8bab26f4f68e0e26f0bb7960be334d5b520ea452",
+        "revision": "dcc3606807c989700e0ac1cac18c31741bcd40d9",
         "url": "https://github.com/rust-lang/llvm-project"
       },
       "status": "complete",
@@ -5833,13 +5833,13 @@
         "aarch64-unknown-linux-musl",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "22.1.2"
+      "version": "22.1.6"
     },
     {
       "coverage": {
         "declared_default_license": "Apache-2.0 OR MIT, except as recorded in COPYRIGHT-library.html and individual source files.",
         "inputs": [
-          "Rust 1.95.0 target standard-library rlibs",
+          "Rust 1.97.1 target standard-library rlibs",
           "share/doc/rust/COPYRIGHT-library.html",
           "Apache-2.0, MIT, Unicode-3.0 and BSD-2-Clause texts referenced by the in-tree attribution"
         ],
@@ -5884,19 +5884,19 @@
       "disposition": "embedded-runtime",
       "documents": [
         {
-          "archive_path": "licenses/runtime/rust-standard-library-1.95.0/share/doc/rust/COPYRIGHT-library.html",
+          "archive_path": "licenses/runtime/rust-standard-library-1.97.1/share/doc/rust/COPYRIGHT-library.html",
           "origin": {
-            "input_path": "release/notice-inputs/runtime/rust-standard-library-1.95.0/share/doc/rust/COPYRIGHT-library.html",
+            "input_path": "release/notice-inputs/runtime/rust-standard-library-1.97.1/share/doc/rust/COPYRIGHT-library.html",
             "original_path": "share/doc/rust/COPYRIGHT-library.html",
-            "sha256": "90567e2718bf7fd65a71a3a43c5596488e80e5f51ed02bfea6fec54458b5f3d1"
+            "sha256": "0a65bb747c49c7bb816cbc7188319bd6e4e8d08091c1190b8a3c0971c47968ed"
           },
           "original_path": "share/doc/rust/COPYRIGHT-library.html",
-          "sha256": "90567e2718bf7fd65a71a3a43c5596488e80e5f51ed02bfea6fec54458b5f3d1"
+          "sha256": "0a65bb747c49c7bb816cbc7188319bd6e4e8d08091c1190b8a3c0971c47968ed"
         },
         {
-          "archive_path": "licenses/runtime/rust-standard-library-1.95.0/share/doc/rust/licenses/Apache-2.0.txt",
+          "archive_path": "licenses/runtime/rust-standard-library-1.97.1/share/doc/rust/licenses/Apache-2.0.txt",
           "origin": {
-            "input_path": "release/notice-inputs/runtime/rust-standard-library-1.95.0/share/doc/rust/licenses/Apache-2.0.txt",
+            "input_path": "release/notice-inputs/runtime/rust-standard-library-1.97.1/share/doc/rust/licenses/Apache-2.0.txt",
             "original_path": "share/doc/rust/licenses/Apache-2.0.txt",
             "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"
           },
@@ -5904,9 +5904,9 @@
           "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"
         },
         {
-          "archive_path": "licenses/runtime/rust-standard-library-1.95.0/share/doc/rust/licenses/BSD-2-Clause.txt",
+          "archive_path": "licenses/runtime/rust-standard-library-1.97.1/share/doc/rust/licenses/BSD-2-Clause.txt",
           "origin": {
-            "input_path": "release/notice-inputs/runtime/rust-standard-library-1.95.0/share/doc/rust/licenses/BSD-2-Clause.txt",
+            "input_path": "release/notice-inputs/runtime/rust-standard-library-1.97.1/share/doc/rust/licenses/BSD-2-Clause.txt",
             "original_path": "share/doc/rust/licenses/BSD-2-Clause.txt",
             "sha256": "f32fb3b417a194167cfad068223fc975ba96c5960513a10f66a3c28720aec1df"
           },
@@ -5914,9 +5914,9 @@
           "sha256": "f32fb3b417a194167cfad068223fc975ba96c5960513a10f66a3c28720aec1df"
         },
         {
-          "archive_path": "licenses/runtime/rust-standard-library-1.95.0/share/doc/rust/licenses/MIT.txt",
+          "archive_path": "licenses/runtime/rust-standard-library-1.97.1/share/doc/rust/licenses/MIT.txt",
           "origin": {
-            "input_path": "release/notice-inputs/runtime/rust-standard-library-1.95.0/share/doc/rust/licenses/MIT.txt",
+            "input_path": "release/notice-inputs/runtime/rust-standard-library-1.97.1/share/doc/rust/licenses/MIT.txt",
             "original_path": "share/doc/rust/licenses/MIT.txt",
             "sha256": "b85dcd3e453d05982552c52b5fc9e0bdd6d23c6f8e844b984a88af32570b0cc0"
           },
@@ -5924,9 +5924,9 @@
           "sha256": "b85dcd3e453d05982552c52b5fc9e0bdd6d23c6f8e844b984a88af32570b0cc0"
         },
         {
-          "archive_path": "licenses/runtime/rust-standard-library-1.95.0/share/doc/rust/licenses/Unicode-3.0.txt",
+          "archive_path": "licenses/runtime/rust-standard-library-1.97.1/share/doc/rust/licenses/Unicode-3.0.txt",
           "origin": {
-            "input_path": "release/notice-inputs/runtime/rust-standard-library-1.95.0/share/doc/rust/licenses/Unicode-3.0.txt",
+            "input_path": "release/notice-inputs/runtime/rust-standard-library-1.97.1/share/doc/rust/licenses/Unicode-3.0.txt",
             "original_path": "share/doc/rust/licenses/Unicode-3.0.txt",
             "sha256": "f5062c9a188d81dfe66b56db4182dcf9e4b17c0d9b0d311a8e20b3a1b075c443"
           },
@@ -5934,59 +5934,59 @@
           "sha256": "f5062c9a188d81dfe66b56db4182dcf9e4b17c0d9b0d311a8e20b3a1b075c443"
         }
       ],
-      "id": "runtime:rust-standard-library-1.95.0",
+      "id": "runtime:rust-standard-library-1.97.1",
       "license_expression": null,
       "name": "Rust standard library",
       "source": {
-        "archive_prefix": "rustc-1.95.0-aarch64-apple-darwin/rustc",
-        "archive_sha256": "149e85a285b6eba58eb6c8bdf7deb1b93763890598e62cb635a712e3a8454f04",
-        "distribution_manifest_sha256": "821ff14e4c4a1cbe1e8915f35aff0a3fbbdf8d293ad48ab8f31e3b0440c581f9",
-        "distribution_manifest_url": "https://static.rust-lang.org/dist/channel-rust-1.95.0.toml",
+        "archive_prefix": "rustc-1.97.1-aarch64-apple-darwin/rustc",
+        "archive_sha256": "6076cad38ccabaa24325f26a74080a363a2633a9cd34c473a8977255d8a593cb",
+        "distribution_manifest_sha256": "03569b1886ceb5c05276b50c8431ab111de944cd6140fe1fa7d821dd8e0f29cf",
+        "distribution_manifest_url": "https://static.rust-lang.org/dist/channel-rust-1.97.1.toml",
         "kind": "rust-distribution",
-        "revision": "59807616e1fa2540724bfbac14d7976d7e4a3860",
+        "revision": "8bab26f4f68e0e26f0bb7960be334d5b520ea452",
         "standard_library_archives": [
           {
-            "sha256": "9b30089b0f767cb91b2190ffec55a9beeb2a21a1405d8da0f664d7e09d08e6d8",
+            "sha256": "a4895f5c6995e83cab8687e46b14324592398049def71ce75ca308c981cf200d",
             "target": "aarch64-apple-darwin",
-            "url": "https://static.rust-lang.org/dist/2026-04-16/rust-std-1.95.0-aarch64-apple-darwin.tar.xz"
+            "url": "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-aarch64-apple-darwin.tar.xz"
           },
           {
-            "sha256": "be21b5a8a71c49b4dcbc19956233b0de7bfda3ee3c8a199148299f867e95cb42",
+            "sha256": "2b920577f215e98e9b56f63e845fbf96b268f7b3c9151805a9e75c0dc250a327",
             "target": "aarch64-pc-windows-msvc",
-            "url": "https://static.rust-lang.org/dist/2026-04-16/rust-std-1.95.0-aarch64-pc-windows-msvc.tar.xz"
+            "url": "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-aarch64-pc-windows-msvc.tar.xz"
           },
           {
-            "sha256": "3a21b271b1ff973b94d69b25e7a39992f9fbcae1ab6d9475844a23e6ad3908ac",
+            "sha256": "46aed8e63186350004d8ec6afca798811e6530b514352e5a8a26f3dc4939b3be",
             "target": "aarch64-unknown-linux-gnu",
-            "url": "https://static.rust-lang.org/dist/2026-04-16/rust-std-1.95.0-aarch64-unknown-linux-gnu.tar.xz"
+            "url": "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-aarch64-unknown-linux-gnu.tar.xz"
           },
           {
-            "sha256": "f6710416ed9a7d5cf2a15efa761eb79a1deeb43f9961bbe05cc97bec4ef9064a",
+            "sha256": "49ff0879d94e2e8e86d5e85eb15a9215943e8c78b51363d6553443598cab5d31",
             "target": "aarch64-unknown-linux-musl",
-            "url": "https://static.rust-lang.org/dist/2026-04-16/rust-std-1.95.0-aarch64-unknown-linux-musl.tar.xz"
+            "url": "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-aarch64-unknown-linux-musl.tar.xz"
           },
           {
-            "sha256": "2be13c14122b8d4d09b7f7c434fca9ae7215ec72049944189c88c4d9128ce504",
+            "sha256": "0fa78653023be5bdfeb419edc82e3b1346ccaa23eaa036491cce084101c741dd",
             "target": "x86_64-apple-darwin",
-            "url": "https://static.rust-lang.org/dist/2026-04-16/rust-std-1.95.0-x86_64-apple-darwin.tar.xz"
+            "url": "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-x86_64-apple-darwin.tar.xz"
           },
           {
-            "sha256": "7c659bdc88646e7e1befa370881bd311be87b26f006933a28b40dcab2f7cc832",
+            "sha256": "05f356609926e663a81e9697077214236514b2f9ff7a36e63b0070f43f073f66",
             "target": "x86_64-pc-windows-msvc",
-            "url": "https://static.rust-lang.org/dist/2026-04-16/rust-std-1.95.0-x86_64-pc-windows-msvc.tar.xz"
+            "url": "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-x86_64-pc-windows-msvc.tar.xz"
           },
           {
-            "sha256": "047ea7098803d3500fa1072e9cee5392697e21525559e4458128a2bf874aa382",
+            "sha256": "1c1e704ae80126b7de34f72ea2825f7fd01736dec20732faed47374b95282fba",
             "target": "x86_64-unknown-linux-gnu",
-            "url": "https://static.rust-lang.org/dist/2026-04-16/rust-std-1.95.0-x86_64-unknown-linux-gnu.tar.xz"
+            "url": "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-x86_64-unknown-linux-gnu.tar.xz"
           },
           {
-            "sha256": "aee540abf132920f791ef781489851a078d69dff493fb628d49c1d573f92bb3a",
+            "sha256": "51d83178680556f73a5fa8ad865b76a1ff541867445c00fc65dc67246bc2de66",
             "target": "x86_64-unknown-linux-musl",
-            "url": "https://static.rust-lang.org/dist/2026-04-16/rust-std-1.95.0-x86_64-unknown-linux-musl.tar.xz"
+            "url": "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-x86_64-unknown-linux-musl.tar.xz"
           }
         ],
-        "url": "https://static.rust-lang.org/dist/2026-04-16/rustc-1.95.0-aarch64-apple-darwin.tar.xz"
+        "url": "https://static.rust-lang.org/dist/2026-07-16/rustc-1.97.1-aarch64-apple-darwin.tar.xz"
       },
       "status": "complete",
       "targets": [
@@ -5999,7 +5999,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "1.95.0"
+      "version": "1.97.1"
     }
   ],
   "coverage": "Selected release build graph, including build and proc-macro inputs, plus explicitly mapped native runtime notices; this is not a runtime reachability claim.",

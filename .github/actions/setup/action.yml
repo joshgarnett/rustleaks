@@ -116,10 +116,10 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        cargo install cargo-deny --locked --version 0.19.9
-        cargo install cargo-audit --locked --version 0.22.2
-        cargo install cargo-vet --locked --version 0.10.2
-        cargo install cargo-geiger --locked --version 0.13.0
+        cargo install cargo-deny --locked --version 0.22.2
+        cargo install cargo-audit --locked --version 0.23.0
+        cargo install cargo-vet --locked --version 0.10.3
+        cargo install cargo-geiger --locked --version 0.14.0
 
     - name: Install Just
       if: inputs.install-just == 'true'

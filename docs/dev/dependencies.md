@@ -27,7 +27,7 @@ that enforce this policy are in [Security checks](security-checks.md).
   exception needs maintainer approval and a change to that check, and the
   exception must be time-limited and backed by evidence. Never remove the
   check to hide an advisory.
-- Published crates use semver ranges that work with the MSRV, Rust 1.95
+- Published crates use semver ranges that work with the MSRV, Rust 1.97
   (`rust-version` in the root `Cargo.toml`). Development uses the pinned
   toolchain in `rust-toolchain.toml`. CI also
   builds with the MSRV and runs the native platform lanes.
@@ -58,7 +58,7 @@ holds the pin. It reads only repository files.
 
 | Family | Pinned in | Update signal |
 | --- | --- | --- |
-| Bazel modules, Rust toolchain | `MODULE.bazel`, `rust-toolchain.toml` | Dependabot and `pins check`. Rust 1.95.0 is also the MSRV, so it stays on purpose |
+| Bazel modules, Rust toolchain | `MODULE.bazel`, `rust-toolchain.toml` | Dependabot and `pins check`. Rust 1.97.1 also sets the MSRV, Rust 1.97, so it stays on purpose |
 | Bazel, Bazelisk, Cargo tools | `.bazelversion`, the setup action, workflows | `pins check` |
 | Node 24 and 26, with their Node-API headers | `MODULE.bazel` | `pins check`, which fails on a newer security release of a pinned line |
 | Go SDK | `MODULE.bazel` | `pins check`, which fails on a newer patch of the pinned line or when the line is no longer supported |
@@ -140,6 +140,7 @@ the runner image, from the Ubuntu `musl` package.
    | Rust nightly | The `nightly-toolchain` default in `.github/actions/setup/action.yml`, `FUZZ_TOOLCHAIN` in `crates/xtask/src/fuzzing.rs` (the Miri and public API commands use it too), `testdata/public-api/README.md` and the tool list in [Security checks](security-checks.md) |
    | Bazelisk | The version and asset hashes in `.github/actions/setup/action.yml` and in the setup action check of `crates/xtask/src/workflows.rs` |
    | cargo-fuzz | `.github/actions/setup/action.yml`, `CARGO_FUZZ_VERSION` in `crates/xtask/src/fuzzing.rs`, `crates/xtask/src/workflows.rs` and [Security checks](security-checks.md) |
+   | cargo-audit, cargo-deny, cargo-vet, cargo-geiger | `.github/actions/setup/action.yml`, the `CARGO_*_VERSION` constants in `crates/xtask/src/security.rs` and [Security checks](security-checks.md). cargo-geiger is built with the pinned nightly, so check that the nightly still builds it after a nightly change |
    | cargo-public-api | `.github/workflows/release-dry-run.yml`, `crates/xtask/src/qualify.rs`, `crates/xtask/src/workflows.rs` and `testdata/public-api/README.md` |
    | Bazel | `.bazelversion`, `crates/xtask/src/build_system.rs` and `crates/xtask/src/release_artifact.rs` |
    | Rust toolchain | `rust-toolchain.toml`, `MODULE.bazel`, `rust-version` in the root `Cargo.toml` (the MSRV), and `build_system.rs`, `package.rs`, `qualify.rs`, `release_artifact.rs` and `release_artifact/notices/library.rs` in `crates/xtask/src/` |

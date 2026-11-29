@@ -16,7 +16,7 @@ Node.js](node.md).
 cargo add rustleaks-core
 ```
 
-`rustleaks-core` needs Rust 1.95 or later. It has no optional features.
+`rustleaks-core` needs Rust 1.97 or later. It has no optional features.
 The [crate README](../../crates/rustleaks-core/README.md) says which
 releases can change the API.
 

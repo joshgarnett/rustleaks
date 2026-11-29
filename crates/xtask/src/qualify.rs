@@ -133,7 +133,7 @@ fn msrv_check() -> Result<(), String> {
             .current_dir(&root)
             .env("CARGO_TARGET_DIR", &target.path)
             .args([
-                "+1.95.0",
+                "+1.97.1",
                 "check",
                 "--workspace",
                 "--all-targets",
@@ -142,9 +142,9 @@ fn msrv_check() -> Result<(), String> {
                 "--offline",
             ]),
         Duration::from_mins(20),
-        "Rust 1.95 MSRV check",
+        "Rust 1.97 MSRV check",
     )?;
-    println!("Rust 1.95 MSRV check passed");
+    println!("Rust 1.97 MSRV check passed");
     Ok(())
 }
 

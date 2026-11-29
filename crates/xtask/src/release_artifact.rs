@@ -28,7 +28,7 @@ pub(crate) use notices::LOAD_INPUTS as NOTICE_LOAD_INPUTS;
 const REPOSITORY: &str = "https://github.com/joshgarnett/rustleaks";
 const BAZEL_VERSION: &str = "9.2.0";
 const RULES_RUST_VERSION: &str = "0.72.0";
-const BAZEL_RUST_VERSION: &str = "1.95.0";
+const BAZEL_RUST_VERSION: &str = "1.97.1";
 const MAX_NATIVE_BINARY_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_NATIVE_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_RELEASE_METADATA_BYTES: u64 = 8 * 1024 * 1024;

@@ -699,7 +699,7 @@ mod tests {
         }
         // Runs of every length near the minimums, alone and before a marker.
         for len in 0..40 {
-            for byte in [b'a', b'g', b'U', b'+'] {
+            for byte in *b"agU+" {
                 let run = vec![byte; len];
                 assert_matches_reference(&run, 1);
                 for marker in [b"U+0041 ".as_slice(), b"%41", b"=="] {
