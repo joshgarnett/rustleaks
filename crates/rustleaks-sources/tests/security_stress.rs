@@ -128,7 +128,9 @@ fn archive_expansion_boundary() {
         })
         .unwrap();
         assert!(matches!(outcome.result, Ok(SourceControl::Continue)));
-        assert_eq!(outcome.emitted_bytes, if extra == 0 { cap } else { 0 });
+        // A `.zz` file states no size, so the reader scans it up to the member
+        // limit and then reports the limit (docs/user/resource-limits.md).
+        assert_eq!(outcome.emitted_bytes, cap);
         assert_eq!(issues, extra);
         println!(
             "{}",
