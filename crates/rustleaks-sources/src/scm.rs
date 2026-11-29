@@ -9,7 +9,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::str::FromStr;
 use std::thread;
 
-use rustleaks_core::model::{ByteText, Finding, Location};
+use rustleaks_core::model::{ByteText, Finding};
 
 use crate::{Cancellation, INNER_PATH_SEPARATOR};
 
@@ -221,7 +221,7 @@ impl RemoteMetadata {
 
         let output = run_git_remote(executable.as_ref(), repository.as_ref(), cancellation)?;
         if !output.status.success() {
-            if contains_subslice(&output.stderr, NO_REMOTE_MESSAGE) {
+            if memchr::memmem::find(&output.stderr, NO_REMOTE_MESSAGE).is_some() {
                 return Ok(Self::new(ScmPlatform::NoPlatform, ByteText::default()));
             }
             return Err(ScmError::git_exit(output.status, output.stderr));
@@ -249,7 +249,7 @@ impl RemoteMetadata {
         &self.url
     }
 
-    /// Computes the exact link byte length without escaping or allocating.
+    /// Computes the exact link byte length without allocating.
     ///
     /// `None` has the same not-applicable meaning as [`Self::link_for`].
     /// A caller can admit per-link and aggregate bytes before construction.
@@ -258,73 +258,8 @@ impl RemoteMetadata {
     ///
     /// Returns [`ScmErrorKind::Allocation`] on checked length overflow.
     pub fn link_length(&self, finding: &Finding) -> Result<Option<usize>, ScmError> {
-        if matches!(
-            self.platform,
-            ScmPlatform::Unknown | ScmPlatform::NoPlatform
-        ) || self.url.is_empty()
-            || finding.commit().is_empty()
-        {
-            return Ok(None);
-        }
-        let file = finding.file().as_bytes();
-        let (outer_file, archived) = match find_subslice(file, INNER_PATH_SEPARATOR.as_bytes()) {
-            Some(index) => (&file[..index], true),
-            None => (file, false),
-        };
-        let extra = outer_file
-            .iter()
-            .filter(|byte| matches!(byte, b' ' | b'%'))
-            .count()
-            .checked_mul(2)
-            .ok_or_else(|| allocation_error("source-control link"))?;
-        let mut length = self.url.len();
-        let mut add = |bytes: usize| -> Result<(), ScmError> {
-            length = length
-                .checked_add(bytes)
-                .ok_or_else(|| allocation_error("source-control link"))?;
-            Ok(())
-        };
-        add(finding.commit().len())?;
-        add(outer_file.len())?;
-        add(extra)?;
-        add(match self.platform {
-            ScmPlatform::GitHub | ScmPlatform::GitLab => b"/blob/".len() + 1,
-            ScmPlatform::AzureDevOps => b"/commit/".len() + b"?path=/".len(),
-            ScmPlatform::Gitea => b"/src/commit/".len() + 1,
-            ScmPlatform::Bitbucket => b"/src/".len() + 1,
-            ScmPlatform::Unknown | ScmPlatform::NoPlatform => return Ok(None),
-        })?;
-        if !archived {
-            let location = finding.location();
-            let (start_prefix, end_prefix): (&[u8], &[u8]) = match self.platform {
-                ScmPlatform::GitHub | ScmPlatform::Gitea => (b"#L", b"-L"),
-                ScmPlatform::GitLab => (b"#L", b"-"),
-                ScmPlatform::AzureDevOps => (b"&line=", b"&lineEnd="),
-                ScmPlatform::Bitbucket => (b"#lines-", b":"),
-                ScmPlatform::Unknown | ScmPlatform::NoPlatform => return Ok(None),
-            };
-            if location.start_line() != 0 {
-                add(start_prefix.len() + decimal_length(location.start_line()))?;
-            }
-            if location.end_line() != location.start_line() {
-                add(end_prefix.len() + decimal_length(location.end_line()))?;
-            }
-            if self.platform == ScmPlatform::AzureDevOps {
-                add(
-                    b"&lineStartColumn=1&lineEndColumn=10000000&type=2&lineStyle=plain&_a=files"
-                        .len(),
-                )?;
-            }
-            if has_markdown_extension(outer_file) {
-                if self.platform == ScmPlatform::GitHub {
-                    add(b"?plain=1".len())?;
-                }
-                if self.platform == ScmPlatform::Gitea {
-                    add(b"?display=source".len())?;
-                }
-            }
-        }
-        Ok(Some(length))
+        let mut length = LinkLength(0);
+        Ok(self.write_link(finding, &mut length)?.then_some(length.0))
     }
 
     /// Constructs this platform's source link for a finding.
@@ -338,63 +273,67 @@ impl RemoteMetadata {
     /// Returns [`ScmErrorKind::Allocation`] when link storage cannot be
     /// reserved.
     pub fn link_for(&self, finding: &Finding) -> Result<Option<ByteText>, ScmError> {
-        let Some(link_capacity) = self.link_length(finding)? else {
+        let Some(capacity) = self.link_length(finding)? else {
             return Ok(None);
         };
-
-        let file = finding.file().as_bytes();
-        let (outer_file, is_archive_member) =
-            match find_subslice(file, INNER_PATH_SEPARATOR.as_bytes()) {
-                Some(index) => (&file[..index], true),
-                None => (file, false),
-            };
-        let escaped_file = escape_link_path(outer_file)?;
-        let location = finding.location();
         let mut link = Vec::new();
-        try_reserve(&mut link, link_capacity, "source-control link")?;
-        link.extend_from_slice(self.url.as_bytes());
-
-        match self.platform {
-            ScmPlatform::GitHub => github_link(
-                &mut link,
-                finding.commit().as_bytes(),
-                outer_file,
-                &escaped_file,
-                location,
-                is_archive_member,
-            ),
-            ScmPlatform::GitLab => gitlab_link(
-                &mut link,
-                finding.commit().as_bytes(),
-                &escaped_file,
-                location,
-                is_archive_member,
-            ),
-            ScmPlatform::AzureDevOps => azure_link(
-                &mut link,
-                finding.commit().as_bytes(),
-                &escaped_file,
-                location,
-                is_archive_member,
-            ),
-            ScmPlatform::Gitea => gitea_link(
-                &mut link,
-                finding.commit().as_bytes(),
-                outer_file,
-                &escaped_file,
-                location,
-                is_archive_member,
-            ),
-            ScmPlatform::Bitbucket => bitbucket_link(
-                &mut link,
-                finding.commit().as_bytes(),
-                &escaped_file,
-                location,
-                is_archive_member,
-            ),
-            ScmPlatform::Unknown | ScmPlatform::NoPlatform => return Ok(None),
-        }
+        try_reserve(&mut link, capacity, "source-control link")?;
+        self.write_link(finding, &mut link)?;
         Ok(Some(ByteText::new(link)))
+    }
+
+    /// Writes the link for `finding` to `output`. Returns false, having
+    /// written nothing, when no link applies; see [`Self::link_for`].
+    fn write_link(&self, finding: &Finding, output: &mut dyn LinkOutput) -> Result<bool, ScmError> {
+        if self.url.is_empty() || finding.commit().is_empty() {
+            return Ok(false);
+        }
+        // The path prefix, then the start and end parts of the line range.
+        let (prefix, start, end): (&[u8], &[u8], &[u8]) = match self.platform {
+            ScmPlatform::GitHub => (b"/blob/", b"#L", b"-L"),
+            ScmPlatform::GitLab => (b"/blob/", b"#L", b"-"),
+            ScmPlatform::AzureDevOps => (b"/commit/", b"&line=", b"&lineEnd="),
+            ScmPlatform::Gitea => (b"/src/commit/", b"#L", b"-L"),
+            ScmPlatform::Bitbucket => (b"/src/", b"#lines-", b":"),
+            ScmPlatform::Unknown | ScmPlatform::NoPlatform => return Ok(false),
+        };
+        let file = finding.file().as_bytes();
+        let member = memchr::memmem::find(file, INNER_PATH_SEPARATOR.as_bytes());
+        let outer_file = member.map_or(file, |index| &file[..index]);
+        output.put(self.url.as_bytes())?;
+        output.put(prefix)?;
+        output.put(finding.commit().as_bytes())?;
+        output.put(if self.platform == ScmPlatform::AzureDevOps {
+            b"?path=/"
+        } else {
+            b"/"
+        })?;
+        put_escaped(output, outer_file)?;
+        if member.is_some() {
+            return Ok(true);
+        }
+        if has_markdown_extension(outer_file) {
+            match self.platform {
+                ScmPlatform::GitHub => output.put(b"?plain=1")?,
+                ScmPlatform::Gitea => output.put(b"?display=source")?,
+                _ => {}
+            }
+        }
+        let location = finding.location();
+        if location.start_line() != 0 {
+            output.put(start)?;
+            put_number(output, location.start_line())?;
+        }
+        if location.end_line() != location.start_line() {
+            output.put(end)?;
+            put_number(output, location.end_line())?;
+        }
+        if self.platform == ScmPlatform::AzureDevOps {
+            output.put(
+                b"&lineStartColumn=1&lineEndColumn=10000000&type=2&lineStyle=plain&_a=files",
+            )?;
+        }
+        Ok(true)
     }
 }
 
@@ -788,178 +727,61 @@ fn platform_for_host(hostname: &[u8]) -> ScmPlatform {
     }
 }
 
-fn escape_link_path(path: &[u8]) -> Result<Vec<u8>, ScmError> {
-    let extra = path
-        .iter()
-        .filter(|byte| matches!(byte, b' ' | b'%'))
-        .count()
-        .checked_mul(2)
-        .ok_or_else(|| allocation_error("escaped source path"))?;
-    let capacity = path
-        .len()
-        .checked_add(extra)
-        .ok_or_else(|| allocation_error("escaped source path"))?;
-    let mut escaped = Vec::new();
-    try_reserve(&mut escaped, capacity, "escaped source path")?;
-    for byte in path {
-        match byte {
-            b' ' => escaped.extend_from_slice(b"%20"),
-            b'%' => escaped.extend_from_slice(b"%25"),
-            byte => escaped.push(*byte),
+/// Where [`RemoteMetadata::write_link`] puts a link: its bytes, or only
+/// their count, so that the length and the link use one spelling.
+trait LinkOutput {
+    fn put(&mut self, bytes: &[u8]) -> Result<(), ScmError>;
+}
+
+/// Counts link bytes with checked addition.
+struct LinkLength(usize);
+
+impl LinkOutput for LinkLength {
+    fn put(&mut self, bytes: &[u8]) -> Result<(), ScmError> {
+        self.0 = self
+            .0
+            .checked_add(bytes.len())
+            .ok_or_else(|| allocation_error("source-control link"))?;
+        Ok(())
+    }
+}
+
+/// Holds link bytes, after the counted length was reserved.
+impl LinkOutput for Vec<u8> {
+    fn put(&mut self, bytes: &[u8]) -> Result<(), ScmError> {
+        self.extend_from_slice(bytes);
+        Ok(())
+    }
+}
+
+/// Puts `path` with each space and percent sign escaped.
+fn put_escaped(output: &mut dyn LinkOutput, path: &[u8]) -> Result<(), ScmError> {
+    for part in path.split_inclusive(|byte| matches!(byte, b' ' | b'%')) {
+        match part.split_last() {
+            Some((b' ', rest)) => {
+                output.put(rest)?;
+                output.put(b"%20")?;
+            }
+            Some((b'%', rest)) => {
+                output.put(rest)?;
+                output.put(b"%25")?;
+            }
+            _ => output.put(part)?,
         }
     }
-    Ok(escaped)
+    Ok(())
 }
 
-fn github_link(
-    link: &mut Vec<u8>,
-    commit: &[u8],
-    file: &[u8],
-    escaped_file: &[u8],
-    location: Location,
-    is_archive_member: bool,
-) {
-    append_path(link, b"/blob/", commit, escaped_file);
-    if is_archive_member {
-        return;
-    }
-    if has_markdown_extension(file) {
-        link.extend_from_slice(b"?plain=1");
-    }
-    append_line_range(
-        link,
-        b"#L",
-        b"-L",
-        location.start_line(),
-        location.end_line(),
-    );
-}
-
-fn gitlab_link(
-    link: &mut Vec<u8>,
-    commit: &[u8],
-    escaped_file: &[u8],
-    location: Location,
-    is_archive_member: bool,
-) {
-    append_path(link, b"/blob/", commit, escaped_file);
-    if !is_archive_member {
-        append_line_range(
-            link,
-            b"#L",
-            b"-",
-            location.start_line(),
-            location.end_line(),
-        );
-    }
-}
-
-fn azure_link(
-    link: &mut Vec<u8>,
-    commit: &[u8],
-    escaped_file: &[u8],
-    location: Location,
-    is_archive_member: bool,
-) {
-    link.extend_from_slice(b"/commit/");
-    link.extend_from_slice(commit);
-    link.extend_from_slice(b"?path=/");
-    link.extend_from_slice(escaped_file);
-    if is_archive_member {
-        return;
-    }
-    if location.start_line() != 0 {
-        link.extend_from_slice(b"&line=");
-        append_usize(link, location.start_line());
-    }
-    if location.end_line() != location.start_line() {
-        link.extend_from_slice(b"&lineEnd=");
-        append_usize(link, location.end_line());
-    }
-    link.extend_from_slice(
-        b"&lineStartColumn=1&lineEndColumn=10000000&type=2&lineStyle=plain&_a=files",
-    );
-}
-
-fn gitea_link(
-    link: &mut Vec<u8>,
-    commit: &[u8],
-    file: &[u8],
-    escaped_file: &[u8],
-    location: Location,
-    is_archive_member: bool,
-) {
-    append_path(link, b"/src/commit/", commit, escaped_file);
-    if is_archive_member {
-        return;
-    }
-    if has_markdown_extension(file) {
-        link.extend_from_slice(b"?display=source");
-    }
-    append_line_range(
-        link,
-        b"#L",
-        b"-L",
-        location.start_line(),
-        location.end_line(),
-    );
-}
-
-fn bitbucket_link(
-    link: &mut Vec<u8>,
-    commit: &[u8],
-    escaped_file: &[u8],
-    location: Location,
-    is_archive_member: bool,
-) {
-    append_path(link, b"/src/", commit, escaped_file);
-    if !is_archive_member {
-        append_line_range(
-            link,
-            b"#lines-",
-            b":",
-            location.start_line(),
-            location.end_line(),
-        );
-    }
-}
-
-fn append_path(link: &mut Vec<u8>, prefix: &[u8], commit: &[u8], file: &[u8]) {
-    link.extend_from_slice(prefix);
-    link.extend_from_slice(commit);
-    link.push(b'/');
-    link.extend_from_slice(file);
-}
-
-fn append_line_range(
-    link: &mut Vec<u8>,
-    start_prefix: &[u8],
-    end_prefix: &[u8],
-    start_line: usize,
-    end_line: usize,
-) {
-    if start_line != 0 {
-        link.extend_from_slice(start_prefix);
-        append_usize(link, start_line);
-    }
-    if end_line != start_line {
-        link.extend_from_slice(end_prefix);
-        append_usize(link, end_line);
-    }
-}
-
-fn append_usize(output: &mut Vec<u8>, mut number: usize) {
+/// Puts the decimal digits of `number`.
+fn put_number(output: &mut dyn LinkOutput, number: usize) -> Result<(), ScmError> {
+    use std::io::Write as _;
     let mut digits = [0_u8; 20];
-    let mut index = digits.len();
-    loop {
-        index -= 1;
-        digits[index] = b'0' + u8::try_from(number % 10).unwrap_or(0);
-        number /= 10;
-        if number == 0 {
-            break;
-        }
-    }
-    output.extend_from_slice(&digits[index..]);
+    let unused = {
+        let mut rest = &mut digits[..];
+        write!(rest, "{number}").expect("a usize has at most 20 digits");
+        rest.len()
+    };
+    output.put(&digits[..digits.len() - unused])
 }
 
 fn has_markdown_extension(file: &[u8]) -> bool {
@@ -982,14 +804,6 @@ fn trim_remote_space(bytes: &[u8]) -> &[u8] {
     &bytes[start..end]
 }
 
-fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
-    find_subslice(haystack, needle).is_some()
-}
-
-fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    memchr::memmem::find(haystack, needle)
-}
-
 fn try_reserve(output: &mut Vec<u8>, additional: usize, context: &str) -> Result<(), ScmError> {
     output
         .try_reserve(additional)
@@ -1003,17 +817,10 @@ fn allocation_error(context: &str) -> ScmError {
     )
 }
 
-fn decimal_length(mut number: usize) -> usize {
-    let mut length = 1;
-    while number >= 10 {
-        number /= 10;
-        length += 1;
-    }
-    length
-}
-
 #[cfg(test)]
 mod link_length_tests {
+    use rustleaks_core::model::Location;
+
     use super::*;
 
     #[test]
