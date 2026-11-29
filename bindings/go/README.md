@@ -24,6 +24,9 @@ Pin the version as above. `go get` without a version also gives this
 pre-release, and a later stable release would replace it. The package needs
 Go 1.27 or later.
 
+To check the native library that Go downloads, see [Verifying
+releases](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/verifying-releases.md#python-wheels-and-go-libraries).
+
 ### Requirements
 
 The native library for each system is in its own module under `lib/`. A
@@ -295,7 +298,7 @@ default, and on a scan they change that scan only.
 | --- | --- | --- | --- |
 | `WithWorkers(n)` | `New` | One per CPU the process can use, up to 12 | How many scans run at once. At most 256. |
 | `WithMaxInputBytes(n)` | `New` | 10,000,000 | The largest input, inclusive. `rustleaks.Unlimited` turns it off. `Engine.MaxInputBytes()` returns it. |
-| `WithPath(path)` | Scan | None | The path of the content, any bytes up to 32,768. Findings report it, and rule path patterns test it. An empty path means no path. |
+| `WithPath(path)` | Scan | None | The path of the content, any bytes up to 32,768. Findings report it, and rule path patterns test it. An empty path means no path. On Windows, rule path patterns test a path with `\` separators both as given and with `/` separators. |
 | `WithDecodeDepth(n)` | Both | 0, no decoding | How many levels of base64, hex, percent-encoded and Unicode-escaped text to decode. |
 | `WithBase64Mode(mode)` | Both | `Base64Compatible` | `Base64Extended` also decodes padded URL-safe and unpadded standard base64. See [Decoding](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/configuration.md#decoding). |
 | `WithAllowComments(honor)` | Both | `true` | Whether a `rustleaks:allow` or `gitleaks:allow` comment hides the findings on its line. |
@@ -328,7 +331,7 @@ runs.
 | `BudgetDecodedBytes` | Bytes that the decoder produces. |
 | `BudgetWorkUnits` | Detection steps. A work unit has no fixed time cost, and the count for one input can change between releases. |
 | `BudgetFindingRecords` | Finding records. The engine counts a record for each candidate finding before its final filters, so a scan can stop with fewer findings than the limit. The default is 100,000. |
-| `BudgetFindingPayloadBytes` | Cumulative finding field lengths, counting each source line in full even when findings share its storage. |
+| `BudgetFindingPayloadBytes` | The total length of the text of every finding record. A line that several findings share counts once for each finding. It is not a memory limit. |
 | `BudgetCollectedSpans` | Candidate matches collected. A finite limit turns off a faster search path for some rules. |
 | `BudgetNormalizationBytes` | Bytes produced when text is normalized for matching. |
 
@@ -349,9 +352,9 @@ A scan that finishes reports what it used in `Result.Usage`, so you can
 choose budgets from real inputs.
 
 A budget applies to one scan; if you split one file into many scans, add
-your own total limits. See
-[Resource limits](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/resource-limits.md)
-for how budgets behave in the engine.
+your own total limits. See [Scan
+budgets](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/resource-limits.md#scan-budgets)
+for what each budget counts and how budgets behave in the engine.
 
 ## Errors
 
@@ -363,6 +366,10 @@ for how budgets behave in the engine.
 | `ErrClosed` | The engine is closed, or the process is a child that a fork made from a process with engines. |
 | `ErrInvalidOption` | An option has a bad value, such as a negative decode depth or a path over 32,768 bytes. `New` or the scan returns it before the library runs. The message names the option and the value. |
 | `*LibraryError` | The native library failed. `Kind`, a `LibraryErrorKind`, says how: `LibraryLoad` (it could not be found, extracted or loaded, or lacks an export), `LibraryVersion` (its version or ABI number differs from the package), `LibraryEngine` (it could not build or use an engine, for example because a thread could not start) or `LibraryPanic` (it caught an internal panic). |
+
+A `*LibraryError` of kind `LibraryLoad` or `LibraryVersion` comes from the
+first call that loads the library, and the next call tries to load it
+again.
 
 A scan stopped by its context gives an error where
 `errors.Is(err, context.Canceled)` or
@@ -504,7 +511,7 @@ On Linux and macOS the library is linked into the program, and
 
 ## Rules for correct use
 
-- Build one `Engine` and reuse it. `New` prepares rule matchers and indexes.
+- Build one `Engine` and reuse it.
 - Call `Close` when you are done with an engine.
 - An error means no findings. Do not use the `Result` of a call that
   returned an error.

@@ -133,7 +133,7 @@ type Usage struct {
 	WorkUnits uint64
 	// FindingRecords is the candidate findings ([BudgetFindingRecords]).
 	FindingRecords uint64
-	// FindingPayloadBytes is the bytes that findings held
+	// FindingPayloadBytes is the total length of the finding text
 	// ([BudgetFindingPayloadBytes]).
 	FindingPayloadBytes uint64
 	// CollectedSpans is the candidate matches collected

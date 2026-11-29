@@ -94,7 +94,10 @@ const (
 	// scan can stop with fewer findings than the limit. The default is
 	// 100,000.
 	BudgetFindingRecords
-	// BudgetFindingPayloadBytes limits the bytes held by findings.
+	// BudgetFindingPayloadBytes limits the total length of the text of every
+	// finding record, such as its secret, match, line, rule ID and path. A
+	// line that several findings share counts once for each finding. It is
+	// not a memory limit.
 	BudgetFindingPayloadBytes
 	// BudgetCollectedSpans limits the candidate matches collected. A
 	// finite limit turns off a faster search path for some rules.

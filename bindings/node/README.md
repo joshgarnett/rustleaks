@@ -44,6 +44,10 @@ moves to a pre-release:
 npm install rustleaks@next
 ```
 
+A stable release that is older than the one `latest` names, such as a fix
+for an older minor version, is published under the dist-tag
+`latest-MAJOR.MINOR`, such as `latest-0.3`.
+
 Pin the exact version in your `package.json`, because there is no stable
 release yet:
 
@@ -55,6 +59,9 @@ With pnpm or Yarn: `pnpm add rustleaks@0.3.0-alpha.3` or
 `yarn add rustleaks@0.3.0-alpha.3`. Only npm is tested.
 Do not install with `--omit=optional`, `--no-optional` or
 `--ignore-optional`: those leave the addon out.
+
+To check that a package was built by this repository, see [Verifying
+releases](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/verifying-releases.md#npm-tarballs).
 
 ## A first scan
 
@@ -401,7 +408,7 @@ A `budget` limits one scan. Its fields are `decodedBytes`, `workUnits`,
 `findingRecords` (100,000 by default), `findingPayloadBytes`,
 `collectedSpans` and `normalizationBytes`. Each is a whole number,
 `Infinity`, or `undefined` to keep the value that applies already.
-[Limits for library users](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/resource-limits.md#limits-for-library-users)
+[Scan budgets](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/resource-limits.md#scan-budgets)
 says what each budget counts; the doc comments of `Budget` say it too.
 
 A budget on the engine applies to every scan, and a budget given to a scan

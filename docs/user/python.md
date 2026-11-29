@@ -56,9 +56,12 @@ uv add rustleaks==0.3.0a3
 poetry add rustleaks==0.3.0a3
 ```
 
+To check that a wheel was built by this repository, see [Verifying
+releases](verifying-releases.md#python-wheels-and-go-libraries).
+
 <!-- pypi-readme: skip -->
-To build the package from a checkout of this repository, see
-[Testing](../dev/testing.md).
+To build the package from a checkout of this repository, see [Building the
+packages](../dev/testing.md#building-the-packages).
 <!-- pypi-readme: end skip -->
 
 ## A first scan
@@ -373,7 +376,7 @@ A `Budget` limits one scan. Its fields are `decoded_bytes`, `work_units`,
 `finding_records` (100,000 by default), `finding_payload_bytes`,
 `collected_spans` and `normalization_bytes`. Each is a number,
 `rustleaks.UNLIMITED`, or `None` to keep the value that applies already.
-[Limits for library users](resource-limits.md#limits-for-library-users)
+[Scan budgets](resource-limits.md#scan-budgets)
 says what each budget counts; the `Budget` docstring says it too.
 
 A budget on the engine applies to every scan, and a budget given to `scan`

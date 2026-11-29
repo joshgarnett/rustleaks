@@ -13,10 +13,9 @@ import (
 // Engine scans bytes for secrets with a fixed set of rules.
 //
 // An Engine is safe for concurrent use. Build it once with [New] and reuse
-// it, because New prepares rule matchers and indexes. The zero Engine is
-// closed. Up to [Engine.Workers] scans run at once; other callers wait for a
-// free worker, and the wait honors their context. Call [Engine.Close] when
-// you are done with it.
+// it. The zero Engine is closed. Up to [Engine.Workers] scans run at once;
+// other callers wait for a free worker, and the wait honors their context.
+// Call [Engine.Close] when you are done with it.
 type Engine struct {
 	native  unsafe.Pointer // the engine handle; nil after Close frees it
 	workers int
