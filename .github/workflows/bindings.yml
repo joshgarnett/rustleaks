@@ -141,7 +141,7 @@ jobs:
           cargo xtask bindings node-addon-check "${LANE_CONFIG}" "${out}/rustleaks_node.node" \
             "${output_base}/${nm}" "${output_base}/${readobj}"
           ls -l "${out}"
-      - name: Upload the native library and the wheel
+      - name: Upload the native library, the wheel and the Node addon
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rustleaks-bindings-${{ inputs.version }}-${{ matrix.platform }}
@@ -222,7 +222,7 @@ jobs:
           cargo xtask bindings node-addon-check $env:LANE_CONFIG (Join-Path $out 'rustleaks_node.node') @tools
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem $out | Format-Table Name, Length
-      - name: Upload the native library and the wheel
+      - name: Upload the native library, the wheel and the Node addon
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rustleaks-bindings-${{ inputs.version }}-${{ matrix.platform }}
