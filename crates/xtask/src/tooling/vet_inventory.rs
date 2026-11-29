@@ -7,8 +7,9 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use super::support::{first_difference, locked_packages};
+use super::support::first_difference;
 use super::{command_output, read_toml, sha256_file};
+use crate::cargo_lock::LockFile;
 
 const CORE_PACKAGE: &str = "rustleaks-core";
 type PackageStringSets = BTreeMap<String, BTreeSet<String>>;
@@ -87,10 +88,7 @@ fn generate_vet_inventory(root: &Path) -> Result<Vec<u8>, String> {
     ]))?;
     let metadata: Value = serde_json::from_str(&metadata)
         .map_err(|error| format!("cannot decode cargo metadata: {error}"))?;
-    let lock_source = fs::read_to_string(root.join("Cargo.lock"))
-        .map_err(|error| format!("cannot read Cargo.lock: {error}"))?;
-    let lock: toml::Value = toml::from_str(&lock_source)
-        .map_err(|error| format!("cannot parse Cargo.lock: {error}"))?;
+    let lock = LockFile::read(&root.join("Cargo.lock"))?;
     let consumers = cargo_tree_consumers(root, &metadata)?;
     let core_graph = cargo_tree_identities(root, CORE_PACKAGE, "normal,build")?;
     let inventory = build_inventory(
@@ -109,7 +107,7 @@ fn generate_vet_inventory(root: &Path) -> Result<Vec<u8>, String> {
 
 fn build_inventory(
     metadata: &Value,
-    lock: &toml::Value,
+    lock: &LockFile,
     coverage: &VetCoverage,
     consumers: &BTreeMap<(String, String), BTreeSet<String>>,
     core_graph: &BTreeSet<(String, String)>,
@@ -296,21 +294,20 @@ fn package_record(
     }))
 }
 
-fn lock_checksums(
-    lock: &toml::Value,
-) -> Result<BTreeMap<(String, String, String), String>, String> {
+fn lock_checksums(lock: &LockFile) -> Result<BTreeMap<(String, String, String), String>, String> {
     let mut checksums = BTreeMap::new();
-    for package in locked_packages(lock)? {
-        let Some(source) = package.source else {
+    for package in &lock.packages {
+        let Some(source) = &package.source else {
             continue;
         };
-        let (name, version) = (package.name, package.version);
+        let (name, version) = (&package.name, &package.version);
         let checksum = package
             .checksum
+            .as_ref()
             .ok_or_else(|| format!("Cargo.lock package {name}@{version} omits checksum"))?;
         checksums.insert(
-            (name.to_owned(), version.to_owned(), source.to_owned()),
-            checksum.to_owned(),
+            (name.clone(), version.clone(), source.clone()),
+            checksum.clone(),
         );
     }
     Ok(checksums)

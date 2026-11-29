@@ -281,35 +281,6 @@ pub(crate) fn first_difference(expected: &[u8], actual: &[u8]) -> usize {
         .unwrap_or(expected.len().min(actual.len()))
 }
 
-/// One `[[package]]` record of a parsed `Cargo.lock`.
-pub(crate) struct LockedPackage<'a> {
-    pub(crate) name: &'a str,
-    pub(crate) version: &'a str,
-    pub(crate) source: Option<&'a str>,
-    pub(crate) checksum: Option<&'a str>,
-}
-
-/// Returns every package record of a parsed `Cargo.lock`, in file order.
-pub(crate) fn locked_packages(lock: &toml::Value) -> Result<Vec<LockedPackage<'_>>, String> {
-    lock.get("package")
-        .and_then(toml::Value::as_array)
-        .ok_or("Cargo.lock omits package records")?
-        .iter()
-        .map(|package| {
-            let text = |key| package.get(key).and_then(toml::Value::as_str);
-            let name = text("name").ok_or("Cargo.lock package omits name")?;
-            let version = text("version")
-                .ok_or_else(|| format!("Cargo.lock package {name} omits version"))?;
-            Ok(LockedPackage {
-                name,
-                version,
-                source: text("source"),
-                checksum: text("checksum"),
-            })
-        })
-        .collect()
-}
-
 /// Reports whether `path` is `root` or a place below it. `path` need not
 /// exist. Its nearest existing ancestor is resolved with
 /// [`fs::canonicalize`] and compared with the resolved `root`, so a symbolic

@@ -20,9 +20,8 @@ pub(crate) use native_assets::generate as generate_rule_file_identity;
 pub(crate) use support::{
     ScopedTempDir, hex_lower, sha256_bytes, terminate_process_tree, wait_with_deadline,
 };
-#[cfg(test)]
-pub(crate) use support::{TimeoutChild, diagnostic_tail, wait_for_child_with_timeout};
 pub(crate) use support::{
-    command_output, command_status_with_timeout, is_inside, read_toml, sha256_file,
+    command_output, command_status_with_timeout, first_difference, is_inside, read_toml,
+    sha256_file,
 };
 pub(crate) use vet_inventory::{check_vet_inventory, write_vet_inventory};

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::RELEASE_VERSION;
-use crate::tooling::{command_output, hex_lower, sha256_bytes, sha256_file};
+use crate::tooling::{command_output, first_difference, hex_lower, sha256_bytes, sha256_file};
 
 mod corresponding_source;
 mod executable;
@@ -354,15 +354,6 @@ fn compare_bundle_maps(
         }
     }
     Ok(())
-}
-
-/// The offset of the first byte where `left` and `right` differ, or the
-/// length of the shorter one when it is a prefix of the other.
-fn first_difference(left: &[u8], right: &[u8]) -> usize {
-    left.iter()
-        .zip(right)
-        .position(|(left, right)| left != right)
-        .unwrap_or(left.len().min(right.len()))
 }
 
 fn read_bundle_files(directory: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
