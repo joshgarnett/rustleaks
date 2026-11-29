@@ -585,7 +585,7 @@ jobs:
           goroot="$(bazelisk run @rules_go//go -- env GOROOT | tail -n 1)"
           pythons=()
           for version in 3.12 3.13 3.14 3.15; do
-            pythons+=("$(bazelisk run --config="${BAZEL_CONFIG}" --@rules_python//python/config_settings:python_version="${version}" @rules_python//python/bin:python -- -I -c 'import sys; print(sys.executable)' | tail -n 1)")
+            pythons+=("$(bazelisk run --config="${BAZEL_CONFIG}" --@rules_python//python/config_settings:python_version="${version}" //release/python:interpreter | tail -n 1)")
           done
           # The wheel's file name has the PEP 440 form of the version, such
           # as 0.3.0a1 for 0.3.0-alpha.1.
