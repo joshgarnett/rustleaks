@@ -2,11 +2,12 @@
 #![cfg(feature = "archives")]
 #![forbid(unsafe_code)]
 
+mod support;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine as _;
 use rustleaks_core::Engine;
@@ -20,6 +21,7 @@ use rustleaks_sources::{
     SourceReader,
 };
 use serde::{Deserialize, Serialize};
+use support::TempTree;
 
 #[derive(Deserialize)]
 #[allow(
@@ -386,7 +388,7 @@ fn issue_fragment(issue: &SourceIssue, mapping: Option<&PathMapping>) -> Fragmen
 struct BuiltSource {
     source: Box<dyn Source>,
     mapping: Option<PathMapping>,
-    _sandbox: Option<Sandbox>,
+    _sandbox: Option<TempTree>,
 }
 
 struct PathMapping {
@@ -459,8 +461,8 @@ fn build_source(request: &Request, config: Option<&CompiledConfig>) -> BuiltSour
 }
 
 fn build_directory_source(request: &Request, config: Option<&CompiledConfig>) -> BuiltSource {
-    let sandbox = Sandbox::new(&request.id);
-    let physical_base = sandbox.root.join("materialized");
+    let sandbox = TempTree::new(&format!("source-corpus-{}", request.id));
+    let physical_base = sandbox.path().join("materialized");
     if !request.missing_root {
         if request.fixture_path.is_empty() {
             materialize_entries(&physical_base, &request.entries);
@@ -492,29 +494,6 @@ fn build_directory_source(request: &Request, config: Option<&CompiledConfig>) ->
         source: Box::new(DirectorySource::with_options(root, options)),
         mapping: Some(mapping),
         _sandbox: Some(sandbox),
-    }
-}
-
-struct Sandbox {
-    root: PathBuf,
-}
-
-impl Sandbox {
-    fn new(id: &str) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "rustleaks-source-corpus-{}-{unique}-{id}",
-            std::process::id()
-        ));
-        fs::create_dir(&root).expect("create unique source corpus sandbox");
-        Self { root }
-    }
-}
-
-impl Drop for Sandbox {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.root).expect("remove source corpus sandbox");
     }
 }
 
@@ -1063,15 +1042,13 @@ fn issue_class(kind: SourceIssueKind) -> &'static str {
 
 fn corpus_root() -> PathBuf {
     std::env::var_os("RUSTLEAKS_SOURCE_CORPUS").map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/source-corpus"),
+        || support::workspace_root().join("testdata/source-corpus"),
         PathBuf::from,
     )
 }
 
 fn upstream_fixture(relative: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../testdata/fixtures/upstream")
-        .join(relative)
+    support::fixture_root().join(relative)
 }
 
 fn json_lines<T: for<'de> Deserialize<'de>>(path: &Path) -> Vec<T> {

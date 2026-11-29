@@ -18,10 +18,10 @@ mod archive_seeds;
 #[path = "../fuzz/support/sevenz_seeds.rs"]
 #[allow(dead_code, reason = "shared fuzz support; this binary uses part of it")]
 mod sevenz_seeds;
+mod support;
 
 use std::fs;
 use std::io::{Cursor, Read};
-use std::path::PathBuf;
 
 use rustleaks_core::Engine;
 use rustleaks_core::config::ConfigLoader;
@@ -33,6 +33,7 @@ use rustleaks_sources::{
     SourceIssueKind,
 };
 use sevenz_seeds::{Member, Method};
+use support::TempTree;
 
 const PIECE: usize = 100_000;
 
@@ -640,27 +641,6 @@ fn large_tar_gz_streams_completely_far_above_its_storage_limits() {
     assert!(last_token);
 }
 
-struct TempTree(PathBuf);
-
-impl TempTree {
-    fn new(label: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "rustleaks-streaming-{label}-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-        Self(root)
-    }
-}
-
-impl Drop for TempTree {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn zip_files_on_disk_are_read_in_place_above_the_spool_limit() {
     const MEMBERS: usize = 48;
@@ -677,12 +657,12 @@ fn zip_files_on_disk_are_read_in_place_above_the_spool_limit() {
         .zip(&bodies)
         .map(|(name, body)| (name.as_str(), body.as_slice(), false))
         .collect::<Vec<_>>();
-    fs::write(tree.0.join("backup.zip"), zip(&entries)).unwrap();
+    fs::write(tree.path().join("backup.zip"), zip(&entries)).unwrap();
     // The spool limit is far below the ZIP size; the file is read in place.
     let limits = ArchiveLimits::new(1, 1_000, 2 * MEMBER, 1 << 30, 1 << 20).unwrap();
     let options =
         DirectoryOptions::default().archives(ArchiveOptions::new(limits).emit_limit_issues(true));
-    let mut source = DirectorySource::with_options(&tree.0, options);
+    let mut source = DirectorySource::with_options(tree.path(), options);
     let actual = fragments(&mut source);
     let total = actual
         .iter()
@@ -814,7 +794,7 @@ fn directory_archives_use_the_same_member_fragments_as_readers() {
         ("files.7z", seven.clone()),
     ];
     for (name, bytes) in cases {
-        let folder = tree.0.join(name.replace('.', "-"));
+        let folder = tree.path().join(name.replace('.', "-"));
         fs::create_dir(&folder).unwrap();
         fs::write(folder.join(name), bytes).unwrap();
         let options = DirectoryOptions::default().archives(ArchiveOptions::new(
@@ -837,11 +817,11 @@ fn text_files_named_like_archives_give_their_findings() {
     const TOKEN: &str = "token";
     let text = |id: &str| format!("name: demo\n{TOKEN}={id}\n").into_bytes();
     let tree = TempTree::new("names");
-    fs::write(tree.0.join("x.target.yml"), text("T001")).unwrap();
-    fs::write(tree.0.join("x.branch.yml"), text("B002")).unwrap();
+    fs::write(tree.path().join("x.target.yml"), text("T001")).unwrap();
+    fs::write(tree.path().join("x.branch.yml"), text("B002")).unwrap();
     let member = text("Z003");
     fs::write(
-        tree.0.join("site.zip"),
+        tree.path().join("site.zip"),
         zip(&[("a.brand/config.yml", member.as_slice(), true)]),
     )
     .unwrap();
@@ -849,7 +829,7 @@ fn text_files_named_like_archives_give_their_findings() {
         ArchiveOptions::new(ArchiveLimits::new(1, 1_000, 64 << 20, 1 << 30, 64 << 20).unwrap())
             .emit_limit_issues(true),
     );
-    let actual = fragments(&mut DirectorySource::with_options(&tree.0, options));
+    let actual = fragments(&mut DirectorySource::with_options(tree.path(), options));
     let mut found = findings(&summary(&actual))
         .into_iter()
         .map(|finding| {

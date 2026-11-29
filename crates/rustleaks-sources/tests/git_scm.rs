@@ -4,16 +4,15 @@
 mod support;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::str::FromStr;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rustleaks_core::model::{Finding, Location};
 use rustleaks_sources::{
     Cancellation, CancellationToken, RemoteMetadata, ScmErrorKind, ScmPlatform,
 };
-
-static NEXT_TEMP_DIRECTORY: AtomicU64 = AtomicU64::new(0);
+use support::TempTree;
 
 fn finding(commit: &str, file: &str, start_line: usize, end_line: usize) -> Finding {
     Finding::builder()
@@ -45,7 +44,7 @@ fn link(
 #[test]
 fn bootstrap_source_link_matches_the_recorded_bytes() {
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/detect-corpus");
+    let corpus = support::workspace_root().join("testdata/detect-corpus");
     let request: serde_json::Value = serde_json::from_str(
         fs::read_to_string(corpus.join("bootstrap-requests.jsonl"))
             .unwrap()
@@ -575,46 +574,30 @@ fn absent_remote_is_recognized_in_a_translated_locale() {
     assert!(remote.url().is_empty());
 }
 
-struct TestRepository {
-    path: PathBuf,
-}
+/// A new Git repository with `remotes`.
+struct TestRepository(TempTree);
 
 impl TestRepository {
     fn new(remotes: &[(&str, &str)]) -> Self {
-        let path = loop {
-            let sequence = NEXT_TEMP_DIRECTORY.fetch_add(1, Ordering::Relaxed);
-            let candidate = std::env::temp_dir()
-                .join(format!("rustleaks-scm-{}-{sequence}", std::process::id()));
-            match fs::create_dir(&candidate) {
-                Ok(()) => break candidate,
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => panic!("create temporary repository: {error}"),
-            }
-        };
+        let tree = TempTree::new("scm");
         let initialized = support::command()
             .args(["init", "--quiet"])
-            .current_dir(&path)
+            .current_dir(tree.path())
             .status()
             .expect("spawn git init");
         assert!(initialized.success(), "initialize temporary repository");
         for (name, url) in remotes {
             let configured = support::command()
                 .args(["remote", "add", name, url])
-                .current_dir(&path)
+                .current_dir(tree.path())
                 .status()
                 .expect("spawn git remote add");
             assert!(configured.success(), "configure remote {name}");
         }
-        Self { path }
+        Self(tree)
     }
 
     fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for TestRepository {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.path).expect("remove temporary repository");
+        self.0.path()
     }
 }

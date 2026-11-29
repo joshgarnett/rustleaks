@@ -92,7 +92,11 @@ rustleaks_integration_test(
         "fuzz/seeds/archive/zip-header.txt",
     ],
     deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
-    srcs = [":archive_fuzz_support", "//crates/rustleaks-core:fuzz_profile_support"],
+    srcs = [
+        "tests/support/mod.rs",
+        ":archive_fuzz_support",
+        "//crates/rustleaks-core:fuzz_profile_support",
+    ],
 )
 
 rustleaks_integration_test(
@@ -101,7 +105,11 @@ rustleaks_integration_test(
     crate_features = _ARCHIVE_FEATURES,
     data = ["//testdata:all"],
     deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
-    srcs = [":archive_fuzz_support", "//crates/rustleaks-core:fuzz_profile_support"],
+    srcs = [
+        "tests/support/mod.rs",
+        ":archive_fuzz_support",
+        "//crates/rustleaks-core:fuzz_profile_support",
+    ],
 )
 
 rustleaks_integration_test(
@@ -145,7 +153,7 @@ rustleaks_integration_test(
     src = "tests/archive_streaming.rs",
     crate_features = _ARCHIVE_FEATURES,
     deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
-    srcs = [":archive_fuzz_support"],
+    srcs = ["tests/support/mod.rs", ":archive_fuzz_support"],
 )
 
 rustleaks_integration_test(
@@ -162,7 +170,7 @@ rustleaks_integration_test(
     src = "tests/directory_readers.rs",
     crate_features = _ARCHIVE_FEATURES,
     deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
-    srcs = [":archive_fuzz_support"],
+    srcs = ["tests/support/mod.rs", ":archive_fuzz_support"],
 )
 
 rustleaks_integration_test(

@@ -8,7 +8,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use rustleaks_core::Engine;
 use rustleaks_core::config::ConfigLoader;
@@ -21,33 +20,7 @@ use rustleaks_sources::{
     SourceTermination,
 };
 
-use support::collect;
-
-static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-
-struct TempTree(PathBuf);
-
-impl TempTree {
-    fn new(label: &str) -> Self {
-        let unique = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "rustleaks-sources-{label}-{}-{unique}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).expect("create temporary tree");
-        Self(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempTree {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use support::{TempTree, collect};
 
 #[derive(Clone)]
 struct ScheduledStep {
