@@ -2,7 +2,6 @@ load("@crates//:defs.bzl", "aliases", "all_crate_deps")
 load("@rules_rust//rust:defs.bzl", "rust_binary")
 load("//bazel:rust_crate.bzl", "rustleaks_build_contract_files", "rustleaks_integration_test", "rustleaks_library")
 
-exports_files(["Cargo.toml"])
 rustleaks_build_contract_files()
 
 _ARCHIVE_FEATURES = ["archives"]

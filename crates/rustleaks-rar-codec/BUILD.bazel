@@ -1,6 +1,5 @@
 load("//bazel:rust_crate.bzl", "rustleaks_build_contract_files", "rustleaks_library")
 
-exports_files(["Cargo.toml"])
 rustleaks_build_contract_files()
 
 rustleaks_library(
@@ -8,4 +7,13 @@ rustleaks_library(
     crate_name = "rustleaks_rar_codec",
     edition = "2021",
     version = "0.9.3-rustleaks.1",
+)
+
+test_suite(
+    name = "all_tests",
+    tests = [
+        ":rustleaks_rar_codec_doc_test",
+        ":rustleaks_rar_codec_unit_test",
+    ],
+    visibility = ["//visibility:public"],
 )
