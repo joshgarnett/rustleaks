@@ -749,7 +749,7 @@ impl EngineHandle {
         self.check_input_size(input.len())?;
         // The arguments are checked before the input is copied.
         let detection = request.apply(self.inner.detection)?;
-        let job = Self::job(input.to_vec(), request.path, detection, cancel, deadline);
+        let job = Self::job(copy_input(input), request.path, detection, cancel, deadline);
         match &self.threads {
             None => Ok(self.inner.run(job)),
             Some(threads) => threads.run(Arc::clone(&self.inner), job),
@@ -812,6 +812,14 @@ impl EngineHandle {
     pub fn check_input_size(&self, len: usize) -> Result<(), FfiError> {
         check_input_size(len, self.inner.max_input_bytes)
     }
+}
+
+/// The copy of a C caller's input that a scan owns. Unit tests count the
+/// bytes that each thread copies here.
+fn copy_input(input: &[u8]) -> Vec<u8> {
+    #[cfg(test)]
+    crate::tests::count_input_copy(input.len());
+    input.to_vec()
 }
 
 /// Checks a path against [`MAX_PATH_BYTES`].

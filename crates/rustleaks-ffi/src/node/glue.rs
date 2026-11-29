@@ -203,6 +203,8 @@ impl<'a> Env<'a> {
         }
         // SAFETY: Node initialized the first `written` bytes.
         unsafe { bytes.set_len(written) };
+        #[cfg(feature = "node-test-hooks")]
+        hooks::copied(written);
         Ok(bytes)
     }
 
@@ -289,6 +291,8 @@ impl<'a> Env<'a> {
                 bytes.set_len(len);
             }
         }
+        #[cfg(feature = "node-test-hooks")]
+        hooks::copied(len);
         Ok(bytes)
     }
 
@@ -1255,6 +1259,8 @@ fn register(env: Env<'_>, exports: napi_value) -> Outcome<napi_value> {
         method("scan\0", Some(scan)),
         #[cfg(feature = "node-test-hooks")]
         method("testPanic\0", Some(hooks::test_panic)),
+        #[cfg(feature = "node-test-hooks")]
+        method("testCopiedBytes\0", Some(hooks::test_copied_bytes)),
         constant("version\0", env.text(VERSION)?),
         constant("nativeAbi\0", env.double(f64::from(NATIVE_ABI))?),
         constant(
@@ -1316,11 +1322,13 @@ pub unsafe extern "C" fn napi_register_module_v1(env: napi_env, exports: napi_va
     .unwrap_or(ptr::null_mut())
 }
 
-/// Test hooks that make a callback panic. They exist only in the test
-/// addon, which the `node-test-hooks` feature builds; the shipped addon
-/// has no `testPanic` function and none of these checks.
+/// Test hooks that make a callback panic, and a count of the bytes copied
+/// out of JavaScript values. They exist only in the test addon, which the
+/// `node-test-hooks` feature builds; the shipped addon has no `testPanic`
+/// or `testCopiedBytes` function and none of these checks.
 #[cfg(feature = "node-test-hooks")]
 mod hooks {
+    use std::cell::Cell;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::{Outcome, sync_entry};
@@ -1348,6 +1356,37 @@ mod hooks {
         {
             panic!("rustleaks test hook panic at point {point}");
         }
+    }
+
+    thread_local! {
+        /// Bytes that this thread copied out of JavaScript strings and
+        /// typed arrays.
+        static COPIED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Counts `len` bytes copied out of a JavaScript value.
+    pub(super) fn copied(len: usize) {
+        COPIED.with(|copied| copied.set(copied.get().saturating_add(len)));
+    }
+
+    /// `testCopiedBytes()`: the bytes that this thread copied out of
+    /// JavaScript strings and typed arrays so far.
+    ///
+    /// # Safety
+    ///
+    /// Node calls it with the `env` and `info` of a call of this function,
+    /// on the thread of that environment.
+    pub(super) unsafe extern "C" fn test_copied_bytes(
+        env: napi_env,
+        info: napi_callback_info,
+    ) -> napi_value {
+        sync_entry::<0>(env, info, |env, []| -> Outcome<napi_value> {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "tests copy far less than 2^53 bytes"
+            )]
+            env.double(COPIED.with(Cell::get) as f64)
+        })
     }
 
     /// `testPanic(point)`: arms one hook point, or 0 to disarm.

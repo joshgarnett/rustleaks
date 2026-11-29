@@ -1,6 +1,7 @@
 //! Unit tests of the exports, through the safe harness and through raw
 //! calls with bad arguments.
 
+use std::cell::Cell;
 use std::ptr;
 use std::sync::OnceLock;
 
@@ -27,6 +28,23 @@ use crate::harness::{
     self, Cancel, Engine, Error, Finding, Options, empty_finding_view, scan_args,
 };
 use rustleaks_core::config::CompiledConfig;
+
+thread_local! {
+    /// Input bytes that the library copied on this thread.
+    static INPUT_COPIED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Counts an input copy of `len` bytes on this thread.
+pub(crate) fn count_input_copy(len: usize) {
+    INPUT_COPIED.with(|copied| copied.set(copied.get() + len));
+}
+
+/// The input bytes that `work` made the library copy on this thread.
+fn input_copied_by<T>(work: impl FnOnce() -> T) -> (T, usize) {
+    let before = INPUT_COPIED.with(Cell::get);
+    let value = work();
+    (value, INPUT_COPIED.with(Cell::get) - before)
+}
 
 /// The input that makes a scan panic after it took a scratch value.
 const PANIC_INPUT: &[u8] = b"rustleaks-ffi synthetic scan panic";
@@ -556,6 +574,44 @@ fn path_limit_is_inclusive_and_checked_before_the_input() {
     // SAFETY: the library checks the null input before it reads it.
     let error = unsafe { engine.scan_raw(ptr::null(), 5, None, None) }.unwrap_err();
     assert_eq!(error.message, "the input pointer is null");
+}
+
+#[test]
+fn invalid_scans_fail_before_the_input_is_copied() {
+    let input = vec![b'x'; 64 << 10];
+    let engine = engine_with(TOKEN_CONFIG, |options| {
+        options
+            .set_u64(OPTION_MAX_INPUT_BYTES, u64::try_from(input.len()).unwrap())
+            .unwrap();
+    })
+    .unwrap();
+    let (outcome, copied) = input_copied_by(|| engine.scan(&input, None, None));
+    assert!(outcome.is_ok());
+    assert_eq!(copied, input.len(), "a scan copies its input once");
+
+    let longer = vec![b'p'; MAX_PATH_BYTES + 1];
+    let mut cases = Vec::new();
+    let mut args = scan_args(b"");
+    args.overrides = SCAN_SET_ALL + 1;
+    cases.push(("unknown override bits", args));
+    let mut args = scan_args(b"");
+    args.allow_comments = 2;
+    cases.push(("allow_comments 2", args));
+    let mut args = scan_args(b"");
+    args.overrides = crate::abi::SCAN_SET_BASE64_MODE;
+    args.base64_mode = 7;
+    cases.push(("base64 mode 7", args));
+    cases.push(("a long path", scan_args(&longer)));
+    for (name, args) in cases {
+        let (outcome, copied) = input_copied_by(|| engine.scan(&input, Some(&args), None));
+        assert_eq!(outcome.unwrap_err().kind, ERROR_INVALID_ARGUMENT, "{name}");
+        assert_eq!(copied, 0, "{name}");
+    }
+    let mut over = input.clone();
+    over.push(b'x');
+    let (outcome, copied) = input_copied_by(|| engine.scan(&over, None, None));
+    assert_eq!(outcome.unwrap_err().kind, ERROR_INPUT_TOO_LARGE);
+    assert_eq!(copied, 0);
 }
 
 #[test]
