@@ -730,6 +730,7 @@ class ErrorTest(unittest.TestCase):
             _native.ERROR_RULE_SELECTION: (rustleaks.ConfigError, "rule_selection"),
             _native.ERROR_ABI_MISMATCH: (rustleaks.LibraryError, "version"),
             _native.ERROR_ENGINE: (rustleaks.LibraryError, "engine"),
+            _native.ERROR_INVALID_ARGUMENT: (rustleaks.LibraryError, "engine"),
             _native.ERROR_PANIC: (rustleaks.LibraryError, "panic"),
         }
         for status, (error_type, kind) in cases.items():
@@ -739,7 +740,10 @@ class ErrorTest(unittest.TestCase):
                 self.assertEqual(error.kind, kind)  # type: ignore[attr-defined]
                 with self.assertRaises(error_type):
                     _engine._check(status, "call")
-        self.assertIs(type(_engine._status_error(_native.ERROR_INVALID_ARGUMENT, "m")), rustleaks.Error)
+        rejected = _engine._status_error(_native.ERROR_INVALID_ARGUMENT, "m")
+        self.assertIn("rejected an argument that this package checked", str(rejected))
+        # A status that this version does not name is the base class.
+        self.assertIs(type(_engine._status_error(99, "m")), rustleaks.Error)
 
     def test_errors_can_be_pickled(self) -> None:
         original = rustleaks.BudgetExceededError(

@@ -81,8 +81,8 @@ class LibraryError(Error):
     ``kind`` is ``"load"`` when the library is missing, cannot load or lacks
     an export, ``"version"`` when it has another ABI number or version,
     ``"engine"`` when it fails for a reason outside the configuration, such
-    as a thread that cannot start, and ``"panic"`` when it caught an internal
-    error.
+    as a thread that cannot start, or rejects a call that the package made,
+    and ``"panic"`` when it caught an internal error.
     """
 
     kind: LibraryKind

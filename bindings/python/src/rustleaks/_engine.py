@@ -186,6 +186,12 @@ def _status_error(kind: int, message: str) -> Error:
         return LibraryError(message, "version")
     if kind == _native.ERROR_ENGINE:
         return LibraryError(message, "engine")
+    if kind == _native.ERROR_INVALID_ARGUMENT:
+        # The package checks every argument first, so this is a bug in the
+        # package or the library.
+        return LibraryError(
+            f"the library rejected an argument that this package checked: {message}", "engine"
+        )
     if kind == _native.ERROR_PANIC:
         return LibraryError(message, "panic")
     if kind == _native.ERROR_CLOSED:
