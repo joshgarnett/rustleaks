@@ -280,6 +280,15 @@ test("the example programs run", async () => {
   child = await run("untrusted_input", ["-"], "x".repeat(1_000_001));
   assert.equal(child.code, 2);
   assert.equal(child.stderr, "rejected: the input is longer than 1000000 bytes\n");
+  // From a file, which the program reads only up to one byte over the limit.
+  child = await run("untrusted_input", [file]);
+  assert.equal(child.code, 1, child.stderr);
+  assert.equal(child.stdout, "line 1: aws-access-token\n");
+  const large = path.join(folder, "large.txt");
+  fs.writeFileSync(large, "x".repeat(3_000_000));
+  child = await run("untrusted_input", [large]);
+  assert.equal(child.code, 2);
+  assert.equal(child.stderr, "rejected: the input is longer than 1000000 bytes\n");
 
   child = await run("custom_rules");
   assert.deepEqual([child.code, child.stderr], [0, ""]);
