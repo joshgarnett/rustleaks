@@ -32,7 +32,7 @@ paths = [
 ]
 
 [[allowlists]]
-description = "Native rule pack test fixtures contain reviewed synthetic detection cases"
+description = "Built-in rule coverage fixtures contain reviewed synthetic detection cases"
 paths = [
   '''^crates/rustleaks-core/tests/support/(additional|association|format|special)_coverage\.json$''',
   '''^crates/rustleaks-core/tests/support/remaining_verified_rules\.json$''',
@@ -61,7 +61,7 @@ regexes = [
 ]
 
 [[allowlists]]
-description = "The native coverage review record and the providers pack provenance record contain Git revisions"
+description = "The native coverage review record and the providers rule file provenance record contain Git revisions"
 condition = "AND"
 paths = [
   '''^crates/xtask/src/tooling/native_coverage/reviewed\.json$''',
