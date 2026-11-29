@@ -221,14 +221,10 @@ const PUBLISHED_TEST_FILE: &str = "example_test.go";
 /// The DLL's name, which the Go package also uses for the extracted file.
 const DLL: &str = "rustleaks_ffi.dll";
 
-/// Runs a subcommand with its arguments. `None` means the arguments do not
-/// fit the subcommand.
-type Handler = fn(&Path, &[String]) -> Option<Result<(), String>>;
-
-/// The subcommands, with the usage of their arguments. `run` dispatches on
-/// this table, and the usage text and the documentation command check read
-/// it.
-pub(crate) const COMMANDS: &[(&str, &str, Handler)] = &[
+/// The subcommands, with the usage of their arguments.
+/// [`crate::run_subcommand`] dispatches on this table, and the usage text
+/// and the documentation command check read it.
+pub(crate) const COMMANDS: &[(&str, &str, crate::Subcommand)] = &[
     (
         "go-layout",
         "<version> <libraries-dir> <output-dir>",
@@ -343,31 +339,6 @@ pub(crate) const COMMANDS: &[(&str, &str, Handler)] = &[
         },
     ),
 ];
-
-pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
-    let (name, arguments) = args.split_first().ok_or_else(usage)?;
-    let (_, _, handler) = COMMANDS
-        .iter()
-        .find(|(command, _, _)| command == name)
-        .ok_or_else(usage)?;
-    handler(root, arguments).unwrap_or_else(|| Err(usage()))
-}
-
-fn usage() -> String {
-    let names = COMMANDS
-        .iter()
-        .map(|(name, _, _)| *name)
-        .collect::<Vec<_>>();
-    let lines = COMMANDS
-        .iter()
-        .map(|(name, arguments, _)| format!("       cargo xtask bindings {name} {arguments}"))
-        .collect::<Vec<_>>();
-    format!(
-        "usage: cargo xtask bindings <{}> [ARGS]\n{}",
-        names.join("|"),
-        lines.join("\n")
-    )
-}
 
 fn finish_wheel(root: &Path, config: &str, wheel: &Path, output: &Path) -> Result<(), String> {
     let platform = platform_for_config(config)?;
@@ -1702,7 +1673,7 @@ mod tests {
 
     #[test]
     fn usage_names_every_subcommand_and_rejects_wrong_arguments() {
-        let usage = usage();
+        let usage = crate::subcommand_usage("bindings", COMMANDS);
         for (name, arguments, _) in COMMANDS {
             assert!(
                 usage.contains(&format!("cargo xtask bindings {name} {arguments}")),
@@ -1717,7 +1688,10 @@ mod tests {
             vec!["npm-local".to_owned(); 4],
             vec!["dry-run".to_owned(); 6],
         ] {
-            assert_eq!(run(root, &arguments).unwrap_err(), usage);
+            assert_eq!(
+                crate::run_subcommand("bindings", COMMANDS, root, &arguments).unwrap_err(),
+                usage
+            );
         }
     }
 

@@ -78,10 +78,20 @@ pub(crate) const COMMANDS: &[(&str, Handler)] = &[
         no_arguments(arguments, package::release_dry_run)
     }),
     ("release-artifact", |arguments| {
-        release_artifact::run(&workspace_root()?, arguments)
+        run_subcommand(
+            "release-artifact",
+            release_artifact::COMMANDS,
+            &workspace_root()?,
+            arguments,
+        )
     }),
     ("bindings", |arguments| {
-        bindings::run(&workspace_root()?, arguments)
+        run_subcommand(
+            "bindings",
+            bindings::COMMANDS,
+            &workspace_root()?,
+            arguments,
+        )
     }),
     ("security-check", |arguments| {
         no_arguments(arguments, security::security_check)
@@ -143,6 +153,43 @@ fn dispatch(commands: &[(&str, Handler)], arguments: &[String]) -> Result<(), St
         .find(|(command, _)| command == name)
         .ok_or_else(usage)?;
     run(rest)
+}
+
+/// Runs a subcommand of `bindings` or `release-artifact` with the
+/// repository root and its arguments. `None` means the arguments do not fit
+/// the subcommand.
+pub(crate) type Subcommand = fn(&Path, &[String]) -> Option<Result<(), String>>;
+
+/// Runs the entry of `table` that `arguments` names with the arguments after
+/// it, or returns the usage of `command`. Each entry has a name, the usage
+/// of its arguments and its handler.
+pub(crate) fn run_subcommand(
+    command: &str,
+    table: &[(&str, &str, Subcommand)],
+    root: &Path,
+    arguments: &[String],
+) -> Result<(), String> {
+    let usage = || subcommand_usage(command, table);
+    let (name, rest) = arguments.split_first().ok_or_else(usage)?;
+    let (_, _, run) = table
+        .iter()
+        .find(|(entry, _, _)| entry == name)
+        .ok_or_else(usage)?;
+    run(root, rest).unwrap_or_else(|| Err(usage()))
+}
+
+/// The usage of `command`, with a line for each entry of `table`.
+pub(crate) fn subcommand_usage(command: &str, table: &[(&str, &str, Subcommand)]) -> String {
+    let names = table.iter().map(|(name, _, _)| *name).collect::<Vec<_>>();
+    let lines = table
+        .iter()
+        .map(|(name, arguments, _)| format!("       cargo xtask {command} {name} {arguments}"))
+        .collect::<Vec<_>>();
+    format!(
+        "usage: cargo xtask {command} <{}> [ARGS]\n{}",
+        names.join("|"),
+        lines.join("\n")
+    )
 }
 
 /// Runs a command that takes no arguments.

@@ -106,14 +106,10 @@ pub(crate) fn mach_o_dylibs(bytes: &[u8]) -> Result<Vec<String>, String> {
     executable::mach_o_dylibs(bytes)
 }
 
-/// Runs a subcommand with its arguments. `None` means the arguments do not
-/// fit the subcommand.
-type Handler = fn(&Path, &[String]) -> Option<Result<(), String>>;
-
-/// The subcommands, with the usage of their arguments. `run` dispatches on
-/// this table, and the usage text and the documentation command check read
-/// it.
-pub(crate) const COMMANDS: &[(&str, &str, Handler)] = &[
+/// The subcommands, with the usage of their arguments.
+/// [`crate::run_subcommand`] dispatches on this table, and the usage text
+/// and the documentation command check read it.
+pub(crate) const COMMANDS: &[(&str, &str, crate::Subcommand)] = &[
     ("notices", "[--check]", |root, arguments| match arguments {
         [] => Some(notices::generate(root, false)),
         [flag] if flag == "--check" => Some(notices::generate(root, true)),
@@ -288,26 +284,6 @@ pub(crate) const COMMANDS: &[(&str, &str, Handler)] = &[
         Some(verify(root, Path::new(output), LinuxPackages::Required).map(|_| ()))
     }),
 ];
-
-pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
-    let (name, arguments) = args.split_first().ok_or_else(usage)?;
-    let (_, _, handler) = COMMANDS
-        .iter()
-        .find(|(command, _, _)| command == name)
-        .ok_or_else(usage)?;
-    handler(root, arguments).unwrap_or_else(|| Err(usage()))
-}
-
-fn usage() -> String {
-    let commands = COMMANDS
-        .iter()
-        .map(|(name, arguments, _)| format!("{name} {arguments}"))
-        .collect::<Vec<_>>();
-    format!(
-        "usage: cargo xtask release-artifact <{}>",
-        commands.join("|")
-    )
-}
 
 fn check_executable(target: &str, binary: &str) -> Result<(), String> {
     target_config(target)?;
@@ -2133,7 +2109,7 @@ mod tests {
 
     #[test]
     fn usage_names_every_subcommand_and_rejects_wrong_arguments() {
-        let usage = super::usage();
+        let usage = crate::subcommand_usage("release-artifact", super::COMMANDS);
         for (name, arguments, _) in super::COMMANDS {
             assert!(usage.contains(&format!("{name} {arguments}")), "{name}");
         }
@@ -2145,7 +2121,11 @@ mod tests {
             vec!["notices".to_owned(), "--write".to_owned()],
             vec!["prepare".to_owned(); 7],
         ] {
-            assert_eq!(super::run(root, &arguments).unwrap_err(), usage);
+            assert_eq!(
+                crate::run_subcommand("release-artifact", super::COMMANDS, root, &arguments)
+                    .unwrap_err(),
+                usage
+            );
         }
     }
 
