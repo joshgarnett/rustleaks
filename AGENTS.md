@@ -19,21 +19,17 @@ key or CSV column order are presentation.
 
 Do not use Go or Gitleaks to create expected values.
 
-Keep `rustleaks-core` independent of archives, Git, reports, the CLI, async
-runtimes and native libraries. It reads no files except through the two
-explicit file helpers named in the architecture. Source adapters belong in
-`rustleaks-sources`, formatting in `rustleaks-report`, orchestration in
-`rustleaks-cli`, the C ABI of the Go and Python bindings and the Node-API
-addon of the Node package in `rustleaks-ffi`, and unpublished regression or
-maintenance code in `rustleaks-eval` or `xtask`. Owned codec crates are
-source implementation details and must not enter the default core graph or
-public API. See [the architecture](docs/dev/architecture.md).
+Keep each crate to the job that [Crates](docs/dev/architecture.md#crates)
+gives it. `rustleaks-core` stays independent of archives, Git, reports, the
+CLI, async runtimes and native libraries, and reads files only through the
+two helpers that [Design rules](docs/dev/architecture.md#design-rules) names.
 
 The built-in rules are the Gitleaks-based rules in
 `crates/rustleaks-core/default/gitleaks.toml` and the Rustleaks rule files
-beside it. Rustleaks changes them in place. Test
-data, including cases recorded from Gitleaks and copied fixtures, is under
-`testdata/`; see [its README](testdata/README.md).
+beside it. A rule change edits the existing rule file and keeps its ID, such
+as `rustleaks-providers-v1`; [Rule authoring](docs/dev/rule-authoring.md)
+says how. Test data, including cases recorded from Gitleaks and copied
+fixtures, is under `testdata/`; see [its README](testdata/README.md).
 
 ## Commands
 
@@ -45,19 +41,15 @@ compilation.
 | --- | --- |
 | Run one test | `bazelisk test //crates/rustleaks-core:engine_test` |
 | Run all first-party tests | `just test` |
-| Check formatting | `just format` |
+| Check Rust formatting | `just format` |
 | Lint, prose, docs, build and target checks | `just check` |
 | Run before opening a pull request | `just ci` and `just security` |
 
-[Local workflow](CONTRIBUTING.md#local-workflow) owns the full list: the
-command for each kind of change, the clean-clone checks and the release
-candidate checks.
-
-Use Cargo only for what [Local workflow](CONTRIBUTING.md#local-workflow)
-lists, and never to bypass a failed Bazel action.
-
-[Platforms](docs/dev/testing.md#platforms) lists the eight required targets
-and the evidence that a support claim needs. Cross-compilation proves only
+[Local workflow](CONTRIBUTING.md#local-workflow) owns the command for each
+kind of change, the clean-clone checks and the allowed Cargo commands. Never
+use Cargo to bypass a failed Bazel action. [Releasing](docs/dev/releasing.md)
+owns the release candidate checks. [Platforms](docs/dev/testing.md#platforms)
+says what a target support claim needs; cross-compilation proves only
 compilation.
 
 ## Invariants
@@ -71,19 +63,29 @@ compilation.
   [Test data](docs/dev/testing.md#test-data) own the details, including the
   cases under `testdata/`.
 - Keep detection synchronous, in-memory, `Send + Sync`, and free of implicit
-  file, environment, log, thread, async-runtime or process-global behavior.
-  Keep C and C++ build steps and dependency implementation types out of the
+  file, environment, log, async-runtime or process-global behavior. It
+  starts no detached or background thread. The only thread it starts
+  compiles one complex pattern on a larger stack and is joined before the
+  call returns; see [Regex
+  compilation](docs/dev/engine-internals.md#regex-compilation-and-caches).
+- Keep C and C++ build steps and dependency implementation types out of the
   default engine graph and public API.
-- Do not hand-edit generated corpora, inventories, snapshots or lockfiles.
-  Preserve bytes, modes, symlinks, provenance, hashes, adjacent licenses and
-  `NOTICE` attribution for copied configuration and fixtures.
+- Do not hand-edit generated files: corpora, inventories, snapshots,
+  lockfiles, the notice catalog under `release/licenses/`, and
+  `bindings/python/README.md` and `bindings/node/README.md` (edit
+  `docs/user/python.md` and `docs/user/node.md`). Preserve bytes, modes,
+  symlinks, provenance, hashes, adjacent licenses and `NOTICE` attribution
+  for copied configuration and fixtures.
 - Use only synthetic values or reviewed upstream fixtures in tests, examples,
-  fuzz seeds and issues. Treat findings and crash artifacts as sensitive.
-- Owned crates forbid unsafe Rust, except `rustleaks-ffi`. Follow the
-  [unsafe-code rules](docs/dev/dependencies.md#unsafe-code-in-rustleaks-ffi)
-  for that crate and review it with the Go, Python and Node bindings as one
-  boundary. Detection stays in safe `rustleaks-core` code. Apply the
-  [threat model](docs/dev/threat-model.md),
+  fuzz seeds and issues. Build a value that looks like a real credential as
+  [Synthetic secret values](docs/dev/testing.md#synthetic-secret-values)
+  says. Treat findings and crash artifacts as sensitive.
+- Owned crates forbid unsafe Rust, except `rustleaks-ffi`. Detection stays in
+  safe `rustleaks-core` code. Follow [Unsafe code in
+  rustleaks-ffi](docs/dev/dependencies.md#unsafe-code-in-rustleaks-ffi),
+  which also says how that crate is reviewed with the Go, Python and Node
+  bindings.
+- Apply the [threat model](docs/dev/threat-model.md),
   [resource limits](docs/user/resource-limits.md) with
   [engine internals](docs/dev/engine-internals.md), and the
   [dependency policy](docs/dev/dependencies.md) when their boundaries change.
@@ -100,9 +102,10 @@ checks before committing, and pull request and merge rules.
 
 ## Skills
 
-Task procedures are in `.agents/skills/`. Use the matching skill for rule
-maintenance, build maintenance, release work, security audit, and GitHub
-issues, commits, pull requests, reviews and merges.
+Task procedures are in `.agents/skills/<name>/SKILL.md`. Before a task of
+one of these kinds, read the matching skill: rule maintenance, build
+maintenance, release work, security audit, and GitHub issues, commits, pull
+requests, reviews and merges.
 
 ## Approval boundaries
 
@@ -117,14 +120,18 @@ Stop for maintainer approval before:
   including a legacy Gitleaks name;
 - changing the meaning of a configuration, report field, error class or exit
   code. Error classes include `rustleaks-core` error kinds, such as the
-  `ConfigError` kinds;
+  `ConfigError` kinds, and the error types, kinds and codes of the Go,
+  Python and Node packages;
 - making Rustleaks miss secrets that it found before;
 - selecting a release version;
-- creating or publishing a release or crate, or pushing to the Homebrew tap
-  or Scoop bucket; or
+- creating or publishing a release or crate, pushing to the Homebrew tap,
+  the Scoop bucket or `joshgarnett/rustleaks-go`, uploading to PyPI, or
+  publishing to npm;
+- changing a release or trusted publishing setting; or
 - using a credential.
 
-A local dry run does not authorize publication. A change to the built-in
-rules needs normal review, tests and a
+[Approvals](docs/dev/releasing.md#approvals) says what each release approval
+must name. A local dry run does not authorize publication. A change to the
+built-in rules needs normal review, tests and a
 [changelog entry](CONTRIBUTING.md#changelog). It needs maintainer approval
 only when it makes Rustleaks miss a secret.
