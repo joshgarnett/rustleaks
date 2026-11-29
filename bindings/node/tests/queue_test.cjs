@@ -12,6 +12,7 @@
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const os = require("node:os");
+const path = require("node:path");
 const test = require("node:test");
 
 const { load, markerConfig, packageDir, rejection, runNode } = require("./support.cjs");
@@ -130,6 +131,7 @@ test("scans wait for pool threads that other work holds, and the wait counts aga
 const poolScript = `
 const rustleaks = require(process.argv[1] + "/index.js");
 const os = require("node:os");
+const path = require("node:path");
 (async () => {
   const config = process.argv[2];
   const engine = await rustleaks.createEngine({ config });
@@ -148,6 +150,41 @@ const os = require("node:os");
   console.log(JSON.stringify(out));
 })();
 `;
+
+test("the pool size is read from UV_THREADPOOL_SIZE as each libuv reads it", () => {
+  const { parsePoolSize } = require(path.join(packageDir, "options.js"));
+  // [value, size with libuv 1.51, size with libuv 1.52 and later]
+  const cases = [
+    [undefined, 4, 4],
+    ["", 1, 1],
+    ["8", 8, 8],
+    ["0", 1, 1],
+    ["1024", 1024, 1024],
+    ["1025", 1024, 1024],
+    ["  +7 threads", 7, 7],
+    ["\t\n12", 12, 12],
+    // atoi of a negative number read as an unsigned int is above 1,024.
+    ["-1", 1024, 1024],
+    ["-0", 1, 1],
+    ["-2147483648", 1024, 1024],
+    // Outside the range of int: the smallest pool.
+    ["-2147483649", 1, 1],
+    ["2147483647", 1024, 1024],
+    ["2147483648", 1, 1],
+    // 15 bytes fit the buffer of libuv 1.52 with its NUL, and 16 do not.
+    [`${"0".repeat(14)}2`, 2, 2],
+    [`${"0".repeat(15)}2`, 2, 4],
+    [`-${"0".repeat(15)}1`, 1024, 4],
+  ];
+  for (const [value, before, after] of cases) {
+    assert.equal(parsePoolSize(value, "1.51.0"), before, `${JSON.stringify(value)} with libuv 1.51`);
+    for (const uv of ["1.52.0", "1.53.1", "2.0.0"]) {
+      assert.equal(parsePoolSize(value, uv), after, `${JSON.stringify(value)} with libuv ${uv}`);
+    }
+  }
+  // libuv before 1.52 has no buffer, so a long value is read whole.
+  assert.equal(parsePoolSize(`${"0".repeat(40)}9`, "1.0.0"), 9);
+});
 
 test("the worker count follows UV_THREADPOOL_SIZE as libuv reads it", async () => {
   // From libuv 1.52, a value of 16 bytes or more does not fit libuv's
