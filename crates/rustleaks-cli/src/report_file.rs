@@ -245,16 +245,7 @@ fn same_entry(expected: &Metadata, actual: &Metadata) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn temporary_directory(name: &str) -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "rustleaks-report-file-{name}-{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir(&path).unwrap();
-        path
-    }
+    use crate::test_support::temporary_directory;
 
     #[test]
     fn stream_names_are_exact() {

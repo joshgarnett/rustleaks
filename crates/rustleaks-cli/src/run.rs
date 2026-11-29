@@ -1156,16 +1156,7 @@ mod tests {
 
     #[test]
     fn injected_cwd_resolves_operational_paths_and_preserves_logical_paths() {
-        let root = std::env::temp_dir().join(format!(
-            "rustleaks-run-cwd-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir(&root).unwrap();
+        let root = crate::test_support::temporary_directory("run-cwd");
         std::fs::write(
             root.join("config.toml"),
             "[[rules]]\nid='token'\ndescription='token'\nregex='''token=([A-Z0-9]{4})'''\nsecretGroup=1\n",

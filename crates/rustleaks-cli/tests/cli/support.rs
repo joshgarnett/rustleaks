@@ -95,6 +95,26 @@ pub(crate) fn output(cwd: &Path, arguments: &[&str]) -> Output {
     command(cwd).args(arguments).output().unwrap()
 }
 
+/// Runs `arguments` with `config.toml`, a JSON report on stdout and only
+/// fatal log lines.
+pub(crate) fn json_scan(cwd: &Path, arguments: &[&str]) -> Output {
+    command(cwd)
+        .args(arguments)
+        .args([
+            "--no-banner",
+            "-c",
+            "config.toml",
+            "--report-path",
+            "-",
+            "--report-format",
+            "json",
+            "--log-level",
+            "fatal",
+        ])
+        .output()
+        .unwrap()
+}
+
 /// Runs `command` with `bytes` on standard input and returns its output.
 pub(crate) fn output_with_stdin(command: &mut Command, bytes: &[u8]) -> Output {
     let mut child = command

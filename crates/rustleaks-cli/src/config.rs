@@ -685,19 +685,7 @@ pub(crate) fn resolve(cwd: &Path, path: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::args::Options;
-
-    fn temporary_directory(name: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "rustleaks-cli-config-{name}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&path).unwrap();
-        path
-    }
+    use crate::test_support::temporary_directory;
 
     fn assemble_inline(root: &Path, inline: Option<&str>) -> ConfigAssembly {
         let inline = inline.map(OsString::from);

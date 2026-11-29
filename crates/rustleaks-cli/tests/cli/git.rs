@@ -127,23 +127,7 @@ fn staged_and_pre_commit_scan_different_sides_of_the_index() {
         ("--pre-commit", "EF56", "", &["AB12", "CD34"]),
         ("--platform=none", "AB12", c1.as_str(), &["CD34", "EF56"]),
     ] {
-        let result = output(
-            &fixture.0,
-            &[
-                "git",
-                ".",
-                mode,
-                "--no-banner",
-                "-c",
-                "config.toml",
-                "--report-path",
-                "-",
-                "--report-format",
-                "json",
-                "--log-level",
-                "fatal",
-            ],
-        );
+        let result = json_scan(&fixture.0, &["git", ".", mode]);
         let stdout = String::from_utf8_lossy(&result.stdout);
         assert_eq!(
             result.status.code(),
@@ -202,23 +186,7 @@ fn attributes_that_mark_text_as_binary_do_not_hide_history_findings() {
         ("--staged", 1, vec![row("CD34", "")]),
         ("--pre-commit", 0, Vec::new()),
     ] {
-        let result = output(
-            &fixture.0,
-            &[
-                "git",
-                ".",
-                mode,
-                "--no-banner",
-                "-c",
-                "config.toml",
-                "--report-path",
-                "-",
-                "--report-format",
-                "json",
-                "--log-level",
-                "fatal",
-            ],
-        );
+        let result = json_scan(&fixture.0, &["git", ".", mode]);
         assert_eq!(
             result.status.code(),
             Some(code),
@@ -268,23 +236,9 @@ fn log_opts_range_attributes_a_finding_to_its_commit() {
     ] {
         let log_opts =
             range.map(|(from, to)| format!("--log-opts={}..{}", commits[from], commits[to]));
-        let mut arguments = vec![
-            "git",
-            ".",
-            "--platform",
-            "none",
-            "--no-banner",
-            "-c",
-            "config.toml",
-            "--report-path",
-            "-",
-            "--report-format",
-            "json",
-            "--log-level",
-            "fatal",
-        ];
+        let mut arguments = vec!["git", ".", "--platform", "none"];
         arguments.extend(log_opts.as_deref());
-        let result = output(&fixture.0, &arguments);
+        let result = json_scan(&fixture.0, &arguments);
         assert_eq!(
             result.status.code(),
             Some(code),

@@ -12,5 +12,7 @@ mod output;
 mod report_file;
 mod run;
 mod source;
+#[cfg(test)]
+mod test_support;
 
 pub use run::{RunEnvironment, run_from};
