@@ -369,11 +369,21 @@ class RustleaksEngine implements Engine {
   }
 
   // Starts a job on a worker, unless its signal was aborted while it
-  // waited.
+  // waited. A signal whose aborted getter throws rejects its job with the
+  // thrown value, and the other jobs go on.
   #run(job: Job): void {
-    if (job.state === "waiting" && job.request.signal?.aborted === true) {
-      this.#settle(job, undefined, this.#cancelledWaiting(job));
-      return;
+    if (job.state === "waiting") {
+      let aborted: boolean;
+      try {
+        aborted = job.request.signal?.aborted === true;
+      } catch (error) {
+        this.#settle(job, undefined, error);
+        return;
+      }
+      if (aborted) {
+        this.#settle(job, undefined, this.#cancelledWaiting(job));
+        return;
+      }
     }
     if (job.state === "waiting" && this.#waiting.delete(job)) {
       this.#queuedBytes -= job.queuedBytes;

@@ -2,8 +2,8 @@
 
 // Cancellation and close: abort and timeout while a scan waits and while it
 // runs, a scan that completes first, close with waiting and running scans,
-// the abort listeners on a shared signal, and a signal with an earlier
-// listener that stops the abort event.
+// the abort listeners on a shared signal, a signal with an earlier
+// listener that stops the abort event, and one whose aborted getter throws.
 
 const assert = require("node:assert/strict");
 const { getEventListeners } = require("node:events");
@@ -162,6 +162,27 @@ test("a waiting scan whose signal reads aborted when a worker is free does not s
   assert.equal(error.cause, "why");
   assert.match(error.message, /while it waited for a worker/);
   assert.equal(error.usage.workUnits, 0);
+  await single.close();
+});
+
+test("a waiting scan whose aborted getter throws at dispatch rejects with the thrown error", async () => {
+  const single = await createEngine({ config: markerConfig, workers: 1 });
+  const { signal } = new AbortController();
+  const running = single.scanText("MARK-ABCD");
+  const failing = rejection(single.scanText("MARK-ABCD", { signal }));
+  const after = single.scanText("MARK-EFGH");
+  const thrown = new Error("getter");
+  Object.defineProperty(signal, "aborted", {
+    get() {
+      throw thrown;
+    },
+  });
+  assert.equal((await running).findings.length, 1);
+  assert.equal(await failing, thrown);
+  // The next waiting scan still starts, and close does not wait for the
+  // rejected one.
+  assert.equal((await after).findings[0].secret, "EFGH");
+  assert.equal(getEventListeners(signal, "abort").length, 0);
   await single.close();
 });
 
