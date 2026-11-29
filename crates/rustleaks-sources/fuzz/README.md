@@ -12,8 +12,9 @@ feature without changing the root workspace or its lockfile.
 | `reader_schedule` | Chunking, short reads, read errors, cancellation, stop and callback errors | 4 KiB | `seeds/reader_schedule/`, plus generated framed seeds |
 | `git_patch` | Patch parsing, quoting, renames, copies, binary changes, submodules, hunk counts and line endings | 16 KiB | `seeds/git_patch/`, plus generated framed seeds |
 
-Each target has a dictionary in `dictionaries/<target>.dict`. Shared harness
-code is in `support/`. The deep profile allows 64 KiB inputs, archive depth
+Each target has a dictionary in `dictionaries/<target>.dict`. Harness code,
+and the seed builders that tests and the seed generator share, are in
+`support/`. The deep profile allows 64 KiB inputs, archive depth
 4, 256 entries, 1 MiB per member, 4 MiB of total output and 4 KiB file
 chunks. It does not raise the per-operation reader and Git limits.
 

@@ -8,7 +8,7 @@
 )]
 #[path = "../fuzz/support/archive_frame.rs"]
 mod archive_frame;
-#[path = "../fuzz/support/archive_scale.rs"]
+#[path = "support/archive_scale.rs"]
 mod archive_scale;
 #[path = "../fuzz/support/archive_seeds.rs"]
 mod archive_seeds;
