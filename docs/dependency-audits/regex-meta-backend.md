@@ -120,7 +120,7 @@ allocation failure and allocator overhead remain outside the numeric limits.
 Review result: PASS for the tested macOS arm64 configuration. The parity
 replay of that time, `just test`, `just check`, `just fuzz-build`, `just fuzz-smoke` (including
 `go_regex`), `just package-check`, `just security`, `just ci` and
-the benchmark outcome check passed. The retained differential tests found no backend divergence
+`just perf-check` passed. The retained differential tests found no backend divergence
 in the regex/default-rule corpora or synthetic cases. The generated cargo-vet
 inventory was refreshed for the selected features; no exemption changed.
 

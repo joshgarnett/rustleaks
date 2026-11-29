@@ -69,6 +69,9 @@ const SENTENCE_WORD_LIMIT: usize = 40;
 /// Dependency audit records, which keep reviewed wording as written.
 const DEPENDENCY_AUDIT_DIRECTORY: &str = "docs/dependency-audits";
 
+/// The folder of the dated scanner comparison protocols and results.
+const COMPARISON_RECORD_DIRECTORY: &str = "benchmarks/comparison";
+
 /// Directory that holds first-party crate manifests.
 const CRATES_DIRECTORY: &str = "crates";
 
@@ -310,11 +313,22 @@ fn tracker_problems(tree: &Tree) -> Vec<String> {
 }
 
 /// Returns whether documented commands in this file are exempt from command
-/// validation. Release notes may name retired commands.
+/// validation. Release notes, dependency audit records and the dated scanner
+/// comparison records name the commands as they were run, which may be
+/// retired since.
 fn is_command_check_exempt(relative: &Path) -> bool {
     relative
         .file_name()
         .is_some_and(|name| name == "CHANGELOG.md")
+        || relative.starts_with(DEPENDENCY_AUDIT_DIRECTORY)
+        || (relative.parent() == Some(Path::new(COMPARISON_RECORD_DIRECTORY))
+            && relative
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    (name.starts_with("PROTOCOL-") || name.starts_with("results-"))
+                        && name.ends_with(".md")
+                }))
 }
 
 /// Returns whether a file is exempt from the [`STYLE_PHRASES`] and sentence
@@ -2006,6 +2020,21 @@ mod tests {
             "testdata/allowlist-corpus/README.md"
         )));
         assert!(!is_command_check_exempt(Path::new("docs/TESTING.md")));
+        assert!(is_command_check_exempt(Path::new(
+            "docs/dependency-audits/compcol-0.7.8.md"
+        )));
+        assert!(is_command_check_exempt(Path::new(
+            "benchmarks/comparison/PROTOCOL-2026-11.md"
+        )));
+        assert!(is_command_check_exempt(Path::new(
+            "benchmarks/comparison/results-0.2.0.md"
+        )));
+        assert!(!is_command_check_exempt(Path::new(
+            "benchmarks/comparison/workloads/README.md"
+        )));
+        assert!(!is_command_check_exempt(Path::new(
+            "docs/dev/comparison.md"
+        )));
         let retired = "Run `cargo xtask nope-check`.\n";
         assert_eq!(
             problems("testdata/allowlist-corpus/README.md", retired).len(),
