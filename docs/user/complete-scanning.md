@@ -127,8 +127,8 @@ piece a fragment. The whole scan is called the operation.
 | `fragment_decoded_bytes`, `operation_decoded_bytes` | Bytes produced by decoding, per piece and for the whole scan. | no |
 | `fragment_work_units`, `operation_work_units` | Detection work, per piece and for the whole scan. | no |
 | `fragment_finding_records`, `operation_finding_records` | Findings created, per piece and for the whole scan. | no |
-| `fragment_finding_payload_bytes`, `operation_finding_payload_bytes` | Bytes copied into findings, per piece and for the whole scan. | no |
-| `fragment_collected_spans`, `operation_collected_spans` | Raw pattern matches collected, per piece and for the whole scan. | no |
+| `fragment_finding_payload_bytes`, `operation_finding_payload_bytes` | Total length of the text fields of findings, per piece and for the whole scan. | no |
+| `fragment_collected_spans`, `operation_collected_spans` | Candidate matches collected, per piece and for the whole scan. | no |
 | `fragment_normalization_bytes`, `operation_normalization_bytes` | Bytes used to prepare text for pattern matching, per piece and for the whole scan. | no |
 | `archive_entries` | Entries in one archive. | yes |
 | `archive_member_bytes` | Size of one archive member after decompression. | yes |
