@@ -14,9 +14,11 @@ const {
   awsKey,
   installedPackage,
   load,
+  loaderHost,
   packageDir,
   packageVersion,
   runNode,
+  runfile,
   runfiles,
   temporaryDirectory,
 } = require("./support.cjs");
@@ -132,56 +134,19 @@ test("the manifest has the layout that the platform packages expect", () => {
 });
 
 test("the troubleshooting table starts each loader message as the loader writes it", () => {
-  const fake = (overrides) => ({
-    platform: "linux",
-    arch: "x64",
-    readExecutable: (offset, length) => elf.subarray(offset, offset + length),
-    requirePackage() {
-      throw Object.assign(new Error("Cannot find module '@rustleaks/binding-linux-x64-gnu'"), { code: "MODULE_NOT_FOUND" });
-    },
-    packageInstalled: () => false,
-    version: packageVersion,
-    ...overrides,
-  });
-  // A 64-bit ELF header with one PT_INTERP entry for glibc, or none.
-  const interpreter = (name) => {
-    const header = Buffer.alloc(64 + 56);
-    header.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1]);
-    header.writeBigUInt64LE(64n, 32);
-    header.writeUInt16LE(56, 54);
-    header.writeUInt16LE(name === undefined ? 0 : 1, 56);
-    if (name === undefined) {
-      return header;
-    }
-    const text = Buffer.from(`${name}\0`);
-    header.writeUInt32LE(3, 64);
-    header.writeBigUInt64LE(120n, 64 + 8);
-    header.writeBigUInt64LE(BigInt(text.length), 64 + 32);
-    return Buffer.concat([header, text]);
-  };
-  let elf = interpreter("/lib64/ld-linux-x86-64.so.2");
   const messages = [
-    loader.loadFrom(fake()),
-    loader.loadFrom(fake({ packageInstalled: (suffix) => suffix === "darwin-arm64" })),
-    loader.loadFrom(fake({ platform: "freebsd" })),
-    loader.loadFrom(fake({ requirePackage: () => "./file.node" })),
-    loader.loadFrom(fake({ requirePackage: () => Object.assign(new Error("dlopen failed"), { code: "ERR_DLOPEN_FAILED" }) })),
-    loader.loadFrom(fake({ platform: "win32", requirePackage: () => ({ missingNodeApi: "napi_create_external" }) })),
-    loader.loadFrom(fake({ platform: "win32", requirePackage: () => ({}) })),
+    loader.loadFrom(loaderHost()),
+    loader.loadFrom(loaderHost({ installed: ["darwin-arm64"] })),
+    loader.loadFrom(loaderHost({ platform: "freebsd" })),
+    loader.loadFrom(loaderHost({ loads: { "linux-x64-gnu": "./file.node" } })),
+    loader.loadFrom(loaderHost({ loads: { "linux-x64-gnu": Object.assign(new Error("dlopen failed"), { code: "ERR_DLOPEN_FAILED" }) } })),
+    loader.loadFrom(loaderHost({ platform: "win32", loads: { "win32-x64-msvc": { missingNodeApi: "napi_create_external" } } })),
+    loader.loadFrom(loaderHost({ platform: "win32", loads: { "win32-x64-msvc": {} } })),
+    // A static Node, with no ELF interpreter.
+    loader.loadFrom(loaderHost({ interpreter: null })),
+    // A musl Node with the glibc package.
+    loader.loadFrom(loaderHost({ interpreter: "/lib/ld-musl-x86_64.so.1", installed: ["linux-x64-gnu"] })),
   ];
-  elf = interpreter(undefined);
-  messages.push(loader.loadFrom(fake()));
-  elf = interpreter("/lib/ld-musl-x86_64.so.1");
-  messages.push(
-    loader.loadFrom(
-      fake({
-        packageInstalled: (suffix) => suffix === "linux-x64-gnu",
-        requirePackage() {
-          throw Object.assign(new Error("Cannot find module '@rustleaks/binding-linux-x64-musl'"), { code: "MODULE_NOT_FOUND" });
-        },
-      }),
-    ),
-  );
   // The libc case starts as the copied case does; its own sentence is checked below.
   for (const error of messages.slice(0, -1)) {
     assert.ok(error instanceof Error, String(error));
@@ -198,10 +163,10 @@ test("the troubleshooting table starts each loader message as the loader writes 
 
 test("every export, member and option of the declarations has a doc comment", () => {
   // The pinned TypeScript 6.0.3 compiler, a data dependency of this test.
-  const root = path.resolve(process.env.RUNFILES_DIR || process.env.TEST_SRCDIR);
+  const root = runfile("");
   const repository = fs.readdirSync(root).filter((name) => name.endsWith("npm_typescript_6_0_3"));
   assert.equal(repository.length, 1, "one TypeScript 6.0.3 repository in the runfiles");
-  const ts = require(path.join(root, repository[0], "lib", "typescript.js"));
+  const ts = require(runfile(`${repository[0]}/lib/typescript.js`));
   const declarations = fs.readdirSync(packageDir).filter((name) => name.endsWith(".d.ts"));
   assert.deepEqual(declarations.sort(), ["engine.d.ts", "errors.d.ts", "index.d.ts", "loader.d.ts", "options.d.ts", "result.d.ts", "types.d.ts"]);
   const program = ts.createProgram(

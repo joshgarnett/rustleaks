@@ -12,23 +12,8 @@ const { awsKey, load, markerConfig, packageVersion, rejection } = require("./sup
 const rustleaks = load();
 const { createEngine } = rustleaks;
 
-const EXPORTS = [
-  "BudgetExceededError",
-  "BusyError",
-  "ClosedError",
-  "ConfigError",
-  "IncompleteScanError",
-  "InputTooLargeError",
-  "LibraryError",
-  "ResultTooLargeError",
-  "RustleaksError",
-  "ScanCancelledError",
-  "ScanTimeoutError",
-  "TextEncodingError",
-  "createEngine",
-  "isRustleaksError",
-  "version",
-];
+// The exports of the package, also read by the npm consumer test.
+const EXPORTS = require("./exports.json");
 
 let marker;
 test.before(async () => {
@@ -549,9 +534,11 @@ test("a result over maxResultBytes rejects with its limit and usage", async () =
 });
 
 test("await using closes the engine", async () => {
-  // eslint-disable-next-line no-eval
-  const run = eval("(async (create) => { let kept; { await using engine = await create(); kept = engine; } return kept; })");
-  const engine = await run(() => createEngine({ config: markerConfig }));
-  assert.equal(engine.closed, true);
-  assert.ok((await rejection(engine.scanText("x"))) instanceof rustleaks.ClosedError);
+  let kept;
+  {
+    await using engine = await createEngine({ config: markerConfig });
+    kept = engine;
+  }
+  assert.equal(kept.closed, true);
+  assert.ok((await rejection(kept.scanText("x"))) instanceof rustleaks.ClosedError);
 });
