@@ -1998,7 +1998,11 @@ mod tests {
     fn validates_generate_targets() {
         let recipes = recipes();
         assert!(
-            command_problems("`cargo xtask generate vet-inventory --check`\n", &recipes).is_empty()
+            command_problems(
+                "`cargo xtask generate archive-fuzz-seeds OUTPUT --check`\n",
+                &recipes
+            )
+            .is_empty()
         );
         assert!(command_problems("`cargo xtask generate <target>`\n", &recipes).is_empty());
         assert_eq!(

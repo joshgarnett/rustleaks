@@ -10,7 +10,6 @@ mod generate;
 pub(crate) mod private;
 mod support;
 mod tokenizer_assets;
-mod vet_inventory;
 
 pub(crate) use archive_fuzz_seeds::generate_archive_fuzz_seeds;
 pub(crate) use core_assets::generate as generate_core_assets;
@@ -24,4 +23,3 @@ pub(crate) use support::{
     read_toml, sha256_bytes, sha256_file, slash_path, terminate_process_tree, wait_with_deadline,
     workflow_files,
 };
-pub(crate) use vet_inventory::{check_vet_inventory, write_vet_inventory};

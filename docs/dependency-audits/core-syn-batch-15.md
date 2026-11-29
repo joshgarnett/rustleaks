@@ -7,17 +7,17 @@ Locked graph baseline: Rustleaks commit
 `e3c24453ec42115d43dd5b2b679e43cdb6e1b0802393932d3ae199db2e502d82`.
 The lockfile is unchanged by this audit batch.
 
-The package is a normal dependency of the `serde_derive` and
-`thiserror-impl` procedural macros. It is therefore reachable from the
-publishable core and five other workspace consumers, but executes while those
-crates are compiled rather than in a deployed Rustleaks process. Its exact
-consumers, selected features, target expressions, build-script status,
-`links` value, checksum, and cargo-vet disposition are in
-`supply-chain/inventory-v1.json`. It applies to every declared target, has no
-packaged build script or `links` value, and selects `clone-impls`, `derive`,
-`parsing`, `printing`, and `proc-macro` through the default feature. Its exact
-normal dependencies are the separately audited `proc-macro2 1.0.107`,
-`quote 1.0.47`, and `unicode-ident 1.0.24`.
+The package is a normal dependency of the `serde_derive` and `thiserror-impl`
+procedural macros. It is therefore reachable from the publishable core and five
+other workspace consumers, but executes while those crates are compiled rather
+than in a deployed Rustleaks process. Its current cargo-vet disposition comes
+from `supply-chain/audits.toml`, `supply-chain/imports.lock` and the exemptions
+in `supply-chain/config.toml`, and `cargo vet` checks it against `Cargo.lock`.
+It applies to every declared target, has no packaged build script or `links`
+value, and selects `clone-impls`, `derive`, `parsing`, `printing`, and
+`proc-macro` through the default feature. Its exact normal dependencies are the
+separately audited `proc-macro2 1.0.107`, `quote 1.0.47`, and `unicode-ident
+1.0.24`.
 
 The review covered all 66,921 lines of packaged Rust source, including 51,754
 lines under `src`, manifests, package lockfile, licenses, README, benchmarks,

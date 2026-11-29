@@ -112,7 +112,6 @@ exists, so a new package, such as a new platform package, first needs a
       downloads](dependencies.md#pinned-tools-and-downloads).
 - [ ] The generated files that name the version are regenerated:
       `just deps-repin` (`Cargo.lock` and `cargo-bazel-lock.json`),
-      `cargo xtask generate vet-inventory`,
       `cargo xtask release-artifact notices`,
       `bazelisk run //crates/rustleaks-eval:rustleaks_quality -- baseline`
       (`testdata/quality-corpus/baseline-v1.json`) and

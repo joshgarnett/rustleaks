@@ -36,7 +36,7 @@ Before keeping an approved cargo-vet exemption, check it against the
 [exemption policy](../../../docs/dev/security-checks.md#exemptions), which
 lists what each exemption records. An exemption never covers a known concern
 that the runtime graph can reach, and never lowers the required criterion.
-Run `cargo xtask generate vet-inventory` after changing an exemption.
+Run `just security`, which runs `cargo vet --locked`, after changing an exemption.
 
 Use `rustleaks-build-maintenance` for dependency and lockfile mechanics. This
 skill owns the risk assessment, exception decision, and security evidence for

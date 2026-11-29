@@ -7,17 +7,17 @@ Locked graph baseline: Rustleaks commit
 `e3c24453ec42115d43dd5b2b679e43cdb6e1b0802393932d3ae199db2e502d82`.
 The lockfile is unchanged by this audit batch.
 
-The package is a normal dependency reachable from the publishable core and
-five other workspace consumers. Its exact workspace consumers, selected
-features, target expressions, build-script status, `links` value, checksum,
-and cargo-vet disposition are in `supply-chain/inventory-v1.json`. It applies
-to every declared target and to the deliberately impossible `cfg(any())`
-resolution edge, has a build script and no `links` value, and selects the
-`default`, `derive`, `serde_derive`, and `std` features. The facade depends on
-exactly `serde_core 1.0.229` with its `result` feature and on the selected
-`serde_derive 1.0.229` proc macro. Both dependencies already have local
-`safe-to-deploy` audits. The source archive came from the crates.io registry
-source recorded in `Cargo.lock`.
+The package is a normal dependency reachable from the publishable core and five
+other workspace consumers. Its current cargo-vet disposition comes from
+`supply-chain/audits.toml`, `supply-chain/imports.lock` and the exemptions in
+`supply-chain/config.toml`, and `cargo vet` checks it against `Cargo.lock`. It
+applies to every declared target and to the deliberately impossible
+`cfg(any())` resolution edge, has a build script and no `links` value, and
+selects the `default`, `derive`, `serde_derive`, and `std` features. The facade
+depends on exactly `serde_core 1.0.229` with its `result` feature and on the
+selected `serde_derive 1.0.229` proc macro. Both dependencies already have
+local `safe-to-deploy` audits. The source archive came from the crates.io
+registry source recorded in `Cargo.lock`.
 
 The review covered all 17,306 lines of packaged Rust source, including every
 selected and unselected feature branch, target-specific module, build script,

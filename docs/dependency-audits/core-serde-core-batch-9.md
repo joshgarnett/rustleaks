@@ -7,13 +7,13 @@ Locked graph baseline: Rustleaks commit
 `e3c24453ec42115d43dd5b2b679e43cdb6e1b0802393932d3ae199db2e502d82`.
 The lockfile is unchanged by this audit batch.
 
-The package is a normal dependency reachable from the publishable core and
-five other workspace consumers. Its exact workspace consumers, selected
-features, target expressions, build-script status, `links` value, checksum,
-and cargo-vet disposition are in `supply-chain/inventory-v1.json`. It applies
-to every declared target, has a build script and no `links` value, and selects
-the `alloc`, `result`, and `std` features. The active normal and build graph has
-no dependency below `serde_core`. The package manifest names
+The package is a normal dependency reachable from the publishable core and five
+other workspace consumers. Its current cargo-vet disposition comes from
+`supply-chain/audits.toml`, `supply-chain/imports.lock` and the exemptions in
+`supply-chain/config.toml`, and `cargo vet` checks it against `Cargo.lock`. It
+applies to every declared target, has a build script and no `links` value, and
+selects the `alloc`, `result`, and `std` features. The active normal and build
+graph has no dependency below `serde_core`. The package manifest names
 `serde_derive 1.0.229` only under the deliberately impossible `cfg(any())`
 target expression, so that edge is resolved but never compiled. Development
 tests name `serde` and `serde_derive`; those edges do not enter Rustleaks

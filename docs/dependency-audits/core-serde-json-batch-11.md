@@ -7,16 +7,16 @@ Locked graph baseline: Rustleaks commit
 `e3c24453ec42115d43dd5b2b679e43cdb6e1b0802393932d3ae199db2e502d82`.
 The lockfile is unchanged by this audit batch.
 
-The package is a normal dependency reachable from the publishable core and
-five other workspace consumers. Its exact consumers, selected features,
-target expressions, build-script status, `links` value, checksum, and
-cargo-vet disposition are in `supply-chain/inventory-v1.json`. It applies to
-every declared target, has a build script and no `links` value, and selects
-only the `default` and `std` features. The locked direct dependencies are
-`itoa 1.0.18`, `memchr 2.8.3`, `serde_core 1.0.229`, and `zmij 1.0.23`, plus a
-deliberately impossible `cfg(any())` edge to `serde 1.0.229`. Every exact
-dependency already has a local `safe-to-deploy` audit. The source archive came
-from the crates.io registry source recorded in `Cargo.lock`.
+The package is a normal dependency reachable from the publishable core and five
+other workspace consumers. Its current cargo-vet disposition comes from
+`supply-chain/audits.toml`, `supply-chain/imports.lock` and the exemptions in
+`supply-chain/config.toml`, and `cargo vet` checks it against `Cargo.lock`. It
+applies to every declared target, has a build script and no `links` value, and
+selects only the `default` and `std` features. The locked direct dependencies
+are `itoa 1.0.18`, `memchr 2.8.3`, `serde_core 1.0.229`, and `zmij 1.0.23`,
+plus a deliberately impossible `cfg(any())` edge to `serde 1.0.229`. Every
+exact dependency already has a local `safe-to-deploy` audit. The source archive
+came from the crates.io registry source recorded in `Cargo.lock`.
 
 The review covered all 18,329 lines of packaged library source, 4,850 lines of
 packaged tests, the 30-line build script, manifests, package lockfile, workflow,

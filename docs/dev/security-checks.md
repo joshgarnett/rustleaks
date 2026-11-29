@@ -248,8 +248,8 @@ operating system sandbox.
 
 `dependency-snapshot.json` binds the source and tool identity, all workspace
 and fuzz locks, the host's all-features Cargo graph, declared compile
-targets, vet inventory and policy hashes, the observed dependency unsafe
-inventory and the RustSec database revision. Neither the Cargo feature
+targets, the hashes of the cargo-deny and cargo-vet policy files, the
+observed dependency unsafe inventory and the RustSec database revision. Neither the Cargo feature
 resolution nor the Bazel lock proves support on targets that did not run.
 
 Without `--baseline`, the report says `unreviewed-initial`. With it, changed
@@ -334,14 +334,10 @@ Changing the peer list is a reviewed policy change. `supply-chain/imports.lock`
 keeps only the records cargo-vet selects for the locked graph.
 Publisher-wide trust and wildcard audits are not accepted.
 
-`supply-chain/inventory-v1.json` maps every locked third-party package to its
-local audit, peer audit or exemption, and reports the counts. Regenerate and
-check it with:
-
-```sh
-cargo xtask generate vet-inventory
-cargo xtask generate vet-inventory --check
-```
+`just security` runs `cargo vet --locked`, which fails unless every locked
+third-party package has a local audit in `supply-chain/audits.toml`, an
+imported audit in `supply-chain/imports.lock` or an exemption in
+`supply-chain/config.toml`. Run `cargo vet --locked` alone to see the counts.
 
 ### Exemptions
 
