@@ -295,16 +295,17 @@ pub(crate) fn first_difference(expected: &[u8], actual: &[u8]) -> usize {
 /// ancestor of `path` cannot be resolved, for example a dangling symbolic
 /// link.
 pub(crate) fn is_inside(path: &Path, root: &Path) -> Result<bool, String> {
-    let root = fs::canonicalize(root)
-        .map_err(|error| format!("cannot resolve {}: {error}", root.display()))?;
-    let path = std::path::absolute(path)
-        .map_err(|error| format!("cannot resolve {}: {error}", path.display()))?;
+    // Check the path as given: on Windows, `absolute` removes `..` parts.
     if path
         .components()
         .any(|component| matches!(component, Component::ParentDir))
     {
         return Err(format!("{} must not contain `..`", path.display()));
     }
+    let root = fs::canonicalize(root)
+        .map_err(|error| format!("cannot resolve {}: {error}", root.display()))?;
+    let path = std::path::absolute(path)
+        .map_err(|error| format!("cannot resolve {}: {error}", path.display()))?;
     let mut existing = path.as_path();
     let mut missing = Vec::new();
     while let Err(error) = fs::symlink_metadata(existing) {
