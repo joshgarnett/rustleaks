@@ -826,7 +826,13 @@ pub fn check_path_len(len: usize) -> Result<(), FfiError> {
     Ok(())
 }
 
-fn check_input_size(len: usize, max: u64) -> Result<(), FfiError> {
+/// Checks `len` against the inclusive input limit `max`, which can be
+/// `UNLIMITED`.
+///
+/// # Errors
+///
+/// Returns `ERROR_INPUT_TOO_LARGE` when `len` is over the limit.
+pub(crate) fn check_input_size(len: usize, max: u64) -> Result<(), FfiError> {
     if max != UNLIMITED && u64::try_from(len).unwrap_or(u64::MAX) > max {
         return Err(FfiError::new(
             ERROR_INPUT_TOO_LARGE,
