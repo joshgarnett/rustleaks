@@ -332,7 +332,9 @@ export function parsePoolSize(value: string | undefined): number {
     return 4;
   }
   const match = /^[\t\n\v\f\r ]*([+-]?)(\d*)/.exec(value);
-  const digits = match?.[2] ?? "";
+  // Leading zeros do not change the value, so drop them before taking the
+  // first 20 digits.
+  const digits = (match?.[2] ?? "").replace(/^0+/, "");
   let size = digits === "" ? 0 : Number(digits.slice(0, 20));
   if (match?.[1] === "-" && size !== 0) {
     // A negative int read as an unsigned int is above the maximum.

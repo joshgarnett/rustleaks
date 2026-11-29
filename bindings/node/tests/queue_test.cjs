@@ -156,6 +156,7 @@ test("the worker count follows UV_THREADPOOL_SIZE as libuv reads it", async () =
     ["0", 1],
     ["x", 1],
     [" 3 threads", 3],
+    [`${"0".repeat(20)}2`, 2],
   ]) {
     const child = await runNode(["-e", poolScript, packageDir, markerConfig, String(size)], { env: { UV_THREADPOOL_SIZE: value } });
     assert.equal(child.stderr, "", value);
