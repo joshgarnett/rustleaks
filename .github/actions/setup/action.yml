@@ -96,7 +96,7 @@ runs:
         set -euo pipefail
         rustup toolchain install "${NIGHTLY}" --profile minimal --component llvm-tools-preview
         cargo +"${NIGHTLY}" install cargo-fuzz --locked --version 0.13.2
-        for package in rustleaks-core rustleaks-sources rustleaks-report; do
+        for package in rustleaks-core rustleaks-sources rustleaks-report rustleaks-ffi; do
           cargo +"${NIGHTLY}" fetch --locked --manifest-path "crates/${package}/fuzz/Cargo.toml"
         done
 

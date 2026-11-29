@@ -1937,7 +1937,6 @@ fn validate_tool_setup(source: &str) -> Result<(), String> {
         "if: inputs.install-fuzz == 'true'",
         "rustup toolchain install \"${NIGHTLY}\" --profile minimal --component llvm-tools-preview",
         "cargo +\"${NIGHTLY}\" install cargo-fuzz --locked --version 0.13.2",
-        "for package in rustleaks-core rustleaks-sources rustleaks-report; do",
         "cargo +\"${NIGHTLY}\" fetch --locked --manifest-path \"crates/${package}/fuzz/Cargo.toml\"",
         "if: inputs.install-miri == 'true'",
         "rustup toolchain install \"${NIGHTLY}\" --profile minimal --component miri",
@@ -1949,6 +1948,26 @@ fn validate_tool_setup(source: &str) -> Result<(), String> {
                 "setup action omits nightly tool setup {required:?}"
             ));
         }
+    }
+    // The fuzz commands build every fuzz workspace offline, so the setup
+    // action must fetch the locked dependencies of each one.
+    let mut fetched = source
+        .lines()
+        .find_map(|line| {
+            line.trim()
+                .strip_prefix("for package in ")?
+                .strip_suffix("; do")
+        })
+        .ok_or("setup action omits the fuzz dependency fetch")?
+        .split_whitespace()
+        .collect::<Vec<_>>();
+    fetched.sort_unstable();
+    let mut workspaces = crate::fuzzing::workspaces();
+    workspaces.sort_unstable();
+    if fetched != workspaces {
+        return Err(format!(
+            "setup action fetches the fuzz dependencies of {fetched:?}, not of every fuzz workspace {workspaces:?}"
+        ));
     }
     Ok(())
 }
@@ -2266,6 +2285,12 @@ mod tests {
         assert!(super::validate_tool_setup(&changed).is_err());
         let unchecked = source.replace("test \"${actual_sha256}\" = \"${sha256}\"", "true");
         assert!(super::validate_tool_setup(&unchecked).is_err());
+        // Every fuzz workspace builds offline from the fetched dependencies.
+        let fetch = "rustleaks-report rustleaks-ffi; do";
+        assert!(source.contains(fetch), "setup action omits {fetch:?}");
+        let partial = source.replace(fetch, "rustleaks-report; do");
+        let error = super::validate_tool_setup(&partial).unwrap_err();
+        assert!(error.contains("every fuzz workspace"), "{error}");
     }
 
     #[test]
