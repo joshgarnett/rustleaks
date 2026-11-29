@@ -84,8 +84,7 @@ approval.
       in `xtask` agree.
 - [ ] For the first release that includes the npm packages, the
       placeholders of the [npm release gate](#npm-release-gate) are
-      published and its pull request that removes `--dry-run` is merged.
-      If not, hold the release.
+      published. If not, hold the release.
 - [ ] The candidate is merged to `main`.
 
 ### 2. Run the local checks
@@ -1008,12 +1007,13 @@ dispatch again. A published npm version is never replaced: a mistake is
 fixed with a new version, and a bad version is deprecated with
 `npm deprecate`.
 
-The workflow runs `npm stage publish` with `--dry-run` for now, so a run
-stages nothing. Before the first real release, confirm two behaviors that
-npm does not document, with the placeholder of the root package. The first
+The workflow relies on two behaviors that npm does not document. The first
 is that `npm stage publish` accepts a tarball path. The second is that a
 staged publish counts as the first publish that a new trusted publisher
-configuration must see within about 2 days. Then remove `--dry-run` in a reviewed pull request.
+configuration must see within about 2 days. So set up the trusted
+publishers on release day, as [Before the first npm
+release](#before-the-first-npm-release) says, and dispatch `platforms` the
+same day.
 
 #### npm release gate
 
@@ -1022,11 +1022,9 @@ these are done:
 
 - the approved `0.0.0` placeholder publishes of the eight platform
   packages, as [Before the first npm release](#before-the-first-npm-release)
-  describes;
+  describes; and
 - the trusted publisher setup of all nine packages, on release day before
-  the tag; and
-- a reviewed pull request that removes `--dry-run` from `publish-node.yml`,
-  merged to `main` before the candidate.
+  the tag.
 
 Until then the `verify` step of `Publish npm Packages` cannot pass,
 `docs/user/node.md` names a version that npm does not have, and

@@ -16,13 +16,6 @@ name: Publish npm Packages
 #
 # A pre-release is staged with the dist-tag next, so that latest never
 # names an alpha. A published npm version is never replaced.
-#
-# DRY RUN ONLY: `npm stage publish` runs with --dry-run, so nothing reaches
-# the registry. Before the first real release, confirm with the root
-# package placeholder that npm stage publish accepts a tarball path, and
-# that a staged publish counts as the first publish that a new trusted
-# publisher configuration must see within about 2 days. Then remove
-# --dry-run in a reviewed change.
 
 on:
   workflow_dispatch:
@@ -291,9 +284,7 @@ jobs:
             # The integrity that npm shows for the staged version, for the
             # maintainer to compare before approving it.
             integrity="sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 -w 0)"
-            # DRY RUN ONLY: remove --dry-run in a reviewed change once the
-            # two npm behaviors in the header are confirmed.
-            "${node}" "${npm_cli}" stage publish --dry-run --tag "${TAG}" --access public \
+            "${node}" "${npm_cli}" stage publish --tag "${TAG}" --access public \
               --registry https://registry.npmjs.org/ "${tarball}"
             printf 'npm stage publish %s with the dist-tag %s: integrity %s\n' \
               "$(basename "${tarball}")" "${TAG}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"

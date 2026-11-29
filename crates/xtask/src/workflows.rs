@@ -1009,8 +1009,7 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 "bash release/node/verify_public.sh \"${EXPECTED_VERSION}\" \"${TAG}\" \"${tarballs[@]}\"",
                 "printf '%s  %s\\n' \"${NODE_SHA256}\" \"${archive}\" | sha256sum --check --strict",
                 "\"https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz\"",
-                "\"${node}\" \"${npm_cli}\" stage publish --dry-run --tag \"${TAG}\" --access public \\\n              --registry https://registry.npmjs.org/ \"${tarball}\"",
-                "# DRY RUN ONLY:",
+                "\"${node}\" \"${npm_cli}\" stage publish --tag \"${TAG}\" --access public \\\n              --registry https://registry.npmjs.org/ \"${tarball}\"",
             ],
             &[
                 ("environment: release", 1),
@@ -1022,6 +1021,9 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 ("attestations:", 0),
                 ("\"${npm_cli}\" stage publish", 1),
                 ("\"${npm_cli}\" publish", 0),
+                // The run stages real versions for the maintainer to
+                // approve, not a dry run.
+                ("--dry-run", 0),
                 ("verify_public.sh", 1),
                 ("curl --fail", 1),
             ],
@@ -2734,8 +2736,9 @@ mod tests {
         validate_node_publish_workflow(&source, &module).unwrap();
         for (before, after) in [
             ("            tag=next\n", "            tag=latest\n"),
-            ("stage publish --dry-run", "publish --dry-run"),
-            ("stage publish --dry-run", "stage publish"),
+            ("stage publish --tag", "publish --tag"),
+            ("stage publish --tag", "stage publish --dry-run --tag"),
+            ("--access public \\\n", "--access public --dry-run \\\n"),
             (
                 "(inputs.step == 'root' && needs.public.result == 'success')",
                 "inputs.step == 'root'",
