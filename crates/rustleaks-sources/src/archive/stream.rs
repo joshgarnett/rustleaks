@@ -926,7 +926,8 @@ pub(super) struct ZstdBuffers {
     fse_scratch: Vec<i16>,
 }
 
-fn allocate_zeroed<T: Clone + Default>(size: usize) -> Result<Vec<T>, Failure> {
+/// Allocates `size` default values, or fails with a limit.
+pub(super) fn allocate_zeroed<T: Clone + Default>(size: usize) -> Result<Vec<T>, Failure> {
     let mut value = Vec::new();
     value
         .try_reserve_exact(size)

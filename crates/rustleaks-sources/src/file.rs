@@ -310,12 +310,6 @@ impl FileOptions {
         self.max_boundary_read_ahead = maximum;
         self
     }
-
-    /// Returns the configured boundary read-ahead ceiling.
-    #[must_use]
-    pub const fn maximum_boundary_read_ahead(self) -> usize {
-        self.max_boundary_read_ahead
-    }
 }
 
 impl Default for FileOptions {
@@ -1663,7 +1657,7 @@ mod tests {
                     &mut reader,
                     outcome.count(),
                     &mut bytes,
-                    options.maximum_boundary_read_ahead(),
+                    options.max_boundary_read_ahead,
                     cancellation,
                 ) {
                     if cancellation.is_cancelled() {

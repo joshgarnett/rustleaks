@@ -60,8 +60,8 @@ pub enum GitMode {
     },
     /// Scan history with explicit shell-free arguments after the default prefix.
     ///
-    /// The CLI uses [`GitMode::Log`]. Tests and maintenance tools use this
-    /// mode to pass arguments without splitting them on spaces.
+    /// Unlike the options of [`GitMode::Log`], the arguments are not split
+    /// on spaces.
     LogArguments(Vec<OsString>),
     /// Scan a worktree or staged-index diff.
     Diff {

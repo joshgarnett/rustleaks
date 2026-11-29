@@ -10,6 +10,7 @@ use rustleaks_rar_codec::crc32::{Crc32, crc32};
 #[cfg(panic = "unwind")]
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use super::stream::Failure;
 use crate::Cancellation;
 
 /// The bytes that start every RAR signature.
@@ -61,8 +62,8 @@ pub(crate) enum RarFailure {
     Limit(&'static str),
     Unsupported(String),
     Corrupt(String),
-    /// The archive input could not be read.
-    Read(std::io::Error),
+    /// The archive input could not be read, or a reader below it failed.
+    Read(Failure),
 }
 
 pub(crate) struct RarEntry {
@@ -162,16 +163,7 @@ pub(crate) fn extract(
 }
 
 fn read_full(reader: &mut dyn Read, output: &mut [u8]) -> Result<usize, RarFailure> {
-    let mut filled = 0;
-    while filled < output.len() {
-        match reader.read(&mut output[filled..]) {
-            Ok(0) => break,
-            Ok(count) => filled += count,
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(RarFailure::Read(error)),
-        }
-    }
-    Ok(filled)
+    super::stream::read_full(reader, output).map_err(RarFailure::Read)
 }
 
 /// The RAR stream after its signature, with one byte of look-ahead.

@@ -143,12 +143,6 @@ impl DirectoryOptions {
         self
     }
 
-    /// Returns whether plain-text `.git` metadata is scanned.
-    #[must_use]
-    pub const fn scans_git_metadata(&self) -> bool {
-        self.scan_git_metadata
-    }
-
     /// Installs immutable compiled configuration for early global path pruning.
     #[must_use]
     pub fn path_config(mut self, config: Arc<CompiledConfig>) -> Self {

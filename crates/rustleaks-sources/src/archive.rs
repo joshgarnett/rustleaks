@@ -211,8 +211,7 @@ impl ArchiveOptions {
     /// ceilings still apply. Complete-target file options always require this
     /// check, and a complete target never publishes the short member. This
     /// does not prove archive authenticity or add CRC validation beyond the
-    /// decoder's checks. The CLI does not set this option. Tests use it to
-    /// cover the length check outside complete mode.
+    /// decoder's checks.
     #[must_use]
     pub const fn strict_7z_member_lengths(mut self, enabled: bool) -> Self {
         self.strict_7z_member_lengths = enabled;
@@ -1282,7 +1281,7 @@ impl<'a> ArchiveState<'a> {
             rar::RarFailure::Corrupt(message) => {
                 emit_issue(corrupt(self.physical_path, message), emit)
             }
-            rar::RarFailure::Read(error) => self.emit_failure(Failure::from_io(error), emit),
+            rar::RarFailure::Read(failure) => self.emit_failure(failure, emit),
         }
     }
 
@@ -2614,15 +2613,6 @@ mod tests {
         decode_codec(Codec::Zstd, input, limit, cancellation)
     }
 
-    fn allocate_zeroed<T: Clone + Default>(size: usize) -> Result<Vec<T>, DecodeFailure> {
-        let mut value = Vec::new();
-        value
-            .try_reserve_exact(size)
-            .map_err(|_| DecodeFailure::Limit)?;
-        value.resize(size, T::default());
-        Ok(value)
-    }
-
     fn extend_bounded(
         output: &mut Vec<u8>,
         input: &[u8],
@@ -2960,12 +2950,12 @@ mod tests {
         limit: usize,
         cancellation: &dyn Cancellation,
     ) -> Result<Vec<u8>, DecodeFailure> {
-        let mut history = allocate_zeroed(limit)?;
-        let mut block = allocate_zeroed(zstd_zero::MAX_BLOCK_SIZE)?;
-        let mut literals = allocate_zeroed(zstd_zero::MAX_BLOCK_SIZE)?;
-        let mut fse = allocate_zeroed(zstd_zero::FSE_ENTRIES)?;
-        let mut huffman = allocate_zeroed(zstd_zero::HUFFMAN_ENTRIES)?;
-        let mut fse_scratch = allocate_zeroed(zstd_zero::FSE_SCRATCH_LEN)?;
+        let mut history = stream::allocate_zeroed(limit)?;
+        let mut block = stream::allocate_zeroed(zstd_zero::MAX_BLOCK_SIZE)?;
+        let mut literals = stream::allocate_zeroed(zstd_zero::MAX_BLOCK_SIZE)?;
+        let mut fse = stream::allocate_zeroed(zstd_zero::FSE_ENTRIES)?;
+        let mut huffman = stream::allocate_zeroed(zstd_zero::HUFFMAN_ENTRIES)?;
+        let mut fse_scratch = stream::allocate_zeroed(zstd_zero::FSE_SCRATCH_LEN)?;
         let mut decoder = zstd_zero::Decoder::new(zstd_zero::DecoderBuffers {
             history: &mut history,
             block: &mut block,
