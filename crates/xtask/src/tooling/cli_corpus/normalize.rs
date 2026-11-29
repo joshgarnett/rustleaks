@@ -281,15 +281,6 @@ fn normalize_dynamic(text: &str) -> String {
         result = replace_ascii_case_insensitive(&result, pattern, "<os:not-found>");
     }
     result = replace_ascii_case_insensitive(&result, "exit code:", "exit status:");
-    if result.contains("could not open report <TMP>/report-dir:") {
-        for pattern in [
-            "Access is denied. (os error 5)",
-            "Access is denied (os error 5)",
-        ] {
-            result =
-                replace_ascii_case_insensitive(&result, pattern, "Is a directory (os error 21)");
-        }
-    }
     let remote_prefix =
         "skipping finding links: unable to parse remote URL error=\"command failed (";
     let remote_suffix = ", stderr: \"";
@@ -518,20 +509,13 @@ mod tests {
     }
 
     #[test]
-    fn windows_process_and_report_spellings_normalize_portably() {
+    fn windows_process_spellings_normalize_portably() {
         assert_eq!(
             event_text(
                 "ERR source GitExit failed: Git exited unsuccessfully (exit code: 128); bounded stderr"
             )
             .1,
             "source GitExit failed: Git exited unsuccessfully (exit status: 128); bounded stderr"
-        );
-        assert_eq!(
-            event_text(
-                "ERR could not write json report: could not open report <TMP>/report-dir: Access is denied. (os error 5)"
-            )
-            .1,
-            "could not write json report: could not open report <TMP>/report-dir: Is a directory (os error 21)"
         );
         assert_eq!(
             event_text(
