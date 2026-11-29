@@ -106,6 +106,23 @@ class OptionsTest(unittest.TestCase):
                 ["aws-access-token", "synthetic-marker"],
             )
 
+    def test_empty_config_and_required_rules(self) -> None:
+        # An empty configuration has no rules and finds nothing.
+        with rustleaks.Engine(config="") as engine:
+            self.assertEqual(engine.rules, ())
+            self.assertEqual(engine.scan(marker_input()).findings, ())
+        # A rule that a selected rule needs stays, but reports no findings.
+        config = (
+            MARKER_CONFIG
+            + '[[rules.required]]\nid = "synthetic-near"\n\n'
+            + '[[rules]]\nid = "synthetic-near"\nregex = \'\'\'NEAR-[A-Z]{4}\'\'\'\n'
+        )
+        with rustleaks.Engine(config=config, rules=["synthetic-marker"]) as engine:
+            self.assertEqual([rule.id for rule in engine.rules], ["synthetic-marker"])
+            findings = engine.scan(marker_input() + b"NEAR-ABCD\n").findings
+            self.assertEqual([finding.rule_id for finding in findings], ["synthetic-marker"])
+            self.assertEqual(engine.scan(marker_input()).findings, ())
+
     def test_config_errors(self) -> None:
         cases = {
             "extend path": '[extend]\npath = "base.toml"\n',
@@ -509,8 +526,8 @@ class ScanResultTest(unittest.TestCase):
         self.assertIs(copy.deepcopy(result), result)
 
     def test_no_truth_value(self) -> None:
-        # Code written for the list that scan returned before would read a
-        # result as true even with no findings, so it raises instead.
+        # `if result:` would always be true, because a result always has a
+        # usage, so it raises.
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
             for result in (engine.scan(b"nothing"), engine.scan(marker_input())):
                 with self.assertRaises(TypeError) as caught:

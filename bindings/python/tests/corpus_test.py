@@ -1,8 +1,8 @@
 """Runs every case of the shared binding corpus in testdata/bindings/.
 
-The Rust test of the C ABI and the Go tests read the same cases. The
-expected values are fixed by hand; a difference is a bug in the package or
-the library, never a reason to change a case.
+The Rust test of the C ABI and the Go and Node tests read the same cases.
+The expected values are fixed by hand; a difference is a bug in the package
+or the library, never a reason to change a case.
 """
 
 from __future__ import annotations
