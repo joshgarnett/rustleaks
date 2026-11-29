@@ -329,10 +329,16 @@ export function threadPoolSize(): number {
 /**
  * libuv's reading of UV_THREADPOOL_SIZE: C atoi into an unsigned int, 0 as
  * 1 and at most 1,024. From libuv 1.52, libuv reads the value into a
- * 16-byte buffer that holds the NUL too, so a value of 16 or more UTF-8
- * bytes does not fit and the pool keeps its default of 4. A number above
+ * 16-byte buffer that holds the NUL too, so a value of 16 or more bytes
+ * does not fit and the pool keeps its default of 4. A number above
  * 2147483647 overflows atoi, whose result then depends on the platform, so
  * it gives 1, the smallest pool.
+ *
+ * `value` is the variable as Node decoded it. Node replaces invalid UTF-8
+ * with U+FFFD, three bytes in UTF-8 for one to three bytes of the
+ * variable, so a value with U+FFFD can have fewer bytes than its UTF-8
+ * length. When it may or may not fit the buffer, the result is the smaller
+ * of the two sizes, never more than libuv gives.
  *
  * @internal
  */
@@ -340,10 +346,21 @@ export function parsePoolSize(value: string | undefined, uv: string): number {
   if (value === undefined) {
     return 4;
   }
+  const size = atoiPoolSize(value);
   const [major = 0, minor = 0] = uv.split(".").map(Number);
-  if ((major > 1 || (major === 1 && minor >= 52)) && Buffer.byteLength(value, "utf8") >= 16) {
+  if (!(major > 1 || (major === 1 && minor >= 52))) {
+    return size;
+  }
+  const most = Buffer.byteLength(value, "utf8");
+  const fewest = most - 2 * (value.match(/\uFFFD/g)?.length ?? 0);
+  if (fewest >= 16) {
     return 4;
   }
+  return most >= 16 ? Math.min(size, 4) : size;
+}
+
+/** The pool size that libuv takes from a value that fits its buffer. */
+function atoiPoolSize(value: string): number {
   const match = /^[\t\n\v\f\r ]*([+-]?)(\d*)/.exec(value);
   // Leading zeros do not change the value, so drop them before taking the
   // first 11 digits, enough to tell an overflow.

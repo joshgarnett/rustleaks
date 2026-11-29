@@ -175,6 +175,15 @@ test("the pool size is read from UV_THREADPOOL_SIZE as each libuv reads it", () 
     [`${"0".repeat(14)}2`, 2, 2],
     [`${"0".repeat(15)}2`, 2, 4],
     [`-${"0".repeat(15)}1`, 1024, 4],
+    // Node decodes invalid UTF-8 as U+FFFD, three bytes for one to three
+    // bytes of the variable. 16 to 18 UTF-8 bytes may still fit libuv's
+    // buffer, so the size is never more than either reading gives.
+    [`1${"\uFFFD".repeat(5)}`, 1, 1],
+    [`8${"\uFFFD".repeat(5)}`, 8, 4],
+    [`1${"\uFFFD".repeat(7)}`, 1, 1],
+    [`${"0".repeat(12)}12\uFFFD`, 12, 4],
+    // At least 16 bytes even if each U+FFFD was one byte.
+    [`1${"\uFFFD".repeat(15)}`, 1, 4],
   ];
   for (const [value, before, after] of cases) {
     assert.equal(parsePoolSize(value, "1.51.0"), before, `${JSON.stringify(value)} with libuv 1.51`);
