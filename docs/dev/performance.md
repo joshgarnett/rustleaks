@@ -27,11 +27,6 @@ share results. No result on this page is a portable speed guarantee.
 - Normal Bazel tests check the outcome of every workload, including report
   bytes. Timing is never part of `just test`.
 
-Library users who decide whether to move synchronous scans off an async
-executor must measure their own target, runtime, configuration and request
-mix. The costs of the engine's fast paths are in [Engine
-internals](engine-internals.md).
-
 ## Commands
 
 | Command | What it does |
@@ -323,6 +318,42 @@ Notes for running them:
 - `git-shapes` workloads report the Git reader alone and the reader with
   detection. The reader runs `git log`, so its phase covers the history walk
   and patch parsing together.
+
+## Node package script
+
+`bindings/node/perf.cjs` measures the Node package with its default
+options. Bazel runs it as `//bindings/node:perf`, with the package and the
+addon that Bazel built. Build it with a release configuration, because the
+default build of the addon is not optimized:
+
+```sh
+bazelisk run --config=release-macos-aarch64 //bindings/node:perf
+```
+
+On another host, use its `release-bindings-` configuration from
+`.bazelrc`, such as `release-bindings-linux-x86_64-gnu`. The script runs
+each case in its own Node process, with 1 warmup and 3 measured runs, and
+prints a Markdown table:
+
+- the median and each run time of the case;
+- the largest event-loop delay during the measured runs; and
+- the peak resident memory of the process.
+
+The cases are:
+
+- 1,000 scans of 1 KiB of clean text, one after another;
+- 4,000 such scans, with four times the worker count in flight;
+- 10 MB of clean bytes, and 10 MB of non-ASCII text; and
+- 50,000 findings of a one-rule configuration, on short lines and on one
+  10 MB line. A case fails when its finding count is wrong.
+
+The script then measures reads of a 4 KiB file while every worker of an
+engine scans 10 MB, and the same reads with the thread pool idle, because
+scans share Node's thread pool with file reads. Set `UV_THREADPOOL_SIZE` to
+measure another pool size.
+
+No test or CI job builds or runs the script, and it checks no time. Its
+numbers describe the host that ran it.
 
 ## Profiling and calibration
 
