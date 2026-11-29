@@ -11,7 +11,7 @@ use std::ops::Range;
 use std::str::Utf8Error;
 use std::sync::Arc;
 
-use serde::ser::{SerializeSeq, SerializeStruct};
+use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
 /// Owned, byte-preserving text.
@@ -216,21 +216,6 @@ impl Serialize for ByteText {
         S: Serializer,
     {
         serializer.serialize_str(&crate::go_unicode::utf8_lossy(self.as_bytes()))
-    }
-}
-
-struct ByteTextSlice<'a>(&'a [ByteText]);
-
-impl Serialize for ByteTextSlice<'_> {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut sequence = serializer.serialize_seq(Some(self.0.len()))?;
-        for value in self.0 {
-            sequence.serialize_element(value)?;
-        }
-        sequence.end()
     }
 }
 
@@ -511,18 +496,9 @@ impl Serialize for CommitMetadata {
 }
 
 /// Builder for [`CommitMetadata`].
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct CommitMetadataBuilder {
     metadata: CommitMetadata,
-}
-
-impl fmt::Debug for CommitMetadataBuilder {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("CommitMetadataBuilder")
-            .field("metadata", &self.metadata)
-            .finish()
-    }
 }
 
 impl CommitMetadataBuilder {
@@ -721,18 +697,9 @@ impl Serialize for Fragment {
 }
 
 /// Builder for [`Fragment`].
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct FragmentBuilder {
     fragment: Fragment,
-}
-
-impl fmt::Debug for FragmentBuilder {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("FragmentBuilder")
-            .field("fragment", &self.fragment)
-            .finish()
-    }
 }
 
 impl FragmentBuilder {
@@ -1553,7 +1520,7 @@ impl Serialize for Finding {
         state.serialize_field("Email", &self.email)?;
         state.serialize_field("Date", &self.date)?;
         state.serialize_field("Message", &self.message)?;
-        state.serialize_field("Tags", &ByteTextSlice(&self.tags))?;
+        state.serialize_field("Tags", &self.tags)?;
         state.serialize_field("Fingerprint", &self.fingerprint)?;
         if let Some(fragment) = &self.fragment {
             state.serialize_field("Fragment", fragment)?;
