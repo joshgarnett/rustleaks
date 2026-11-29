@@ -282,8 +282,9 @@ environment, so it waits for its own approval. A binding publish job checks
 the release again after its approval and when it runs again. The jobs that
 hold the packaging App key or an npm identity token check out no Rustleaks
 code and run no setup action, so no build code shares the runner with the
-credential. `cargo xtask` checks these rules in the workflow files; see
-`crates/xtask/src/workflows.rs`.
+credential. The unit test `repository_workflows_follow_the_policy` of
+`//crates/xtask:xtask_unit_test` checks these rules in the workflow files;
+see `crates/xtask/src/workflows.rs`.
 
 | Workflow | Credential | What it adds |
 | --- | --- | --- |

@@ -182,8 +182,10 @@ Ubuntu host. Bazel doc tests are marked incompatible on Windows and musl;
 the Linux GNU and macOS lanes run them. `//release/node:verify_public_test`
 is marked incompatible on Windows, where its script never runs, and needs
 `bash`, `jq`, `openssl` and `tar` on Bazel's default `PATH` (`/bin`,
-`/usr/bin` and `/usr/local/bin`). The workflow's `Required` job fails unless
-every lane passes.
+`/usr/bin` and `/usr/local/bin`). On Linux and macOS, the npm dist-tag test
+`npm_latest_never_moves_back` of `//crates/xtask:xtask_unit_test` needs
+`bash` and `jq` on that `PATH` too. The workflow's `Required` job fails
+unless every lane passes.
 
 `//:test` includes the Go, Python and Node binding tests, so every lane runs
 them natively:
