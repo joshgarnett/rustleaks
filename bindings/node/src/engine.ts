@@ -6,6 +6,7 @@
 // signal and the timeout to waiting and running scans, and builds every
 // value and error that users see.
 
+import { addAbortListener } from "node:events";
 import { inspect } from "node:util";
 import { markAsUncloneable } from "node:worker_threads";
 
@@ -82,7 +83,8 @@ interface Job {
   readonly reject: (error: unknown) => void;
   timer: NodeJS.Timeout | undefined;
   cancel: CancelHandle | undefined;
-  onAbort: (() => void) | undefined;
+  /** The abort listener, which other listeners cannot stop. */
+  onAbort: Disposable | undefined;
   state: "waiting" | "running" | "settled";
 }
 
@@ -306,8 +308,7 @@ class RustleaksEngine implements Engine {
         state: "waiting",
       };
       if (signal !== undefined) {
-        job.onAbort = () => this.#abort(job);
-        signal.addEventListener("abort", job.onAbort, { once: true });
+        job.onAbort = addAbortListener(signal, () => this.#abort(job));
       }
       if (start) {
         this.#run(job);
@@ -325,11 +326,14 @@ class RustleaksEngine implements Engine {
     return new ScanTimeoutError(`the scan did not start within ${job.request.timeoutMs} ms`, { usage: ZERO_USAGE });
   }
 
+  #cancelledWaiting(job: Job): ScanCancelledError {
+    return new ScanCancelledError("the scan was cancelled while it waited for a worker", { usage: ZERO_USAGE, cause: job.request.signal?.reason });
+  }
+
   #abort(job: Job): void {
     job.onAbort = undefined;
     if (job.state === "waiting") {
-      const reason = job.request.signal?.reason;
-      this.#settle(job, undefined, new ScanCancelledError("the scan was cancelled while it waited for a worker", { usage: ZERO_USAGE, cause: reason }));
+      this.#settle(job, undefined, this.#cancelledWaiting(job));
     } else if (job.state === "running" && job.cancel !== undefined) {
       this.#addon.cancelSet(job.cancel);
     }
@@ -350,7 +354,7 @@ class RustleaksEngine implements Engine {
       job.timer = undefined;
     }
     if (job.onAbort !== undefined) {
-      job.request.signal?.removeEventListener("abort", job.onAbort);
+      job.onAbort[Symbol.dispose]();
       job.onAbort = undefined;
     }
     if (job.input !== undefined && typeof job.input !== "string") {
@@ -364,8 +368,13 @@ class RustleaksEngine implements Engine {
     }
   }
 
-  // Starts a job on a worker.
+  // Starts a job on a worker, unless its signal was aborted while it
+  // waited.
   #run(job: Job): void {
+    if (job.state === "waiting" && job.request.signal?.aborted === true) {
+      this.#settle(job, undefined, this.#cancelledWaiting(job));
+      return;
+    }
     if (job.state === "waiting" && this.#waiting.delete(job)) {
       this.#queuedBytes -= job.queuedBytes;
     }

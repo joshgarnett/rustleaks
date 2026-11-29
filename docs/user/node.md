@@ -437,8 +437,9 @@ picks it up. For input that other people control, follow the
 [untrusted-input guidance](#scanning-content-that-other-people-write).
 
 `signal` cancels a scan that waits or runs. An `AbortController` or
-`AbortSignal.timeout(ms)` gives one; one signal can cancel many scans. A
-signal that is already aborted rejects at once.
+`AbortSignal.timeout(ms)` gives one; one signal can cancel many scans, even
+when another listener on it stops the abort event. A signal that is already
+aborted rejects at once.
 
 ```js
 import { createEngine, ScanCancelledError } from "rustleaks";

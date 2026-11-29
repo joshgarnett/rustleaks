@@ -2,7 +2,8 @@
 
 // Cancellation and close: abort and timeout while a scan waits and while it
 // runs, a scan that completes first, close with waiting and running scans,
-// and the abort listeners on a shared signal.
+// the abort listeners on a shared signal, and a signal with an earlier
+// listener that stops the abort event.
 
 const assert = require("node:assert/strict");
 const { getEventListeners } = require("node:events");
@@ -107,6 +108,61 @@ test("a scan that completes before the abort or the deadline is seen returns its
   assert.equal((await aborted).findings[0].secret, "ABCD");
   assert.equal((await late).findings[0].secret, "EFGH");
   await pair.close();
+});
+
+/** A controller whose signal has a listener, added first, that stops the abort event. */
+function stoppingController() {
+  const controller = new AbortController();
+  controller.signal.addEventListener("abort", (event) => event.stopImmediatePropagation());
+  return controller;
+}
+
+test("an earlier listener that stops the abort event does not keep a waiting scan", async () => {
+  const single = await createEngine({ config: markerConfig, workers: 1 });
+  const controller = stoppingController();
+  let runningSettled = false;
+  const running = single.scanText("MARK-ABCD").finally(() => {
+    runningSettled = true;
+  });
+  const waiting = rejection(single.scanText("MARK-ABCD", { signal: controller.signal }));
+  controller.abort("why");
+  const error = await waiting;
+  // The rejection comes from the abort, not from a later dispatch: the
+  // running scan can settle only on a later turn of the event loop.
+  assert.equal(runningSettled, false);
+  assert.ok(error instanceof rustleaks.ScanCancelledError);
+  assert.equal(error.cause, "why");
+  assert.match(error.message, /while it waited for a worker/);
+  assert.equal(error.usage.workUnits, 0);
+  assert.equal((await running).findings.length, 1);
+  await single.close();
+});
+
+test("an earlier listener that stops the abort event does not keep a running scan", async () => {
+  const controller = stoppingController();
+  const reason = new Error("stop");
+  const scan = rejection(engine.scanText(large, { signal: controller.signal }));
+  controller.abort(reason);
+  const error = await scan;
+  assert.ok(error instanceof rustleaks.ScanCancelledError, String(error));
+  assert.equal(error.cause, reason);
+});
+
+test("a waiting scan whose signal reads aborted when a worker is free does not start", async () => {
+  const single = await createEngine({ config: markerConfig, workers: 1 });
+  const { signal } = new AbortController();
+  const running = single.scanText("MARK-ABCD");
+  const waiting = rejection(single.scanText("MARK-ABCD", { signal }));
+  // The signal reads aborted, but no abort event reaches the engine.
+  Object.defineProperty(signal, "aborted", { value: true });
+  Object.defineProperty(signal, "reason", { value: "why" });
+  assert.equal((await running).findings.length, 1);
+  const error = await waiting;
+  assert.ok(error instanceof rustleaks.ScanCancelledError);
+  assert.equal(error.cause, "why");
+  assert.match(error.message, /while it waited for a worker/);
+  assert.equal(error.usage.workUnits, 0);
+  await single.close();
 });
 
 test("abort listeners on a shared signal return to their count on every path", async () => {

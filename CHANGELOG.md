@@ -9,11 +9,12 @@
   `@rustleaks/binding-*` optional dependency, with no install script.
   `createEngine()` builds an engine; `scanText` and `scanBytes` run on
   Node's thread pool and resolve with `{ findings, usage }`. Scans take an
-  `AbortSignal`, a `timeoutMs` and budgets, and the package ships
-  TypeScript declarations. Findings keep the secret, match and line out of
-  `console.log`, `JSON.stringify` and spread, and cannot be cloned. Install
-  pre-releases with `npm install rustleaks@next`. See [Using Rustleaks from
-  Node.js](docs/user/node.md).
+  `AbortSignal`, a `timeoutMs` and budgets. One signal cancels every scan
+  that uses it, even when another listener stops the abort event. The
+  package ships TypeScript declarations. Findings keep the secret, match
+  and line out of `console.log`, `JSON.stringify` and spread, and cannot
+  be cloned. Install pre-releases with `npm install rustleaks@next`. See
+  [Using Rustleaks from Node.js](docs/user/node.md).
 - `rustleaks-bindings-VERSION.SHA256SUMS` and its attestation bundle on each
   GitHub release also list the nine npm tarballs, so you can check a
   tarball from the registry with `gh attestation verify`. Each platform
