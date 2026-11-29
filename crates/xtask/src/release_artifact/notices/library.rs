@@ -15,6 +15,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::{CATALOG, array, components, read_json, read_regular, string};
+use crate::cargo_lock::LockFile;
 
 /// The crate that the binding libraries build.
 const LIBRARY_CRATE: &str = "rustleaks-ffi";
@@ -141,104 +142,6 @@ fn is_package(component: &Value) -> bool {
     component["id"]
         .as_str()
         .is_some_and(|id| id.starts_with("pkg:"))
-}
-
-/// One package of `Cargo.lock`.
-struct LockPackage {
-    name: String,
-    version: String,
-    /// The dependencies as `Cargo.lock` writes them: "name",
-    /// "name version" or "name version (source)".
-    dependencies: Vec<String>,
-}
-
-struct LockFile {
-    packages: Vec<LockPackage>,
-}
-
-impl LockFile {
-    fn parse(text: &str) -> Result<Self, String> {
-        let table: toml::Table = text
-            .parse()
-            .map_err(|error| format!("cannot parse Cargo.lock: {error}"))?;
-        let packages = table
-            .get("package")
-            .and_then(toml::Value::as_array)
-            .ok_or("Cargo.lock has no packages")?
-            .iter()
-            .map(|package| {
-                let field = |key: &str| {
-                    package
-                        .get(key)
-                        .and_then(toml::Value::as_str)
-                        .map(str::to_owned)
-                        .ok_or_else(|| format!("a Cargo.lock package has no {key}"))
-                };
-                let dependencies = package
-                    .get("dependencies")
-                    .and_then(toml::Value::as_array)
-                    .map(|values| {
-                        values
-                            .iter()
-                            .filter_map(toml::Value::as_str)
-                            .map(str::to_owned)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                Ok(LockPackage {
-                    name: field("name")?,
-                    version: field("version")?,
-                    dependencies,
-                })
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        Ok(Self { packages })
-    }
-
-    fn find(&self, reference: &str) -> Result<&LockPackage, String> {
-        let mut parts = reference.split(' ');
-        let name = parts.next().unwrap_or_default();
-        let version = parts.next();
-        let matches = self
-            .packages
-            .iter()
-            .filter(|package| {
-                package.name == name && version.is_none_or(|version| version == package.version)
-            })
-            .collect::<Vec<_>>();
-        match matches.as_slice() {
-            [package] => Ok(package),
-            _ => Err(format!(
-                "Cargo.lock dependency {reference:?} matches {} packages",
-                matches.len()
-            )),
-        }
-    }
-
-    /// The packages that `start` names as dependencies.
-    fn direct(&self, start: &str) -> Result<Vec<&LockPackage>, String> {
-        self.find(start)?
-            .dependencies
-            .iter()
-            .map(|dependency| self.find(dependency))
-            .collect()
-    }
-
-    /// The packages reachable from `start`, as name and version, `start`
-    /// included.
-    fn closure(&self, start: &str) -> Result<BTreeSet<(String, String)>, String> {
-        let mut reached = BTreeSet::new();
-        let mut pending = vec![self.find(start)?];
-        while let Some(package) = pending.pop() {
-            if !reached.insert((package.name.clone(), package.version.clone())) {
-                continue;
-            }
-            for dependency in &package.dependencies {
-                pending.push(self.find(dependency)?);
-            }
-        }
-        Ok(reached)
-    }
 }
 
 /// The distinct texts of the file, in order of first use, with the
@@ -729,44 +632,6 @@ mod tests {
                 .unwrap_err()
                 .contains("unknown tag <span>")
         );
-    }
-
-    #[test]
-    fn lock_closure_follows_names_and_versions() {
-        let lock = r#"
-version = 4
-
-[[package]]
-name = "a"
-version = "1.0.0"
-dependencies = ["b", "c 2.0.0"]
-
-[[package]]
-name = "b"
-version = "1.0.0"
-
-[[package]]
-name = "c"
-version = "1.0.0"
-
-[[package]]
-name = "c"
-version = "2.0.0"
-dependencies = ["b"]
-
-[[package]]
-name = "unused"
-version = "1.0.0"
-"#;
-        let lock = LockFile::parse(lock).unwrap();
-        let closure = lock.closure("a").unwrap();
-        let names = closure
-            .iter()
-            .map(|(name, version)| format!("{name} {version}"))
-            .collect::<Vec<_>>();
-        assert_eq!(names, ["a 1.0.0", "b 1.0.0", "c 2.0.0"]);
-        assert!(lock.closure("c").is_err());
-        assert_eq!(lock.direct("a").unwrap().len(), 2);
     }
 
     #[test]

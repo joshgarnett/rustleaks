@@ -751,31 +751,24 @@ pub(super) fn load(root: &Path, target: &str, commit: Option<&str>) -> Result<Bu
 }
 
 fn validate_locked_sources(index: &Value, lock: &[u8]) -> Result<(), String> {
-    let lock: toml::Value =
-        toml::from_str(std::str::from_utf8(lock).map_err(|error| error.to_string())?)
-            .map_err(|error| error.to_string())?;
-    let locked = lock["package"]
-        .as_array()
-        .ok_or("Cargo.lock omits packages")?;
+    let lock =
+        std::str::from_utf8(lock).map_err(|error| format!("Cargo.lock is not UTF-8: {error}"))?;
+    let lock = crate::cargo_lock::LockFile::parse(lock)?;
     for component in components(index)? {
         if component["source"]["kind"] != "registry" {
             continue;
         }
         let name = string(component, "name")?;
         let version = string(component, "version")?;
-        let package = locked
+        let package = lock
+            .packages
             .iter()
-            .find(|entry| {
-                entry.get("name").and_then(toml::Value::as_str) == Some(name)
-                    && entry.get("version").and_then(toml::Value::as_str) == Some(version)
-            })
+            .find(|package| package.name == name && package.version == version)
             .ok_or_else(|| {
                 format!("notice component {name} {version} is absent from Cargo.lock")
             })?;
-        if package.get("checksum").and_then(toml::Value::as_str)
-            != component["source"]["archive_sha256"].as_str()
-            || package.get("source").and_then(toml::Value::as_str)
-                != component["source"]["registry"].as_str()
+        if package.checksum.as_deref() != component["source"]["archive_sha256"].as_str()
+            || package.source.as_deref() != component["source"]["registry"].as_str()
         {
             return Err(format!(
                 "notice component {name} {version} has a stale source pin"
@@ -1305,7 +1298,20 @@ mod tests {
             ".cargo_vcs_info.json".into(),
             json_bytes(&json!({"git":{"sha1":revision},"path_in_vcs":"nested-crate"})).unwrap(),
         )]);
-        let supplement = json!({"name":"example","version":"1.0.0","archive_sha256":checksum,"repository":"https://github.com/example/synthetic-notice-fixture","revision":revision,"vcs_path":"nested-crate","documents":[{"original_path":"LICENSE","url":format!("https://raw.githubusercontent.com/example/synthetic-notice-fixture/{revision}/LICENSE")} ]});
+        let supplement = json!({
+            "name": "example",
+            "version": "1.0.0",
+            "archive_sha256": checksum,
+            "repository": "https://github.com/example/synthetic-notice-fixture",
+            "revision": revision,
+            "vcs_path": "nested-crate",
+            "documents": [{
+                "original_path": "LICENSE",
+                "url": format!(
+                    "https://raw.githubusercontent.com/example/synthetic-notice-fixture/{revision}/LICENSE"
+                ),
+            }],
+        });
         validate_supplement(&package, &checksum, &members, &supplement).unwrap();
         for field in [
             "name",

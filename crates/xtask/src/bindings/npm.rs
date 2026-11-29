@@ -24,7 +24,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha512};
 
 use super::{
-    PLATFORMS, Platform, check_version, platform_for_config, read, read_text, render, wrap, write,
+    Os, PLATFORMS, Platform, check_version, platform_for_config, read, read_text, render, wrap,
+    write,
 };
 use crate::tooling::command_output;
 
@@ -33,7 +34,7 @@ const SCOPE: &str = "@rustleaks";
 /// The root package.
 const ROOT_PACKAGE: &str = "rustleaks";
 /// The addon file that each lane keeps, as Bazel names it.
-pub(super) const LANE_ADDON: &str = "rustleaks_node.node";
+const LANE_ADDON: &str = "rustleaks_node.node";
 /// The addon file in a platform package, its `main`.
 const PACKAGE_ADDON: &str = "rustleaks.node";
 /// The third-party notices of a platform package.
@@ -73,12 +74,10 @@ const PLACEHOLDER: &[u8] = b"placeholder for a local packaging test; not a Node 
 
 /// The `process.platform` and npm `os` value of a platform.
 fn node_os(platform: &Platform) -> &'static str {
-    if platform.windows {
-        "win32"
-    } else if platform.config.starts_with("macos") {
-        "darwin"
-    } else {
-        "linux"
+    match platform.os {
+        Os::Linux => "linux",
+        Os::Macos => "darwin",
+        Os::Windows => "win32",
     }
 }
 
@@ -101,7 +100,7 @@ fn node_libc(platform: &Platform) -> Option<&'static str> {
 }
 
 /// The suffix of a platform package name, such as `linux-x64-gnu`.
-pub(super) fn npm_suffix(platform: &Platform) -> String {
+fn npm_suffix(platform: &Platform) -> String {
     let base = format!("{}-{}", node_os(platform), node_cpu(platform));
     match (node_os(platform), platform.musl) {
         ("linux", true) => format!("{base}-musl"),
@@ -481,7 +480,7 @@ fn reported_files(report: &Value) -> Result<BTreeSet<String>, String> {
 }
 
 /// The npm integrity of a file: `sha512-` and the base64 SHA-512.
-pub(super) fn integrity(bytes: &[u8]) -> String {
+fn integrity(bytes: &[u8]) -> String {
     format!("sha512-{}", STANDARD.encode(Sha512::digest(bytes)))
 }
 
@@ -1229,8 +1228,8 @@ pub(super) fn node_addon_check(
     }
 }
 
-/// The release-bindings config of this host.
-fn host_config() -> Result<&'static str, String> {
+/// The binding platform of this host.
+fn host_platform() -> Result<&'static Platform, String> {
     let os = if cfg!(target_os = "macos") {
         "macos"
     } else if cfg!(target_os = "linux") {
@@ -1251,11 +1250,7 @@ fn host_config() -> Result<&'static str, String> {
         "windows" => format!("windows-{cpu}-msvc"),
         _ => format!("macos-{cpu}"),
     };
-    PLATFORMS
-        .iter()
-        .find(|platform| platform.config == config)
-        .map(|platform| platform.config)
-        .ok_or_else(|| format!("no binding platform for {config}"))
+    platform_for_config(&config)
 }
 
 fn bazel(root: &Path, args: &[&str]) -> Result<String, String> {
@@ -1315,9 +1310,9 @@ pub(super) fn npm_local(root: &Path, work: &Path, libraries: Option<&Path>) -> R
     if work.exists() {
         return Err(format!("{} already exists", work.display()));
     }
-    let config = host_config()?;
+    let platform = host_platform()?;
+    let config = platform.config;
     let release = format!("release-bindings-{config}");
-    let platform = platform_for_config(config)?;
     let addon = one(
         bazel_files(root, Some(&release), "//release/node:addon")?,
         "//release/node:addon",
@@ -1360,7 +1355,7 @@ pub(super) fn npm_local(root: &Path, work: &Path, libraries: Option<&Path>) -> R
         &root_package,
         true,
     )?;
-    let packages = super::absolute_path(&packages)?;
+    let packages = crate::files::absolute_path(&packages)?;
     let mut args = vec![
         "test".to_owned(),
         format!("--config={release}"),

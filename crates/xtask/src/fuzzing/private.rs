@@ -59,8 +59,15 @@ pub(crate) fn json(path: &Path, value: &Value) -> Result<(), String> {
 
 pub(crate) fn read_json(path: &Path) -> Result<Value, String> {
     regular_file(path, 16 * 1024 * 1024)?;
-    serde_json::from_slice(&fs::read(path).map_err(|error| error.to_string())?)
-        .map_err(|_| "invalid private manifest".into())
+    serde_json::from_slice(&fs::read(path).map_err(|error| error.to_string())?).map_err(|error| {
+        // The position helps find the fault; the parser message could quote
+        // private content, so it is left out.
+        format!(
+            "invalid private manifest at line {} column {}",
+            error.line(),
+            error.column()
+        )
+    })
 }
 
 /// Reject traversal and symlinks in every user-supplied path component.
@@ -167,9 +174,9 @@ impl Bundle {
                 if self.keep_success {
                     println!("{label}: success; private bundle {} retained", self.id);
                 } else {
-                    fs::remove_dir_all(&self.path).map_err(|_| {
+                    fs::remove_dir_all(&self.path).map_err(|error| {
                         format!(
-                            "{label}: cleanup-failure; private bundle {} retained",
+                            "{label}: cleanup-failure; private bundle {} retained: {error}",
                             self.id
                         )
                     })?;

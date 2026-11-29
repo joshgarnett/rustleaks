@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::{Limits, Request, TARGETS, arguments, corpus, private, process};
+use super::{Limits, Operation, Request, TARGETS, arguments, corpus, private, process};
 use crate::tooling::sha256_bytes;
 use private::Bundle;
 use process::Outcome;
@@ -17,24 +17,12 @@ use process::Outcome;
 const SENTINEL: &str = "SYNTHETIC_PRIVATE_FUZZ_SENTINEL";
 
 #[test]
-fn listed_subcommands_match_dispatch() {
-    let source = include_str!("../fuzzing.rs");
-    let start = source
-        .find("let rest = match operation.as_str() {")
-        .unwrap();
-    let end = start
-        + source[start..]
-            .find("_ => return Err(usage.into()),")
-            .unwrap();
-    let dispatched = source[start..end]
-        .split('"')
-        .skip(1)
-        .step_by(2)
-        .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(
-        dispatched,
-        super::FUZZ_SUBCOMMANDS.iter().copied().collect()
-    );
+fn operations_parse_from_their_names() {
+    for operation in Operation::ALL {
+        assert_eq!(Operation::parse(operation.name()), Some(operation));
+    }
+    assert_eq!(Operation::parse("merge"), None);
+    assert!(Request::parse(&["merge".into()]).is_err());
 }
 
 fn shell(root: &Path, script: &str) -> Command {
@@ -501,8 +489,8 @@ fn replay_reconstructs_bounded_options_and_separates_crash_and_corpus_minimizati
             "aarch64-apple-darwin",
         )
     };
-    assert_eq!(build("run"), build("replay"));
-    let replay = build("replay");
+    assert_eq!(build(Operation::Run), build(Operation::Replay));
+    let replay = build(Operation::Replay);
     for option in [
         "-runs=16",
         "-max_total_time=20",
@@ -514,9 +502,9 @@ fn replay_reconstructs_bounded_options_and_separates_crash_and_corpus_minimizati
         assert!(replay.iter().any(|value| value == option));
     }
     assert!(!replay.iter().any(|value| value.contains("arbitrary")));
-    assert!(build("minimize").contains(&"-merge=1".into()));
-    assert!(!build("minimize").contains(&"-minimize_crash=1".into()));
-    assert!(build("tmin").contains(&"-minimize_crash=1".into()));
+    assert!(build(Operation::Minimize).contains(&"-merge=1".into()));
+    assert!(!build(Operation::Minimize).contains(&"-minimize_crash=1".into()));
+    assert!(build(Operation::Tmin).contains(&"-minimize_crash=1".into()));
     let mut invalid = record;
     invalid["limits"]["seconds"] = json!(601);
     assert!(Limits::from_record(&invalid).is_err());
@@ -539,7 +527,13 @@ fn crash_minimization_leaves_input_length_initialization_to_libfuzzer() {
         seed: 17,
     };
     for target in TARGETS {
-        for operation in ["run", "replay", "reproduce", "minimize", "tmin"] {
+        for operation in [
+            Operation::Run,
+            Operation::Replay,
+            Operation::Reproduce,
+            Operation::Minimize,
+            Operation::Tmin,
+        ] {
             let options = arguments(
                 Path::new("/source"),
                 *target,
@@ -553,7 +547,7 @@ fn crash_minimization_leaves_input_length_initialization_to_libfuzzer() {
                 .iter()
                 .filter(|option| option.starts_with("-max_len="))
                 .collect::<Vec<_>>();
-            if operation == "tmin" {
+            if operation == Operation::Tmin {
                 assert!(maximum_lengths.is_empty());
                 assert!(options.contains(&"-minimize_crash=1".into()));
             } else {

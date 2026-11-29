@@ -14,6 +14,8 @@
 //! has no UUID. The hosted macOS runners do not enforce that, so a release
 //! binary without a UUID passes every smoke test there.
 
+use crate::files::{le_u16, le_u32, le_u64};
+
 const ET_DYN: u16 = 3;
 const PT_DYNAMIC: u32 = 2;
 const PT_INTERP: u32 = 3;
@@ -189,12 +191,7 @@ pub(super) fn mach_o_dylibs(bytes: &[u8]) -> Result<Vec<String>, String> {
 }
 
 fn mach_u32_at(bytes: &[u8], offset: usize) -> Result<u32, String> {
-    offset
-        .checked_add(4)
-        .and_then(|end| bytes.get(offset..end))
-        .and_then(|slice| slice.try_into().ok())
-        .map(u32::from_le_bytes)
-        .ok_or_else(|| "release binary Mach-O headers are truncated".to_owned())
+    le_u32(bytes, offset).ok_or_else(|| "release binary Mach-O headers are truncated".to_owned())
 }
 
 fn mach_usize_at(bytes: &[u8], offset: usize) -> Result<usize, String> {
@@ -263,24 +260,20 @@ fn dynamic_needs_library(bytes: &[u8], offset: usize, size: usize) -> Result<boo
     Ok(false)
 }
 
-fn field<const N: usize>(bytes: &[u8], offset: usize) -> Result<[u8; N], String> {
-    offset
-        .checked_add(N)
-        .and_then(|end| bytes.get(offset..end))
-        .and_then(|slice| slice.try_into().ok())
-        .ok_or_else(|| "release executable ELF headers are truncated".to_owned())
+fn truncated_elf() -> String {
+    "release executable ELF headers are truncated".to_owned()
 }
 
 fn u16_at(bytes: &[u8], offset: usize) -> Result<u16, String> {
-    field(bytes, offset).map(u16::from_le_bytes)
+    le_u16(bytes, offset).ok_or_else(truncated_elf)
 }
 
 fn u32_at(bytes: &[u8], offset: usize) -> Result<u32, String> {
-    field(bytes, offset).map(u32::from_le_bytes)
+    le_u32(bytes, offset).ok_or_else(truncated_elf)
 }
 
 fn u64_at(bytes: &[u8], offset: usize) -> Result<u64, String> {
-    field(bytes, offset).map(u64::from_le_bytes)
+    le_u64(bytes, offset).ok_or_else(truncated_elf)
 }
 
 fn usize_at(bytes: &[u8], offset: usize) -> Result<usize, String> {

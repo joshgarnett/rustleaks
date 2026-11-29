@@ -15,6 +15,8 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::slice;
 
+use crate::files::slash_path;
+
 /// Upstream fixture Markdown files that are kept byte for byte.
 const VERBATIM_UPSTREAM_FIXTURES: &[&str] = &[
     "testdata/fixtures/upstream/testdata/expected/report/template_markdown.md",
@@ -125,7 +127,7 @@ pub(crate) fn run(root: &Path) -> Result<(), String> {
         let contents = match fs::read_to_string(root.join(relative)) {
             Ok(contents) => contents,
             Err(error) => {
-                problems.push(format!("{}: cannot read: {error}", display(relative)));
+                problems.push(format!("{}: cannot read: {error}", slash_path(relative)));
                 continue;
             }
         };
@@ -146,7 +148,7 @@ pub(crate) fn run(root: &Path) -> Result<(), String> {
     for relative in &tree.manifests {
         match fs::read_to_string(root.join(relative)) {
             Ok(contents) => problems.extend(manifest_problems(relative, &contents)),
-            Err(error) => problems.push(format!("{}: cannot read: {error}", display(relative))),
+            Err(error) => problems.push(format!("{}: cannot read: {error}", slash_path(relative))),
         }
     }
     for warning in &warnings {
@@ -303,7 +305,7 @@ fn tracker_problems(tree: &Tree) -> Vec<String> {
         .map(|path| {
             format!(
                 "{}: planning and tracker files belong in the ignored .tmp/ directory, not the repository",
-                display(path)
+                slash_path(path)
             )
         })
         .collect()
@@ -354,7 +356,7 @@ fn check_document(
     if prose.is_empty() {
         return Checked::Empty;
     }
-    let path = display(relative);
+    let path = slash_path(relative);
     let mut messages = style_problems(&prose);
     if is_markdown {
         messages.extend(link_problems(root, relative, contents));
@@ -397,7 +399,7 @@ fn check_document(
 /// Checks the `package.description` of a Cargo manifest with the dash, emoji,
 /// and phrase rules that apply to prose.
 fn manifest_problems(relative: &Path, contents: &str) -> Vec<String> {
-    let path = display(relative);
+    let path = slash_path(relative);
     let manifest: toml::Value = match toml::from_str(contents) {
         Ok(manifest) => manifest,
         Err(error) => return vec![format!("{path}: cannot parse manifest: {error}")],
@@ -1291,22 +1293,31 @@ fn xtask_problems(prefix: &str, arguments: &[&str]) -> Vec<String> {
     let Some(command) = arguments.first().copied().filter(|word| is_literal(word)) else {
         return Vec::new();
     };
-    if !crate::XTASK_COMMANDS.contains(&command) {
+    if !crate::command_names(crate::COMMANDS).contains(&command) {
         return vec![format!("names unknown xtask command `{prefix} {command}`")];
     }
     let Some(argument) = arguments.get(1).copied().filter(|word| is_literal(word)) else {
         return Vec::new();
     };
     let accepted = match command {
-        "bindings" => crate::bindings::SUBCOMMANDS,
-        "pins" => crate::pins::PINS_SUBCOMMANDS,
-        "generate" => crate::tooling::GENERATE_TARGETS,
-        "perf" => crate::PERF_SUBCOMMANDS,
-        "compare" => crate::comparison::COMPARE_SUBCOMMANDS,
-        "compare-quality" => crate::comparison_quality::SUBCOMMANDS,
-        "compare-workloads" => crate::comparison_workloads::SUBCOMMANDS,
-        "fuzz" => crate::fuzzing::FUZZ_SUBCOMMANDS,
-        "release-artifact" => crate::release_artifact::RELEASE_ARTIFACT_SUBCOMMANDS,
+        "bindings" => crate::bindings::COMMANDS
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect(),
+        "pins" => crate::pins::PINS_SUBCOMMANDS.to_vec(),
+        "generate" => crate::tooling::GENERATE_TARGETS.to_vec(),
+        "perf" => crate::command_names(crate::PERF_COMMANDS),
+        "compare" => crate::comparison::COMPARE_SUBCOMMANDS.to_vec(),
+        "compare-quality" => crate::comparison_quality::SUBCOMMANDS.to_vec(),
+        "compare-workloads" => crate::comparison_workloads::SUBCOMMANDS.to_vec(),
+        "fuzz" => crate::fuzzing::Operation::ALL
+            .iter()
+            .map(|operation| operation.name())
+            .collect(),
+        "release-artifact" => crate::release_artifact::COMMANDS
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect(),
         _ => return Vec::new(),
     };
     if accepted.contains(&argument) {
@@ -1339,20 +1350,14 @@ fn automation_problems(
     recipes: &BTreeSet<String>,
 ) -> Result<Vec<String>, String> {
     let mut files = vec![("justfile".to_owned(), justfile.to_owned())];
-    let workflows = root.join(".github/workflows");
-    let mut paths = fs::read_dir(&workflows)
-        .map_err(|error| format!("cannot read {}: {error}", workflows.display()))?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("cannot read workflow entry: {error}"))?;
-    paths.retain(|path| path.extension().is_some_and(|extension| extension == "yml"));
+    let mut paths = crate::files::workflow_files(root)?;
     paths.push(root.join(".github/dependabot.yml"));
     paths.sort();
     for path in paths {
         let contents = fs::read_to_string(&path)
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         let relative = path.strip_prefix(root).unwrap_or(&path);
-        files.push((display(relative), contents));
+        files.push((slash_path(relative), contents));
     }
     let mut problems = Vec::new();
     for (path, contents) in &files {
@@ -1381,15 +1386,6 @@ fn go_tooling_problems(contents: &str) -> Vec<String> {
         }
     }
     problems
-}
-
-/// Formats a relative path with forward slashes on every platform.
-fn display(relative: &Path) -> String {
-    relative
-        .components()
-        .map(|component| component.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 #[cfg(test)]
@@ -1683,7 +1679,7 @@ mod tests {
         let manifests = tree
             .manifests
             .iter()
-            .map(|path| super::display(path))
+            .map(|path| super::slash_path(path))
             .collect::<Vec<_>>();
         assert_eq!(
             manifests,

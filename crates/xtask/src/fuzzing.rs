@@ -17,14 +17,20 @@ mod tests;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::tooling::{sha256_bytes, sha256_file};
+use crate::tooling::{command_output, sha256_bytes, sha256_file};
 use private::Bundle;
 use process::Outcome;
 use profiles::{Deadline, Profile};
+
+/// The nightly toolchain that builds and runs the fuzz targets.
+pub(crate) const FUZZ_TOOLCHAIN: &str = "nightly-2026-08-21";
+/// The exact `cargo fuzz --version` output that the fuzz commands require.
+const CARGO_FUZZ_VERSION: &str = "cargo-fuzz 0.13.2";
 
 #[derive(Clone, Copy)]
 pub(crate) struct Target {
@@ -159,6 +165,34 @@ impl Limits {
     }
 }
 
+/// Checks that every fuzz target compiles with its locked standalone
+/// manifest, offline.
+pub(crate) fn build_targets(root: &Path) -> Result<(), String> {
+    let toolchain = format!("+{FUZZ_TOOLCHAIN}");
+    crate::require_exact_tool_version(
+        Command::new("cargo").args(["fuzz", "--version"]),
+        CARGO_FUZZ_VERSION,
+        "cargo-fuzz",
+    )?;
+    for workspace in workspaces() {
+        let manifest = format!("crates/{workspace}/fuzz/Cargo.toml");
+        command_output(Command::new("cargo").current_dir(root).args([
+            toolchain.as_str(),
+            "check",
+            "--locked",
+            "--offline",
+            "--all-targets",
+            "--manifest-path",
+            manifest.as_str(),
+        ]))?;
+    }
+    println!(
+        "all {} fuzz targets compile with their locked standalone manifests",
+        TARGETS.len()
+    );
+    Ok(())
+}
+
 /// The ordinary gate keeps its existing budgets and every target.
 pub(crate) fn smoke(root: &Path) -> Result<(), String> {
     run(root, &["run".into()])
@@ -175,9 +209,10 @@ pub(crate) fn run_bounded(
 ) -> Result<(), String> {
     private::supported()?;
     let request = Request::parse(arguments)?;
-    let bundle = Bundle::new(request.output.as_deref()).map_err(|_| {
-        "fuzz: cannot create private output; destination must be new with an existing parent"
-            .to_owned()
+    let bundle = Bundle::new(request.output.as_deref()).map_err(|error| {
+        format!(
+            "fuzz: cannot create private output; destination must be new with an existing parent: {error}"
+        )
     })?;
     let deadline = outer.intersect(Deadline::new(
         request.deadline.or(request.profile.map(|_| 7200)),
@@ -187,13 +222,65 @@ pub(crate) fn run_bounded(
     bundle.finish(result)
 }
 
-/// Operations accepted after `fuzz`. The documentation command check reads
-/// this list, and a unit test keeps it in step with [`Request::parse`].
-pub(crate) const FUZZ_SUBCOMMANDS: &[&str] =
-    &["run", "replay", "minimize", "promote", "reproduce", "tmin"];
+/// An operation of `fuzz`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Operation {
+    /// Run campaigns.
+    Run,
+    /// Run a saved campaign again with its original corpus and options.
+    Replay,
+    /// Merge the corpus of a successful campaign into a new, smaller one.
+    Minimize,
+    /// Write a reviewed corpus that later runs can import with `--corpus`.
+    Promote,
+    /// Run one kept artifact once.
+    Reproduce,
+    /// Minimize one kept crashing artifact.
+    Tmin,
+}
+
+impl Operation {
+    /// Every operation, in usage order. The documentation command check
+    /// reads this list.
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Run,
+        Self::Replay,
+        Self::Minimize,
+        Self::Promote,
+        Self::Reproduce,
+        Self::Tmin,
+    ];
+
+    /// The name on the command line and in the private records.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Run => "run",
+            Self::Replay => "replay",
+            Self::Minimize => "minimize",
+            Self::Promote => "promote",
+            Self::Reproduce => "reproduce",
+            Self::Tmin => "tmin",
+        }
+    }
+
+    fn parse(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|operation| operation.name() == name)
+    }
+}
+
+const FUZZ_USAGE: &str = concat!(
+    "usage: fuzz run [--output NEW_PATH] [--corpus REVIEWED_PATH] ",
+    "[--profile smoke|extended|deep] [--targets NAME,...] [--seconds N] [--runs N] ",
+    "[--seed N] [--deadline-seconds N]",
+    " | fuzz <replay|minimize> BUNDLE TARGET --output NEW_PATH",
+    " | fuzz <reproduce|tmin> BUNDLE TARGET ARTIFACT_SHA256 --output NEW_PATH",
+    " | fuzz promote BUNDLE TARGET --output NEW_PATH --reviewed-sha256 HASH",
+);
 
 struct Request {
-    operation: String,
+    operation: Operation,
     source: Option<PathBuf>,
     target: Option<String>,
     artifact: Option<String>,
@@ -210,10 +297,11 @@ struct Request {
 
 impl Request {
     fn parse(arguments: &[String]) -> Result<Self, String> {
-        let usage = "usage: fuzz run [--output NEW_PATH] [--corpus REVIEWED_PATH] [--profile smoke|extended|deep] [--targets NAME,...] [--seconds N] [--runs N] [--seed N] [--deadline-seconds N] | fuzz <replay|minimize> BUNDLE TARGET --output NEW_PATH | fuzz <reproduce|tmin> BUNDLE TARGET ARTIFACT_SHA256 --output NEW_PATH | fuzz promote BUNDLE TARGET --output NEW_PATH --reviewed-sha256 HASH";
+        let usage = FUZZ_USAGE;
         let (operation, rest) = arguments.split_first().ok_or(usage)?;
+        let operation = Operation::parse(operation).ok_or(usage)?;
         let mut request = Self {
-            operation: operation.clone(),
+            operation,
             source: None,
             target: None,
             artifact: None,
@@ -227,15 +315,19 @@ impl Request {
             seed: None,
             deadline: None,
         };
-        let rest = match operation.as_str() {
-            "run" => rest,
-            "replay" | "minimize" | "promote" | "reproduce" | "tmin" => {
+        let rest = match operation {
+            Operation::Run => rest,
+            Operation::Replay
+            | Operation::Minimize
+            | Operation::Promote
+            | Operation::Reproduce
+            | Operation::Tmin => {
                 let [source, target, rest @ ..] = rest else {
                     return Err(usage.into());
                 };
                 request.source = Some(PathBuf::from(source));
                 request.target = Some(target.clone());
-                if matches!(operation.as_str(), "reproduce" | "tmin") {
+                if matches!(operation, Operation::Reproduce | Operation::Tmin) {
                     let [artifact, rest @ ..] = rest else {
                         return Err(usage.into());
                     };
@@ -248,26 +340,25 @@ impl Request {
                     rest
                 }
             }
-            _ => return Err(usage.into()),
         };
         if rest.len() % 2 != 0 {
             return Err(usage.into());
         }
         for option in rest.chunks_exact(2) {
             match option[0].as_str() {
-                "--profile" if operation == "run" && request.profile.is_none() => {
+                "--profile" if operation == Operation::Run && request.profile.is_none() => {
                     request.profile = Some(Profile::parse(&option[1])?);
                 }
-                "--targets" if operation == "run" && request.selected.is_none() => {
+                "--targets" if operation == Operation::Run && request.selected.is_none() => {
                     request.selected = Some(profiles::targets(&option[1])?);
                 }
-                "--seconds" if operation == "run" && request.seconds.is_none() => {
+                "--seconds" if operation == Operation::Run && request.seconds.is_none() => {
                     request.seconds = Some(profiles::bounded(&option[1], 600, "seconds")?);
                 }
-                "--runs" if operation == "run" && request.runs.is_none() => {
+                "--runs" if operation == Operation::Run && request.runs.is_none() => {
                     request.runs = Some(profiles::bounded(&option[1], 1_000_000, "runs")?);
                 }
-                "--seed" if operation == "run" && request.seed.is_none() => {
+                "--seed" if operation == Operation::Run && request.seed.is_none() => {
                     request.seed =
                         Some(profiles::bounded(&option[1], u64::from(u32::MAX), "seed")?);
                 }
@@ -278,11 +369,11 @@ impl Request {
                 "--output" if request.output.is_none() => {
                     request.output = Some(PathBuf::from(&option[1]));
                 }
-                "--corpus" if operation == "run" && request.reviewed.is_none() => {
+                "--corpus" if operation == Operation::Run && request.reviewed.is_none() => {
                     request.reviewed = Some(PathBuf::from(&option[1]));
                 }
                 "--reviewed-sha256"
-                    if operation == "promote"
+                    if operation == Operation::Promote
                         && request.reviewed_hash.is_none()
                         && valid_hash(&option[1]) =>
                 {
@@ -291,15 +382,16 @@ impl Request {
                 _ => return Err(usage.into()),
             }
         }
-        if operation != "run" && request.output.is_none()
-            || operation == "promote" && request.reviewed_hash.is_none()
+        if operation != Operation::Run && request.output.is_none()
+            || operation == Operation::Promote && request.reviewed_hash.is_none()
         {
             return Err(usage.into());
         }
         Ok(request)
     }
     fn normalized(&self, outer: Deadline, deadline: Deadline) -> Value {
-        let targets = if self.operation == "run" {
+        let run = self.operation == Operation::Run;
+        let targets = if run {
             TARGETS
                 .iter()
                 .filter(|target| {
@@ -313,15 +405,47 @@ impl Request {
             self.target.iter().cloned().collect()
         };
         let local_seconds = self.deadline.or(self.profile.map(|_| 7200));
-        json!({"operation":self.operation,"targets":targets,
-            "profile":if self.operation=="run" {self.profile.unwrap_or(Profile::Smoke).record()} else {Value::Null},
-            "profile_source":if self.operation!="run" {"saved-target-manifest"} else if self.profile.is_some() {"explicit-profile"} else {"legacy-smoke-default"},
-            "limit_overrides":{"runs":self.runs,"seconds":self.seconds,"seed":self.seed},
-            "limit_source":if self.operation!="run" {"saved-target-manifest"} else if self.profile.is_some() {"profile-defaults-and-explicit-overrides"} else {"legacy-environment-and-explicit-overrides"},
-            "wrapper_deadline":{"requested_seconds":self.deadline,"local_seconds":local_seconds,
-                "local_source":if self.deadline.is_some() {"explicit-option"} else if self.profile.is_some() {"profile-default"} else {"unbounded-legacy-default"},
-                "inherited_at_start":outer.snapshot(),"effective_at_start":deadline.snapshot(),
-                "replay_policy":"fresh invocation deadline; saved elapsed wall-clock budget is not reused"}})
+        let profile = if run {
+            self.profile.unwrap_or(Profile::Smoke).record()
+        } else {
+            Value::Null
+        };
+        let (profile_source, limit_source) = if !run {
+            ("saved-target-manifest", "saved-target-manifest")
+        } else if self.profile.is_some() {
+            (
+                "explicit-profile",
+                "profile-defaults-and-explicit-overrides",
+            )
+        } else {
+            (
+                "legacy-smoke-default",
+                "legacy-environment-and-explicit-overrides",
+            )
+        };
+        let local_source = if self.deadline.is_some() {
+            "explicit-option"
+        } else if self.profile.is_some() {
+            "profile-default"
+        } else {
+            "unbounded-legacy-default"
+        };
+        json!({
+            "operation": self.operation.name(),
+            "targets": targets,
+            "profile": profile,
+            "profile_source": profile_source,
+            "limit_overrides": {"runs": self.runs, "seconds": self.seconds, "seed": self.seed},
+            "limit_source": limit_source,
+            "wrapper_deadline": {
+                "requested_seconds": self.deadline,
+                "local_seconds": local_seconds,
+                "local_source": local_source,
+                "inherited_at_start": outer.snapshot(),
+                "effective_at_start": deadline.snapshot(),
+                "replay_policy": "fresh invocation deadline; saved elapsed wall-clock budget is not reused",
+            },
+        })
     }
 
     fn limits(&self) -> Result<Limits, String> {
@@ -364,7 +488,7 @@ fn execute(
     private::json(
         &bundle.path.join("bundle.json"),
         &json!({
-            "schema_version": 1, "id": bundle.id, "state": "preparing", "operation": request.operation, "request": invocation,
+            "schema_version": 1, "id": bundle.id, "state": "preparing", "operation": request.operation.name(), "request": invocation,
         }),
     )?;
     let root = fs::canonicalize(root).map_err(|error| error.to_string())?;
@@ -378,10 +502,10 @@ fn execute(
         &bundle.path.join("bundle.json"),
         &json!({
             "schema_version": 1, "id": bundle.id, "state": "running",
-            "operation": request.operation, "identity": identity, "request": invocation,
+            "operation": request.operation.name(), "identity": identity, "request": invocation,
         }),
     )?;
-    if request.operation == "run" {
+    if request.operation == Operation::Run {
         build(&root, &preparation, deadline)?;
         run_targets(&root, bundle, request, deadline, invocation, &identity)?;
     } else {
@@ -404,12 +528,12 @@ fn execute(
             return Err("saved fuzz environment is stale or incompatible".into());
         }
         let limits = Limits::from_record(&record)?;
-        if request.operation == "replay"
+        if request.operation == Operation::Replay
             && !matches!(record["operation"].as_str(), Some("run" | "replay"))
         {
             return Err("campaign replay requires a run or replay bundle; use the recorded artifact for reproduce/tmin".into());
         }
-        if request.operation == "promote" {
+        if request.operation == Operation::Promote {
             corpus::promote(
                 &source.join(target.name).join("final-corpus"),
                 &bundle.path,
@@ -444,7 +568,7 @@ fn execute(
     private::json(
         &bundle.path.join("bundle.json"),
         &json!({
-            "schema_version": 1, "id": bundle.id, "state": "success", "operation": request.operation, "identity": identity, "request": invocation,
+            "schema_version": 1, "id": bundle.id, "state": "success", "operation": request.operation.name(), "identity": identity, "request": invocation,
         }),
     )
 }
@@ -591,7 +715,7 @@ pub(crate) fn observe_identity(
         directory,
         "rustc",
         "rustc",
-        &[format!("+{}", crate::FUZZ_TOOLCHAIN), "-vV".into()],
+        &[format!("+{}", FUZZ_TOOLCHAIN), "-vV".into()],
         timeout,
         deadline,
     )?;
@@ -603,7 +727,7 @@ pub(crate) fn observe_identity(
         &[
             "which".into(),
             "--toolchain".into(),
-            crate::FUZZ_TOOLCHAIN.into(),
+            FUZZ_TOOLCHAIN.into(),
             "rustc".into(),
         ],
         timeout,
@@ -614,7 +738,7 @@ pub(crate) fn observe_identity(
         directory,
         "cargo",
         "cargo",
-        &[format!("+{}", crate::FUZZ_TOOLCHAIN), "-vV".into()],
+        &[format!("+{}", FUZZ_TOOLCHAIN), "-vV".into()],
         timeout,
         deadline,
     )?;
@@ -627,7 +751,7 @@ pub(crate) fn observe_identity(
         timeout,
         deadline,
     )?;
-    if fuzz.trim() != crate::CARGO_FUZZ_VERSION {
+    if fuzz.trim() != CARGO_FUZZ_VERSION {
         return Err("cargo-fuzz version drift".into());
     }
     let host = rustc
@@ -650,7 +774,7 @@ pub(crate) fn observe_identity(
         "revision": revision.trim(), "source_tree_sha256": sha256_bytes(&serde_json::to_vec(&sources).map_err(|error| error.to_string())?),
         "locks": locks, "rules_sha256": sha256_file(&root.join("crates/rustleaks-core/default/gitleaks.toml"))?,
         "rustc": rustc, "rustc_binary_sha256": sha256_file(Path::new(compiler_path.trim()))?,
-        "cargo": cargo, "cargo_fuzz": fuzz.trim(), "toolchain": crate::FUZZ_TOOLCHAIN,
+        "cargo": cargo, "cargo_fuzz": fuzz.trim(), "toolchain": FUZZ_TOOLCHAIN,
         "host": host, "sanitizer": "address", "trace_compares": false,
         "environment_policy": "clear except PATH HOME CARGO_HOME RUSTUP_HOME TMPDIR; offline Cargo; LC_ALL=C; umask=077",
     }))
@@ -704,7 +828,7 @@ fn build(root: &Path, directory: &Path, deadline: Deadline) -> Result<(), String
             &format!("check-{workspace}"),
             "cargo",
             &[
-                format!("+{}", crate::FUZZ_TOOLCHAIN),
+                format!("+{}", FUZZ_TOOLCHAIN),
                 "check".into(),
                 "--locked".into(),
                 "--offline".into(),
@@ -811,7 +935,7 @@ fn campaign(
     private::json(
         &directory.join("manifest.json"),
         &json!({
-            "schema_version": 1, "target": target.name, "operation": request.operation,
+            "schema_version": 1, "target": target.name, "operation": request.operation.name(),
             "environment": environment, "outcome": "preparing",
             "limits": {"runs": limits.runs, "seconds": limits.seconds, "seed": limits.seed},
         }),
@@ -837,7 +961,7 @@ fn campaign(
         private::directory(path)?;
     }
     if let Some((source, record)) = saved {
-        let (name, inventory) = if request.operation == "minimize" {
+        let (name, inventory) = if request.operation == Operation::Minimize {
             if record["outcome"] != "success" {
                 return Err("corpus minimization requires a successful campaign".into());
             }
@@ -854,7 +978,7 @@ fn campaign(
         }
     }
     let initial_inventory = corpus::inventory(&initial, target.max_len)?;
-    if request.operation != "minimize" {
+    if request.operation != Operation::Minimize {
         corpus::copy(&initial, &working, target.max_len)?;
     }
     private::write(
@@ -862,7 +986,7 @@ fn campaign(
         &fs::read(&dictionary).map_err(|error| error.to_string())?,
     )?;
     let mut inputs = vec![working.clone()];
-    if request.operation == "minimize" {
+    if request.operation == Operation::Minimize {
         inputs.push(initial.clone());
     }
     if let Some(hash) = &request.artifact {
@@ -892,10 +1016,10 @@ fn campaign(
         &directory,
         &inputs,
         limits,
-        &request.operation,
+        request.operation,
         environment["host"].as_str().ok_or("missing fuzz host")?,
     );
-    let mut record = json!({"schema_version": 1, "target": target.name, "operation": request.operation, "profile": profile.record(),
+    let mut record = json!({"schema_version": 1, "target": target.name, "operation": request.operation.name(), "profile": profile.record(),
         "identity": identity, "limits": {"runs": limits.runs, "seconds": limits.seconds, "seed": limits.seed,
             "timeout_seconds": 5, "rss_limit_mb": 2048, "max_len": target.max_len, "log_bytes": process::LOG_LIMIT},
         "program": "cargo", "arguments": arguments, "initial_corpus": initial_inventory,
@@ -997,11 +1121,11 @@ fn arguments(
     directory: &Path,
     inputs: &[PathBuf],
     limits: Limits,
-    operation: &str,
+    operation: Operation,
     host: &str,
 ) -> Vec<String> {
     let mut arguments = vec![
-        format!("+{}", crate::FUZZ_TOOLCHAIN),
+        format!("+{FUZZ_TOOLCHAIN}"),
         "fuzz".into(),
         "run".into(),
         "--fuzz-dir".into(),
@@ -1026,7 +1150,7 @@ fn arguments(
         "--".into(),
         format!(
             "-runs={}",
-            if operation == "reproduce" {
+            if operation == Operation::Reproduce {
                 1
             } else {
                 limits.runs
@@ -1044,17 +1168,17 @@ fn arguments(
     ]);
     // libFuzzer's crash minimizer sets its input limit from the validated
     // reproducer and asserts that -max_len has not already initialized it.
-    if operation != "tmin" {
+    if operation != Operation::Tmin {
         arguments.push(format!("-max_len={}", target.max_len));
     }
-    if operation == "minimize" {
+    if operation == Operation::Minimize {
         arguments.push("-merge=1".into());
         arguments.push(format!(
             "-merge_control_file={}",
             directory.join("merge-control").display()
         ));
     }
-    if operation == "tmin" {
+    if operation == Operation::Tmin {
         arguments.push("-minimize_crash=1".into());
         arguments.push(format!(
             "-exact_artifact_path={}",

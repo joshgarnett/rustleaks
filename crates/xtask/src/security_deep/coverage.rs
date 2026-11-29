@@ -38,7 +38,7 @@ pub(super) fn collect(
         &[
             "which".into(),
             "--toolchain".into(),
-            crate::FUZZ_TOOLCHAIN.into(),
+            crate::fuzzing::FUZZ_TOOLCHAIN.into(),
             "rustc".into(),
         ],
         deadline,
@@ -127,7 +127,7 @@ pub(super) fn collect(
     let artifacts = directory.join("artifacts");
     private::directory(&artifacts)?;
     let arguments = vec![
-        format!("+{}", crate::FUZZ_TOOLCHAIN),
+        format!("+{}", crate::fuzzing::FUZZ_TOOLCHAIN),
         "fuzz".into(),
         "coverage".into(),
         "--fuzz-dir".into(),
@@ -203,9 +203,19 @@ pub(super) fn collect(
     if totals.is_empty() || totals.iter().any(Value::is_null) {
         return Err("LLVM coverage omitted totals".into());
     }
-    Ok(Step::pass(
-        json!({"scope":"source coverage of deterministic hash-sorted corpus subset; sanitizer none; separate from ASan campaign feedback","corpus_inputs":original_count.min(MAX_COVERAGE_INPUTS),"corpus_inputs_omitted":original_count.saturating_sub(MAX_COVERAGE_INPUTS),"totals":totals,"profdata_sha256":sha256_file(&data)?,"summary_sha256":sha256_file(&directory.join("summary/stdout.log"))?,"binary_sha256":sha256_file(&binary)?,"llvm_cov_sha256":sha256_file(&cov)?,"llvm_profdata_sha256":sha256_file(&profdata)?,"private_output_limit_bytes":MAX_PRIVATE_BYTES,"detailed_file_scope":"per-file and codec source records retained in private LLVM summary; no codec reach inferred from normal tests"}),
-    ))
+    Ok(Step::pass(json!({
+        "scope": "source coverage of deterministic hash-sorted corpus subset; sanitizer none; separate from ASan campaign feedback",
+        "corpus_inputs": original_count.min(MAX_COVERAGE_INPUTS),
+        "corpus_inputs_omitted": original_count.saturating_sub(MAX_COVERAGE_INPUTS),
+        "totals": totals,
+        "profdata_sha256": sha256_file(&data)?,
+        "summary_sha256": sha256_file(&directory.join("summary/stdout.log"))?,
+        "binary_sha256": sha256_file(&binary)?,
+        "llvm_cov_sha256": sha256_file(&cov)?,
+        "llvm_profdata_sha256": sha256_file(&profdata)?,
+        "private_output_limit_bytes": MAX_PRIVATE_BYTES,
+        "detailed_file_scope": "per-file and codec source records retained in private LLVM summary; no codec reach inferred from normal tests",
+    })))
 }
 
 fn workspace(target: &str) -> Result<&'static str, String> {

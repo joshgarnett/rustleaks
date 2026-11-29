@@ -219,27 +219,8 @@ fn read_input(path: &Path, input: &Input) -> Result<Vec<u8>, String> {
 }
 
 fn read_limited_regular(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
-    let metadata = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
-    if !metadata.is_file() || metadata.len() > limit {
-        return Err(format!(
-            "source material is not a regular file within its size limit: {}",
-            path.display()
-        ));
-    }
-    let mut bytes = Vec::new();
-    fs::File::open(path)
-        .map_err(|error| error.to_string())?
-        .take(
-            limit
-                .checked_add(1)
-                .ok_or("source material limit overflow")?,
-        )
-        .read_to_end(&mut bytes)
-        .map_err(|error| error.to_string())?;
-    if u64::try_from(bytes.len()).map_err(|error| error.to_string())? > limit {
-        return Err("source material grew beyond its size limit".into());
-    }
-    Ok(bytes)
+    crate::files::read_bounded(path, limit)
+        .map_err(|error| format!("corresponding-source material: {error}"))
 }
 
 fn check_digest(bytes: &[u8], expected: &str, path: &str) -> Result<(), String> {
@@ -1026,10 +1007,7 @@ mod tests {
         use std::io::Write as _;
 
         fn gzip(bytes: &[u8]) -> Vec<u8> {
-            let mut encoder = flate2::GzBuilder::new()
-                .mtime(0)
-                .operating_system(255)
-                .write(Vec::new(), flate2::Compression::best());
+            let mut encoder = crate::files::deterministic_gzip(Vec::new());
             encoder.write_all(bytes).unwrap();
             encoder.finish().unwrap()
         }
