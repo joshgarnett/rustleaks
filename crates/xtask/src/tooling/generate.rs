@@ -3,11 +3,8 @@ use std::path::Path;
 
 /// Generator targets accepted by [`run`]. The documentation command check
 /// reads this list, and a unit test keeps it in step with the dispatch.
-pub(crate) const GENERATE_TARGETS: &[&str] = &[
-    "core-assets",
-    "archive-fuzz-seeds",
-    "regex-fuzz-seeds",
-];
+pub(crate) const GENERATE_TARGETS: &[&str] =
+    &["core-assets", "archive-fuzz-seeds", "regex-fuzz-seeds"];
 
 pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
     match args {
