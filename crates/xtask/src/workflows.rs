@@ -2098,6 +2098,13 @@ mod tests {
 
     const PIN: &str = "d23441a48e516b6c34aea4fa41551a30e30af803";
 
+    /// The policy of every workflow, the setup action and the Dependabot
+    /// configuration, on the files of this repository.
+    #[test]
+    fn repository_workflows_follow_the_policy() {
+        super::check(&crate::workspace_root().unwrap()).unwrap();
+    }
+
     #[test]
     fn accepts_local_actions_and_immutable_external_actions() {
         let source = format!(
