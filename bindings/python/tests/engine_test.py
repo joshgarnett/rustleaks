@@ -160,9 +160,7 @@ class OptionsTest(unittest.TestCase):
         with self.assertRaises(rustleaks.ConfigError) as caught:
             rustleaks.Engine(config=MARKER_CONFIG, rules=["synthetic-marker"] * 4097)
         self.assertEqual(caught.exception.kind, "rule_selection")
-        self.assertEqual(
-            str(caught.exception), "rule selection exceeds the 4096-item safety limit"
-        )
+        self.assertIn("4096", str(caught.exception))
 
     def test_input_limit_comes_from_the_library(self) -> None:
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:

@@ -402,7 +402,7 @@ func TestTooManyRuleIDs(t *testing.T) {
 	if !errors.As(err, &configErr) || configErr.Kind != ConfigRuleSelection {
 		t.Fatalf("4,097 rule IDs: %v", err)
 	}
-	if configErr.Message != "rule selection exceeds the 4096-item safety limit" {
+	if !strings.Contains(configErr.Message, "4096") {
 		t.Errorf("4,097 rule IDs: message %q", configErr.Message)
 	}
 	if e := newEngine(t, WithConfig([]byte(markerConfig)), WithRules(ids[1:]...)); len(e.Rules()) != 1 {

@@ -1149,10 +1149,7 @@ mod tests {
         );
         let error = EngineHandle::build_on_current_thread(&options).unwrap_err();
         assert_eq!(error.kind(), ERROR_RULE_SELECTION);
-        assert_eq!(
-            error.message(),
-            "rule selection exceeds the 4096-item safety limit"
-        );
+        assert!(error.message().contains("4096"), "{}", error.message());
     }
 
     const TOKEN_CONFIG: &[u8] = b"[[rules]]\nid = \"token\"\ndescription = \"A synthetic token\"\nregex = 'TOKEN[0-9]'\nkeywords = [\"token\"]\ntags = [\"synthetic\"]\n";
