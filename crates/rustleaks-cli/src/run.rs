@@ -401,8 +401,12 @@ fn attach_links(
                 match metadata.link_length(&finding) {
                     Ok(Some(length)) if status.admit_link(profile, length) => {}
                     Ok(_) => return finding,
-                    Err(_) => {
+                    Err(error) => {
                         status.reason = CompletionReason::MetadataFailure;
+                        setup.log_level.warn(
+                            stderr,
+                            format_args!("could not construct source link: {error}"),
+                        );
                         return finding;
                     }
                 }
