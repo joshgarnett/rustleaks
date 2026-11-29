@@ -1113,6 +1113,47 @@ impl<R: Read> Read for DecodeErrors<R> {
     }
 }
 
+/// Decodes one Brotli stream, and fails with
+/// [`io::ErrorKind::InvalidData`] when other bytes follow its end.
+///
+/// The decoder stops at the end of the stream. It checks for more bytes
+/// only on the next read, and only in its own buffer, so this reader also
+/// reads one byte from the input after it.
+pub(super) struct BrotliReader<R: Read> {
+    decoder: brotli_decompressor::Decompressor<R>,
+    ended: bool,
+}
+
+impl<R: Read> BrotliReader<R> {
+    pub(super) fn new(input: R, buffer_size: usize) -> Self {
+        Self {
+            decoder: brotli_decompressor::Decompressor::new(input, buffer_size),
+            ended: false,
+        }
+    }
+}
+
+impl<R: Read> Read for BrotliReader<R> {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        if self.ended || output.is_empty() {
+            return Ok(0);
+        }
+        let count = self.decoder.read(output)?;
+        if count == 0 {
+            let mut next = [0_u8; 1];
+            if self.decoder.read(&mut next).is_err() || self.decoder.get_mut().read(&mut next)? > 0
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "brotli stream is followed by other data",
+                ));
+            }
+            self.ended = true;
+        }
+        Ok(count)
+    }
+}
+
 /// Gives back the bytes already read from the start of a stream, then the
 /// rest of the stream.
 ///

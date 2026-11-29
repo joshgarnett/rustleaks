@@ -23,8 +23,9 @@ mod stream;
 
 use spool::{MEMORY_SPOOL_BYTES, Spool, SpoolError, SpoolGuard, file_reader};
 use stream::{
-    Body, Budget, DecodeErrors, Failure, FillInput, GzipReader, Inflater, LzipReader, MemberReader,
-    Metered, Prefixed, ReadErrors, ReadSeek, Replay, Walker, ZipCheck, ZstdBuffers, ZstdReader,
+    Body, BrotliReader, Budget, DecodeErrors, Failure, FillInput, GzipReader, Inflater, LzipReader,
+    MemberReader, Metered, Prefixed, ReadErrors, ReadSeek, Replay, Walker, ZipCheck, ZstdBuffers,
+    ZstdReader,
 };
 
 const KIB: usize = 1024;
@@ -1691,10 +1692,7 @@ fn with_codec<T>(
                 ));
             }
             let chained = (&first[..count]).chain(input);
-            use_reader(&mut DecodeErrors(brotli_decompressor::Decompressor::new(
-                chained,
-                COPY_BUFFER,
-            )))
+            use_reader(&mut DecodeErrors(BrotliReader::new(chained, COPY_BUFFER)))
         }
         Codec::Snappy | Codec::MinLz => {
             // These framed decoders work on whole inputs, so both the
@@ -2187,7 +2185,9 @@ fn codec_starts(codec: Codec, head: &[u8], whole: bool) -> bool {
 
 /// Whether `head` starts a Brotli stream. Brotli has no magic number, so
 /// the decoder reads `head`, and it starts a stream when the decoder does
-/// not fail on it. `whole` says that `head` holds the whole input.
+/// not fail on it. A stream that ends in `head` must be followed by no other
+/// bytes: some single bytes, such as `;` and odd digits, are a whole empty
+/// stream. `whole` says that `head` holds the whole input.
 fn brotli_starts(head: &[u8], whole: bool) -> bool {
     /// Most bytes decoded from `head`; more show that it is Brotli.
     const MAX_OUTPUT: usize = 64 * KIB;
@@ -2213,7 +2213,7 @@ fn brotli_starts(head: &[u8], whole: bool) -> bool {
     if head[0] == BROTLI_LARGE_WINDOW_HEADER {
         return true;
     }
-    let mut decoder = brotli_decompressor::Decompressor::new(HeadInput(head), HEAD_BYTES);
+    let mut decoder = BrotliReader::new(HeadInput(head), HEAD_BYTES);
     let mut output = [0_u8; 4 * KIB];
     let mut decoded = 0_usize;
     while decoded < MAX_OUTPUT {
@@ -2722,6 +2722,45 @@ mod tests {
             check_lz4_frames(&version),
             Err("unsupported LZ4 frame version")
         );
+    }
+
+    #[test]
+    fn brotli_needs_no_bytes_after_the_stream_end() {
+        // A stored block of `body`, then an empty last block.
+        let stream = |body: &[u8]| {
+            let header = (u32::try_from(body.len() - 1).unwrap() << 4) | (1 << 20);
+            [&header.to_le_bytes()[..3], body, b"\x03"].concat()
+        };
+        let short = stream(b"hello");
+        let long = stream(&[b'x'; 600]);
+        let followed = |stream: &[u8]| [stream, b"; more text\n"].concat();
+
+        // Each of these bytes is a whole empty stream.
+        for byte in *b"3579;=?" {
+            assert!(brotli_starts(&[byte], true), "{byte}");
+            let text = [&[byte][..], b" settings\n"].concat();
+            assert!(!brotli_starts(&text, true), "{byte}");
+            assert!(!brotli_starts(&text, false), "{byte}");
+        }
+        assert!(brotli_starts(&short, true));
+        assert!(!brotli_starts(&followed(&short), true));
+        // A stream that ends after the first bytes is decoded, and bytes
+        // after it are a decode failure.
+        assert!(brotli_starts(&followed(&long)[..HEAD_BYTES], false));
+        let cancellation = crate::CancellationToken::new();
+        let decoded = |input: &[u8]| decode_codec(Codec::Brotli, input, 1 << 20, &cancellation);
+        assert!(decoded(&short).is_ok_and(|bytes| bytes == b"hello"));
+        assert!(decoded(&long).is_ok_and(|bytes| bytes == [b'x'; 600]));
+        assert!(matches!(
+            decoded(&followed(&long)),
+            Err(DecodeFailure::Decode(message))
+                if message == "brotli stream is followed by other data"
+        ));
+        assert!(matches!(
+            decoded(&followed(&short)),
+            Err(DecodeFailure::Decode(message))
+                if message == "brotli stream is followed by other data"
+        ));
     }
 
     #[test]

@@ -298,7 +298,10 @@ text file such as `deploy.target.yml` (`.tar`) or `app.browser.js` (`.br`)
 is scanned for secrets. Binary content is still skipped, as at depth 0.
 
 - Brotli has no signature. A `.br` file is read as Brotli unless decoding
-  its first 512 bytes fails.
+  its first 512 bytes fails, or a Brotli stream ends in them and other
+  bytes follow it. Some single bytes, such as `;`, are a whole Brotli
+  stream, so a text file that starts with one is still scanned as text.
+  Other bytes after a longer Brotli stream give a decode warning.
 - Below the depth limit, a ZIP or RAR file whose signature comes after
   other data, such as a self-extracting program, is still opened. It is
   scanned as a plain file only when it cannot be opened.

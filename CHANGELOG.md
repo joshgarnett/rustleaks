@@ -60,8 +60,11 @@ Check these changes before you upgrade:
   archive or decode warning and was not scanned, and a complete scan was
   incomplete. So scans can report more findings. A file that starts like
   its format and is damaged later still gives a warning. An empty file
-  with an archive name no longer gives a warning. See
-  [Archives](docs/user/configuration.md#archives).
+  with an archive name no longer gives a warning. Brotli has no signature,
+  so a `.br` file is read as Brotli when its first 512 bytes decode and no
+  other bytes follow a stream that ends in them. Other bytes after a longer
+  Brotli stream give a decode warning. Before, they were skipped without
+  one. See [Archives](docs/user/configuration.md#archives).
 - TAR members whose path is in a PAX extended header, such as paths longer
   than 100 bytes or paths that are not ASCII, are reported under their full
   path. Python's `tarfile`, bsdtar and Go write such paths. A PAX `size`
