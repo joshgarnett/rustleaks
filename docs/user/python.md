@@ -14,7 +14,39 @@ safe logging, examples, common mistakes, install problems and licenses.
 To build the package from a checkout of this repository, see [Building the
 packages](../dev/testing.md#building-the-packages).
 
-## Install problems
+## Sections of the package README
 
-See [Install problems](../../bindings/python/README.md#install-problems) in
-the package README.
+Published package pages link to the headings below, so keep them. Each one
+points to the same section of the package README.
+
+### Requirements
+
+See [Requirements](../../bindings/python/README.md#requirements).
+
+### Install
+
+See [Install](../../bindings/python/README.md#install).
+
+### Bytes, text and offsets
+
+See [Bytes, text and offsets](../../bindings/python/README.md#bytes-text-and-offsets).
+
+### Scanning files and folders
+
+See [Scanning files and folders](../../bindings/python/README.md#scanning-files-and-folders).
+
+### Errors
+
+See [Errors](../../bindings/python/README.md#errors).
+
+### Budgets, timeouts and cancellation
+
+See [Budgets, timeouts and cancellation](../../bindings/python/README.md#budgets-timeouts-and-cancellation).
+
+### Logging findings safely
+
+See [Logging findings safely](../../bindings/python/README.md#logging-findings-safely).
+
+### Install problems
+
+See [Install problems](../../bindings/python/README.md#install-problems).
