@@ -55,7 +55,10 @@ linked at runtime. Reviewed runtime groups record their source identities and
 targets. The root `LICENSE` and `NOTICE` keep their project meaning.
 
 The notice sources are in `release/notice-inputs/`. The generated catalog and
-notice copies are in `release/licenses/`. Regenerate and check them with:
+the copies of the package notices are in `release/licenses/`. Runtime notices
+are not copied there: a bundle takes them from
+`release/notice-inputs/runtime/`, at the same `licenses/runtime/` paths.
+Regenerate and check the catalog with:
 
 ```sh
 cargo xtask release-artifact notices

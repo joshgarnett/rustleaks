@@ -91,7 +91,14 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
             "package notice supplements contain stale or unselected package versions".into(),
         );
     }
-    for record in runtime_records(&runtime, &|path| read_regular(root, path), &mut files)? {
+    // Runtime notices are read from their reviewed inputs when a bundle is
+    // built, so the generated tree holds only the index and package notices.
+    let runtime_records = runtime_records(
+        &runtime,
+        &|path| read_regular(root, path),
+        &mut BTreeMap::new(),
+    )?;
+    for record in runtime_records {
         let id = string(&record, "id")?.to_owned();
         if records.insert(id.clone(), record).is_some() {
             return Err(format!("duplicate notice component {id}"));
@@ -659,7 +666,8 @@ pub(super) fn load(root: &Path, target: &str, commit: Option<&str>) -> Result<Bu
     if index["runtime_target_coverage"] != runtime["target_coverage"] {
         return Err("generated runtime target coverage differs from reviewed inputs".into());
     }
-    let expected_runtime = runtime_records(&runtime, &read, &mut BTreeMap::new())?
+    let mut runtime_files = BTreeMap::new();
+    let expected_runtime = runtime_records(&runtime, &read, &mut runtime_files)?
         .into_iter()
         .map(|record| Ok((string(&record, "id")?.to_owned(), record)))
         .collect::<Result<BTreeMap<_, _>, String>>()?;
@@ -703,7 +711,16 @@ pub(super) fn load(root: &Path, target: &str, commit: Option<&str>) -> Result<Bu
                     "notice catalog contains invalid or conflicting archive path {path}"
                 ));
             }
-            let bytes = read(&format!("release/{path}"))?;
+            let bytes = match path
+                .strip_prefix("licenses/")
+                .filter(|path| path.starts_with("runtime/"))
+            {
+                Some(runtime_path) => runtime_files
+                    .get(runtime_path)
+                    .cloned()
+                    .ok_or_else(|| format!("runtime notice {path} has no reviewed input"))?,
+                None => read(&format!("release/{path}"))?,
+            };
             verify_digest(&bytes, string(document, "sha256")?, path)?;
             files.insert(path.to_owned(), bytes);
         }
