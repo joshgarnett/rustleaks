@@ -20,6 +20,5 @@ pub(crate) use support::WORKFLOWS;
 pub(crate) use support::{
     ScopedTempDir, absolute_path, command_output, command_status_with_timeout, deterministic_gzip,
     file_url, first_difference, hex_lower, is_inside, le_u16, le_u32, le_u64, read_bounded,
-    read_toml, sha256_bytes, sha256_file, slash_path, terminate_process_tree, wait_with_deadline,
-    workflow_files,
+    read_toml, sha256_bytes, sha256_file, slash_path, terminate_process_tree, workflow_files,
 };

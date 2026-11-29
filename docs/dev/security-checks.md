@@ -170,7 +170,7 @@ a vulnerability.
 
 ### Process cleanup
 
-The fuzz, security and performance tools run children in process groups on
+The fuzz and security tools run children in process groups on
 Unix. Every exit, including success, sends the group a termination signal and
 reaps the direct child.
 

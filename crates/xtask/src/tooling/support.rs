@@ -197,7 +197,7 @@ pub(crate) fn wait_for_child_with_timeout(
 
 /// Waits for `child` to exit. After `timeout`, kills and reaps the child and
 /// returns `Ok(None)`.
-pub(crate) fn wait_with_deadline(
+fn wait_with_deadline(
     child: &mut impl TimeoutChild,
     timeout: Duration,
     label: &str,

@@ -772,12 +772,6 @@ const RECIPES: &[&str] = &[
     "fuzz-build",
     "fuzz-smoke",
     "package-check",
-    "perf-calibrate",
-    "perf-check",
-    "perf-fixtures",
-    "perf-profile",
-    "perf-report",
-    "perf-representative",
     "perf-run",
     "quality-eval",
     "release-dry-run",
@@ -972,9 +966,9 @@ mod tests {
                 "`ci: docs-check` runs",
             ),
             (
-                "[unix]\n[positional-arguments]\nperf-report",
-                "[positional-arguments]\nperf-report",
-                "perf-report *arguments:` forwards",
+                "[unix]\n[positional-arguments]\ncompare *arguments",
+                "[positional-arguments]\ncompare *arguments",
+                "compare *arguments:` forwards",
             ),
             ("test-go:", "test-golang:", "public just recipes differ"),
         ] {
@@ -985,8 +979,8 @@ mod tests {
         }
         // The two attributes can also share one line.
         let combined = justfile.replacen(
-            "[unix]\n[positional-arguments]\nperf-report",
-            "[unix, positional-arguments]\nperf-report",
+            "[unix]\n[positional-arguments]\ncompare *arguments",
+            "[unix, positional-arguments]\ncompare *arguments",
             1,
         );
         assert_ne!(combined, justfile);

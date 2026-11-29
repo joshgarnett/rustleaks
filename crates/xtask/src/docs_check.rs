@@ -1348,7 +1348,6 @@ fn xtask_problems(prefix: &str, arguments: &[&str]) -> Vec<String> {
             .collect(),
         "pins" => crate::pins::PINS_SUBCOMMANDS.to_vec(),
         "generate" => crate::tooling::GENERATE_TARGETS.to_vec(),
-        "perf" => crate::command_names(crate::PERF_COMMANDS),
         "fuzz" => crate::fuzzing::Operation::ALL
             .iter()
             .map(|operation| operation.name())
@@ -1866,7 +1865,7 @@ mod tests {
             test:\n    echo test\n\
             check: docs-check\n    echo check\n\
             [positional-arguments]\n\
-            perf-fixtures *arguments:\n    echo \"$@\"\n\
+            compare *arguments:\n    echo \"$@\"\n\
             build target='x':\n    echo\n\
             @quiet:\n    echo\n\
             [private]\n\
@@ -1875,18 +1874,10 @@ mod tests {
             hidden-too:\n    echo\n\
             _helper:\n    echo\n";
         let parsed = justfile_recipes(justfile);
-        let expected = [
-            "build",
-            "check",
-            "doctor",
-            "perf-fixtures",
-            "quiet",
-            "t",
-            "test",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<BTreeSet<_>>();
+        let expected = ["build", "check", "compare", "doctor", "quiet", "t", "test"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>();
         assert_eq!(parsed, expected);
     }
 
@@ -1932,7 +1923,7 @@ mod tests {
         let root = crate::workspace_root().unwrap();
         let justfile = fs::read_to_string(root.join("justfile")).unwrap();
         let parsed = justfile_recipes(&justfile);
-        for recipe in ["check", "docs-check", "doctor", "perf-fixtures", "test"] {
+        for recipe in ["check", "docs-check", "doctor", "perf-run", "test"] {
             assert!(parsed.contains(recipe), "missing {recipe}");
         }
         assert!(!parsed.contains("set"));
@@ -1976,7 +1967,7 @@ mod tests {
         assert!(command_problems("`cargo xtask fuzz [ARGS]`\n", &recipes).is_empty());
         assert!(
             command_problems(
-                "`bazelisk run //crates/xtask:xtask -- perf fixtures --check`\n",
+                "`bazelisk run //crates/xtask:xtask -- pins check`\n",
                 &recipes
             )
             .is_empty()
@@ -1986,8 +1977,8 @@ mod tests {
             ["names unknown xtask command `cargo xtask nope-check`"]
         );
         assert_eq!(
-            command_problems("`cargo xtask perf compare`\n", &recipes),
-            ["names unknown xtask perf target `cargo xtask perf compare`"]
+            command_problems("`cargo xtask pins compare`\n", &recipes),
+            ["names unknown xtask pins target `cargo xtask pins compare`"]
         );
     }
 
