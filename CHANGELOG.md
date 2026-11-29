@@ -2,6 +2,132 @@
 
 ## [Unreleased]
 
+Check these changes before you upgrade:
+
+- The native library of the Go, Python and Node.js packages has ABI number
+  3, so a package works only with the library of its own release. More
+  than 4,096 rule IDs still give a rule selection error
+  (`ConfigRuleSelection` in Go, `kind == "rule_selection"` in Python and
+  `kind` `"ruleSelection"` in Node.js). Its message now comes from the
+  engine and is the same in all three packages: "rule selection exceeds
+  the 4096-item safety limit".
+- Breaking change in the Go package: the `ConfigErrorKind` constants are
+  named after their type, like the other kind constants. Replace
+  `rustleaks.KindConfig` with `rustleaks.ConfigLoad` and
+  `rustleaks.KindRuleSelection` with `rustleaks.ConfigRuleSelection`. The
+  values and their `String` names do not change.
+- Breaking change in the Python package: `Engine.rules` is a property that
+  returns a tuple of `Rule` values. Replace `engine.rules()` with
+  `engine.rules`.
+- Breaking change in the Python package: `TextEncodingError` has a `field`
+  attribute that names the argument with the text that cannot be encoded:
+  `"text"`, `"path"`, `"config"` or `"rules[N]"` for the rule ID at index
+  N. Its constructor takes `field` as a third argument:
+  `TextEncodingError(message, position, field)`.
+- Breaking change in the Node.js package: the error constructors no longer
+  take a code or a termination. Use `new RustleaksError(message, options)`
+  and `new IncompleteScanError(message, details)`. Each class sets its own
+  `code`, and each `IncompleteScanError` class its `termination`.
+  `RustleaksError.code` has the new exported type `RustleaksErrorCode`
+  instead of `string`.
+- Breaking change in `rustleaks-core`: public items that nothing used are
+  removed. Use `NativeScanOutcome::scan` instead of `into_scan`,
+  `config::AllowlistSpec` instead of `config::RawAllowlist`,
+  `config::Condition` instead of `config::AllowlistCondition`, and
+  `rustleaks_core::model::Base64Mode` instead of
+  `rustleaks_core::Base64Mode`. `triage::REVIEW_SCHEMA_VERSION` is
+  removed. `triage::validate_records` is removed; `ReviewPolicy::review`
+  runs the same checks. `validation::github_classic_pat` and
+  `validation::OfflineAssessment` are removed; scans with
+  `NativeExtension::GithubClassicPatV1` report the same results as
+  `ExplanationReason::OfflineValidation` events.
+- Breaking change in `rustleaks-core`: `ConfigError`, `ConfigOrigin`,
+  `BaselineParseError`, `BaselineLoadError`, `IgnoreIssue` and `Base64Mode`
+  are `#[non_exhaustive]`, so a later release can add a variant. A `match`
+  on them outside the crate needs a wildcard arm. Their variants and fields
+  do not change.
+- Breaking change in `rustleaks-core`:
+  `NativePolicyError::InvalidNativePredicate` is a struct variant with a
+  `source` field. Match it as `InvalidNativePredicate { .. }`. When the
+  regex of a predicate does not compile, `source()` returns the regex
+  error.
+
+- With `--max-archive-depth` above 0, a file whose name contains an
+  archive or compressed-file suffix, but whose content does not start like
+  that format, is scanned as a plain file at every archive depth. Examples
+  are `deploy.target.yml`, `docker-compose.branch.yml` and a file under
+  `site.brand/` in a ZIP archive. Before, such a file gave a corrupt
+  archive or decode warning and was not scanned, and a complete scan was
+  incomplete. So scans can report more findings. A file that starts like
+  its format and is damaged later still gives a warning. An empty file
+  with an archive name no longer gives a warning. See
+  [Archives](docs/user/configuration.md#archives).
+- TAR members whose path is in a PAX extended header, such as paths longer
+  than 100 bytes or paths that are not ASCII, are reported under their full
+  path. Python's `tarfile`, bsdtar and Go write such paths. A PAX `size`
+  record sets the size of the member. The file path and fingerprint of
+  findings in such members change, so baseline and ignore file entries for
+  them need the new fingerprint. GNU long link names are no longer scanned
+  as if they were members.
+- A 7z archive that cannot be read gives a read warning with the system
+  error, and a cancelled scan of one stops as cancelled. Before, both gave
+  a corrupt archive warning.
+- In a `--complete-profile` scan with an `operation_issues` limit, the
+  warning for a worker panic is no longer dropped when source warnings fill
+  the limit.
+- `ReviewPolicy::review` in `rustleaks-core` no longer rejects two review
+  records as duplicates when they differ only in base64 mode.
+- `ResolverError::io_kind` in `rustleaks-core` returns the
+  `std::io::ErrorKind` of the I/O error that caused the error, and
+  `ResolverError::with_io_kind` sets it. `FileSystemResolver` and the CLI
+  set it, so a caller can tell a missing file from a permission error.
+- `BaselineParseError::Json` in `rustleaks-core` returns the JSON error
+  from `source()`. `ScanBudgetKind` implements `Display`, and
+  `ScanTermination` messages name the budget in words, such as "fragment
+  scan work units budget exceeded".
+- Report templates that use `now` or `date` fail when the template is
+  read, before the scan, like other unsupported functions. Templates have
+  no clock. Before, `{{ now | date "2006-01-02" }}` failed only after the
+  scan, and `{{ if now }}` was true.
+- `--report-format` ignores letter case and surrounding spaces also with
+  `--report-template`. Before, `-f TEMPLATE --report-template report.tmpl`
+  failed with "report format must be template".
+- A `--report-path` that names a folder fails before the scan starts, with
+  exit code 1. Before, it failed after the whole scan.
+- Clearer CLI errors. A template that cannot be read names the file and
+  the reason (`could not read template report.tmpl: ...`), and a template
+  over 1 MiB fails with `template file is larger than the 1 MiB limit`. An
+  unsupported template function reads `template does not support "env" at
+  byte 3`. A complete profile that cannot be opened names the file and the
+  reason. With `--complete-profile`, a source link that cannot be sized
+  logs the same warning as a link that cannot be built.
+- The Go package's error for a bad option value, such as a negative decode
+  depth or a path over 32,768 bytes, wraps the new
+  `rustleaks.ErrInvalidOption`, so `errors.Is(err,
+  rustleaks.ErrInvalidOption)` tells it apart from other errors. The
+  message does not change.
+- When the native library rejects a call as an invalid argument, the
+  Python package raises `LibraryError` with `kind == "engine"`, as the Go
+  and Node.js packages do, instead of the base `Error`.
+- After a failed addon load, the next `createEngine()` of the Node.js
+  package tries to load the addon again, so a program can recover after
+  the platform package is installed.
+- In the Node.js package, a waiting scan whose `AbortSignal` has a
+  `reason` getter that throws rejects with the thrown value. Before, it
+  could stop the scans that waited behind it, or throw from the abort
+  listener.
+- With libuv 1.52 or later, a `UV_THREADPOOL_SIZE` with invalid UTF-8
+  could let the Node.js package accept more workers than Node's thread
+  pool had. The package now never reads a larger pool size than libuv.
+- On Windows, when no loaded module exports every Node-API function that
+  the Node.js addon needs, the error names a missing function of the
+  module that exports the most of them.
+- The npm packages of a stable release older than the version that the
+  `latest` dist-tag names are published with the dist-tag
+  `latest-MAJOR.MINOR`, such as `latest-0.3`, so `npm install rustleaks`
+  keeps giving the newest stable release. Pre-releases still go to
+  `next`.
+
 ## [0.3.0-alpha.3] - 2026-11-29
 
 - A Node.js package, `rustleaks` on npm, scans text and bytes for secrets
