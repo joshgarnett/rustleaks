@@ -136,14 +136,21 @@ fn whitespace_trimming_variables_with_if_and_eq_are_exact() {
 }
 
 #[test]
-fn now_and_date_are_parse_recognized_without_acquiring_a_host_clock() {
-    let template = reporter(b"{{ now | date \"2006-01-02\" }}");
-    let mut output = Vec::new();
-    assert!(matches!(
-        template.render(&mut output, &[]),
-        Err(TemplateError::MissingValue { .. })
-    ));
-    assert!(output.is_empty());
+fn now_and_date_fail_during_construction() {
+    // Templates have no clock, so `now` and `date` are not supported.
+    for source in [
+        "{{ now | date \"2006-01-02\" }}",
+        "{{ now }}",
+        "{{ if now }}x{{ end }}",
+        "{{ $time := now }}",
+        "{{ range . }}{{ date \"2006\" .Date }}{{ end }}",
+    ] {
+        let error = TemplateReporter::from_str(source, TemplateLimits::default()).unwrap_err();
+        assert!(
+            matches!(error, TemplateError::UnsupportedFeature { .. }),
+            "{source}: {error:?}"
+        );
+    }
 }
 
 #[test]
@@ -581,15 +588,16 @@ fn public_profile_and_defaults_are_versioned_and_checked() {
 fn corpus_template_cases_parse_or_fail_as_unsupported() {
     // `report_corpus.rs` lists the 15 template cases of the report corpus.
     // Markdown and JSON-extra are compared against their recorded bytes above;
-    // empty and now/date are checked here.
+    // empty and now/date are checked here. Gitleaks accepts now/date;
+    // Rustleaks templates have no clock and reject them.
     assert!(render(&reporter(b""), &[]).is_empty());
-    assert!(
+    assert!(matches!(
         TemplateReporter::from_bytes(
             b"{{ now | date \"2006-01-02\" }}",
             TemplateLimits::default()
-        )
-        .is_ok()
-    );
+        ),
+        Err(TemplateError::UnsupportedFeature { .. })
+    ));
 
     // The recorded Gitleaks cases use helpers outside safe-v1 on purpose.
     // Direct raw-byte rendering is retained through range/current-dot (proved

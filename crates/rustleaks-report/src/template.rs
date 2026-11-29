@@ -341,8 +341,6 @@ enum Helper {
     Ne,
     Quote,
     Sub,
-    Now,
-    Date,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1040,8 +1038,6 @@ fn parse_helper(name: &str, offset: usize) -> Result<Helper, TemplateError> {
         "ne" => Ok(Helper::Ne),
         "quote" => Ok(Helper::Quote),
         "sub" => Ok(Helper::Sub),
-        "now" => Ok(Helper::Now),
-        "date" => Ok(Helper::Date),
         _ => Err(unsupported(name, offset)?),
     }
 }
@@ -1083,7 +1079,6 @@ enum Value<'a> {
     Integer(i64),
     Float(f32),
     Bool(bool),
-    Time,
 }
 
 impl Value<'_> {
@@ -1098,7 +1093,6 @@ impl Value<'_> {
             Self::Integer(value) => Self::Integer(*value),
             Self::Float(value) => Self::Float(*value),
             Self::Bool(value) => Self::Bool(*value),
-            Self::Time => Self::Time,
         })
     }
 }
@@ -1353,17 +1347,6 @@ fn evaluate_helper<'a>(
             )?)),
             _ => Err(TemplateError::Type { operation: "quote" }),
         },
-        Helper::Now => {
-            if arguments.is_empty() {
-                Ok(Value::Time)
-            } else {
-                Err(TemplateError::Type { operation: "now" })
-            }
-        }
-        Helper::Date => match arguments {
-            [Value::Bytes(_) | Value::Owned(_), Value::Time] => Err(missing("injected clock")?),
-            _ => Err(TemplateError::Type { operation: "date" }),
-        },
     }
 }
 
@@ -1418,7 +1401,7 @@ fn value_bytes<'a>(
 fn truthy(value: &Value<'_>) -> bool {
     match value {
         Value::Findings(values) => !values.is_empty(),
-        Value::Finding(_) | Value::Time => true,
+        Value::Finding(_) => true,
         Value::Tags(values) => !values.is_empty(),
         Value::Bytes(values) => !values.is_empty(),
         Value::Owned(values) => !values.is_empty(),
