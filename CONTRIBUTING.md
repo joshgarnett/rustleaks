@@ -97,7 +97,7 @@ Then run the broader command that fits the change:
 | Python package in `bindings/python/` | `just test-python`, then `just test` |
 | Node package in `bindings/node/`, or Node or TypeScript build rules in `bazel/node/` | `just test-node`, then `just test` |
 | Go, Python or npm package contents: `release/go/`, `release/python/`, `release/node/` or `crates/xtask/src/bindings*` | `cargo xtask bindings npm-local WORK` for the npm packages on this host. Pull request CI does not build these packages. To check all three on the eight lanes, dispatch `Binding Packages` with the full commit ID of the pushed branch and the version that the commit names |
-| Dependencies, lockfiles, toolchains, `MODULE.bazel` or `.bazelrc` | `just deps-repin` and `cargo xtask release-artifact notices`, and `cargo xtask generate vet-inventory` after a crate change. Then run the [clean-clone checks](#clean-clone-checks) |
+| Dependencies, lockfiles, toolchains, `MODULE.bazel` or `.bazelrc` | `just deps-repin` and `cargo xtask release-artifact notices`. Then run the [clean-clone checks](#clean-clone-checks) |
 | Pinned tools or downloads, such as Node, Go, npm or Alpine pins | `cargo xtask pins check`, then `just ci`. See [Refreshing pins](docs/dev/dependencies.md#refreshing-pins) |
 | Timers, cancellation, subprocesses, directory traversal, temporary paths or concurrency | `just flake-check` (all ten runs must pass) |
 | Public API, manifests, features, packaged assets or release inputs | `just package-check` |
@@ -105,11 +105,12 @@ Then run the broader command that fits the change:
 | Parser, matcher, decoder, source, report, CLI, C ABI, Node addon, resource limit or fuzz input | `just fuzz-build` and `just fuzz-smoke` |
 | Public API snapshot, MSRV or a release candidate | `cargo xtask qualify`, from a clean, committed tree |
 
-`bindings/python/README.md` and `bindings/node/README.md` are generated from
-`docs/user/python.md` and `docs/user/node.md`, and the package tests fail
-when a README differs from its guide. After a change to a guide, run
-`bazelisk run //bindings/python:readme` or
-`bazelisk run //bindings/node:readme`.
+The package READMEs `bindings/go/README.md`, `bindings/python/README.md`
+and `bindings/node/README.md` are the user guides of the three packages and
+their pages on pkg.go.dev, PyPI and npm. In the Python and Node READMEs,
+every link is an absolute GitHub link, also for a heading of the same
+README, because PyPI and npm resolve no relative link and heading anchors
+on PyPI are not guaranteed. Their package tests check this.
 
 Before opening a pull request, run:
 
@@ -119,9 +120,12 @@ just security
 ```
 
 CI also runs `cargo xtask release-artifact notices --check`, after
-`cargo fetch --locked`. It fails when a file that the notice catalog binds
-has changed, such as a lockfile, a crate manifest, `MODULE.bazel`,
-`.bazelrc`, or a license or notice file of a packaged crate. Run
+`cargo fetch --locked`. It regenerates the notice catalog and fails when the
+result differs, for example after a dependency update or a change to a
+license or notice file of a packaged crate. It also fails when the Rust
+version in `rust-toolchain.toml` or the `llvm` module in `MODULE.bazel` no
+longer matches the reviewed runtime notices in
+`release/notice-inputs/runtime/catalog.json`. Run
 `cargo xtask release-artifact notices` to regenerate the catalog.
 
 Package checks run Cargo consumers offline. In a fresh clone, run

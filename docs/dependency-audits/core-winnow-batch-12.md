@@ -7,13 +7,13 @@ Locked graph baseline: Rustleaks commit
 `e3c24453ec42115d43dd5b2b679e43cdb6e1b0802393932d3ae199db2e502d82`.
 The lockfile is unchanged by this audit batch.
 
-The package is a normal dependency reachable from the publishable core and
-all five other workspace consumers. Its exact consumers, selected features,
-target expressions, build-script status, `links` value, checksum, and
-cargo-vet disposition are in `supply-chain/inventory-v1.json`. It applies to
-every declared target, has no build script or `links` value, and selects no
-features or dependencies. The source archive came from the crates.io registry
-source recorded in `Cargo.lock`.
+The package is a normal dependency reachable from the publishable core and all
+five other workspace consumers. Its current cargo-vet disposition comes from
+`supply-chain/audits.toml`, `supply-chain/imports.lock` and the exemptions in
+`supply-chain/config.toml`, and `cargo vet` checks it against `Cargo.lock`. It
+applies to every declared target, has no build script or `links` value, and
+selects no features or dependencies. The source archive came from the crates.io
+registry source recorded in `Cargo.lock`.
 
 The review covered all 40,330 lines of packaged Rust source under `src`, 5,948
 lines of packaged Rust examples, manifests, package lockfile, README, VCS

@@ -1,5 +1,5 @@
-"""Runs the examples in the docstrings and the Python guide, and checks that
-the README is the guide's generated copy."""
+"""Runs the examples in the docstrings and in the README, which is the Python
+guide and the PyPI page."""
 
 from __future__ import annotations
 
@@ -10,12 +10,14 @@ import re
 import tomllib
 import unittest
 
-import readme
 import support
 
 import rustleaks
 
 FENCE = re.compile(r"^```python\n(.*?)^```$", re.M | re.S)
+CODE = re.compile(r"^```.*?^```$", re.M | re.S)
+# The target of an inline Markdown link: the text after "](" up to ")".
+LINK = re.compile(r"\]\(([^)\s]+)\)")
 
 
 def python_blocks(path: str) -> list[str]:
@@ -23,11 +25,8 @@ def python_blocks(path: str) -> list[str]:
         return FENCE.findall(file.read())
 
 
-def doc_path(name: str) -> str:
-    paths = [path for path in support.doc_paths() if os.path.basename(path) == name]
-    if len(paths) != 1:
-        raise RuntimeError(f"RUSTLEAKS_TEST_DOCS has {len(paths)} files named {name}")
-    return paths[0]
+def readme_path() -> str:
+    return support.runfile(os.environ["RUSTLEAKS_TEST_README"])
 
 
 def public_objects() -> list[tuple[str, object]]:
@@ -55,61 +54,34 @@ class DocsTest(unittest.TestCase):
                 self.assertEqual(result.failed, 0)
         self.assertGreater(runner.summarize(verbose=False).attempted, 0)
 
-    def test_guide_examples(self) -> None:
-        path = doc_path("python.md")
+    def test_readme_examples(self) -> None:
+        path = readme_path()
         blocks = python_blocks(path)
         for index, block in enumerate(blocks):
-            with self.subTest(f"python.md example {index + 1}"):
+            with self.subTest(f"README.md example {index + 1}"):
                 code = compile(block, f"{path} example {index + 1}", "exec")
                 exec(code, {"__name__": "__example__"})  # noqa: S102
         self.assertGreater(len(blocks), 5)
 
-    def test_readme_is_the_generated_guide(self) -> None:
-        with open(doc_path("python.md"), encoding="utf-8") as file:
-            guide = file.read()
-        with open(doc_path("README.md"), encoding="utf-8") as file:
-            current = file.read()
-        self.assertEqual(
-            current,
-            readme.render(guide),
-            "bindings/python/README.md is out of date; run bazelisk run //bindings/python:readme",
-        )
+    def test_readme_links_are_absolute(self) -> None:
+        # PyPI shows the README as the project page and resolves no relative
+        # link, and a version's page cannot be changed later.
+        with open(readme_path(), encoding="utf-8") as file:
+            text = file.read()
+        outside_code = CODE.sub("", text)
+        targets = LINK.findall(outside_code)
+        self.assertGreater(len(targets), 10)
+        for target in targets:
+            with self.subTest(target):
+                self.assertTrue(target.startswith("https://"), target)
 
-    def test_guide_installs_the_package_version(self) -> None:
+    def test_readme_installs_the_package_version(self) -> None:
         with open(support.runfile(os.environ["RUSTLEAKS_TEST_PYPROJECT"]), "rb") as file:
             version = tomllib.load(file)["project"]["version"]
-        with open(doc_path("python.md"), encoding="utf-8") as file:
+        with open(readme_path(), encoding="utf-8") as file:
             pins = re.findall(r"rustleaks==([^\s`]+)", file.read())
         self.assertGreater(len(pins), 3)
         self.assertEqual(set(pins), {version})
-
-    def test_readme_transform(self) -> None:
-        guide = (
-            "# Using it\n\nSee [rules](built-in-rules.md#list), [errors](#errors),"
-            " [code](../../bindings/python/examples/) and [site](https://example.com/).\n\n"
-            "<!-- pypi-readme: skip -->\nOnly in the guide.\n<!-- pypi-readme: end skip -->\n\n"
-            "```python\nx = [1](2)\n\n\ny = 1\n```\n"
-        )
-        rendered = readme.render(guide)
-        base = "https://github.com/joshgarnett/rustleaks"
-        self.assertTrue(rendered.startswith(readme.HEADER + "\n# rustleaks for Python\n\n"))
-        self.assertIn(f"[rules]({base}/blob/main/docs/user/built-in-rules.md#list)", rendered)
-        self.assertIn(f"[errors]({base}/blob/main/docs/user/python.md#errors)", rendered)
-        self.assertIn(f"[code]({base}/tree/main/bindings/python/examples/)", rendered)
-        self.assertIn("[site](https://example.com/)", rendered)
-        self.assertNotIn("Only in the guide", rendered)
-        self.assertNotIn("\n\n\n", rendered.split("```python")[0])
-        # Code blocks are kept as they are.
-        self.assertIn("```python\nx = [1](2)\n\n\ny = 1\n```\n", rendered)
-        self.assertTrue(rendered.endswith(readme.LICENSE))
-        for broken in (
-            "no title\n",
-            "# T\n<!-- pypi-readme: skip -->\n",
-            "# T\n<!-- pypi-readme: end skip -->\n",
-            "# T\n[x](../../../outside.md)\n",
-        ):
-            with self.subTest(broken), self.assertRaises(ValueError):
-                readme.render(broken)
 
     def test_docstrings_describe_every_option(self) -> None:
         engine_doc = inspect.getdoc(rustleaks.Engine) or ""

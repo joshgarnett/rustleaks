@@ -25,7 +25,6 @@ const POLICY: &[&str] = &[
     "supply-chain/config.toml",
     "supply-chain/audits.toml",
     "supply-chain/imports.lock",
-    "supply-chain/inventory-v1.json",
     "docs/dev/dependencies.md",
     "MODULE.bazel",
 ];
@@ -151,15 +150,6 @@ pub(super) fn snapshot(
         }
         graph.insert(name, json!({"features":node["features"],"deps":deps}));
     }
-    let vet = private::read_json(&root.join("supply-chain/inventory-v1.json"))?;
-    if vet["cargo_lock_sha256"]
-        != locks
-            .get("Cargo.lock")
-            .ok_or("missing Cargo lock identity")?
-            .as_str()
-    {
-        return Err("vet inventory does not identify the current lockfile".into());
-    }
     let target = root.join("target/private-deep-geiger");
     let arguments = geiger_arguments(root)?;
     require_success(command(
@@ -260,7 +250,6 @@ pub(super) fn snapshot(
         },
         "metadata_sha256": sha256_file(&directory.join("graph/stdout.log"))?,
         "declared_compile_targets": crate::REQUIRED_TARGETS,
-        "vet_inventory": vet,
         "unsafe_packages": unsafe_packages,
         "unsafe_scope": "selected rustleaks-sources all-features Cargo graph; change signal, not safety proof",
         "advisory_database": {
@@ -318,7 +307,6 @@ pub(super) fn compare(current: &Value, baseline: Option<&Path>) -> Result<Value,
         "cargo_graph",
         "cargo_graph_scope",
         "declared_compile_targets",
-        "vet_inventory",
         "unsafe_packages",
         "advisory_database",
         "evidence_tools",
@@ -363,7 +351,6 @@ fn validate_snapshot(value: &Value) -> Result<(), String> {
         "locked_packages",
         "cargo_graph",
         "cargo_graph_scope",
-        "vet_inventory",
         "unsafe_packages",
         "advisory_database",
         "evidence_tools",

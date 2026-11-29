@@ -8,15 +8,16 @@ Locked graph baseline: Rustleaks commit
 The lockfile is unchanged by this audit batch.
 
 The package is a normal dependency of the publishable core. The CLI,
-compatibility, report, and sources crates inherit it through
-`rustleaks-core`. Its exact consumers, selected features, target expressions,
-build-script status, `links` value, checksum, and cargo-vet disposition are in
-`supply-chain/inventory-v1.json`. It applies to every declared target, has no
-build script or `links` value, and selects `alloc`, `std`, `syntax`,
-`nfa-thompson`, `nfa-pikevm`, `unicode`, and all eight Unicode feature flags.
-Its only selected dependency is the separately audited `regex-syntax`; the
-optional Aho-Corasick, memchr, and logging edges are not selected. The source
-archive came from the crates.io registry source recorded in `Cargo.lock`.
+compatibility, report, and sources crates inherit it through `rustleaks-core`.
+Its current cargo-vet disposition comes from `supply-chain/audits.toml`,
+`supply-chain/imports.lock` and the exemptions in `supply-chain/config.toml`,
+and `cargo vet` checks it against `Cargo.lock`. It applies to every declared
+target, has no build script or `links` value, and selects `alloc`, `std`,
+`syntax`, `nfa-thompson`, `nfa-pikevm`, `unicode`, and all eight Unicode
+feature flags. Its only selected dependency is the separately audited
+`regex-syntax`; the optional Aho-Corasick, memchr, and logging edges are not
+selected. The source archive came from the crates.io registry source recorded
+in `Cargo.lock`.
 
 The review covered all 68,447 lines of packaged Rust source, including 65,894
 lines under `src`, manifests, package lockfile, README, VCS metadata, licenses,

@@ -1521,15 +1521,7 @@ mod tests {
         }
         let root = root();
         let temp = crate::tooling::ScopedTempDir::new("npm-notices").unwrap();
-        let catalog: Value =
-            serde_json::from_slice(&fs::read(root.join("release/licenses/index.json")).unwrap())
-                .unwrap();
-        let bound = catalog["input_sha256"].as_object().unwrap().keys();
-        for path in bound.map(String::as_str).chain([
-            "release/licenses",
-            "release/notice-inputs",
-            "Cargo.lock",
-        ]) {
+        for path in crate::release_artifact::NOTICE_LOAD_INPUTS {
             copy(&root.join(path), &temp.path.join(path));
         }
         temp

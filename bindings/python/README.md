@@ -1,5 +1,3 @@
-<!-- Generated from docs/user/python.md by `bazelisk run //bindings/python:readme`. Edit the guide, not this file. -->
-
 # rustleaks for Python
 
 This guide is for Python developers who want to scan bytes or text for
@@ -25,7 +23,7 @@ version you install.
 | Windows x86_64 or ARM64 | `win_amd64`, `win_arm64` | |
 
 If pip finds no wheel for your system, see [Install
-problems](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#install-problems).
+problems](https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md#install-problems).
 
 The package uses only the Python standard library. It loads the native
 library from the `_native` folder inside the package, by absolute path. It
@@ -89,8 +87,8 @@ print(finding)  # The repr leaves out the secret.
 `findings` is a tuple of `Finding` values in report order; an empty tuple
 means that the whole input was scanned and nothing was found. `usage` is a
 `Usage` value with what the scan used, in the units of the
-[budgets](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#budgets-timeouts-and-cancellation). A scan that stops early
-raises an error instead; see [Errors](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#errors). A `ScanResult` has no
+[budgets](https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md#budgets-timeouts-and-cancellation). A scan that stops early
+raises an error instead; see [Errors](https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md#errors). A `ScanResult` has no
 truth value: `if engine.scan(data):` and `bool(result)` raise
 `TypeError`, because a result is never empty. Test `result.findings`
 instead.
@@ -216,12 +214,12 @@ native library.
 | --- | --- | --- |
 | `workers` | One per CPU that the process may use, up to 12 | How many scans the engine runs at once, from 1 to 256. |
 | `max_input_bytes` | 10,000,000 | The largest input, in bytes. A longer input raises `InputTooLargeError`; it is never skipped. `rustleaks.UNLIMITED` turns the limit off. |
-| `budget` | 100,000 finding records | A `Budget` with limits for each scan. See [Budgets, timeouts and cancellation](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#budgets-timeouts-and-cancellation). |
+| `budget` | 100,000 finding records | A `Budget` with limits for each scan. See [Budgets, timeouts and cancellation](https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md#budgets-timeouts-and-cancellation). |
 | `allow_comments` | `True` | Whether a `rustleaks:allow` or `gitleaks:allow` comment on a line hides its findings. |
 | `decode_depth` | 0 | How many levels of base64, hex, percent and Unicode escapes to decode. 0 does not decode. |
 | `base64_mode` | `"compatible"` | `"compatible"` or `"extended"`, as `--base64-mode` in the [command reference](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/cli-reference.md). |
-| `redaction` | 0 | The percent of each secret to hide, from 0 to 100. See [Logging findings safely](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#logging-findings-safely). |
-| `path` (scans only) | No path | The path that path rules and path allowlists test, a `str`, `bytes` or `os.PathLike` of at most 32,768 bytes. A longer path raises `ValueError`. See [Bytes, text and offsets](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#bytes-text-and-offsets). |
+| `redaction` | 0 | The percent of each secret to hide, from 0 to 100. See [Logging findings safely](https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md#logging-findings-safely). |
+| `path` (scans only) | No path | The path that path rules and path allowlists test, a `str`, `bytes` or `os.PathLike` of at most 32,768 bytes. A longer path raises `ValueError`. See [Bytes, text and offsets](https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md#bytes-text-and-offsets). |
 
 Three defaults differ from the `rustleaks` command:
 
@@ -537,7 +535,7 @@ that use only the standard library. Each one runs in the package's tests.
 - Expecting decoded findings. `decode_depth` is 0 here and 5 in the
   command.
 - Passing inputs over 10,000,000 bytes. They raise `InputTooLargeError`;
-  see [Scanning files and folders](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#scanning-files-and-folders).
+  see [Scanning files and folders](https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md#scanning-files-and-folders).
 - Cancelling an asyncio task and expecting the scan to stop. Cancel its
   `CancelToken` too.
 - Expecting the package to read files or to install the `rustleaks`
@@ -550,7 +548,7 @@ There is no source distribution, so pip installs only a wheel. On a
 system that no wheel fits, pip says `No matching distribution found for
 rustleaks` and does not say why. `python -m pip debug --verbose` lists the
 wheel tags that your interpreter accepts. Compare them with the tags in
-[Requirements](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#requirements).
+[Requirements](https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md#requirements).
 
 | Case | Cause and fix |
 | --- | --- |
@@ -560,7 +558,7 @@ wheel tags that your interpreter accepts. Compare them with the tags in
 | musl older than 1.2, such as Alpine before 3.13 | The musl wheels are tagged `musllinux_1_2`. |
 | 32-bit Python, another CPU such as armv7, ppc64le, s390x or riscv64, or another system such as FreeBSD | No wheel exists. |
 | An old pip | `manylinux_2_28` tags need pip 20.3 or later, and `musllinux_1_2` tags need pip 21.2 or later. The pip that comes with CPython 3.12 reads both. Run `python -m pip install --upgrade pip`. |
-| pip, uv or Poetry does not choose the pre-release | They choose a pre-release only when no stable release fits the requirement. Pin the version, as in [Install](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#install). |
+| pip, uv or Poetry does not choose the pre-release | They choose a pre-release only when no stable release fits the requirement. Pin the version, as in [Install](https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md#install). |
 | PyPy or free-threaded CPython | The wheel tags name no interpreter, so pip can install the wheel on such a build of Python 3.12 or later, but these builds are not tested. |
 | `LibraryError` with `kind == "load"` | The library in the package is missing or cannot load, for example in an environment copied from another machine, or shared by an x86_64 and an arm64 Python on a Mac with Apple silicon. The message names the library path, the interpreter and the platform. Reinstall the package with the interpreter that runs your program: `python -m pip install --force-reinstall rustleaks==0.3.0a3`. |
 | `LibraryError` with `kind == "version"` | The Python files and the library come from different versions, as after a partly failed upgrade. Reinstall the package as above. |

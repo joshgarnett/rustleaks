@@ -12,7 +12,7 @@ No third-party content is stored in this repository. The commands fetch or
 build every input at run time into a cache folder that you choose. The
 repository holds only the manifests under
 `benchmarks/comparison/workloads/` and the code under
-`crates/xtask/src/comparison_workloads/`.
+`benchmarks/comparison/harness/comparison_workloads/`.
 
 ## Commands
 
@@ -45,10 +45,10 @@ Options:
 
 The cache folder must be outside the repository; the check compares file
 identities, so a link or a differently cased path to the repository is
-refused. The commands need Python 3.9 or later and Git. Python runs with
-`python3 -I`, reads the program from standard input, and uses only the
-standard library. `fetch`, `generate` and `matrix` are supported on macOS and
-Linux only.
+refused. The commands need Git. `just compare-workloads` runs the
+standard-library package with `bazelisk run` and the pinned CPython, in
+isolated mode (`-I`) on Linux and macOS. `fetch`, `generate` and `matrix` are supported on macOS
+and Linux only.
 
 Example:
 
@@ -393,5 +393,5 @@ them.
   inputs](comparison.md#committed-inputs): edit the pins or the generator,
   rebuild the inputs in a cache, write the manifest and verify it.
 - `just compare-workloads self-test` checks the tools offline with tiny
-  synthetic data, including a fetch from a local Git repository. Bazel runs it
-  through the xtask unit tests.
+  synthetic data, including a fetch from a local Git repository.
+  `//benchmarks/comparison/harness:self_test` runs it in `just test`.

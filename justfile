@@ -40,59 +40,28 @@ docs-check:
 quality-eval:
     bazelisk run //crates/rustleaks-eval:rustleaks_quality -- evaluate
 
-# Run optimized benchmark workloads with their Bazel build identity.
+# Run the standard benchmark workloads with a Linux or macOS release build.
+[unix]
 perf-run:
-    bazelisk run //crates/xtask:xtask -- perf run
-
-# Check benchmark outcomes and build identity.
-perf-check:
-    bazelisk run //crates/xtask:xtask -- perf check
-
-# Generate or verify independently specified development benchmark fixtures.
-[unix]
-[positional-arguments]
-perf-fixtures *arguments:
-    bazelisk run //crates/xtask:xtask -- perf fixtures "$@"
-
-# Measure time per scan phase on larger inputs.
-perf-representative:
-    bazelisk run //crates/xtask:xtask -- perf representative
-
-# Record a CPU profile. Output stays local.
-[unix]
-[positional-arguments]
-perf-profile *arguments:
-    bazelisk run //crates/xtask:xtask -- perf profile "$@"
-
-# Measure local unchanged-code noise and a deliberate slowdown control.
-[unix]
-[positional-arguments]
-perf-calibrate *arguments:
-    bazelisk run //crates/xtask:xtask -- perf calibrate "$@"
-
-# Collect or check a local performance report.
-[unix]
-[positional-arguments]
-perf-report *arguments:
-    bazelisk run //crates/xtask:xtask -- perf report "$@"
+    bazelisk run --config=release-opt --config=release-lto //crates/rustleaks-eval:rustleaks_perf
 
 # Compare Rustleaks with other scanners. Output stays local.
 [unix]
 [positional-arguments]
 compare *arguments:
-    bazelisk run //crates/xtask:xtask -- compare "$@"
+    bazelisk run //benchmarks/comparison/harness:compare -- "$@"
 
 # Generate or check the labeled quality corpus for the scanner comparison.
 [unix]
 [positional-arguments]
 compare-quality *arguments:
-    bazelisk run //crates/xtask:xtask -- compare-quality "$@"
+    bazelisk run //benchmarks/comparison/harness:compare_quality -- "$@"
 
 # Fetch, generate or check the workload sets for the scanner comparison.
 [unix]
 [positional-arguments]
 compare-workloads *arguments:
-    bazelisk run //crates/xtask:xtask -- compare-workloads "$@"
+    bazelisk run //benchmarks/comparison/harness:compare_workloads -- "$@"
 
 # Run formatting, lint, documentation, build, and eight-target compile gates.
 check: docs-check

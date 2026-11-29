@@ -55,7 +55,10 @@ linked at runtime. Reviewed runtime groups record their source identities and
 targets. The root `LICENSE` and `NOTICE` keep their project meaning.
 
 The notice sources are in `release/notice-inputs/`. The generated catalog and
-notice copies are in `release/licenses/`. Regenerate and check them with:
+the copies of the package notices are in `release/licenses/`. Runtime notices
+are not copied there: a bundle takes them from
+`release/notice-inputs/runtime/`, at the same `licenses/runtime/` paths.
+Regenerate and check the catalog with:
 
 ```sh
 cargo xtask release-artifact notices
@@ -69,6 +72,13 @@ uses the candidate's Git blobs. Preparation and verification never download
 notices. CI and release acceptance run `notices --check` after downloading
 the locked archives. Notice files are inside the archive and covered by its
 checksums and attestation.
+
+The runtime notices are reviewed by hand in
+`release/notice-inputs/runtime/catalog.json`. Generation and preparation
+check that its Rust components name the Rust version that
+`rust-toolchain.toml` pins and share one Rust revision, and that its components from Bazel modules name
+the versions in `MODULE.bazel` and the registry hashes in `MODULE.bazel.lock`.
+So a toolchain or module update fails until those notices are reviewed again.
 
 Notice collection is attribution evidence only. Any other source or
 redistribution requirement stays part of the release checks.

@@ -7,7 +7,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use crate::tooling::{ScopedTempDir, command_output, command_status_with_timeout};
-use crate::{require_exact_tool_version, tooling, workspace_root};
+use crate::{require_exact_tool_version, workspace_root};
 
 const CARGO_DENY_VERSION: &str = "cargo-deny 0.19.9";
 const CARGO_AUDIT_VERSION: &str = "cargo-audit-audit 0.22.2";
@@ -105,7 +105,6 @@ fn vet_check() -> Result<(), String> {
     if validate_vet_exemptions(&root.join("supply-chain/config.toml"))? {
         check_compcol_exemption_scope(&root)?;
     }
-    tooling::check_vet_inventory(&root, &root.join("supply-chain/inventory-v1.json"))?;
     command_output(Command::new("cargo").current_dir(&root).args([
         "vet",
         "--locked",

@@ -102,7 +102,7 @@ py_wheel(
     platform = _PLATFORM_TAG,
     project_urls = {
         "Changelog": "https://github.com/joshgarnett/rustleaks/blob/main/CHANGELOG.md",
-        "Documentation": "https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md",
+        "Documentation": "https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md",
         "Homepage": "https://github.com/joshgarnett/rustleaks",
         "Issues": "https://github.com/joshgarnett/rustleaks/issues",
         "Security Policy": "https://github.com/joshgarnett/rustleaks/blob/main/SECURITY.md",

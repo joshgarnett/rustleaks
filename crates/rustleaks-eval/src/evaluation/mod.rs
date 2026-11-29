@@ -69,8 +69,6 @@ struct Report {
     default_config_sha256: &'static str,
     rule_files: Vec<RuleFile>,
     corpus_fnv1a64: String,
-    evaluator_source_fnv1a64: String,
-    generator_source_fnv1a64: String,
     fingerprint_purpose: &'static str,
     assessments: Vec<Assessment>,
 }
@@ -152,12 +150,6 @@ pub fn evaluate_corpus(bytes: &[u8]) -> Result<Vec<u8>, String> {
         })?;
         assessments.push(assess(rule, &engine, cases.into_iter(), Some(rule)));
     }
-    let source = [
-        include_bytes!("mod.rs").as_slice(),
-        include_bytes!("model.rs").as_slice(),
-        include_bytes!("score.rs").as_slice(),
-    ]
-    .concat();
     json(&Report {
         schema_version: 2,
         scope: "Synthetic intent labels; no deployment accuracy or live validity claim. Exact-span and case-distinct-value recall are separate metrics.",
@@ -177,8 +169,6 @@ pub fn evaluate_corpus(bytes: &[u8]) -> Result<Vec<u8>, String> {
         })
         .collect(),
         corpus_fnv1a64: fingerprint(bytes),
-        evaluator_source_fnv1a64: fingerprint(&source),
-        generator_source_fnv1a64: corpus.generator_source_fnv1a64,
         fingerprint_purpose: "FNV-1a fingerprints detect accidental drift; they are not authenticity or collision-resistance guarantees. Source and build revision must accompany release evidence.",
         assessments,
     })

@@ -1,5 +1,3 @@
-<!-- Generated from docs/user/node.md by `bazelisk run //bindings/node:readme`. Edit the guide, not this file. -->
-
 # rustleaks for Node.js
 
 This guide is for JavaScript and TypeScript developers who want to scan
@@ -17,7 +15,7 @@ the version you install.
 
 - Node.js 24 or later. The package is tested with Node 24 and 26. On an
   older Node, importing the package works and `createEngine()` rejects
-  with a `LibraryError`; see [Troubleshooting](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#troubleshooting).
+  with a `LibraryError`; see [Troubleshooting](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#troubleshooting).
 - One of eight systems. npm installs the addon for your system from one
   platform package, an optional dependency of `rustleaks`:
 
@@ -90,9 +88,9 @@ console.log(finding); // Shows the rule and the position, not the secret.
 
 A scan resolves with `{ findings, usage }`. `findings` is an array in report
 order. An empty array means that the whole input was scanned and nothing
-was found. A scan that stops early rejects instead; see [Errors](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#errors).
+was found. A scan that stops early rejects instead; see [Errors](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#errors).
 `usage` tells what the scan used, in the units of the
-[budgets](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#budgets-timeouts-and-cancellation).
+[budgets](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#budgets-timeouts-and-cancellation).
 
 `await using` closes the engine at the end of the block. Without it, call
 `await engine.close()` in a `finally` block.
@@ -230,17 +228,17 @@ and Proxies work.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `config` | The built-in rules | A TOML configuration; see [Choosing rules](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#choosing-rules). |
+| `config` | The built-in rules | A TOML configuration; see [Choosing rules](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#choosing-rules). |
 | `rules` | Every rule | The rule IDs to use, 1 to 4,096 of them. |
-| `workers` | One per CPU, up to the thread pool size and at most 12 | How many scans of the engine run at once, from 1 to the smaller of 256 and Node's thread pool size. See [Threads and the thread pool](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#threads-and-the-thread-pool). |
+| `workers` | One per CPU, up to the thread pool size and at most 12 | How many scans of the engine run at once, from 1 to the smaller of 256 and Node's thread pool size. See [Threads and the thread pool](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#threads-and-the-thread-pool). |
 | `maxInputBytes` | 10,000,000 | The largest input, in bytes, inclusive. A longer input rejects with `InputTooLargeError`; it is never skipped. `Infinity` turns the limit off. |
 | `maxResultBytes` | 67,108,864 (64 MiB) | The largest result buffer, at least 160 bytes. The findings of a scan cross from the addon in one buffer, and the limit covers the whole buffer with its 160-byte header; a larger one rejects with `ResultTooLargeError`. A value below 160 rejects with `RangeError`. |
 | `maxQueuedBytes` | 67,108,864 (64 MiB) | The most bytes that byte scans waiting for a worker may hold. A byte scan that would go over rejects with `BusyError`. |
-| `budget` | 100,000 finding records | Limits for each scan. See [Budgets, timeouts and cancellation](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#budgets-timeouts-and-cancellation). |
+| `budget` | 100,000 finding records | Limits for each scan. See [Budgets, timeouts and cancellation](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#budgets-timeouts-and-cancellation). |
 | `allowComments` | `true` | Whether a `rustleaks:allow` or `gitleaks:allow` comment on a line hides its findings. |
 | `decodeDepth` | 0 | How many levels of base64, hex, percent and Unicode escapes to decode. 0 does not decode. |
 | `base64Mode` | `"compatible"` | `"compatible"` or `"extended"`, as `--base64-mode` in the [command reference](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/cli-reference.md). |
-| `redaction` | 0 | The percent of each secret to hide, from 0 to 100. See [Logging findings safely](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#logging-findings-safely). |
+| `redaction` | 0 | The percent of each secret to hide, from 0 to 100. See [Logging findings safely](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#logging-findings-safely). |
 
 Numbers are whole numbers. A limit is a whole number from 0 to
 `Number.MAX_SAFE_INTEGER`, or `Infinity` for no limit.
@@ -271,7 +269,7 @@ Allow comments are honored, as in the command. Anyone who can write the
 scanned content can hide a secret with one. When you scan content that
 other people write, such as uploads or messages, set `allowComments:
 false`; see [Scanning content that other people
-write](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#scanning-content-that-other-people-write).
+write](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#scanning-content-that-other-people-write).
 
 ```js
 import assert from "node:assert/strict";
@@ -383,7 +381,7 @@ Every other error of the package is a subclass of `RustleaksError`. Its
 | `BusyError` | `ERR_RUSTLEAKS_BUSY` | Every worker is busy, and the waiting byte scans would hold more than `maxQueuedBytes`. |
 | `ClosedError` | `ERR_RUSTLEAKS_CLOSED` | The engine is closed. |
 | `TextEncodingError` | `ERR_RUSTLEAKS_TEXT_ENCODING` | A string with a lone surrogate. It has `field` (`"input"`, `"path"`, `"config"` or `"rules[N]"`) and `index`. |
-| `LibraryError` | `ERR_RUSTLEAKS_LIBRARY` | The addon cannot be used, or failed inside. `kind` is `"packageMissing"`, `"unsupportedPlatform"`, `"load"` or `"version"` (see [Troubleshooting](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#troubleshooting)), `"engine"` (a failure outside the configuration, such as an allocation) or `"panic"` (the addon caught an internal error; the engine stays usable). |
+| `LibraryError` | `ERR_RUSTLEAKS_LIBRARY` | The addon cannot be used, or failed inside. `kind` is `"packageMissing"`, `"unsupportedPlatform"`, `"load"` or `"version"` (see [Troubleshooting](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#troubleshooting)), `"engine"` (a failure outside the configuration, such as an allocation) or `"panic"` (the addon caught an internal error; the engine stays usable). |
 | `IncompleteScanError` | `ERR_RUSTLEAKS_INCOMPLETE` | The scan stopped early. Its subclasses are `ScanCancelledError`, `ScanTimeoutError` and `BudgetExceededError`. |
 | `ScanCancelledError` | `ERR_RUSTLEAKS_CANCELLED` | The scan's `signal` was aborted. Its `name` is `"AbortError"` and its `cause` is `signal.reason`. |
 | `ScanTimeoutError` | `ERR_RUSTLEAKS_TIMEOUT` | The scan's `timeoutMs` passed. Its `name` is `"TimeoutError"`. |
@@ -421,7 +419,7 @@ passes, the scan rejects with `ScanTimeoutError`. A scan whose timeout
 passes while it waits for a worker never starts. A scan that waits for a
 pool thread cannot leave the pool's queue, so it rejects when a thread
 picks it up. For input that other people control, follow the
-[untrusted-input guidance](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#scanning-content-that-other-people-write).
+[untrusted-input guidance](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#scanning-content-that-other-people-write).
 
 `signal` cancels a scan that waits or runs. An `AbortController` or
 `AbortSignal.timeout(ms)` gives one; one signal can cancel many scans, even
@@ -574,8 +572,13 @@ Besides the functions and error classes, the package exports these types:
 `Engine`, `EngineOptions`, `ScanOptions`, `DetectionOptions`, `Budget`,
 `BudgetName`, `Base64Mode`, `Usage`, `Rule`, `ScanResult`, `Finding`,
 `FindingJSON`, `ConfigErrorKind`, `LibraryErrorKind`, `RustleaksErrorCode`
-and `Termination`, and a `...Details` type for the second argument of each
-error constructor.
+and `Termination`. It also exports the type of the second argument of each
+error constructor that takes one: `ConfigErrorDetails`,
+`InputTooLargeErrorDetails`, `ResultTooLargeErrorDetails`,
+`TextEncodingErrorDetails`, `LibraryErrorDetails`,
+`IncompleteScanErrorDetails` (also for `ScanCancelledError` and
+`ScanTimeoutError`) and `BudgetExceededErrorDetails`. `BusyError` and
+`ClosedError` take only a message.
 `version` is the version of the package, the same as the version of the
 addon that it loads.
 
@@ -632,11 +635,11 @@ tests.
 - Scanning content that other people write with the defaults. Set
   `allowComments: false`, a `timeoutMs` and a `budget`; see
   [Scanning content that other people
-  write](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#scanning-content-that-other-people-write).
+  write](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#scanning-content-that-other-people-write).
 - Expecting decoded findings. `decodeDepth` is 0 here and 5 in the command.
 - Passing inputs over 10,000,000 bytes. They reject with
   `InputTooLargeError`; see [Scanning files and
-  folders](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#scanning-files-and-folders).
+  folders](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#scanning-files-and-folders).
 - Bundling the package. Mark it external.
 - Installing without optional dependencies, or copying `node_modules` from
   another system.
@@ -653,7 +656,7 @@ again. Each message starts as below.
 | Message | Cause and fix |
 | --- | --- |
 | `rustleaks needs @rustleaks/binding-linux-x64-gnu, which is not installed.` (with your system's package) | The platform package was left out, by `--omit=optional`, `--no-optional`, `--ignore-optional` or a lockfile made without it, or a bundler replaced the `require`. Install again with optional dependencies: `npm install rustleaks@0.3.0-alpha.3`. Mark the package external in a bundler. |
-| `rustleaks needs @rustleaks/binding-linux-x64-gnu on this system, but found only @rustleaks/binding-darwin-arm64: node_modules was installed on another system and copied here.` | `node_modules` came from another system, such as a Mac build copied into a Linux container. Run the install on the target system, or install for it as in [Bundlers, Next.js and serverless](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md#bundlers-nextjs-and-serverless). |
+| `rustleaks needs @rustleaks/binding-linux-x64-gnu on this system, but found only @rustleaks/binding-darwin-arm64: node_modules was installed on another system and copied here.` | `node_modules` came from another system, such as a Mac build copied into a Linux container. Run the install on the target system, or install for it as in [Bundlers, Next.js and serverless](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#bundlers-nextjs-and-serverless). |
 | `... This Node uses musl, and the package found is for glibc.` | `node_modules` was installed on a glibc system, such as Debian, and runs on musl, such as Alpine, or the other way round. Install in the same image that runs the program. |
 | `rustleaks needs Node.js 24 or later, and this is Node.js 22.12.0` (with your version) | The `LibraryError` has `kind` `"unsupportedPlatform"`. Upgrade Node to 24 or later. |
 | `rustleaks has no native addon for freebsd x64.` (with your system) | No platform package exists for this system or CPU. Use the `rustleaks` command there. |

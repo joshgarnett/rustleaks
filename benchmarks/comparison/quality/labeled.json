@@ -10,7 +10,7 @@
       ],
       "source": {
         "kind": "generated",
-        "generator": "cargo xtask compare-quality generate",
+        "generator": "just compare-quality generate",
         "params": {
           "corpus": "constructed-v1",
           "scale": 2.0

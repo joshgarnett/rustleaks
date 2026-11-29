@@ -1,0 +1,74 @@
+# The scanner comparison tools: three standard-library Python packages and
+# the helpers they share. docs/dev/comparison.md explains them.
+
+load("@rules_python//python:py_binary.bzl", "py_binary")
+load("@rules_python//python:py_library.bzl", "py_library")
+load("@rules_python//python:py_test.bzl", "py_test")
+
+py_library(
+    name = "harness",
+    srcs = ["comparison_support.py"] + glob([
+        "comparison/*.py",
+        "comparison_quality/*.py",
+        "comparison_workloads/*.py",
+    ]),
+    imports = ["."],
+)
+
+# `just compare`, `just compare-quality` and `just compare-workloads` run
+# these with `bazelisk run`. Isolated mode ignores Python environment
+# variables and user site packages.
+[
+    py_binary(
+        name = name,
+        interpreter_args = ["-I"],
+        main_module = package,
+        deps = [":harness"],
+    )
+    for name, package in [
+        ("compare", "comparison"),
+        ("compare_quality", "comparison_quality"),
+        ("compare_workloads", "comparison_workloads"),
+    ]
+]
+
+# Runs each command's offline self-test. The comparison harness needs Unix
+# wait4 and process groups, and the workload tools need POSIX paths.
+py_test(
+    name = "self_test",
+    size = "medium",
+    srcs = ["self_test.py"],
+    data = [
+        ":compare",
+        ":compare_quality",
+        ":compare_workloads",
+        "//:workspace_files",
+    ],
+    env = {
+        "RUSTLEAKS_TEST_COMPARE": "$(rlocationpath :compare)",
+        "RUSTLEAKS_TEST_COMPARE_QUALITY": "$(rlocationpath :compare_quality)",
+        "RUSTLEAKS_TEST_COMPARE_WORKLOADS": "$(rlocationpath :compare_workloads)",
+    },
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
+# Checks the committed files under benchmarks/comparison/ that the tools read.
+py_test(
+    name = "committed_files_test",
+    size = "small",
+    srcs = ["committed_files_test.py"],
+    data = ["//:workspace_files"],
+    deps = [":harness"],
+)
+
+test_suite(
+    name = "all_tests",
+    tests = [
+        ":committed_files_test",
+        ":self_test",
+    ],
+    visibility = ["//visibility:public"],
+)

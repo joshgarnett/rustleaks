@@ -1,4 +1,3 @@
-load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//bazel:musl_c.bzl", "musl_c_test")
@@ -13,23 +12,6 @@ py_library(
     srcs = glob(["src/rustleaks/*.py"]),
     data = ["src/rustleaks/py.typed"],
     imports = ["src"],
-)
-
-# Writes README.md, the PyPI long description, from docs/user/python.md:
-#
-#   bazelisk run //bindings/python:readme
-#
-# The package tests fail when the two differ.
-py_binary(
-    name = "readme",
-    srcs = ["readme.py"],
-    main = "readme.py",
-)
-
-py_library(
-    name = "readme_lib",
-    srcs = ["readme.py"],
-    imports = ["."],
 )
 
 # The example programs. The package tests run each one.
@@ -57,7 +39,6 @@ _NAMES = ["python_" + version.replace(".", "_") for version in _PYTHON_VERSIONS]
             "README.md",
             ":examples",
             "pyproject.toml",
-            "//:docs/user/python.md",
             "//crates/rustleaks-eval:binding_reference",
             "//crates/rustleaks-eval:binding_reference_files",
             "//crates/rustleaks-ffi:header",
@@ -66,7 +47,7 @@ _NAMES = ["python_" + version.replace(".", "_") for version in _PYTHON_VERSIONS]
         ],
         env = {
             "RUSTLEAKS_TEST_CORPUS": "$(rlocationpaths //testdata:bindings)",
-            "RUSTLEAKS_TEST_DOCS": "$(rlocationpath README.md) $(rlocationpath //:docs/user/python.md)",
+            "RUSTLEAKS_TEST_README": "$(rlocationpath README.md)",
             "RUSTLEAKS_TEST_EXAMPLES": "$(rlocationpaths :examples)",
             "RUSTLEAKS_TEST_HEADER": "$(rlocationpath //crates/rustleaks-ffi:header)",
             "RUSTLEAKS_TEST_LIBRARY": "$(rlocationpaths //crates/rustleaks-ffi:rustleaks_ffi_shared)",
@@ -83,10 +64,7 @@ _NAMES = ["python_" + version.replace(".", "_") for version in _PYTHON_VERSIONS]
             "//platforms:musl_any_libc": ["@platforms//:incompatible"],
             "//conditions:default": [],
         }),
-        deps = [
-            ":readme_lib",
-            ":rustleaks",
-        ],
+        deps = [":rustleaks"],
     )
     for name, version in zip(_NAMES, _PYTHON_VERSIONS)
 ]

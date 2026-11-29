@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::fmt::Write;
 use std::hint::black_box;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rustleaks_core::config::{CompiledConfig, ConfigLoader};
 use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, Location, ScanOptions};
@@ -18,6 +18,8 @@ use super::{FNV_OFFSET, SIMPLE_CONFIG, fnv_extend, representative_io};
 #[path = "fragment_workloads.rs"]
 mod fragment_workloads;
 
+#[path = "builtin_rule_workloads.rs"]
+mod builtin_rule_workloads;
 #[path = "decode_workloads.rs"]
 mod decode_workloads;
 #[path = "default_rule_workloads.rs"]
@@ -43,17 +45,16 @@ mod dense_workloads;
 mod filter_workloads;
 #[path = "git_shape_workloads.rs"]
 mod git_shape_workloads;
-#[path = "pack_workloads.rs"]
-mod pack_workloads;
 #[path = "suite_support.rs"]
 mod suite_support;
 
-#[path = "investigation.rs"]
-mod investigation;
-pub use investigation::main as investigate;
-
 pub const SCOPE: &str = "representative-v1-operation-only";
 pub const MAX_ITERATIONS: usize = 1_000;
+/// The longest `--seconds` loop.
+pub const MAX_SECONDS: u64 = 600;
+/// The scope of the summary row of a `--seconds` loop. Its time includes the
+/// setup of every run.
+pub const LOOP_SCOPE: &str = "representative-v1-repeated-runs-include-setup";
 pub const WORKLOADS: &[&str] = &[
     "core-mixed-1-kib",
     "core-mixed-16-kib",
@@ -101,10 +102,6 @@ pub fn fingerprint(bytes: &[u8]) -> String {
 }
 
 pub fn main(arguments: &[String]) -> Result<(), Box<dyn Error>> {
-    if arguments == ["--representative-startup"] {
-        println!("rustleaks-representative-startup-v1");
-        return Ok(());
-    }
     if arguments == ["--representative-list"] {
         for id in WORKLOADS
             .iter()
@@ -118,7 +115,7 @@ pub fn main(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             .chain(default_rule_workloads::WORKLOADS)
             .chain(representative_io::WORKLOADS)
             .chain(source_scale_workloads::WORKLOADS)
-            .chain(pack_workloads::WORKLOADS)
+            .chain(builtin_rule_workloads::WORKLOADS)
             .chain(cli_matrix_workloads::WORKLOADS)
             .chain(dense_workloads::WORKLOADS)
             .chain(git_shape_workloads::WORKLOADS)
@@ -133,22 +130,133 @@ pub fn main(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         return Err("expected --representative".into());
     }
     let mut workload = None;
-    let mut iterations = 25;
+    let mut iterations = None;
+    let mut seconds = None;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--workload" => workload = arguments.next().map(String::as_str),
             "--iterations" => {
-                iterations = arguments.next().ok_or("missing iterations")?.parse()?;
+                iterations = Some(arguments.next().ok_or("missing iterations")?.parse()?);
+            }
+            "--seconds" => {
+                seconds = Some(arguments.next().ok_or("missing seconds")?.parse()?);
             }
             _ => return Err(format!("unknown representative argument {argument}").into()),
         }
     }
-    if !(1..=MAX_ITERATIONS).contains(&iterations) {
+    if iterations.is_some_and(|iterations| !(1..=MAX_ITERATIONS).contains(&iterations)) {
         return Err("representative iterations must be in 1..=1000".into());
     }
+    if seconds.is_some_and(|seconds| !(1..=MAX_SECONDS).contains(&seconds)) {
+        return Err("representative seconds must be in 1..=600".into());
+    }
     let workload = workload.ok_or("representative requires one --workload")?;
+    let iterations = match (iterations, seconds) {
+        (Some(iterations), _) => iterations,
+        (None, Some(seconds)) => loop_iterations(workload, Duration::from_secs(seconds))?,
+        (None, None) => 25,
+    };
     // Executable hashing is deliberately before preparation and phase timers.
     let provenance = super::provenance()?;
+    let Some(seconds) = seconds else {
+        for phase in run_checked(workload, iterations)? {
+            println!(
+                "{}",
+                serde_json::to_string(&json!({
+                    "schema_version": 3,
+                    "suite": "representative-v1",
+                    "workload": workload,
+                    "measurement_scope": SCOPE,
+                    "phase": phase,
+                    "provenance": provenance,
+                }))?
+            );
+        }
+        return Ok(());
+    };
+    let (runs, elapsed_ns) = repeat(workload, iterations, Duration::from_secs(seconds))?;
+    println!(
+        "{}",
+        serde_json::to_string(&json!({
+            "schema_version": 3,
+            "suite": "representative-v1",
+            "kind": "repeated-runs",
+            "workload": workload,
+            "measurement_scope": LOOP_SCOPE,
+            "requested_seconds": seconds,
+            "runs": runs,
+            "iterations_per_run": iterations,
+            "elapsed_ns": elapsed_ns,
+            "provenance": provenance,
+        }))?
+    );
+    Ok(())
+}
+
+/// Chooses the steady iterations of each run of a `--seconds` loop, so that
+/// one run takes about a tenth of `duration`. One run of 2 iterations gives
+/// the time of one steady iteration from the workload's own timers: the
+/// phases that ran once per iteration, which leave out setup. A workload
+/// without such a phase falls back to the whole run. A light workload gets
+/// up to [`MAX_ITERATIONS`], so steady work outweighs setup; a heavy one gets
+/// fewer, so the loop does not run far past `duration`.
+fn loop_iterations(workload: &str, duration: Duration) -> Result<usize, Box<dyn Error>> {
+    let start = Instant::now();
+    let phases = run_checked(workload, 2)?;
+    let whole = start.elapsed();
+    let steady_ns = phases
+        .iter()
+        .filter(|phase| phase.iterations == 2)
+        .map(|phase| u128::from(phase.elapsed_ns))
+        .sum::<u128>();
+    let iteration = if steady_ns == 0 {
+        whole
+    } else {
+        Duration::from_nanos(u64::try_from(steady_ns / 2)?)
+    };
+    let fit = duration.as_secs_f64() / 10.0 / iteration.as_secs_f64().max(1e-9);
+    // The float to integer cast saturates, and the clamp bounds it anyway.
+    Ok((fit as usize).clamp(1, MAX_ITERATIONS))
+}
+
+/// Runs `workload` until `duration` has passed, at least once, so that a
+/// profiler can sample it. Every run checks its exact outcome, and each run
+/// must give the same phases and outcomes as the first. Returns the number of
+/// runs and the time they took together.
+fn repeat(
+    workload: &str,
+    iterations: usize,
+    duration: Duration,
+) -> Result<(u64, u64), Box<dyn Error>> {
+    let start = Instant::now();
+    let first = outcomes(&run_checked(workload, iterations)?);
+    let mut runs = 1_u64;
+    while start.elapsed() < duration {
+        if outcomes(&run_checked(workload, iterations)?) != first {
+            return Err("representative outcome changed between runs".into());
+        }
+        runs += 1;
+    }
+    Ok((runs, elapsed(start)?))
+}
+
+/// The name, finding count and outcome fingerprint of each phase.
+fn outcomes(phases: &[Phase]) -> Vec<(String, u64, String)> {
+    phases
+        .iter()
+        .map(|phase| {
+            (
+                phase.phase.clone(),
+                phase.findings,
+                phase.outcome_fnv1a64.clone(),
+            )
+        })
+        .collect()
+}
+
+/// Runs one workload and fails unless every phase is complete and has no
+/// errors.
+fn run_checked(workload: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Error>> {
     let phases = if decode_workloads::WORKLOADS.contains(&workload) {
         decode_workloads::run(workload, iterations)?
     } else if report_workloads::WORKLOADS.contains(&workload) {
@@ -165,8 +273,8 @@ pub fn main(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         representative_io::run(workload, iterations)?
     } else if source_scale_workloads::WORKLOADS.contains(&workload) {
         source_scale_workloads::run(workload, iterations)?
-    } else if pack_workloads::WORKLOADS.contains(&workload) {
-        pack_workloads::run(workload, iterations)?
+    } else if builtin_rule_workloads::WORKLOADS.contains(&workload) {
+        builtin_rule_workloads::run(workload, iterations)?
     } else if cli_matrix_workloads::WORKLOADS.contains(&workload) {
         cli_matrix_workloads::run(workload, iterations)?
     } else if dense_workloads::WORKLOADS.contains(&workload) {
@@ -181,23 +289,13 @@ pub fn main(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     if phases.is_empty() {
         return Err("representative workload returned no phases".into());
     }
-    for phase in phases {
-        if !phase.complete || phase.errors != 0 {
-            return Err("representative workload is incomplete or has errors".into());
-        }
-        println!(
-            "{}",
-            serde_json::to_string(&json!({
-                "schema_version": 3,
-                "suite": "representative-v1",
-                "workload": workload,
-                "measurement_scope": SCOPE,
-                "phase": phase,
-                "provenance": provenance,
-            }))?
-        );
+    if phases
+        .iter()
+        .any(|phase| !phase.complete || phase.errors != 0)
+    {
+        return Err("representative workload is incomplete or has errors".into());
     }
-    Ok(())
+    Ok(phases)
 }
 
 fn single_core_workload(id: &str) -> bool {
@@ -349,7 +447,11 @@ impl Fixture {
             config: String::from_utf8(crate::default_rule_text().to_vec())?,
             expected: Vec::new(),
             control_fingerprint: positive.then_some(0x58e4_f5aa_b1da_7b3f),
-            expected_rules: if positive { 1 } else { crate::DEFAULT_RULES },
+            expected_rules: if positive {
+                1
+            } else {
+                crate::default_rules().rules
+            },
             depth: 0,
             decoded_bytes: 0,
             keyword_count: match id {
@@ -505,8 +607,8 @@ pub fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Error>> {
     if config.rules().len() != fixture.expected_rules {
         return Err("representative compiled-rule count differs".into());
     }
-    if fixture.expected_rules == crate::DEFAULT_RULES
-        && super::rule_fingerprint(&config) != crate::DEFAULT_CONFIG_FINGERPRINT
+    if fixture.expected_rules == crate::default_rules().rules
+        && super::rule_fingerprint(&config) != crate::default_rules().fingerprint
     {
         return Err("representative default compiled rules differ from the built-in rules".into());
     }
@@ -752,6 +854,37 @@ mod tests {
                 assert_eq!(phases[3].phase, "steady-scan");
                 assert_eq!(phases[2].outcome_fnv1a64, phases[3].outcome_fnv1a64);
             }
+        }
+    }
+
+    #[test]
+    fn repeated_runs_last_the_requested_time_and_check_outcomes() {
+        let (runs, elapsed_ns) = repeat("core-mixed-1-kib", 1, Duration::ZERO).unwrap();
+        assert_eq!(runs, 1);
+        assert!(elapsed_ns > 0);
+        let (runs, elapsed_ns) = repeat("core-mixed-1-kib", 1, Duration::from_millis(200)).unwrap();
+        assert!(runs > 1);
+        assert!(elapsed_ns >= 200_000_000);
+        assert!(repeat("core-unknown", 1, Duration::ZERO).is_err());
+    }
+
+    #[test]
+    fn loop_iterations_stay_in_bounds() {
+        let light = loop_iterations("core-mixed-1-kib", Duration::from_secs(600)).unwrap();
+        assert_eq!(light, MAX_ITERATIONS);
+        let short = loop_iterations("core-mixed-1-kib", Duration::ZERO).unwrap();
+        assert_eq!(short, 1);
+        assert!(loop_iterations("core-unknown", Duration::from_secs(1)).is_err());
+        for seconds in ["0", "601", "x"] {
+            let arguments = [
+                "--representative",
+                "--workload",
+                "core-mixed-1-kib",
+                "--seconds",
+                seconds,
+            ]
+            .map(String::from);
+            assert!(main(&arguments).is_err(), "{seconds}");
         }
     }
 

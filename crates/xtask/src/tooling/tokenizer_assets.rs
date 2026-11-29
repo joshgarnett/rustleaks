@@ -34,7 +34,7 @@ pub(crate) fn generate(root: &Path, check: bool) -> Result<(), String> {
         let retained =
             std::fs::read(path).map_err(|error| format!("cannot read tokenizer table: {error}"))?;
         if retained != table {
-            return Err("tokenizer table differs; run xtask generate native-pack-identity".into());
+            return Err("tokenizer table differs; run cargo xtask generate core-assets".into());
         }
     } else {
         std::fs::write(path, table)

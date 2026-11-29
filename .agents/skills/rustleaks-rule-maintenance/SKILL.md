@@ -16,17 +16,13 @@ semantics, a Rustleaks rule file, or only Rustleaks test coverage.
 Follow [Changing the Gitleaks-based
 rules](../../../docs/dev/rule-authoring.md#changing-the-gitleaks-based-rules)
 or [Changing a rule
-file](../../../docs/dev/rule-authoring.md#changing-a-rule-file). Parts of
-`rustleaks-providers-v1.toml` and `rustleaks-connections-v1.toml` are bound
-by hash or generated, so read [Generated parts of the provider and connection
-rule
-files](../../../docs/dev/rule-authoring.md#generated-parts-of-the-provider-and-connection-rule-files)
-before you change either file. Edit rules before the generated marker line in
-the rule file, and their records in `<id>.provenance.json`. Never edit the
-part after the marker, or a `.sha256` file. That section also says how to
-update the pins in `reviewed.json`. See [Approval
-boundaries](../../../AGENTS.md#approval-boundaries)
-for a change that makes Rustleaks miss a secret.
+file](../../../docs/dev/rule-authoring.md#changing-a-rule-file). Edit a
+rule file and its records in `<id>.provenance.json` in place, as [Rule files
+and provenance
+records](../../../docs/dev/rule-authoring.md#rule-files-and-provenance-records)
+says. Never edit a `.sha256` file; `cargo xtask generate core-assets` writes
+it. See [Approval boundaries](../../../AGENTS.md#approval-boundaries) for a
+change that makes Rustleaks miss a secret.
 
 ## Build evidence
 
@@ -49,11 +45,9 @@ For each rule behavior, add or find:
 Keep Go regex translation and dependency types private. Do not alter matching
 bytes or offsets in a corpus normalizer.
 
-Any edit to a rule file changes the quality baseline and the performance
-values. Follow [Quality
-corpus](../../../docs/dev/rule-authoring.md#quality-corpus) and [Performance
-values](../../../docs/dev/rule-authoring.md#performance-values). Never change
-a quality label to improve a result.
+Any edit to a rule file changes the quality baseline. Follow [Quality
+corpus](../../../docs/dev/rule-authoring.md#quality-corpus). Never change a
+quality label to improve a result.
 
 ## Check
 

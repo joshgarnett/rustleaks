@@ -20,7 +20,7 @@
  * ```
  *
  * The guide is the README of the package, also at
- * https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md.
+ * https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md.
  *
  * @packageDocumentation
  */

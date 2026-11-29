@@ -8,15 +8,15 @@ Locked graph baseline: Rustleaks commit
 The lockfile is unchanged by this audit batch.
 
 The package is a normal dependency reachable directly and through
-`regex-automata` from the publishable core. The CLI, compatibility, report,
-and sources crates inherit it through `rustleaks-core`. Its exact consumers,
-selected features, target expressions, build-script status, `links` value,
-checksum, and cargo-vet disposition are in
-`supply-chain/inventory-v1.json`. It applies to every declared target, has no
-build script or `links` value, and selects `default`, `std`, `unicode`, and all
-seven Unicode data features. Its only declared dependency is the unselected
-optional `arbitrary` feature dependency. The source archive came from the
-crates.io registry source recorded in `Cargo.lock`.
+`regex-automata` from the publishable core. The CLI, compatibility, report, and
+sources crates inherit it through `rustleaks-core`. Its current cargo-vet
+disposition comes from `supply-chain/audits.toml`, `supply-chain/imports.lock`
+and the exemptions in `supply-chain/config.toml`, and `cargo vet` checks it
+against `Cargo.lock`. It applies to every declared target, has no build script
+or `links` value, and selects `default`, `std`, `unicode`, and all seven
+Unicode data features. Its only declared dependency is the unselected optional
+`arbitrary` feature dependency. The source archive came from the crates.io
+registry source recorded in `Cargo.lock`.
 
 The review covered all 58,465 lines of packaged Rust source, including 33,933
 lines of generated Unicode 16.0 tables, the 63-line nightly benchmark,

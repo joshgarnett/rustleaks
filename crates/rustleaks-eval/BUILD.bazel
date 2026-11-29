@@ -21,12 +21,18 @@ rustleaks_library(
     srcs = glob(["src/lib.rs", "src/evaluation/**/*.rs"]),
 )
 
+# `bazel run` gives the CLI and Git workloads their executables. The archive
+# workloads need RUSTLEAKS_PERF_ARCHIVE_DRIVER; see docs/dev/performance.md.
 rust_binary(
     name = "rustleaks_perf",
     aliases = aliases(),
     crate_name = "rustleaks_perf",
     crate_root = "src/bin/rustleaks-perf.rs",
-    data = ["//testdata:all"],
+    data = [
+        "//testdata:all",
+        "//crates/rustleaks-cli:rustleaks",
+    ] + GIT_TEST_DATA,
+    env = git_test_env("RUSTLEAKS_PERF_GIT_RUNFILE", {"RUSTLEAKS_PERF_CLI_RUNFILE": "$(rlocationpath //crates/rustleaks-cli:rustleaks)"}),
     deps = all_crate_deps(normal = True) + _DEPS,
     edition = "2024",
     rustc_env = cargo_env(),

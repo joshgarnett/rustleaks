@@ -52,7 +52,6 @@ pub(super) struct Case {
 pub(super) struct Corpus {
     pub schema_version: u32,
     pub generator: String,
-    pub generator_source_fnv1a64: String,
     pub license: String,
     pub provenance: String,
     pub intended_population: String,
@@ -91,9 +90,8 @@ pub(super) fn validate(corpus: &Corpus) -> Result<(), String> {
         || corpus.profile != PROFILE
         || corpus.generator != "rustleaks-quality-v1"
         || corpus.license != "MIT"
-        || corpus.generator_source_fnv1a64 != super::generator::source_fingerprint()
     {
-        return Err("unsupported quality corpus identity or generator fingerprint".into());
+        return Err("unsupported quality corpus identity".into());
     }
     if corpus.cases.is_empty() || corpus.cases.len() > 256 {
         return Err("quality corpus requires between 1 and 256 cases".into());

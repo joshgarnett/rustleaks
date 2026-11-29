@@ -166,7 +166,10 @@ rustleaks_integration_test(
     crate_features = _ARCHIVE_FEATURES,
     data = ["//testdata:all"],
     deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
-    srcs = [":archive_fuzz_support"],
+    srcs = [
+        "tests/support/archive_scale.rs",
+        ":archive_fuzz_support",
+    ],
 )
 
 [

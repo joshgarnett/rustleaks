@@ -1,214 +1,355 @@
 # Performance
 
-This page is for contributors who measure or change performance. It explains
-the performance tools, what each measurement includes, and how to keep and
-share results. No result on this page is a portable speed guarantee.
+This page is for contributors who measure or change performance. It says how
+to analyze the speed and memory use of Rustleaks: which build and input to
+use, how to measure, how to compare two builds, how to find hot spots, and
+how to record the results. No result on this page is a portable speed
+guarantee.
+
+Contents:
+
+1. [Rules for measurements](#rules-for-measurements)
+2. [An analysis step by step](#an-analysis-step-by-step)
+3. [Builds](#builds)
+4. [Inputs](#inputs)
+5. [Measuring time and memory](#measuring-time-and-memory)
+6. [Comparing two builds](#comparing-two-builds)
+7. [Finding CPU hot spots](#finding-cpu-hot-spots)
+8. [Looking at memory](#looking-at-memory)
+9. [Reading the results](#reading-the-results)
+10. [Recording the results](#recording-the-results)
+11. [The benchmark runner](#the-benchmark-runner)
+12. [Archive drivers](#archive-drivers)
+13. [Node package script](#node-package-script)
 
 ## Rules for measurements
 
-- Measure on a quiet host. Do not run builds, fuzzing or profiling at the
-  same time. The tools do not control thermal state or other system load.
-  Describe both with any results you publish.
-- Freeze the workload definitions before you collect comparison runs, keep
-  the normal controls, and run the measurements one after another.
-- Reused-engine and first-scan phases need separate workloads before you
-  compare them.
-- CPU-time comparisons need their own timing scope. A CPU-time gain does not
-  show a wall-time gain.
-- Compare results only from the same host, target and build identity.
-- Treat a run from a dirty working tree as information only. It is never a
-  clean baseline.
-- A faster scan that did not finish is not a result. Every workload checks
-  its exact outcome, and a skipped input or a budget stop fails the run.
-- No tool sets a time or memory limit. The tools report times and check
-  outcomes. New phase-only timers need a new timing scope.
-- Invalid arithmetic or protocol data is a failure, not a timing outlier to
-  drop.
-- Normal Bazel tests check the outcome of every workload, including report
-  bytes. Timing is never part of `just test`.
+- Measure on a quiet host. Stop builds, fuzzing, other benchmarks and other
+  heavy programs first. Nothing here controls thermal state or other load,
+  so describe both with any result you publish.
+- Compare results only from the same host, target and build settings.
+- Change one thing at a time, and keep the input and the command the same
+  for both builds.
+- Run the two builds one after another, in alternating order, not in
+  parallel.
+- A run from a dirty working tree is information only. It is never a clean
+  baseline.
+- A faster scan that finds less is not a result. Check that both builds give
+  the same findings. The benchmark runner checks the exact outcome of every
+  workload, and a skipped input or a budget stop fails the run.
+- Timing is never part of `just test`. Bazel tests check the outcome of every
+  runner workload, not its speed.
 
-## Commands
+## An analysis step by step
 
-| Command | What it does |
-| --- | --- |
-| `just perf-run` | Runs the 24 standard workloads with an optimized build and prints JSON Lines |
-| `just perf-check` | Runs every standard workload and checks its exact outcome and the build identity |
-| `just perf-fixtures` | Builds or verifies synthetic fixtures with independent answers (Unix) |
-| `just perf-representative` | Runs the representative phase measurements |
-| `just perf-profile` | Captures a native CPU and memory profile (Unix) |
-| `just perf-calibrate` | Measures local noise and a deliberate slowdown control (Unix) |
-| `just perf-report` | Collects or checks a private performance report (Unix) |
+1. Write down the question, such as "is this change faster on large Git
+   histories?", and pick an input that answers it. See [Inputs](#inputs).
+2. Build the baseline from `main` and the candidate with the release
+   settings. See [Builds](#builds) and [Comparing two
+   builds](#comparing-two-builds).
+3. Measure both builds on the same input: 1 warmup and 3 measured runs each,
+   in alternating order. See [Measuring time and
+   memory](#measuring-time-and-memory).
+4. Check that both builds found the same findings.
+5. To learn where the time or memory goes, build with
+   `--config=profiling` and run a profiler. See [Finding CPU hot
+   spots](#finding-cpu-hot-spots) and [Looking at
+   memory](#looking-at-memory).
+6. Read the stacks and the numbers before you decide. See [Reading the
+   results](#reading-the-results).
+7. Record the results. See [Recording the results](#recording-the-results).
 
-To run one standard workload with a warmup and a fixed number of
-iterations, call xtask directly, because `just perf-run` takes no arguments:
+## Builds
 
-```sh
-bazelisk run //crates/xtask:xtask -- perf run --workload default-one-keyword --warmup 1 --iterations 10
-```
-
-Iterations are 1 to 10 and warmup is 0 to 10. A warmup run prepares a new
-engine, so it warms process setup and caches, not a kept engine. A workload
-may reuse its engine across measured iterations.
-
-## Build identity
-
-The tools build `//crates/rustleaks-eval:rustleaks_perf` with
-`--compilation_mode=opt --stamp=no` and read the Rust compile actions. Each
-report records:
-
-- the compiler binary hash and version, the target, allowed compiler options,
-  a digest of all arguments, the compile action key, the Rust action graph
-  hash and the hashes of generated argument files;
-- lockfile hashes, the workload definition hash and the executable hash;
-- the SHA-256 of `gitleaks.toml`, which must match its pinned value
-  before the build. The `default-*` workloads also compile the three
-  Rustleaks rule files, which this hash does not cover. The source identity
-  below identifies them; and
-- the source identity: `HEAD`, dirty status, and a digest of tracked and
-  untracked files that are not ignored.
-
-Argument file paths appear only as digests. Environment values, user paths
-and machine serial numbers are not recorded. The source and executable must
-not change between preparation and measurement.
-
-Running the benchmark executable directly gives rows marked
-`unbound-runner`. Only xtask binds rows to the checked Bazel build, and it
-rejects unbound rows and any mismatch in source, executable, graph, corpus,
-timing scope or outcome.
-
-## Standard workloads
-
-The 24 standard workloads use the timing scope
-`legacy-v1-includes-verification`. Their timers include finding or output
-fingerprinting and, in some cases, dropping the outcome. Fixture preparation
-and build steps are outside the timers. Report workloads count findings; scan
-workloads count input bytes. Do not combine the two into one bytes per second
-series.
-
-The workloads named `default-*` use every built-in rule, as a scan does by
-default. `gitleaks-compile` compiles only the Gitleaks-based rules in
-`gitleaks.toml`. [Built-in rules](../user/built-in-rules.md) gives the rule
-counts. The
-`bm-*` workloads are the Gitleaks allowlist benchmarks and use the
-`gitleaks.toml` allowlists.
-
-`just perf-check` runs every standard
-workload, checks its exact outcome and the build identity, and sets no time
-or memory limit. To look for a speed or memory regression before a release,
-compare builds with the [scanner comparison](comparison.md) harness, as
-described in [Releasing](releasing.md).
-
-Peak RSS is measured for a fresh process and includes setup and fixtures. It
-is not a count of scan allocations. Source fixtures are newly written, so
-their timings are not cold-disk results.
-
-## Development fixtures
-
-`just perf-fixtures` builds synthetic inputs and their answers. It has three
-families: source and encoding boundaries, density, and many decoded secrets in
-one carrier. Generation and `--verify`
-do not run a scanner. Only `--check` does. The dense and decoded-carrier
-cases adapt ideas from Kingfisher revision
-`01e7b817376fbf2272be8f162bd32309bf97ee1f`. No upstream code or fixture bytes
-are copied.
-
-Use a new absolute folder outside the checkout:
+Measure a release build. These flags give the host the optimization and
+link-time settings of the Linux and macOS release binaries. The Windows
+release binaries use `release-opt` without `release-lto`:
 
 ```sh
-just perf-fixtures --family density --output /private/tmp/rustleaks-development-density
-just perf-fixtures --verify /private/tmp/rustleaks-development-density
+bazelisk build --config=release-opt --config=release-lto //crates/rustleaks-cli:rustleaks
 ```
 
-Each bundle keeps `inputs/<case>/` apart from `answers/` and has a hashed
-inventory. Scan one case's input folder, never the bundle root or the
-answers. Verification checks the full family, the seeded literals, byte
-positions, geometry and policy fields.
+The `release-*` configurations in `.bazelrc`, such as
+`release-macos-aarch64`, also select a target platform. Use them to measure
+the exact settings of one release lane.
 
-- Timing eligibility is decided before any scan. Large single-line and
-  decoded-carrier cases are for quality only, because full line context in
-  reports can grow quadratically.
-- Negative controls for GitHub tokens apply only to that credential family.
-- A fixture that generates and verifies is correct as a fixture. It says
-  nothing about scanner coverage or speed.
-
-### Checking large fixtures against their answers
-
-`--check` verifies a generated bundle, scans its largest cases with the CLI,
-and compares each report with the answers. It is a manual check. No test or
-`just ci` run starts it.
+Profile a profiling build. `--config=profiling` uses the Linux and macOS
+release settings and adds line tables and frame pointers, so a profiler can name
+functions and source lines and walk the stack. On macOS the build also
+writes a `.dSYM` folder next to the binary. Frame pointers can cost a
+little time, so report numbers from a release build, not from a profiling
+build.
 
 ```sh
-bazelisk build -c opt //crates/rustleaks-cli:rustleaks
-cp "$(bazelisk cquery -c opt --output=files //crates/rustleaks-cli:rustleaks)" /private/tmp/rustleaks-opt
-just perf-fixtures --family density --output /private/tmp/fx-density
-just perf-fixtures --check /private/tmp/fx-density --cli /private/tmp/rustleaks-opt
+bazelisk build --config=profiling //crates/rustleaks-cli:rustleaks //crates/rustleaks-eval:rustleaks_perf
 ```
 
-Paths must be absolute and must not contain symbolic links, so use
-`/private/tmp` on macOS. `--cli PATH` picks the CLI binary. Without it, the
-check uses `bazel-bin/crates/rustleaks-cli/rustleaks`. `bazel-bin` follows the
-last build, and `just perf-fixtures` builds xtask without `-c opt`, so pass
-`--cli` to measure an optimized build. The first output line names the CLI
-path and its SHA-256, and the summary line repeats the SHA-256.
+The binaries to measure:
 
-`--profile PATH` picks another profile. The default is the example profile in
-[Complete scanning](../user/complete-scanning.md#the-profile-file), which the
-check reads from that page. It is for diagnosis, not a default.
+| Binary | Target | Built file |
+| --- | --- | --- |
+| The CLI | `//crates/rustleaks-cli:rustleaks` | `bazel-bin/crates/rustleaks-cli/rustleaks` |
+| The benchmark runner | `//crates/rustleaks-eval:rustleaks_perf` | `bazel-bin/crates/rustleaks-eval/rustleaks_perf` |
+| The Node addon, through the Node script | `//bindings/node:perf` | Run with `bazelisk run` |
 
-| Family | Scan unit | Units |
-| --- | --- | ---: |
-| `boundaries` | One kind and anchor: 132 raw or 186 Base64 cases, copied as `<id>.txt` into a private folder | 12 |
-| `density` | Each 524,288 or 2,097,152 byte case, as `inputs/<id>/` | 24 |
-| `decoded-carrier` | Each 4,096 record case, as `inputs/<id>/` | 8 |
+The next build replaces the files in `bazel-bin`. Copy a binary to your own
+folder before you build another commit or configuration.
 
-Each unit runs one CLI process with a cleared environment and no rule options, so it uses
-every built-in rule, with `--max-decode-depth 5`, `--max-archive-depth 0`, `--base64-mode compatible`,
-an empty ignore file and `--timeout 600`. Each case's answers must expect
-`github-pat`.
+## Inputs
 
-Reports and logs stay in a private scratch folder named
-`rustleaks-private-<id>` in the system temporary folder (`TMPDIR`). The
-check refuses a scratch folder inside the checkout. The folder is removed when
-no unit fails. Otherwise it is kept, and the check prints the error and the
-folder path to standard error. Each unit has a `unit-<n>` folder with its
-report and standard error.
+Pick the input that matches the question:
 
-The check compares `(case, value, start line, decode depth)` as multisets for
-the `github-pat` rule. Columns are not compared. Findings from other rules are
-counted, not judged. Each unit has one outcome:
+- **A real folder or Git history**, scanned with the CLI. This measures
+  everything a user waits for: reading files or running `git log`, scanning
+  and writing the report. Use a checkout you have, or the public
+  repositories that [Comparison workloads](comparison-workloads.md) fetches.
+- **One benchmark runner workload.** The runner has 24 standard workloads and
+  214 representative workloads. Each one isolates one part of the work,
+  such as rule compiling, keyword search, decoding, dense findings, filters,
+  directory reading, Git history shapes or CLI startup. Every workload checks
+  its exact outcome. See [The benchmark runner](#the-benchmark-runner).
+- **The archive drivers**, for archive expansion. See [Archive
+  drivers](#archive-drivers).
+- **The Node script**, for the Node package, its thread pool use and its
+  event-loop delay. See [Node package script](#node-package-script).
 
-| Outcome | Condition |
-| --- | --- |
-| `exact` | Exit 0 or 1, `status=complete`, and the planted and reported tokens match. |
-| `stopped` | Exit 2, `reason=resource_exhaustion`, a `resource` other than `none` or `unknown`, and every reported token matches a planted token's value, line and decode depth. |
-| `failed` | Anything else. |
+Use a real input to find out whether a change matters to users. Use a
+runner workload to repeat one operation many times, for a profile or for a
+small change.
 
-A `stopped` unit is incomplete coverage, not a pass. A unit whose standard
-error or report cannot be read fails with a `problem` text. The command exits
-nonzero when a unit fails. Output lines hold names and counts, never a token.
+## Measuring time and memory
 
-The measured outcomes are in [Example profile on large
-inputs](engine-internals.md#example-profile-on-large-inputs). Its 20,000-line
-Base64 row comes from a separate scan of a synthetic
-input, run by hand with the same options. No fixture family generates it, so
-`--check` does not cover it.
-
-## Representative measurements
-
-The representative suite adds timers for each operation. It keeps the 24
-standard workloads unchanged. Run it on its own, after all
-builds and fuzzing on the host have stopped. `just perf-representative`
-runs every workload. It takes no arguments, so to choose a workload, call
-xtask directly:
+Keep outputs in a new private folder outside the checkout. `mktemp -d`
+makes one that only you can read:
 
 ```sh
-just perf-representative
-bazelisk run //crates/xtask:xtask -- perf representative --workload core-mixed-16-kib --samples 7 --iterations 100
+OUT=$(mktemp -d)
 ```
 
-- Each workload runs in separate processes: 3 to 31 samples (default 7) and 1
-  to 1,000 steady iterations (default 25). Each process has a 600-second
-  deadline.
+On macOS, `/usr/bin/time -l` prints the wall time (`real`), the CPU time
+(`user` and `sys`), the peak resident set size in bytes, instructions
+retired, cycles elapsed and the peak memory footprint:
+
+```sh
+/usr/bin/time -l bazel-bin/crates/rustleaks-cli/rustleaks dir crates --no-banner --redact --exit-code 0 --report-format json --report-path "$OUT/report.json"
+```
+
+On Linux, `/usr/bin/time -v` prints the times and the peak resident set size
+in KiB, and `perf stat` counts instructions and cycles:
+
+```sh
+/usr/bin/time -v bazel-bin/crates/rustleaks-cli/rustleaks dir crates --no-banner --redact --exit-code 0 --report-format json --report-path "$OUT/report.json"
+perf stat -e instructions,cycles,task-clock -- bazel-bin/crates/rustleaks-cli/rustleaks dir crates --no-banner --redact --exit-code 0 --report-format json --report-path "$OUT/report.json"
+```
+
+Instructions retired are the best signal for a small change, especially on
+a host that is not fully quiet. Wall time and CPU time move with other load,
+CPU frequency and the cores the scheduler picks. The instruction count of
+the same work changes very little. It does not show cache misses, memory
+stalls or how well work spreads across threads, so confirm a gain with
+cycles and wall time on a quiet host.
+
+Use the quick settings: 1 warmup run and 3 measured runs per build, and
+report the median and each run. More runs help only when the runs disagree.
+
+## Comparing two builds
+
+Build the baseline from `main` and the candidate from your branch with the
+same settings, and copy each binary out of `bazel-bin`:
+
+```sh
+OUT=$(mktemp -d)
+git switch --detach main
+bazelisk build --config=release-opt --config=release-lto //crates/rustleaks-cli:rustleaks
+cp bazel-bin/crates/rustleaks-cli/rustleaks "$OUT/rustleaks-base"
+git switch -
+bazelisk build --config=release-opt --config=release-lto //crates/rustleaks-cli:rustleaks
+cp bazel-bin/crates/rustleaks-cli/rustleaks "$OUT/rustleaks-candidate"
+```
+
+Then run them in alternating order on the same input. Run 0 is the warmup.
+On Linux, use `/usr/bin/time -v`:
+
+```sh
+for run in 0 1 2 3; do
+  for build in base candidate; do
+    /usr/bin/time -l "$OUT/rustleaks-$build" git . --no-banner --redact --exit-code 0 --report-format json --report-path "$OUT/$build-$run.json" 2>> "$OUT/$build-time.txt"
+  done
+done
+grep -E 'real|instructions retired|cycles elapsed|maximum resident' "$OUT/base-time.txt" "$OUT/candidate-time.txt"
+```
+
+Compare the medians of runs 1 to 3. Then check the findings. A JSON report
+of the same scan is the same bytes every run, so the reports of the two
+builds must match unless the change was meant to change findings:
+
+```sh
+cmp "$OUT/base-1.json" "$OUT/candidate-1.json"
+```
+
+The `leaks found` count in the timing files gives the number of findings of
+each run.
+
+For a comparison across many inputs, thread counts and other scanners, use
+the [scanner comparison](comparison.md) harness. Before a release, compare
+builds with it as [Releasing](releasing.md) describes.
+
+## Finding CPU hot spots
+
+Build with `--config=profiling`, then run a profiler on the CLI or on one
+runner workload.
+
+On macOS, record a short command from start to end with the Time Profiler
+of Instruments:
+
+```sh
+xcrun xctrace record --template 'Time Profiler' --output "$OUT/cli.trace" --launch -- bazel-bin/crates/rustleaks-cli/rustleaks git . --no-banner --redact --exit-code 0 --report-path "$OUT/report.json"
+```
+
+Open the trace in Instruments with `open "$OUT/cli.trace"`, or export the
+samples as XML:
+
+```sh
+xcrun xctrace export --input "$OUT/cli.trace" --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' > "$OUT/time-profile.xml"
+```
+
+To profile one operation, repeat one runner workload with `--seconds` and
+attach `sample`, which prints a call tree with sample counts and source
+lines. Start the profiling build of the runner in the background, then
+sample it while it runs:
+
+```sh
+bazel-bin/crates/rustleaks-eval/rustleaks_perf --representative --workload core-default-many-keywords-16-kib --seconds 30 > "$OUT/loop.jsonl" &
+sleep 2
+sample $! 20 -file "$OUT/sample.txt"
+```
+
+The CLI and Git workloads need the variables in [Executables and
+archives](#executables-and-archives) when you start the runner this way.
+Under `bazel run`, find the runner with `pgrep -n -x rustleaks_perf`
+instead of `$!`.
+
+On Linux, `perf` records with frame pointers and reports by symbol:
+
+```sh
+perf record --call-graph=fp -o "$OUT/perf.data" -- bazel-bin/crates/rustleaks-cli/rustleaks git . --no-banner --redact --exit-code 0 --report-path "$OUT/report.json"
+perf report -i "$OUT/perf.data" --no-children --sort symbol
+```
+
+Use `perf record -p PID` to attach to a running runner loop. Some systems
+allow `perf` for normal users only after an administrator lowers
+`kernel.perf_event_paranoid`.
+
+## Looking at memory
+
+Peak memory comes from `/usr/bin/time` in [Measuring time and
+memory](#measuring-time-and-memory). To see what a running process holds,
+use these macOS tools on the PID of a CLI scan or a runner loop:
+
+- `heap PID` lists live allocations by size and type.
+- `vmmap -summary PID` lists memory regions and the physical footprint.
+- Start the process with `MallocStackLogging=1` in its environment, then run
+  `malloc_history PID -allBySize` while it runs. It prints the call stacks
+  that allocated the live memory, largest first. Stack logging slows the
+  process, so never time a run that uses it.
+
+For example:
+
+```sh
+MallocStackLogging=1 bazel-bin/crates/rustleaks-eval/rustleaks_perf --representative --workload core-default-many-keywords-16-kib --seconds 15 > "$OUT/loop.jsonl" &
+sleep 5
+heap $! > "$OUT/heap.txt"
+vmmap -summary $! > "$OUT/vmmap.txt"
+malloc_history $! -allBySize > "$OUT/malloc.txt"
+```
+
+These are views of live memory at one moment, not a history of every
+allocation. On Linux, use the peak resident set size from
+`/usr/bin/time -v`.
+
+## Reading the results
+
+- Read the actual stacks before you blame a function. Link-time
+  optimization inlines small functions into their callers, so time can show
+  up in a caller.
+- Check the outcome before the speed. The reports must match, and a runner
+  workload fails when its outcome changes.
+- A `--seconds` loop prepares the configuration, engine and input again for
+  each run, so its profile includes setup. For a light workload each run
+  has up to 1,000 steady iterations, so steady work usually outweighs
+  setup. Compare with the phase rows of the workload, which time setup and
+  steady scans apart.
+- If the medians differ by less than the spread of the runs, the change is
+  within noise. Repeat on a quieter host, or rely on instruction counts.
+- A CPU time gain does not show a wall time gain, and the other way round.
+  A gain at one thread count may be a loss at another.
+
+## Recording the results
+
+Write the results in the pull request. Record:
+
+- the host: CPU model, core count, memory, OS version, and whether it was on
+  battery or mains power;
+- the commit and build configuration of each build;
+- the exact command and input: the repository and its commit, or the
+  workload ID;
+- the settings: warmup and measured runs, `--jobs` and other flags;
+- the median and every run of each number, with its unit; and
+- that both builds gave the same findings.
+
+Raw outputs stay in your private folder. Reports, runner output, traces,
+samples and heap dumps can hold findings, file paths, user names and
+environment details. Treat them like the other sensitive artifacts in
+[Secret handling](threat-model.md#secret-handling) and [Security
+checks](security-checks.md#private-local-fuzz-evidence). Never commit them,
+and share only numbers that you have reviewed.
+
+## The benchmark runner
+
+`//crates/rustleaks-eval:rustleaks_perf` runs synthetic workloads with exact
+expected outcomes. `bazel run` gives it the CLI and Git that some workloads
+start. Its rows are JSON Lines on standard output. Run it with release
+settings for numbers:
+
+```sh
+just perf-run
+bazelisk run --config=release-opt --config=release-lto //crates/rustleaks-eval:rustleaks_perf -- --list
+bazelisk run --config=release-opt --config=release-lto //crates/rustleaks-eval:rustleaks_perf -- --representative-list
+```
+
+### Standard workloads
+
+`just perf-run` runs the 24 standard workloads once. To run one with a
+warmup and a fixed number of iterations:
+
+```sh
+bazelisk run --config=release-opt --config=release-lto //crates/rustleaks-eval:rustleaks_perf -- --workload default-one-keyword --warmup 1 --iterations 10
+```
+
+- Iterations are 1 to 10 and warmup is 0 to 10. A warmup run prepares a new
+  engine, so it warms process setup and caches, not a kept engine. A
+  workload may reuse its engine across measured iterations.
+- The rows use the timing scope `standard-v1-includes-verification`. The
+  timers include finding or output fingerprinting and, in some cases,
+  dropping the outcome. Fixture preparation is outside the timers.
+- Report workloads count findings, and scan workloads count input bytes. Do
+  not combine the two into one bytes per second series.
+- The `default-*` workloads use every built-in rule, as a scan does by
+  default. `gitleaks-compile` compiles only the Gitleaks-based rules in
+  `gitleaks.toml`. The `bm-*` workloads are the Gitleaks allowlist
+  benchmarks. [Built-in rules](../user/built-in-rules.md) gives the rule
+  counts.
+
+### Representative workloads
+
+The representative workloads time each operation apart. The runner runs one
+workload per call:
+
+```sh
+bazelisk run --config=release-opt --config=release-lto //crates/rustleaks-eval:rustleaks_perf -- --representative --workload core-mixed-16-kib --iterations 100
+```
+
+- Steady iterations are 1 to 1,000 (default 25).
 - Rows use schema 3, suite `representative-v1` and scope
   `representative-v1-operation-only`. They cannot be compared with the
   standard workload rows, and they have no thresholds.
@@ -217,102 +358,118 @@ bazelisk run //crates/xtask:xtask -- perf representative --workload core-mixed-1
   the same engine.
 - Fixture creation, expected results, hashing, validation and dropping the
   outcome are outside the timers. Each operation goes through `black_box`.
-  Input, configuration and outcome fingerprints and exact work counts go with
-  every row, and must be the same across samples.
-- Total process time, CPU time and peak RSS include setup and are reported
-  apart from phase times. CPU and RSS are `null` where the platform does not
-  support Python's `resource` module. Allocation counts are always `null`.
-- Summary rows give the median, minimum, maximum and median absolute
-  deviation, and keep the raw samples. The median uses the upper middle value
-  for an even count. No p95 is estimated.
-- Every saved run must end with `run-complete`. Without it, the run did not
-  finish.
+  Input, configuration and outcome fingerprints and exact work counts go
+  with every row.
 
-### Workload groups
+`--seconds N` (1 to 600) runs the workload again and again for about N
+seconds, so a profiler can sample it. A short run first measures one
+steady iteration with the workload's own timers, and each run then has as
+many iterations as fit in a tenth of N, from 1 to 1,000. `--iterations`
+sets the number instead. The loop finishes the run in progress, so a heavy
+workload, or a large `--iterations`, can run past N. Every run must give the same outcome as the
+first. It prints one row with the number of runs, in the scope
+`representative-v1-repeated-runs-include-setup`.
 
-Without `--workload`, the command runs every representative workload. Select
-a group, or one workload ID, with `--workload`. Start large groups with
-`--samples 3 --iterations 1`.
+The workloads come in these families. Every module is in
+`crates/rustleaks-eval/src/perf/` and lists how its expected outcomes are
+built:
 
-The base workloads cover core mixed, dense, minified, invalid UTF-8,
-multiline and many-rule inputs; `core-default-*` controls with every
-built-in rule; decode depth 0 and 5;
-session merge; JSON and SARIF output; sources; Git; archives; and CLI
-commands. Select them by ID, for example `core-mixed-16-kib`.
-
-| Group | What it covers |
-| --- | --- |
-| `edges` | Long lines, many candidates, stopwords, invalid UTF-8, empty matches and percent decoding |
-| `workers` | 12 MiB in 768 fragments on 1, 4 or 8 threads, with a shared engine or one clone per worker, and the rules in `gitleaks.toml` |
-| `decode-report` | Decoder, baseline classification, report output and configuration compile operations |
-| `source-scale` | 26 workloads for traversal, chunking, Git history shape, archive limits and CLI behavior |
-| `gitleaks-rules` | The rules in `gitleaks.toml` at decode depth 0 on keyword, near-miss, Unicode, minified, realistic and contention inputs |
-| `fragments` | JSON, log and invalid UTF-8 records in fragments from 16 KiB to 12 MiB, with the rules in `gitleaks.toml` |
-| `packs` | The three Rustleaks rule files at library level: startup, keyword admission, mixed input and workers. |
-| `cli-matrix` | Fresh CLI processes in `dir` and `git` modes on one generated repository |
-| `dense` | Dense findings from 25,000 to 400,000 bytes, long lines and many findings |
-| `git-shapes` | Git reader shapes: one huge hunk, many files, many branches, merges and renames |
-| `filters` | Allowlist, stopword, capture group, composite rule and finding construction costs |
+| Family | Example ID | Module | What it covers |
+| --- | --- | --- | --- |
+| Core | `core-mixed-16-kib` | `representative.rs` | Mixed, dense, minified, invalid UTF-8, multiline and many-rule inputs, `core-default-*` with every built-in rule, decode depth 0 and 5, session merge, JSON and SARIF output |
+| Edges | `core-edge-marker-16-kib` | `edge_workloads.rs` | Long lines, many candidates, stopwords, invalid UTF-8, empty matches and percent decoding |
+| Gates | `core-gate-nine-misses-4-mib` | `gate_controls.rs` | Inputs where a literal check can or cannot skip rule searches |
+| Normalization | `core-normalization-ascii-256-kib` | `normalization_workloads.rs` | Normalization of ASCII and invalid UTF-8 input |
+| Gitleaks rules | `core-prose-keywords-16-kib` | `default_rule_workloads.rs` | The rules in `gitleaks.toml` on keyword, near-miss, Unicode, minified, realistic and contention inputs |
+| Fragments | `core-fragments-json-16-kib` | `fragment_workloads.rs` | JSON, log and invalid UTF-8 records in fragments from 16 KiB to 12 MiB |
+| Built-in rules | `builtin-rules-workers-4` | `builtin_rule_workloads.rs` | Every built-in rule, loaded as the CLI loads it: startup, keyword admission, a 1 MiB mixed input, and 1, 4 or 8 threads on one shared engine |
+| Workers | `core-workers-gitleaks-shared-4` | `worker_workloads.rs` | 12 MiB in 768 fragments on 1, 4 or 8 threads, with a shared engine or one clone per worker |
+| Decoding | `core-decode-many-base64-depth-1` | `decode_workloads.rs` | The decoder on many, long, look-alike and absent encoded values |
+| Reports and sessions | `serialize-csv-10000` | `report_workloads.rs` | Baseline classification, report output and configuration compiling |
+| Sources and CLI | `source-many-small-w4` | `representative_io.rs` | Directory reading, Git blobs, CLI startup, `dir`, `git` and standard input, and every archive format |
+| Source scale | `source-blank-lines-12-mib` | `source_scale_workloads.rs` | Traversal, chunking, Git history shape, archive limits and CLI behavior at scale |
+| CLI matrix | `cli-matrix-dir-report` | `cli_matrix_workloads.rs` | Fresh CLI processes in `dir` and `git` modes on one generated repository |
+| Dense | `dense-github-lines` | `dense_workloads.rs` | Dense findings from 25,000 to 400,000 bytes, long lines and many findings |
+| Git shapes | `git-many-branches` | `git_shape_workloads.rs` | One huge hunk, many files, many branches, merges and renames |
+| Filters | `filters-allowlist-build` | `filter_workloads.rs` | Allowlist, stopword, capture group, composite rule and finding construction costs |
 
 Expected findings, work counts, decoded bytes and limit issues come from the
 fixture generators and the documented limits, never from scanner output.
-The `gitleaks-rules`, `workers` and `fragments` work counts model the rules
-in `gitleaks.toml`, which have one rule without keywords. The built-in rules
-have 27 rules without keywords, so these groups use `gitleaks.toml` alone.
-Small
-negative controls make sure that a broken filter or an incomplete scan fails.
+Unit tests run every family at a smaller size and check the exact outcome.
+Planted values are synthetic. Before a run, a check fails if the filler text
+holds any keyword of the selected configuration, so only plants can produce
+findings.
 
-Notes for some groups:
+Notes for some workloads:
 
+- The Gitleaks rules, workers and fragments families use `gitleaks.toml`
+  alone, because their work counts model its one rule without keywords. The
+  built-in rules have 27 rules without keywords.
 - Run `core-decode-long-line-many-findings` only on a host with at least
   12 GiB of free memory.
-- The `source-scale` fragment boundaries follow a model of `FileSource`: a
-  100,000-byte read, then read-ahead through a 4,096-byte buffer until a blank
-  line or 25,000 extra bytes. A file without line breaks gives one
+- The source scale fragment boundaries follow a model of `FileSource`: a
+  100,000-byte read, then read-ahead through a 4,096-byte buffer until a
+  blank line or 25,000 extra bytes. A file without line breaks gives one
   125,000-byte fragment and then 28,672-byte fragments.
-- Archive workloads run through the archive test driver, because
-  `rustleaks-eval` does not turn on the `archives` feature. Zstandard and
-  bzip2 fixtures are hand-built zero runs, since no encoder is available
-  without a new dependency.
-- The `fragments` workloads end each fragment with one reviewed private-key
+- The fragments family ends each fragment with one reviewed private-key
   sample. Every fragment must finish with one finding, no decoded bytes and
   no termination.
+- The CLI matrix starts a fresh CLI process for each iteration. Phases
+  without a profile pass `--jobs 1`, so their timings do not depend on the
+  number of CPUs. Its size series writes 128 MiB to the system temporary
+  folder.
+- The dense shapes run at sizes from 25,000 to 400,000 bytes, smallest first
+  in each iteration. The time ratio between neighboring sizes is near 2 for
+  linear growth. `memory-many-findings-scan` and `memory-many-findings-json`
+  differ only by the JSON report, so their peak RSS shows the memory that
+  the JSON writer adds.
+- The Git shapes report the Git reader alone and the reader with detection.
+  The reader runs `git log`, so its phase covers the history walk and patch
+  parsing together.
 
-### Rule file, CLI, dense, Git and filter groups
+### Executables and archives
 
-These five groups are timed only by hand. Unit tests run every one of
-them at a smaller size and check the exact outcome, so `just test` covers
-them; timing stays manual. Planted values are synthetic GitHub tokens,
-database URIs for the connections rule file and fixed literals for custom rules.
-Before a run, a check fails if the filler text holds any keyword of the
-selected configuration, so only plants can produce findings.
+`bazel run` finds the CLI and Git through the runfiles beside the runner.
+To start the built runner directly, set `RUSTLEAKS_PERF_CLI` and
+`RUSTLEAKS_PERF_GIT` to absolute paths of a `rustleaks` and a `git`
+executable.
 
-Each module lists its workloads and how their expected outcomes are built.
-The shared generators are in `suite_support.rs`. All files are in
-`crates/rustleaks-eval/src/perf/`:
+The archive workloads, `archives-all-formats` and the `archive-*` and
+`git-archive-blobs` workloads, run the archive driver test binary, because
+`rustleaks-eval` does not turn on the `archives` feature. Build the driver
+and name it in `RUSTLEAKS_PERF_ARCHIVE_DRIVER`:
 
-| Group | Module |
-| --- | --- |
-| `packs` | `pack_workloads.rs` |
-| `cli-matrix` | `cli_matrix_workloads.rs` |
-| `dense` | `dense_workloads.rs` |
-| `git-shapes` | `git_shape_workloads.rs` |
-| `filters` | `filter_workloads.rs` |
+```sh
+bazelisk build --config=release-opt --config=release-lto //crates/rustleaks-sources:perf_archives_test
+export RUSTLEAKS_PERF_ARCHIVE_DRIVER="$PWD/bazel-bin/crates/rustleaks-sources/perf_archives_test"
+bazelisk run --config=release-opt --config=release-lto //crates/rustleaks-eval:rustleaks_perf -- --representative --workload archives-all-formats --iterations 3
+```
 
-Notes for running them:
+The driver reads its fixtures from the checkout in `RUSTLEAKS_PERF_ROOT`.
+Under `bazel run`, the runner sets it to the checkout. Zstandard and bzip2
+fixtures are hand-built zero runs, since no encoder is available without a
+new dependency.
 
-- `cli-matrix` starts a fresh CLI process for each iteration. Phases without
-  a profile pass `--jobs 1`, so their timings do not depend on the number of
-  CPUs. Its size series writes 128 MiB to the system temporary folder.
-- The `dense` shapes run at sizes from 25,000 to 400,000 bytes, smallest
-  first in each iteration. The time ratio between neighboring sizes is near
-  2 for linear growth.
-- `memory-many-findings-scan` and `memory-many-findings-json` in `dense`
-  differ only by the JSON report. Compare their peak RSS to see the memory
-  that the JSON writer adds.
-- `git-shapes` workloads report the Git reader alone and the reader with
-  detection. The reader runs `git log`, so its phase covers the history walk
-  and patch parsing together.
+## Archive drivers
+
+`crates/rustleaks-sources/tests/perf_archives.rs` holds two ignored tests
+that time archive expansion without detection. Normal test runs check only
+their verifier and small-scale outcomes. Run them directly:
+
+```sh
+RUSTLEAKS_PERF_ITERATIONS=3 bazelisk run --config=release-opt //crates/rustleaks-sources:perf_archives_test -- --exact representative_archive_driver --ignored --nocapture
+RUSTLEAKS_PERF_ITERATIONS=1 RUSTLEAKS_PERF_ARCHIVE_SCALE_WORKLOAD=archive-tar-10000-members bazelisk run --config=release-opt //crates/rustleaks-sources:perf_archives_test -- --exact representative_archive_scale_driver --ignored --nocapture
+```
+
+- `representative_archive_driver` expands one fixture of each archive
+  format. `RUSTLEAKS_PERF_ITERATIONS` is 1 to 1,000.
+- `representative_archive_scale_driver` runs one of the archive scale
+  workloads that `RUSTLEAKS_PERF_ARCHIVE_SCALE_WORKLOAD` names, such as
+  `archive-high-ratio-gzip` or `archive-nested-depth-8`, with the default
+  archive limits. The high-ratio workloads expand up to those limits and can
+  take minutes. `RUSTLEAKS_PERF_ITERATIONS` is 1 to 1,000.
+- Each phase is one line that starts with `RUSTLEAKS_PERF_ARCHIVE_PHASE=`
+  and holds a JSON object.
 
 ## Node package script
 
@@ -322,7 +479,7 @@ addon that Bazel built. Build it with a release configuration, because the
 default build of the addon is not optimized:
 
 ```sh
-bazelisk run --config=release-macos-aarch64 //bindings/node:perf
+bazelisk run --config=release-bindings-macos-aarch64 //bindings/node:perf
 ```
 
 On another host, use its `release-bindings-` configuration from
@@ -347,143 +504,6 @@ engine scans 10 MB, and the same reads with the thread pool idle, because
 scans share Node's thread pool with file reads. Set `UV_THREADPOOL_SIZE` to
 measure another pool size.
 
-No test or CI job builds or runs the script, and it checks no time. Its
-numbers describe the host that ran it.
-
-## Profiling and calibration
-
-These commands need a new absolute output folder outside the checkout, whose
-parent exists and has no symbolic links. The folder gets mode 0700 and files
-get mode 0600, because raw profiles can include local paths.
-
-```sh
-just perf-profile --output /private/tmp/rustleaks-profile --workload core-default-many-keywords-16-kib --seconds 15
-just perf-calibrate --output /private/tmp/rustleaks-calibration --workload core-default-many-keywords-16-kib --pairs 9 --iterations 5
-```
-
-### Profiling
-
-- The profiling build adds `-Cdebuginfo=line-tables-only` and
-  `-Cforce-frame-pointers=yes`, and uses scope
-  `profile-v1-instrumented-steady-loop`. It is never used to judge speed.
-- The worker prepares the engine and checks one warm scan, then the
-  controller takes `heap --noContent` and `vmmap -summary` snapshots, collects
-  `sample` CPU stacks during steady scans, and takes a second snapshot after
-  the loop. These are live memory views, not allocation histories.
-- `core-realistic-multi-language-256-kib` is also accepted. It checks every
-  usage counter after each scan.
-- Native collection supports macOS only. Missing tools, denied access or an
-  unsupported host give an explicit `unavailable` or `unsupported` result.
-  An empty profile is never a success. Other hosts need their own collector
-  and native validation before a support claim.
-- A successful observation needs real content: CPU stacks with samples and
-  symbols from the measured executable, heap totals and class rows, and a
-  populated VM region table.
-- Profile duration is 3 to 30 seconds. The controller deadline is 180
-  seconds. Worker diagnostics are limited to 64 KiB, and each native output
-  file to 16 MiB. Read the actual stacks before blaming a function.
-
-### Calibration
-
-Calibration uses the normal optimized build and scope
-`investigation-v1-steady-scan-only`. It runs three stages of fresh processes
-in alternating AB and BA order:
-
-1. Unchanged A/A pairs set a noise band.
-2. Separate A/A pairs test that band.
-3. A/extra-work pairs, which run a second full scan on purpose, test that the
-   band can detect a slowdown.
-
-Policy `empirical-paired-band-v1` sets the band to twice the largest training
-deviation, plus two nanoseconds divided by the smallest baseline batch time.
-Every held-out A/A pair must fit, and every extra-work pair must exceed the
-band; otherwise the result is `unstable-or-insensitive-no-gate`. Zero
-variation in the training pairs gives `degenerate-training-no-gate`. This is not
-a statistical confidence interval, and it creates no release threshold.
-
-Defaults are nine pairs per stage and five iterations per process (pairs 5 to
-31, iterations 1 to 100). Collection has a 900-second deadline and 120
-seconds per child. Repeat the whole command into a new folder before judging
-stability. Supported workloads are the default many-keyword, one-keyword and
-no-hit 16 KiB cases, the mixed and dense 16 KiB cases, the depth-five decode
-case, four 256 KiB edge cases and three invalid-normalization cases.
-
-`--window-blocks N` (1 to 16) selects the observation-window protocol, scope
-`investigation-v2-summed-scan-windows` and policy
-`empirical-paired-window-band-v2`. `--first-side a|b` sets the first side of
-each pair. A fixed matrix runs 16 cells with one prepared build:
-
-```sh
-just perf-calibrate --output /private/tmp/rustleaks-window-calibration --workload core-dense-16-kib --pairs 9 --iterations 100 --window-blocks 10 --first-side a
-just perf-calibrate --matrix observation-window-v2 --output /private/tmp/rustleaks-window-matrix
-```
-
-The matrix has a 3,600-second deadline, 900 seconds per cell and 120 seconds
-per worker, with a five-second idle interval per cell. It stops after any
-integrity or deadline failure. Window results do not isolate the effect of
-window length.
-
-## Reports
-
-`just perf-report` collects a private report or checks an existing one. It is
-optional and is not part of release checks or scheduled workflows.
-
-```sh
-just perf-report --output /private/tmp/rustleaks-performance-report
-```
-
-The command collects the standard workloads once. Its times are information
-only.
-
-Collection has a 900-second deadline, including the build. The process tree
-is ended and reaped in all cases. Captured output is limited to 16 MiB.
-
-To summarize an existing private report without collecting timings:
-
-```sh
-just perf-report --input /private/tmp/rustleaks-profile/report.json --output /private/tmp/rustleaks-profile-summary
-just perf-report --input /private/tmp/rustleaks-representative/rows.jsonl --output /private/tmp/rustleaks-representative-summary
-```
-
-Accepted inputs are this command's `collection.json`, schema 1 profile and
-calibration reports, schema 2 window calibration and matrix reports, and
-complete schema 3 representative JSON Lines from one workload, a group or
-every workload. Inputs must be regular files readable only by the owner,
-without symbolic links or hard links. The `--input` file is at most 256 MiB
-and each companion file at most 16 MiB. Representative input is limited to
-16,384 rows, which holds a run of every workload with the default seven
-samples, and must include every sample and the `run-complete` marker. Imports recompute classifications
-and check hashes and identities. They cannot prove that a report was not
-fabricated.
-
-| Status | Meaning |
-| --- | --- |
-| `invariant-failure` | The runner reported an invariant failure, or rows failed exact outcome checks |
-| `execution-failure` | The runner failed without an invariant failure |
-| `informational-timing` | Complete timing |
-| `unavailable-profile-tool` | Unsupported host, or a native observation was unavailable |
-| `complete-profile` | Complete worker results and matching native observations |
-
-A collection or invariant failure exits with a nonzero status.
-Imported reports say `verification: report-consistency-only`; new
-collections say `verification: local-collector`. Every public summary says
-`release_gate: false`.
-
-### Keeping and sharing results
-
-Raw inputs, runner output, diagnostics, build identity, hardware details and
-profiles stay on the local machine. Review raw evidence before you delete it.
-
-`summary.json` is the only file that may be shared. It holds fixed statuses,
-names, identity digests, numbers and fixed profile references, and no
-findings, raw profiles, paths, compiler arguments or environment values.
-Check it before sharing:
-
-```sh
-just perf-report --verify-summary /private/tmp/rustleaks-performance-report/summary.json
-```
-
-A workflow that shares a summary must upload that exact file only, with
-`retention-days: 7` and `if-no-files-found: error`. Never upload the private
-folder, use wildcard paths, or print raw files into workflow logs. No
-scheduled job runs these reports.
+`//bindings/node:perf_test` runs every case once on a small input, with
+`RUSTLEAKS_PERF_SMOKE=1`, so the script keeps working. It checks no time.
+The script's numbers describe the host that ran it.

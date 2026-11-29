@@ -8,20 +8,12 @@ exports_files([
     "tests/exports.json",
 ])
 
-# Writes README.md, the npm package page, from docs/user/node.md:
-#
-#   bazelisk run //bindings/node:readme
-#
-# The package tests fail when the two differ.
-node_binary(
-    name = "readme",
-    main = "readme.cjs",
-)
-
 # The performance script, at quick settings. Run it in a release
 # configuration, such as:
 #
-#   bazelisk run --config=release-macos-aarch64 //bindings/node:perf
+#   bazelisk run --config=release-bindings-macos-aarch64 //bindings/node:perf
+#
+# :perf_test runs it on a small input.
 node_binary(
     name = "perf",
     data = [
@@ -112,15 +104,12 @@ _TEST_ENV = {
             "medium",
             [
                 "README.md",
-                "readme.cjs",
                 ":examples",
-                "//:docs/user/node.md",
                 "@npm_typescript_6_0_3//:package",
             ],
             {
-                "RUSTLEAKS_TEST_DOCS": "$(rlocationpath README.md) $(rlocationpath //:docs/user/node.md)",
                 "RUSTLEAKS_TEST_EXAMPLES": "$(rlocationpaths :examples)",
-                "RUSTLEAKS_TEST_README_SCRIPT": "$(rlocationpath readme.cjs)",
+                "RUSTLEAKS_TEST_README": "$(rlocationpath README.md)",
             },
             [],
         ),
@@ -134,6 +123,7 @@ _TEST_ENV = {
         ),
         ("loader_test", "small", [], {}, []),
         ("output_test", "small", [], {}, []),
+        ("perf_test", "medium", ["perf.cjs"], {}, []),
         ("queue_test", "medium", [], {}, []),
         (
             "corpus_test",
@@ -181,6 +171,7 @@ test_suite(
         ":lifetime_test",
         ":loader_test",
         ":output_test",
+        ":perf_test",
         ":queue_test",
         ":reference_test",
     ] + [":" + name for name in _CONSUMER_TESTS],

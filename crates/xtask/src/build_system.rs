@@ -10,7 +10,7 @@ use crate::REQUIRED_TARGETS;
 use crate::tooling::read_toml as parse_toml;
 
 pub(crate) fn check(root: &Path) -> Result<(), String> {
-    crate::tooling::generate_rule_file_identity(root, true)?;
+    crate::tooling::generate_core_assets(root, true)?;
     let bazel_ignore = fs::read_to_string(root.join(".bazelignore"))
         .map_err(|error| format!("cannot read .bazelignore: {error}"))?;
     check_bazel_ignore(&bazel_ignore)?;
@@ -772,12 +772,6 @@ const RECIPES: &[&str] = &[
     "fuzz-build",
     "fuzz-smoke",
     "package-check",
-    "perf-calibrate",
-    "perf-check",
-    "perf-fixtures",
-    "perf-profile",
-    "perf-report",
-    "perf-representative",
     "perf-run",
     "quality-eval",
     "release-dry-run",
@@ -972,9 +966,9 @@ mod tests {
                 "`ci: docs-check` runs",
             ),
             (
-                "[unix]\n[positional-arguments]\nperf-report",
-                "[positional-arguments]\nperf-report",
-                "perf-report *arguments:` forwards",
+                "[unix]\n[positional-arguments]\ncompare *arguments",
+                "[positional-arguments]\ncompare *arguments",
+                "compare *arguments:` forwards",
             ),
             ("test-go:", "test-golang:", "public just recipes differ"),
         ] {
@@ -985,8 +979,8 @@ mod tests {
         }
         // The two attributes can also share one line.
         let combined = justfile.replacen(
-            "[unix]\n[positional-arguments]\nperf-report",
-            "[unix, positional-arguments]\nperf-report",
+            "[unix]\n[positional-arguments]\ncompare *arguments",
+            "[unix, positional-arguments]\ncompare *arguments",
             1,
         );
         assert_ne!(combined, justfile);
@@ -1032,7 +1026,7 @@ mod tests {
             std::collections::BTreeMap::from([
                 ("bindings/go/library.go", go.to_owned()),
                 ("bindings/node/package.json", go.to_owned()),
-                ("docs/user/node.md", go.to_owned()),
+                ("bindings/node/README.md", go.to_owned()),
                 ("bindings/python/pyproject.toml", python.to_owned()),
                 (
                     "bindings/python/src/rustleaks/_version.py",

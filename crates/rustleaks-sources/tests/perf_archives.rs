@@ -8,7 +8,7 @@
 )]
 #[path = "../fuzz/support/archive_frame.rs"]
 mod archive_frame;
-#[path = "../fuzz/support/archive_scale.rs"]
+#[path = "support/archive_scale.rs"]
 mod archive_scale;
 #[path = "../fuzz/support/archive_seeds.rs"]
 mod archive_seeds;
@@ -254,7 +254,7 @@ fn archive_fixture_selection_preserves_order_and_rejects_missing_or_duplicate_id
 }
 
 #[test]
-#[ignore = "on-demand performance driver; invoke through just perf-representative"]
+#[ignore = "on-demand performance driver; see docs/dev/performance.md"]
 fn representative_archive_driver() -> Result<()> {
     let iterations: usize = std::env::var("RUSTLEAKS_PERF_ITERATIONS")?.parse()?;
     if !(1..=1_000).contains(&iterations) {
@@ -297,7 +297,7 @@ fn representative_archive_driver() -> Result<()> {
 }
 
 #[test]
-#[ignore = "on-demand performance driver; invoke through just perf-representative"]
+#[ignore = "on-demand performance driver; see docs/dev/performance.md"]
 fn representative_archive_scale_driver() -> Result<()> {
     let iterations: usize = std::env::var("RUSTLEAKS_PERF_ITERATIONS")?.parse()?;
     let workload = std::env::var("RUSTLEAKS_PERF_ARCHIVE_SCALE_WORKLOAD")?;

@@ -200,7 +200,7 @@ class LibraryTest(unittest.TestCase):
         machine = platform.machine() or "unknown machine"
         self.assertIn(f" on {sys.platform} {machine}).", message)
         self.assertIn("Reinstall rustleaks with the interpreter that runs this program", message)
-        self.assertIn("docs/user/python.md#install-problems", message)
+        self.assertIn("bindings/python/README.md#install-problems", message)
 
 
     def test_file_that_is_not_a_library(self) -> None:

@@ -69,6 +69,9 @@ const SENTENCE_WORD_LIMIT: usize = 40;
 /// Dependency audit records, which keep reviewed wording as written.
 const DEPENDENCY_AUDIT_DIRECTORY: &str = "docs/dependency-audits";
 
+/// The folder of the dated scanner comparison protocols and results.
+const COMPARISON_RECORD_DIRECTORY: &str = "benchmarks/comparison";
+
 /// Directory that holds first-party crate manifests.
 const CRATES_DIRECTORY: &str = "crates";
 
@@ -310,11 +313,22 @@ fn tracker_problems(tree: &Tree) -> Vec<String> {
 }
 
 /// Returns whether documented commands in this file are exempt from command
-/// validation. Release notes may name retired commands.
+/// validation. Release notes, dependency audit records and the dated scanner
+/// comparison records name the commands as they were run, which may be
+/// retired since.
 fn is_command_check_exempt(relative: &Path) -> bool {
     relative
         .file_name()
         .is_some_and(|name| name == "CHANGELOG.md")
+        || relative.starts_with(DEPENDENCY_AUDIT_DIRECTORY)
+        || (relative.parent() == Some(Path::new(COMPARISON_RECORD_DIRECTORY))
+            && relative
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    (name.starts_with("PROTOCOL-") || name.starts_with("results-"))
+                        && name.ends_with(".md")
+                }))
 }
 
 /// Returns whether a file is exempt from the [`STYLE_PHRASES`] and sentence
@@ -1348,10 +1362,6 @@ fn xtask_problems(prefix: &str, arguments: &[&str]) -> Vec<String> {
             .collect(),
         "pins" => crate::pins::PINS_SUBCOMMANDS.to_vec(),
         "generate" => crate::tooling::GENERATE_TARGETS.to_vec(),
-        "perf" => crate::command_names(crate::PERF_COMMANDS),
-        "compare" => crate::comparison::COMPARE_SUBCOMMANDS.to_vec(),
-        "compare-quality" => crate::comparison_quality::SUBCOMMANDS.to_vec(),
-        "compare-workloads" => crate::comparison_workloads::SUBCOMMANDS.to_vec(),
         "fuzz" => crate::fuzzing::Operation::ALL
             .iter()
             .map(|operation| operation.name())
@@ -1869,7 +1879,7 @@ mod tests {
             test:\n    echo test\n\
             check: docs-check\n    echo check\n\
             [positional-arguments]\n\
-            perf-fixtures *arguments:\n    echo \"$@\"\n\
+            compare *arguments:\n    echo \"$@\"\n\
             build target='x':\n    echo\n\
             @quiet:\n    echo\n\
             [private]\n\
@@ -1878,18 +1888,10 @@ mod tests {
             hidden-too:\n    echo\n\
             _helper:\n    echo\n";
         let parsed = justfile_recipes(justfile);
-        let expected = [
-            "build",
-            "check",
-            "doctor",
-            "perf-fixtures",
-            "quiet",
-            "t",
-            "test",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<BTreeSet<_>>();
+        let expected = ["build", "check", "compare", "doctor", "quiet", "t", "test"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>();
         assert_eq!(parsed, expected);
     }
 
@@ -1935,7 +1937,7 @@ mod tests {
         let root = crate::workspace_root().unwrap();
         let justfile = fs::read_to_string(root.join("justfile")).unwrap();
         let parsed = justfile_recipes(&justfile);
-        for recipe in ["check", "docs-check", "doctor", "perf-fixtures", "test"] {
+        for recipe in ["check", "docs-check", "doctor", "perf-run", "test"] {
             assert!(parsed.contains(recipe), "missing {recipe}");
         }
         assert!(!parsed.contains("set"));
@@ -1979,7 +1981,7 @@ mod tests {
         assert!(command_problems("`cargo xtask fuzz [ARGS]`\n", &recipes).is_empty());
         assert!(
             command_problems(
-                "`bazelisk run //crates/xtask:xtask -- perf fixtures --check`\n",
+                "`bazelisk run //crates/xtask:xtask -- pins check`\n",
                 &recipes
             )
             .is_empty()
@@ -1989,8 +1991,8 @@ mod tests {
             ["names unknown xtask command `cargo xtask nope-check`"]
         );
         assert_eq!(
-            command_problems("`cargo xtask perf compare`\n", &recipes),
-            ["names unknown xtask perf target `cargo xtask perf compare`"]
+            command_problems("`cargo xtask pins compare`\n", &recipes),
+            ["names unknown xtask pins target `cargo xtask pins compare`"]
         );
     }
 
@@ -1998,7 +2000,11 @@ mod tests {
     fn validates_generate_targets() {
         let recipes = recipes();
         assert!(
-            command_problems("`cargo xtask generate vet-inventory --check`\n", &recipes).is_empty()
+            command_problems(
+                "`cargo xtask generate archive-fuzz-seeds OUTPUT --check`\n",
+                &recipes
+            )
+            .is_empty()
         );
         assert!(command_problems("`cargo xtask generate <target>`\n", &recipes).is_empty());
         assert_eq!(
@@ -2014,6 +2020,21 @@ mod tests {
             "testdata/allowlist-corpus/README.md"
         )));
         assert!(!is_command_check_exempt(Path::new("docs/TESTING.md")));
+        assert!(is_command_check_exempt(Path::new(
+            "docs/dependency-audits/compcol-0.7.8.md"
+        )));
+        assert!(is_command_check_exempt(Path::new(
+            "benchmarks/comparison/PROTOCOL-2026-11.md"
+        )));
+        assert!(is_command_check_exempt(Path::new(
+            "benchmarks/comparison/results-0.2.0.md"
+        )));
+        assert!(!is_command_check_exempt(Path::new(
+            "benchmarks/comparison/workloads/README.md"
+        )));
+        assert!(!is_command_check_exempt(Path::new(
+            "docs/dev/comparison.md"
+        )));
         let retired = "Run `cargo xtask nope-check`.\n";
         assert_eq!(
             problems("testdata/allowlist-corpus/README.md", retired).len(),

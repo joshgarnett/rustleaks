@@ -48,9 +48,9 @@ A Dependabot pull request is a dependency update, so it needs approval like
 any other. It changes only `Cargo.lock`, `MODULE.bazel`,
 `rust-toolchain.toml` or a workflow, and its checks fail until the files
 generated from them follow. After approval, on its branch or a new one, run
-`just deps-repin`, `cargo xtask release-artifact notices` and, for a crate
-update, `cargo xtask generate vet-inventory`. Commit the results with the
-update. Dependabot does not cover the four fuzz lockfiles; check whether the
+`just deps-repin` and `cargo xtask release-artifact notices`. For a crate
+update, `just security` must pass `cargo vet --locked`. Commit the results
+with the update. Dependabot does not cover the four fuzz lockfiles; check whether the
 same update applies to them.
 
 ## Refresh pinned tools and downloads

@@ -32,10 +32,10 @@ runtime dependency, thread-local machinery or unsafe code is imported.
 | `cl100k_base.tiktoken` | 1,681,126 | `223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7` |
 | `cl100k-vercel60-v1.bin` | 470,103 | `ad1a8cb135ace0e3dd9507246248658d2d99761353d96e31b1f33626d677ab28` |
 
-`cargo xtask generate native-pack-identity` regenerates the derived table,
-and `cargo xtask generate native-pack-identity --check` verifies it. The
-command also regenerates other rule file data. `cargo xtask build-system-check` also runs this
-verification. The generator verifies original
+`cargo xtask generate core-assets` regenerates the derived table, and
+`cargo xtask generate core-assets --check` verifies it. The command also
+regenerates the rule file identities. `cargo xtask build-system-check` also
+runs this verification. The generator verifies original
 source size and hash, both license hashes, 100,256 unique tokens and ranks,
 all 256 singleton tokens, and every one-to-three-digit token. It derives all
 records and compares every output byte, not just an output digest.

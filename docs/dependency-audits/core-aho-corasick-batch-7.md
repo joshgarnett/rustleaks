@@ -8,11 +8,11 @@ Locked graph baseline: Rustleaks commit
 The lockfile is unchanged by this audit batch.
 
 The package is a direct normal dependency of `rustleaks-core` and is also
-reachable through `regex-automata`. Its exact workspace consumers, selected
-features, target expressions, build-script status, `links` value, checksum,
-and cargo-vet disposition are in `supply-chain/inventory-v1.json`. It applies
-to every declared target, has no build script or `links` value, and has one
-selected normal dependency, `memchr 2.8.3`, which has a local
+reachable through `regex-automata`. Its current cargo-vet disposition comes
+from `supply-chain/audits.toml`, `supply-chain/imports.lock` and the exemptions
+in `supply-chain/config.toml`, and `cargo vet` checks it against `Cargo.lock`.
+It applies to every declared target, has no build script or `links` value, and
+has one selected normal dependency, `memchr 2.8.3`, which has a local
 `safe-to-deploy` audit. The source archive came from the crates.io registry
 source recorded in `Cargo.lock`.
 

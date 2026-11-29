@@ -8,14 +8,9 @@ use std::process::{Command, ExitCode};
 mod bindings;
 mod build_system;
 mod cargo_lock;
-mod comparison;
-mod comparison_quality;
-mod comparison_workloads;
 mod docs_check;
-mod embedded_python;
 mod fuzzing;
 mod package;
-mod performance;
 mod pins;
 mod qualify;
 mod release_artifact;
@@ -28,10 +23,6 @@ mod workflows;
 
 use tooling::command_output;
 
-/// SHA-256 of the shipped default rules, `crates/rustleaks-core/default/gitleaks.toml`.
-/// It equals `rustleaks_core::config::DEFAULT_CONFIG_SHA256`.
-const DEFAULT_RULES_SHA256: &str =
-    "35c17b31383953534b7e5769082564aab30a52606f32a310a217e99b341280b8";
 const RELEASE_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The eight required targets. See `docs/dev/testing.md#platforms`.
 pub(crate) const REQUIRED_TARGETS: &[&str] = &[
@@ -115,29 +106,6 @@ pub(crate) const COMMANDS: &[(&str, Handler)] = &[
     ("generate", |arguments| {
         tooling::run_generate(&workspace_root()?, arguments)
     }),
-    ("perf", |arguments| dispatch(PERF_COMMANDS, arguments)),
-    ("compare", |arguments| {
-        comparison::run(&workspace_root()?, arguments)
-    }),
-    ("compare-quality", |arguments| {
-        comparison_quality::run(&workspace_root()?, arguments)
-    }),
-    ("compare-workloads", |arguments| {
-        comparison_workloads::run(&workspace_root()?, arguments)
-    }),
-];
-
-/// The subcommands of `perf`.
-pub(crate) const PERF_COMMANDS: &[(&str, Handler)] = &[
-    ("run", performance::run),
-    ("check", |arguments| {
-        no_arguments(arguments, performance::check)
-    }),
-    ("fixtures", performance::fixtures),
-    ("representative", performance::representative),
-    ("profile", performance::profile),
-    ("calibrate", performance::calibrate),
-    ("report", performance::report),
 ];
 
 /// Returns the names of a command table.
@@ -205,16 +173,10 @@ fn usage() -> String {
     let commands = COMMANDS
         .iter()
         .map(|(command, _)| match *command {
-            "release-artifact" | "bindings" | "security-deep" | "fuzz" | "generate"
-            | "compare-quality" | "compare-workloads" => {
+            "release-artifact" | "bindings" | "security-deep" | "fuzz" | "generate" => {
                 format!("{command} [ARGS]")
             }
-            "perf" => format!("perf <{}> [ARGS]", command_names(PERF_COMMANDS).join("|")),
             "pins" => format!("pins <{}>", pins::PINS_SUBCOMMANDS.join("|")),
-            "compare" => format!(
-                "compare <{}> [ARGS]",
-                comparison::COMPARE_SUBCOMMANDS.join("|")
-            ),
             _ => (*command).to_owned(),
         })
         .collect::<Vec<_>>();
@@ -256,7 +218,7 @@ mod tests {
     #[test]
     fn usage_names_every_command() {
         let usage = super::usage();
-        for (command, _) in super::COMMANDS.iter().chain(super::PERF_COMMANDS) {
+        for (command, _) in super::COMMANDS {
             assert!(usage.contains(command), "usage omits {command}");
         }
         assert!(super::dispatch(super::COMMANDS, &["unknown".into()]).is_err());

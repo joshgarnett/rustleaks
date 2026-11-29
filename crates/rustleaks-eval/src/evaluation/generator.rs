@@ -251,7 +251,6 @@ pub(super) fn corpus() -> Corpus {
     Corpus {
         schema_version: 1,
         generator: "rustleaks-quality-v1".into(),
-        generator_source_fnv1a64: source_fingerprint(),
         license: "MIT".into(),
         provenance: "First-party deterministic synthetic cases. No live or external credential corpus; activity and issuer validity are not verified.".into(),
         intended_population: "Small synthetic structural and labeling controls, not a sample of deployments or a provider-validity benchmark.".into(),
@@ -321,14 +320,4 @@ fn build_record_cases() -> Vec<Case> {
         "generic-api-key",
     );
     vec![action_key, credential]
-}
-
-pub(super) fn source_fingerprint() -> String {
-    fingerprint(
-        &[
-            include_bytes!("generator.rs").as_slice(),
-            include_bytes!("native_cases.rs").as_slice(),
-        ]
-        .concat(),
-    )
 }

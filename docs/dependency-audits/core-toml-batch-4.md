@@ -8,11 +8,11 @@ Locked graph baseline: Rustleaks commit
 The lockfile is unchanged by this audit batch.
 
 Both packages are normal dependencies reachable from the publishable core.
-Their exact workspace consumers, enabled features, target expressions,
-build-script status, `links` value, checksum, and cargo-vet disposition are in
-`supply-chain/inventory-v1.json`. Both apply to every declared target, have no
-build script, and have no `links` value. The source archives came from the
-crates.io registry source recorded in `Cargo.lock`.
+Their current cargo-vet disposition comes from `supply-chain/audits.toml`,
+`supply-chain/imports.lock` and the exemptions in `supply-chain/config.toml`,
+and `cargo vet` checks it against `Cargo.lock`. Both apply to every declared
+target, have no build script, and have no `links` value. The source archives
+came from the crates.io registry source recorded in `Cargo.lock`.
 
 The review covered every packaged production source file, manifest, license,
 README, included test, example, and selected-feature branch. `cargo audit

@@ -15,7 +15,6 @@ use rustleaks_report::{CsvReporter, JsonReporter, JunitReporter, Reporter};
 use serde_json::json;
 
 use super::{FNV_OFFSET, Phase, elapsed, fingerprint, fnv_extend, phase};
-use crate::DEFAULT_RULES;
 
 const SESSION_FINDINGS: usize = 10_000;
 const REPORT_FINDINGS: usize = 10_000;
@@ -67,14 +66,14 @@ pub(super) fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Err
         )?]),
         "config-compile-extend-default" => run_config(
             &extend_default_config(),
-            DEFAULT_RULES + 1,
+            crate::default_rules().rules + 1,
             DEFAULT_ALLOWLISTS,
             "synthetic-extend-token",
             iterations,
         ),
         "config-compile-allowlist-heavy" => run_config(
             &allowlist_heavy_config(None),
-            DEFAULT_RULES,
+            crate::default_rules().rules,
             HEAVY_ALLOWLISTS + DEFAULT_ALLOWLISTS,
             "generic-api-key",
             iterations,
@@ -605,10 +604,13 @@ mod tests {
     #[test]
     fn configuration_controls_report_exact_counts() {
         let extended = run("config-compile-extend-default", 1).unwrap();
-        assert_eq!(extended[0].counts["rules"], DEFAULT_RULES + 1);
+        assert_eq!(
+            extended[0].counts["rules"],
+            crate::default_rules().rules + 1
+        );
         assert_eq!(extended[0].counts["allowlists"], DEFAULT_ALLOWLISTS);
         let heavy = run("config-compile-allowlist-heavy", 1).unwrap();
-        assert_eq!(heavy[0].counts["rules"], DEFAULT_RULES);
+        assert_eq!(heavy[0].counts["rules"], crate::default_rules().rules);
         assert_eq!(
             heavy[0].counts["allowlists"],
             HEAVY_ALLOWLISTS + DEFAULT_ALLOWLISTS

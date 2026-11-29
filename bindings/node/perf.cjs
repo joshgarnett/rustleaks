@@ -3,7 +3,7 @@
 // Measures the Node package at quick settings: 1 warmup and 3 runs of each
 // case, each case in its own process. Run it in a release configuration:
 //
-//   bazelisk run --config=release-macos-aarch64 //bindings/node:perf
+//   bazelisk run --config=release-bindings-macos-aarch64 //bindings/node:perf
 //
 // It prints, for each case, the median time of the runs, the largest
 // event-loop delay seen during them and the peak resident memory of the
@@ -11,6 +11,9 @@
 // latency of small file reads while every worker scans a large input,
 // because scans share Node's thread pool with file reads. The numbers
 // describe this machine only.
+//
+// With RUSTLEAKS_PERF_SMOKE=1, every case runs once on a small input, so a
+// test can check that the script still works. Those numbers mean nothing.
 
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -18,20 +21,25 @@ const os = require("node:os");
 const path = require("node:path");
 const { monitorEventLoopDelay } = require("node:perf_hooks");
 
-const WARMUP = 1;
-const RUNS = 3;
-const TEN_MB = 10_000_000;
+const SMOKE = process.env.RUSTLEAKS_PERF_SMOKE === "1";
+const WARMUP = SMOKE ? 0 : 1;
+const RUNS = SMOKE ? 1 : 3;
+// The case names give the full sizes.
+const TEN_MB = SMOKE ? 64 * 1024 : 10_000_000;
+const SCANS = SMOKE ? 10 : 1000;
+const FINDINGS = SMOKE ? 500 : 50_000;
+const READS = SMOKE ? 5 : 50;
 
 const CASES = {
   "1 KiB clean, 1,000 scans in sequence": async ({ engine, kib }) => {
-    for (let index = 0; index < 1000; index += 1) {
+    for (let index = 0; index < SCANS; index += 1) {
       await engine.scanText(kib);
     }
   },
   "1 KiB clean, 4,000 scans with 4x workers in flight": async ({ engine, kib }) => {
     let next = 0;
     const lane = async () => {
-      while (next < 4000) {
+      while (next < 4 * SCANS) {
         next += 1;
         await engine.scanText(kib);
       }
@@ -46,11 +54,11 @@ const CASES = {
   },
   "50,000 findings on short lines": async ({ marker, shortLines }) => {
     const { findings } = await marker.scanText(shortLines);
-    check(findings.length === 50_000, findings.length);
+    check(findings.length === FINDINGS, findings.length);
   },
   "50,000 findings on one 10 MB line": async ({ marker, oneLine }) => {
     const { findings } = await marker.scanText(oneLine);
-    check(findings.length === 50_000, findings.length);
+    check(findings.length === FINDINGS, findings.length);
     // Reading every line decodes the shared line once.
     check(findings.every((finding) => finding.line.length === oneLine.length), "line");
   },
@@ -84,8 +92,8 @@ function inputs() {
   // Two-byte and three-byte characters, about 10 MB of UTF-8.
   const unit = "été 中文 ";
   const wide = unit.repeat(Math.floor(TEN_MB / Buffer.byteLength(unit)));
-  const shortLines = "MARK-ABCD\n".repeat(50_000);
-  const findings = "MARK-ABCD ".repeat(50_000);
+  const shortLines = "MARK-ABCD\n".repeat(FINDINGS);
+  const findings = "MARK-ABCD ".repeat(FINDINGS);
   const oneLine = findings + "x".repeat(TEN_MB - findings.length - 1);
   return { kib, clean, wide, shortLines, oneLine };
 }
@@ -135,7 +143,7 @@ async function readLatency(packageDir, addonPath) {
   };
   const results = { workers: engine.workers, idle: [], busy: [] };
   for (let run = 0; run < WARMUP + RUNS; run += 1) {
-    const idle = await sample(50);
+    const idle = await sample(READS);
     let scanning = true;
     const scans = Promise.all(Array.from({ length: engine.workers }, () => engine.scanBytes(clean))).then(() => {
       scanning = false;

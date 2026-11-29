@@ -74,7 +74,7 @@ Run all commands from the repository root.
 | Every test ten times, without the cache | `just flake-check` |
 | Test files registered in Bazel | `cargo xtask build-system-check` |
 | Quality corpus report | `just quality-eval` |
-| Labeled inputs for scanner comparisons | `just compare-quality generate --out CACHE` (on Windows, `cargo xtask compare-quality`), see [Comparison quality inputs](comparison-quality.md) |
+| Labeled inputs for scanner comparisons | `just compare-quality generate --out CACHE` (on Windows, `bazelisk run //benchmarks/comparison/harness:compare_quality -- generate --out CACHE`), see [Comparison quality inputs](comparison-quality.md) |
 
 [Local workflow](../../CONTRIBUTING.md#local-workflow) says which broader
 command each kind of change needs, including `just flake-check`, `just ci`
