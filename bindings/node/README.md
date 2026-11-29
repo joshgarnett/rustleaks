@@ -572,8 +572,13 @@ Besides the functions and error classes, the package exports these types:
 `Engine`, `EngineOptions`, `ScanOptions`, `DetectionOptions`, `Budget`,
 `BudgetName`, `Base64Mode`, `Usage`, `Rule`, `ScanResult`, `Finding`,
 `FindingJSON`, `ConfigErrorKind`, `LibraryErrorKind`, `RustleaksErrorCode`
-and `Termination`, and a `...Details` type for the second argument of each
-error constructor.
+and `Termination`. It also exports the type of the second argument of each
+error constructor that takes one: `ConfigErrorDetails`,
+`InputTooLargeErrorDetails`, `ResultTooLargeErrorDetails`,
+`TextEncodingErrorDetails`, `LibraryErrorDetails`,
+`IncompleteScanErrorDetails` (also for `ScanCancelledError` and
+`ScanTimeoutError`) and `BudgetExceededErrorDetails`. `BusyError` and
+`ClosedError` take only a message.
 `version` is the version of the package, the same as the version of the
 addon that it loads.
 
