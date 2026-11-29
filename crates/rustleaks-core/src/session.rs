@@ -470,7 +470,7 @@ fn finding_key(finding: &Finding) -> BaselineKey<'_> {
 pub enum BaselineParseError {
     /// The input did not decode as a JSON report.
     #[error("unsupported baseline JSON: {0}")]
-    Json(serde_json::Error),
+    Json(#[source] serde_json::Error),
 }
 
 /// A structured baseline file load failure.
@@ -1858,7 +1858,11 @@ mod tests {
     #[test]
     fn malformed_baseline_element_names_the_expected_report_shape() {
         for input in [&b"[1]"[..], b"[\"finding\"]", b"[[]]", b"[true]"] {
-            let error = Baseline::from_go_json(input).unwrap_err().to_string();
+            let error = Baseline::from_go_json(input).unwrap_err();
+            let BaselineParseError::Json(json) = &error;
+            let source = std::error::Error::source(&error).expect("the JSON error is the source");
+            assert_eq!(source.to_string(), json.to_string());
+            let error = error.to_string();
             assert!(error.starts_with("unsupported baseline JSON: "), "{error}");
             assert!(
                 error.contains("expected a finding object from a JSON report, or null"),
