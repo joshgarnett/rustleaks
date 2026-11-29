@@ -11,7 +11,7 @@ exports_files([
 # The performance script, at quick settings. Run it in a release
 # configuration, such as:
 #
-#   bazelisk run --config=release-macos-aarch64 //bindings/node:perf
+#   bazelisk run --config=release-bindings-macos-aarch64 //bindings/node:perf
 #
 # :perf_test runs it on a small input.
 node_binary(

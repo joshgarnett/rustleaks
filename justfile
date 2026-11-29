@@ -40,7 +40,8 @@ docs-check:
 quality-eval:
     bazelisk run //crates/rustleaks-eval:rustleaks_quality -- evaluate
 
-# Run the standard benchmark workloads with a release build.
+# Run the standard benchmark workloads with a Linux or macOS release build.
+[unix]
 perf-run:
     bazelisk run --config=release-opt --config=release-lto //crates/rustleaks-eval:rustleaks_perf
 

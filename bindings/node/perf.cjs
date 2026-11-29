@@ -3,7 +3,7 @@
 // Measures the Node package at quick settings: 1 warmup and 3 runs of each
 // case, each case in its own process. Run it in a release configuration:
 //
-//   bazelisk run --config=release-macos-aarch64 //bindings/node:perf
+//   bazelisk run --config=release-bindings-macos-aarch64 //bindings/node:perf
 //
 // It prints, for each case, the median time of the runs, the largest
 // event-loop delay seen during them and the peak resident memory of the

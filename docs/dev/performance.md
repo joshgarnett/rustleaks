@@ -62,7 +62,8 @@ Contents:
 ## Builds
 
 Measure a release build. These flags give the host the optimization and
-link-time settings of the release binaries:
+link-time settings of the Linux and macOS release binaries. The Windows
+release binaries use `release-opt` without `release-lto`:
 
 ```sh
 bazelisk build --config=release-opt --config=release-lto //crates/rustleaks-cli:rustleaks
@@ -72,8 +73,8 @@ The `release-*` configurations in `.bazelrc`, such as
 `release-macos-aarch64`, also select a target platform. Use them to measure
 the exact settings of one release lane.
 
-Profile a profiling build. `--config=profiling` uses the same release
-settings and adds line tables and frame pointers, so a profiler can name
+Profile a profiling build. `--config=profiling` uses the Linux and macOS
+release settings and adds line tables and frame pointers, so a profiler can name
 functions and source lines and walk the stack. On macOS the build also
 writes a `.dSYM` folder next to the binary. Frame pointers can cost a
 little time, so report numbers from a release build, not from a profiling
@@ -103,7 +104,7 @@ Pick the input that matches the question:
   and writing the report. Use a checkout you have, or the public
   repositories that [Comparison workloads](comparison-workloads.md) fetches.
 - **One benchmark runner workload.** The runner has 24 standard workloads and
-  208 representative workloads. Each one isolates one part of the work,
+  214 representative workloads. Each one isolates one part of the work,
   such as rule compiling, keyword search, decoding, dense findings, filters,
   directory reading, Git history shapes or CLI startup. Every workload checks
   its exact outcome. See [The benchmark runner](#the-benchmark-runner).
@@ -274,9 +275,10 @@ allocation. On Linux, use the peak resident set size from
 - Check the outcome before the speed. The reports must match, and a runner
   workload fails when its outcome changes.
 - A `--seconds` loop prepares the configuration, engine and input again for
-  each run, so its profile includes setup. With the default 1,000 steady
-  iterations per run, steady work usually outweighs setup. Compare with the
-  phase rows of the workload, which time setup and steady scans apart.
+  each run, so its profile includes setup. For a light workload each run
+  has up to 1,000 steady iterations, so steady work usually outweighs
+  setup. Compare with the phase rows of the workload, which time setup and
+  steady scans apart.
 - If the medians differ by less than the spread of the runs, the change is
   within noise. Repeat on a quieter host, or rely on instruction counts.
 - A CPU time gain does not show a wall time gain, and the other way round.
@@ -359,10 +361,13 @@ bazelisk run --config=release-opt --config=release-lto //crates/rustleaks-eval:r
   Input, configuration and outcome fingerprints and exact work counts go
   with every row.
 
-`--seconds N` (1 to 600) runs the workload again and again for N seconds, so
-a profiler can sample it. Each run uses 1,000 steady iterations unless
-`--iterations` says otherwise, and must give the same outcome as the first.
-It prints one row with the number of runs, in the scope
+`--seconds N` (1 to 600) runs the workload again and again for about N
+seconds, so a profiler can sample it. Two short runs first measure one
+steady iteration, and each run then has as many iterations as fit in a
+tenth of N, from 1 to 1,000. `--iterations` sets the number instead. The
+loop finishes the run in progress, so a heavy workload, or a large
+`--iterations`, can run past N. Every run must give the same outcome as the
+first. It prints one row with the number of runs, in the scope
 `representative-v1-repeated-runs-include-setup`.
 
 The workloads come in these families. Every module is in
@@ -377,6 +382,7 @@ built:
 | Normalization | `core-normalization-ascii-256-kib` | `normalization_workloads.rs` | Normalization of ASCII and invalid UTF-8 input |
 | Gitleaks rules | `core-prose-keywords-16-kib` | `default_rule_workloads.rs` | The rules in `gitleaks.toml` on keyword, near-miss, Unicode, minified, realistic and contention inputs |
 | Fragments | `core-fragments-json-16-kib` | `fragment_workloads.rs` | JSON, log and invalid UTF-8 records in fragments from 16 KiB to 12 MiB |
+| Built-in rules | `builtin-rules-workers-4` | `builtin_rule_workloads.rs` | Every built-in rule, loaded as the CLI loads it: startup, keyword admission, a 1 MiB mixed input, and 1, 4 or 8 threads on one shared engine |
 | Workers | `core-workers-gitleaks-shared-4` | `worker_workloads.rs` | 12 MiB in 768 fragments on 1, 4 or 8 threads, with a shared engine or one clone per worker |
 | Decoding | `core-decode-many-base64-depth-1` | `decode_workloads.rs` | The decoder on many, long, look-alike and absent encoded values |
 | Reports and sessions | `serialize-csv-10000` | `report_workloads.rs` | Baseline classification, report output and configuration compiling |
@@ -473,7 +479,7 @@ addon that Bazel built. Build it with a release configuration, because the
 default build of the addon is not optimized:
 
 ```sh
-bazelisk run --config=release-macos-aarch64 //bindings/node:perf
+bazelisk run --config=release-bindings-macos-aarch64 //bindings/node:perf
 ```
 
 On another host, use its `release-bindings-` configuration from

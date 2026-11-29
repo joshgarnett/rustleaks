@@ -18,6 +18,8 @@ use super::{FNV_OFFSET, SIMPLE_CONFIG, fnv_extend, representative_io};
 #[path = "fragment_workloads.rs"]
 mod fragment_workloads;
 
+#[path = "builtin_rule_workloads.rs"]
+mod builtin_rule_workloads;
 #[path = "decode_workloads.rs"]
 mod decode_workloads;
 #[path = "default_rule_workloads.rs"]
@@ -113,6 +115,7 @@ pub fn main(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             .chain(default_rule_workloads::WORKLOADS)
             .chain(representative_io::WORKLOADS)
             .chain(source_scale_workloads::WORKLOADS)
+            .chain(builtin_rule_workloads::WORKLOADS)
             .chain(cli_matrix_workloads::WORKLOADS)
             .chain(dense_workloads::WORKLOADS)
             .chain(git_shape_workloads::WORKLOADS)
@@ -141,20 +144,18 @@ pub fn main(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             _ => return Err(format!("unknown representative argument {argument}").into()),
         }
     }
-    // A loop for a profiler runs many steady iterations per run by default,
-    // so steady operations outweigh setup.
-    let iterations = iterations.unwrap_or(if seconds.is_some() {
-        MAX_ITERATIONS
-    } else {
-        25
-    });
-    if !(1..=MAX_ITERATIONS).contains(&iterations) {
+    if iterations.is_some_and(|iterations| !(1..=MAX_ITERATIONS).contains(&iterations)) {
         return Err("representative iterations must be in 1..=1000".into());
     }
     if seconds.is_some_and(|seconds| !(1..=MAX_SECONDS).contains(&seconds)) {
         return Err("representative seconds must be in 1..=600".into());
     }
     let workload = workload.ok_or("representative requires one --workload")?;
+    let iterations = match (iterations, seconds) {
+        (Some(iterations), _) => iterations,
+        (None, Some(seconds)) => loop_iterations(workload, Duration::from_secs(seconds))?,
+        (None, None) => 25,
+    };
     // Executable hashing is deliberately before preparation and phase timers.
     let provenance = super::provenance()?;
     let Some(seconds) = seconds else {
@@ -190,6 +191,28 @@ pub fn main(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         }))?
     );
     Ok(())
+}
+
+/// Chooses the steady iterations of each run of a `--seconds` loop, so that
+/// one run takes about a tenth of `duration`. Runs of 1 and 2 iterations
+/// give the time of one steady iteration apart from setup. A light workload
+/// gets up to [`MAX_ITERATIONS`], so steady work outweighs setup; a heavy
+/// one gets fewer, so the loop does not run far past `duration`.
+fn loop_iterations(workload: &str, duration: Duration) -> Result<usize, Box<dyn Error>> {
+    let start = Instant::now();
+    run_checked(workload, 1)?;
+    let one = start.elapsed();
+    let start = Instant::now();
+    run_checked(workload, 2)?;
+    let two = start.elapsed();
+    // Noise can make the second run faster; then count the whole first run.
+    let iteration = two
+        .checked_sub(one)
+        .filter(|cost| !cost.is_zero())
+        .unwrap_or(one);
+    let fit = duration.as_secs_f64() / 10.0 / iteration.as_secs_f64().max(1e-9);
+    // The float to integer cast saturates, and the clamp bounds it anyway.
+    Ok((fit as usize).clamp(1, MAX_ITERATIONS))
 }
 
 /// Runs `workload` until `duration` has passed, at least once, so that a
@@ -246,6 +269,8 @@ fn run_checked(workload: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn 
         representative_io::run(workload, iterations)?
     } else if source_scale_workloads::WORKLOADS.contains(&workload) {
         source_scale_workloads::run(workload, iterations)?
+    } else if builtin_rule_workloads::WORKLOADS.contains(&workload) {
+        builtin_rule_workloads::run(workload, iterations)?
     } else if cli_matrix_workloads::WORKLOADS.contains(&workload) {
         cli_matrix_workloads::run(workload, iterations)?
     } else if dense_workloads::WORKLOADS.contains(&workload) {
@@ -837,6 +862,15 @@ mod tests {
         assert!(runs > 1);
         assert!(elapsed_ns >= 200_000_000);
         assert!(repeat("core-unknown", 1, Duration::ZERO).is_err());
+    }
+
+    #[test]
+    fn loop_iterations_stay_in_bounds() {
+        let light = loop_iterations("core-mixed-1-kib", Duration::from_secs(600)).unwrap();
+        assert_eq!(light, MAX_ITERATIONS);
+        let short = loop_iterations("core-mixed-1-kib", Duration::ZERO).unwrap();
+        assert_eq!(short, 1);
+        assert!(loop_iterations("core-unknown", Duration::from_secs(1)).is_err());
         for seconds in ["0", "601", "x"] {
             let arguments = [
                 "--representative",
