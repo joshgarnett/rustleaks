@@ -16,8 +16,10 @@ a test, and how the test data under `testdata/` is used.
 - Every intended functional change has a test that fails when the behavior
   breaks.
 - Use synthetic values or reviewed copied fixtures. Never use a live
-  credential. Never edit a copied fixture: keep its bytes, modes, symbolic
-  links, provenance, hashes, licenses and attribution.
+  credential. Build a value that looks like a credential at run time, as
+  [Synthetic secret values](#synthetic-secret-values) says. Never edit a
+  copied fixture: keep its bytes, modes, symbolic links, provenance, hashes,
+  licenses and attribution.
 - Keep suspected findings and fuzz crash artifacts private until their
   contents are reviewed.
 - Give each case a stable name.
@@ -29,6 +31,32 @@ a test, and how the test data under `testdata/` is used.
 Help, usage, error wording, log lines and the banner are presentation. A
 change to them updates the test expectation, and a reviewer checks the new
 text against the intent of the change.
+
+## Synthetic secret values
+
+Tests, examples, fuzz seeds and benchmarks use synthetic values only. When a
+committed line holds a value that looks like a real credential, even a
+synthetic one, GitHub push protection blocks the push and the CI self-scan
+fails. The self-scan runs `rustleaks dir . --redact` over the checkout; see
+[Repository self-scan](security-checks.md#repository-self-scan).
+
+- Build a value that looks like a credential at run time, so that no
+  committed line holds it whole. Join its parts, for example
+  `format!("sk_live_{}", body)` in Rust or `"AKIA" + body` in JavaScript and
+  Python, and make the body from repeated or computed characters.
+- Do not write the value as a `key=` or `token=` style literal, which the
+  generic rules report.
+- In documentation only, a short example may show a whole synthetic value
+  on one line with a `rustleaks:allow` comment, as the README example does.
+  Push protection does not read that comment.
+- Do not add a `.rustleaksignore` entry or a `.rustleaks.toml` allowlist path
+  for a new test value. Such entries need the review that the self-scan
+  section describes.
+- Never use the unblock link that push protection offers. Change the test so
+  that the push passes.
+
+The recorded corpora and copied fixtures that `.github/secret_scanning.yml`
+lists are the exception: both scans skip them by path.
 
 ## Running tests
 
@@ -151,8 +179,9 @@ them natively:
   with a test addon that can make a callback panic, and
   `//crates/rustleaks-ffi:node_api_signature_test` compares `src/node/sys.rs`
   with the Node-API headers of both lines. The consumer type check of the
-  package declarations runs TypeScript 5.7.3 and 6.0.3 on every lane, and
-  7.0.2 only on Linux x86_64.
+  package declarations runs every TypeScript version that `MODULE.bazel`
+  pins for it (the `consumer_typescript_*_test` targets in
+  `bindings/node/BUILD.bazel`).
 - On musl, the binding tests build for `//platforms:linux_<cpu>_musl_c`,
   which selects the LLVM toolchain's musl C library (see
   `bazel/musl_c.bzl`). The Go test programs are static musl executables.
@@ -162,15 +191,15 @@ them natively:
   next item says.
 - `//bazel/node:all_tests` checks the Node rules in `bazel/node/defs.bzl`
   with the Node 24 and 26 builds that `MODULE.bazel` pins. It compiles a
-  small TypeScript package with TypeScript 6.0.3 and runs the output with
-  `node --test`. It type checks a consumer with TypeScript 5.7.3 and 6.0.3,
-  and with 7.0.2 on Linux x86_64. The tests run the pinned Node, not a host
-  Node. The musl Node builds need musl builds of `libgcc_s`, and the x86_64
+  small TypeScript package with the TypeScript version that builds the
+  package, runs the output with `node --test`, and type checks a consumer
+  with each pinned TypeScript version. The tests run the pinned Node, not a
+  host Node. The musl Node builds need musl builds of `libgcc_s`, and the x86_64
   builds also `libstdc++` and `libatomic`, which the Ubuntu hosts lack.
   `MODULE.bazel` pins the Alpine 3.21 packages of these libraries, and the
   musl configs in `.bazelrc` set `--//bazel/node:musl_runtime=pinned`, which
   puts them on `LD_LIBRARY_PATH` of every Node test. The tests run on the
-  host's musl loader, which on Ubuntu 24.04 is musl 1.2.4.
+  host's musl loader, from the Ubuntu `musl` package.
   `--//bazel/node:musl_runtime=host` uses the host library path instead, and
   `none` skips the Node tests on musl.
 - `//crates/rustleaks-ffi:linktest_test` links the FFI static library and a
@@ -189,13 +218,11 @@ them natively:
   `reference_test` and `//bindings/node:reference_test` scan the same
   inputs and require the same findings in the same order.
 
-Every lane tests Node 24.22.3 and 26.13.1. The package installation checks
-use their bundled npm versions, 11.19.1 and 11.20.0 respectively.
-
-The ARM64 musl builds come from Node's unofficial-builds site; every other
-build is a nodejs.org release. Type checking does not depend on the
+The ARM64 musl Node builds come from Node's unofficial-builds site; every
+other build is a nodejs.org release. Type checking does not depend on the
 platform, so TypeScript 7, which ships one native compiler per platform,
-runs only on Linux x86_64.
+runs only on Linux x86_64. Every other pinned TypeScript version runs on
+every lane.
 
 The release dry run and the weekly workflow run `Binding Packages` on all
 eight lanes. They build
