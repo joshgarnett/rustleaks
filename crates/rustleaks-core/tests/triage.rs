@@ -2,7 +2,7 @@
 #![allow(missing_docs)]
 
 use rustleaks_core::explanation::ExplanationOptions;
-use rustleaks_core::model::{FindingRange, Fragment, ScanOptions};
+use rustleaks_core::model::{Base64Mode, FindingRange, Fragment, ScanOptions};
 use rustleaks_core::native::{
     CONNECTION_RULES_V1, EXTRA_RULES_V1, NativeEngine, NativeExtension, NativePolicy,
     NativeScanOutcome, PROVIDER_RULES_V1,
@@ -186,6 +186,9 @@ fn actual_scan_options_are_part_of_review_eligibility() {
         ScanOptions::builder().max_target_bytes(Some(1_000)).build(),
         ScanOptions::builder().redaction_percent(100).build(),
         ScanOptions::builder().honor_allow_markers(false).build(),
+        ScanOptions::builder()
+            .base64_mode(Base64Mode::Extended)
+            .build(),
     ] {
         let changed = scan(&engine, b"example=TEST-ABCD", options);
         let review = policy.review(&changed, &source(), &records, 10).unwrap();
@@ -197,6 +200,40 @@ fn actual_scan_options_are_part_of_review_eligibility() {
                 .all(|state| *state == ReviewClassification::New)
         );
     }
+}
+
+#[test]
+fn records_that_differ_only_in_base64_mode_are_not_duplicates() {
+    let engine = engine();
+    let policy = policy(&engine);
+    let compatible = scan(&engine, b"example=TEST-ABCD", ScanOptions::default());
+    let extended = scan(
+        &engine,
+        b"example=TEST-ABCD",
+        ScanOptions::builder()
+            .base64_mode(Base64Mode::Extended)
+            .build(),
+    );
+    let records = [
+        record(&policy, &compatible, 0),
+        record(&policy, &extended, 0),
+    ];
+    let review = policy.review(&compatible, &source(), &records, 10).unwrap();
+    assert_eq!(
+        review.record_states(),
+        [
+            RecordState::Active { finding_index: 0 },
+            RecordState::StaleOptions
+        ]
+    );
+    let review = policy.review(&extended, &source(), &records, 10).unwrap();
+    assert_eq!(
+        review.record_states(),
+        [
+            RecordState::StaleOptions,
+            RecordState::Active { finding_index: 0 }
+        ]
+    );
 }
 
 #[test]

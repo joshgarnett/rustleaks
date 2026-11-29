@@ -200,7 +200,8 @@ impl ReviewPolicy {
     ///
     /// # Errors
     /// Rejects an exact policy mismatch, exceeded hard ceilings, unsupported rule
-    /// identifiers or duplicate records for the same policy and occurrence.
+    /// identifiers or duplicate records for the same policy, scan options and
+    /// occurrence.
     pub fn review<'a>(
         &self,
         scan: &'a NativeScanOutcome,
@@ -614,13 +615,7 @@ pub fn validate_records(records: &[ReviewRecord]) -> Result<(), ReviewError> {
     }
     let mut seen = BTreeSet::new();
     for record in records {
-        let options = record.options;
-        let options_key = (
-            options.max_decode_depth(),
-            options.max_target_bytes(),
-            options.redaction_percent(),
-            options.honor_allow_markers(),
-        );
+        let options_key = record.options.ordered_key();
         if !seen.insert((&record.policy_reference, options_key, &record.occurrence)) {
             return Err(ReviewError::DuplicateRecord);
         }
@@ -679,7 +674,8 @@ pub enum ReviewError {
     /// A record or finding hard ceiling was exceeded.
     #[error("review resource limit exceeded")]
     LimitExceeded,
-    /// More than one record addresses the same policy and occurrence.
+    /// More than one record addresses the same policy, scan options and
+    /// occurrence.
     #[error("duplicate review record")]
     DuplicateRecord,
 }
