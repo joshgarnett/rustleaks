@@ -44,7 +44,9 @@ fn composition_is_explicit_and_base_outcomes_remain_equal() {
         .build()
         .unwrap();
     let native = NativePolicy::builder().build().unwrap();
-    let fragment = Fragment::new(b"\xff AKIALALEMEL33243OLIB\n");
+    // An AWS access key shape, built from parts so that the source holds no
+    // complete key.
+    let fragment = Fragment::new([b"\xff AKIA".as_slice(), b"LALEMEL33243OLIB\n"].concat());
     for maximum in [0, 1, 10_000] {
         let control =
             ScanControl::unlimited().with_budget(ScanBudget::unlimited().max_work_units(maximum));
@@ -910,7 +912,11 @@ mod byte_entropy {
             "{ algorithm='byte-shannon-f64-v1', threshold=3.5 }",
             "{ reject='lt', threshold=3.5 }",
             "{ algorithm='SECRET_MARKER', reject='lt', threshold=3.5 }",
-            "{ algorithm='byte-shannon-f64-v1', reject='SECRET_MARKER', threshold=3.5 }",
+            // Split so that the repository self-scan does not report it.
+            concat!(
+                "{ algorithm='byte-shannon-f64-v1', reject='SECRET_",
+                "MARKER', threshold=3.5 }"
+            ),
             "{ algorithm='byte-shannon-f64-v1', reject='lt', threshold='SECRET_MARKER' }",
             "{ algorithm='byte-shannon-f64-v1', reject='lt', threshold=true }",
             "{ algorithm='byte-shannon-f64-v1', reject='lt', threshold=nan }",
