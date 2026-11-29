@@ -309,7 +309,7 @@ fn assert_canonical_config_eq(id: &str, actual: &serde_json::Value, expected: &s
 }
 
 #[test]
-fn config_raw_001_is_constructible_permissive_and_serializable() {
+fn config_raw_is_constructible_permissive_and_serializable() {
     let text = r#"
         TITLE = "case insensitive"
         unknownTopLevel = 42
@@ -344,7 +344,7 @@ fn config_raw_001_is_constructible_permissive_and_serializable() {
 }
 
 #[test]
-fn config_compile_002_validates_and_normalizes_rules() {
+fn config_compile_validates_and_normalizes_rules() {
     let generic = load_fixture("generic.toml").unwrap();
     let rule = generic.rule("generic-api-key").unwrap();
     assert_eq!(rule.entropy(), 3.5);
@@ -404,7 +404,7 @@ fn config_compile_002_validates_and_normalizes_rules() {
 }
 
 #[test]
-fn config_compile_002_preserves_duplicate_order_and_final_lookup() {
+fn config_compile_preserves_duplicate_order_and_final_lookup() {
     let config = ConfigLoader::new()
         .compile(RawConfig {
             rules: vec![
@@ -444,7 +444,7 @@ fn config_compile_002_preserves_duplicate_order_and_final_lookup() {
 }
 
 #[test]
-fn config_compile_002_handles_required_and_targeted_allowlists() {
+fn config_compile_handles_required_and_targeted_allowlists() {
     let config = ConfigLoader::new()
         .compile(RawConfig {
             rules: vec![
@@ -710,7 +710,7 @@ fn allowlist_validation_preserves_singleton_duplicate_and_empty_sources() {
 }
 
 #[test]
-fn config_extend_003_matches_merge_matrix_and_is_reentrant() {
+fn config_extend_matches_merge_matrix_and_is_reentrant() {
     let extended = load_fixture("valid/extend.toml").unwrap();
     assert_eq!(extended.rules().len(), 3);
     assert_eq!(
@@ -820,7 +820,7 @@ fn config_extend_003_matches_merge_matrix_and_is_reentrant() {
 }
 
 #[test]
-fn config_extend_003_rejects_conflicts_and_missing_paths_but_retains_urls() {
+fn config_extend_rejects_conflicts_and_missing_paths_but_retains_urls() {
     let conflict = RawConfig {
         extend: ConfigExtension {
             path: "base.toml".into(),
@@ -853,7 +853,7 @@ fn config_extend_003_rejects_conflicts_and_missing_paths_but_retains_urls() {
 }
 
 #[test]
-fn config_extend_003_resolvers_are_explicit_and_origin_aware() {
+fn config_extend_resolvers_are_explicit_and_origin_aware() {
     let extending = "[extend]\npath='simple.toml'\n";
     let no_io_error = ConfigLoader::new().load_toml(extending).unwrap_err();
     assert!(

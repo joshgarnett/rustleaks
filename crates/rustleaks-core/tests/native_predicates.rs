@@ -302,7 +302,7 @@ fn predicate_work_and_cancel_limits_keep_completed_rule_prefixes() {
 }
 
 #[test]
-fn predicates_keep_existing_rule_and_global_allowlists() {
+fn predicates_keep_rule_and_global_allowlists() {
     let allowed = selected(&format!(
         "{VERCEL}\n[[rules.allowlists]]\nregexes = ['''^vck_''']\n"
     ));
