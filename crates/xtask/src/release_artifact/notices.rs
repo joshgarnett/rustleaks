@@ -809,8 +809,11 @@ fn validate_runtime_pins(
                 ));
             }
         }
+        // Both sides must be strings: two missing values are not a match.
         if let Some(url) = source["registry_source_url"].as_str()
-            && lock["registryFileHashes"][url] != source["registry_source_sha256"]
+            && (source["registry_source_sha256"].as_str().is_none()
+                || lock["registryFileHashes"][url].as_str()
+                    != source["registry_source_sha256"].as_str())
         {
             return Err(format!(
                 "runtime component {id} names a registry source that MODULE.bazel.lock does not record; review the runtime catalog"
@@ -1529,6 +1532,15 @@ mod tests {
         }
         let mut runtime = pinned_runtime();
         runtime["components"][4]["source"]["provider_module"] = json!("missing");
+        assert!(validate_runtime_pins(&runtime, &pin_inputs("1.90.0")).is_err());
+        // A registry source URL that the lock does not record, and no hash.
+        let mut runtime = pinned_runtime();
+        let source = &mut runtime["components"][5]["source"];
+        source["registry_source_url"] = json!("https://bcr.example/modules/other/source.json");
+        source
+            .as_object_mut()
+            .unwrap()
+            .remove("registry_source_sha256");
         assert!(validate_runtime_pins(&runtime, &pin_inputs("1.90.0")).is_err());
         let mut runtime = pinned_runtime();
         runtime["components"].as_array_mut().unwrap().remove(0);

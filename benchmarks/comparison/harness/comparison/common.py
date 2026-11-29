@@ -220,6 +220,8 @@ def number_list(text, name):
             values.append(int(part))
         else:
             raise ComparisonError('%s takes positive whole numbers or "all", not %r' % (name, part))
+    if not values:
+        raise ComparisonError('%s needs at least one value' % name)
     return sorted(set(values))
 
 
