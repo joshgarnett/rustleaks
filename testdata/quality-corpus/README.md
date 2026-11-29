@@ -15,7 +15,7 @@ It contains no live credentials and no external data.
 
 ## Generate and replay
 
-Format the generator and evaluator, then run from the repository root:
+Run from the repository root:
 
 ```sh
 bazelisk run //crates/rustleaks-eval:rustleaks_quality -- generate
@@ -27,8 +27,8 @@ bazelisk run //crates/rustleaks-eval:rustleaks_quality -- check-baseline
 `just quality-eval` checks the corpus and prints the current report. The
 `rustleaks-eval` unit tests check that the corpus regenerates exactly, that
 the baseline replays, and that the metrics match hand-calculated controls.
-Regeneration can change source fingerprints without changing counts. Review
-counts and labels on their own. Never change a label to improve a detector's
+A rule file edit changes its fingerprint in the baseline, and may leave the
+counts unchanged. Review counts and labels on their own. Never change a label to improve a detector's
 result.
 
 ## Labels
@@ -47,7 +47,7 @@ mean that the engine can map the decoded value back to an exact range.
 ## Cases
 
 The corpus has 74 cases: 21 base cases and 53 cases for the
-`rustleaks-extra-v1` pack (from `native_cases.rs`).
+`rustleaks-extra-v1` rule file (from `native_cases.rs`).
 
 The base cases cover provider patterns, generic assignments, provider and
 generic rules on the same value, repeated values, paired fields, invalid
@@ -63,18 +63,18 @@ records. It is a reviewed negative. In the second, an `api_key` field holds a
 64-digit hexadecimal API key, which is a positive. A change that stops the
 alert on the action key must still report the API key.
 
-The pack cases cover the pack's three families: Azure Service Bus keys, Azure
+The rule file cases cover its three families: Azure Service Bus keys, Azure
 App Configuration keys (both with connection string fields in different
 orders), and MongoDB passwords (with raw and percent-encoded user names and
 passwords). They include encoded values, repeated
 values, invalid bytes, templates, malformed near misses, and known gaps for
-sovereign cloud endpoints and IPv6 hosts. The pack's format references and
+sovereign cloud endpoints and IPv6 hosts. The rule file's format references and
 decisions are in
 [`rustleaks-extra-v1.md`](../../crates/rustleaks-core/default/rustleaks-extra-v1.md).
 
 Each case is in one of two splits: `tune` or `holdout`. Related cases share a
 group (`leakage_group`), and a group stays in one split. All cases from one
-pack family share a split. Validation rejects a group, an identical input or
+rule file family share a split. Validation rejects a group, an identical input or
 an intended secret value that appears in both splits. These checks cannot
 find every near duplicate. The cases are written from provider
 specifications, so `holdout` does not mean unseen real-world data. The corpus
@@ -148,8 +148,8 @@ errors do not repeat the input. This does not make user-supplied metadata
 safe to publish.
 
 Reports record the SHA-256 of `gitleaks.toml` (`DEFAULT_CONFIG_SHA256`), the
-fingerprint of each built-in rule file, the rule profile (`default-rules`),
-the generator and evaluator source fingerprints and the corpus fingerprint.
+fingerprint of each built-in rule file, the rule profile (`default-rules`) and
+the corpus fingerprint.
 These fingerprints use FNV-1a, which detects accidental changes but does not
 prove authenticity. Saved run evidence must also record the source revision
 and build identity. The report fingerprints do not identify a release binary.

@@ -1,7 +1,6 @@
 {
   "schema_version": 1,
   "generator": "rustleaks-quality-v1",
-  "generator_source_fnv1a64": "f24917eebfd42b8d",
   "license": "MIT",
   "provenance": "First-party deterministic synthetic cases. No live or external credential corpus; activity and issuer validity are not verified.",
   "intended_population": "Small synthetic structural and labeling controls, not a sample of deployments or a provider-validity benchmark.",
