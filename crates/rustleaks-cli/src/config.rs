@@ -95,7 +95,7 @@ fn read_config_file(path: &Path) -> io::Result<String> {
 /// Reads at most one byte beyond `limit` to detect an oversized file, which
 /// fails with `InvalidData`. A regular file whose size is already over the limit is
 /// not read at all. `kind` names the file in the error.
-fn read_limited(path: &Path, limit: u64, kind: &str) -> io::Result<Vec<u8>> {
+pub(crate) fn read_limited(path: &Path, limit: u64, kind: &str) -> io::Result<Vec<u8>> {
     let too_large = || {
         io::Error::new(
             io::ErrorKind::InvalidData,

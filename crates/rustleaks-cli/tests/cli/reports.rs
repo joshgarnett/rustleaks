@@ -284,6 +284,43 @@ fn template_is_constructed_before_scanning() {
     assert!(fs::read(fixture.0.join("report.tmpl")).unwrap().is_empty());
 }
 
+#[test]
+fn template_read_errors_name_the_file() {
+    let fixture = Fixture::new();
+    fixture.write("config.toml", no_match_config());
+    fixture.write("large.tmpl", vec![b'x'; 1024 * 1024 + 1]);
+    for (template, reason) in [
+        ("missing.tmpl", ""),
+        ("large.tmpl", "template file is larger than the 1 MiB limit"),
+    ] {
+        let result = output(
+            &fixture.0,
+            &[
+                "stdin",
+                "--no-banner",
+                "-c",
+                "config.toml",
+                "-r",
+                "report.txt",
+                "-f",
+                "template",
+                "--report-template",
+                template,
+            ],
+        );
+        assert_eq!(result.status.code(), Some(1), "{template}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        let prefix = format!("fatal could not read template {template}: ");
+        assert!(
+            stderr
+                .lines()
+                .any(|line| line.starts_with(&prefix) && line.ends_with(reason)),
+            "{template}: {stderr}"
+        );
+        assert!(!fixture.0.join("report.txt").exists(), "{template}");
+    }
+}
+
 /// Runs a `stdin` scan that finds one secret and writes a JSON report to
 /// `path`. Findings exit with 0, so a failure to write exits with 1.
 fn json_report_command(cwd: &Path, path: &str) -> Command {

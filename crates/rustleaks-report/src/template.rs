@@ -2,17 +2,12 @@
 
 //! A small, capability-free template engine for report templates.
 
-use std::fmt;
-use std::fs::File;
-use std::io::{self, Read, Write};
-use std::path::Path;
+use std::collections::TryReserveError;
+use std::io::{self, Write};
 
 use rustleaks_core::model::{ByteText, Finding};
 
 use crate::{ReportError, Reporter};
-
-/// The explicitly supported, capability-free template language.
-pub const SAFE_TEMPLATE_PROFILE: &str = "rustleaks-safe-template-v1";
 
 const MAX_TEMPLATE_NESTING: usize = 128;
 
@@ -77,10 +72,11 @@ impl Default for TemplateLimits {
     /// value, so output size does not drive memory. The language has no
     /// recursion, and `range` visits only findings or tags, with each
     /// iteration and action counted against the action limit, so the action
-    /// limit bounds rendering work. The packaged example templates use fewer
-    /// than 100 actions for each finding, so the allowance per finding leaves
-    /// ample room, while a template whose work grows faster than the number
-    /// of findings, such as nested ranges over all findings, still stops.
+    /// limit bounds rendering work. The example templates in
+    /// `testdata/fixtures/upstream/testdata/report/` use fewer than 100
+    /// actions for each finding, so the allowance per finding leaves ample
+    /// room, while a template whose work grows faster than the number of
+    /// findings, such as nested ranges over all findings, still stops.
     fn default() -> Self {
         Self::new(1024 * 1024, 1_000_000, Self::NO_OUTPUT_LIMIT).with_actions_per_finding(1_000)
     }
@@ -90,15 +86,6 @@ impl Default for TemplateLimits {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum TemplateError {
-    /// A path-based constructor received an empty path.
-    #[error("template path cannot be empty")]
-    EmptyPath,
-    /// A template file could not be read.
-    #[error("could not read template ({kind:?})")]
-    Read {
-        /// Stable I/O error classification; platform prose is intentionally omitted.
-        kind: io::ErrorKind,
-    },
     /// The source exceeded its configured byte ceiling.
     #[error("template source exceeds the {limit}-byte limit")]
     SourceLimit {
@@ -113,10 +100,8 @@ pub enum TemplateError {
         /// Stable parser diagnostic.
         message: &'static str,
     },
-    /// A helper or language feature is outside the safe profile.
-    #[error(
-        "template profile {SAFE_TEMPLATE_PROFILE}: function \"{name}\" not defined or unsupported at byte {offset}"
-    )]
+    /// The template uses a function, action or field that is not supported.
+    #[error("template does not support \"{name}\" at byte {offset}")]
     UnsupportedFeature {
         /// The rejected helper or construct.
         name: String,
@@ -155,13 +140,13 @@ pub enum TemplateError {
     },
     /// A fallible allocation failed.
     #[error("template allocation failed")]
-    Allocation,
+    Allocation(#[source] TryReserveError),
     /// The destination rejected rendered bytes.
     #[error("could not write template report: {0}")]
     Io(#[from] io::Error),
 }
 
-/// A parsed reusable reporter for [`SAFE_TEMPLATE_PROFILE`].
+/// A parsed template that can render many reports.
 #[derive(Debug)]
 pub struct TemplateReporter {
     nodes: Vec<Node>,
@@ -205,54 +190,6 @@ impl TemplateReporter {
         Self::from_bytes(source.as_bytes(), limits)
     }
 
-    /// Reads and parses a template without reading beyond the source ceiling.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TemplateError::EmptyPath`] for an empty path and a structured
-    /// read, limit, parse, or allocation error otherwise.
-    pub fn from_path(
-        path: impl AsRef<Path>,
-        limits: TemplateLimits,
-    ) -> Result<Self, TemplateError> {
-        let path = path.as_ref();
-        if path.as_os_str().is_empty() {
-            return Err(TemplateError::EmptyPath);
-        }
-        let mut file =
-            File::open(path).map_err(|error| TemplateError::Read { kind: error.kind() })?;
-        let mut source = Vec::new();
-        let initial = limits.max_source_bytes.min(8192);
-        source
-            .try_reserve(initial)
-            .map_err(|_| TemplateError::Allocation)?;
-        let mut buffer = [0_u8; 8192];
-        loop {
-            let count = file
-                .read(&mut buffer)
-                .map_err(|error| TemplateError::Read { kind: error.kind() })?;
-            if count == 0 {
-                break;
-            }
-            let new_len = source
-                .len()
-                .checked_add(count)
-                .ok_or(TemplateError::SourceLimit {
-                    limit: limits.max_source_bytes,
-                })?;
-            if new_len > limits.max_source_bytes {
-                return Err(TemplateError::SourceLimit {
-                    limit: limits.max_source_bytes,
-                });
-            }
-            source
-                .try_reserve(count)
-                .map_err(|_| TemplateError::Allocation)?;
-            source.extend_from_slice(&buffer[..count]);
-        }
-        Self::from_bytes(&source, limits)
-    }
-
     /// Renders findings without closing or flushing the destination.
     ///
     /// Findings and tags retain caller order and duplicates. No newline is
@@ -282,7 +219,7 @@ impl TemplateReporter {
         state
             .variables
             .try_reserve(variable_capacity(&self.nodes))
-            .map_err(|_| TemplateError::Allocation)?;
+            .map_err(TemplateError::Allocation)?;
         render_nodes(
             &self.nodes,
             &Value::Findings(findings),
@@ -485,7 +422,7 @@ fn copy_ascii(bytes: &[u8], offset: usize) -> Result<String, TemplateError> {
     }
     let mut text = String::new();
     text.try_reserve(bytes.len())
-        .map_err(|_| TemplateError::Allocation)?;
+        .map_err(TemplateError::Allocation)?;
     text.push_str(
         std::str::from_utf8(bytes).map_err(|_| TemplateError::Parse {
             offset,
@@ -540,7 +477,7 @@ impl Parser {
                         return Ok(nodes);
                     }
                     if token_ident(&tokens[0]) == Some("else") {
-                        return Err(unsupported("else", offset)?);
+                        return Err(unsupported("else", offset));
                     }
                     if matches!(
                         token_ident(&tokens[0]),
@@ -549,7 +486,7 @@ impl Parser {
                         return Err(unsupported(
                             token_ident(&tokens[0]).unwrap_or("template"),
                             offset,
-                        )?);
+                        ));
                     }
                     if token_ident(&tokens[0]) == Some("range") {
                         ensure_nesting(nesting, offset)?;
@@ -719,10 +656,7 @@ fn tokenize(action: &[u8], base: usize) -> Result<Vec<Token>, TemplateError> {
                 });
             }
         };
-        tokens
-            .try_reserve(1)
-            .map_err(|_| TemplateError::Allocation)?;
-        tokens.push(Token { kind, offset });
+        try_push(&mut tokens, Token { kind, offset })?;
         cursor += consumed;
     }
     Ok(tokens)
@@ -835,11 +769,13 @@ fn token_ident(token: &Token) -> Option<&str> {
     }
 }
 
-fn unsupported(name: &str, offset: usize) -> Result<TemplateError, TemplateError> {
-    Ok(TemplateError::UnsupportedFeature {
-        name: try_string(name)?,
-        offset,
-    })
+/// The error for an unsupported `name`, or an allocation error when the name
+/// cannot be copied.
+fn unsupported(name: &str, offset: usize) -> TemplateError {
+    match try_string(name) {
+        Ok(name) => TemplateError::UnsupportedFeature { name, offset },
+        Err(error) => error,
+    }
 }
 
 fn parse_range(tokens: &[Token], offset: usize) -> Result<(Vec<String>, Expr), TemplateError> {
@@ -855,12 +791,7 @@ fn parse_range(tokens: &[Token], offset: usize) -> Result<(Vec<String>, Expr), T
                     kind: TokenKind::Variable(name),
                     ..
                 },
-            ] => {
-                variables
-                    .try_reserve(1)
-                    .map_err(|_| TemplateError::Allocation)?;
-                variables.push(try_string(name)?);
-            }
+            ] => try_push(&mut variables, try_string(name)?)?,
             [
                 Token {
                     kind: TokenKind::Variable(first),
@@ -875,11 +806,8 @@ fn parse_range(tokens: &[Token], offset: usize) -> Result<(Vec<String>, Expr), T
                     ..
                 },
             ] => {
-                variables
-                    .try_reserve(2)
-                    .map_err(|_| TemplateError::Allocation)?;
-                variables.push(try_string(first)?);
-                variables.push(try_string(second)?);
+                try_push(&mut variables, try_string(first)?)?;
+                try_push(&mut variables, try_string(second)?)?;
             }
             _ => {
                 return Err(TemplateError::Parse {
@@ -943,10 +871,7 @@ impl ExpressionCursor<'_> {
             let helper = parse_helper(name, helper_token.offset)?;
             self.next += 1;
             let mut arguments = self.parse_arguments(nested)?;
-            arguments
-                .try_reserve(1)
-                .map_err(|_| TemplateError::Allocation)?;
-            arguments.push(expression);
+            try_push(&mut arguments, expression)?;
             expression = Expr::Call { helper, arguments };
         }
         Ok(expression)
@@ -985,10 +910,7 @@ impl ExpressionCursor<'_> {
             && !(nested && matches!(self.tokens[self.next].kind, TokenKind::RightParen))
         {
             let argument = self.parse_atom()?;
-            arguments
-                .try_reserve(1)
-                .map_err(|_| TemplateError::Allocation)?;
-            arguments.push(argument);
+            try_push(&mut arguments, argument)?;
         }
         Ok(arguments)
     }
@@ -1038,7 +960,7 @@ fn parse_helper(name: &str, offset: usize) -> Result<Helper, TemplateError> {
         "ne" => Ok(Helper::Ne),
         "quote" => Ok(Helper::Quote),
         "sub" => Ok(Helper::Sub),
-        _ => Err(unsupported(name, offset)?),
+        _ => Err(unsupported(name, offset)),
     }
 }
 
@@ -1064,7 +986,7 @@ fn parse_field(name: &str, offset: usize) -> Result<Field, TemplateError> {
         "Message" => Ok(Field::Message),
         "Tags" => Ok(Field::Tags),
         "Fingerprint" => Ok(Field::Fingerprint),
-        _ => Err(unsupported(name, offset)?),
+        _ => Err(unsupported(name, offset)),
     }
 }
 
@@ -1245,7 +1167,7 @@ fn evaluate<'a>(
             {
                 value.try_clone()
             } else {
-                Err(missing(name)?)
+                Err(missing(name))
             }
         }
         Expr::Integer(value) => Ok(Value::Integer(*value)),
@@ -1254,7 +1176,7 @@ fn evaluate<'a>(
             let mut values = Vec::new();
             values
                 .try_reserve(arguments.len())
-                .map_err(|_| TemplateError::Allocation)?;
+                .map_err(TemplateError::Allocation)?;
             for argument in arguments {
                 values.push(evaluate(argument, dot, state)?);
             }
@@ -1263,10 +1185,13 @@ fn evaluate<'a>(
     }
 }
 
-fn missing(name: &str) -> Result<TemplateError, TemplateError> {
-    Ok(TemplateError::MissingValue {
-        name: try_string(name)?,
-    })
+/// The error for a missing value `name`, or an allocation error when the
+/// name cannot be copied.
+fn missing(name: &str) -> TemplateError {
+    match try_string(name) {
+        Ok(name) => TemplateError::MissingValue { name },
+        Err(error) => error,
+    }
 }
 
 fn select_field<'a>(value: &Value<'a>, field: Field) -> Result<Value<'a>, TemplateError> {
@@ -1442,7 +1367,7 @@ fn go_quote(bytes: &[u8], output_limit: usize) -> Result<Vec<u8>, TemplateError>
     let mut quoted = Vec::new();
     quoted
         .try_reserve(maximum.min(output_limit))
-        .map_err(|_| TemplateError::Allocation)?;
+        .map_err(TemplateError::Allocation)?;
     push_limited(&mut quoted, b'"', output_limit)?;
     let mut remaining = bytes;
     while !remaining.is_empty() {
@@ -1555,11 +1480,7 @@ fn push_limited(output: &mut Vec<u8>, byte: u8, limit: usize) -> Result<(), Temp
     if output.len() >= limit {
         return Err(TemplateError::OutputLimit { limit });
     }
-    output
-        .try_reserve(1)
-        .map_err(|_| TemplateError::Allocation)?;
-    output.push(byte);
-    Ok(())
+    try_push(output, byte)
 }
 
 fn append_limited(output: &mut Vec<u8>, bytes: &[u8], limit: usize) -> Result<(), TemplateError> {
@@ -1572,7 +1493,7 @@ fn append_limited(output: &mut Vec<u8>, bytes: &[u8], limit: usize) -> Result<()
     }
     output
         .try_reserve(bytes.len())
-        .map_err(|_| TemplateError::Allocation)?;
+        .map_err(TemplateError::Allocation)?;
     output.extend_from_slice(bytes);
     Ok(())
 }
@@ -1624,17 +1545,9 @@ fn variable_capacity(nodes: &[Node]) -> usize {
     count
 }
 
-impl fmt::Display for TemplateReporter {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(SAFE_TEMPLATE_PROFILE)
-    }
-}
-
 /// Pushes one value after a fallible reservation.
 fn try_push<T>(values: &mut Vec<T>, value: T) -> Result<(), TemplateError> {
-    values
-        .try_reserve(1)
-        .map_err(|_| TemplateError::Allocation)?;
+    values.try_reserve(1).map_err(TemplateError::Allocation)?;
     values.push(value);
     Ok(())
 }
@@ -1643,7 +1556,7 @@ fn try_push<T>(values: &mut Vec<T>, value: T) -> Result<(), TemplateError> {
 fn try_extend(target: &mut Vec<u8>, bytes: &[u8]) -> Result<(), TemplateError> {
     target
         .try_reserve(bytes.len())
-        .map_err(|_| TemplateError::Allocation)?;
+        .map_err(TemplateError::Allocation)?;
     target.extend_from_slice(bytes);
     Ok(())
 }
@@ -1657,5 +1570,5 @@ fn try_copy(bytes: &[u8]) -> Result<Vec<u8>, TemplateError> {
 
 /// Copies text into a new string after a fallible reservation.
 fn try_string(source: &str) -> Result<String, TemplateError> {
-    crate::try_copy_str(source).map_err(|_| TemplateError::Allocation)
+    crate::try_copy_str(source).map_err(TemplateError::Allocation)
 }

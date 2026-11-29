@@ -12,7 +12,7 @@ use rustleaks_report::{
 };
 
 use crate::args::Options;
-use crate::config::resolve;
+use crate::config::{read_limited, resolve};
 use crate::report_file;
 
 const BANNER: &str = "\n    ○\n    │╲\n    │ ○\n    ○ ░\n    ░    rustleaks\n\n";
@@ -138,8 +138,17 @@ impl ReportPlan {
                     .report_template
                     .as_ref()
                     .ok_or_else(|| "template reports require --report-template".to_owned())?;
+                let limits = TemplateLimits::default();
+                let source = read_limited(
+                    &resolve(cwd, template),
+                    u64::try_from(limits.max_source_bytes).unwrap_or(u64::MAX),
+                    "template",
+                )
+                .map_err(|error| {
+                    format!("could not read template {}: {error}", template.display())
+                })?;
                 Box::new(
-                    TemplateReporter::from_path(resolve(cwd, template), TemplateLimits::default())
+                    TemplateReporter::from_bytes(&source, limits)
                         .map_err(|error| error.to_string())?,
                 )
             }

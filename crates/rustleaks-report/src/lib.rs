@@ -15,7 +15,7 @@ pub use csv::CsvReporter;
 pub use json::JsonReporter;
 pub use junit::JunitReporter;
 pub use sarif::{ReportRule, SarifReporter};
-pub use template::{SAFE_TEMPLATE_PROFILE, TemplateError, TemplateLimits, TemplateReporter};
+pub use template::{TemplateError, TemplateLimits, TemplateReporter};
 
 use rustleaks_core::model::Finding;
 
