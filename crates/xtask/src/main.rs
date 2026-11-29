@@ -23,6 +23,8 @@ mod release_artifact;
 mod security;
 mod security_deep;
 mod tooling;
+// The workflow policy runs as a unit test of the repository files.
+#[cfg(test)]
 mod workflows;
 
 use tooling::command_output;

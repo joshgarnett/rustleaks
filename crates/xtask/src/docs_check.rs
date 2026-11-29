@@ -3,12 +3,11 @@
 //! The check covers prose style, local Markdown links and their anchors,
 //! Rust documentation comments, package descriptions, documented commands,
 //! and planning or tracker files that belong outside the repository. It also
-//! runs the GitHub workflow policy of the `workflows` module, checks the
-//! commands that workflows and the justfile run, and checks that automation
-//! does not install or run host Go tooling. Bazel supplies the binding test
-//! SDK. Every documentation problem is reported before the check fails. Long
-//! sentences are reported as warnings and do not fail the check. Workflow
-//! and I/O errors stop the check early.
+//! checks the commands that workflows and the justfile run, and checks that
+//! automation does not install or run host Go tooling. Bazel supplies the
+//! binding test SDK. Every documentation problem is reported before the check
+//! fails. Long sentences are reported as warnings and do not fail the check.
+//! I/O errors stop the check early.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -110,7 +109,6 @@ const SHELL_FENCE_LANGUAGES: &[&str] = &[
 
 /// Runs every documentation check against the workspace at `root`.
 pub(crate) fn run(root: &Path) -> Result<(), String> {
-    crate::workflows::check(root)?;
     let justfile = fs::read_to_string(root.join("justfile"))
         .map_err(|error| format!("cannot read justfile: {error}"))?;
     let recipes = justfile_recipes(&justfile);

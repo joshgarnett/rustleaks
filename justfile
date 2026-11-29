@@ -32,7 +32,7 @@ test-node:
 flake-check:
     bazelisk test --nocache_test_results --runs_per_test=10 //:test
 
-# Check prose, local links and anchors, documented commands, and the workflow policy.
+# Check prose, local links and anchors, and documented and automation commands.
 docs-check:
     bazelisk run //crates/xtask:xtask -- docs-check
 
