@@ -315,8 +315,8 @@ A `NativePolicy` can hold at most 32 rule files, 1 MiB of rule file TOML and
 The Go, Python and Node.js packages set an input size limit, a finding
 record limit and a path length limit by default. See Options and defaults
 for [Go](../../bindings/go/README.md#options-and-defaults),
-[Python](python.md#options-and-defaults) and
-[Node.js](node.md#options-and-defaults).
+[Python](../../bindings/python/README.md#options-and-defaults) and
+[Node.js](../../bindings/node/README.md#options-and-defaults).
 
 ### Scan budgets
 

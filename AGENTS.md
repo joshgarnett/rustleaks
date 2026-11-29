@@ -71,11 +71,9 @@ compilation.
 - Keep C and C++ build steps and dependency implementation types out of the
   default engine graph and public API.
 - Do not hand-edit generated files: corpora, inventories, snapshots,
-  lockfiles, the notice catalog under `release/licenses/`, and
-  `bindings/python/README.md` and `bindings/node/README.md` (edit
-  `docs/user/python.md` and `docs/user/node.md`). Preserve bytes, modes,
-  symlinks, provenance, hashes, adjacent licenses and `NOTICE` attribution
-  for copied configuration and fixtures.
+  lockfiles and the notice catalog under `release/licenses/`. Preserve
+  bytes, modes, symlinks, provenance, hashes, adjacent licenses and `NOTICE`
+  attribution for copied configuration and fixtures.
 - Use only synthetic values or reviewed upstream fixtures in tests, examples,
   fuzz seeds and issues. Build a value that looks like a real credential as
   [Synthetic secret values](docs/dev/testing.md#synthetic-secret-values)

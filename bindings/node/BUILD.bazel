@@ -8,16 +8,6 @@ exports_files([
     "tests/exports.json",
 ])
 
-# Writes README.md, the npm package page, from docs/user/node.md:
-#
-#   bazelisk run //bindings/node:readme
-#
-# The package tests fail when the two differ.
-node_binary(
-    name = "readme",
-    main = "readme.cjs",
-)
-
 # The performance script, at quick settings. Run it in a release
 # configuration, such as:
 #
@@ -112,15 +102,12 @@ _TEST_ENV = {
             "medium",
             [
                 "README.md",
-                "readme.cjs",
                 ":examples",
-                "//:docs/user/node.md",
                 "@npm_typescript_6_0_3//:package",
             ],
             {
-                "RUSTLEAKS_TEST_DOCS": "$(rlocationpath README.md) $(rlocationpath //:docs/user/node.md)",
                 "RUSTLEAKS_TEST_EXAMPLES": "$(rlocationpaths :examples)",
-                "RUSTLEAKS_TEST_README_SCRIPT": "$(rlocationpath readme.cjs)",
+                "RUSTLEAKS_TEST_README": "$(rlocationpath README.md)",
             },
             [],
         ),

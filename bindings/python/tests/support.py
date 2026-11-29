@@ -46,10 +46,6 @@ def header_path() -> str:
     return runfile(os.environ["RUSTLEAKS_TEST_HEADER"])
 
 
-def doc_paths() -> list[str]:
-    return runfiles("RUSTLEAKS_TEST_DOCS")
-
-
 _native.set_library_path(library_path())
 
 # A synthetic marker that a test scans. Tests check that it never appears in

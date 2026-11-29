@@ -86,12 +86,12 @@ exists, so a new package, such as a new platform package, first needs a
       - `CHANGELOG.md` and the Status section of `README.md`;
       - the install examples in `docs/user/getting-started.md`,
         `docs/user/ci.md`, `docs/user/library.md` and
-        `docs/user/python.md`;
+        `bindings/python/README.md`;
       - `packageVersion` in `bindings/go/library.go` and the `go get`
         lines of `bindings/go/README.md`;
       - `version` and the eight `optionalDependencies` in
         `bindings/node/package.json`, and the `rustleaks@VERSION` installs
-        of `docs/user/node.md`; and
+        of `bindings/node/README.md`; and
       - in the [PEP 440 form](#python-version), `RUSTLEAKS_PYTHON_VERSION`
         in `bazel/rust_crate.bzl`, `version` in
         `bindings/python/pyproject.toml` and `__version__` in
@@ -103,8 +103,8 @@ exists, so a new package, such as a new platform package, first needs a
       `bindings/node/package.json` differ from the Cargo version, or when
       one of the three Python versions differs from its PEP 440 form. The
       Node and Python package tests fail when an install in
-      `docs/user/node.md` or `docs/user/python.md` names another package
-      version. The platform package manifests come from
+      `bindings/node/README.md` or `bindings/python/README.md` names another
+      package version. The platform package manifests come from
       `release/node/templates/` and name no version of their own.
 - [ ] `cargo xtask pins check` reports no dead URL and no failure. Other
       newer releases are updated in an approved pull request, or left with
@@ -112,13 +112,9 @@ exists, so a new package, such as a new platform package, first needs a
       downloads](dependencies.md#pinned-tools-and-downloads).
 - [ ] The generated files that name the version are regenerated:
       `just deps-repin` (`Cargo.lock` and `cargo-bazel-lock.json`),
-      `cargo xtask release-artifact notices`,
+      `cargo xtask release-artifact notices` and
       `bazelisk run //crates/rustleaks-eval:rustleaks_quality -- baseline`
-      (`testdata/quality-corpus/baseline-v1.json`) and
-      `bazelisk run //bindings/python:readme` (`bindings/python/README.md`,
-      the PyPI page, from `docs/user/python.md`) and
-      `bazelisk run //bindings/node:readme` (`bindings/node/README.md`, the
-      npm page, from `docs/user/node.md`).
+      (`testdata/quality-corpus/baseline-v1.json`).
 - [ ] `DEFAULT_CONFIG_SHA256` in `rustleaks-core` and `DEFAULT_RULES_SHA256`
       in `xtask` agree.
 - [ ] The candidate is merged to `main`.

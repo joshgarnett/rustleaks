@@ -8,11 +8,8 @@ exports_files([
     "LICENSE",
     "NOTICE",
     "cargo-bazel-lock.json",
-    # The core guide doc tests and the Node and Python binding tests run the
-    # examples in their guides.
+    # The core guide doc tests run the examples in these guides.
     "docs/user/library.md",
-    "docs/user/node.md",
-    "docs/user/python.md",
     "docs/user/review-records.md",
 ])
 

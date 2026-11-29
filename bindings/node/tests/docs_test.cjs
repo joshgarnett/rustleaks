@@ -1,9 +1,10 @@
 "use strict";
 
-// The guide and the declarations: the guide's examples and the example
-// programs run, the README is the guide's generated copy, the guide installs
-// the package version, the troubleshooting table holds the loader's
-// messages, and every export, member and option has a doc comment.
+// The README, which is the guide and the npm page, and the declarations: the
+// README's examples and the example programs run, the package holds the
+// README, its links are absolute, it installs the package version, the
+// troubleshooting table holds the loader's messages, and every export,
+// member and option has a doc comment.
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -26,14 +27,7 @@ const {
 load();
 const loader = require(path.join(packageDir, "loader.js"));
 
-const docs = runfiles("RUSTLEAKS_TEST_DOCS");
-const docPath = (name) => {
-  const found = docs.filter((file) => path.basename(file) === name);
-  assert.equal(found.length, 1, `RUSTLEAKS_TEST_DOCS has ${found.length} files named ${name}`);
-  return found[0];
-};
-const guide = fs.readFileSync(docPath("node.md"), "utf8");
-const readme = require(runfiles("RUSTLEAKS_TEST_README_SCRIPT")[0]);
+const guide = fs.readFileSync(runfile(process.env.RUSTLEAKS_TEST_README), "utf8");
 const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, "package.json"), "utf8"));
 
 /** The code blocks of a Markdown text with the given language. */
@@ -60,41 +54,17 @@ test("the guide's JavaScript examples run", async () => {
   }
 });
 
-test("the README is the generated guide", () => {
-  const current = fs.readFileSync(docPath("README.md"), "utf8");
-  // A plain check, so that a failure prints the fix, not both files.
-  assert.ok(current === readme.render(guide), "bindings/node/README.md is out of date; run bazelisk run //bindings/node:readme");
-  // The package's README is the same file.
-  assert.equal(fs.readFileSync(path.join(packageDir, "README.md"), "utf8"), current);
+test("the package's README is the guide", () => {
+  assert.equal(fs.readFileSync(path.join(packageDir, "README.md"), "utf8"), guide);
 });
 
-test("the README transform", () => {
-  const text =
-    "# Using it\n\nSee [rules](built-in-rules.md#list), [errors](#errors)," +
-    " [code](../../bindings/node/examples/) and [site](https://example.com/).\n\n" +
-    "<!-- npm-readme: skip -->\nOnly in the guide.\n<!-- npm-readme: end skip -->\n\n" +
-    "```js\nx = [1](2)\n\n\ny = 1\n```\n";
-  const rendered = readme.render(text);
-  const base = "https://github.com/joshgarnett/rustleaks";
-  assert.ok(rendered.startsWith(`${readme.HEADER}\n# rustleaks for Node.js\n\n`));
-  assert.ok(rendered.includes(`[rules](${base}/blob/main/docs/user/built-in-rules.md#list)`));
-  assert.ok(rendered.includes(`[errors](${base}/blob/main/docs/user/node.md#errors)`));
-  assert.ok(rendered.includes(`[code](${base}/tree/main/bindings/node/examples/)`));
-  assert.ok(rendered.includes("[site](https://example.com/)"));
-  assert.ok(!rendered.includes("Only in the guide"));
-  assert.ok(!rendered.split("```js")[0].includes("\n\n\n"));
-  assert.ok(rendered.includes("```js\nx = [1](2)\n\n\ny = 1\n```\n"));
-  assert.ok(rendered.endsWith(readme.LICENSE));
-  for (const broken of [
-    "no title\n",
-    "# T\n<!-- npm-readme: skip -->\n",
-    "# T\n<!-- npm-readme: end skip -->\n",
-    "# T\n[x](../../../outside.md)\n",
-  ]) {
-    assert.throws(() => readme.render(broken), Error, broken);
-  }
-  // The guide's links all become absolute.
-  for (const [, target] of readme.render(guide).matchAll(/\]\(([^)\s]+)\)/g)) {
+test("the guide's links are absolute", () => {
+  // npm shows the README as the package page and resolves no relative link,
+  // and a published version's page cannot be changed later.
+  const text = guide.replace(/^```.*?^```$/gms, "");
+  const targets = [...text.matchAll(/\]\(([^)\s]+)\)/g)].map((match) => match[1]);
+  assert.ok(targets.length >= 10, `${targets.length} links`);
+  for (const target of targets) {
     assert.match(target, /^https:\/\//, target);
   }
 });

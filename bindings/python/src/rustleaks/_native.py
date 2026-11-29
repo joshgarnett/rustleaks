@@ -314,7 +314,7 @@ def python_version(version: str) -> str | None:
     return f"{release}{_PRE_RELEASE[kind]}{number}"
 
 
-_GUIDE = "https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#install-problems"
+_GUIDE = "https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md#install-problems"
 
 
 def _hint() -> str:

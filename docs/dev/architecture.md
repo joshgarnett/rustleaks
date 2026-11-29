@@ -283,8 +283,8 @@ identify the product.
 3. A change to the result buffer changes `src/node/pack.rs`, the layout
    reader in `src/node/harness.rs` and `bindings/node/src/result.ts`
    together and raises `FORMAT_VERSION` and `RESULT_FORMAT`.
-4. Add tests under `bindings/node/tests/`, document the option in
-   `docs/user/node.md`, and run `bazelisk run //bindings/node:readme`.
+4. Add tests under `bindings/node/tests/`, and document the option in
+   `bindings/node/README.md`.
 
 ### A CLI flag
 

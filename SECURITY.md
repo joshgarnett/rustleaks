@@ -45,8 +45,8 @@ Findings and reports hold secrets:
   finding leave out the secret, the match and the line. So do the JSON forms
   in Go and Node.js. See the guides for
   [Go](bindings/go/README.md#safe-logging),
-  [Python](docs/user/python.md#logging-findings-safely) and
-  [Node.js](docs/user/node.md#logging-findings-safely).
+  [Python](bindings/python/README.md#logging-findings-safely) and
+  [Node.js](bindings/node/README.md#logging-findings-safely).
 - Rustleaks does not clear secret bytes from memory after use.
 - A redacted report can still hold other text from the scanned files, such as
   file names and commit messages.

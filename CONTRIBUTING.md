@@ -105,11 +105,12 @@ Then run the broader command that fits the change:
 | Parser, matcher, decoder, source, report, CLI, C ABI, Node addon, resource limit or fuzz input | `just fuzz-build` and `just fuzz-smoke` |
 | Public API snapshot, MSRV or a release candidate | `cargo xtask qualify`, from a clean, committed tree |
 
-`bindings/python/README.md` and `bindings/node/README.md` are generated from
-`docs/user/python.md` and `docs/user/node.md`, and the package tests fail
-when a README differs from its guide. After a change to a guide, run
-`bazelisk run //bindings/python:readme` or
-`bazelisk run //bindings/node:readme`.
+The package READMEs `bindings/go/README.md`, `bindings/python/README.md`
+and `bindings/node/README.md` are the user guides of the three packages and
+their pages on pkg.go.dev, PyPI and npm. In the Python and Node READMEs,
+every link is an absolute GitHub link, also for a heading of the same
+README, because PyPI and npm resolve no relative link and heading anchors
+on PyPI are not guaranteed. Their package tests check this.
 
 Before opening a pull request, run:
 

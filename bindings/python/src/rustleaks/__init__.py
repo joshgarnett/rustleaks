@@ -45,7 +45,7 @@ attributes take.
 The full guide is the package's long description:
 ``importlib.metadata.metadata("rustleaks")["Description"]`` returns it for
 the installed version. It is also at
-https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md.
+https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md.
 """
 
 from ._engine import Base64Mode, CancelToken, Engine

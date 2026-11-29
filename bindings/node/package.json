@@ -9,7 +9,7 @@
     "security",
     "credentials"
   ],
-  "homepage": "https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md",
+  "homepage": "https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md",
   "bugs": {
     "url": "https://github.com/joshgarnett/rustleaks/issues"
   },

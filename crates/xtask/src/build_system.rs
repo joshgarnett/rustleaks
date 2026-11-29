@@ -1032,7 +1032,7 @@ mod tests {
             std::collections::BTreeMap::from([
                 ("bindings/go/library.go", go.to_owned()),
                 ("bindings/node/package.json", go.to_owned()),
-                ("docs/user/node.md", go.to_owned()),
+                ("bindings/node/README.md", go.to_owned()),
                 ("bindings/python/pyproject.toml", python.to_owned()),
                 (
                     "bindings/python/src/rustleaks/_version.py",
