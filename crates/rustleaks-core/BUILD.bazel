@@ -36,13 +36,13 @@ filegroup(
 
 rustleaks_library(
     name = "rustleaks_core",
-    compile_data = glob(["default/**", "data/**"]) + [
-        "README.md",
-        "//testdata:corpora",
-    ],
+    compile_data = glob(["default/**", "data/**"]) + ["README.md"],
     crate_name = "rustleaks_core",
-    data = ["//testdata:all"],
     edition = "2024",
+    # Unit tests include corpora at compile time and read testdata/ at run
+    # time. The library reads neither.
+    unit_test_compile_data = ["//testdata:corpora"],
+    unit_test_data = ["//testdata:all"],
     unit_test_tags = ["exclusive"],
 )
 
