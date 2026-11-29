@@ -63,7 +63,7 @@
 extern "C" {
 #endif
 
-#define RUSTLEAKS_ABI_VERSION 2
+#define RUSTLEAKS_ABI_VERSION 3
 
 /* Status and error kinds. */
 #define RUSTLEAKS_OK 0
@@ -256,10 +256,11 @@ int32_t rustleaks_version(const uint8_t **out_ptr, size_t *out_len);
  * Engine options. Without a configuration the engine has every built-in
  * rule. A configuration replaces them; [extend] useDefault = true adds them
  * again, and [extend] path fails because the library reads no files.
- * Without rule IDs every rule reports findings. A configuration with no
- * rules, including an empty one, is valid: it builds an engine that reports
- * nothing. Options are copied by rustleaks_engine_new and can be freed
- * after it.
+ * Without rule IDs every rule reports findings. More than 4096 rule IDs
+ * make rustleaks_engine_new fail with RUSTLEAKS_ERROR_RULE_SELECTION. A
+ * configuration with no rules, including an empty one, is valid: it builds
+ * an engine that reports nothing. Options are copied by
+ * rustleaks_engine_new and can be freed after it.
  */
 int32_t rustleaks_options_new(uint32_t abi_version, rustleaks_options **out);
 int32_t rustleaks_options_set_config(rustleaks_options *options, const uint8_t *config, size_t config_len);

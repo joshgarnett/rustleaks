@@ -4,7 +4,7 @@
 /// The ABI number. A wrapper passes it to `rustleaks_options_new`, which
 /// fails unless it is equal. Change it whenever a function, a type layout or
 /// the meaning of a value changes.
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 /// Status of a call that succeeded.
 pub const STATUS_OK: i32 = 0;

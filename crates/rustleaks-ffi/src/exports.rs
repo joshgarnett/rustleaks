@@ -333,7 +333,8 @@ pub unsafe extern "C" fn rustleaks_options_set_config(
     })
 }
 
-/// Adds a rule ID to the selection. The bytes are copied.
+/// Adds a rule ID to the selection. The bytes are copied. With more rule IDs
+/// than core takes, `rustleaks_engine_new` fails with `ERROR_RULE_SELECTION`.
 ///
 /// # Safety
 ///

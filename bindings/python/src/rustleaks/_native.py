@@ -40,7 +40,7 @@ from typing import Any
 from ._errors import LibraryError
 from ._version import __version__
 
-ABI_VERSION = 2
+ABI_VERSION = 3
 
 OK = 0
 ERROR_INVALID_ARGUMENT = 1

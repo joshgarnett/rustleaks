@@ -34,12 +34,10 @@ use super::sys::{
     napi_type_tag, napi_value, napi_valuetype,
 };
 use crate::abi::{
-    ERROR_CLOSED, ERROR_ENGINE, ERROR_INPUT_TOO_LARGE, ERROR_INVALID_ARGUMENT,
-    ERROR_RULE_SELECTION, UNLIMITED,
+    ERROR_CLOSED, ERROR_ENGINE, ERROR_INPUT_TOO_LARGE, ERROR_INVALID_ARGUMENT, UNLIMITED,
 };
 use crate::cancel::CancelHandle;
 use crate::handles::{EngineHandle, FfiError, Options, PreparedScan, check_path_len};
-use rustleaks_core::config::CompiledConfig;
 
 /// The Node-API version that the addon declares.
 const NAPI_VERSION: i32 = 8;
@@ -942,15 +940,9 @@ unsafe extern "C" fn engine_new(env: napi_env, info: napi_callback_info) -> napi
             }
             for id in ids {
                 let id = env.string(id, "each rule ID")?;
-                options.add_rule_id(&id).map_err(|_| {
-                    Failure::new(
-                        ERROR_RULE_SELECTION,
-                        format!(
-                            "more than {} rule IDs are selected",
-                            CompiledConfig::MAX_SELECTED_RULES
-                        ),
-                    )
-                })?;
+                options
+                    .add_rule_id(&id)
+                    .map_err(|status| Failure::new(status, "a rule ID is not UTF-8"))?;
             }
         }
         Ok(Start::Queue(BuildTask {

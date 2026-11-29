@@ -6,7 +6,7 @@ import "unsafe"
 // checks at compile time that these structs have the C sizes and offsets.
 
 // abiVersion is the ABI number this package was written for.
-const abiVersion = 2
+const abiVersion = 3
 
 // Status and error kinds.
 const (

@@ -26,6 +26,7 @@ use crate::handles::EngineHandle;
 use crate::harness::{
     self, Cancel, Engine, Error, Finding, Options, empty_finding_view, scan_args,
 };
+use rustleaks_core::config::CompiledConfig;
 
 /// The input that makes a scan panic after it took a scratch value.
 const PANIC_INPUT: &[u8] = b"rustleaks-ffi synthetic scan panic";
@@ -462,6 +463,20 @@ fn configuration_errors_keep_the_core_message() {
     .unwrap_err();
     assert_eq!(error.kind, ERROR_RULE_SELECTION);
     assert!(error.message.contains("missing"));
+
+    // More rule IDs than core takes fail the build, not the call that adds
+    // one, and keep the core message.
+    let error = engine_with(TOKEN_CONFIG, |options| {
+        for _ in 0..=CompiledConfig::MAX_SELECTED_RULES {
+            options.add_rule_id(b"token").unwrap();
+        }
+    })
+    .unwrap_err();
+    assert_eq!(error.kind, ERROR_RULE_SELECTION);
+    assert_eq!(
+        error.message,
+        "rule selection exceeds the 4096-item safety limit"
+    );
 }
 
 #[test]

@@ -197,17 +197,20 @@ impl Options {
     /// Adds one rule ID to the selection. Without a selection, every rule
     /// of the configuration reports findings.
     ///
+    /// Core takes at most [`CompiledConfig::MAX_SELECTED_RULES`] IDs. With
+    /// more, the engine build fails with `ERROR_RULE_SELECTION` and the core
+    /// message. The options keep one ID past the limit, which is enough for
+    /// that, and drop the rest.
+    ///
     /// # Errors
     ///
-    /// Returns `ERROR_INVALID_ARGUMENT` when the ID is not UTF-8 or the
-    /// selection already holds the most IDs that core accepts.
+    /// Returns `ERROR_INVALID_ARGUMENT` when the ID is not UTF-8.
     pub fn add_rule_id(&mut self, bytes: &[u8]) -> Result<(), i32> {
         let id = std::str::from_utf8(bytes).map_err(|_| ERROR_INVALID_ARGUMENT)?;
         let ids = self.rule_ids.get_or_insert_with(Vec::new);
-        if ids.len() >= CompiledConfig::MAX_SELECTED_RULES {
-            return Err(ERROR_INVALID_ARGUMENT);
+        if ids.len() <= CompiledConfig::MAX_SELECTED_RULES {
+            ids.push(id.to_owned());
         }
-        ids.push(id.to_owned());
         Ok(())
     }
 
@@ -1089,10 +1092,35 @@ mod tests {
         );
         assert_eq!(options.set_u64(OPTION_WORKERS, MAX_WORKERS), Ok(()));
         assert_eq!(options.add_rule_id(b"\xff"), Err(ERROR_INVALID_ARGUMENT));
+    }
+
+    #[test]
+    fn a_selection_over_the_core_limit_fails_the_build_with_the_core_message() {
+        let mut options = Options::default();
+        options.set_config(TOKEN_CONFIG);
+        options
+            .set_bool(OPTION_SCAN_ON_CALLER_THREAD, true)
+            .unwrap();
         for _ in 0..CompiledConfig::MAX_SELECTED_RULES {
-            options.add_rule_id(b"rule").unwrap();
+            options.add_rule_id(b"token").unwrap();
         }
-        assert_eq!(options.add_rule_id(b"rule"), Err(ERROR_INVALID_ARGUMENT));
+        let engine = EngineHandle::build_on_current_thread(&options).unwrap();
+        assert_eq!(engine.rule_count(), 1);
+
+        for _ in 0..3 {
+            assert_eq!(options.add_rule_id(b"token"), Ok(()));
+        }
+        // One ID past the limit is kept, and the rest are dropped.
+        assert_eq!(
+            options.rule_ids.as_ref().map(Vec::len),
+            Some(CompiledConfig::MAX_SELECTED_RULES + 1)
+        );
+        let error = EngineHandle::build_on_current_thread(&options).unwrap_err();
+        assert_eq!(error.kind(), ERROR_RULE_SELECTION);
+        assert_eq!(
+            error.message(),
+            "rule selection exceeds the 4096-item safety limit"
+        );
     }
 
     const TOKEN_CONFIG: &[u8] = b"[[rules]]\nid = \"token\"\ndescription = \"A synthetic token\"\nregex = 'TOKEN[0-9]'\nkeywords = [\"token\"]\ntags = [\"synthetic\"]\n";

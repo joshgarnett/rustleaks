@@ -136,9 +136,6 @@ func buildEngine(s *engineSettings) (unsafe.Pointer, error) {
 	for _, id := range s.rules {
 		status := callOptionsAddRuleID(options, stringPointer(id), uintptr(len(id)))
 		runtime.KeepAlive(id)
-		if status == errorInvalidArgument {
-			return nil, &ConfigError{Kind: KindRuleSelection, Message: "too many rule IDs"}
-		}
 		if err := set("add a rule ID", status); err != nil {
 			return nil, err
 		}

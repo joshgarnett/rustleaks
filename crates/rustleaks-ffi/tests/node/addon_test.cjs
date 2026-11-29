@@ -132,7 +132,10 @@ test("failures are plain objects with a status", async () => {
   assert.equal((await rejects(addon.engineNew("[", undefined, engineSlots()))).status, 3);
   assert.equal((await rejects(addon.engineNew(undefined, ["no-such-rule"], engineSlots()))).status, 4);
   const tooMany = Array.from({ length: 4097 }, (_, index) => `rule-${index}`);
-  assert.equal((await rejects(addon.engineNew(undefined, tooMany, engineSlots()))).status, 4);
+  assert.deepEqual(await rejects(addon.engineNew(undefined, tooMany, engineSlots())), {
+    status: 4,
+    message: "rule selection exceeds the 4096-item safety limit",
+  });
   assert.equal((await rejects(addon.engineNew(undefined, [], engineSlots()))).status, 1);
   assert.equal((await rejects(addon.engineNew(undefined, undefined, engineSlots({ 10: 0 })))).status, 1);
   const engine = await addon.engineNew(tokenConfig, undefined, engineSlots({ 11: 8 }));

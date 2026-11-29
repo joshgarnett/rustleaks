@@ -768,12 +768,10 @@ class _EngineSettings:
                 "options_set_config",
             )
         for rule_id in self.rule_ids:
-            status = library.rustleaks_options_add_rule_id(options, rule_id, len(rule_id))
-            # The package checks UTF-8 first, so the library rejects an ID
-            # only when the selection is over its limit.
-            if status == _native.ERROR_INVALID_ARGUMENT:
-                raise ConfigError("too many rule IDs", "rule_selection")
-            _check(status, "options_add_rule_id")
+            _check(
+                library.rustleaks_options_add_rule_id(options, rule_id, len(rule_id)),
+                "options_add_rule_id",
+            )
         for key, value in self.u64:
             _check(library.rustleaks_options_set_u64(options, key, value), "options_set_u64")
         for key, flag in self.bools:
