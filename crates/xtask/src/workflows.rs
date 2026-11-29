@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const CODEQL_ACTION_PIN: &str = "1bd86f2fdb4b86187fa4059f16f31a3202acc9ea";
 /// The only secret any workflow reads: the packaging App key, in the
@@ -28,7 +28,9 @@ const SECRET_SCANNING_CONFIG: &str = r#"paths-ignore:
   - "crates/rustleaks-core/default/gitleaks.toml"
 "#;
 
-pub(crate) fn check(root: &Path) -> Result<(), String> {
+/// The GitHub workflow files of the repository at `root`, sorted: every
+/// `.yml` and `.yaml` file in `.github/workflows`.
+pub(crate) fn workflow_files(root: &Path) -> Result<Vec<PathBuf>, String> {
     let directory = root.join(".github/workflows");
     let mut files = fs::read_dir(&directory)
         .map_err(|error| format!("cannot read {}: {error}", directory.display()))?
@@ -41,6 +43,12 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
             .is_some_and(|extension| matches!(extension, "yml" | "yaml"))
     });
     files.sort();
+    Ok(files)
+}
+
+pub(crate) fn check(root: &Path) -> Result<(), String> {
+    let directory = root.join(".github/workflows");
+    let files = workflow_files(root)?;
     if files.is_empty() {
         return Err("repository contains no GitHub workflows".into());
     }
