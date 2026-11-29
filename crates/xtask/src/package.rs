@@ -622,7 +622,7 @@ pub(crate) fn release_dry_run() -> Result<(), String> {
             .arg(&index)
             .arg(&bare_index),
     )?;
-    let index_url = crate::files::file_url(&bare_index)?;
+    let index_url = crate::tooling::file_url(&bare_index)?;
     command_output(
         Command::new("cargo")
             .current_dir(&root)

@@ -586,11 +586,7 @@ fn stage_root(paths: &[PathBuf], staging: &Path) -> Result<BTreeSet<String>, Str
                 top.display()
             )
         })?;
-        let relative = relative
-            .components()
-            .map(|component| component.as_os_str().to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-            .join("/");
+        let relative = crate::tooling::slash_path(relative);
         write(&staging.join(&relative), &read(&file)?)?;
         staged.insert(relative);
     }
@@ -1355,7 +1351,7 @@ pub(super) fn npm_local(root: &Path, work: &Path, libraries: Option<&Path>) -> R
         &root_package,
         true,
     )?;
-    let packages = crate::files::absolute_path(&packages)?;
+    let packages = crate::tooling::absolute_path(&packages)?;
     let mut args = vec![
         "test".to_owned(),
         format!("--config={release}"),

@@ -88,11 +88,11 @@ pub(super) fn write(entries: &[(String, Vec<u8>)], compress: bool) -> Result<Vec
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> Result<u16, String> {
-    crate::files::le_u16(bytes, at).ok_or_else(|| "zip archive is truncated".to_owned())
+    crate::tooling::le_u16(bytes, at).ok_or_else(|| "zip archive is truncated".to_owned())
 }
 
 fn u32_at(bytes: &[u8], at: usize) -> Result<u32, String> {
-    crate::files::le_u32(bytes, at).ok_or_else(|| "zip archive is truncated".to_owned())
+    crate::tooling::le_u32(bytes, at).ok_or_else(|| "zip archive is truncated".to_owned())
 }
 
 fn usize_at(bytes: &[u8], at: usize, width: usize) -> Result<usize, String> {

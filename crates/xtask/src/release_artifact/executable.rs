@@ -14,7 +14,7 @@
 //! has no UUID. The hosted macOS runners do not enforce that, so a release
 //! binary without a UUID passes every smoke test there.
 
-use crate::files::{le_u16, le_u32, le_u64};
+use crate::tooling::{le_u16, le_u32, le_u64};
 
 const ET_DYN: u16 = 3;
 const PT_DYNAMIC: u32 = 2;

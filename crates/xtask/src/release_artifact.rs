@@ -1572,7 +1572,7 @@ fn write_archive(
             destination.display()
         )
     })?;
-    let mut archive = tar::Builder::new(crate::files::deterministic_gzip(file));
+    let mut archive = tar::Builder::new(crate::tooling::deterministic_gzip(file));
     archive.mode(tar::HeaderMode::Deterministic);
     for (name, (bytes, mode)) in files {
         notices::portable_path(name)?;
@@ -2096,7 +2096,7 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
 }
 
 fn read_json(path: &Path) -> Result<Value, String> {
-    let bytes = crate::files::read_bounded(path, MAX_RELEASE_METADATA_BYTES)
+    let bytes = crate::tooling::read_bounded(path, MAX_RELEASE_METADATA_BYTES)
         .map_err(|error| format!("release JSON file: {error}"))?;
     serde_json::from_slice(&bytes)
         .map_err(|error| format!("cannot decode JSON file {}: {error}", path.display()))
@@ -2269,7 +2269,7 @@ mod tests {
 
     fn write_raw_native_tar(path: &std::path::Path, bytes: &[u8]) {
         let file = fs::File::create(path).unwrap();
-        let mut gzip = crate::files::deterministic_gzip(file);
+        let mut gzip = crate::tooling::deterministic_gzip(file);
         gzip.write_all(bytes).unwrap();
         gzip.finish().unwrap();
     }

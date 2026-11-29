@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::REQUIRED_TARGETS;
-use crate::files::{WORKFLOWS, workflow_files};
+use crate::tooling::{WORKFLOWS, workflow_files};
 
 const CODEQL_ACTION_PIN: &str = "1bd86f2fdb4b86187fa4059f16f31a3202acc9ea";
 /// The only secret any workflow reads: the packaging App key, in the

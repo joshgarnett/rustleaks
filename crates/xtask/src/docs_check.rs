@@ -14,7 +14,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::slice;
 
-use crate::files::slash_path;
+use crate::tooling::slash_path;
 
 /// Upstream fixture Markdown files that are kept byte for byte.
 const VERBATIM_UPSTREAM_FIXTURES: &[&str] = &[
@@ -1348,7 +1348,7 @@ fn automation_problems(
     recipes: &BTreeSet<String>,
 ) -> Result<Vec<String>, String> {
     let mut files = vec![("justfile".to_owned(), justfile.to_owned())];
-    let mut paths = crate::files::workflow_files(root)?;
+    let mut paths = crate::tooling::workflow_files(root)?;
     paths.push(root.join(".github/dependabot.yml"));
     paths.sort();
     for path in paths {

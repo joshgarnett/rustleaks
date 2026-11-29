@@ -395,13 +395,8 @@ fn map_binary_identity(header: &[u8], map: &str, target: &str) -> Result<Value, 
         );
     }
     let entry_rva = u32_at(header, optional + 16)?;
-    let image_base = u64::from_le_bytes(
-        header
-            .get(optional + 24..optional + 32)
-            .ok_or("truncated PE image base")?
-            .try_into()
-            .map_err(|_| "truncated PE image base")?,
-    );
+    let image_base =
+        crate::tooling::le_u64(header, optional + 24).ok_or("truncated PE image base")?;
     let map_timestamp = u32::from_str_radix(map_value(map, "Timestamp is ")?, 16)
         .map_err(|_| "native map has an invalid reproducible image hash")?;
     let map_base = u64::from_str_radix(map_value(map, "Preferred load address is ")?, 16)
@@ -453,11 +448,11 @@ fn map_value<'a>(map: &'a str, prefix: &str) -> Result<&'a str, String> {
 }
 
 fn u16_at(bytes: &[u8], offset: usize) -> Result<u16, String> {
-    crate::files::le_u16(bytes, offset).ok_or_else(|| "truncated PE field".to_owned())
+    crate::tooling::le_u16(bytes, offset).ok_or_else(|| "truncated PE field".to_owned())
 }
 
 fn u32_at(bytes: &[u8], offset: usize) -> Result<u32, String> {
-    crate::files::le_u32(bytes, offset).ok_or_else(|| "truncated PE field".to_owned())
+    crate::tooling::le_u32(bytes, offset).ok_or_else(|| "truncated PE field".to_owned())
 }
 
 fn library_id(path: &str) -> Result<String, String> {

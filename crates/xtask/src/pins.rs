@@ -155,9 +155,9 @@ fn inventory(root: &Path) -> Result<Vec<Pin>, String> {
     pins.extend(alpine_pins(&tokens)?);
     pins.push(bazelisk_pin(&setup)?);
     let mut workflows = vec![(SETUP_ACTION.to_owned(), setup)];
-    for file in crate::files::workflow_files(root)? {
+    for file in crate::tooling::workflow_files(root)? {
         let relative = file.strip_prefix(root).map_err(|error| error.to_string())?;
-        let path = crate::files::slash_path(relative);
+        let path = crate::tooling::slash_path(relative);
         let source = read(root, &path)?;
         workflows.push((path, source));
     }

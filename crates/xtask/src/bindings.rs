@@ -548,7 +548,7 @@ fn module_files(root: &Path) -> Result<Vec<String>, String> {
                 walk(root, &path, files)?;
             } else if kind.is_file() {
                 let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
-                files.push(crate::files::slash_path(relative));
+                files.push(crate::tooling::slash_path(relative));
             } else {
                 return Err(format!("{} is not a regular file", path.display()));
             }
@@ -678,7 +678,7 @@ fn go_readme_version(readme: &str) -> Result<String, String> {
 }
 
 fn gzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let mut encoder = crate::files::deterministic_gzip(Vec::new());
+    let mut encoder = crate::tooling::deterministic_gzip(Vec::new());
     encoder
         .write_all(bytes)
         .and_then(|()| encoder.finish())
@@ -1027,7 +1027,7 @@ fn dry_run(
     }
     fs::create_dir_all(work)
         .map_err(|error| format!("cannot create {}: {error}", work.display()))?;
-    let work = crate::files::absolute_path(work)?;
+    let work = crate::tooling::absolute_path(work)?;
     go_dry_run(root, platform, go_root, proxy, &work)?;
     for (index, python) in pythons.iter().enumerate() {
         let venv = work.join(format!("venv-{index}"));
@@ -1067,7 +1067,7 @@ fn go_dry_run(
     } else {
         "go"
     });
-    let proxy_url = crate::files::file_url(proxy)?;
+    let proxy_url = crate::tooling::file_url(proxy)?;
     let configure = |command: &mut Command| {
         command
             .current_dir(&consumer)

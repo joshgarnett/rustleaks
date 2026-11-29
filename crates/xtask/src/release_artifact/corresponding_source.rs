@@ -219,7 +219,7 @@ fn read_input(path: &Path, input: &Input) -> Result<Vec<u8>, String> {
 }
 
 fn read_limited_regular(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
-    crate::files::read_bounded(path, limit)
+    crate::tooling::read_bounded(path, limit)
         .map_err(|error| format!("corresponding-source material: {error}"))
 }
 
@@ -781,12 +781,11 @@ fn entry_marker(architecture: &str) -> Vec<u8> {
 }
 
 fn elf_u64(bytes: &[u8], offset: usize) -> Result<u64, String> {
-    let data: [u8; 8] = bytes
-        .get(offset..offset.saturating_add(8))
-        .ok_or("truncated ELF header")?
-        .try_into()
-        .map_err(|error: std::array::TryFromSliceError| error.to_string())?;
-    Ok(u64::from_le_bytes(data))
+    crate::tooling::le_u64(bytes, offset).ok_or_else(|| "truncated ELF header".to_owned())
+}
+
+fn elf_u16(bytes: &[u8], offset: usize) -> Result<u16, String> {
+    crate::tooling::le_u16(bytes, offset).ok_or_else(|| "truncated ELF header".to_owned())
 }
 
 fn entry_has_marker(bytes: &[u8], marker: &[u8]) -> Result<bool, String> {
@@ -795,20 +794,8 @@ fn entry_has_marker(bytes: &[u8], marker: &[u8]) -> Result<bool, String> {
     }
     let entry = elf_u64(bytes, 24)?;
     let table = usize::try_from(elf_u64(bytes, 32)?).map_err(|error| error.to_string())?;
-    let size = usize::from(u16::from_le_bytes(
-        bytes
-            .get(54..56)
-            .ok_or("truncated ELF header")?
-            .try_into()
-            .map_err(|error: std::array::TryFromSliceError| error.to_string())?,
-    ));
-    let count = usize::from(u16::from_le_bytes(
-        bytes
-            .get(56..58)
-            .ok_or("truncated ELF header")?
-            .try_into()
-            .map_err(|error: std::array::TryFromSliceError| error.to_string())?,
-    ));
+    let size = usize::from(elf_u16(bytes, 54)?);
+    let count = usize::from(elf_u16(bytes, 56)?);
     if size < 56 {
         return Err("invalid ELF program header size".into());
     }
@@ -1007,7 +994,7 @@ mod tests {
         use std::io::Write as _;
 
         fn gzip(bytes: &[u8]) -> Vec<u8> {
-            let mut encoder = crate::files::deterministic_gzip(Vec::new());
+            let mut encoder = crate::tooling::deterministic_gzip(Vec::new());
             encoder.write_all(bytes).unwrap();
             encoder.finish().unwrap()
         }

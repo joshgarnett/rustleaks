@@ -1326,7 +1326,7 @@ fn collect_rust_files(
             collect_rust_files(root, &path, files)?;
         } else if path.extension().is_some_and(|extension| extension == "rs") {
             let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
-            files.push(crate::files::slash_path(relative));
+            files.push(crate::tooling::slash_path(relative));
         }
     }
     Ok(())
