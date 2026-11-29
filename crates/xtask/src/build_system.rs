@@ -789,49 +789,6 @@ const RECIPES: &[&str] = &[
     "test-python",
 ];
 
-/// One recipe of a justfile: its attribute lines, its header line and its
-/// trimmed command lines.
-#[derive(Debug, PartialEq, Eq)]
-struct Recipe<'a> {
-    attributes: Vec<&'a str>,
-    header: &'a str,
-    commands: Vec<&'a str>,
-}
-
-/// Splits a justfile into recipes. A recipe starts at a header line in
-/// column 0 that holds a `:` and no `:=`, after any attribute lines, and
-/// holds the indented lines that follow it. Blank lines are skipped.
-fn justfile_recipe_bodies(justfile: &str) -> Vec<Recipe<'_>> {
-    let mut recipes = Vec::new();
-    let mut attributes = Vec::new();
-    let mut current: Option<Recipe<'_>> = None;
-    for line in justfile.lines() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        if line.starts_with(char::is_whitespace) {
-            if let Some(recipe) = current.as_mut() {
-                recipe.commands.push(line.trim());
-            }
-            continue;
-        }
-        recipes.extend(current.take());
-        if line.starts_with('[') {
-            attributes.push(line.trim_end());
-        } else if line.contains(':') && !line.contains(":=") && !line.starts_with('#') {
-            current = Some(Recipe {
-                attributes: std::mem::take(&mut attributes),
-                header: line.trim_end(),
-                commands: Vec::new(),
-            });
-        } else if !line.starts_with('#') {
-            attributes.clear();
-        }
-    }
-    recipes.extend(current);
-    recipes
-}
-
 fn check_just_interface(root: &Path) -> Result<(), String> {
     let justfile = fs::read_to_string(root.join("justfile"))
         .map_err(|error| format!("cannot read justfile: {error}"))?;
@@ -850,7 +807,7 @@ fn check_justfile(justfile: &str) -> Result<(), String> {
             "public just recipes differ: expected {expected:?}, got {recipes:?}"
         ));
     }
-    let bodies = justfile_recipe_bodies(justfile);
+    let bodies = crate::docs_check::justfile_entries(justfile);
     for (header, commands) in GATE_RECIPES {
         let found = bodies
             .iter()
@@ -877,8 +834,8 @@ fn check_justfile(justfile: &str) -> Result<(), String> {
             .commands
             .iter()
             .any(|command| command.contains("\"$@\""))
-            && !(recipe.attributes.contains(&"[unix]")
-                && recipe.attributes.contains(&"[positional-arguments]"))
+            && !(recipe.attributes.contains(&"unix")
+                && recipe.attributes.contains(&"positional-arguments"))
         {
             return Err(format!(
                 "just recipe `{}` forwards \"$@\" but is not marked [unix] and [positional-arguments]",
@@ -992,40 +949,13 @@ fn require_not_contains(haystack: &str, needle: &str, context: &str) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::{
-        Recipe, check_bazel_ignore, check_binding_versions, check_justfile, check_test_membership,
-        check_version_text, justfile_recipe_bodies,
+        check_bazel_ignore, check_binding_versions, check_justfile, check_test_membership,
+        check_version_text,
     };
 
     #[test]
     fn cargo_and_bazel_build_contracts_match() {
         super::check(&crate::workspace_root().unwrap()).unwrap();
-    }
-
-    #[test]
-    fn justfile_recipes_keep_attributes_headers_and_commands() {
-        let justfile = "set default-list\n\n# Run tests.\ntest:\n    bazelisk test //:test\n\n\
-                        [unix]\n[positional-arguments]\nfuzz *arguments:\n    run \"$@\"\n\n\
-                        name := \"value\"\nci: test\n    first\n\n    second\n";
-        assert_eq!(
-            justfile_recipe_bodies(justfile),
-            [
-                Recipe {
-                    attributes: vec![],
-                    header: "test:",
-                    commands: vec!["bazelisk test //:test"],
-                },
-                Recipe {
-                    attributes: vec!["[unix]", "[positional-arguments]"],
-                    header: "fuzz *arguments:",
-                    commands: vec!["run \"$@\""],
-                },
-                Recipe {
-                    attributes: vec![],
-                    header: "ci: test",
-                    commands: vec!["first", "second"],
-                },
-            ]
-        );
     }
 
     #[test]
@@ -1053,6 +983,14 @@ mod tests {
             let error = check_justfile(&changed).unwrap_err();
             assert!(error.contains(message), "{from}: {error}");
         }
+        // The two attributes can also share one line.
+        let combined = justfile.replacen(
+            "[unix]\n[positional-arguments]\nperf-report",
+            "[unix, positional-arguments]\nperf-report",
+            1,
+        );
+        assert_ne!(combined, justfile);
+        check_justfile(&combined).unwrap();
     }
 
     #[test]

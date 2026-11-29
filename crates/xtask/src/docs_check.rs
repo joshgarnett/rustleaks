@@ -1031,58 +1031,102 @@ fn rust_documentation_lines(contents: &str) -> Vec<(usize, &str)> {
         .collect()
 }
 
-/// Parses the recipe and alias names that `just` accepts from a justfile.
+/// One recipe or alias of a justfile.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Recipe<'a> {
+    /// The name that `just` accepts.
+    pub(crate) name: &'a str,
+    /// The attributes before it, one per entry, such as `unix` for
+    /// `[unix]` and `unix` and `private` for `[unix, private]`.
+    pub(crate) attributes: Vec<&'a str>,
+    /// The header line, or the alias line.
+    pub(crate) header: &'a str,
+    /// The trimmed command lines. An alias has none.
+    pub(crate) commands: Vec<&'a str>,
+}
+
+/// Splits a justfile into its recipes and aliases, in order.
 ///
-/// Recipe headers start at column 0. Comments, settings, imports, modules,
-/// variable assignments, and attribute lines are not recipes. Recipes marked
-/// `[private]` or named with a leading underscore are not part of the public
-/// interface, so documentation must not name them.
-pub(crate) fn justfile_recipes(justfile: &str) -> BTreeSet<String> {
-    let mut recipes = BTreeSet::new();
-    let mut private = false;
+/// Recipe headers start at column 0, after any attribute lines, and the
+/// indented lines that follow are the commands. Comments, settings,
+/// imports, modules and variable assignments are not recipes, and blank
+/// lines are skipped.
+pub(crate) fn justfile_entries(justfile: &str) -> Vec<Recipe<'_>> {
+    let mut entries = Vec::new();
+    let mut attributes = Vec::new();
+    let mut current: Option<Recipe<'_>> = None;
     for line in justfile.lines() {
-        if line.is_empty() || line.starts_with(char::is_whitespace) || line.starts_with('#') {
+        if line.trim().is_empty() {
             continue;
         }
-        if let Some(attributes) = line.strip_prefix('[') {
-            let attributes = attributes.trim_end().trim_end_matches(']');
-            private |= attributes
-                .split(',')
-                .any(|attribute| attribute.trim() == "private");
+        if line.starts_with(char::is_whitespace) {
+            if let Some(recipe) = current.as_mut() {
+                recipe.commands.push(line.trim());
+            }
+            continue;
+        }
+        entries.extend(current.take());
+        if line.starts_with('#') {
+            continue;
+        }
+        if let Some(list) = line.strip_prefix('[') {
+            attributes.extend(
+                list.trim_end()
+                    .trim_end_matches(']')
+                    .split(',')
+                    .map(str::trim),
+            );
             continue;
         }
         let first = line.split_whitespace().next().unwrap_or_default();
-        if first == "alias" {
-            if let Some((name, _)) = line["alias".len()..].split_once(":=") {
-                let name = name.trim();
-                if is_recipe_name(name) && !name.starts_with('_') && !private {
-                    recipes.insert(name.to_owned());
-                }
-            }
-            private = false;
-            continue;
-        }
-        if matches!(
+        let name = if first == "alias" {
+            line["alias".len()..]
+                .split_once(":=")
+                .map(|(name, _)| name.trim())
+        } else if matches!(
             first,
             "set" | "export" | "import" | "import?" | "mod" | "mod?"
         ) || line.contains(":=")
         {
-            continue;
-        }
-        let Some((header, _)) = line.split_once(':') else {
+            None
+        } else {
+            line.split_once(':').map(|(header, _)| {
+                header
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+                    .trim_start_matches('@')
+            })
+        };
+        let attributes = std::mem::take(&mut attributes);
+        let Some(name) = name.filter(|name| is_recipe_name(name)) else {
             continue;
         };
-        let name = header
-            .split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .trim_start_matches('@');
-        if is_recipe_name(name) && !name.starts_with('_') && !private {
-            recipes.insert(name.to_owned());
+        let recipe = Recipe {
+            name,
+            attributes,
+            header: line.trim_end(),
+            commands: Vec::new(),
+        };
+        if first == "alias" {
+            entries.push(recipe);
+        } else {
+            current = Some(recipe);
         }
-        private = false;
     }
-    recipes
+    entries.extend(current);
+    entries
+}
+
+/// Parses the recipe and alias names that `just` accepts from a justfile.
+/// Recipes marked `[private]` or named with a leading underscore are not
+/// part of the public interface, so documentation must not name them.
+pub(crate) fn justfile_recipes(justfile: &str) -> BTreeSet<String> {
+    justfile_entries(justfile)
+        .into_iter()
+        .filter(|recipe| !recipe.name.starts_with('_') && !recipe.attributes.contains(&"private"))
+        .map(|recipe| recipe.name.to_owned())
+        .collect()
 }
 
 fn is_recipe_name(name: &str) -> bool {
@@ -1393,9 +1437,9 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        Checked, Findings, automation_problems, check_document, command_problems,
-        go_tooling_problems, is_command_check_exempt, justfile_recipes, manifest_problems,
-        snippet_command_problems, tracker_problems, walk,
+        Checked, Findings, Recipe, automation_problems, check_document, command_problems,
+        go_tooling_problems, is_command_check_exempt, justfile_entries, justfile_recipes,
+        manifest_problems, snippet_command_problems, tracker_problems, walk,
     };
     use crate::tooling::ScopedTempDir;
 
@@ -1847,6 +1891,43 @@ mod tests {
         .map(str::to_owned)
         .collect::<BTreeSet<_>>();
         assert_eq!(parsed, expected);
+    }
+
+    #[test]
+    fn justfile_entries_keep_attributes_headers_and_commands() {
+        let justfile = "set default-list\n\n# Run tests.\ntest:\n    bazelisk test //:test\n\n\
+                        [unix]\n[positional-arguments]\nfuzz *arguments:\n    run \"$@\"\n\n\
+                        [unix, private]\nalias f := fuzz\n\
+                        name := \"value\"\nci: test\n    first\n\n    second\n";
+        assert_eq!(
+            justfile_entries(justfile),
+            [
+                Recipe {
+                    name: "test",
+                    attributes: vec![],
+                    header: "test:",
+                    commands: vec!["bazelisk test //:test"],
+                },
+                Recipe {
+                    name: "fuzz",
+                    attributes: vec!["unix", "positional-arguments"],
+                    header: "fuzz *arguments:",
+                    commands: vec!["run \"$@\""],
+                },
+                Recipe {
+                    name: "f",
+                    attributes: vec!["unix", "private"],
+                    header: "alias f := fuzz",
+                    commands: vec![],
+                },
+                Recipe {
+                    name: "ci",
+                    attributes: vec![],
+                    header: "ci: test",
+                    commands: vec!["first", "second"],
+                },
+            ]
+        );
     }
 
     #[test]
