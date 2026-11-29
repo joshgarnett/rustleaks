@@ -265,8 +265,9 @@ copied once, before the scan, so changing it during the scan does not change
 the result.
 
 `scan_text` takes a `str` and encodes it as strict UTF-8. Text with a lone
-surrogate, such as `"\ud800"`, raises `TextEncodingError`. The error holds
-the index of the character, not the text.
+surrogate, such as `"\ud800"`, raises `TextEncodingError`. The error has
+`field`, the argument that holds the text, and `position`, the index of the
+character, never the text.
 
 Every offset and column counts bytes of the scanned input. For text, that is
 UTF-8 bytes, not characters:
@@ -339,7 +340,7 @@ argument types raise `TypeError` and bad values raise `ValueError`. A
 | `IncompleteScanError` | The scan stopped early. Its subclasses are `ScanCancelledError`, `ScanTimeoutError` and `BudgetExceededError`. |
 | `ClosedError` | The engine is closed, or was created before the process forked. |
 | `LibraryError` | The native library cannot be used, or failed inside. `kind` is `"load"` (missing, cannot load or lacks an export), `"version"` (another ABI number or version), `"engine"` (a failure outside the configuration, such as a thread that cannot start in a restricted process) or `"panic"` (the library caught an internal error). |
-| `TextEncodingError` | Text that UTF-8 cannot encode, such as a lone surrogate: the text given to `scan_text`, a `str` path, a `config` string or a rule ID. A path from `os.listdir` or `os.walk` with a name that is not valid in the file system encoding holds such surrogates; pass `os.fsencode(path)` instead. |
+| `TextEncodingError` | Text that UTF-8 cannot encode, such as a lone surrogate: the text given to `scan_text`, a `str` path, a `config` string or a rule ID. It has `field` (`"text"`, `"path"`, `"config"` or `"rules[N]"`) and `position`. A path from `os.listdir` or `os.walk` with a name that is not valid in the file system encoding holds such surrogates; pass `os.fsencode(path)` instead. |
 
 A status that this version of the package does not name raises
 `rustleaks.Error` itself.

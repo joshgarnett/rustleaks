@@ -118,9 +118,15 @@ class OptionsTest(unittest.TestCase):
             self.assertTrue(str(caught.exception))
 
     def test_lone_surrogates_in_engine_text(self) -> None:
-        for options in ({"config": MARKER_CONFIG + "#\ud800\n"}, {"rules": ["\ud800"]}):
+        cases = [
+            ({"config": MARKER_CONFIG + "#\ud800\n"}, "config", len(MARKER_CONFIG) + 1),
+            ({"rules": ["synthetic-marker", "x\ud800"]}, "rules[1]", 1),
+        ]
+        for options, field, position in cases:
             with self.subTest(options), self.assertRaises(rustleaks.TextEncodingError) as caught:
                 rustleaks.Engine(**options)  # type: ignore[arg-type]
+            self.assertEqual((caught.exception.field, caught.exception.position), (field, position))
+            self.assertIn(field, str(caught.exception))
             self.assertIsNone(caught.exception.__context__)
 
     def test_unknown_rule_is_a_selection_error(self) -> None:
@@ -389,7 +395,7 @@ class InputTest(unittest.TestCase):
         with self.assertRaises(rustleaks.TextEncodingError) as caught:
             self.engine.scan_text(text)
         error = caught.exception
-        self.assertEqual(error.position, 10)
+        self.assertEqual((error.field, error.position), ("text", 10))
         self.assertIsNone(error.__cause__)
         self.assertIsNone(error.__context__)
         self.assertNotIn(MARKER_SECRET, exception_text(error))
@@ -410,8 +416,9 @@ class InputTest(unittest.TestCase):
         self.assertEqual(finding.path, "a/b.env")
         (finding,) = self.engine.scan(marker_input()).findings
         self.assertIsNone(finding.path)
-        with self.assertRaises(rustleaks.TextEncodingError):
+        with self.assertRaises(rustleaks.TextEncodingError) as caught:
             self.engine.scan(marker_input(), path="\udc80.env")
+        self.assertEqual((caught.exception.field, caught.exception.position), ("path", 0))
         # A bytes path is reported as bytes, and b"" means no path.
         (finding,) = self.engine.scan(marker_input(), path=b"config/app.env").findings
         self.assertEqual(finding.path, b"config/app.env")

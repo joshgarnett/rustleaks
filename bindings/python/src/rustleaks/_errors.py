@@ -136,14 +136,18 @@ class TextEncodingError(Error):
     scan ``path``, a ``config`` string or a rule ID.
 
     ``position`` is the index of the first character that cannot be encoded,
-    such as a lone surrogate. The exception does not hold the text.
+    such as a lone surrogate. ``field`` names the argument that holds the
+    text: ``"text"``, ``"path"``, ``"config"`` or ``"rules[N]"`` for the rule
+    ID at index N. The exception does not hold the text.
     """
 
     position: int
+    field: str
 
-    def __init__(self, message: str, position: int) -> None:
+    def __init__(self, message: str, position: int, field: str) -> None:
         super().__init__(message)
         self.position = position
+        self.field = field
 
 
 class IncompleteScanError(Error):

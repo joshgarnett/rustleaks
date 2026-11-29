@@ -137,18 +137,19 @@ def _check_timeout(value: object) -> float | None:
     return min(seconds, _LONGEST_TIMEOUT)
 
 
-def _encode_text(name: str, value: str) -> bytes:
-    """Encodes text as strict UTF-8. The error does not chain the
-    UnicodeEncodeError, which holds the text."""
+def _encode_text(field: str, value: str) -> bytes:
+    """Encodes the text of the argument ``field`` as strict UTF-8. The error
+    does not chain the UnicodeEncodeError, which holds the text."""
     position = -1
     try:
         return value.encode("utf-8")
     except UnicodeEncodeError as error:
         position = error.start
     raise TextEncodingError(
-        f"{name} cannot be encoded as UTF-8: the character at index {position} "
+        f"{field} cannot be encoded as UTF-8: the character at index {position} "
         "is a lone surrogate",
         position,
+        field,
     )
 
 
@@ -807,10 +808,10 @@ def _engine_settings(
     if rules is not None:
         if isinstance(rules, (str, bytes)):
             raise TypeError("rules must be a list of rule IDs, not one string")
-        for rule_id in rules:
+        for index, rule_id in enumerate(rules):
             if not isinstance(rule_id, str):
                 raise TypeError(f"each rule ID must be a str, not {type(rule_id).__name__}")
-            settings.rule_ids.append(_encode_text("rule ID", rule_id))
+            settings.rule_ids.append(_encode_text(f"rules[{index}]", rule_id))
         if not settings.rule_ids:
             raise ValueError("rules must name at least one rule; pass None for every rule")
     if workers is not None:
