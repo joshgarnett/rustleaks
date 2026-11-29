@@ -295,6 +295,39 @@ test_suite(
     visibility = ["//visibility:public"],
 )
 
+# The focused package suites that `just test-go`, `just test-python` and
+# `just test-node` run. Each also holds the tests of that package that live
+# outside its folder. `//:test` runs all of them. A test that cannot run on
+# the host platform is skipped.
+test_suite(
+    name = "go_tests",
+    tests = [
+        "//bindings/go:all_tests",
+        "//crates/rustleaks-ffi:linktest_musl_test",
+        "//crates/rustleaks-ffi:linktest_test",
+    ],
+)
+
+test_suite(
+    name = "python_tests",
+    tests = [
+        "//bindings/python:all_tests",
+        "//release/python:upload_test",
+    ],
+)
+
+test_suite(
+    name = "node_tests",
+    tests = [
+        "//bazel/node:all_tests",
+        "//bindings/node:all_tests",
+        "//crates/rustleaks-ffi:node_addon_test",
+        "//crates/rustleaks-ffi:node_api_signature_test",
+        "//crates/rustleaks-ffi:node_fuzz_test",
+        "//release/node:verify_public_test",
+    ],
+)
+
 build_test(
     name = "build_gate",
     targets = [":build"],

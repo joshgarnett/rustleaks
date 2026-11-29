@@ -7,6 +7,7 @@ use std::process::{Command, ExitCode};
 
 mod bindings;
 mod build_system;
+mod cargo_lock;
 mod comparison;
 mod comparison_quality;
 mod comparison_workloads;

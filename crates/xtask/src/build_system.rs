@@ -660,7 +660,9 @@ fn check_interface(root: &Path) -> Result<(), String> {
     let version = fs::read_to_string(root.join(".bazelversion"))
         .map_err(|error| format!("cannot read .bazelversion: {error}"))?;
     if version.trim() != "9.2.0" {
-        return Err(format!("Bazelisk version must be 9.2.0, got {version:?}"));
+        return Err(format!(
+            ".bazelversion must pin Bazel 9.2.0, got {version:?}"
+        ));
     }
 
     let bazelrc = fs::read_to_string(root.join(".bazelrc"))
@@ -721,177 +723,190 @@ fn check_interface(root: &Path) -> Result<(), String> {
     check_just_interface(root)
 }
 
-#[allow(clippy::too_many_lines)] // Keep the public recipe names and command contract together.
+/// The recipes that CI and the pull request checks run, as their header
+/// line and command lines. A change to one of them must be deliberate. The
+/// documentation check covers the other recipes: every xtask command and
+/// subcommand that the justfile runs must exist.
+const GATE_RECIPES: &[(&str, &[&str])] = &[
+    ("format:", &["bazelisk test //:format"]),
+    ("test:", &["bazelisk test //:test"]),
+    (
+        "docs-check:",
+        &["bazelisk run //crates/xtask:xtask -- docs-check"],
+    ),
+    ("check: docs-check", &["bazelisk test //:check"]),
+    (
+        "ci: docs-check",
+        &[
+            "bazelisk build --build_tests_only //:ci",
+            "bazelisk test --jobs=1 //:ci",
+        ],
+    ),
+    (
+        "security:",
+        &["bazelisk run //crates/xtask:xtask -- security-check"],
+    ),
+    (
+        "fuzz-smoke:",
+        &["bazelisk run //crates/xtask:xtask -- fuzz-smoke"],
+    ),
+    (
+        "release-dry-run:",
+        &["bazelisk run //crates/xtask:xtask -- release-dry-run"],
+    ),
+];
+
+/// The public recipe names.
+const RECIPES: &[&str] = &[
+    "check",
+    "ci",
+    "compare",
+    "compare-quality",
+    "compare-workloads",
+    "deps-repin",
+    "docs-check",
+    "doctor",
+    "flake-check",
+    "format",
+    "fuzz",
+    "fuzz-build",
+    "fuzz-smoke",
+    "package-check",
+    "perf-calibrate",
+    "perf-check",
+    "perf-fixtures",
+    "perf-profile",
+    "perf-report",
+    "perf-representative",
+    "perf-run",
+    "quality-eval",
+    "release-dry-run",
+    "security",
+    "security-deep",
+    "test",
+    "test-go",
+    "test-node",
+    "test-python",
+];
+
+/// One recipe of a justfile: its attribute lines, its header line and its
+/// trimmed command lines.
+#[derive(Debug, PartialEq, Eq)]
+struct Recipe<'a> {
+    attributes: Vec<&'a str>,
+    header: &'a str,
+    commands: Vec<&'a str>,
+}
+
+/// Splits a justfile into recipes. A recipe starts at a header line in
+/// column 0 that holds a `:` and no `:=`, after any attribute lines, and
+/// holds the indented lines that follow it. Blank lines are skipped.
+fn justfile_recipe_bodies(justfile: &str) -> Vec<Recipe<'_>> {
+    let mut recipes = Vec::new();
+    let mut attributes = Vec::new();
+    let mut current: Option<Recipe<'_>> = None;
+    for line in justfile.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if line.starts_with(char::is_whitespace) {
+            if let Some(recipe) = current.as_mut() {
+                recipe.commands.push(line.trim());
+            }
+            continue;
+        }
+        recipes.extend(current.take());
+        if line.starts_with('[') {
+            attributes.push(line.trim_end());
+        } else if line.contains(':') && !line.contains(":=") && !line.starts_with('#') {
+            current = Some(Recipe {
+                attributes: std::mem::take(&mut attributes),
+                header: line.trim_end(),
+                commands: Vec::new(),
+            });
+        } else if !line.starts_with('#') {
+            attributes.clear();
+        }
+    }
+    recipes.extend(current);
+    recipes
+}
+
 fn check_just_interface(root: &Path) -> Result<(), String> {
     let justfile = fs::read_to_string(root.join("justfile"))
         .map_err(|error| format!("cannot read justfile: {error}"))?;
-    require_contains(&justfile, "set default-list", "read-only default recipe")?;
-    let recipes = crate::docs_check::justfile_recipes(&justfile);
-    let expected = [
-        "build",
-        "check",
-        "ci",
-        "compare",
-        "compare-quality",
-        "compare-workloads",
-        "deps-repin",
-        "docs",
-        "docs-check",
-        "doctor",
-        "flake-check",
-        "format",
-        "fuzz",
-        "fuzz-build",
-        "fuzz-smoke",
-        "package-check",
-        "perf-calibrate",
-        "perf-check",
-        "perf-fixtures",
-        "perf-profile",
-        "perf-report",
-        "perf-representative",
-        "perf-run",
-        "quality-eval",
-        "release-dry-run",
-        "security",
-        "security-deep",
-        "test",
-        "test-go",
-        "test-node",
-        "test-python",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect::<BTreeSet<_>>();
+    check_justfile(&justfile)
+}
+
+fn check_justfile(justfile: &str) -> Result<(), String> {
+    require_contains(justfile, "set default-list", "read-only default recipe")?;
+    let recipes = crate::docs_check::justfile_recipes(justfile);
+    let expected = RECIPES
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect::<BTreeSet<_>>();
     if recipes != expected {
         return Err(format!(
             "public just recipes differ: expected {expected:?}, got {recipes:?}"
         ));
     }
-    for (recipe, command) in [
-        ("build", "bazelisk build //:build"),
-        ("test", "bazelisk test //:test"),
-        ("test-go", "bazelisk test //bindings/go:all_tests"),
-        ("test-python", "bazelisk test //bindings/python:all_tests"),
-        (
-            "test-node",
-            "bazelisk test //bazel/node:all_tests //bindings/node:all_tests",
-        ),
-        (
-            "flake-check",
-            "bazelisk test --nocache_test_results --runs_per_test=10 //:test",
-        ),
-        ("docs", "bazelisk build //:docs"),
-        (
-            "docs-check",
-            "bazelisk run //crates/xtask:xtask -- docs-check",
-        ),
-        (
-            "quality-eval",
-            "bazelisk run //crates/rustleaks-eval:rustleaks_quality -- evaluate",
-        ),
-        ("perf-run", "bazelisk run //crates/xtask:xtask -- perf run"),
-        (
-            "perf-fixtures",
-            "bazelisk run //crates/xtask:xtask -- perf fixtures \"$@\"",
-        ),
-        (
-            "perf-representative",
-            "bazelisk run //crates/xtask:xtask -- perf representative",
-        ),
-        ("fuzz", "bazelisk run //crates/xtask:xtask -- fuzz \"$@\""),
-        (
-            "perf-profile",
-            "bazelisk run //crates/xtask:xtask -- perf profile \"$@\"",
-        ),
-        (
-            "perf-report",
-            "bazelisk run //crates/xtask:xtask -- perf report \"$@\"",
-        ),
-        (
-            "perf-calibrate",
-            "bazelisk run //crates/xtask:xtask -- perf calibrate \"$@\"",
-        ),
-        (
-            "security-deep",
-            "bazelisk run //crates/xtask:xtask -- security-deep \"$@\"",
-        ),
-        (
-            "perf-check",
-            "bazelisk run //crates/xtask:xtask -- perf check",
-        ),
-        (
-            "compare",
-            "bazelisk run //crates/xtask:xtask -- compare \"$@\"",
-        ),
-        (
-            "compare-quality",
-            "bazelisk run //crates/xtask:xtask -- compare-quality \"$@\"",
-        ),
-        (
-            "compare-workloads",
-            "bazelisk run //crates/xtask:xtask -- compare-workloads \"$@\"",
-        ),
-        ("check", "bazelisk test //:check"),
-        ("ci", "bazelisk test --jobs=1 //:ci"),
-    ] {
-        require_contains(&justfile, command, &format!("just {recipe}"))?;
+    let bodies = justfile_recipe_bodies(justfile);
+    for (header, commands) in GATE_RECIPES {
+        let found = bodies
+            .iter()
+            .filter(|recipe| recipe.header == *header)
+            .collect::<Vec<_>>();
+        match found.as_slice() {
+            [recipe] if recipe.commands == *commands => {}
+            [recipe] => {
+                return Err(format!(
+                    "just recipe `{header}` runs {:?}, not {commands:?}",
+                    recipe.commands
+                ));
+            }
+            _ => {
+                return Err(format!(
+                    "justfile must have exactly one recipe with the header `{header}`"
+                ));
+            }
+        }
     }
-    require_contains(
-        &justfile,
-        "bazelisk build --build_tests_only //:test",
-        "just ci test prebuild",
-    )?;
-    for recipe in [
-        "compare",
-        "compare-quality",
-        "compare-workloads",
-        "fuzz",
-        "perf-profile",
-        "perf-calibrate",
-        "security-deep",
-    ] {
-        require_contains(
-            &justfile,
-            &format!("[unix]\n[positional-arguments]\n{recipe} *arguments:"),
-            &format!("private Unix {recipe} argument forwarding"),
-        )?;
+    // PowerShell, the Windows recipe shell, does not expand "$@".
+    for recipe in &bodies {
+        if recipe
+            .commands
+            .iter()
+            .any(|command| command.contains("\"$@\""))
+            && !(recipe.attributes.contains(&"[unix]")
+                && recipe.attributes.contains(&"[positional-arguments]"))
+        {
+            return Err(format!(
+                "just recipe `{}` forwards \"$@\" but is not marked [unix] and [positional-arguments]",
+                recipe.header
+            ));
+        }
     }
     for forbidden in ["cargo build", "cargo clippy", "cargo doc", "cargo test"] {
-        require_not_contains(&justfile, forbidden, "normal just recipe")?;
+        require_not_contains(justfile, forbidden, "normal just recipe")?;
     }
     Ok(())
 }
 
 fn check_locks(root: &Path, members: &BTreeSet<String>) -> Result<(), String> {
-    let cargo = parse_toml(&root.join("Cargo.lock"))?;
-    let cargo_packages = cargo
-        .get("package")
-        .and_then(Value::as_array)
-        .ok_or("Cargo.lock has no package array")?;
-    let cargo_ids = cargo_packages
+    let cargo = crate::cargo_lock::LockFile::read(&root.join("Cargo.lock"))?;
+    let cargo_ids = cargo
+        .packages
         .iter()
         .map(|package| {
-            let name = package
-                .get("name")
-                .and_then(Value::as_str)
-                .ok_or("locked package has no name")?;
-            let version = package
-                .get("version")
-                .and_then(Value::as_str)
-                .ok_or("locked package has no version")?;
-            if package
-                .get("source")
-                .and_then(Value::as_str)
-                .is_some_and(|source| {
-                    !source.starts_with("registry+https://github.com/rust-lang/crates.io-index")
-                })
-            {
+            if package.source.as_deref().is_some_and(|source| {
+                !source.starts_with("registry+https://github.com/rust-lang/crates.io-index")
+            }) {
                 return Err(format!(
-                    "Cargo.lock package {name} uses an unreviewed source"
+                    "Cargo.lock package {} uses an unreviewed source",
+                    package.name
                 ));
             }
-            Ok(format!("{name} {version}"))
+            Ok(format!("{} {}", package.name, package.version))
         })
         .collect::<Result<BTreeSet<_>, String>>()?;
 
@@ -977,8 +992,68 @@ fn require_not_contains(haystack: &str, needle: &str, context: &str) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::{
-        check_bazel_ignore, check_binding_versions, check_test_membership, check_version_text,
+        Recipe, check_bazel_ignore, check_binding_versions, check_justfile, check_test_membership,
+        check_version_text, justfile_recipe_bodies,
     };
+
+    #[test]
+    fn cargo_and_bazel_build_contracts_match() {
+        super::check(&crate::workspace_root().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn justfile_recipes_keep_attributes_headers_and_commands() {
+        let justfile = "set default-list\n\n# Run tests.\ntest:\n    bazelisk test //:test\n\n\
+                        [unix]\n[positional-arguments]\nfuzz *arguments:\n    run \"$@\"\n\n\
+                        name := \"value\"\nci: test\n    first\n\n    second\n";
+        assert_eq!(
+            justfile_recipe_bodies(justfile),
+            [
+                Recipe {
+                    attributes: vec![],
+                    header: "test:",
+                    commands: vec!["bazelisk test //:test"],
+                },
+                Recipe {
+                    attributes: vec!["[unix]", "[positional-arguments]"],
+                    header: "fuzz *arguments:",
+                    commands: vec!["run \"$@\""],
+                },
+                Recipe {
+                    attributes: vec![],
+                    header: "ci: test",
+                    commands: vec!["first", "second"],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn justfile_check_pins_the_gate_recipes_and_unix_forwarding() {
+        let justfile =
+            std::fs::read_to_string(crate::workspace_root().unwrap().join("justfile")).unwrap();
+        assert!(check_justfile(&justfile).is_ok());
+        for (from, to, message) in [
+            ("ci: docs-check", "ci:", "`ci: docs-check`"),
+            ("check: docs-check", "check:", "`check: docs-check`"),
+            (
+                "bazelisk build --build_tests_only //:ci",
+                "bazelisk build --build_tests_only //:test",
+                "`ci: docs-check` runs",
+            ),
+            (
+                "[unix]\n[positional-arguments]\nperf-report",
+                "[positional-arguments]\nperf-report",
+                "perf-report *arguments:` forwards",
+            ),
+            ("test-go:", "test-golang:", "public just recipes differ"),
+        ] {
+            assert!(justfile.contains(from), "{from}");
+            let changed = justfile.replacen(from, to, 1);
+            let error = check_justfile(&changed).unwrap_err();
+            assert!(error.contains(message), "{from}: {error}");
+        }
+    }
 
     #[test]
     fn version_check_requires_bazel_rules_and_module_to_match_cargo() {

@@ -1,6 +1,6 @@
 load("@crates//:defs.bzl", "aliases", "all_crate_deps")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_clippy", "rust_test")
-load("//bazel:rust_crate.bzl", "RUSTLEAKS_VERSION", "rustleaks_build_contract_files")
+load("//bazel:rust_crate.bzl", "GIT_TEST_DATA", "cargo_env", "git_test_env", "rustleaks_build_contract_files")
 
 exports_files(["Cargo.toml"])
 rustleaks_build_contract_files()
@@ -16,10 +16,7 @@ rust_binary(
     crate_name = "xtask",
     deps = all_crate_deps(normal = True),
     edition = "2024",
-    rustc_env = {
-        "CARGO_MANIFEST_DIR": "crates/xtask",
-        "CARGO_PKG_VERSION": RUSTLEAKS_VERSION,
-    },
+    rustc_env = cargo_env(),
     srcs = glob(["src/**/*.rs"]) + [
         "//crates/rustleaks-core:fuzz_profile_support",
         "//crates/rustleaks-sources:archive_fuzz_support",
@@ -44,30 +41,9 @@ rust_test(
         "//testdata:all",
     ],
     deps = all_crate_deps(normal = True, normal_dev = True),
-    rustc_env = {
-        "CARGO_MANIFEST_DIR": "crates/xtask",
-        "CARGO_PKG_VERSION": RUSTLEAKS_VERSION,
-    },
-    visibility = ["//visibility:public"],
+    rustc_env = cargo_env(),
+    visibility = ["//:__pkg__"],
 )
-
-_CLI_GIT_DATA = select({
-    "@platforms//os:windows": [],
-    "//conditions:default": ["//bazel:git"],
-})
-
-_CLI_REGRESSION_ENV = select({
-    "@platforms//os:windows": {
-        "RUSTLEAKS_CLI_RUNFILE": "$(rlocationpath //crates/rustleaks-cli:rustleaks)",
-        "RUSTLEAKS_CLI_FIXTURE_RUNFILE": "$(rlocationpath //crates/rustleaks-eval:rustleaks_cli_fixture)",
-        "RUSTLEAKS_CLI_GIT_RUNFILE": "git",
-    },
-    "//conditions:default": {
-        "RUSTLEAKS_CLI_RUNFILE": "$(rlocationpath //crates/rustleaks-cli:rustleaks)",
-        "RUSTLEAKS_CLI_FIXTURE_RUNFILE": "$(rlocationpath //crates/rustleaks-eval:rustleaks_cli_fixture)",
-        "RUSTLEAKS_CLI_GIT_RUNFILE": "$(rlocationpath //bazel:git)",
-    },
-})
 
 # Runs the ignored CLI corpus replay test.
 rust_test(
@@ -85,17 +61,17 @@ rust_test(
         "//testdata:all",
         "//crates/rustleaks-cli:rustleaks",
         "//crates/rustleaks-eval:rustleaks_cli_fixture",
-    ] + _CLI_GIT_DATA,
+    ] + GIT_TEST_DATA,
     deps = all_crate_deps(normal = True, normal_dev = True),
-    env = _CLI_REGRESSION_ENV,
-    rustc_env = {
-        "CARGO_MANIFEST_DIR": "crates/xtask",
-        "CARGO_PKG_VERSION": RUSTLEAKS_VERSION,
-    },
+    env = git_test_env("RUSTLEAKS_CLI_GIT_RUNFILE", {
+        "RUSTLEAKS_CLI_RUNFILE": "$(rlocationpath //crates/rustleaks-cli:rustleaks)",
+        "RUSTLEAKS_CLI_FIXTURE_RUNFILE": "$(rlocationpath //crates/rustleaks-eval:rustleaks_cli_fixture)",
+    }),
+    rustc_env = cargo_env(),
     # One-second timeout cases require copied helpers to enter main and
     # record their PIDs before cancellation, including during repeated runs.
     tags = ["exclusive"],
-    visibility = ["//visibility:public"],
+    visibility = ["//:__pkg__"],
 )
 
 test_suite(
