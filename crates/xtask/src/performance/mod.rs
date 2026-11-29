@@ -1219,7 +1219,7 @@ mod tests {
     }
 
     #[test]
-    fn workload_definition_covers_every_compat_perf_module() {
+    fn workload_definition_covers_every_perf_module() {
         let root = workspace_root().unwrap();
         let files = workload_definition_files(&root).unwrap();
         for module in ["gate_controls.rs", "representative.rs", "investigation.rs"] {

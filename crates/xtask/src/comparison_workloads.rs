@@ -52,7 +52,7 @@ fn invoke(root: &Path, arguments: &[String], capture: bool) -> Result<Output, St
     PROGRAM.run(command, &[], capture)
 }
 
-/// Entry point for `cargo xtask compare-workloads <fetch|generate|matrix|verify>`.
+/// Entry point for `cargo xtask compare-workloads <fetch|generate|matrix|verify|self-test>`.
 pub(crate) fn run(root: &Path, arguments: &[String]) -> Result<(), String> {
     let output = invoke(root, arguments, false)?;
     if output.status.success() {

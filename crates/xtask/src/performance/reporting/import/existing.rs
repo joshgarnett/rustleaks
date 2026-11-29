@@ -1,4 +1,4 @@
-//! Adapters for older informational report formats.
+//! Import of saved representative, calibration and window matrix reports.
 
 use std::collections::BTreeMap;
 

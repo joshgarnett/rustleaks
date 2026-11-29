@@ -1,4 +1,5 @@
-//! Regenerate append-only optional coverage from reviewed source contracts.
+//! Regenerate the generated tail of the provider and connection rule files
+//! from reviewed source contracts.
 
 use std::path::Path;
 
