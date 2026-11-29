@@ -136,7 +136,9 @@ const os = require("node:os");
   const results = await Promise.all(Array.from({ length: engine.workers * 3 }, () => engine.scanText("MARK-ABCD")));
   const out = { workers: engine.workers, cpus: os.availableParallelism(), found: results.every((r) => r.findings.length === 1) };
   const size = Number(process.argv[3]);
-  out.atPool = (await rustleaks.createEngine({ config, workers: Math.min(size, 256) })).workers;
+  const atPool = await rustleaks.createEngine({ config, workers: Math.min(size, 256) });
+  out.atPool = atPool.workers;
+  await atPool.close();
   try {
     await rustleaks.createEngine({ config, workers: size + 1 });
   } catch (error) {
