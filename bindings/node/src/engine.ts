@@ -89,7 +89,7 @@ interface Job {
 let warnedUnclosed = false;
 
 // A fallback for engines that are collected without close(): free the
-// native engine at once, and warn once per process. The native handle also
+// native engine at once, and warn once per package instance. The native handle also
 // frees the engine when it is collected, so the warning is the main effect.
 const unclosed = new FinalizationRegistry<{ addon: Addon; handle: EngineHandle }>((held) => {
   try {
@@ -401,7 +401,7 @@ class RustleaksEngine implements Engine {
         let result: ScanResult;
         try {
           result = readResult(buffer, {
-            path: job.request.findingPath,
+            path: job.request.path,
             reason: () => signal?.reason,
             timeoutMs: job.request.timeoutMs,
             maxResultBytes: this.#maxResultBytes,
@@ -451,7 +451,7 @@ class RustleaksEngine implements Engine {
 Object.defineProperty(RustleaksEngine.prototype, Symbol.toStringTag, { value: "Engine" });
 
 /**
- * Builds an engine. Building compiles every rule, so build one engine and
+ * Builds an engine. Building prepares rule matchers and indexes, so build one engine and
  * reuse it. The build runs on Node's thread pool. The first call loads the
  * native addon; importing the package never does.
  *

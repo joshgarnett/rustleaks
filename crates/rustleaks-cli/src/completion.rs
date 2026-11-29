@@ -8,7 +8,7 @@ use std::io::{self, Write};
 
 use crate::cli_spec::{
     COMMANDS, Command, Flag, HELP_FLAG, LEGACY_FLAGS, Operand, SCAN_FLAGS, SHELLS, Shell,
-    VERSION_FLAG, Value, accepted_flags, command_names, scan_flag,
+    VERSION_FLAG, Value, command_names, completion_flags, scan_flag,
 };
 
 /// Writes the completion script for one shell.
@@ -51,7 +51,7 @@ impl Spelling {
 /// included. `None` is the root, before any command.
 fn spellings(command: Option<&Command>) -> Vec<Spelling> {
     let flags: Vec<&'static Flag> = match command {
-        Some(command) => accepted_flags(command).collect(),
+        Some(command) => completion_flags(command).collect(),
         None => [&HELP_FLAG, &VERSION_FLAG]
             .into_iter()
             .chain(SCAN_FLAGS)

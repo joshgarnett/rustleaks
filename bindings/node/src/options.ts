@@ -425,8 +425,6 @@ export function readEngineOptions(value: unknown): EngineRequest {
 export interface ScanRequest {
   /** The path for the addon: undefined, a string or a copy of the bytes. */
   readonly path: string | Uint8Array<ArrayBuffer> | undefined;
-  /** The path that findings report. */
-  readonly findingPath: string | Uint8Array<ArrayBuffer> | undefined;
   readonly overrides: Float64Array | undefined;
   readonly signal: AbortSignal | undefined;
   readonly timeoutMs: number | undefined;
@@ -471,5 +469,5 @@ export function readScanOptions(value: unknown): ScanRequest {
     overrides = new Float64Array(DETECTION_SLOTS).fill(Number.NaN);
     fillDetection(overrides, detection);
   }
-  return { path, findingPath: path, overrides, signal, timeoutMs };
+  return { path, overrides, signal, timeoutMs };
 }

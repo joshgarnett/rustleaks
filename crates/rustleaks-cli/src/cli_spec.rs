@@ -667,8 +667,8 @@ pub(crate) fn scan_flag(long: &str) -> Option<&'static Flag> {
     SCAN_FLAGS.iter().find(|flag| flag.long == long)
 }
 
-/// Every flag that a command accepts, legacy names excluded.
-pub(crate) fn accepted_flags(command: &Command) -> impl Iterator<Item = &'static Flag> {
+/// Flags offered by shell completion for a command, legacy names excluded.
+pub(crate) fn completion_flags(command: &Command) -> impl Iterator<Item = &'static Flag> {
     let scan: &'static [Flag] = if command.scan { SCAN_FLAGS } else { &[] };
     command
         .flags

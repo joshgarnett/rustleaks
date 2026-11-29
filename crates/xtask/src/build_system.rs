@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use toml::Value;
 
 use crate::REQUIRED_TARGETS;
+use crate::tooling::read_toml as parse_toml;
 
 pub(crate) fn check(root: &Path) -> Result<(), String> {
     crate::tooling::generate_rule_file_identity(root, true)?;
@@ -63,12 +64,6 @@ fn check_bazel_ignore(source: &str) -> Result<(), String> {
         );
     }
     Ok(())
-}
-
-fn parse_toml(path: &Path) -> Result<Value, String> {
-    let source = fs::read_to_string(path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    toml::from_str(&source).map_err(|error| format!("cannot parse {}: {error}", path.display()))
 }
 
 fn string_array(value: &Value, path: &[&str]) -> Result<BTreeSet<String>, String> {
@@ -1068,8 +1063,8 @@ mod tests {
 
     #[test]
     fn test_membership_requires_the_suite_and_root_lists() {
-        let crate_root =
-            std::env::temp_dir().join(format!("rustleaks-build-system-{}", std::process::id()));
+        let directory = crate::tooling::ScopedTempDir::new("build-system").unwrap();
+        let crate_root = directory.path.clone();
         std::fs::create_dir_all(crate_root.join("tests")).unwrap();
         std::fs::write(crate_root.join("tests/sample.rs"), "").unwrap();
         let declared = "[\n    rustleaks_integration_test(\n        name = test + \"_test\",\n    )\n    for test in [\"sample\"]\n]\n";
@@ -1087,7 +1082,6 @@ mod tests {
         let other_group = grouped.replace("\"sample\",", "\"other\",");
         assert!(check(&format!("{declared}{other_group}"), root).is_err());
         assert!(check(suite, root).is_err());
-        std::fs::remove_dir_all(&crate_root).unwrap();
     }
 
     #[test]

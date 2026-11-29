@@ -114,10 +114,7 @@ fn engines() -> &'static BTreeMap<String, Engine> {
     })
 }
 fn assert_case(case: &Case, findings: &[Finding]) {
-    let mut actual: Vec<_> = findings
-        .iter()
-        .filter(|f| f.rule_id().as_bytes() == case.rule.as_bytes())
-        .collect();
+    let mut actual = native_harness::for_rule(findings, &case.rule);
     assert_eq!(actual.len(), case.expected.len(), "{}", case.name);
     for e in &case.expected {
         let index = actual

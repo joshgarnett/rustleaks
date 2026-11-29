@@ -22,7 +22,7 @@ async function collect(until) {
   }
 }
 
-test("an engine dropped without close is freed, with one warning per process", async () => {
+test("an engine dropped without close is freed, with one warning per package instance", async () => {
   const warnings = [];
   const listener = (warning) => warnings.push(warning);
   process.on("warning", listener);

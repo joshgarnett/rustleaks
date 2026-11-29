@@ -261,6 +261,7 @@ rustleaks_integration_test(
 rustleaks_integration_test(
     name = "exports_fuzz_test",
     src = "tests/exports_fuzz.rs",
+    srcs = ["tests/support/fuzz_replay.rs"],
     data = glob(["fuzz/seeds/exports/*"]),
     deps = [":rustleaks_ffi"],
 )
@@ -268,6 +269,7 @@ rustleaks_integration_test(
 rustleaks_integration_test(
     name = "node_fuzz_test",
     src = "tests/node_fuzz.rs",
+    srcs = ["tests/support/fuzz_replay.rs"],
     data = glob([
         "fuzz/seeds/node_options/*",
         "fuzz/seeds/node_pack/*",

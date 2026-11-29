@@ -2443,14 +2443,8 @@ mod tests {
 
     #[test]
     fn committed_lock_digests_ignore_worktree_line_endings() {
-        let root = std::env::temp_dir().join(format!(
-            "rustleaks-release-lock-digests-{}",
-            std::process::id()
-        ));
-        if root.exists() {
-            fs::remove_dir_all(&root).unwrap();
-        }
-        fs::create_dir(&root).unwrap();
+        let directory = crate::tooling::ScopedTempDir::new("release-lock-digests").unwrap();
+        let root = directory.path.clone();
         let git = |arguments: &[&str]| {
             let output = Command::new("git")
                 .current_dir(&root)
@@ -2506,7 +2500,6 @@ mod tests {
             assert_eq!(digests[path].as_str(), Some(expected.as_str()));
             assert_ne!(sha256_file(&root.join(path)).unwrap(), expected);
         }
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

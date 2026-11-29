@@ -9,10 +9,6 @@ COMPARISON_FIXTURE_SEED = 'rustleaks-cli-comparison-2026-11-v1'
 COMPARISON_FIXTURE_HELDOUT_SEED = 'heldout-independent-2026-11-cobalt-73'
 
 
-def comparison_fixture_sha256(data):
-    return hashlib.sha256(data).hexdigest()
-
-
 def comparison_fixture_letters(seed, count, alphabet):
     # A hash-ordered permutation ensures enough distinct characters for the
     # shipped rules' entropy thresholds, independently of any scanner result.
@@ -44,7 +40,7 @@ def comparison_fixture_marker(seed):
 def comparison_fixture_finding(path, value, line, column, rule='github-pat',
                                commit='', decoded=False, end_column=None):
     return {'rule_id': rule, 'path': path,
-            'secret_sha256': comparison_fixture_sha256(value),
+            'secret_sha256': sha256_bytes(value),
             'start_line': line, 'end_line': line,
             'start_column': column,
             'end_column': column + len(value) - 1 if end_column is None else end_column,
@@ -281,10 +277,10 @@ def comparison_fixture_git_history(root, git, environment, identity, count):
                 'history/record.txt', data, value, 'github-pat', commit))
         blob_oid = hashlib.sha1(b'blob ' + str(len(data)).encode('ascii') + b'\0' + data).hexdigest()
         workload['git_commits'].append({'commit': commit, 'path': 'history/record.txt',
-            'blob_oid': blob_oid, 'bytes': len(data), 'sha256': comparison_fixture_sha256(data)})
+            'blob_oid': blob_oid, 'bytes': len(data), 'sha256': sha256_bytes(data)})
     workload['git_head'] = marks[count]
     workload['git_log_options'] = '--full-history ' + marks[count]
-    workload['git_selected_commits_sha256'] = comparison_fixture_sha256(
+    workload['git_selected_commits_sha256'] = sha256_bytes(
         ('\n'.join(marks[index + 1] for index in range(count)) + '\n').encode('ascii'))
     comparison_fixture_git_run(git, repository, environment, ['reset', '--hard', '--quiet', marks[count]])
     comparison_fixture_git_run(git, repository, environment, ['gc', '--quiet', '--prune=now'])
@@ -529,7 +525,7 @@ def comparison_fixture_prepare(root, git, scale):
     bounded['coverage_scope'] = {'unit': 'changed_commit', 'expected_units': len(selected),
         'evidence': 'exact markers and commit IDs from the independently selected suffix'}
     bounded['git_commits'] = selected
-    bounded['git_selected_commits_sha256'] = comparison_fixture_sha256(
+    bounded['git_selected_commits_sha256'] = sha256_bytes(
         ('\n'.join(item['commit'] for item in selected) + '\n').encode('ascii'))
     workloads.append(bounded)
 
@@ -575,7 +571,7 @@ def comparison_fixture_prepare(root, git, scale):
     staged['coverage_scope'] = {'unit': 'staged_path', 'expected_units': 1,
         'evidence': 'index-only marker absent from HEAD and current worktree'}
     staged['git_index_blobs'] = [{'path': 'history/record.txt', 'bytes': len(staged_data),
-        'sha256': comparison_fixture_sha256(staged_data),
+        'sha256': sha256_bytes(staged_data),
         'blob_oid': hashlib.sha1(b'blob ' + str(len(staged_data)).encode('ascii') + b'\0' + staged_data).hexdigest()}]
     staged['worktree_bytes'] = staged_path.stat().st_size
     workloads.append(staged)

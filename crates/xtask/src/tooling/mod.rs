@@ -21,5 +21,5 @@ pub(crate) use support::{
 };
 #[cfg(test)]
 pub(crate) use support::{TimeoutChild, diagnostic_tail, wait_for_child_with_timeout};
-pub(crate) use support::{command_output, command_status_with_timeout, sha256_file};
+pub(crate) use support::{command_output, command_status_with_timeout, read_toml, sha256_file};
 pub(crate) use vet_inventory::{check_vet_inventory, write_vet_inventory};

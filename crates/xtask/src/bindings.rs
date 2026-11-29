@@ -574,14 +574,16 @@ fn npm_manifest_version(manifest: &str) -> Result<String, String> {
         .get("optionalDependencies")
         .and_then(serde_json::Value::as_object)
         .ok_or_else(|| format!("{PATH} has no optionalDependencies"))?;
-    if platforms.len() != 8 {
+    let expected = npm::package_names();
+    if platforms.len() != expected.len() {
         return Err(format!(
-            "{PATH} lists {} optional platform packages, not 8",
-            platforms.len()
+            "{PATH} lists {} optional platform packages, not {}",
+            platforms.len(),
+            expected.len()
         ));
     }
     for (name, wanted) in platforms {
-        if !npm::package_names().contains(name) || wanted.as_str() != Some(version) {
+        if !expected.contains(name) || wanted.as_str() != Some(version) {
             return Err(format!(
                 "{PATH} needs {name} at the exact version {version}, not {wanted}"
             ));

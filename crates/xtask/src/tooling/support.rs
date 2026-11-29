@@ -263,3 +263,9 @@ impl Drop for ScopedTempDir {
         }
     }
 }
+
+pub(crate) fn read_toml(path: &Path) -> Result<toml::Value, String> {
+    let source = fs::read_to_string(path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    toml::from_str(&source).map_err(|error| format!("cannot parse {}: {error}", path.display()))
+}
