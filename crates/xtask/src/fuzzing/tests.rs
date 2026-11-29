@@ -337,6 +337,24 @@ fn output_failure_and_corpus_limit_terminate_the_tree() {
 }
 
 #[test]
+fn output_inside_the_checkout_is_refused_before_any_folder_exists() {
+    let checkout = Bundle::new(None).unwrap();
+    let output = checkout.path.join("fuzz");
+    let error = super::run(
+        &checkout.path,
+        &[
+            "run".into(),
+            "--output".into(),
+            output.to_string_lossy().into_owned(),
+        ],
+    )
+    .unwrap_err();
+    assert!(error.contains("outside the source checkout"), "{error}");
+    assert!(!output.exists());
+    cleanup(&checkout);
+}
+
+#[test]
 fn command_spawn_failure_retains_bundle_metadata() {
     let bundle = Bundle::new(None).unwrap();
     let mut child = Command::new(bundle.path.join("missing-program"));

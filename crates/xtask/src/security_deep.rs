@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::fuzzing::profiles::{self, Deadline, Profile};
 use crate::fuzzing::{self, process};
-use crate::tooling::{private, sha256_file};
+use crate::tooling::{is_inside, private, sha256_file};
 
 const STRESS: &[(&str, &str)] = &[
     ("core", "//crates/rustleaks-core:security_stress_test"),
@@ -105,7 +105,8 @@ impl Request {
                     request.deadline_seconds = profiles::bounded(value, 7200, "deadline-seconds")?;
                 }
                 "--coverage" => {
-                    request.coverage = Coverage::parse(value).ok_or(UNKNOWN_OPTION)?;
+                    request.coverage = Coverage::parse(value)
+                        .ok_or("security-deep --coverage must be auto, off or required")?;
                 }
                 "--baseline" => request.baseline = Some(PathBuf::from(value)),
                 _ => return Err(UNKNOWN_OPTION.into()),
@@ -119,6 +120,10 @@ pub(crate) fn run(root: &Path, arguments: &[String]) -> Result<(), String> {
     private::supported()?;
     let request = Request::parse(arguments)?;
     let deadline = Deadline::new(Some(request.deadline_seconds));
+    let destination = request.output.clone().unwrap_or_else(std::env::temp_dir);
+    if is_inside(&destination, root)? {
+        return Err("security-deep: private output must be outside the source checkout".into());
+    }
     let bundle = private::Bundle::new(request.output.as_deref())
         .map_err(|error| {
             format!(
@@ -225,10 +230,8 @@ fn execute(
     request: &Request,
     deadline: Deadline,
 ) -> Result<(), String> {
-    let root = fs::canonicalize(root).map_err(|error| error.to_string())?;
-    if bundle.path.starts_with(&root) {
-        return Err("private review output must be outside the source checkout".into());
-    }
+    let root = fs::canonicalize(root)
+        .map_err(|error| format!("cannot resolve the source checkout: {error}"))?;
     private::json(
         &bundle.path.join("bundle.json"),
         &json!({

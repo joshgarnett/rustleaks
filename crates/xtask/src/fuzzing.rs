@@ -22,7 +22,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::tooling::private::{self, Bundle, Outcome};
-use crate::tooling::{command_output, sha256_bytes, sha256_file};
+use crate::tooling::{command_output, is_inside, sha256_bytes, sha256_file};
 use profiles::{Deadline, Profile};
 
 /// The nightly toolchain that builds and runs the fuzz targets.
@@ -207,6 +207,10 @@ pub(crate) fn run_bounded(
 ) -> Result<(), String> {
     private::supported()?;
     let request = Request::parse(arguments)?;
+    let destination = request.output.clone().unwrap_or_else(std::env::temp_dir);
+    if is_inside(&destination, root)? {
+        return Err("fuzz: private output must be outside the source checkout".into());
+    }
     let bundle = Bundle::new(request.output.as_deref()).map_err(|error| {
         format!(
             "fuzz: cannot create private output; destination must be new with an existing parent: {error}"
@@ -489,10 +493,8 @@ fn execute(
             "schema_version": 1, "id": bundle.id, "state": "preparing", "operation": request.operation.name(), "request": invocation,
         }),
     )?;
-    let root = fs::canonicalize(root).map_err(|error| error.to_string())?;
-    if bundle.path.starts_with(&root) {
-        return Err("private fuzz output must be outside the source checkout".into());
-    }
+    let root = fs::canonicalize(root)
+        .map_err(|error| format!("cannot resolve the source checkout: {error}"))?;
     let preparation = bundle.path.join("preparation");
     private::directory(&preparation)?;
     let identity = observe_identity(&root, &preparation, deadline)?;
