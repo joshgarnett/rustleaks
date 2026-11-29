@@ -101,7 +101,7 @@ pub fn slots(buffer: &[u8], count: usize) -> Vec<f64> {
         .map(|chunk| {
             let mut slot = [0; SLOT_BYTES];
             slot.copy_from_slice(chunk);
-            f64::from_le_bytes(slot)
+            f64::from_ne_bytes(slot)
         })
         .collect()
 }
