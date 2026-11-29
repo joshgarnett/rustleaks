@@ -169,40 +169,35 @@ class RustleaksEngine implements Engine {
     return this.#rules;
   }
 
-  scanText(input: string, options?: ScanOptions): Promise<ScanResult> {
-    try {
-      if (!RustleaksEngine.#is(this)) {
-        throw new TypeError("scanText must be called on an engine");
-      }
-      if (typeof input !== "string") {
-        throw new TypeError(`scanText takes a string, not ${describe(input)}; use scanBytes for bytes`);
-      }
-      checkText("input", input);
-      const request = readScanOptions(options);
-      const size = Buffer.byteLength(input, "utf8");
-      return this.#submit(input, size, false, request);
-    } catch (error) {
-      return Promise.reject(error);
+  // The scan methods and createEngine are async, so they reject and never
+  // throw. Their bodies run synchronously up to the first await, so the
+  // options are read and the scan is submitted during the call.
+  async scanText(input: string, options?: ScanOptions): Promise<ScanResult> {
+    if (!RustleaksEngine.#is(this)) {
+      throw new TypeError("scanText must be called on an engine");
     }
+    if (typeof input !== "string") {
+      throw new TypeError(`scanText takes a string, not ${describe(input)}; use scanBytes for bytes`);
+    }
+    checkText("input", input);
+    const request = readScanOptions(options);
+    const size = Buffer.byteLength(input, "utf8");
+    return this.#submit(input, size, false, request);
   }
 
-  scanBytes(input: Uint8Array, options?: ScanOptions): Promise<ScanResult> {
-    try {
-      if (!RustleaksEngine.#is(this)) {
-        throw new TypeError("scanBytes must be called on an engine");
-      }
-      if (typeof input === "string") {
-        throw new TypeError("scanBytes takes a Uint8Array, not a string; use scanText for text");
-      }
-      checkBytes("input", input);
-      const request = readScanOptions(options);
-      // An option getter can detach the buffer, so check it again after the
-      // options and take the size from this check.
-      const size = checkBytes("input", input);
-      return this.#submit(input, size, true, request);
-    } catch (error) {
-      return Promise.reject(error);
+  async scanBytes(input: Uint8Array, options?: ScanOptions): Promise<ScanResult> {
+    if (!RustleaksEngine.#is(this)) {
+      throw new TypeError("scanBytes must be called on an engine");
     }
+    if (typeof input === "string") {
+      throw new TypeError("scanBytes takes a Uint8Array, not a string; use scanText for text");
+    }
+    checkBytes("input", input);
+    const request = readScanOptions(options);
+    // An option getter can detach the buffer, so check it again after the
+    // options and take the size from this check.
+    const size = checkBytes("input", input);
+    return this.#submit(input, size, true, request);
   }
 
   close(): Promise<void> {
@@ -490,34 +485,23 @@ Object.defineProperty(RustleaksEngine.prototype, Symbol.toStringTag, { value: "E
  * @param options See {@link EngineOptions}. Default: every built-in rule
  *   and the defaults of each option.
  */
-export function createEngine(options?: EngineOptions): Promise<Engine> {
+export async function createEngine(options?: EngineOptions): Promise<Engine> {
+  const oldNode = unsupportedNode(process.versions.node);
+  if (oldNode !== undefined) {
+    throw oldNode;
+  }
+  const request = readEngineOptions(options);
+  const addon = loadAddon();
+  let handle: EngineHandle;
   try {
-    const oldNode = unsupportedNode(process.versions.node);
-    if (oldNode !== undefined) {
-      throw oldNode;
-    }
-    const request = readEngineOptions(options);
-    const addon = loadAddon();
-    let build: Promise<EngineHandle>;
-    try {
-      build = addon.engineNew(request.config, request.rules, request.slots);
-    } catch (failure) {
-      throw nativeError(failure);
-    }
-    return build.then(
-      (handle) => {
-        try {
-          return new RustleaksEngine(addon, handle, request.workers, request.maxQueuedBytes);
-        } catch (failure) {
-          addon.engineClose(handle).catch(() => undefined);
-          throw nativeError(failure);
-        }
-      },
-      (failure: unknown) => {
-        throw nativeError(failure);
-      },
-    );
-  } catch (error) {
-    return Promise.reject(error);
+    handle = await addon.engineNew(request.config, request.rules, request.slots);
+  } catch (failure) {
+    throw nativeError(failure);
+  }
+  try {
+    return new RustleaksEngine(addon, handle, request.workers, request.maxQueuedBytes);
+  } catch (failure) {
+    addon.engineClose(handle).catch(() => undefined);
+    throw nativeError(failure);
   }
 }
