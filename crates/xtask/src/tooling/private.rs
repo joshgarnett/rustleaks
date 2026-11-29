@@ -63,15 +63,26 @@ pub(crate) fn json(path: &Path, value: &Value) -> Result<(), String> {
     // The destination directory is private and owned by this process. A new
     // file and atomic rename preserve the previous complete record on errors.
     let temporary = path.with_extension(format!("{}.tmp", nonce()?));
-    let bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
+    let bytes = serde_json::to_vec_pretty(value)
+        .map_err(|error| format!("cannot encode private JSON: {error}"))?;
     write(&temporary, &bytes)?;
     fs::rename(temporary, path).map_err(|error| format!("cannot replace private file: {error}"))
 }
 
+/// Reads a JSON file of at most 16 MiB. A parse error gives the file name,
+/// line and column, but not the parser's message, which can quote private
+/// content.
 pub(crate) fn read_json(path: &Path) -> Result<Value, String> {
     regular_file(path, 16 * 1024 * 1024)?;
     let bytes = fs::read(path).map_err(|error| format!("cannot read private file: {error}"))?;
-    serde_json::from_slice(&bytes).map_err(|error| format!("invalid private JSON: {error}"))
+    serde_json::from_slice(&bytes).map_err(|error| {
+        format!(
+            "invalid private JSON in {} at line {} column {}",
+            path.file_name().unwrap_or_default().to_string_lossy(),
+            error.line(),
+            error.column()
+        )
+    })
 }
 
 /// Reject traversal and symlinks in every user-supplied path component.
@@ -81,7 +92,7 @@ pub(crate) fn checked_path(path: &Path) -> Result<PathBuf, String> {
         path.to_owned()
     } else {
         std::env::current_dir()
-            .map_err(|error| error.to_string())?
+            .map_err(|error| format!("cannot resolve the current folder: {error}"))?
             .join(path)
     };
     let mut inspected = PathBuf::new();
@@ -120,7 +131,7 @@ fn nonce() -> Result<String, String> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("system clock is before the Unix epoch: {error}"))?
         .as_nanos();
     Ok(format!(
         "{}-{time}-{}",
@@ -131,7 +142,8 @@ fn nonce() -> Result<String, String> {
 
 /// A new private folder that is kept when its work fails. Without an
 /// explicit output path it is `rustleaks-private-<id>` in the system
-/// temporary folder, and it is removed after success.
+/// temporary folder, and it is removed after success unless
+/// [`Bundle::retaining_success`] keeps it.
 pub(crate) struct Bundle {
     pub(crate) path: PathBuf,
     pub(crate) id: String,
@@ -162,6 +174,13 @@ impl Bundle {
             id,
             keep_success: output.is_some(),
         })
+    }
+
+    /// Keeps the folder after success, also when it is in the temporary
+    /// folder.
+    pub(crate) fn retaining_success(mut self) -> Self {
+        self.keep_success = true;
+        self
     }
 
     // No Drop cleanup: unexpected returns and unwinding must retain evidence.
@@ -244,6 +263,7 @@ mod tests {
             .finish_named(Err("synthetic detail".into()), "unit")
             .unwrap_err();
         assert!(!error.contains("synthetic detail"));
+        assert!(error.contains("retained"), "{error}");
         assert_eq!(
             fs::read_to_string(path.join("failure.txt")).unwrap(),
             "synthetic detail"
@@ -253,6 +273,40 @@ mod tests {
             "failure"
         );
         fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn success_keeps_only_an_explicit_or_retained_folder() {
+        let parent = Bundle::new(None).unwrap();
+        let explicit = Bundle::new(Some(&parent.path.join("explicit"))).unwrap();
+        let path = explicit.path.clone();
+        explicit.finish_named(Ok(()), "unit").unwrap();
+        assert!(path.is_dir());
+        let retained = Bundle::new(None).unwrap().retaining_success();
+        let path = retained.path.clone();
+        retained.finish_named(Ok(()), "unit").unwrap();
+        assert!(path.is_dir());
+        fs::remove_dir_all(path).unwrap();
+        fs::remove_dir_all(&parent.path).unwrap();
+    }
+
+    #[test]
+    fn invalid_json_errors_give_the_position_but_no_content() {
+        const SENTINEL: &str = "SYNTHETIC_PRIVATE_JSON_SENTINEL";
+        let bundle = Bundle::new(None).unwrap();
+        let path = bundle.path.join("record.json");
+        write(
+            &path,
+            format!("{{\"{SENTINEL}\": \"{SENTINEL}\"\n\"{SENTINEL}\"}}").as_bytes(),
+        )
+        .unwrap();
+        let error = read_json(&path).unwrap_err();
+        assert!(!error.contains(SENTINEL), "{error}");
+        assert_eq!(
+            error,
+            "invalid private JSON in record.json at line 2 column 1"
+        );
+        fs::remove_dir_all(&bundle.path).unwrap();
     }
 
     #[test]
@@ -299,6 +353,12 @@ mod tests {
         assert_eq!(outcome, Outcome::OutputLimit);
         assert_eq!(outcome.name(), "output-limit");
         assert_eq!(fs::read(bundle.path.join("limit-stdout")).unwrap().len(), 8);
+        // One budget covers both streams, also when the child exits at once.
+        let outcome = run("printf '%01024d' 0; printf '%01024d' 0 >&2", "both", 128);
+        assert_eq!(outcome, Outcome::OutputLimit);
+        let length = fs::metadata(bundle.path.join("both-stdout")).unwrap().len()
+            + fs::metadata(bundle.path.join("both-stderr")).unwrap().len();
+        assert_eq!(length, 128);
         let path = bundle.path.clone();
         bundle.finish_named(Ok(()), "unit").unwrap();
         assert!(!path.exists());

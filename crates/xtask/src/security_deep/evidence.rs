@@ -7,8 +7,8 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::{command, require_success};
-use crate::fuzzing::{private, profiles::Deadline};
-use crate::tooling::{sha256_bytes, sha256_file};
+use crate::fuzzing::profiles::Deadline;
+use crate::tooling::{private, sha256_bytes, sha256_file};
 
 const LOCKS: &[&str] = &[
     "Cargo.lock",

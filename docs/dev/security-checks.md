@@ -87,7 +87,7 @@ Output privacy:
 - A failure, an output limit, a timeout or a preparation error keeps the
   bundle. Without `--output`, a successful smoke bundle is deleted, and a
   failed bundle stays in the temporary folder as
-  `rustleaks-private-fuzz-IDENTIFIER`.
+  `rustleaks-private-IDENTIFIER`.
 - To keep successful corpus progress, pass a new folder outside the checkout
   whose parent exists.
 - Normal output shows only classifications, target names, counts and bundle

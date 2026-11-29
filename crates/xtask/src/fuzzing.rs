@@ -1,7 +1,6 @@
 //! Private, bounded local fuzz evidence and reviewed corpus reuse.
 
 mod corpus;
-pub(crate) mod private;
 pub(crate) mod process;
 pub(crate) mod profiles;
 
@@ -22,9 +21,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::tooling::private::{self, Bundle, Outcome};
 use crate::tooling::{command_output, sha256_bytes, sha256_file};
-use private::Bundle;
-use process::Outcome;
 use profiles::{Deadline, Profile};
 
 /// The nightly toolchain that builds and runs the fuzz targets.
@@ -219,7 +217,7 @@ pub(crate) fn run_bounded(
     ));
     let invocation = request.normalized(outer, deadline);
     let result = execute(root, &bundle, &request, deadline, &invocation);
-    bundle.finish(result)
+    bundle.finish_named(result, "fuzz")
 }
 
 /// An operation of `fuzz`.

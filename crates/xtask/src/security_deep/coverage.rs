@@ -9,10 +9,10 @@ use serde_json::{Value, json};
 
 use super::{Step, command, require_success};
 use crate::fuzzing::{
-    private, process,
+    process,
     profiles::{Deadline, Profile},
 };
-use crate::tooling::{sha256_bytes, sha256_file};
+use crate::tooling::{private, sha256_bytes, sha256_file};
 
 const MAX_COVERAGE_INPUTS: usize = 128;
 const MAX_PRIVATE_BYTES: u64 = 512 * 1024 * 1024;
@@ -167,7 +167,7 @@ pub(super) fn collect(
         &logs.join("command.json"),
         &json!({"program":"cargo","arguments":arguments,"timeout_ms":timeout.as_millis(),"harness_profile":profile.name(),"outcome":outcome.name()}),
     )?;
-    if outcome != process::Outcome::Success {
+    if outcome != private::Outcome::Success {
         return Ok(Step::fail(
             "source-coverage-failed",
             json!({"outcome":outcome.name()}),

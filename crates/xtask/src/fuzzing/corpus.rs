@@ -6,8 +6,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::private;
-use crate::tooling::sha256_bytes;
+use crate::tooling::{private, sha256_bytes};
 
 pub(super) const MAX_FILES: usize = 16_384;
 pub(super) const MAX_BYTES: u64 = 64 * 1024 * 1024;

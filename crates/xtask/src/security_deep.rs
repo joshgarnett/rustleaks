@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::fuzzing::profiles::{self, Deadline, Profile};
-use crate::fuzzing::{self, private, process};
-use crate::tooling::sha256_file;
+use crate::fuzzing::{self, process};
+use crate::tooling::{private, sha256_file};
 
 const STRESS: &[(&str, &str)] = &[
     ("core", "//crates/rustleaks-core:security_stress_test"),
@@ -280,7 +280,7 @@ fn execute(
             1800,
             &[],
         )?;
-        if result != process::Outcome::Success {
+        if result != private::Outcome::Success {
             return Ok(Step::fail(
                 "policy-command-failed",
                 json!({"outcome":result.name()}),
@@ -320,7 +320,7 @@ fn execute(
             1200,
             &[],
         )?;
-        Ok(if outcome == process::Outcome::Success {
+        Ok(if outcome == private::Outcome::Success {
             Step::pass(json!({
                 "scope": "Bazel batch preparation; compiler memory is not bounded by fuzz RSS policy",
             }))
@@ -552,7 +552,7 @@ fn command(
     deadline: Deadline,
     seconds: u64,
     environment: &[(&str, String)],
-) -> Result<process::Outcome, String> {
+) -> Result<private::Outcome, String> {
     let directory = directory.join(label);
     private::directory(&directory)?;
     let (timeout, supervisor) = deadline.supervisor(Duration::from_secs(seconds));
@@ -596,8 +596,8 @@ fn read_log(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|error| format!("cannot read {}: {error}", path.display()))
 }
 
-fn require_success(outcome: process::Outcome) -> Result<(), String> {
-    if outcome == process::Outcome::Success {
+fn require_success(outcome: private::Outcome) -> Result<(), String> {
+    if outcome == private::Outcome::Success {
         Ok(())
     } else {
         Err(format!("child command: {}", outcome.name()))
