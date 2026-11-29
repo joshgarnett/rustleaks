@@ -8,10 +8,11 @@ tests in `crates/rustleaks-core/tests/` include these files.
 
 | File | Used by | Contents |
 | --- | --- | --- |
-| `native_harness.rs` | The five coverage tests below | The shipped rules, the shipped rules without some rules, and scan, range and entropy helpers |
+| `native_harness.rs` | The five coverage tests below | The shipped rules, the shipped rules without some rules, and scan and range helpers for the JSON records |
+| `rule_scan.rs` | `provider_rules.rs`, `connection_rules.rs`, the two `*_rule_deltas.rs` tests, the five coverage tests and `generic_recall.rs` | Scan, range, entropy and one-rule engine helpers |
 | `corpus.rs` | `allowlist.rs`, `composite_corpus.rs`, `detect_corpus.rs`, `session_corpus.rs` | The finding record of the corpora under `testdata/`, and JSON Lines and base64 helpers |
 | `fuzz_profile.rs` | The core, sources and report fuzz targets, their `security_stress.rs` tests, some `rustleaks-sources` tests, and `xtask` fuzzing | Smoke and deep fuzz limits and the larger synthetic seeds |
-| `*_cases.rs` | The rule file tests and `rule_precedence.rs` | Hand-written cases for each rule file |
+| `*_cases.rs` | The rule file tests, `rule_precedence.rs` and, for the rule ID lists, `provider_rules.rs` | Hand-written cases for each rule file |
 
 ## Coverage data
 

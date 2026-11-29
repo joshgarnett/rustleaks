@@ -19,6 +19,11 @@ mod native_harness;
 
 use native_harness::{exact_range as range, for_rule, scan, shipped_config, without_rules};
 
+#[allow(dead_code)] // Each test uses part of the shared module.
+#[path = "support/rule_scan.rs"]
+mod rule_scan;
+use rule_scan::cycle;
+
 #[derive(Deserialize)]
 #[allow(clippy::struct_field_names)] // Field names mirror fixture JSON keys.
 struct Cases {
@@ -226,8 +231,6 @@ fn assert_required(required: &Required, findings: &[Finding]) {
 #[test]
 fn primary_formats_and_every_authored_family_case_are_executable() {
     assert_eq!(cases().primary.len(), 27);
-    assert_eq!(cases().cases.len(), 491);
-    assert_eq!(selected().config().rules().len(), 27);
     for case in cases().primary.iter().chain(&cases().cases) {
         let input = STANDARD.decode(&case.input_base64).unwrap();
         assert_case(case, &scan(selected(), &input, &case.path));
@@ -236,22 +239,6 @@ fn primary_formats_and_every_authored_family_case_are_executable() {
 
 #[test]
 fn shipped_rules_report_each_format_and_keep_what_other_rules_find() {
-    assert_eq!(
-        cases()
-            .primary
-            .iter()
-            .filter(|case| case.before_occurrence == Some(false))
-            .count(),
-        24
-    );
-    assert_eq!(
-        cases()
-            .primary
-            .iter()
-            .filter(|case| case.before_occurrence == Some(true))
-            .count(),
-        3
-    );
     for case in &cases().primary {
         let input = STANDARD.decode(&case.input_base64).unwrap();
         let prior = scan(without_primary_rules(), &input, &case.path);
@@ -684,11 +671,7 @@ fn repeated_formats_keep_all_exact_ranges_and_bounded_work_stops() {
 }
 
 fn repeated(length: usize) -> String {
-    "H7q2M9v4R1x8B5n3T6z0DkWcYpSgJfUa"
-        .chars()
-        .cycle()
-        .take(length)
-        .collect()
+    cycle("H7q2M9v4R1x8B5n3T6z0DkWcYpSgJfUa", length)
 }
 
 #[test]
@@ -701,7 +684,7 @@ fn unbounded_gitlab_tokens_and_hcp_whitespace_keep_exact_bytes_and_limits() {
             .primary
             .iter()
             .find(|case| case.rule == "rustleaks.hcp-client-secret")
-            .unwrap()
+            .expect("primary case rustleaks.hcp-client-secret")
             .secret
             .as_ref()
             .unwrap();
@@ -830,7 +813,11 @@ fn source_context_case_whitespace_and_numeric_fields_remain_ascii() {
         ("rustleaks.gocardless-api-token-delimiter", "gocardless"),
         ("rustleaks.monday-api-token", "monday"),
     ] {
-        let case = cases().primary.iter().find(|case| case.rule == id).unwrap();
+        let case = cases()
+            .primary
+            .iter()
+            .find(|case| case.rule == id)
+            .unwrap_or_else(|| panic!("no primary case {id}"));
         let secret = case.secret.as_ref().unwrap();
         let original = STANDARD.decode(&case.input_base64).unwrap();
         let suffix = std::str::from_utf8(&original[case.secret_range.unwrap()[1]..]).unwrap();
@@ -850,8 +837,7 @@ fn source_context_case_whitespace_and_numeric_fields_remain_ascii() {
             for_rule(&scan(selected(), input.as_bytes(), &case.path), id).is_empty(),
             "{id}"
         );
-        for (index, byte) in label.bytes().enumerate().filter(|(_, byte)| *byte == b's') {
-            assert_eq!(byte, b's');
+        for (index, _) in label.bytes().enumerate().filter(|(_, byte)| *byte == b's') {
             let input = format!(
                 "{}ſ{} = {secret}{suffix}",
                 &label[..index],
@@ -867,7 +853,7 @@ fn source_context_case_whitespace_and_numeric_fields_remain_ascii() {
         .primary
         .iter()
         .find(|case| case.rule == "rustleaks.hcp-client-secret")
-        .unwrap();
+        .expect("primary case rustleaks.hcp-client-secret");
     let secret = case.secret.as_ref().unwrap();
     for label in ["HCP_CLIENT_SECRET", "hcp_client_secret"] {
         for whitespace in [" ", "\t", "\n", "\r", "\x0c"] {

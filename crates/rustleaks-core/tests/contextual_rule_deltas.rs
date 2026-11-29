@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 #![allow(missing_docs)]
 
-use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, Location, ScanOptions};
+use rustleaks_core::model::{Fragment, Location, ScanOptions};
 use rustleaks_core::native::{EXTRA_RULES_V1, NativePolicy, PROVIDER_RULES_V1};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
 use std::sync::OnceLock;
@@ -11,69 +11,15 @@ use std::sync::OnceLock;
 #[allow(dead_code)] // `positives` serves the all-rules precedence test.
 #[path = "support/contextual_delta_cases.rs"]
 mod contextual_delta_cases;
-use contextual_delta_cases::{Case, body, cases, hex, legacy_openai_tokens, residual_vt_tokens};
+use contextual_delta_cases::{
+    Case, RULE_IDS as IDS, body, cases, hex, legacy_openai_tokens, residual_vt_tokens,
+};
 
-const IDS: [&str; 44] = [
-    "rustleaks.beamer-api-token-delimiter",
-    "rustleaks.beamer-api-token-context-vt",
-    "rustleaks.defined-networking-api-token-delimiter",
-    "rustleaks.defined-networking-api-token-context-vt",
-    "rustleaks.hashicorp-tf-password-delimiter",
-    "rustleaks.hashicorp-tf-password-context-vt",
-    "rustleaks.heroku-api-key-delimiter",
-    "rustleaks.heroku-api-key-context-vt",
-    "rustleaks.hubspot-api-key-delimiter",
-    "rustleaks.hubspot-api-key-context-vt",
-    "rustleaks.lob-api-key-delimiter",
-    "rustleaks.lob-api-key-context-vt",
-    "rustleaks.mailchimp-api-key-delimiter",
-    "rustleaks.mailchimp-api-key-context-vt",
-    "rustleaks.mailgun-private-api-token-delimiter",
-    "rustleaks.mailgun-private-api-token-context-vt",
-    "rustleaks.mailgun-signing-key-delimiter",
-    "rustleaks.mailgun-signing-key-context-vt",
-    "rustleaks.okta-access-token-delimiter",
-    "rustleaks.okta-access-token-context-vt",
-    "rustleaks.plaid-api-token-delimiter",
-    "rustleaks.plaid-api-token-context-vt",
-    "rustleaks.sidekiq-secret-delimiter",
-    "rustleaks.sidekiq-secret-context-vt",
-    "rustleaks.snyk-api-token-delimiter",
-    "rustleaks.snyk-api-token-context-vt",
-    "rustleaks.sonar-api-token-delimiter",
-    "rustleaks.sonar-api-token-context-vt",
-    "rustleaks.squarespace-access-token-delimiter",
-    "rustleaks.squarespace-access-token-context-vt",
-    "rustleaks.telegram-bot-api-token-delimiter",
-    "rustleaks.telegram-bot-api-token-context-vt",
-    "rustleaks.typeform-api-token-delimiter",
-    "rustleaks.typeform-api-token-context-vt",
-    "rustleaks.yandex-access-token-delimiter",
-    "rustleaks.yandex-access-token-context-vt",
-    "rustleaks.yandex-api-key-delimiter",
-    "rustleaks.yandex-api-key-context-vt",
-    "rustleaks.yandex-aws-access-token-delimiter",
-    "rustleaks.yandex-aws-access-token-context-vt",
-    "rustleaks.anthropic-api-key-vt",
-    "rustleaks.anthropic-admin-api-key-vt",
-    "rustleaks.digitalocean-refresh-token-vt",
-    "rustleaks.openai-api-key-legacy-delimiter",
-];
+#[allow(dead_code)] // Each test uses part of the shared module.
+#[path = "support/rule_scan.rs"]
+mod rule_scan;
+use rule_scan::{exact, one_rule_engine as single, pack_rule, scan_path as scan};
 
-fn scan(engine: &Engine, bytes: &[u8], path: &str) -> Vec<Finding> {
-    let result = engine.scan_fragment(
-        &Fragment::builder(bytes)
-            .start_line(0)
-            .file_path(path)
-            .build(),
-        &ScanOptions::default(),
-    );
-    assert!(result.is_complete());
-    result.findings().to_vec()
-}
-fn exact(start: usize, end: usize) -> FindingRange {
-    FindingRange::Exact(ByteRange::new(start, end).unwrap())
-}
 fn build(selected: bool, extras: bool, without_ids: bool) -> Engine {
     let mut pack: toml::Value = toml::from_str(PROVIDER_RULES_V1).unwrap();
     if without_ids {
@@ -133,30 +79,7 @@ fn without_companions() -> &'static Engine {
     E.get_or_init(|| build(false, false, true))
 }
 fn rule(id: &str) -> toml::Value {
-    let pack: toml::Value = toml::from_str(PROVIDER_RULES_V1).unwrap();
-    pack["rules"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["id"].as_str() == Some(id))
-        .unwrap()
-        .clone()
-}
-fn single(rule: toml::Value) -> Engine {
-    let id = rule["id"].as_str().unwrap().to_owned();
-    let mut pack: toml::Value = toml::from_str("title='context fixture'").unwrap();
-    pack.as_table_mut()
-        .unwrap()
-        .insert("rules".into(), toml::Value::Array(vec![rule]));
-    let text = toml::to_string(&pack).unwrap();
-    let (config, _) = NativePolicy::builder()
-        .with_pack("context-fixture", &text)
-        .unwrap()
-        .compile()
-        .unwrap();
-    Engine::builder(config.select_rules([id.as_str()]).unwrap())
-        .build()
-        .unwrap()
+    pack_rule(PROVIDER_RULES_V1, id)
 }
 
 #[test]

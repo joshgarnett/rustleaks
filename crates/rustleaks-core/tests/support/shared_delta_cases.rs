@@ -1,6 +1,34 @@
 //! Authored positive cases for shared-prefix delimiter additions, shared by
 //! `shared_rule_deltas.rs` and the all-rules precedence test.
 
+/// The rules these cases cover.
+pub const RULE_IDS: [&str; 24] = [
+    "rustleaks.aws-amazon-bedrock-api-key-long-lived-delimiter",
+    "rustleaks.digitalocean-access-token-delimiter",
+    "rustleaks.gcp-api-key-delimiter",
+    "rustleaks.huggingface-access-token-delimiter",
+    "rustleaks.huggingface-organization-api-token-delimiter",
+    "rustleaks.infracost-api-token-delimiter",
+    "rustleaks.intra42-client-secret-delimiter",
+    "rustleaks.maxmind-license-key-delimiter",
+    "rustleaks.notion-api-token-delimiter",
+    "rustleaks.octopus-deploy-api-key-delimiter",
+    "rustleaks.planetscale-oauth-token-delimiter",
+    "rustleaks.planetscale-password-delimiter",
+    "rustleaks.prefect-api-token-delimiter",
+    "rustleaks.pulumi-api-token-delimiter",
+    "rustleaks.readme-api-token-delimiter",
+    "rustleaks.rubygems-api-token-delimiter",
+    "rustleaks.scalingo-api-token-delimiter",
+    "rustleaks.settlemint-application-access-token-delimiter",
+    "rustleaks.settlemint-personal-access-token-delimiter",
+    "rustleaks.settlemint-service-access-token-delimiter",
+    "rustleaks.shippo-api-token-delimiter",
+    "rustleaks.square-access-token-delimiter",
+    "rustleaks.vault-batch-token-delimiter",
+    "rustleaks.vault-service-token-delimiter",
+];
+
 #[derive(Clone, Copy)]
 pub struct Case {
     pub id: &'static str,

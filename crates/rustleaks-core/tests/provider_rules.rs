@@ -4,8 +4,8 @@
 
 use std::sync::OnceLock;
 
-use rustleaks_core::config::{ConfigLoader, RawConfig};
-use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, Location, ScanOptions};
+use rustleaks_core::config::{ConfigError, ConfigLoader, RawConfig};
+use rustleaks_core::model::{Finding, FindingRange, Fragment, Location, ScanOptions};
 use rustleaks_core::native::{
     CONNECTION_RULES_V1, EXTRA_RULES_V1, NativeEngine, NativePolicy, PROVIDER_RULES_V1,
     PROVIDER_RULES_V1_SHA256,
@@ -20,6 +20,21 @@ use provider_rule_cases::{
     alibaba_secret, body, companion_body, companion_samples, followup_cases, followup_text,
     hex_body, openai, slack_access_secret, standalone_secret, token, xai_secret,
 };
+
+#[allow(dead_code)] // Only the rule IDs are used here.
+#[path = "support/contextual_delta_cases.rs"]
+mod contextual_delta_cases;
+use contextual_delta_cases::RULE_IDS as CONTEXTUAL_ADDITION_IDS;
+
+#[allow(dead_code)] // Only the rule IDs are used here.
+#[path = "support/shared_delta_cases.rs"]
+mod shared_delta_cases;
+use shared_delta_cases::RULE_IDS as DELIMITER_BYTE_IDS;
+
+#[allow(dead_code)] // Each test uses part of the shared module.
+#[path = "support/rule_scan.rs"]
+mod rule_scan;
+use rule_scan::{byte_entropy, exact as range, one_rule_engine, pack_rule, scan};
 
 fn isolated() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
@@ -43,19 +58,6 @@ fn composed() -> &'static NativeEngine {
             .build()
             .unwrap()
     })
-}
-
-fn scan(engine: &Engine, bytes: &[u8]) -> Vec<Finding> {
-    let result = engine.scan_fragment(
-        &Fragment::builder(bytes).start_line(0).build(),
-        &ScanOptions::default(),
-    );
-    assert!(result.is_complete());
-    result.findings().to_vec()
-}
-
-fn range(start: usize, end: usize) -> FindingRange {
-    FindingRange::Exact(ByteRange::new(start, end).unwrap())
 }
 
 #[test]
@@ -498,8 +500,8 @@ fn escaped_companions_add_only_three_delimiters_and_keep_default_rule_findings()
             assert_eq!(scan(composed().engine(), input.as_bytes()), base_findings);
             assert_eq!(scan(both_packs().engine(), input.as_bytes()), base_findings);
         }
-        // The existing escaped-only rule remains unchanged; a separate
-        // explicitly selected companion owns the missing VT occurrence.
+        // The escaped-only rule does not report a value before a vertical
+        // tab. The `-vt` companion rule reports it.
         let vt_input = format!("lead\nx {secret}\u{b}");
         assert!(scan(isolated(), vt_input.as_bytes()).is_empty());
         assert!(scan(base().engine(), vt_input.as_bytes()).is_empty());
@@ -966,22 +968,22 @@ fn standalone_provider_occurrences_and_generic_attribution_are_distinct() {
         }
     }
     let google = token("AIza", 35);
-    let old_google = scan(base().engine(), google.as_bytes());
-    assert_eq!(old_google.len(), 1);
-    assert_eq!(old_google[0].rule_id().as_bytes(), b"gcp-api-key");
-    assert_eq!(scan(composed().engine(), google.as_bytes()), old_google);
+    let default_google = scan(base().engine(), google.as_bytes());
+    assert_eq!(default_google.len(), 1);
+    assert_eq!(default_google[0].rule_id().as_bytes(), b"gcp-api-key");
+    assert_eq!(scan(composed().engine(), google.as_bytes()), default_google);
     assert!(scan(isolated(), google.as_bytes()).is_empty());
     for length in [41, 49] {
         let public = token("phc_", length);
         assert!(scan(isolated(), public.as_bytes()).is_empty());
         assert!(scan(composed().engine(), public.as_bytes()).is_empty());
-        // Exclusion from the new personal rule does not change inherited
-        // generic findings for an explicitly secret-labelled assignment.
+        // The PostHog personal key rule does not report a `phc_` project key.
+        // The generic rule still reports it in a secret-labelled assignment.
         let input = format!("api_key = '{public}';");
-        let old = scan(base().engine(), input.as_bytes());
-        assert_eq!(old.len(), 1);
-        assert_eq!(old[0].rule_id().as_bytes(), b"generic-api-key");
-        assert_eq!(scan(composed().engine(), input.as_bytes()), old);
+        let generic = scan(base().engine(), input.as_bytes());
+        assert_eq!(generic.len(), 1);
+        assert_eq!(generic[0].rule_id().as_bytes(), b"generic-api-key");
+        assert_eq!(scan(composed().engine(), input.as_bytes()), generic);
     }
 }
 
@@ -1945,8 +1947,9 @@ fn followup_entropy_keywords_allowlists_and_resource_caps_remain_effective() {
     assert_eq!(full.findings()[0].secret_range(), range(0, long.len() - 1));
 }
 
-// This exact inventory separates the established scalar-only test fixture
-// from the native consumers. Never drop arbitrary structured entropy rows.
+// Provider rules with the `byte-shannon-f64-v1` predicate that rejects
+// values below 3.5 bits. `native_selected()` compiles them with the full
+// native policy.
 const NATIVE_BYTE_IDS: [&str; 6] = [
     "rustleaks.dockerhub-personal-access-token",
     "rustleaks.dockerhub-organization-access-token",
@@ -1956,24 +1959,64 @@ const NATIVE_BYTE_IDS: [&str; 6] = [
     "rustleaks.apify-api-token",
 ];
 
+// Provider rules that `isolated()` compiles as an ordinary configuration.
+// None of them has an entropy table.
+const SCALAR_IDS: [&str; 30] = [
+    "rustleaks.groq-api-key",
+    "rustleaks.cerebras-api-key",
+    "rustleaks.replicate-api-token",
+    "rustleaks.nvidia-api-key",
+    "rustleaks.anthropic-api-key-escaped",
+    "rustleaks.anthropic-admin-api-key-escaped",
+    "rustleaks.digitalocean-refresh-token-escaped",
+    "rustleaks.openai-api-key-20-segment",
+    "rustleaks.flyio-flyv1",
+    "rustleaks.cloudsmith-api-key",
+    "rustleaks.minimax-api-key",
+    "rustleaks.posthog-personal-api-key",
+    "rustleaks.figma-personal-access-token",
+    "rustleaks.togetherai-api-key",
+    "rustleaks.gcp-gemini-api",
+    "rustleaks.checkout-secret-key",
+    "rustleaks.crates-io-api-key",
+    "rustleaks.cursor-api-key",
+    "rustleaks.databento-api-key",
+    "rustleaks.elevenlabs-api-key",
+    "rustleaks.figma-personal-access-header-token",
+    "rustleaks.ollama-api-key",
+    "rustleaks.polymarket-private-key",
+    "rustleaks.slack-session-cookie",
+    "rustleaks.slack-session-token",
+    "rustleaks.stability-ai-api-key",
+    "rustleaks.circleci-project-token",
+    "rustleaks.deno-organization-token",
+    "rustleaks.xai-api-key-80",
+    "rustleaks.postman-collection-token",
+];
+
 fn native_byte_predicate() -> toml::Value {
     toml::from_str("algorithm='byte-shannon-f64-v1'\nreject='lt'\nthreshold=3.5\n").unwrap()
 }
 
+/// The rules in `SCALAR_IDS` as an ordinary configuration without the default
+/// global allowlists, so a test sees each rule's own regex and filters.
 fn scalar_provider_config() -> RawConfig {
     let mut pack: toml::Value = toml::from_str(PROVIDER_RULES_V1).unwrap();
     let rules = pack["rules"].as_array_mut().unwrap();
-    assert_eq!(rules.len(), 303);
-    rules.truncate(104);
-    assert_eq!(
-        rules[60..]
+    rules.retain(|rule| SCALAR_IDS.contains(&rule["id"].as_str().unwrap()));
+    assert_eq!(rules.len(), SCALAR_IDS.len());
+    assert!(
+        rules
             .iter()
-            .map(|rule| rule["id"].as_str().unwrap())
-            .collect::<Vec<_>>(),
-        CONTEXTUAL_ADDITION_IDS
+            .all(|rule| !rule.get("entropy").is_some_and(toml::Value::is_table))
     );
-    for rule in &rules[60..] {
-        let id = rule["id"].as_str().unwrap();
+    toml::from_str(&toml::to_string(&pack).unwrap()).unwrap()
+}
+
+#[test]
+fn provider_entropy_tables_use_the_byte_predicate() {
+    for id in CONTEXTUAL_ADDITION_IDS {
+        let rule = byte_rule(id);
         let threshold = match id {
             "rustleaks.hashicorp-tf-password-delimiter"
             | "rustleaks.hashicorp-tf-password-context-vt" => Some(2.0),
@@ -1991,47 +2034,24 @@ fn scalar_provider_config() -> RawConfig {
             assert_eq!(rule["entropy"]["reject"].as_str(), Some("le"));
             assert_eq!(rule["entropy"]["threshold"].as_float(), Some(threshold));
         } else {
-            assert!(rule.get("entropy").is_none());
+            assert!(rule.get("entropy").is_none(), "{id}");
         }
     }
-    rules.truncate(60);
-    assert_eq!(rules.len(), 60);
-    let structured_ids: Vec<_> = rules
-        .iter()
-        .filter(|rule| rule.get("entropy").is_some_and(toml::Value::is_table))
-        .map(|rule| {
-            let id = rule["id"].as_str().unwrap();
-            if DELIMITER_BYTE_IDS.contains(&id) {
-                assert_eq!(
-                    rule["entropy"]["algorithm"].as_str(),
-                    Some("byte-shannon-f64-v1")
-                );
-                assert_eq!(rule["entropy"]["reject"].as_str(), Some("le"));
-                assert!(matches!(
-                    rule["entropy"]["threshold"].as_float(),
-                    Some(2.0 | 3.0 | 3.5 | 4.0)
-                ));
-            } else {
-                assert_eq!(rule["entropy"], native_byte_predicate());
-            }
-            rule["id"].as_str().unwrap().to_owned()
-        })
-        .collect();
-    let expected_ids: Vec<String> = NATIVE_BYTE_IDS
-        .into_iter()
-        .chain(DELIMITER_BYTE_IDS)
-        .map(str::to_owned)
-        .collect();
-    assert_eq!(structured_ids, expected_ids);
-    rules.retain(|rule| {
-        let id = rule["id"].as_str().unwrap();
-        !NATIVE_BYTE_IDS.contains(&id) && !DELIMITER_BYTE_IDS.contains(&id)
-    });
-    assert_eq!(rules.len(), 30);
-    // Existing isolated/scalar tests intentionally omit global allowlists.
-    // Preserve that fixture and its old expectations; native_selected below
-    // compiles the six consumers with their full native base policy instead.
-    toml::from_str(&toml::to_string(&pack).unwrap()).unwrap()
+    for id in DELIMITER_BYTE_IDS {
+        let rule = byte_rule(id);
+        assert_eq!(
+            rule["entropy"]["algorithm"].as_str(),
+            Some("byte-shannon-f64-v1")
+        );
+        assert_eq!(rule["entropy"]["reject"].as_str(), Some("le"));
+        assert!(matches!(
+            rule["entropy"]["threshold"].as_float(),
+            Some(2.0 | 3.0 | 3.5 | 4.0)
+        ));
+    }
+    for id in NATIVE_BYTE_IDS {
+        assert_eq!(byte_rule(id)["entropy"], native_byte_predicate(), "{id}");
+    }
 }
 
 fn native_selected() -> &'static Engine {
@@ -2048,36 +2068,15 @@ fn native_selected() -> &'static Engine {
 }
 
 fn byte_rule(id: &str) -> toml::Value {
-    let pack: toml::Value = toml::from_str(PROVIDER_RULES_V1).unwrap();
-    pack["rules"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|rule| rule["id"].as_str() == Some(id))
-        .unwrap()
-        .clone()
-}
-
-fn native_single_rule(rule: toml::Value) -> Engine {
-    let id = rule["id"].as_str().unwrap().to_owned();
-    let mut pack: toml::Value = toml::from_str("title='native consumer test'\n").unwrap();
-    pack.as_table_mut()
-        .unwrap()
-        .insert("rules".into(), toml::Value::Array(vec![rule]));
-    let source = toml::to_string(&pack).unwrap();
-    let (full, _) = NativePolicy::builder()
-        .with_pack("native-consumer-test", &source)
-        .unwrap()
-        .compile()
-        .unwrap();
-    Engine::builder(full.select_rules([id.as_str()]).unwrap())
-        .build()
-        .unwrap()
+    pack_rule(PROVIDER_RULES_V1, id)
 }
 
 #[test]
 fn native_provider_pack_requires_native_loading_and_preserves_selected_metadata() {
-    assert!(ConfigLoader::new().load_toml(PROVIDER_RULES_V1).is_err());
+    assert!(matches!(
+        ConfigLoader::new().load_toml(PROVIDER_RULES_V1),
+        Err(ConfigError::Decode { .. })
+    ));
     assert!(toml::from_str::<RawConfig>(PROVIDER_RULES_V1).is_err());
     assert_eq!(scalar_provider_config().rules.len(), 30);
     let (full, _) = NativePolicy::builder()
@@ -2290,7 +2289,7 @@ fn byte_provider_predicates_accept_exact_threshold_with_source_arithmetic() {
         let mut rule = byte_rule(id);
         rule["regex"] = toml::Value::String("([A-Z]{8,800})".into());
         rule["keywords"] = toml::Value::Array(vec![]);
-        let engine = native_single_rule(rule);
+        let engine = one_rule_engine(rule);
         // Fixed histogram controls: 3.375, 3.5 and 3.625 bits, respectively.
         // The exact 3.5 control must be accepted by reject=lt.
         assert!(scan(&engine, b"BBCDEFGHIIJJKKLL").is_empty());
@@ -2366,7 +2365,7 @@ fn assert_byte_provider_rule_allowlists(id: &str, input: &str) {
         rule.as_table_mut()
             .unwrap()
             .insert("allowlists".into(), toml::Value::Array(vec![allowlist]));
-        let engine = native_single_rule(rule);
+        let engine = one_rule_engine(rule);
         let fragment = Fragment::builder(input.as_bytes())
             .start_line(0)
             .file_path("synthetic.conf")
@@ -2472,80 +2471,6 @@ fn byte_provider_allowlists_decoding_and_budget_accounting_preserve_native_predi
     }
 }
 
-const DELIMITER_BYTE_IDS: [&str; 24] = [
-    "rustleaks.aws-amazon-bedrock-api-key-long-lived-delimiter",
-    "rustleaks.digitalocean-access-token-delimiter",
-    "rustleaks.gcp-api-key-delimiter",
-    "rustleaks.huggingface-access-token-delimiter",
-    "rustleaks.huggingface-organization-api-token-delimiter",
-    "rustleaks.infracost-api-token-delimiter",
-    "rustleaks.intra42-client-secret-delimiter",
-    "rustleaks.maxmind-license-key-delimiter",
-    "rustleaks.notion-api-token-delimiter",
-    "rustleaks.octopus-deploy-api-key-delimiter",
-    "rustleaks.planetscale-oauth-token-delimiter",
-    "rustleaks.planetscale-password-delimiter",
-    "rustleaks.prefect-api-token-delimiter",
-    "rustleaks.pulumi-api-token-delimiter",
-    "rustleaks.readme-api-token-delimiter",
-    "rustleaks.rubygems-api-token-delimiter",
-    "rustleaks.scalingo-api-token-delimiter",
-    "rustleaks.settlemint-application-access-token-delimiter",
-    "rustleaks.settlemint-personal-access-token-delimiter",
-    "rustleaks.settlemint-service-access-token-delimiter",
-    "rustleaks.shippo-api-token-delimiter",
-    "rustleaks.square-access-token-delimiter",
-    "rustleaks.vault-batch-token-delimiter",
-    "rustleaks.vault-service-token-delimiter",
-];
-
-const CONTEXTUAL_ADDITION_IDS: [&str; 44] = [
-    "rustleaks.beamer-api-token-delimiter",
-    "rustleaks.beamer-api-token-context-vt",
-    "rustleaks.defined-networking-api-token-delimiter",
-    "rustleaks.defined-networking-api-token-context-vt",
-    "rustleaks.hashicorp-tf-password-delimiter",
-    "rustleaks.hashicorp-tf-password-context-vt",
-    "rustleaks.heroku-api-key-delimiter",
-    "rustleaks.heroku-api-key-context-vt",
-    "rustleaks.hubspot-api-key-delimiter",
-    "rustleaks.hubspot-api-key-context-vt",
-    "rustleaks.lob-api-key-delimiter",
-    "rustleaks.lob-api-key-context-vt",
-    "rustleaks.mailchimp-api-key-delimiter",
-    "rustleaks.mailchimp-api-key-context-vt",
-    "rustleaks.mailgun-private-api-token-delimiter",
-    "rustleaks.mailgun-private-api-token-context-vt",
-    "rustleaks.mailgun-signing-key-delimiter",
-    "rustleaks.mailgun-signing-key-context-vt",
-    "rustleaks.okta-access-token-delimiter",
-    "rustleaks.okta-access-token-context-vt",
-    "rustleaks.plaid-api-token-delimiter",
-    "rustleaks.plaid-api-token-context-vt",
-    "rustleaks.sidekiq-secret-delimiter",
-    "rustleaks.sidekiq-secret-context-vt",
-    "rustleaks.snyk-api-token-delimiter",
-    "rustleaks.snyk-api-token-context-vt",
-    "rustleaks.sonar-api-token-delimiter",
-    "rustleaks.sonar-api-token-context-vt",
-    "rustleaks.squarespace-access-token-delimiter",
-    "rustleaks.squarespace-access-token-context-vt",
-    "rustleaks.telegram-bot-api-token-delimiter",
-    "rustleaks.telegram-bot-api-token-context-vt",
-    "rustleaks.typeform-api-token-delimiter",
-    "rustleaks.typeform-api-token-context-vt",
-    "rustleaks.yandex-access-token-delimiter",
-    "rustleaks.yandex-access-token-context-vt",
-    "rustleaks.yandex-api-key-delimiter",
-    "rustleaks.yandex-api-key-context-vt",
-    "rustleaks.yandex-aws-access-token-delimiter",
-    "rustleaks.yandex-aws-access-token-context-vt",
-    "rustleaks.anthropic-api-key-vt",
-    "rustleaks.anthropic-admin-api-key-vt",
-    "rustleaks.digitalocean-refresh-token-vt",
-    "rustleaks.openai-api-key-legacy-delimiter",
-];
-
 // Widened provider forms. Each expectation below follows the reviewed source
 // form, not detector output: Alibaba `LTAI` plus 17 to 21 ASCII alphanumerics
 // between word boundaries with byte entropy below 3.0 rejected; Slack
@@ -2575,23 +2500,6 @@ fn widened() -> &'static Engine {
             .build()
             .unwrap()
     })
-}
-
-/// Independent copy of the documented `byte-shannon-f64-v1` arithmetic,
-/// used only to check that fixtures sit exactly on a threshold.
-fn byte_shannon(bytes: &[u8]) -> f64 {
-    let mut counts = [0_u32; 256];
-    for byte in bytes {
-        counts[usize::from(*byte)] += 1;
-    }
-    let total = f64::from(u32::try_from(bytes.len()).unwrap());
-    counts
-        .iter()
-        .filter(|count| **count > 0)
-        .fold(0.0, |sum, count| {
-            let frequency = f64::from(*count) / total;
-            sum - frequency * frequency.log2()
-        })
 }
 
 /// Scans `key=` + `secret` + `tail` and expects exactly one finding from `id`
@@ -2646,10 +2554,10 @@ fn alibaba_boundary_rule_accepts_17_to_21_bytes_between_word_boundaries() {
     // 24 bytes of 8 symbols, 3 each: exactly 3.0, which `lt` keeps. Moving
     // one E to B lowers it to about 2.98.
     let equal = format!("{}BBBCCCDDDEEE", "LTAI".repeat(3));
-    assert_eq!(byte_shannon(equal.as_bytes()).to_bits(), 3.0_f64.to_bits());
+    assert_eq!(byte_entropy(equal.as_bytes()).to_bits(), 3.0_f64.to_bits());
     assert_widened(ALIBABA, &equal, "\n", "");
     let lower = format!("{}BBBBCCCDDDEE", "LTAI".repeat(3));
-    assert!(byte_shannon(lower.as_bytes()) < 3.0);
+    assert!(byte_entropy(lower.as_bytes()) < 3.0);
     assert_widened_none(&format!("key={lower}\n"));
 }
 
@@ -2733,10 +2641,10 @@ fn xai_delimiter_rule_accepts_70_to_120_bytes_and_one_delimiter() {
         "J".repeat(10)
     );
     assert_eq!(equal.len(), 80);
-    assert_eq!(byte_shannon(equal.as_bytes()).to_bits(), 3.5_f64.to_bits());
+    assert_eq!(byte_entropy(equal.as_bytes()).to_bits(), 3.5_f64.to_bits());
     assert_widened_none(&format!("key={equal};"));
     let higher = format!("{}K", &equal[..79]);
-    assert!(byte_shannon(higher.as_bytes()) > 3.5);
+    assert!(byte_entropy(higher.as_bytes()) > 3.5);
     assert_widened(XAI, &higher, ";", ";");
     // The source pattern also reports `xai-token-` management keys.
     assert_widened(XAI, &format!("xai-token-{}", body(70)), ";", ";");

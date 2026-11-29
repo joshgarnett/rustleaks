@@ -6,47 +6,21 @@
 use std::sync::OnceLock;
 
 use rustleaks_core::config::{ConfigLoader, RawConfig};
-use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, Location, ScanOptions};
+use rustleaks_core::model::{Fragment, Location, ScanOptions};
 use rustleaks_core::native::{EXTRA_RULES_V1, NativeEngine, NativePolicy, PROVIDER_RULES_V1};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
 
 #[allow(dead_code)] // `positives` serves the all-rules precedence test.
 #[path = "support/shared_delta_cases.rs"]
 mod shared_delta_cases;
-use shared_delta_cases::{CASES, Case, secret};
-
+use shared_delta_cases::{CASES, Case, RULE_IDS as IDS, secret};
 // CASES is inserted from an independently authored fixture table, not regexes
 // or a scanner's findings. The source grammar is the specification.
-const IDS: [&str; 24] = [
-    "rustleaks.aws-amazon-bedrock-api-key-long-lived-delimiter",
-    "rustleaks.digitalocean-access-token-delimiter",
-    "rustleaks.gcp-api-key-delimiter",
-    "rustleaks.huggingface-access-token-delimiter",
-    "rustleaks.huggingface-organization-api-token-delimiter",
-    "rustleaks.infracost-api-token-delimiter",
-    "rustleaks.intra42-client-secret-delimiter",
-    "rustleaks.maxmind-license-key-delimiter",
-    "rustleaks.notion-api-token-delimiter",
-    "rustleaks.octopus-deploy-api-key-delimiter",
-    "rustleaks.planetscale-oauth-token-delimiter",
-    "rustleaks.planetscale-password-delimiter",
-    "rustleaks.prefect-api-token-delimiter",
-    "rustleaks.pulumi-api-token-delimiter",
-    "rustleaks.readme-api-token-delimiter",
-    "rustleaks.rubygems-api-token-delimiter",
-    "rustleaks.scalingo-api-token-delimiter",
-    "rustleaks.settlemint-application-access-token-delimiter",
-    "rustleaks.settlemint-personal-access-token-delimiter",
-    "rustleaks.settlemint-service-access-token-delimiter",
-    "rustleaks.shippo-api-token-delimiter",
-    "rustleaks.square-access-token-delimiter",
-    "rustleaks.vault-batch-token-delimiter",
-    "rustleaks.vault-service-token-delimiter",
-];
 
-fn exact(start: usize, end: usize) -> FindingRange {
-    FindingRange::Exact(ByteRange::new(start, end).unwrap())
-}
+#[allow(dead_code)] // Each test uses part of the shared module.
+#[path = "support/rule_scan.rs"]
+mod rule_scan;
+use rule_scan::{exact, one_rule_engine as one_rule, pack_rule, scan};
 
 fn selected() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
@@ -82,7 +56,7 @@ fn both_packs() -> &'static NativeEngine {
     static ENGINE: OnceLock<NativeEngine> = OnceLock::new();
     ENGINE.get_or_init(|| {
         NativePolicy::builder()
-            .with_pack("rustleaks-extras-v1", EXTRA_RULES_V1)
+            .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
             .unwrap()
             .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
             .unwrap()
@@ -91,41 +65,8 @@ fn both_packs() -> &'static NativeEngine {
     })
 }
 
-fn scan(engine: &Engine, bytes: &[u8]) -> Vec<Finding> {
-    let result = engine.scan_fragment(
-        &Fragment::builder(bytes).start_line(0).build(),
-        &ScanOptions::default(),
-    );
-    assert!(result.is_complete());
-    result.findings().to_vec()
-}
-
 fn rule_value(id: &str) -> toml::Value {
-    let pack: toml::Value = toml::from_str(PROVIDER_RULES_V1).unwrap();
-    pack["rules"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|rule| rule["id"].as_str() == Some(id))
-        .unwrap()
-        .clone()
-}
-
-fn one_rule(rule: toml::Value) -> Engine {
-    let id = rule["id"].as_str().unwrap().to_owned();
-    let mut pack: toml::Value = toml::from_str("title='delimiter test'\n").unwrap();
-    pack.as_table_mut()
-        .unwrap()
-        .insert("rules".into(), toml::Value::Array(vec![rule]));
-    let text = toml::to_string(&pack).unwrap();
-    let (config, _) = NativePolicy::builder()
-        .with_pack("delimiter-test", &text)
-        .unwrap()
-        .compile()
-        .unwrap();
-    Engine::builder(config.select_rules([id.as_str()]).unwrap())
-        .build()
-        .unwrap()
+    pack_rule(PROVIDER_RULES_V1, id)
 }
 
 #[test]
@@ -319,8 +260,10 @@ fn retained_alternatives_and_character_classes_have_explicit_controls() {
             .collect::<String>()
     );
     assert!(scan(selected(), excluded.as_bytes()).is_empty());
-    // Reviewed upstream example exclusion, not a live credential.
-    let gcp = b"AIzaSyAnLA7NfeLquW1tJFpx_eQCxoX-oo6YyIs\\\"";
+    // The upstream example key that the rule excludes, built from parts so
+    // that the source holds no complete key.
+    let gcp = format!("AIzaSy{}\\\"", "AnLA7NfeLquW1tJFpx_eQCxoX-oo6YyIs");
+    let gcp = gcp.as_bytes();
     assert!(scan(selected(), gcp).is_empty());
     let mut no_gcp_exclusions = rule_value("rustleaks.gcp-api-key-delimiter");
     no_gcp_exclusions

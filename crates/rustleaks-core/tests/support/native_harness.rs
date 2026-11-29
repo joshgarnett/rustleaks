@@ -89,20 +89,3 @@ pub fn coordinates(value: Location) -> [usize; 4] {
         value.end_column(),
     ]
 }
-
-/// Shannon entropy over bytes, in bits per byte.
-#[allow(clippy::cast_precision_loss)] // Test inputs are far below 2^52 bytes.
-pub fn byte_entropy(bytes: &[u8]) -> f64 {
-    let mut histogram = [0usize; 256];
-    for byte in bytes {
-        histogram[usize::from(*byte)] += 1;
-    }
-    histogram
-        .into_iter()
-        .filter(|count| *count != 0)
-        .map(|count| {
-            let probability = count as f64 / bytes.len() as f64;
-            -probability * probability.log2()
-        })
-        .sum()
-}
