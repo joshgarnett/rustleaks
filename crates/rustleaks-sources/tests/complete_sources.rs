@@ -1,10 +1,11 @@
 //! Opt-in complete logical targets, independent of reader partition boundaries.
 #![forbid(unsafe_code)]
 
+mod support;
+
 use std::collections::VecDeque;
 use std::fs;
 use std::io::{self, Cursor, Read};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -19,6 +20,7 @@ use rustleaks_sources::{
     SourceControl, SourceError, SourceEvent, SourceIssueDisposition, SourceIssueKind,
     SourceOutcome, SourceReader, SourceRunner, SourceStage, SourceTermination,
 };
+use support::TempTree;
 
 struct Partitioned {
     inner: Cursor<Vec<u8>>,
@@ -599,33 +601,14 @@ fn invalid_bytes_and_negative_controls_keep_exact_raw_coordinates() {
     );
 }
 
-static NEXT_TREE: AtomicUsize = AtomicUsize::new(0);
-struct Tree(PathBuf);
-impl Tree {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "rustleaks-complete-{}-{}",
-            std::process::id(),
-            NEXT_TREE.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-impl Drop for Tree {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn directory_coverage_failure_keeps_completed_files_and_exclusions_remain_explicit() {
-    let tree = Tree::new();
-    fs::write(tree.0.join("a.txt"), b"token=A001").unwrap();
-    fs::write(tree.0.join("b.txt"), vec![b'.'; 33]).unwrap();
+    let tree = TempTree::new("complete");
+    fs::write(tree.path().join("a.txt"), b"token=A001").unwrap();
+    fs::write(tree.path().join("b.txt"), vec![b'.'; 33]).unwrap();
     let options = DirectoryOptions::default().file_options(FileOptions::complete(32).unwrap());
     let outcome = run(
-        &mut DirectorySource::with_options(&tree.0, options.clone()),
+        &mut DirectorySource::with_options(tree.path(), options.clone()),
         &token_detector(),
         ScanOptions::default(),
     );
@@ -638,7 +621,7 @@ fn directory_coverage_failure_keeps_completed_files_and_exclusions_remain_explic
     ));
     assert_eq!(outcome.findings().len(), 1);
     let mut excluded = DirectorySource::with_options(
-        &tree.0,
+        tree.path(),
         options.max_file_size(Some(32)).emit_limit_issues(true),
     );
     let outcome = run(&mut excluded, &token_detector(), ScanOptions::default());
@@ -650,7 +633,7 @@ fn directory_coverage_failure_keeps_completed_files_and_exclusions_remain_explic
         SourceIssueDisposition::Excluded
     );
     let mut missing = DirectorySource::with_options(
-        tree.0.join("absent"),
+        tree.path().join("absent"),
         DirectoryOptions::default().file_options(FileOptions::complete(32).unwrap()),
     );
     assert!(matches!(
@@ -665,14 +648,14 @@ fn directory_coverage_failure_keeps_completed_files_and_exclusions_remain_explic
 #[test]
 fn aggregate_finding_payload_does_not_multiply_with_target_or_worker_count() {
     for workers in [1, 4] {
-        let tree = Tree::new();
+        let tree = TempTree::new("complete");
         let mut data = vec![b'.'; 512];
         data.extend_from_slice(b"token=A001");
         for index in 0..8 {
-            fs::write(tree.0.join(format!("{index}.txt")), &data).unwrap();
+            fs::write(tree.path().join(format!("{index}.txt")), &data).unwrap();
         }
         let mut source = DirectorySource::with_options(
-            &tree.0,
+            tree.path(),
             DirectoryOptions::default()
                 .logical_root(".")
                 .file_options(FileOptions::complete(1024).unwrap()),
@@ -992,9 +975,9 @@ regexes=['IGNORE-LINE']
 fn complete_directory_excludes_a_dangling_link_before_resolution() {
     use std::os::unix::fs::symlink;
 
-    let tree = Tree::new();
-    symlink("missing-target", tree.0.join("a-ignored")).unwrap();
-    fs::write(tree.0.join("b.txt"), b"token=A001").unwrap();
+    let tree = TempTree::new("complete");
+    symlink("missing-target", tree.path().join("a-ignored")).unwrap();
+    fs::write(tree.path().join("b.txt"), b"token=A001").unwrap();
     let config = Arc::new(ConfigLoader::new().load_toml(
         "[[allowlists]]\npaths=['(?:^|/)a-ignored$']\n[[rules]]\nid='token'\nregex='token=([A-Z0-9]{4})'\n",
     ).unwrap());
@@ -1006,7 +989,7 @@ fn complete_directory_excludes_a_dangling_link_before_resolution() {
             options = options.path_config(Arc::clone(&config));
         }
         let outcome = run(
-            &mut DirectorySource::with_options(&tree.0, options),
+            &mut DirectorySource::with_options(tree.path(), options),
             &token_detector(),
             ScanOptions::default(),
         );
@@ -1027,7 +1010,7 @@ fn complete_directory_excludes_a_dangling_link_before_resolution() {
     }
     // A normal scan still reports the link issue before continuing.
     let mut normal = DirectorySource::with_options(
-        &tree.0,
+        tree.path(),
         DirectoryOptions::default()
             .follow_symlinks(true)
             .path_config(config),
@@ -1060,12 +1043,12 @@ fn aggregate_span_and_normalization_limits_do_not_multiply_with_workers() {
                 0,
             ),
         ] {
-            let tree = Tree::new();
+            let tree = TempTree::new("complete");
             for index in 0..8 {
-                fs::write(tree.0.join(format!("{index}.txt")), &data).unwrap();
+                fs::write(tree.path().join(format!("{index}.txt")), &data).unwrap();
             }
             let mut source = DirectorySource::with_options(
-                &tree.0,
+                tree.path(),
                 DirectoryOptions::default().file_options(FileOptions::complete(32).unwrap()),
             );
             let outcome = SourceRunner::new(workers, 1)
@@ -1531,14 +1514,9 @@ mod exact_leaf_exclusions {
         }
 
         // A directory passes the exact path on to the archive reader.
-        let root = std::env::temp_dir().join(format!(
-            "rustleaks-complete-text-name-{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-        fs::write(root.join("x.target.yml"), &text).unwrap();
-        fs::write(root.join("keep.target.yml"), &text).unwrap();
+        let tree = TempTree::new("complete-text-name");
+        tree.write("x.target.yml", &text);
+        tree.write("keep.target.yml", &text);
         let options = DirectoryOptions::default()
             .logical_root(".")
             .file_options(FileOptions::complete(10).unwrap())
@@ -1547,11 +1525,10 @@ mod exact_leaf_exclusions {
                 ArchiveLimits::new(4, 20, 1 << 20, 4 << 20, 1 << 20).unwrap(),
             ));
         let outcome = run(
-            &mut DirectorySource::with_options(&root, options),
+            &mut DirectorySource::with_options(tree.path(), options),
             &token_detector(),
             ScanOptions::default(),
         );
-        fs::remove_dir_all(&root).unwrap();
         assert_eq!(outcome.termination(), &SourceTermination::Completed);
         assert_eq!(outcome.findings().len(), 1);
         assert_eq!(outcome.findings()[0].file().as_bytes(), b"keep.target.yml");
@@ -1810,16 +1787,16 @@ mod tgz_targets {
 
     #[test]
     fn complete_directory_exact_exclusions_apply_to_tgz_leaves() {
-        let tree = Tree::new();
-        fs::write(tree.0.join("notes.tgz"), b"token=A001").unwrap();
-        fs::write(tree.0.join("other.tgz"), b"token=A001").unwrap();
+        let tree = TempTree::new("complete");
+        fs::write(tree.path().join("notes.tgz"), b"token=A001").unwrap();
+        fs::write(tree.path().join("other.tgz"), b"token=A001").unwrap();
         let scan = |excluded: &str| {
             let directory_options = DirectoryOptions::default()
                 .file_options(FileOptions::complete(64).unwrap())
                 .logical_root("root")
                 .archives(options(1, 4096, 4096))
                 .exclude_paths(vec![ByteText::from(excluded)]);
-            let mut source = DirectorySource::with_options(&tree.0, directory_options);
+            let mut source = DirectorySource::with_options(tree.path(), directory_options);
             let outcome = run(&mut source, &token_detector(), ScanOptions::default());
             assert_eq!(outcome.termination(), &SourceTermination::Completed);
             assert!(outcome.issues().is_empty(), "{:?}", outcome.issues());
@@ -1835,10 +1812,10 @@ mod tgz_targets {
 
     #[test]
     fn directory_tgz_files_are_read_by_their_bytes() {
-        let tree = Tree::new();
-        fs::write(tree.0.join("notes.tgz"), b"token=A001\n").unwrap();
+        let tree = TempTree::new("complete");
+        fs::write(tree.path().join("notes.tgz"), b"token=A001\n").unwrap();
         fs::write(
-            tree.0.join("outer.tgz"),
+            tree.path().join("outer.tgz"),
             tar_gzip(&[("leaf.txt", b"token=A001")]),
         )
         .unwrap();
@@ -1847,7 +1824,7 @@ mod tgz_targets {
                 .file_options(file_options)
                 .logical_root("root")
                 .archives(options(1, 4096, 4096));
-            let mut source = DirectorySource::with_options(&tree.0, directory_options);
+            let mut source = DirectorySource::with_options(tree.path(), directory_options);
             let outcome = run(&mut source, &token_detector(), ScanOptions::default());
             assert_eq!(outcome.termination(), &SourceTermination::Completed);
             assert!(outcome.issues().is_empty(), "{:?}", outcome.issues());
@@ -1938,9 +1915,9 @@ mod tgz_targets {
 
     #[test]
     fn complete_directory_tgz_exclusions_apply_only_to_emitted_leaves() {
-        let tree = Tree::new();
+        let tree = TempTree::new("complete");
         fs::write(
-            tree.0.join("outer.tgz"),
+            tree.path().join("outer.tgz"),
             tar_gzip(&[("leaf.txt", b"token=A001")]),
         )
         .unwrap();
@@ -1950,7 +1927,7 @@ mod tgz_targets {
                 .logical_root("root")
                 .archives(options(1, 4096, 4096))
                 .exclude_paths(vec![ByteText::from(excluded)]);
-            let mut source = DirectorySource::with_options(&tree.0, directory_options);
+            let mut source = DirectorySource::with_options(tree.path(), directory_options);
             let outcome = run(&mut source, &token_detector(), ScanOptions::default());
             assert_eq!(outcome.termination(), &SourceTermination::Completed);
             assert_eq!(

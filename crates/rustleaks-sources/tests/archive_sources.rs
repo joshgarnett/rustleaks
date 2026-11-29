@@ -8,6 +8,7 @@ mod archive_frame;
 #[path = "../fuzz/support/archive_seeds.rs"]
 #[allow(dead_code, reason = "shared fuzz support; this binary uses part of it")]
 mod archive_seeds;
+mod support;
 
 use std::fs;
 use std::io::{self, Cursor, Read};
@@ -23,6 +24,7 @@ use rustleaks_sources::{
     DirectoryOptions, DirectorySource, FileOptions, LogicalPath, Source, SourceControl,
     SourceError, SourceEvent, SourceIssueKind, SourceStage,
 };
+use support::TempTree;
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -812,30 +814,24 @@ fn cancellation_is_observed_during_deflate_decoding() {
 
 #[test]
 fn directory_source_can_opt_into_archive_decoration() {
-    let unique = format!("rustleaks-archive-test-{}", std::process::id());
-    let root = std::env::temp_dir().join(unique);
-    fs::create_dir(&root).expect("create temporary directory");
-    fs::copy(fixture("files.zip"), root.join("files.zip")).expect("copy fixture");
+    let tree = TempTree::new("archive");
+    tree.write(
+        "files.zip",
+        fs::read(fixture("files.zip")).expect("read fixture"),
+    );
     let options = DirectoryOptions::default().archives(ArchiveOptions::default());
-    let mut source = DirectorySource::with_options(&root, options);
-    let result = collect(&mut source);
-    let _ = fs::remove_dir_all(&root);
-    let (fragments, issues) = result.expect("directory archive scan");
+    let mut source = DirectorySource::with_options(tree.path(), options);
+    let (fragments, issues) = collect(&mut source).expect("directory archive scan");
     assert_eq!(fragments.len(), 4);
     assert!(issues.is_empty());
 }
 
 #[test]
 fn directory_archive_paths_preserve_identity_and_remapped_roots() {
-    let unique = format!("rustleaks-archive-path-test-{}", std::process::id());
-    let root = std::env::temp_dir().join(unique);
-    fs::create_dir(&root).expect("create temporary directory");
-    fs::write(
-        root.join("files.tar"),
-        tar(&[("nested/item", b"value\n\n")]),
-    )
-    .expect("write synthetic archive");
-    let physical_root = LogicalPath::from_native(&root);
+    let tree = TempTree::new("archive-path");
+    let root = tree.path();
+    tree.write("files.tar", tar(&[("nested/item", b"value\n\n")]));
+    let physical_root = LogicalPath::from_native(root);
     let root_bytes = physical_root.normalized().as_bytes();
     #[cfg(windows)]
     // The completed outer path uses slashes, but the current TAR member keeps
@@ -844,7 +840,7 @@ fn directory_archive_paths_preserve_identity_and_remapped_roots() {
     let expected_windows_path = [root_bytes, br"/files.tar!nested\item"].concat();
     for (logical_root, expected_path) in [
         (
-            root.clone(),
+            root.to_path_buf(),
             [root_bytes, b"/files.tar!nested/item"].concat(),
         ),
         (
@@ -860,7 +856,7 @@ fn directory_archive_paths_preserve_identity_and_remapped_roots() {
         let options = DirectoryOptions::default()
             .archives(ArchiveOptions::default())
             .logical_root(&logical_root);
-        let mut source = DirectorySource::with_options(&root, options);
+        let mut source = DirectorySource::with_options(root, options);
         let (fragments, issues) = collect(&mut source).expect("directory archive scan");
         assert_eq!(fragments.len(), 1);
         assert!(issues.is_empty());
@@ -883,5 +879,4 @@ fn directory_archive_paths_preserve_identity_and_remapped_roots() {
         #[cfg(not(windows))]
         assert!(fragments[0].windows_file_path().is_empty());
     }
-    fs::remove_dir_all(root).expect("remove temporary directory");
 }
