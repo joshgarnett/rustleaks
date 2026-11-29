@@ -51,8 +51,9 @@ build:windows-aarch64-msvc --platforms=//platforms:windows_aarch64_msvc
 
 # Release artifacts use optimized, unstamped builds. Linux and macOS builds
 # also use whole-program link-time optimization in one code generation unit,
-# which makes the binary smaller and startup shorter. Windows builds do not
-# yet, because only the hosted release dry run links them. macOS binaries
+# which makes the binary smaller and startup shorter. Windows release builds
+# do not use it, because no Windows LTO build has been checked for
+# reproducibility. Only the hosted release dry run links them. macOS binaries
 # keep their Mach-O UUID (LC_UUID): dyld on recent macOS refuses to start an
 # executable linked against a recent SDK without one. The hermetic ld64.lld
 # derives the UUID from a hash of the output, so isolated builds stay byte
