@@ -4,19 +4,18 @@ mod archive_fuzz_seeds;
 mod artifacts;
 #[cfg(test)]
 mod cli_corpus;
+mod core_assets;
 mod fuzz_seeds;
 mod generate;
-mod native_assets;
-mod native_coverage_assets;
 pub(crate) mod private;
 mod support;
 mod tokenizer_assets;
 mod vet_inventory;
 
 pub(crate) use archive_fuzz_seeds::generate_archive_fuzz_seeds;
+pub(crate) use core_assets::generate as generate_core_assets;
 pub(crate) use fuzz_seeds::generate_regex_fuzz_seeds;
 pub(crate) use generate::{GENERATE_TARGETS, run as run_generate};
-pub(crate) use native_assets::generate as generate_rule_file_identity;
 #[cfg(test)]
 pub(crate) use support::WORKFLOWS;
 pub(crate) use support::{

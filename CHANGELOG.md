@@ -51,6 +51,12 @@ Check these changes before you upgrade:
   `source` field. Match it as `InvalidNativePredicate { .. }`. When the
   regex of a predicate does not compile, `source()` returns the regex
   error.
+- The provider and connection rule files lose two stale comment lines, so
+  `PROVIDER_RULES_V1_SHA256` and `CONNECTION_RULES_V1_SHA256` in
+  `rustleaks-core` change, and so does the identity of a policy that holds
+  either file. Review records made with the old identity report
+  `RecordState::StalePolicy`; review the findings again to renew them. The
+  rules and their findings do not change.
 - TAR members whose path is in a PAX extended header, such as paths longer
   than 100 bytes or paths that are not ASCII, are reported under their full
   path. Python's `tarfile`, bsdtar and Go write such paths. The file path

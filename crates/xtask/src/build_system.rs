@@ -10,7 +10,7 @@ use crate::REQUIRED_TARGETS;
 use crate::tooling::read_toml as parse_toml;
 
 pub(crate) fn check(root: &Path) -> Result<(), String> {
-    crate::tooling::generate_rule_file_identity(root, true)?;
+    crate::tooling::generate_core_assets(root, true)?;
     let bazel_ignore = fs::read_to_string(root.join(".bazelignore"))
         .map_err(|error| format!("cannot read .bazelignore: {error}"))?;
     check_bazel_ignore(&bazel_ignore)?;

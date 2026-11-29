@@ -2163,15 +2163,10 @@ fn byte_provider_predicate_comparator_participates_in_exact_policy_identity() {
         r#"entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }"#;
     let replacement =
         r#"entropy = { algorithm = "byte-shannon-f64-v1", reject = "le", threshold = 3.5 }"#;
-    assert_eq!(
-        PROVIDER_RULES_V1
-            .split("# Maintained additional coverage;")
-            .next()
-            .unwrap()
-            .matches(original)
-            .count(),
-        6
-    );
+    // The first rule with this comparator is the first byte entropy rule.
+    let first = PROVIDER_RULES_V1.find(original).unwrap();
+    let rule = &PROVIDER_RULES_V1[PROVIDER_RULES_V1[..first].rfind("[[rules]]").unwrap()..first];
+    assert!(rule.contains(&format!("id = \"{}\"", NATIVE_BYTE_IDS[0])));
     let changed = PROVIDER_RULES_V1.replacen(original, replacement, 1);
     let (_, identity) = NativePolicy::builder()
         .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
