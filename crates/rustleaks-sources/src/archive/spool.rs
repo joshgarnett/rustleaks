@@ -13,7 +13,7 @@
 use std::fs::{File, OpenOptions};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::stream::{Budget, Failure, INPUT_BUFFER, ReadErrors};
 use crate::Cancellation;
@@ -56,9 +56,10 @@ impl TempFile {
         }))
     }
 
-    /// Creates the file in the system temporary folder.
+    /// Creates the file in the system temporary folder: `TMPDIR` on Unix,
+    /// `TMP` or `TEMP` on Windows.
     pub(crate) fn create_in_temp_dir() -> io::Result<Self> {
-        Self::create(&temp_dir())
+        Self::create(&std::env::temp_dir())
     }
 
     pub(crate) const fn file(&self) -> &File {
@@ -72,11 +73,6 @@ impl TempFile {
     pub(crate) fn into_file(self) -> File {
         self.file
     }
-}
-
-/// The system temporary folder: `TMPDIR` on Unix, `TMP` or `TEMP` on Windows.
-fn temp_dir() -> PathBuf {
-    std::env::temp_dir()
 }
 
 /// Returns 64 unpredictable bits from the standard library's random hash keys.
@@ -130,10 +126,9 @@ fn finish_create(file: File, _path: &Path) -> io::Result<TempFile> {
     Ok(TempFile { file })
 }
 
-// No supported target compiles this branch: every supported target is Unix
-// or Windows. It keeps the crate buildable elsewhere, without promising
-// owner-only creation permissions. The shared non-Windows finish_create
-// unlinks the file after opening. No test covers this creation path.
+// Targets other than Unix and Windows, which are not supported, still
+// build. There the file has the default permissions, and the shared
+// non-Windows finish_create unlinks it after opening.
 #[cfg(not(any(unix, windows)))]
 fn open_new(path: &Path) -> io::Result<File> {
     OpenOptions::new()

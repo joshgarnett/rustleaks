@@ -96,8 +96,7 @@ fn native_path_bytes(path: &Path) -> Vec<u8> {
     result
 }
 
-// No supported target compiles this branch: every supported target is Unix
-// or Windows. It stays so the crate still builds on other targets.
+// Targets other than Unix and Windows, which are not supported, still build.
 #[cfg(not(any(unix, windows)))]
 fn native_path_bytes(path: &Path) -> Vec<u8> {
     path.to_string_lossy().into_owned().into_bytes()
