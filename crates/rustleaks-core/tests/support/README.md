@@ -16,10 +16,14 @@ tests in `crates/rustleaks-core/tests/` include these files.
 
 ## Coverage data
 
-Each JSON file holds hand-written cases for rules in the Rustleaks rule files. No
-generator writes them. Change a file by hand, in the same change as the rule
-it covers, and write each expected value from the rule source, not from
-scanner output.
+Each JSON file holds cases for rules in the Rustleaks rule files. The files
+came from a script that is not in the repository, and no generator or check
+in the repository writes them. Inputs and most expected values are base64.
+
+A rule change that alters an expected value updates the affected records in
+the same change as the rule. Work out each new value from the rule source and
+keep the base64 encoding. Never regenerate expected values from scanner
+output.
 
 | File | Read by |
 | --- | --- |
