@@ -240,8 +240,8 @@ pub fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Error>> {
     let start = Instant::now();
     let config = crate::gitleaks_config()?;
     let compile_ns = elapsed(start)?;
-    if config.rules().len() != crate::GITLEAKS_RULES
-        || crate::rule_fingerprint(&config) != crate::GITLEAKS_CONFIG_FINGERPRINT
+    if config.rules().len() != crate::gitleaks_rules().rules
+        || crate::rule_fingerprint(&config) != crate::gitleaks_rules().fingerprint
     {
         return Err("fragment default configuration differs from the gitleaks.toml rules".into());
     }
@@ -257,14 +257,14 @@ pub fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Error>> {
         DEFAULT_CONFIG_BYTES,
     );
     compile.outcome_fnv1a64 = fingerprint(rule_ids.as_bytes());
-    compile.counts["rules"] = json!(crate::GITLEAKS_RULES);
+    compile.counts["rules"] = json!(crate::gitleaks_rules().rules);
     let start = Instant::now();
     let detector = Engine::builder(config).build()?;
     let mut build = phase(
         "engine-construction",
         1,
         elapsed(start)?,
-        crate::GITLEAKS_RULES as u64,
+        crate::gitleaks_rules().rules as u64,
         "compiled-rules",
         DEFAULT_CONFIG_BYTES,
         DEFAULT_CONFIG_BYTES,

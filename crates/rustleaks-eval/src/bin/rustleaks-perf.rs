@@ -36,19 +36,6 @@ use serde::Serialize;
 
 const SCHEMA_VERSION: u32 = 2;
 const MEASUREMENT_SCOPE: &str = "standard-v1-includes-verification";
-/// Rule entries in every built-in rule file, which a `rustleaks` scan and
-/// `ConfigLoader::new().load_default()` use by default: 222 in
-/// `gitleaks.toml`, 3 in `rustleaks-extra-v1`, 303 in
-/// `rustleaks-providers-v1` and 19 in `rustleaks-connections-v1`.
-const DEFAULT_RULES: usize = 547;
-/// Byte length of the four built-in rule files together.
-const DEFAULT_RULE_BYTES: u64 = 739_792;
-/// `rule_fingerprint` of the built-in rules in report order.
-const DEFAULT_CONFIG_FINGERPRINT: u64 = 0x15e6_ae4b_8b6c_4ebe;
-/// Rules in `gitleaks.toml` alone, without the Rustleaks rule files.
-const GITLEAKS_RULES: usize = 222;
-/// `rule_fingerprint` of the rules in `gitleaks.toml`.
-const GITLEAKS_CONFIG_FINGERPRINT: u64 = 0xbba0_f636_d5a0_2d49;
 const DEFAULT_INPUT_BYTES: usize = 1_048_576;
 const HOSTILE_INPUT_BYTES: usize = 262_144;
 const SOURCE_FILES: usize = 64;
@@ -437,6 +424,77 @@ fn gitleaks_config() -> Result<CompiledConfig, ConfigError> {
     ConfigLoader::new()
         .with_default_config(rustleaks_core::config::DEFAULT_CONFIG)
         .load_default()
+}
+
+/// The rules that rule file text declares, read without the configuration
+/// loader, so the compile workloads can check what the loader built.
+struct DeclaredRules {
+    /// The number of `[[rules]]` tables.
+    rules: usize,
+    /// The byte length of the rule files together.
+    bytes: u64,
+    /// The `rule_fingerprint` of the declared rule IDs in file order. For the
+    /// built-in rules, file order is report order.
+    fingerprint: u64,
+}
+
+impl DeclaredRules {
+    fn of(files: &[&str]) -> Self {
+        let mut rules = 0;
+        let mut fingerprint = FNV_OFFSET;
+        for id in files.iter().flat_map(|text| declared_rule_ids(text)) {
+            rules += 1;
+            fingerprint = fnv_extend(fingerprint, id.as_bytes());
+            fingerprint = fnv_extend(fingerprint, &[0]);
+        }
+        Self {
+            rules,
+            bytes: files.iter().map(|text| text.len() as u64).sum(),
+            fingerprint,
+        }
+    }
+}
+
+/// The `id` of each `[[rules]]` table in rule file text, in file order. The
+/// built-in rule files write each ID on its own line as a basic or literal
+/// TOML string.
+fn declared_rule_ids(text: &str) -> Vec<&str> {
+    let mut ids = Vec::new();
+    let mut in_rule = false;
+    for line in text.lines() {
+        if line.starts_with('[') {
+            in_rule = line == "[[rules]]";
+        } else if in_rule && let Some(value) = line.strip_prefix("id = ") {
+            let id = ["\"", "'''", "'"]
+                .iter()
+                .find_map(|quote| value.strip_prefix(quote)?.strip_suffix(quote))
+                .unwrap_or_else(|| panic!("unexpected rule ID form {value}"));
+            ids.push(id);
+            in_rule = false;
+        }
+    }
+    ids
+}
+
+/// Every built-in rule file, which a `rustleaks` scan and
+/// `ConfigLoader::new().load_default()` use by default.
+fn default_rules() -> &'static DeclaredRules {
+    static RULES: LazyLock<DeclaredRules> = LazyLock::new(|| {
+        DeclaredRules::of(&[
+            rustleaks_core::config::DEFAULT_CONFIG,
+            rustleaks_core::native::EXTRA_RULES_V1,
+            rustleaks_core::native::PROVIDER_RULES_V1,
+            rustleaks_core::native::CONNECTION_RULES_V1,
+        ])
+    });
+    &RULES
+}
+
+/// The rules in `gitleaks.toml` alone, without the Rustleaks rule files.
+fn gitleaks_rules() -> &'static DeclaredRules {
+    static RULES: LazyLock<DeclaredRules> =
+        LazyLock::new(|| DeclaredRules::of(&[rustleaks_core::config::DEFAULT_CONFIG]));
+    &RULES
 }
 
 /// The text of the four built-in rule files in load order. Workloads that
@@ -1087,19 +1145,18 @@ fn expected(id: &str) -> Expected {
     let empty = fnv_extend(FNV_OFFSET, &0u64.to_le_bytes());
     match id {
         "default-compile" => Expected::new(
-            DEFAULT_RULE_BYTES,
-            DEFAULT_RULES as u64,
+            default_rules().bytes,
+            default_rules().rules as u64,
             0,
-            DEFAULT_CONFIG_FINGERPRINT,
-            "547 compiled built-in rules",
+            default_rules().fingerprint,
+            "every rule that the built-in rule files declare, compiled",
         ),
         "gitleaks-compile" => Expected::new(
-            // The byte length of `gitleaks.toml`.
-            100_568,
-            GITLEAKS_RULES as u64,
+            gitleaks_rules().bytes,
+            gitleaks_rules().rules as u64,
             0,
-            GITLEAKS_CONFIG_FINGERPRINT,
-            "222 compiled gitleaks.toml rules",
+            gitleaks_rules().fingerprint,
+            "every rule that gitleaks.toml declares, compiled",
         ),
         "default-no-keyword-1-kib" => Expected::new(
             1_024,
@@ -1346,6 +1403,21 @@ mod tests {
             let (_, metric) = run_workload(id, 1).expect("performance workload");
             validate_metric(id, &metric, expected(id)).expect("performance invariant");
         }
+    }
+
+    #[test]
+    fn declared_rule_ids_read_only_rule_tables() {
+        let text = "title = \"t\"\n\n[[rules]]\nid = \"first\"\n\n[[rules.allowlists]]\nid = \"not-a-rule\"\n\n[[rules]]\ndescription = \"d\"\nid = \"second\"\n\n[allowlist]\nid = \"global\"\n";
+        assert_eq!(declared_rule_ids(text), ["first", "second"]);
+        let declared = DeclaredRules::of(&[text, "[[rules]]\nid = '''third'''\n"]);
+        assert_eq!(declared.rules, 3);
+        assert_eq!(declared.bytes, text.len() as u64 + 27);
+        let mut fingerprint = FNV_OFFSET;
+        for id in ["first", "second", "third"] {
+            fingerprint = fnv_extend(fingerprint, id.as_bytes());
+            fingerprint = fnv_extend(fingerprint, &[0]);
+        }
+        assert_eq!(declared.fingerprint, fingerprint);
     }
 
     #[test]

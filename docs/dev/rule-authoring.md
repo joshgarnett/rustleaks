@@ -469,18 +469,11 @@ Never change a label to improve a detector result. See the
 
 ### Performance values
 
-The `default-compile` performance workload compiles every built-in rule. Any
-edit to a rule file changes its expected values: `DEFAULT_RULES`, `DEFAULT_RULE_BYTES` and
-`DEFAULT_CONFIG_FINGERPRINT` in `crates/rustleaks-eval/src/bin/rustleaks-perf.rs`,
-and the `default-compile` entry of `PERF_INVARIANTS` in
-`crates/xtask/src/performance/mod.rs`. Work out the rule count, the byte
-length and the rule ID hash from the rule files, never from the runner
-output. The xtask test
-`compile_invariants_describe_the_built_in_rule_files` reads the files and
-checks both places.
-A change to `gitleaks.toml` also changes `GITLEAKS_RULES`,
-`GITLEAKS_CONFIG_FINGERPRINT` and the `gitleaks-compile` entry, which the
-same test checks.
+The `default-compile` and `gitleaks-compile` workloads of the benchmark
+runner compile the built-in rules. They check the rule count, the byte
+length and a hash of the rule IDs against values that the runner reads from
+the rule file text at run time, not from the configuration loader. A rule
+file edit needs no update to them. `just test` runs both workloads.
 
 ### Notes for each rule file
 

@@ -104,14 +104,14 @@ pub(super) fn run(id: &str, iterations: usize) -> Fallible<Vec<Phase>> {
         DEFAULT_CONFIG_BYTES,
     );
     compile.outcome_fnv1a64.clone_from(&rule_ids);
-    compile.counts["rules"] = json!(crate::GITLEAKS_RULES);
+    compile.counts["rules"] = json!(crate::gitleaks_rules().rules);
     let start = Instant::now();
     let detector = Engine::builder(config).build()?;
     let mut construction = phase(
         "engine-construction",
         1,
         elapsed(start)?,
-        crate::GITLEAKS_RULES as u64,
+        crate::gitleaks_rules().rules as u64,
         "compiled-rules",
         DEFAULT_CONFIG_BYTES,
         DEFAULT_CONFIG_BYTES,

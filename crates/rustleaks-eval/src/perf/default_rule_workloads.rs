@@ -578,8 +578,8 @@ fn input_fingerprint(scans: &[Scan]) -> String {
 
 fn ensure_default_rules(config: &CompiledConfig) -> Fallible<()> {
     ensure(
-        config.rules().len() == crate::GITLEAKS_RULES
-            && crate::rule_fingerprint(config) == crate::GITLEAKS_CONFIG_FINGERPRINT,
+        config.rules().len() == crate::gitleaks_rules().rules
+            && crate::rule_fingerprint(config) == crate::gitleaks_rules().fingerprint,
         "default configuration differs from the gitleaks.toml rules",
     )
 }

@@ -340,7 +340,11 @@ impl Fixture {
             config: String::from_utf8(crate::default_rule_text().to_vec())?,
             expected: Vec::new(),
             control_fingerprint: positive.then_some(0x58e4_f5aa_b1da_7b3f),
-            expected_rules: if positive { 1 } else { crate::DEFAULT_RULES },
+            expected_rules: if positive {
+                1
+            } else {
+                crate::default_rules().rules
+            },
             depth: 0,
             decoded_bytes: 0,
             keyword_count: match id {
@@ -496,8 +500,8 @@ pub fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Error>> {
     if config.rules().len() != fixture.expected_rules {
         return Err("representative compiled-rule count differs".into());
     }
-    if fixture.expected_rules == crate::DEFAULT_RULES
-        && super::rule_fingerprint(&config) != crate::DEFAULT_CONFIG_FINGERPRINT
+    if fixture.expected_rules == crate::default_rules().rules
+        && super::rule_fingerprint(&config) != crate::default_rules().fingerprint
     {
         return Err("representative default compiled rules differ from the built-in rules".into());
     }
