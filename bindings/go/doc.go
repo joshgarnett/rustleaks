@@ -38,7 +38,8 @@
 // [WithDecodeDepth], [WithBase64Mode], [WithAllowComments], [WithRedaction]
 // and [WithBudget] work in both places: on New they set the engine default,
 // and on a scan they change that scan only. A bad option value makes New or
-// the scan return an error before the library runs.
+// the scan return an error that wraps [ErrInvalidOption] before the library
+// runs.
 //
 // Three defaults differ from the rustleaks command:
 //

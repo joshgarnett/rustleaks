@@ -14,6 +14,20 @@ import (
 // engine of the parent process there.
 var ErrClosed = errors.New("rustleaks: engine is closed")
 
+// ErrInvalidOption is what the error for a bad option value wraps, such as
+// a negative decode depth or a path over 32,768 bytes. [New] and the scans
+// return it before the library runs. Test for it with [errors.Is]. The
+// message names the option and the value.
+var ErrInvalidOption = errors.New("rustleaks: invalid option")
+
+// optionError is the error for a bad option value. It wraps
+// ErrInvalidOption and keeps its own message.
+type optionError struct{ message string }
+
+func (e *optionError) Error() string { return e.message }
+
+func (e *optionError) Unwrap() error { return ErrInvalidOption }
+
 // ErrInputTooLarge is what an [*InputTooLargeError] wraps. Test for it with
 // [errors.Is]. See [WithMaxInputBytes].
 var ErrInputTooLarge = errors.New("rustleaks: input is larger than the input limit")

@@ -263,8 +263,10 @@ case errors.As(err, &configErr):
 	fmt.Println("the configuration failed:", configErr.Kind)
 case errors.As(err, &libraryErr):
 	fmt.Println("the native library failed:", libraryErr.Kind)
-default:
+case errors.Is(err, rustleaks.ErrInvalidOption):
 	fmt.Println("an option is wrong:", err)
+default:
+	fmt.Println("the call failed:", err)
 }
 ```
 
@@ -362,6 +364,7 @@ for how budgets behave in the engine.
 | `*IncompleteError` | A scan stopped early. `Termination` says why: `TerminationCancelled`, `TerminationDeadline`, `TerminationBudget` or `TerminationOther`. For a budget, `Budget`, `Limit`, `Consumed` and `Requested` say which budget ran out, its limit, what the scan used and what the next step asked for. `Usage` is what the scan used. |
 | `*InputTooLargeError` | The input is longer than the input limit. `Size` is the input length and `Limit` the limit, both in bytes. It wraps `ErrInputTooLarge`, so `errors.Is(err, rustleaks.ErrInputTooLarge)` is true. |
 | `ErrClosed` | The engine is closed, or the process is a child that a fork made from a process with engines. |
+| `ErrInvalidOption` | An option has a bad value, such as a negative decode depth or a path over 32,768 bytes. `New` or the scan returns it before the library runs. The message names the option and the value. |
 | `*LibraryError` | The native library failed. `Kind`, a `LibraryErrorKind`, says how: `LibraryLoad` (it could not be found, extracted or loaded, or lacks an export), `LibraryVersion` (its version or ABI number differs from the package), `LibraryEngine` (it could not build or use an engine, for example because a thread could not start) or `LibraryPanic` (it caught an internal panic). |
 
 A scan stopped by its context gives an error where

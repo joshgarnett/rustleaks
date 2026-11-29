@@ -442,9 +442,12 @@ func TestBadArgumentsFailBeforeTheLibrary(t *testing.T) {
 		"WithBudget(-1, 1)":    WithBudget(-1, 1),
 		"WithDecodeDepth(-10)": WithDecodeDepth(-10),
 	} {
-		if e, err := New(opt); err == nil {
+		e, err := New(opt)
+		if err == nil {
 			e.Close()
 			t.Errorf("New(%s) succeeded", name)
+		} else if !errors.Is(err, ErrInvalidOption) {
+			t.Errorf("New(%s): %v, want ErrInvalidOption", name, err)
 		}
 	}
 	e := markerEngine(t)
@@ -455,13 +458,19 @@ func TestBadArgumentsFailBeforeTheLibrary(t *testing.T) {
 		"WithRedaction(200)":  WithRedaction(200),
 		"WithBudget(9, 0)":    WithBudget(9, 0),
 	} {
-		if _, err := e.ScanString(context.Background(), "MARK-ABCD", opt); err == nil {
-			t.Errorf("scan with %s succeeded", name)
+		if _, err := e.ScanString(context.Background(), "MARK-ABCD", opt); !errors.Is(err, ErrInvalidOption) {
+			t.Errorf("scan with %s: %v, want ErrInvalidOption", name, err)
 		}
 	}
+	// The error keeps the message that names the option, and every bad
+	// option is in it.
+	_, err := New(WithDecodeDepth(-1), WithRedaction(101))
+	if want := "rustleaks: WithDecodeDepth: -1 is negative\nrustleaks: WithRedaction: 101 is not between 0 and 100"; err == nil || err.Error() != want {
+		t.Errorf("two bad options: %v, want %q", err, want)
+	}
 	var nilContext context.Context
-	if _, err := e.ScanString(nilContext, "MARK-ABCD"); err == nil {
-		t.Error("scan with a nil context succeeded")
+	if _, err := e.ScanString(nilContext, "MARK-ABCD"); err == nil || errors.Is(err, ErrInvalidOption) {
+		t.Errorf("scan with a nil context: %v", err)
 	}
 	if called {
 		t.Error("a bad argument reached the library")

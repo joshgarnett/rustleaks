@@ -145,7 +145,7 @@ type detectionSettings struct {
 }
 
 func (d *detectionSettings) fail(format string, args ...any) {
-	d.errs = append(d.errs, fmt.Errorf("rustleaks: "+format, args...))
+	d.errs = append(d.errs, &optionError{"rustleaks: " + fmt.Sprintf(format, args...)})
 }
 
 type engineSettings struct {

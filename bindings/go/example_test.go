@@ -361,8 +361,10 @@ func Example_errors() {
 		fmt.Println("the configuration failed:", configErr.Kind)
 	case errors.As(err, &libraryErr):
 		fmt.Println("the native library failed:", libraryErr.Kind)
-	default:
+	case errors.Is(err, rustleaks.ErrInvalidOption):
 		fmt.Println("an option is wrong:", err)
+	default:
+		fmt.Println("the call failed:", err)
 	}
 	// Output:
 	// the engine is closed

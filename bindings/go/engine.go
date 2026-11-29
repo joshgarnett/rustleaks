@@ -44,8 +44,8 @@ type Engine struct {
 // New prepares rule matchers and indexes, so call it once and share the engine. Options
 // apply in order: a later option of the same kind replaces an earlier one,
 // except that [WithRules] options add up. A bad option value, such as a
-// negative decode depth, makes New return an error before the library is
-// loaded.
+// negative decode depth, makes New return an error that wraps
+// [ErrInvalidOption] before the library is loaded.
 //
 // New returns a [*ConfigError] when the configuration or the rule
 // selection fails, and a [*LibraryError] when the native library cannot be
@@ -303,7 +303,8 @@ func (e *Engine) Close() error {
 // whether the engine is closed, and whether ctx is done. Then it waits for
 // a free worker.
 //
-// A bad option value or a nil ctx returns an error. An input longer than
+// A bad option value returns an error that wraps [ErrInvalidOption], and a
+// nil ctx returns an error. An input longer than
 // the engine's input limit returns an [*InputTooLargeError], which wraps
 // [ErrInputTooLarge], and a closed engine returns [ErrClosed]. The scan
 // stops early when ctx is cancelled or its deadline passes, and then
