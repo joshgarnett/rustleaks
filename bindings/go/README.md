@@ -17,7 +17,7 @@ version you install.
 ## Install
 
 ```sh
-go get github.com/joshgarnett/rustleaks-go@v0.3.0-alpha.2
+go get github.com/joshgarnett/rustleaks-go@v0.3.0-alpha.3
 ```
 
 Pin the version as above. `go get` without a version also gives this

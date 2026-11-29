@@ -10,8 +10,9 @@ comments written for Gitleaks. If you use Gitleaks now, start with
 
 ## Status
 
-The current release is 0.3.0-alpha.2, a pre-release of 0.3.0. It improves
-the Go and Python packages that 0.3.0-alpha.1 added. The current stable
+The current release is 0.3.0-alpha.3, a pre-release of 0.3.0. It adds the
+first Node.js package and changes the Go and Python packages to return a
+result with the findings and what the scan used. The current stable
 release is 0.2.0, which Homebrew and Scoop install. Rustleaks keeps
 commands, flags, configuration files, ignore files, baselines, allow
 comments, report fields and exit codes working. A release that removes or
