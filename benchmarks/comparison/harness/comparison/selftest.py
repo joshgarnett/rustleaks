@@ -2,6 +2,7 @@
 # is used. Fake scanners written below emulate each family's command line and
 # report format well enough to drive the whole harness.
 
+import argparse
 import collections
 import contextlib
 import io
@@ -26,6 +27,7 @@ from comparison.common import (
 )
 from comparison.cli import main_normalize, main_parser
 from comparison import measure as measure_module, run as run_module
+from comparison.lanes import lanes_variants
 from comparison.manifests import (
     manifest_load_tools, manifest_load_workloads, manifest_target_config, workload_target,
 )
@@ -50,7 +52,7 @@ if args[:1] in (['version'], ['--version']):
     print('fake-' + FAMILY + ' 0.0.0')
     sys.exit(0)
 if args[:2] == ['dir', '--help']:
-    print('--native-pack --complete-profile' if FAMILY == 'rustleaks' else 'help')
+    print('--complete-profile --jobs' if FAMILY == 'rustleaks' else 'help')
     sys.exit(0)
 if args[:3] == ['config', 'show', 'ids']:
     print('rule-a\nrule-b')
@@ -358,6 +360,16 @@ def selftest_adapters():
     default = ' '.join(adapter_invocation(rustleaks, 'dir', '/t', '/r.json', {}, inputs)['argv'])
     selftest_check('--jobs 1' in one and '--jobs 4' in four and '--complete-profile' not in four
                    and '--jobs' not in default, 'Rustleaks builds with --jobs set threads with --jobs')
+    profile_on = adapter_invocation(rustleaks, 'dir', '/t', '/r.json', {'profile': True, 'threads': 4}, inputs)
+    profile_off = adapter_invocation(rustleaks, 'dir', '/t', '/r.json', {'profile': False, 'threads': 4}, inputs)
+    selftest_check('/p4' in profile_on['argv'] and '--jobs' not in profile_on['argv']
+                   and ' '.join(profile_off['argv']).endswith('--jobs 4'),
+                   'the profile lane sets threads with a profile when on and with --jobs when off')
+    options = argparse.Namespace(shared_threads=[1, 4])
+    variants = [variant for variant, _, _, _ in lanes_variants('rustleaks-profile', options, rustleaks)]
+    selftest_check(variants == ['profile-off.t1', 'profile-on.t1', 'profile-off.t4', 'profile-on.t4']
+                   and not list(lanes_variants('rustleaks-profile', options, {'adapter': 'gitleaks'})),
+                   'the profile lane has each shared thread count with the profile off and on, for Rustleaks only')
     selftest_check(adapter_auto_loaded('gitleaks', ['.gitleaks.toml', '.gitleaksignore'], True) == ['.gitleaksignore']
                    and adapter_auto_loaded('betterleaks-v2', ['.gitleaks.toml'], False) == [],
                    'root configuration files are matched to the tools that load them')
@@ -501,7 +513,7 @@ def selftest_end_to_end():
             'path': 'synthetic/tree', 'size': {'bytes': len(content), 'files': 1, 'commits': 0},
             'labels': 'synthetic/labels.jsonl', 'tuned': True}]})
         output = os.path.join(directory, 'run-dir')
-        options = selftest_options(base, output=output, lanes='defaults,threads,features,shared-rules,rustleaks-2x2',
+        options = selftest_options(base, output=output, lanes='defaults,threads,features,shared-rules,rustleaks-profile',
                                    modes='dir', threads='1,2', shared_threads='1', warmups='1', runs='2')
         selftest_check(run_command(options) == 0, 'dir run completes')
         run = read_json(os.path.join(output, 'run.json'))
@@ -515,6 +527,10 @@ def selftest_end_to_end():
             if cell['adapter'] == 'kingfisher':
                 selftest_check('--no-validate' in argv and ('--git-history' in argv) == (cell['mode'] == 'dir'),
                                'Kingfisher validation off and history off in dir mode')
+            if cell['adapter'] == 'rustleaks' and cell['lane'] in ('threads', 'rustleaks-profile'):
+                profile = cell['settings'].get('profile', False)
+                selftest_check(('--complete-profile' in argv) == profile and ('--jobs' in argv) != profile,
+                               'Rustleaks gets --jobs, or --complete-profile in a profile-on cell: %s' % cell['cell_id'])
             for flag in cell.get('flags') or []:
                 selftest_check(flag['reason'], 'every flag has a reason')
         samples = read_jsonl(os.path.join(output, 'samples.jsonl'))
@@ -522,7 +538,7 @@ def selftest_end_to_end():
         selftest_check(cold and all(row['phase'] == 'measured' for row in cold), 'cold cells have no warmups')
         selftest_check(all(row['status'] == 'ok' for row in samples), 'every sample is ok')
         report = open(os.path.join(output, 'report.md'), encoding='utf-8').read()
-        for heading in ('## Host', '## Tools', '## Lane: defaults', '## Lane: rustleaks-2x2', '## Disclosure',
+        for heading in ('## Host', '## Tools', '## Lane: defaults', '## Lane: rustleaks-profile', '## Disclosure',
                         '### Flags that are not tool defaults', '## Identity agreement', '## Quality against labels'):
             selftest_check(heading in report, 'report has ' + heading)
         selftest_check('page cache is not purged' in report, 'report states the page cache limit')

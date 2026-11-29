@@ -305,7 +305,7 @@ lists the first 1,000 rows of each list; `score.json` has every row.
 | `threads` | Defaults | 1, 4 and all cores | Each tool's own thread setting |
 | `features` | Defaults | 4 | Decode depth 0 and 5 with archives off, then decode depth 5 with archive depth 8; Kingfisher with dedup on and off |
 | `shared-rules` | 5 synthetic rules loaded into every tool | 1 and 4 | Decode and archive depth 0; Kingfisher dedup off |
-| `rustleaks-2x2` | Rustleaks only, with every built-in rule. Its cells without the Rustleaks rule files are reported as unsupported, because current builds cannot turn them off. | 1 and 4 | `--complete-profile` on and off |
+| `rustleaks-profile` | Rustleaks only, with every built-in rule | 1 and 4 | `--complete-profile` off and on. With the profile off, threads are set with `--jobs`. |
 
 Only the `defaults` lane gets cold cells unless `--cold-lanes` adds more.
 

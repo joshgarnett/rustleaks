@@ -23,7 +23,7 @@ def main_parser():
     run.add_argument('--workload', action='append', help='only this workload id; repeatable')
     run.add_argument('--modes', default='dir,git', help='comma list of dir, git')
     run.add_argument('--threads', default='1,4,all', help='threads lane values; "all" means every logical CPU')
-    run.add_argument('--shared-threads', default='1,4', help='thread values for the shared rules and Rustleaks 2x2 lanes')
+    run.add_argument('--shared-threads', default='1,4', help='thread values for the shared rules and Rustleaks profile lanes')
     run.add_argument('--features-threads', default='4', help='threads in the features lane, or "default"')
     run.add_argument('--decode-depths', default='0,5', help='decode depths in the features lane')
     run.add_argument('--archive-depth-on', type=int, default=8, help='archive depth when archives are on')

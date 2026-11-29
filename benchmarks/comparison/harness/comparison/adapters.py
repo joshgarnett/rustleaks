@@ -11,8 +11,6 @@ from comparison_support import sha256_bytes
 from comparison.common import json_bytes, run_text, sha256_text
 
 
-RUSTLEAKS_PACKS = ('rustleaks-extra-v1', 'rustleaks-providers-v1', 'rustleaks-connections-v1')
-
 # Synthetic shapes only. No capture groups, so the secret is the whole match
 # for every tool. ASCII only, so every regex engine reads them the same way.
 SHARED_RULES = [
@@ -50,8 +48,8 @@ ADAPTER_FACTS = {
             'dir mode skips .git folders, like Gitleaks.',
             'git mode runs the system git log -p and scans added lines of each patch.',
             'Files are read in pieces of about 100,000 bytes unless --complete-profile is set; with a profile each file is read whole.',
-            'Native rule packs and --complete-profile exist only in builds after 0.1.0-alpha.9.',
-            'The native packs are ported from rule sources that Kingfisher also bundles, most of them Betterleaks-derived, so pack results and Kingfisher results are not independent.',
+            '--complete-profile exists only in builds after 0.1.0-alpha.9. Builds from 0.2.0 on always scan with every built-in rule.',
+            'The Rustleaks rule files are ported from rule sources that Kingfisher also bundles, most of them Betterleaks-derived, so their results and Kingfisher results are not independent.',
             'Threads: builds with --jobs get --jobs N in every thread cell. In older builds, cells with 1 thread run the default runner with no profile, and cells with more threads use a generated profile.',
         ]},
     'gitleaks': {
@@ -158,12 +156,6 @@ def adapter_probe(tool, env):
         if name == 'rustleaks':
             code, out, err = run_text([binary, 'dir', '--help'], env=env)
             text = out + err
-            if '--native-pack' in text:
-                probe['capabilities'].append('native-packs')
-            elif '--complete-profile' in text:
-                # Builds without --native-pack that have --complete-profile
-                # always scan with every built-in rule.
-                probe['capabilities'].append('builtin-rules')
             if '--complete-profile' in text:
                 probe['capabilities'].append('complete-profile')
             if '--jobs' in text:
@@ -224,17 +216,6 @@ def adapter_invocation(tool, mode, target, report, settings, inputs):
             flag(['--max-archive-depth', str(archive)], 'explicit archive depth for this lane', 'lane')
         if name == 'rustleaks':
             capabilities = tool.get('probe', {}).get('capabilities', [])
-            if settings.get('packs'):
-                if 'native-packs' in capabilities:
-                    for pack in RUSTLEAKS_PACKS:
-                        flag(['--native-pack', pack], 'Rustleaks 2x2 lane: packs on', 'lane')
-                elif 'builtin-rules' in capabilities:
-                    flags.append({'flag': '(none)', 'kind': 'lane',
-                                  'reason': 'Rustleaks 2x2 lane: this build always uses every built-in rule'})
-                else:
-                    return {'unsupported': 'binary has no built-in rule packs'}
-            elif 'builtin-rules' in capabilities and 'packs' in settings:
-                return {'unsupported': 'this build cannot turn its built-in rules off'}
             workers = None
             if settings.get('profile'):
                 workers = threads or 1
@@ -252,7 +233,7 @@ def adapter_invocation(tool, mode, target, report, settings, inputs):
                     return {'unsupported': 'binary has no --complete-profile option'}
                 if workers > 64:
                     return {'unsupported': '--complete-profile allows at most 64 workers'}
-                reason = ('Rustleaks 2x2 lane: complete profile on' if settings.get('profile')
+                reason = ('Rustleaks profile lane: complete profile on' if settings.get('profile')
                           else 'threads lane: workers=%d through a generated profile' % workers)
                 flag(['--complete-profile', inputs['profile'](workers)],
                      reason + '; the profile also reads each file whole and sets high limits', 'lane')

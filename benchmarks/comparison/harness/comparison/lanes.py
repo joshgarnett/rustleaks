@@ -4,14 +4,14 @@
 # state. Cells in the same group are compared with each other.
 
 
-LANES = ('defaults', 'threads', 'features', 'shared-rules', 'rustleaks-2x2')
+LANES = ('defaults', 'threads', 'features', 'shared-rules', 'rustleaks-profile')
 
 LANE_PURPOSE = {
     'defaults': 'Each tool exactly as shipped: default rules, threads, decode, archive and dedup settings. Validation off.',
     'threads': 'Default rules with the same thread count for every tool, through each tool\'s own mechanism.',
     'features': 'Default rules with the same decode and archive depths for every tool; archives off, then on; Kingfisher dedup on and off.',
     'shared-rules': 'A small common synthetic rule set loaded into every tool, fixed depths, 1 and 4 threads.',
-    'rustleaks-2x2': 'Rustleaks only: native packs on or off times --complete-profile on or off, 1 and 4 workers.',
+    'rustleaks-profile': 'Rustleaks only: --complete-profile off and on, with each shared thread count.',
 }
 
 
@@ -44,23 +44,18 @@ def lanes_variants(lane, options, tool):
             if adapter == 'kingfisher':
                 settings['dedup'] = False
             yield 'rules-t%d' % threads, None, 'rules-t%d' % threads, settings
-    elif lane == 'rustleaks-2x2':
+    elif lane == 'rustleaks-profile':
         if adapter != 'rustleaks':
             return
         for threads in options.shared_threads:
-            for packs in (False, True):
-                for profile in (False, True):
-                    if threads != 1 and not profile:
-                        continue
-                    variant = 'packs-%s.profile-%s.t%d' % ('on' if packs else 'off', 'on' if profile else 'off', threads)
-                    settings = {'packs': packs, 'profile': profile}
-                    if profile:
-                        settings['threads'] = threads
-                    yield variant, None, 'all', settings
+            for profile in (False, True):
+                variant = 'profile-%s.t%d' % ('on' if profile else 'off', threads)
+                yield variant, None, 'all', {'profile': profile, 'threads': threads}
 
 
 def lanes_plan(tools, workloads, options):
     cells = []
+    profile_baseline = 'profile-off.t%d' % min(options.shared_threads)
     for workload in workloads:
         for mode in workload['modes']:
             if mode not in options.modes:
@@ -77,8 +72,8 @@ def lanes_plan(tools, workloads, options):
                                 'tool': tool['id'], 'family': tool['family'], 'adapter': tool['adapter'],
                                 'workload': workload['id'], 'mode': mode, 'cache': cache,
                                 'group': '/'.join((lane, group_variant, workload['id'], mode)),
-                                'baseline_key': (lane == 'rustleaks-2x2' and variant == 'packs-off.profile-off.t1')
-                                or (lane != 'rustleaks-2x2' and sub in (None, 'dedup-on'))})
+                                'baseline_key': (lane == 'rustleaks-profile' and variant == profile_baseline)
+                                or (lane != 'rustleaks-profile' and sub in (None, 'dedup-on'))})
     return cells
 
 
