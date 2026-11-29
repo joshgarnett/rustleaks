@@ -54,9 +54,6 @@ go build -tags musl ./...
 For a static musl program, add
 `-ldflags='-linkmode=external -extldflags=-static'`.
 
-The `golang:1.27` Docker image builds the package as it is. The
-`golang:1.27-alpine` image needs `apk add build-base` and `-tags musl`.
-
 Cross-compiling for Linux or macOS needs cgo and a C compiler for the
 target, for example `CC=aarch64-linux-gnu-gcc CGO_ENABLED=1 GOOS=linux
 GOARCH=arm64 go build`. Cross-compiling for Windows needs no C compiler.
@@ -105,11 +102,11 @@ It prints:
 {RuleID:aws-access-token Path:src/app.go StartLine:1 EndLine:1 StartColumn:20 EndColumn:39}
 ```
 
-Build an `Engine` once and reuse it, because `New` prepares rule matchers and indexes.
-`ScanString` takes a `string` and `ScanBytes` takes a `[]byte`. Both return
-a `Result`: `Findings` holds the findings in report order, or `nil` when
-there are none, and `Usage` says what the scan used, in the units of the
-[budgets](#budgets).
+Build an `Engine` once and reuse it, because `New` prepares rule matchers
+and indexes. `ScanString` takes a `string` and `ScanBytes` takes a
+`[]byte`. Both return a `Result`: `Findings` holds the findings in report
+order, or `nil` when there are none, and `Usage` says what the scan used,
+in the units of the [budgets](#budgets).
 
 The code in this guide comes from the package's
 [examples](https://pkg.go.dev/github.com/joshgarnett/rustleaks-go#pkg-examples),
@@ -431,8 +428,9 @@ break that ends the line before it.
 Use `SecretRange` and `MatchRange`, not lines and columns, if you change the
 scanned bytes. Do not guess a range whose `OK` is false.
 
-Findings of one scan whose lines are equal share one `Line` string, so many
-findings on one long line do not copy it many times.
+Findings of one scan whose lines are equal and shorter than 4,096 bytes
+share one `Line` string, and findings on one longer line usually do too,
+so many findings on one long line do not copy it many times.
 
 ## Safe logging
 
@@ -527,22 +525,13 @@ lists the changes of each version.
 
 ## Contributing
 
-The package is developed in
-[`bindings/go/`](https://github.com/joshgarnett/rustleaks/tree/main/bindings/go)
-of [joshgarnett/rustleaks](https://github.com/joshgarnett/rustleaks). The
-repository joshgarnett/rustleaks-go is a copy that the Rustleaks release
-workflow writes. Open issues and pull requests in joshgarnett/rustleaks and
+Open issues and pull requests in
+[joshgarnett/rustleaks](https://github.com/joshgarnett/rustleaks) and
 follow its
 [CONTRIBUTING.md](https://github.com/joshgarnett/rustleaks/blob/main/CONTRIBUTING.md).
 Report security problems as its
 [security policy](https://github.com/joshgarnett/rustleaks/blob/main/SECURITY.md)
 describes.
-
-In a checkout of joshgarnett/rustleaks, run the package tests with:
-
-```sh
-just test-go
-```
 
 ## License
 
@@ -550,8 +539,8 @@ The package is under the MIT license; see `LICENSE` and `NOTICE`. Each
 `lib/` module has the same two files and `THIRD_PARTY_NOTICES.txt`. That
 file lists the third-party components of the module's native library, such
 as the Rust crates, the Rust standard library and, on Windows, the
-Microsoft C runtime, with their license and notice texts. Those texts include the
-Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD and Unicode licenses. A
-program that you distribute with the package contains the native library
-of its system, so include that module's notices with it. `go mod vendor`
-copies `THIRD_PARTY_NOTICES.txt` into `vendor/`.
+Microsoft C runtime, with their license and notice texts. Those texts
+include the Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD and Unicode
+licenses. A program that you distribute with the package contains the
+native library of its system, so include that module's notices with it.
+`go mod vendor` copies `THIRD_PARTY_NOTICES.txt` into `vendor/`.

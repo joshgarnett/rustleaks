@@ -13,9 +13,10 @@ import (
 // Engine scans bytes for secrets with a fixed set of rules.
 //
 // An Engine is safe for concurrent use. Build it once with [New] and reuse
-// it, because building it prepares rule matchers and indexes. Up to [Engine.Workers] scans
-// run at once; other callers wait for a free worker, and the wait honors
-// their context. Call [Engine.Close] when you are done with it.
+// it, because New prepares rule matchers and indexes. The zero Engine is
+// closed. Up to [Engine.Workers] scans run at once; other callers wait for a
+// free worker, and the wait honors their context. Call [Engine.Close] when
+// you are done with it.
 type Engine struct {
 	native  unsafe.Pointer // the engine handle; nil after Close frees it
 	workers int
@@ -41,11 +42,11 @@ type Engine struct {
 // depth 0, allow comments honored, an input limit of 10,000,000 bytes and a
 // limit of 100,000 finding records.
 //
-// New prepares rule matchers and indexes, so call it once and share the engine. Options
-// apply in order: a later option of the same kind replaces an earlier one,
-// except that [WithRules] options add up. A bad option value, such as a
-// negative decode depth, makes New return an error that wraps
-// [ErrInvalidOption] before the library is loaded.
+// New prepares rule matchers and indexes, so call it once and share the
+// engine. Options apply in order: a later option of the same kind replaces
+// an earlier one, except that [WithRules] options add up. A bad option
+// value, such as a negative decode depth, makes New return an error that
+// wraps [ErrInvalidOption] before the library is loaded.
 //
 // New returns a [*ConfigError] when the configuration or the rule
 // selection fails, and a [*LibraryError] when the native library cannot be
@@ -578,15 +579,18 @@ func (e *Engine) readFindings(result unsafe.Pointer, path string) ([]Finding, er
 }
 
 // lineCache gives findings of one result with equal lines one string. The
-// library gives findings on one line of 4096 bytes or more the same buffer,
-// so those are found by pointer and length without reading them. Shorter
-// lines have their own buffers and are found by content; the map lookup
-// with a converted byte slice does not allocate.
+// library can give findings on one line of shortLine bytes or more the same
+// buffer, so those are found by pointer and length without reading them.
+// Shorter lines have their own buffers and are found by content; the map
+// lookup with a converted byte slice does not allocate.
 type lineCache struct {
 	byView    map[nativeBytes]string
 	byContent map[string]string
 }
 
+// shortLine is the line length from which rustleaks-core shares one copy
+// of a line between the findings on it. It copies a shorter line into each
+// finding.
 const shortLine = 4096
 
 func (c *lineCache) line(view nativeBytes) string {
