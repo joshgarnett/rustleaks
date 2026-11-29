@@ -129,8 +129,11 @@ Each lane checks the host architecture, builds `//:build` for the target
 (including the feature-profile library targets), and runs `//:test`, which
 contains every first-party test. The musl lanes run musl binaries on the
 Ubuntu host. Bazel doc tests are marked incompatible on Windows and musl;
-the Linux GNU and macOS lanes run them. The workflow's `Required` job fails
-unless every lane passes.
+the Linux GNU and macOS lanes run them. `//release/node:verify_public_test`
+is marked incompatible on Windows, where its script never runs, and needs
+`bash`, `jq`, `openssl` and `tar` on Bazel's default `PATH` (`/bin`,
+`/usr/bin` and `/usr/local/bin`). The workflow's `Required` job fails unless
+every lane passes.
 
 `//:test` includes the Go, Python and Node binding tests, so every lane runs
 them natively:

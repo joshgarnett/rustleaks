@@ -1165,7 +1165,7 @@ fn validate_npm_registry_check(source: &str) -> Result<(), String> {
         "cmp -s \"${download}\" \"${tarball}\"",
         "head -c 2000 \"${body}\" | sed 's/^/| /'",
         "deadline=$(($(now) + 30 * 60))",
-        "left=$((deadline - $(now)))\n  if ((left <= 0)); then",
+        "left=$((deadline - $(now)))\n  if ((left <= 0)); then\n    status='000 (the deadline passed)'\n    return 0\n  fi\n",
         "--max-time \"$((left < 120 ? left : 120))\"",
         "  for tarball in \"${pending[@]}\"; do\n    # After the deadline, the tarballs left are not checked.\n    if (($(now) >= deadline)); then\n      missing+=(\"${tarball}\")\n      continue\n    fi\n",
         "if (($(now) + 30 >= deadline)); then",
@@ -2784,6 +2784,12 @@ mod tests {
                 "--max-time 120",
             ),
             ("if ((left <= 0)); then", "if false; then"),
+            ("if ((left <= 0)); then", "if ((left < 0)); then"),
+            ("    status='000 (the deadline passed)'\n", ""),
+            (
+                "    return 0\n  fi\n  status=\"$(curl ",
+                "  fi\n  status=\"$(curl ",
+            ),
             ("if (($(now) >= deadline)); then", "if false; then"),
             (
                 "if (($(now) + 30 >= deadline)); then",

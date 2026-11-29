@@ -70,7 +70,9 @@ Install Bazelisk and Just 1.53.0, as in CI. The Rust toolchain comes from
 the selected versions and changes nothing. Bazel downloads the Go SDK for the
 Go package tests, so no Go installation or Gitleaks checkout is needed.
 Security checks need the exact tools listed in [Security
-checks](docs/dev/security-checks.md).
+checks](docs/dev/security-checks.md). On Linux and macOS,
+`//release/node:verify_public_test` needs `bash`, `jq`, `openssl` and `tar`
+on Bazel's default `PATH`.
 
 Just is the public command interface, and Bazel is the build authority. Run
 `just --list` to see the recipes. Start with a focused Bazel target, for

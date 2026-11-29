@@ -274,5 +274,25 @@ class VerifyPublicTest(unittest.TestCase):
         self.assertEqual(self.now(), START + 58 * 31 + 1)
 
 
+    def test_does_not_send_a_request_with_no_time_left(self):
+        # One fast package, listed from the sweep at 1798 seconds, whose
+        # document then takes the 2 seconds left. The attestations are not
+        # asked: curl would read --max-time 0 as no limit.
+        self.registry.package("a", listed_at=START + 1798)
+        self.registry.routes[f"{REGISTRY}/@rustleaks%2fbinding-a"][1][3] = 2
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("HTTP 000 (the deadline passed)", result.stdout)
+        self.assertIn("Still not public after 30 minutes: " + self.registry.tarballs[0], result.stderr)
+        requests = self.requests()
+        # The documents of the sweeps at 0, 31, ..., 1798 seconds.
+        self.assertEqual(len(requests), 59)
+        for request in requests:
+            self.assertGreaterEqual(request["max_time"], 1, request)
+            self.assertLessEqual(request["at"] + request["max_time"], DEADLINE, request)
+        self.assertEqual(requests[-1], {"at": START + 1798, "max_time": 2, "url": f"{REGISTRY}/@rustleaks%2fbinding-a"})
+        self.assertEqual(self.slept(), [30] * 58)
+        self.assertEqual(self.now(), DEADLINE)
+
 if __name__ == "__main__":
     unittest.main()

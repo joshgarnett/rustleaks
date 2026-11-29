@@ -19,8 +19,8 @@ filegroup(
 
 # Runs verify_public.sh with a fake curl, clock and sleep: the registry
 # checks, the time limit of each request and the 30 minute deadline. It
-# needs bash, jq and openssl on PATH, so it does not run on Windows, where
-# the script never runs either.
+# needs bash, jq, openssl and tar on Bazel's default PATH, so it does not
+# run on Windows, where the script never runs either.
 py_test(
     name = "verify_public_test",
     size = "small",
