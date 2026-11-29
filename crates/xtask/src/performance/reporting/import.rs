@@ -27,9 +27,12 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Value, String> {
         if rows.len() >= REPRESENTATIVE_ROW_LIMIT {
             return Err("representative row bound exceeded".into());
         }
-        rows.push(
-            serde_json::from_str::<Value>(line).map_err(|_| "invalid representative JSON Lines")?,
-        );
+        rows.push(serde_json::from_str::<Value>(line).map_err(|error| {
+            format!(
+                "invalid representative JSON Lines row {}: {error}",
+                rows.len() + 1
+            )
+        })?);
     }
     if rows.is_empty() {
         return Err("empty performance report".into());

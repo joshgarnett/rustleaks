@@ -85,8 +85,8 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
         && flag == "--verify-summary"
     {
         let bytes = read_private(Path::new(path), INPUT_LIMIT)?;
-        let value: Value =
-            serde_json::from_slice(&bytes).map_err(|_| "invalid sanitized summary JSON")?;
+        let value: Value = serde_json::from_slice(&bytes)
+            .map_err(|error| format!("invalid sanitized summary JSON: {error}"))?;
         validate_public_summary(&value)?;
         println!("sanitized performance summary satisfies the fixed publication allowlist");
         return Ok(());
@@ -96,15 +96,17 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
         return Err("private performance output must be outside the source checkout".into());
     }
     if request.worker {
-        private::checked_path(&request.output).map_err(|_| "invalid private worker directory")?;
+        private::checked_path(&request.output)
+            .map_err(|error| format!("invalid private worker directory: {error}"))?;
         owner_only(&request.output, true)?;
         return collect(&request.output);
     }
     let parent = request.output.parent().ok_or("missing output parent")?;
-    private::checked_path(parent)
-        .map_err(|_| "output parent must exist without symlinks or traversal")?;
+    private::checked_path(parent).map_err(|error| {
+        format!("output parent must exist without symlinks or traversal: {error}")
+    })?;
     private::directory(&request.output)
-        .map_err(|_| "cannot create new private report directory")?;
+        .map_err(|error| format!("cannot create new private report directory: {error}"))?;
     let result = (|| {
         if let Some(input) = request.input {
             let bytes = read_private(&input, IMPORT_LIMIT)?;
@@ -115,8 +117,8 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
         } else {
             collect_supervised(&request.output)?;
             let bytes = read_private(&request.output.join("collection.json"), INPUT_LIMIT)?;
-            let value: Value =
-                serde_json::from_slice(&bytes).map_err(|_| "invalid private collection JSON")?;
+            let value: Value = serde_json::from_slice(&bytes)
+                .map_err(|error| format!("invalid private collection JSON: {error}"))?;
             let summary = import::summarize(&value, None, "local-collector")?;
             Ok((summary, bytes))
         }
@@ -153,19 +155,24 @@ fn collect_supervised(output: &Path) -> Result<(), String> {
     use private::{Outcome, run_with_files};
     let stdout = private::file(&output.join("collector-stdout.txt"))?;
     let stderr = private::file(&output.join("collector-stderr.txt"))?;
-    let mut command =
-        Command::new(std::env::current_exe().map_err(|_| "cannot locate report collector")?);
+    let mut command = Command::new(
+        std::env::current_exe()
+            .map_err(|error| format!("cannot locate report collector: {error}"))?,
+    );
     command
         .args(["perf", "report", "--collect-worker", "--output"])
         .arg(output);
     let monitor = || {
         let mut count = 0;
-        for entry in fs::read_dir(output).map_err(|_| "cannot inspect collector files")? {
-            let entry = entry.map_err(|_| "cannot inspect collector entry")?;
+        for entry in fs::read_dir(output)
+            .map_err(|error| format!("cannot inspect collector files: {error}"))?
+        {
+            let entry =
+                entry.map_err(|error| format!("cannot inspect collector entry: {error}"))?;
             let metadata = entry
                 .path()
                 .symlink_metadata()
-                .map_err(|_| "cannot inspect collector output")?;
+                .map_err(|error| format!("cannot inspect collector output: {error}"))?;
             count += 1;
             if !metadata.is_file() || metadata.len() > INPUT_LIMIT || count > 12 {
                 return Err("collector exceeded its private file bound".into());
@@ -234,7 +241,7 @@ fn collect(output: &Path) -> Result<(), String> {
                             rows.lines()
                                 .map(serde_json::from_str::<Value>)
                                 .collect::<Result<Vec<_>, _>>()
-                                .map_err(|_| "invalid collected rows")?
+                                .map_err(|error| format!("invalid collected rows: {error}"))?
                         );
                         Ok(())
                     })
@@ -254,7 +261,8 @@ fn collect(output: &Path) -> Result<(), String> {
 }
 
 fn owner_only(path: &Path, directory: bool) -> Result<(), String> {
-    let metadata = fs::symlink_metadata(path).map_err(|_| "missing private evidence")?;
+    let metadata =
+        fs::symlink_metadata(path).map_err(|error| format!("missing private evidence: {error}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -273,14 +281,14 @@ fn owner_only(path: &Path, directory: bool) -> Result<(), String> {
 
 fn read_private(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     private::regular_file(path, limit)
-        .map_err(|_| "missing, linked or oversized performance evidence")?;
+        .map_err(|error| format!("missing, linked or oversized performance evidence: {error}"))?;
     owner_only(path, false)?;
     let mut bytes = Vec::new();
     fs::File::open(path)
-        .map_err(|_| "cannot open performance evidence")?
+        .map_err(|error| format!("cannot open performance evidence: {error}"))?
         .take(limit + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| "cannot read performance evidence")?;
+        .map_err(|error| format!("cannot read performance evidence: {error}"))?;
     if bytes.len() as u64 > limit {
         return Err("performance evidence exceeds byte bound".into());
     }
@@ -321,7 +329,7 @@ fn inspect_observation(kind: &str, path: &Path) -> Result<Value, String> {
             return Err("native observation parser failed or exceeded a bound".into());
         }
         serde_json::from_slice::<Value>(&read_private(&stdout_path, 64 * 1024)?)
-            .map_err(|_| "invalid native observation parser result".into())
+            .map_err(|error| format!("invalid native observation parser result: {error}"))
     })();
     match result {
         Ok(value) => {

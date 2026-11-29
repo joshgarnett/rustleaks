@@ -88,7 +88,7 @@ pub(super) fn bounded_output(command: &mut Command, deadline: Instant) -> Result
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| "cannot start process cleanup tool")?;
+        .map_err(|error| format!("cannot start process cleanup tool: {error}"))?;
     let stdout = child.stdout.take().expect("piped process observer output");
     let (sender, receiver) = mpsc::sync_channel(1);
     let reader = thread::spawn(move || {
@@ -96,7 +96,7 @@ pub(super) fn bounded_output(command: &mut Command, deadline: Instant) -> Result
         let result = stdout
             .take((OBSERVER_LIMIT + 1) as u64)
             .read_to_end(&mut output)
-            .map_err(|_| "cannot read process cleanup tool output".to_owned())
+            .map_err(|error| format!("cannot read process cleanup tool output: {error}"))
             .and_then(|_| {
                 if output.len() > OBSERVER_LIMIT {
                     Err("process cleanup tool output exceeded its bound".into())

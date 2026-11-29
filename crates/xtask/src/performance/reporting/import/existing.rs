@@ -257,9 +257,10 @@ pub(super) fn calibration(value: &Value) -> Result<Projection, String> {
     // Recreate the producer's serialization boundary; exact window decisions
     // and all recorded booleans remain unchanged.
     let persisted: Value = serde_json::from_slice(
-        &serde_json::to_vec(&classification).map_err(|_| "cannot encode recomputed calibration")?,
+        &serde_json::to_vec(&classification)
+            .map_err(|error| format!("cannot encode recomputed calibration: {error}"))?,
     )
-    .map_err(|_| "cannot decode recomputed calibration")?;
+    .map_err(|error| format!("cannot decode recomputed calibration: {error}"))?;
     if classification != value["calibration"] && persisted != value["calibration"] {
         return Err("calibration classification differs from raw rows".into());
     }
@@ -345,8 +346,8 @@ pub(super) fn matrix(
             return Err("matrix schedule is not the fixed protocol".into());
         }
         let bytes = read_private(&directory.join(&role).join("report.json"), INPUT_LIMIT)?;
-        let report: Value =
-            serde_json::from_slice(&bytes).map_err(|_| "invalid matrix companion JSON")?;
+        let report: Value = serde_json::from_slice(&bytes)
+            .map_err(|error| format!("invalid matrix companion JSON: {error}"))?;
         if report["source"] != value["provenance"]["source"]
             || report["build"] != value["provenance"]["build"]
             || report["host"] != value["provenance"]["host"]

@@ -314,7 +314,9 @@ fn observed_keys(report: &Value, unit: &Unit) -> Result<Observed, String> {
                 .as_str()
                 .and_then(|tag| tag.strip_prefix("decode-depth:"))
             {
-                depth = value.parse().map_err(|_| "malformed decode-depth tag")?;
+                depth = value
+                    .parse()
+                    .map_err(|error| format!("malformed decode-depth tag: {error}"))?;
             }
         }
         observed.keys.push(Key {
@@ -498,8 +500,9 @@ pub(super) fn run(arguments: &[String]) -> Result<(), String> {
     {
         let id = case["id"].as_str().ok_or("inventory case lacks an id")?;
         let path = request.directory.join("answers").join(format!("{id}.json"));
-        private::regular_file(&path, MANIFEST_LIMIT)
-            .map_err(|_| format!("answer for case {id} is not a bounded regular file"))?;
+        private::regular_file(&path, MANIFEST_LIMIT).map_err(|error| {
+            format!("answer for case {id} is not a bounded regular file: {error}")
+        })?;
         let bytes = fs::read(&path).map_err(|error| error.to_string())?;
         let manifest = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
         selection.add(&manifest)?;
@@ -534,8 +537,9 @@ fn resolve_cli(cli: Option<&Path>, root: &Path) -> Result<PathBuf, String> {
             |_| "build the CLI first: bazelisk build -c opt //crates/rustleaks-cli:rustleaks",
         )?,
     };
-    private::checked_path(&path)
-        .map_err(|_| "the CLI path must exist and must not contain symlinks")?;
+    private::checked_path(&path).map_err(|error| {
+        format!("the CLI path must exist and must not contain symlinks: {error}")
+    })?;
     let metadata = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
     if !metadata.is_file() {
         return Err("the CLI must be a regular file".into());
@@ -619,8 +623,9 @@ fn target(unit: &Unit, unit_directory: &Path, directory: &Path) -> Result<PathBu
             private::directory(&view)?;
             for case in &unit.cases {
                 let input = directory.join("inputs").join(case).join("input.txt");
-                private::regular_file(&input, INPUT_LIMIT)
-                    .map_err(|_| format!("input for case {case} is not a bounded regular file"))?;
+                private::regular_file(&input, INPUT_LIMIT).map_err(|error| {
+                    format!("input for case {case} is not a bounded regular file: {error}")
+                })?;
                 let bytes = fs::read(&input).map_err(|error| error.to_string())?;
                 private::write(&view.join(format!("{case}.txt")), &bytes)?;
             }
@@ -694,13 +699,14 @@ fn wait(command: &mut Command) -> Result<Option<i32>, String> {
 
 fn read_stderr(path: &Path) -> Result<String, String> {
     private::regular_file(path, STDERR_LIMIT)
-        .map_err(|_| "stderr is not a bounded regular file".to_owned())?;
-    let bytes = fs::read(path).map_err(|_| "stderr cannot be read".to_owned())?;
+        .map_err(|error| format!("stderr is not a bounded regular file: {error}"))?;
+    let bytes = fs::read(path).map_err(|error| format!("stderr cannot be read: {error}"))?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn read_report(path: &Path) -> Result<Value, String> {
-    private::regular_file(path, REPORT_LIMIT).map_err(|_| "no bounded report file".to_owned())?;
+    private::regular_file(path, REPORT_LIMIT)
+        .map_err(|error| format!("no bounded report file: {error}"))?;
     let bytes = fs::read(path).map_err(|error| error.to_string())?;
-    serde_json::from_slice(&bytes).map_err(|_| "report is not valid JSON".into())
+    serde_json::from_slice(&bytes).map_err(|error| format!("report is not valid JSON: {error}"))
 }
