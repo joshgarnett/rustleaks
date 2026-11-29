@@ -365,19 +365,28 @@ impl ScanRequest<'_> {
 ///
 /// The pointers point into strings that the same handle owns and never
 /// changes, and the views themselves are never changed after construction.
-#[derive(Debug, Default)]
+/// [`ViewList::of`] is the only constructor, and its callers promise this.
+#[derive(Debug)]
 struct ViewList(Box<[Bytes]>);
 
-// SAFETY: a `ViewList` only holds pointers into immutable bytes owned by the
-// handle that owns the list, and nothing writes through them. Moving it to
-// another thread moves no access rights that the owning handle lacks.
+// SAFETY: by the contract of `ViewList::of`, a `ViewList` only holds
+// pointers into immutable bytes owned by the handle that owns the list, and
+// nothing writes through them. Moving it to another thread moves no access
+// rights that the owning handle lacks.
 unsafe impl Send for ViewList {}
-// SAFETY: shared access only reads the pointer values; nothing writes the
-// views or the bytes they point to while the handle exists.
+// SAFETY: shared access only reads the pointer values; by the contract of
+// `ViewList::of`, nothing writes the views or the bytes they point to while
+// the handle exists.
 unsafe impl Sync for ViewList {}
 
 impl ViewList {
-    fn of<'a>(values: impl IntoIterator<Item = &'a [u8]>) -> Self {
+    /// Views of `values`. The lifetime of the slices is not kept.
+    ///
+    /// # Safety
+    ///
+    /// Every slice must be owned by the handle that will own the list, and
+    /// must not change, move or be freed while the list lives.
+    unsafe fn of<'a>(values: impl IntoIterator<Item = &'a [u8]>) -> Self {
         Self(values.into_iter().map(Bytes::of).collect())
     }
 
@@ -411,10 +420,15 @@ impl RuleEntry {
     fn new(id: &str, description: &str, tags: &[String], keywords: &[String]) -> Self {
         let tags = tags.to_vec();
         let keywords = keywords.to_vec();
-        // The views point into the heap buffers of these strings, which stay
-        // in place when the vectors and the entry move.
-        let tag_views = ViewList::of(tags.iter().map(String::as_bytes));
-        let keyword_views = ViewList::of(keywords.iter().map(String::as_bytes));
+        // SAFETY: the views point into the heap buffers of these strings,
+        // which the entry owns next to the views and never changes. The
+        // buffers stay in place when the vectors and the entry move.
+        let (tag_views, keyword_views) = unsafe {
+            (
+                ViewList::of(tags.iter().map(String::as_bytes)),
+                ViewList::of(keywords.iter().map(String::as_bytes)),
+            )
+        };
         Self {
             id: id.to_owned(),
             description: description.to_owned(),
@@ -980,7 +994,12 @@ impl ResultHandle {
         let tags = self.tags.get_or_init(|| {
             self.findings()
                 .iter()
-                .map(|finding| ViewList::of(finding.tags().iter().map(ByteText::as_bytes)))
+                // SAFETY: the tags belong to the findings that this result
+                // owns and never changes, and the result does not move
+                // again; see `tags`.
+                .map(|finding| unsafe {
+                    ViewList::of(finding.tags().iter().map(ByteText::as_bytes))
+                })
                 .collect()
         });
         let tags = tags.get(index)?;
