@@ -16,7 +16,8 @@ name: Publish npm Packages
 # waits for its own approval there. A pre-release is published with the
 # dist-tag next, so that latest never names an alpha, and a stable
 # back-port with latest-MAJOR.MINOR, so that latest never moves back. A
-# published npm version is never replaced. A publish job skips a tarball that the
+# published npm version is never replaced. A publish job checks all its
+# packages before it publishes the first one, and skips a tarball that the
 # registry already lists with the tested integrity, so "Re-run failed
 # jobs" is safe after a partial publish.
 
@@ -260,6 +261,9 @@ jobs:
           done
           node="${RUNNER_TEMP}/node/bin/node"
           npm_cli="${RUNNER_TEMP}/node/lib/node_modules/npm/bin/npm-cli.js"
+          # Every package is checked before the first one is published, so
+          # a package that fails a check leaves all of them unpublished.
+          publish=()
           for name in "${names[@]}"; do
             file="${name#@}"
             tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
@@ -308,10 +312,16 @@ jobs:
                 "$(printf '%s' "${published}" | LC_ALL=C tr -c '[:print:]' '?')" "${integrity}" >&2
               exit 1
             fi
-            "${node}" "${npm_cli}" publish --tag "${tag}" --access public --provenance \
+            publish+=("${name}")
+          done
+          for name in "${publish[@]}"; do
+            file="${name#@}"
+            tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
+            integrity="sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 -w 0)"
+            "${node}" "${npm_cli}" publish --tag "${TAG}" --access public --provenance \
               --registry https://registry.npmjs.org/ "${tarball}"
             printf 'npm publish %s@%s with the dist-tag %s: integrity %s\n' \
-              "${name}" "${EXPECTED_VERSION}" "${tag}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+              "${name}" "${EXPECTED_VERSION}" "${TAG}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
           done
 
   check-platforms:
@@ -437,6 +447,9 @@ jobs:
           names=(rustleaks)
           node="${RUNNER_TEMP}/node/bin/node"
           npm_cli="${RUNNER_TEMP}/node/lib/node_modules/npm/bin/npm-cli.js"
+          # Every package is checked before the first one is published, so
+          # a package that fails a check leaves all of them unpublished.
+          publish=()
           for name in "${names[@]}"; do
             file="${name#@}"
             tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
@@ -485,10 +498,16 @@ jobs:
                 "$(printf '%s' "${published}" | LC_ALL=C tr -c '[:print:]' '?')" "${integrity}" >&2
               exit 1
             fi
-            "${node}" "${npm_cli}" publish --tag "${tag}" --access public --provenance \
+            publish+=("${name}")
+          done
+          for name in "${publish[@]}"; do
+            file="${name#@}"
+            tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
+            integrity="sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 -w 0)"
+            "${node}" "${npm_cli}" publish --tag "${TAG}" --access public --provenance \
               --registry https://registry.npmjs.org/ "${tarball}"
             printf 'npm publish %s@%s with the dist-tag %s: integrity %s\n' \
-              "${name}" "${EXPECTED_VERSION}" "${tag}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+              "${name}" "${EXPECTED_VERSION}" "${TAG}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
           done
 
   verify:

@@ -293,10 +293,8 @@ Before any external action, present:
 - the public API comparison;
 - compatibility and security risks;
 - checksums, SBOM reconciliation and provenance;
-- the npm dist-tag that the version gets: `next` for a version with a
-  pre-release suffix, `latest` for a stable version that is not older than
-  the version that `latest` names, and `latest-MAJOR.MINOR` for an older
-  stable version; and
+- the npm dist-tag that the version gets, by the rule in
+  [Publishing the npm packages](#publishing-the-npm-packages); and
 - the requested external actions, and the rollback or yank plan.
 
 Stop if a required check is missing, failing, pending, stale or unexplained.
@@ -510,11 +508,13 @@ npm asks for no 2FA. The dist-tag is `next` for a version with a
 pre-release suffix, so that `latest` never names an alpha. A stable version
 gets `latest` only when it is not older than the version that `latest`
 names, and `latest-MAJOR.MINOR` otherwise, so that a back-port never moves
-`latest` back. Each publish job derives the tag again from each package's
-document and stops if it differs from the `check` job's.
+`latest` back.
 
-A publish job skips a tarball that the registry already lists with the
-tested integrity, and stops on one listed with another integrity. So after
+Each publish job checks all its packages before it publishes the first
+one. It derives the tag again from each package's document and stops if it
+differs from the `check` job's. It skips a tarball that the registry already
+lists with the tested integrity, and stops on one listed with another
+integrity. A failed check leaves none of the job's packages published. After
 a partial publish, or a check that timed out, use "Re-run failed jobs";
 never start a new run for the same version. A document that the registry
 has not updated yet can make `npm publish` refuse a version that is
