@@ -34,7 +34,9 @@ export interface Budget {
    */
   readonly findingRecords?: number | undefined;
   /**
-   * Bytes held by findings: secrets, matches and lines. Default:
+   * The total length of the text of every finding record, such as its
+   * secret, match, line, rule ID and path. A line that several findings
+   * share counts once for each finding. It is not a memory limit. Default:
    * `Infinity`.
    */
   readonly findingPayloadBytes?: number | undefined;

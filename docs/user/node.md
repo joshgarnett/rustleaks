@@ -55,23 +55,15 @@ Do not install with `--omit=optional`, `--no-optional` or
 `--ignore-optional`: those leave the addon out.
 
 <!-- npm-readme: skip -->
-To build the package from a checkout of this repository, build the
-package and the addon with Bazel:
-
-```sh
-bazelisk build //bindings/node:package //crates/rustleaks-ffi:rustleaks_node_addon
-```
-
-`bazel-bin/bindings/node/package/` then holds the files of the `rustleaks`
-package. The package tests load the addon from Bazel's output; see
+To build the package from a checkout of this repository, see
 [Testing](../dev/testing.md).
 <!-- npm-readme: end skip -->
 
 ## A first scan
 
 `createEngine()` with no options loads every [built-in
-rule](built-in-rules.md). Building an engine prepares rule matchers and indexes, so build
-it once and reuse it for many scans.
+rule](built-in-rules.md). Building an engine prepares rule matchers and
+indexes, so build it once and reuse it for many scans.
 
 ```js
 import assert from "node:assert/strict";
@@ -184,14 +176,15 @@ at once as the engine has workers and reports each file it cannot scan.
 | Option | Rules |
 | --- | --- |
 | Nothing | Every built-in rule. |
-| `rules: ["aws-access-token", "github-pat"]` | Only the named rules, like `--enable-rule`. An unknown ID rejects with `ConfigError` with `kind` `"ruleSelection"`. An empty array rejects with `RangeError`. |
+| `rules: ["aws-access-token", "github-pat"]` | Only the named rules, like `--enable-rule`. A rule that a named rule needs through `[[rules.required]]` stays, but reports no findings. An unknown ID rejects with `ConfigError` with `kind` `"ruleSelection"`. An empty array rejects with `RangeError`. |
 | `config: toml` | The rules in your TOML configuration, in the format described in [Configuration](configuration.md). They replace the built-in rules. |
 | `config: toml` with `[extend] useDefault = true` | The built-in rules and your rules. |
 
 `config` takes a string or UTF-8 bytes in a `Uint8Array`. A configuration
 with `[extend] path = "..."` rejects with `ConfigError`, because the
 package reads no files. Read the base file yourself and pass its text, or
-use `useDefault = true`.
+use `useDefault = true`. An empty configuration builds an engine with no
+rules, which finds nothing.
 
 ```js
 import assert from "node:assert/strict";
@@ -360,12 +353,13 @@ given and with `/` separators.
 | `entropy` | The Shannon entropy of the secret. |
 | `path` | The `path` given to the scan, or `undefined`. |
 
-Lines count from 1. Columns count bytes from 1 on the first line of the
-input, and are 1 higher on every later line, as in the command's reports. A
-finding of a rule that has only a `path` pattern, such as `pkcs12-file`, has
-line and column 0 and no ranges. Use the ranges, not the columns, to find
-the secret in the input. On every line after the first, `line` starts with
-the line break that ends the line before it, as in `"\nsecond = ..."`.
+Lines and columns follow the rules in [Line and column
+numbers](reports.md#line-and-column-numbers): lines count from 1, and
+columns count bytes. A finding of a rule that has only a `path` pattern,
+such as `pkcs12-file`, has no ranges. Use the ranges, not the columns, to
+find the secret in the input. On every line after the first, `line` starts
+with the line break that ends the line before it, as in
+`"\nsecond = ..."`.
 
 Findings are frozen. Findings on one long line share its bytes, so many
 findings on one large line do not copy it many times.
@@ -406,27 +400,16 @@ No error message holds scanned input.
 
 ## Budgets, timeouts and cancellation
 
-A `budget` limits one scan. Each field is a whole number, `Infinity`, or
-`undefined` to keep the value that applies already:
-
-- `decodedBytes`: bytes produced by decoding.
-- `workUnits`: an internal count of detection steps. It has no fixed time
-  cost, and the count for the same input can change between releases.
-- `findingRecords`: finding records, 100,000 by default. The engine counts
-  a record before its last filters, so a scan can stop at this limit with
-  fewer findings than the limit.
-- `findingPayloadBytes`: cumulative finding field lengths, counting each source
-  line in full even when findings share its storage.
-- `collectedSpans`: candidate matches. Any limit here, even a large one,
-  turns off the literal-anchored search that the engine uses for some rules
-  with keywords, so those rules search more of the input and scans can take
-  longer.
-- `normalizationBytes`: bytes produced by text normalization.
+A `budget` limits one scan. Its fields are `decodedBytes`, `workUnits`,
+`findingRecords` (100,000 by default), `findingPayloadBytes`,
+`collectedSpans` and `normalizationBytes`. Each is a whole number,
+`Infinity`, or `undefined` to keep the value that applies already.
+[Limits for library users](resource-limits.md#limits-for-library-users)
+says what each budget counts; the doc comments of `Budget` say it too.
 
 A budget on the engine applies to every scan, and a budget given to a scan
-overrides it field by field. See [Budgets and
-cancellation](library.md#budgets-and-cancellation) for what the engine
-counts.
+overrides it field by field. A budget covers one scan: if you split one
+file into many scans, add your own limits for the total.
 
 `timeoutMs` counts from the call. It covers the wait for a worker of the
 engine, the wait for a thread of Node's pool and the scan itself. When it
@@ -466,9 +449,8 @@ check.
 
 Scans and engine builds run on Node's own thread pool, the libuv pool that
 also serves file system, DNS lookup, crypto and zlib work, not on the
-JavaScript thread. Many scans can be in flight at once. Core may start and
-join a helper thread to compile a complex regular expression; see
-[Regex compilation](../dev/engine-internals.md#regex-compilation-and-caches).
+JavaScript thread. Many scans can be in flight at once. The engine can
+start a short-lived thread to compile a complex regular expression.
 
 An engine runs at most `engine.workers` scans at a time. Other scans of the
 engine wait in the order of the calls. A waiting byte scan holds its copy
@@ -599,8 +581,8 @@ The addon is a native file that `require` loads at run time from the
 platform package. A bundler cannot put it inside a bundle.
 
 - Mark `rustleaks` as external, so that the bundle loads it from
-  `node_modules` at run time: `external: ["rustleaks"]` in esbuild, Vite
-  and Rollup, `externals` in webpack.
+  `node_modules` at run time: `external: ["rustleaks"]` in esbuild and
+  Rollup, `ssr.external` in a Vite server build, `externals` in webpack.
 - Next.js: add it to `serverExternalPackages` in `next.config.js`, and use
   it only in server code:
 
@@ -634,8 +616,8 @@ tests.
 
 ## Common mistakes
 
-- Building a new engine for each scan. Building one prepares rule matchers and indexes.
-  Build it once and reuse it, also for many scans at once.
+- Building a new engine for each scan. Build it once and reuse it, also
+  for many scans at once.
 - Passing a string to `scanBytes` or bytes to `scanText`. Both reject with
   `TypeError`. Offsets and columns count bytes, also for `scanText`.
 - Treating a scan that stopped as clean. An empty `findings` array means

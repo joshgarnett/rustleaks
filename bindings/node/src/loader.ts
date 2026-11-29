@@ -15,7 +15,7 @@ import { RESULT_FORMAT } from "./result";
 export const NATIVE_ABI = 1;
 
 /**
- * The version of this package, such as `"0.3.0-alpha.2"`. The native addon
+ * The version of this package, such as `"0.3.0-alpha.1"`. The native addon
  * that it loads has the same version.
  */
 export const version: string = (require("./package.json") as { version: string }).version;
