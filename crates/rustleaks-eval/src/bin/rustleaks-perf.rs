@@ -110,7 +110,6 @@ struct Metric {
 #[derive(Serialize)]
 struct Provenance {
     default_config_sha256: &'static str,
-    binding: &'static str,
     package_version: &'static str,
     target_os: &'static str,
     target_arch: &'static str,
@@ -338,7 +337,6 @@ fn provenance() -> Result<Provenance, Box<dyn Error>> {
     }
     Ok(Provenance {
         default_config_sha256: DEFAULT_CONFIG_SHA256,
-        binding: "unbound-runner",
         package_version: env!("CARGO_PKG_VERSION"),
         target_os: std::env::consts::OS,
         target_arch: std::env::consts::ARCH,

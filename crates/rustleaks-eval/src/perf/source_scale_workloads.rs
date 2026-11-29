@@ -1791,9 +1791,7 @@ fn cli_enable_rule_startup(iterations: usize) -> Result<Vec<Phase>> {
 // Archive-driver bridge for workloads that require the archive feature.
 
 fn archive_driver(id: &str, iterations: usize) -> Result<Vec<Phase>> {
-    let mut invocation = Command::new(representative_io::executable(
-        "RUSTLEAKS_PERF_ARCHIVE_DRIVER",
-    )?);
+    let mut invocation = representative_io::archive_driver()?;
     invocation
         .args([
             "--exact",

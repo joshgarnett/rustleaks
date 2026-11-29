@@ -439,19 +439,33 @@ pub(super) fn executable(name: &str) -> Result<PathBuf> {
     }
     let runfile = std::env::var_os(format!("{name}_RUNFILE"))
         .ok_or_else(|| format!("missing bound executable {name}"))?;
-    for root in ["RUNFILES_DIR", "TEST_SRCDIR"] {
-        if let Some(root) = std::env::var_os(root) {
-            for path in [
-                PathBuf::from(&root).join(&runfile),
-                PathBuf::from(root).join("_main").join(&runfile),
-            ] {
-                if path.is_file() {
-                    return Ok(path);
-                }
+    // `bazel run` sets neither variable, so also try the runfiles folder and
+    // manifest that Bazel writes beside the executable.
+    let beside = std::env::current_exe()?.into_os_string();
+    let with_suffix = |suffix: &str| {
+        let mut path = beside.clone();
+        path.push(suffix);
+        path
+    };
+    let roots = ["RUNFILES_DIR", "TEST_SRCDIR"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .chain([with_suffix(".runfiles")]);
+    for root in roots {
+        for path in [
+            PathBuf::from(&root).join(&runfile),
+            PathBuf::from(root).join("_main").join(&runfile),
+        ] {
+            if path.is_file() {
+                return Ok(path);
             }
         }
     }
-    if let Some(manifest) = std::env::var_os("RUNFILES_MANIFEST_FILE") {
+    let manifests = std::env::var_os("RUNFILES_MANIFEST_FILE")
+        .into_iter()
+        .chain([with_suffix(".runfiles_manifest")])
+        .filter(|manifest| Path::new(manifest).is_file());
+    for manifest in manifests {
         for line in fs::read_to_string(manifest)?.lines() {
             if let Some((key, path)) = line.split_once(' ')
                 && key == runfile.to_string_lossy()
@@ -854,8 +868,22 @@ fn cli(id: &str, iterations: usize) -> Result<Vec<Phase>> {
     Ok(vec![phase])
 }
 
+/// A command for the archive test driver that
+/// `RUSTLEAKS_PERF_ARCHIVE_DRIVER` names. The driver reads its fixtures from
+/// the checkout in `RUSTLEAKS_PERF_ROOT`. Under `bazel run`, the runner passes
+/// the checkout that Bazel names when that variable is not set.
+pub(super) fn archive_driver() -> Result<Command> {
+    let mut command = Command::new(executable("RUSTLEAKS_PERF_ARCHIVE_DRIVER")?);
+    if std::env::var_os("RUSTLEAKS_PERF_ROOT").is_none()
+        && let Some(root) = std::env::var_os("BUILD_WORKSPACE_DIRECTORY")
+    {
+        command.env("RUSTLEAKS_PERF_ROOT", root);
+    }
+    Ok(command)
+}
+
 fn archives(iterations: usize) -> Result<Vec<Phase>> {
-    let mut invocation = Command::new(executable("RUSTLEAKS_PERF_ARCHIVE_DRIVER")?);
+    let mut invocation = archive_driver()?;
     invocation
         .args([
             "--exact",
