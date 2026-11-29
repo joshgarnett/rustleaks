@@ -58,8 +58,6 @@ pub type napi_async_work = *mut napi_async_work__;
 pub type napi_status = i32;
 /// `napi_ok`.
 pub const NAPI_OK: napi_status = 0;
-/// `napi_pending_exception`.
-pub const NAPI_PENDING_EXCEPTION: napi_status = 10;
 /// `napi_cancelled`.
 pub const NAPI_CANCELLED: napi_status = 11;
 /// The status the Windows wrappers return when [`resolve`] did not find
