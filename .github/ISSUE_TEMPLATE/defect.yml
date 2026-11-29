@@ -28,14 +28,14 @@ body:
     id: version
     attributes:
       label: Version or commit
-      description: Give the Rustleaks version or exact Git commit.
+      description: Give the Rustleaks version or exact Git commit. For the Go, Python or Node.js package, give the package version.
     validations:
       required: true
   - type: textarea
     id: environment
     attributes:
       label: Environment
-      description: Include the operating system and architecture, how you installed Rustleaks, and where the configuration comes from. Library users can add the Rust version and target.
+      description: Include the operating system and architecture, how you installed Rustleaks, and where the configuration comes from. Library and package users can add the Rust, Go, Python or Node.js version and the target.
     validations:
       required: true
   - type: textarea
