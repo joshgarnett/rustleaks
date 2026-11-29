@@ -298,59 +298,70 @@ jobs:
           # The first lookup of a new version makes the Go module mirror
           # fetch it, and the mirror can keep a failed fetch for about 30
           # minutes. So each module is asked once, then only the missing
-          # ones every 30 seconds, all under one 45 minute deadline. A hash
+          # ones every 30 seconds, all under one 45 minute deadline. Each
+          # request may take 120 seconds or the time left, whichever is less.
+          # No request starts and no pause runs past the deadline. A hash
           # that differs from the dry run fails at once.
           lookup="${RUNNER_TEMP}/lookup.txt"
           deadline=$((SECONDS + 45 * 60))
+          # Requests a URL into the lookup file and sets status to the HTTP
+          # status, or to a note when curl fails or no time is left.
+          request() {
+            local left=$((deadline - SECONDS))
+            rm -f "${lookup}"
+            if ((left <= 0)); then
+              status='000 (the deadline passed)'
+              return 0
+            fi
+            status="$(curl --silent --show-error --user-agent rustleaks-release-verifier/0.1 \
+              --connect-timeout 20 --max-time "$((left < 120 ? left : 120))" \
+              --output "${lookup}" --write-out '%{http_code}' "$1")" || status="${status:-000} (curl exit $?)"
+          }
+          # Prints the start of the body of the last request. The body comes
+          # from the network: the prefix keeps any line of it from being
+          # read as a workflow command.
+          log_body() {
+            if [[ -f "${lookup}" ]]; then
+              head -c 2000 "${lookup}" | sed 's/^/| /'
+              echo
+            fi
+          }
           pending=("${modules[@]}")
           while true; do
             missing=()
             for module in "${pending[@]}"; do
-              rm -f "${lookup}"
-              status="$(curl --silent --show-error --user-agent rustleaks-release-verifier/0.1 \
-                --connect-timeout 20 --max-time 120 \
-                --output "${lookup}" --write-out '%{http_code}' \
-                "https://sum.golang.org/lookup/${module}@v${EXPECTED_VERSION}")" || status="${status:-000} (curl exit $?)"
+              request "https://sum.golang.org/lookup/${module}@v${EXPECTED_VERSION}"
               if [[ "${status}" != 200 ]]; then
                 printf '%s: HTTP %s\n' "${module}" "${status}"
-                if [[ -f "${lookup}" ]]; then
-                  # The body comes from the network. The prefix keeps any
-                  # line of it from being read as a workflow command.
-                  head -c 2000 "${lookup}" | sed 's/^/| /'
-                  echo
-                fi
+                log_body
                 missing+=("${module}")
                 continue
               fi
               for line in "${module} v${EXPECTED_VERSION} " "${module} v${EXPECTED_VERSION}/go.mod "; do
                 expected="$(grep -F "${line}" "${packages}/proxy/hashes.txt")"
-                grep -qxF "${expected}" "${lookup}"
+                if ! grep -qxF "${expected}" "${lookup}"; then
+                  printf '%s: the checksum database has other hashes than the dry run\n' "${module}" >&2
+                  log_body >&2
+                  exit 1
+                fi
               done
               printf '%s: the checksum database has the dry run hashes\n' "${module}"
             done
             if [[ "${#missing[@]}" -eq 0 ]]; then
               break
             fi
-            if ((SECONDS + 30 > deadline)); then
+            # The mirror keeps a failed fetch for the exact version only, and
+            # can keep it past 30 minutes. A request for @latest makes it
+            # resolve the module again, which can clear that failure.
+            for module in "${missing[@]}"; do
+              request "https://proxy.golang.org/${module}/@latest"
+              printf '%s: @latest HTTP %s\n' "${module}" "${status}"
+              log_body
+            done
+            if ((SECONDS + 30 >= deadline)); then
               printf 'Still missing after 45 minutes: %s\n' "${missing[*]}" >&2
               exit 1
             fi
-            # The mirror keeps a failed fetch for the exact version only, and
-            # can keep it past 30 minutes. A request for @latest makes it
-            # resolve the module again, which can clear that failure. The
-            # body is prefixed for the same reason as above.
-            for module in "${missing[@]}"; do
-              rm -f "${lookup}"
-              status="$(curl --silent --show-error --user-agent rustleaks-release-verifier/0.1 \
-                --connect-timeout 20 --max-time 120 \
-                --output "${lookup}" --write-out '%{http_code}' \
-                "https://proxy.golang.org/${module}/@latest")" || status="${status:-000} (curl exit $?)"
-              printf '%s: @latest HTTP %s\n' "${module}" "${status}"
-              if [[ -f "${lookup}" ]]; then
-                head -c 2000 "${lookup}" | sed 's/^/| /'
-                echo
-              fi
-            done
             pending=("${missing[@]}")
             sleep 30
           done

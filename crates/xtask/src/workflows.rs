@@ -934,13 +934,18 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 "deadline=$((SECONDS + 45 * 60))",
                 "pending=(\"${modules[@]}\")",
                 "--output \"${lookup}\" --write-out '%{http_code}'",
-                "printf '%s: HTTP %s\\n' \"${module}\" \"${status}\"",
+                "printf '%s: HTTP %s\\n' \"${module}\" \"${status}\"\n                log_body\n",
                 "head -c 2000 \"${lookup}\" | sed 's/^/| /'",
-                "\"https://proxy.golang.org/${module}/@latest\")\" || status=",
-                "--connect-timeout 20 --max-time 120",
+                "request \"https://sum.golang.org/lookup/${module}@v${EXPECTED_VERSION}\"\n",
+                "request \"https://proxy.golang.org/${module}/@latest\"\n",
+                // Each request is limited by the time left, and none starts
+                // after the deadline.
+                "            local left=$((deadline - SECONDS))\n            rm -f \"${lookup}\"\n            if ((left <= 0)); then\n              status='000 (the deadline passed)'\n              return 0\n            fi\n",
+                "--connect-timeout 20 --max-time \"$((left < 120 ? left : 120))\"",
+                "|| status=\"${status:-000} (curl exit $?)\"",
                 "missing+=(\"${module}\")",
                 "pending=(\"${missing[@]}\")",
-                "if ((SECONDS + 30 > deadline)); then",
+                "if ((SECONDS + 30 >= deadline)); then",
                 "grep -qxF \"${expected}\" \"${lookup}\"",
                 // A Go module version is a semantic version; a capital
                 // letter would need escaping in the module proxy.
@@ -959,9 +964,11 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 ("if [[ -z \"${EXPECTED_HEAD}\" ]]; then", 2),
                 ("EXPECTED_HEAD: ${{ needs.check.outputs.head }}", 2),
                 ("sleep 30", 1),
-                ("head -c 2000 \"${lookup}\" | sed 's/^/| /'", 2),
-                ("head -c 2000", 2),
-                ("--connect-timeout 20 --max-time 120 ", 2),
+                ("head -c 2000 \"${lookup}\" | sed 's/^/| /'", 1),
+                ("head -c 2000", 1),
+                // Every request goes through `request`.
+                ("status=\"$(curl ", 1),
+                ("--max-time", 1),
                 ("curl --fail", 0),
                 ("timeout-minutes: 60", 1),
             ],
@@ -3034,22 +3041,30 @@ mod tests {
                 "            pending=(\"${modules[@]}\")\n",
             ),
             (
-                "              status=\"$(curl --silent",
-                "              status=\"$(curl --fail --silent",
+                "            status=\"$(curl --silent",
+                "            status=\"$(curl --fail --silent",
             ),
-            (
-                "                  head -c 2000 \"${lookup}\" | sed 's/^/| /'\n",
-                "",
-            ),
+            ("              head -c 2000 \"${lookup}\" | sed 's/^/| /'\n", ""),
+            ("                log_body\n                missing", "                missing"),
             (
                 "head -c 2000 \"${lookup}\" | sed 's/^/| /'",
                 "head -c 2000 \"${lookup}\"",
             ),
-            ("--connect-timeout 20 --max-time 120 ", ""),
+            (
+                "--max-time \"$((left < 120 ? left : 120))\"",
+                "--max-time 120",
+            ),
+            ("if ((left <= 0)); then", "if false; then"),
+            ("if ((left <= 0)); then", "if ((left < 0)); then"),
+            ("              return 0\n", ""),
+            (
+                "if ((SECONDS + 30 >= deadline)); then",
+                "if ((SECONDS > deadline)); then",
+            ),
             ("                missing+=(\"${module}\")\n", ""),
             (
-                "                grep -qxF \"${expected}\" \"${lookup}\"\n",
-                "                true\n",
+                "if ! grep -qxF \"${expected}\" \"${lookup}\"; then",
+                "if false; then",
             ),
         ] {
             assert!(go.contains(before), "publish-go.yml omits {before:?}");
