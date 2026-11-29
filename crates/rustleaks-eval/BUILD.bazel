@@ -3,7 +3,6 @@ load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 load("//bazel:rust_crate.bzl", "RUSTLEAKS_VERSION", "rustleaks_build_contract_files", "rustleaks_library")
 
-exports_files(["Cargo.toml"])
 rustleaks_build_contract_files()
 
 _DEPS = [
