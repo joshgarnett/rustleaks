@@ -794,7 +794,9 @@ fn complete_profile_reaches_stdin_directory_and_git_archive_leaves() {
     assert_eq!(exceeded.status.code(), Some(2));
     assert_eq!(exceeded.stdout, b"[]\n");
     assert!(status(&exceeded.stderr).contains("status=incomplete"));
-    fixture.write("input.tar", b"\x1f\x8bbad");
+    // The TAR header ends after its USTAR magic, so the file starts like a
+    // TAR archive but is damaged.
+    fixture.write("input.tar", &tar_leaf(b"token=AB12")[..300]);
     let corrupt = output(&fixture.0, &args);
     assert_eq!(corrupt.status.code(), Some(2));
     assert_eq!(corrupt.stdout, b"[]\n");
