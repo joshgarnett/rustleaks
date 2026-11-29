@@ -277,16 +277,15 @@ func scanError(kind int32, message string) error {
 	return &LibraryError{Kind: libraryKind(kind), Op: "scan", Message: message}
 }
 
-// libraryKind is the LibraryErrorKind of a native status or error kind. A
-// status that this package does not know is a LibraryEngine failure too.
+// libraryKind is the LibraryErrorKind of a native status or error kind.
+// Every other status, such as errorEngine, errorInvalidArgument or one
+// that this package does not know, is a LibraryEngine failure.
 func libraryKind(status int32) LibraryErrorKind {
 	switch status {
 	case errorPanic:
 		return LibraryPanic
 	case errorABIMismatch:
 		return LibraryVersion
-	case errorEngine, errorInvalidArgument:
-		return LibraryEngine
 	default:
 		return LibraryEngine
 	}
