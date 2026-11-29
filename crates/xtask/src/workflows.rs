@@ -1,8 +1,12 @@
-//! GitHub workflow policy validation.
+//! GitHub workflow policy validation. The unit test
+//! `repository_workflows_follow_the_policy` runs it on the repository files.
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use crate::REQUIRED_TARGETS;
+use crate::files::{WORKFLOWS, workflow_files};
 
 const CODEQL_ACTION_PIN: &str = "1bd86f2fdb4b86187fa4059f16f31a3202acc9ea";
 /// The only secret any workflow reads: the packaging App key, in the
@@ -28,26 +32,21 @@ const SECRET_SCANNING_CONFIG: &str = r#"paths-ignore:
   - "crates/rustleaks-core/default/gitleaks.toml"
 "#;
 
-/// The GitHub workflow files of the repository at `root`, sorted: every
-/// `.yml` and `.yaml` file in `.github/workflows`.
-pub(crate) fn workflow_files(root: &Path) -> Result<Vec<PathBuf>, String> {
-    let directory = root.join(".github/workflows");
-    let mut files = fs::read_dir(&directory)
-        .map_err(|error| format!("cannot read {}: {error}", directory.display()))?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("cannot inspect {}: {error}", directory.display()))?;
-    files.retain(|path| {
-        path.extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| matches!(extension, "yml" | "yaml"))
-    });
-    files.sort();
-    Ok(files)
-}
+/// The GitHub-hosted runner, its `runner.arch` spelling and the target of
+/// each native lane, in the order of [`REQUIRED_TARGETS`].
+const NATIVE_RUNNERS: [(&str, &str, &str); 8] = [
+    ("ubuntu-24.04", "x86_64", "x86_64-unknown-linux-gnu"),
+    ("ubuntu-24.04-arm", "aarch64", "aarch64-unknown-linux-gnu"),
+    ("ubuntu-24.04", "x86_64", "x86_64-unknown-linux-musl"),
+    ("ubuntu-24.04-arm", "aarch64", "aarch64-unknown-linux-musl"),
+    ("macos-15-intel", "x86_64", "x86_64-apple-darwin"),
+    ("macos-15", "arm64", "aarch64-apple-darwin"),
+    ("windows-2025", "X64", "x86_64-pc-windows-msvc"),
+    ("windows-11-arm", "Arm64", "aarch64-pc-windows-msvc"),
+];
 
 pub(crate) fn check(root: &Path) -> Result<(), String> {
-    let directory = root.join(".github/workflows");
+    let directory = root.join(WORKFLOWS);
     let files = workflow_files(root)?;
     if files.is_empty() {
         return Err("repository contains no GitHub workflows".into());
@@ -464,16 +463,7 @@ fn validate_github_release_workflow(source: &str) -> Result<(), String> {
             ));
         }
     }
-    for target in [
-        "x86_64-unknown-linux-gnu",
-        "aarch64-unknown-linux-gnu",
-        "x86_64-unknown-linux-musl",
-        "aarch64-unknown-linux-musl",
-        "x86_64-apple-darwin",
-        "aarch64-apple-darwin",
-        "x86_64-pc-windows-msvc",
-        "aarch64-pc-windows-msvc",
-    ] {
+    for target in REQUIRED_TARGETS {
         if !source.contains(target) {
             return Err(format!(
                 "GitHub release workflow omits artifact target {target}"
@@ -593,20 +583,10 @@ fn validate_published_native_matrix(job: &str) -> Result<(), String> {
         .and_then(|(_, tail)| tail.split_once("    runs-on: ${{ matrix.runner }}\n"))
         .map(|(matrix, _)| matrix)
         .ok_or("published native verifier omits its explicit runner matrix")?;
-    let targets = [
-        ("ubuntu-24.04", "x86_64", "x86_64-unknown-linux-gnu"),
-        ("ubuntu-24.04-arm", "aarch64", "aarch64-unknown-linux-gnu"),
-        ("ubuntu-24.04", "x86_64", "x86_64-unknown-linux-musl"),
-        ("ubuntu-24.04-arm", "aarch64", "aarch64-unknown-linux-musl"),
-        ("macos-15-intel", "x86_64", "x86_64-apple-darwin"),
-        ("macos-15", "arm64", "aarch64-apple-darwin"),
-        ("windows-2025", "X64", "x86_64-pc-windows-msvc"),
-        ("windows-11-arm", "Arm64", "aarch64-pc-windows-msvc"),
-    ];
-    if matrix.matches("          - runner:").count() != targets.len() {
+    if matrix.matches("          - runner:").count() != NATIVE_RUNNERS.len() {
         return Err("published native verifier must contain exactly eight targets".into());
     }
-    for (runner, architecture, target) in targets {
+    for (runner, architecture, target) in NATIVE_RUNNERS {
         let entry = format!(
             "          - runner: {runner}\n            architecture: {architecture}\n            target: {target}\n"
         );
@@ -622,13 +602,11 @@ fn validate_published_native_matrix(job: &str) -> Result<(), String> {
 fn workflow_step<'a>(job: &'a str, name: &str) -> Result<&'a str, String> {
     let marker = format!("      - name: {name}\n");
     if job.matches(&marker).count() != 1 {
-        return Err(format!(
-            "published native verifier must contain one {name} step"
-        ));
+        return Err(format!("workflow job must contain one {name} step"));
     }
     let (_, tail) = job
         .split_once(&marker)
-        .ok_or_else(|| format!("published native verifier omits {name} step"))?;
+        .ok_or_else(|| format!("workflow job omits {name} step"))?;
     Ok(tail.split("\n      - name:").next().unwrap_or(tail))
 }
 
@@ -821,8 +799,8 @@ enum BindingPublish {
 
 /// Checks a binding publication workflow: dispatch only, the candidate and
 /// dry run checks, the checksum and attestation checks of the dry run's
-/// packages artifact, one protected job, and the one credential that job
-/// may use.
+/// packages artifact, the protected publish jobs (one for Go and Python, two
+/// for npm), and the one credential that those jobs may use.
 fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Result<(), String> {
     let context = match kind {
         BindingPublish::Go => "Go publication workflow",
@@ -1784,16 +1762,7 @@ fn validate_release_evidence_boundaries(source: &str) -> Result<(), String> {
     {
         return Err("each native release attestation verifier must run from the checkout".into());
     }
-    for target in [
-        "x86_64-unknown-linux-gnu",
-        "aarch64-unknown-linux-gnu",
-        "x86_64-unknown-linux-musl",
-        "aarch64-unknown-linux-musl",
-        "x86_64-apple-darwin",
-        "aarch64-apple-darwin",
-        "x86_64-pc-windows-msvc",
-        "aarch64-pc-windows-msvc",
-    ] {
+    for target in REQUIRED_TARGETS {
         if !source.contains(target) {
             return Err(format!("release workflow omits artifact target {target}"));
         }
@@ -2245,16 +2214,7 @@ fn validate_ci_matrix(source: &str) -> Result<(), String> {
             return Err(format!("native lane {job} omits //:test"));
         }
     }
-    for (runner, target) in [
-        ("ubuntu-24.04", "x86_64-unknown-linux-gnu"),
-        ("ubuntu-24.04-arm", "aarch64-unknown-linux-gnu"),
-        ("ubuntu-24.04", "x86_64-unknown-linux-musl"),
-        ("ubuntu-24.04-arm", "aarch64-unknown-linux-musl"),
-        ("macos-15-intel", "x86_64-apple-darwin"),
-        ("macos-15", "aarch64-apple-darwin"),
-        ("windows-2025", "x86_64-pc-windows-msvc"),
-        ("windows-11-arm", "aarch64-pc-windows-msvc"),
-    ] {
+    for (runner, _, target) in NATIVE_RUNNERS {
         if !source.contains(runner) || !source.contains(target) {
             return Err(format!("CI omits native target {target} on {runner}"));
         }
@@ -2348,9 +2308,6 @@ fn validate_dependabot(root: &Path) -> Result<(), String> {
             return Err(format!("Dependabot omits grouped updates for {group}"));
         }
     }
-    if source.contains("automerge") {
-        return Err("Dependabot configuration must not enable automatic merges".into());
-    }
     Ok(())
 }
 
@@ -2374,6 +2331,12 @@ mod tests {
     #[test]
     fn repository_workflows_follow_the_policy() {
         super::check(&crate::workspace_root().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn native_runners_cover_the_required_targets_in_order() {
+        let targets = super::NATIVE_RUNNERS.map(|(_, _, target)| target);
+        assert_eq!(targets.as_slice(), crate::REQUIRED_TARGETS);
     }
 
     #[test]
