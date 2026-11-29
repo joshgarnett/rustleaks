@@ -125,7 +125,7 @@ py_wheel(
 )
 
 # Prints the interpreter that Bazel selected for the current
-# --@rules_python//python/config_settings:python_version, for the Windows
+# --@rules_python//python/config_settings:python_version, for the
 # binding dry run.
 py_binary(
     name = "interpreter",

@@ -114,7 +114,8 @@ impl ArchiveLimits {
         self.total_bytes.get()
     }
 
-    /// Maximum bytes kept at once in spools, in memory or temporary files.
+    /// Maximum bytes kept at once in the spools of one traversal, in memory
+    /// or temporary files. A Git archive blob copy is counted separately.
     #[must_use]
     pub const fn maximum_spool_bytes(self) -> usize {
         self.spool_bytes.get()
