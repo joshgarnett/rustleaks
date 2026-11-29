@@ -38,8 +38,10 @@ The Go package in `bindings/go/` uses only the Go standard library. No Go
 program, Gitleaks or other executable oracle is in the dependency graph.
 
 GitHub workflows use only external actions pinned to a full commit SHA,
-with the release tag in a comment. Adding or updating an action needs
-maintainer approval, like any other dependency. The release workflows use
+with the release tag in a comment. Adding an action, or a
+semver-incompatible update of one, needs maintainer approval, like any other
+dependency. A semver-compatible update needs normal review. The release
+workflows use
 `actions/attest-build-provenance` for build provenance and `actions/attest`
 for the PyPI publish attestations of the wheels (PEP 740), in
 `publish-python.yml` and in the release dry run. `actions/attest` is the
@@ -82,17 +84,28 @@ and interpreter override in `MODULE.bazel` to download from a host that a
 family in `crates/xtask/src/pins.rs` covers. A new download source therefore
 also needs a change to the inventory.
 
-Every change to a pin needs maintainer approval first, as [Approval
-boundaries](../../AGENTS.md#approval-boundaries) says for dependencies and
-toolchains. That includes a bump of an existing pin to a newer release of
-the same line, with hashes from the upstream checksum source. It includes a
-new Alpine hash for the current revision of the same package and branch.
-Alpine publishes one when it rebuilds a package and removes the old one;
-Alpine 3.21 has reached end of life, so it is not expected to rebuild these
-packages. It also includes a new pin, a new line, a new source host, and
-crate, Bazel module, action, Rust toolchain and `rules_rust` changes. The
-weekly check only reports; each bump is a reviewed pull request that the
-maintainer approves. [Refreshing pins](#refreshing-pins) has the procedure.
+Updates come in two tiers, as [Approval
+boundaries](../../AGENTS.md#approval-boundaries) says:
+
+- A semver-compatible update of an existing pin, Bazel module, action or
+  crate needs only a normal reviewed pull request. Semver-compatible means
+  the same major version, and for a 0.x version the same minor version:
+  0.10.2 to 0.10.3 qualifies, 0.19 to 0.22 does not. The hashes must come
+  from the upstream checksum source, and a crate update qualifies only when
+  `cargo vet` passes. This tier includes a new Alpine hash for the current
+  revision of the same package and branch, which Alpine publishes when it
+  rebuilds a package and removes the old one. Alpine 3.21 has reached end
+  of life, so it is not expected to rebuild these packages.
+- Maintainer approval comes first for a new dependency, pin, download, line
+  or download host, for a semver-incompatible update, and for any change of
+  the Rust toolchain, `rules_rust` or the Bazel minor version.
+
+Update the security check tools, `cargo-audit`, `cargo-deny`, `cargo-vet`
+and `cargo-geiger`, within a week of a new release, because an old version
+can stop reading newer advisory data. Ask for approval at once when the
+update is semver-incompatible. The weekly check only reports; each update
+is a reviewed pull request. [Refreshing pins](#refreshing-pins) has the
+procedure.
 
 The Alpine libraries are test-only runtime libraries for the musl Node
 tests. They are not shipped. The musl lanes run them on the musl loader of
@@ -103,8 +116,10 @@ the runner image, from the Ubuntu `musl` package.
 1. Run `cargo xtask pins check`. It prints the status of every pin, lists
    dead URLs, and fails on the problems described above. It changes no
    file.
-2. Ask the maintainer to approve every pin change at once, in one list. A
-   bump of an existing pin needs approval too.
+2. If a change needs approval (see [Pinned tools and
+   downloads](#pinned-tools-and-downloads)), ask the maintainer to approve
+   every such change at once, in one list. A semver-compatible update of an
+   existing pin needs none.
 3. Change the pins in one pull request. Take each hash from the upstream
    checksum source:
 
@@ -142,6 +157,14 @@ the runner image, from the Ubuntu `musl` package.
 6. Run `cargo xtask pins check`, `just ci` and `just security`. A Node or
    Alpine change also needs the musl CI lanes, which run every Node test
    with the pinned Alpine libraries.
+7. In the pull request body, write for each changed pin:
+   - the old and new version;
+   - a link to the upstream release notes;
+   - where each hash came from;
+   - what in the release notes matters here, such as breaking changes,
+     security fixes and configuration format changes, and what the pull
+     request changed for them; and
+   - that `cargo xtask pins check` now shows the pin as current.
 
 ## Core dependencies
 

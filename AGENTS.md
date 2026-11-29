@@ -110,7 +110,14 @@ requests, reviews and merges.
 Stop for maintainer approval before:
 
 - allowing unsafe Rust in a crate other than `rustleaks-ffi`;
-- adding or updating dependencies, toolchains or `rules_rust`;
+- adding a dependency, a pin, a download or a download host; making a
+  semver-incompatible update of a dependency or pin; or changing the Rust
+  toolchain, `rules_rust` or the Bazel minor version. A semver-compatible
+  update of an existing pin or crate needs only normal review.
+  Semver-compatible means the same major version, and for a 0.x version
+  the same minor version. A crate update qualifies only when `cargo vet`
+  passes. See [Pinned tools and
+  downloads](docs/dev/dependencies.md#pinned-tools-and-downloads);
 - changing GitHub settings or ownership;
 - enabling paid services;
 - accepting a security exception;
