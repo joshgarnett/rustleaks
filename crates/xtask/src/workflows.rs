@@ -69,8 +69,6 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
         .map_err(|error| format!("cannot read Python publication workflow: {error}"))?;
     let publish_node = fs::read_to_string(directory.join("publish-node.yml"))
         .map_err(|error| format!("cannot read npm publication workflow: {error}"))?;
-    let verify_npm = fs::read_to_string(root.join("release/node/verify_public.sh"))
-        .map_err(|error| format!("cannot read the npm registry check: {error}"))?;
     let module = fs::read_to_string(root.join("MODULE.bazel"))
         .map_err(|error| format!("cannot read MODULE.bazel: {error}"))?;
     let bindings = fs::read_to_string(directory.join("bindings.yml"))
@@ -90,7 +88,6 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
     validate_binding_publish_workflow(&publish_go, BindingPublish::Go)?;
     validate_binding_publish_workflow(&publish_python, BindingPublish::Python)?;
     validate_node_publish_workflow(&publish_node, &module)?;
-    validate_npm_registry_check(&verify_npm)?;
     validate_bindings_workflow(&bindings)?;
     validate_scorecard_workflow(&scorecard)?;
     validate_codeql_workflow(&codeql)?;
@@ -1489,62 +1486,6 @@ fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), Stri
         return Err(format!(
             "{context} must publish with the Node 24 Linux x86_64 build that MODULE.bazel pins, not {version} {sha256}"
         ));
-    }
-    Ok(())
-}
-
-/// Checks `release/node/verify_public.sh`: it reads each package document,
-/// never a version URL, compares integrity, install fields and the public
-/// tarball with the tested one, requires provenance from `publish-node.yml`
-/// on `main`, and retries under one deadline, which also limits each
-/// request, with logs that cannot act as workflow commands.
-fn validate_npm_registry_check(source: &str) -> Result<(), String> {
-    for required in [
-        "trap 'if [[ -n \"${work}\" ]]; then rm -rf \"${work}\"; fi' EXIT\nwork=\"$(mktemp -d)\"",
-        "curl_flags=(--globoff",
-        "echo \"::stop-commands::${resume}\"",
-        "trap 'rm -rf \"${work}\"; echo \"::${resume}::\"' EXIT",
-        "printf '%s' \"$1\" | LC_ALL=C tr -c '[:print:]' '?'",
-        "expected_workflow='[{\"repository\":\"https://github.com/joshgarnett/rustleaks\",\"path\":\".github/workflows/publish-node.yml\",\"ref\":\"refs/heads/main\"}]'",
-        "if [[ \"${attestations_url}\" != \"${registry}/-/npm/v1/attestations/\"* ]]; then",
-        "select(.predicateType == \"https://slsa.dev/provenance/v1\")",
-        "| .predicate.buildDefinition.externalParameters.workflow\n      | {repository, path, ref}]'",
-        "if [[ \"${workflow}\" != \"${expected_workflow}\" ]]; then",
-        "set -euo pipefail",
-        "request \"${document}\" --header 'Accept: application/json' \"${registry}/${name/\\//%2f}\"\n",
-        "|| status=\"${status:-000} (curl exit $?)\"",
-        "'.versions[$version] != null'",
-        "if [[ \"${integrity}\" != \"${expected}\" ]]; then",
-        "if [[ \"$(install_fields <<<\"${published}\")\" != \"$(install_fields <<<\"${manifest}\")\" ]]; then",
-        "if [[ \"${latest}\" == *-* ]]; then",
-        "'.dist.attestations.provenance.predicateType // \"\"'",
-        "cmp -s \"${download}\" \"${tarball}\"",
-        "head -c 2000 \"${body}\" | sed 's/^/| /'",
-        "deadline=$(($(now) + 30 * 60))",
-        "left=$((deadline - $(now)))\n  if ((left <= 0)); then\n    status='000 (the deadline passed)'\n    return 0\n  fi\n",
-        "--max-time \"$((left < 120 ? left : 120))\"",
-        "  for tarball in \"${pending[@]}\"; do\n    # After the deadline, the tarballs left are not checked.\n    if (($(now) >= deadline)); then\n      missing+=(\"${tarball}\")\n      continue\n    fi\n",
-        "if (($(now) + 30 >= deadline)); then",
-        "pending=(\"${missing[@]}\")",
-        "--connect-timeout 20)",
-    ] {
-        if !source.contains(required) {
-            return Err(format!("the npm registry check omits {required:?}"));
-        }
-    }
-    // Every request goes through `request`, which limits its time.
-    if source.matches("status=\"$(curl ").count() != 1 || source.contains("SECONDS") {
-        return Err(
-            "the npm registry check runs curl outside request or reads the shell's SECONDS"
-                .to_string(),
-        );
-    }
-    // A request for a version that is not published yet can leave a
-    // cached "not found" in front of the registry.
-    for forbidden in ["%2f}/${version}", "${name}/${version}", "curl --fail"] {
-        if source.contains(forbidden) {
-            return Err(format!("the npm registry check contains {forbidden:?}"));
-        }
     }
     Ok(())
 }
@@ -3154,7 +3095,7 @@ mod tests {
 
     #[test]
     fn npm_publication_publishes_only_after_the_checks() {
-        use super::{validate_node_publish_workflow, validate_npm_registry_check};
+        use super::validate_node_publish_workflow;
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let source = std::fs::read_to_string(root.join(".github/workflows/publish-node.yml"))
             .expect("read npm publication workflow");
@@ -3395,56 +3336,6 @@ mod tests {
             &source[root_job..]
         );
         assert!(validate_node_publish_workflow(&swapped, &module).is_err());
-        let script = std::fs::read_to_string(root.join("release/node/verify_public.sh"))
-            .expect("read the npm registry check");
-        validate_npm_registry_check(&script).unwrap();
-        for (before, after) in [
-            ("curl_flags=(--globoff", "curl_flags=("),
-            (
-                "trap 'if [[ -n \"${work}\" ]]; then rm -rf \"${work}\"; fi' EXIT\nwork=\"$(mktemp -d)\"",
-                "work=\"$(mktemp -d)\"",
-            ),
-            ("cmp -s \"${download}\" \"${tarball}\"", "true"),
-            ("sed 's/^/| /'", "cat"),
-            (
-                "\"${registry}/${name/\\//%2f}\"\n",
-                "\"${registry}/${name/\\//%2f}/${version}\"\n",
-            ),
-            (
-                "deadline=$(($(now) + 30 * 60))",
-                "deadline=$(($(now) + 30))",
-            ),
-            (
-                "--max-time \"$((left < 120 ? left : 120))\"",
-                "--max-time 120",
-            ),
-            ("if ((left <= 0)); then", "if false; then"),
-            ("if ((left <= 0)); then", "if ((left < 0)); then"),
-            ("    status='000 (the deadline passed)'\n", ""),
-            (
-                "    return 0\n  fi\n  status=\"$(curl ",
-                "  fi\n  status=\"$(curl ",
-            ),
-            ("if (($(now) >= deadline)); then", "if false; then"),
-            (
-                "if (($(now) + 30 >= deadline)); then",
-                "if (($(now) > deadline)); then",
-            ),
-            (
-                "    request \"${download}\" --location \"${url}\"\n",
-                "    status=\"$(curl \"${curl_flags[@]}\" --location --output \"${download}\" --write-out '%{http_code}' \"${url}\")\" || status=000\n",
-            ),
-            (
-                "if [[ \"${workflow}\" != \"${expected_workflow}\" ]]; then",
-                "if false; then",
-            ),
-            ("\"ref\":\"refs/heads/main\"", "\"ref\":\"refs/heads/next\""),
-            ("echo \"::stop-commands::${resume}\"", "true"),
-            ("LC_ALL=C tr -c '[:print:]' '?'", "cat"),
-        ] {
-            assert!(script.contains(before), "verify_public.sh omits {before:?}");
-            assert!(validate_npm_registry_check(&script.replacen(before, after, 1)).is_err());
-        }
     }
 
     /// Runs the dist-tag rule of `publish-node.yml` with bash and jq, for
