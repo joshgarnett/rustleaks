@@ -375,16 +375,15 @@ class RustleaksEngine implements Engine {
   // with the thrown value, and the other jobs go on.
   #run(job: Job): void {
     if (job.state === "waiting") {
-      let cancelled: { readonly error: unknown } | undefined;
+      let aborted: boolean;
       try {
-        if (job.request.signal?.aborted === true) {
-          cancelled = { error: this.#cancelledWaiting(job) };
-        }
+        aborted = job.request.signal?.aborted === true;
       } catch (error) {
-        cancelled = { error };
+        this.#settle(job, undefined, error);
+        return;
       }
-      if (cancelled !== undefined) {
-        this.#settle(job, undefined, cancelled.error);
+      if (aborted) {
+        this.#settle(job, undefined, this.#cancelledWaiting(job));
         return;
       }
     }
