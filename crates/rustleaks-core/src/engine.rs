@@ -22,7 +22,8 @@ use crate::explanation::{
 };
 use crate::go_unicode::{chars as go_chars, lowercase_bytes as go_lowercase_bytes, lowercase_into};
 use crate::model::{
-    ByteRange, ByteText, Finding, FindingRange, Fragment, Location, RequiredFinding, ScanOptions,
+    ByteRange, ByteText, Finding, FindingBuilder, FindingRange, Fragment, Location,
+    RequiredFinding, ScanOptions,
 };
 use crate::native::{NativeKeyword, NativeRelation, NativeRequired};
 use crate::regex::{
@@ -921,6 +922,18 @@ struct DetectionPass<'a> {
     candidate_ordinal: usize,
 }
 
+impl DetectionPass<'_> {
+    /// Records an explanation event for this rule, pass and candidate.
+    fn explain(self, context: &mut ScanContext<'_>, reason: ExplanationReason) {
+        context.explanations.record(
+            Some(self.rule_ordinal),
+            self.decoded_pass,
+            Some(self.candidate_ordinal),
+            reason,
+        );
+    }
+}
+
 #[derive(Clone, Copy)]
 struct RulePass<'a> {
     current_raw: &'a [u8],
@@ -932,6 +945,67 @@ struct RulePass<'a> {
     decoded_pass: usize,
     literal_anchor: Option<&'a RuleLiteralAnchor>,
     keyword_occurrences: &'a KeywordOccurrences,
+}
+
+impl RulePass<'_> {
+    /// Records an explanation event for this rule and pass.
+    fn explain(
+        self,
+        context: &mut ScanContext<'_>,
+        candidate: Option<usize>,
+        reason: ExplanationReason,
+    ) {
+        context.explanations.record(
+            Some(self.rule_ordinal),
+            self.decoded_pass,
+            candidate,
+            reason,
+        );
+    }
+
+    /// Reports whether a commit or path allowlist of `rule` matches the
+    /// fragment, and records the result.
+    fn allowlisted(
+        self,
+        fragment: &Fragment,
+        rule: &CompiledRule,
+        context: &mut ScanContext<'_>,
+    ) -> Result<bool, ScanTermination> {
+        let allowed = commit_or_path_allowed(fragment, &rule.allowlists, context)?;
+        self.explain(
+            context,
+            None,
+            if allowed {
+                ExplanationReason::AllowlistMatched
+            } else {
+                ExplanationReason::AllowlistNotMatched
+            },
+        );
+        Ok(allowed)
+    }
+
+    /// Reports whether `path` matches the fragment's file path or its Windows
+    /// spelling, and records the result.
+    fn path_matches(
+        self,
+        path: &GoRegex,
+        fragment: &Fragment,
+        context: &mut ScanContext<'_>,
+    ) -> Result<bool, ScanTermination> {
+        let matched = context.is_match(path, fragment.file_path().as_bytes())?
+            || (!fragment.windows_file_path().is_empty()
+                && context.is_match(path, fragment.windows_file_path().as_bytes())?);
+        self.explain(
+            context,
+            None,
+            if matched {
+                ExplanationReason::PathMatched
+            } else {
+                ExplanationReason::PathMissed
+            },
+        );
+        Ok(matched)
+    }
 }
 
 /// Metadata exists only for an explicitly buffer-local native evaluation.
@@ -961,6 +1035,18 @@ struct NativeHitKey {
 }
 
 impl NativeHitKey {
+    /// The key of a whole pass, before it is split into decoded segments.
+    fn whole_pass(pass: usize, bytes: &[u8]) -> Self {
+        Self {
+            input: NativeInputId {
+                pass,
+                segment: None,
+            },
+            address: bytes.as_ptr() as usize,
+            length: bytes.len(),
+        }
+    }
+
     fn new(input: &NativeInput<'_>) -> Self {
         Self {
             input: input.id,
@@ -1141,14 +1227,7 @@ impl<'a> ScanContext<'a> {
     fn new(control: ScanControl<'a>) -> Self {
         Self {
             control,
-            usage: ScanUsage {
-                decoded_bytes: 0,
-                work_units: 0,
-                finding_records: 0,
-                finding_payload_bytes: 0,
-                collected_spans: 0,
-                normalization_bytes: 0,
-            },
+            usage: ScanUsage::default(),
             explanations: ExplanationCollector::new(ExplanationOptions::disabled(), false),
             native_keyword_hits: Vec::new(),
             native_keyword_pass: 0,
@@ -1617,7 +1696,6 @@ impl Engine {
         (outcome, context.explanations.log)
     }
 
-    #[allow(clippy::too_many_lines)] // Keep pass ordering and partial-result accounting in one auditable flow.
     fn scan_fragment_with_context(
         &self,
         fragment: &Fragment,
@@ -1645,6 +1723,29 @@ impl Engine {
             .record(None, 0, None, ExplanationReason::AllowlistNotMatched);
 
         let mut findings = Vec::new();
+        match self.scan_passes(fragment, options, context, buffers, &mut findings) {
+            Ok(()) => finish_complete(findings, &self.replaced_by, options, context),
+            Err(termination) => finish_partial(
+                findings,
+                &self.replaced_by,
+                options,
+                context.usage,
+                termination,
+            ),
+        }
+    }
+
+    /// Scans the fragment and then each decoded pass, adding findings in rule
+    /// order. On a termination, `findings` holds those of the completed rules.
+    #[allow(clippy::too_many_lines)] // Keep pass ordering and accounting in one auditable flow.
+    fn scan_passes(
+        &self,
+        fragment: &Fragment,
+        options: &ScanOptions,
+        context: &mut ScanContext<'_>,
+        buffers: &mut ScanBuffers,
+        findings: &mut Vec<Finding>,
+    ) -> Result<(), ScanTermination> {
         let mut current_raw = Cow::Borrowed(fragment.content().as_bytes());
         let original = OriginalFragmentContext::default();
         let mut encoded_segments = Vec::new();
@@ -1660,15 +1761,7 @@ impl Engine {
         let mut matched_keyword_list = Vec::new();
         let mut visit = Vec::new();
         loop {
-            if let Err(termination) = context.work() {
-                return finish_partial(
-                    findings,
-                    &self.replaced_by,
-                    options,
-                    context.usage,
-                    termination,
-                );
-            }
+            context.work()?;
             matched_keywords.fill(false);
             matched_keyword_list.clear();
             let mut native_words = self.empty_native_words();
@@ -1702,15 +1795,7 @@ impl Engine {
                     if pattern >= self.keyword_count {
                         continue;
                     }
-                    if let Err(termination) = context.work() {
-                        return finish_partial(
-                            findings,
-                            &self.replaced_by,
-                            options,
-                            context.usage,
-                            termination,
-                        );
-                    }
+                    context.work()?;
                     if !matched_keywords[pattern] {
                         matched_keywords[pattern] = true;
                         matched_keyword_list.push(pattern);
@@ -1731,14 +1816,7 @@ impl Engine {
             }
             if let Some(words) = native_words {
                 context.seed_native_keyword_hits(
-                    NativeHitKey {
-                        input: NativeInputId {
-                            pass: decode_depth,
-                            segment: None,
-                        },
-                        address: current_raw.as_ptr() as usize,
-                        length: current_raw.len(),
-                    },
+                    NativeHitKey::whole_pass(decode_depth, &current_raw),
                     words.into_boxed_slice(),
                 );
             }
@@ -1766,17 +1844,7 @@ impl Engine {
                     }
                     if skipped_native_units > 0 {
                         let units = std::mem::take(&mut skipped_native_units);
-                        if let Err(termination) =
-                            context.charge_native_keyword_misses(units, current_raw.len())
-                        {
-                            return finish_partial(
-                                findings,
-                                &self.replaced_by,
-                                options,
-                                context.usage,
-                                termination,
-                            );
-                        }
+                        context.charge_native_keyword_misses(units, current_raw.len())?;
                     }
                     let gap = rule_ordinal - next_ordinal;
                     if gap > RULE_SEEK_GAP {
@@ -1806,30 +1874,16 @@ impl Engine {
                             && !context.explanations.is_enabled()
                             && let Some(patterns) = &self.native_fast_gates[rule_ordinal]
                         {
-                            let key = NativeHitKey {
-                                input: NativeInputId {
-                                    pass: decode_depth,
-                                    segment: None,
-                                },
-                                address: current_raw.as_ptr() as usize,
-                                length: current_raw.len(),
-                            };
+                            let key = NativeHitKey::whole_pass(decode_depth, &current_raw);
                             if context.native_patterns_absent(key, patterns) {
-                                if let Err(termination) = context
-                                    .charge_native_keyword_miss(patterns.len(), current_raw.len())
-                                {
-                                    return finish_partial(
-                                        findings,
-                                        &self.replaced_by,
-                                        options,
-                                        context.usage,
-                                        termination,
-                                    );
-                                }
+                                context.charge_native_keyword_miss(
+                                    patterns.len(),
+                                    current_raw.len(),
+                                )?;
                                 continue;
                             }
                         }
-                        let detected = self.detect_native_rule(
+                        findings.extend(self.detect_native_rule(
                             fragment,
                             options,
                             rule,
@@ -1847,19 +1901,7 @@ impl Engine {
                                 keyword_occurrences,
                             },
                             context,
-                        );
-                        match detected {
-                            Ok(detected) => findings.extend(detected),
-                            Err(termination) => {
-                                return finish_partial(
-                                    findings,
-                                    &self.replaced_by,
-                                    options,
-                                    context.usage,
-                                    termination,
-                                );
-                            }
-                        }
+                        )?);
                         continue;
                     }
                     if !keyword_gate_open(rule, keyword_indexes, matched_keywords) {
@@ -1881,7 +1923,7 @@ impl Engine {
                             ExplanationReason::KeywordMatched
                         },
                     );
-                    let detected = self.detect_rule(
+                    findings.extend(self.detect_rule(
                         fragment,
                         options,
                         rule,
@@ -1897,92 +1939,36 @@ impl Engine {
                             keyword_occurrences,
                         },
                         context,
-                    );
-                    match detected {
-                        Ok(detected) => findings.extend(detected),
-                        Err(termination) => {
-                            return finish_partial(
-                                findings,
-                                &self.replaced_by,
-                                options,
-                                context.usage,
-                                termination,
-                            );
-                        }
-                    }
+                    )?);
                 }
-                if skipped_native_units > 0
-                    && let Err(termination) = context
-                        .charge_native_keyword_misses(skipped_native_units, current_raw.len())
-                {
-                    return finish_partial(
-                        findings,
-                        &self.replaced_by,
-                        options,
-                        context.usage,
-                        termination,
-                    );
+                if skipped_native_units > 0 {
+                    context
+                        .charge_native_keyword_misses(skipped_native_units, current_raw.len())?;
                 }
             } // Drop the normalized pass before replacing decoded content.
             decode_depth += 1;
             if decode_depth > options.max_decode_depth() {
                 break;
             }
-            if let Err(termination) = context.work() {
-                return finish_partial(
-                    findings,
-                    &self.replaced_by,
-                    options,
-                    context.usage,
-                    termination,
-                );
-            }
+            context.work()?;
             let bounded_spans = context.control.budget.collected_spans.is_some();
-            let decode_result = decoder
+            let (decoded_output, segments) = decoder
                 .get_or_insert_with(|| Decoder::with_base64_mode(options.base64_mode()))
                 .decode_with_resources(&current_raw, &encoded_segments, bounded_spans, |event| {
                     match event {
                         DecodeCheckpoint::Work(units) => context.work_many(units),
                         DecodeCheckpoint::CollectedSpans(spans) => context.collected_spans(spans),
                     }
-                });
-            let (decoded_output, segments) = match decode_result {
-                Ok(output) => output,
-                Err(termination) => {
-                    return finish_partial(
-                        findings,
-                        &self.replaced_by,
-                        options,
-                        context.usage,
-                        termination,
-                    );
-                }
-            };
-            if let Err(termination) = context.check_cancelled() {
-                return finish_partial(
-                    findings,
-                    &self.replaced_by,
-                    options,
-                    context.usage,
-                    termination,
-                );
-            }
+                })?;
+            context.check_cancelled()?;
             if segments.is_empty() {
                 break;
             }
-            if let Err(termination) = context.decoded_bytes(decoded_output.len()) {
-                return finish_partial(
-                    findings,
-                    &self.replaced_by,
-                    options,
-                    context.usage,
-                    termination,
-                );
-            }
+            context.decoded_bytes(decoded_output.len())?;
             current_raw = Cow::Owned(decoded_output);
             encoded_segments = segments;
         }
-        finish_complete(findings, &self.replaced_by, options, context)
+        Ok(())
     }
 
     #[allow(clippy::too_many_lines)] // Rule decisions and their bounded annotations share the same control flow.
@@ -2007,44 +1993,15 @@ impl Engine {
         }
         context.work()?;
         if rule.skip_report && !rule_pass.inherited_from_finding {
-            context.explanations.record(
-                Some(rule_pass.rule_ordinal),
-                rule_pass.decoded_pass,
-                None,
-                ExplanationReason::RuleReportSkipped,
-            );
+            rule_pass.explain(context, None, ExplanationReason::RuleReportSkipped);
             return Ok(Vec::new());
         }
-        if commit_or_path_allowed(fragment, &rule.allowlists, context)? {
-            context.explanations.record(
-                Some(rule_pass.rule_ordinal),
-                rule_pass.decoded_pass,
-                None,
-                ExplanationReason::AllowlistMatched,
-            );
+        if rule_pass.allowlisted(fragment, rule, context)? {
             return Ok(Vec::new());
         }
-        context.explanations.record(
-            Some(rule_pass.rule_ordinal),
-            rule_pass.decoded_pass,
-            None,
-            ExplanationReason::AllowlistNotMatched,
-        );
 
         if let Some(path) = &rule.path_matcher {
-            let path_matches = context.is_match(path, fragment.file_path().as_bytes())?
-                || (!fragment.windows_file_path().is_empty()
-                    && context.is_match(path, fragment.windows_file_path().as_bytes())?);
-            context.explanations.record(
-                Some(rule_pass.rule_ordinal),
-                rule_pass.decoded_pass,
-                None,
-                if path_matches {
-                    ExplanationReason::PathMatched
-                } else {
-                    ExplanationReason::PathMissed
-                },
-            );
+            let path_matches = rule_pass.path_matches(path, fragment, context)?;
             if rule.regex_matcher.is_none() {
                 let finding = if rule_pass.encoded_segments.is_empty() && path_matches {
                     context.admit_finding(finding_base_payload(fragment, rule).chain([
@@ -2056,12 +2013,7 @@ impl Engine {
                     Vec::new()
                 };
                 if !finding.is_empty() {
-                    context.explanations.record(
-                        Some(rule_pass.rule_ordinal),
-                        rule_pass.decoded_pass,
-                        None,
-                        ExplanationReason::CandidateAccepted,
-                    );
+                    rule_pass.explain(context, None, ExplanationReason::CandidateAccepted);
                 }
                 return Ok(finding);
             }
@@ -2073,38 +2025,13 @@ impl Engine {
         let Some(regex) = &rule.regex_matcher else {
             return Ok(Vec::new());
         };
-        if options
-            .max_target_bytes()
-            .is_some_and(|maximum| rule_pass.current_raw.len() > maximum)
-        {
-            context.explanations.record(
-                Some(rule_pass.rule_ordinal),
-                rule_pass.decoded_pass,
-                None,
-                ExplanationReason::TargetByteLimit,
-            );
-            return Ok(Vec::new());
-        }
-
-        if !self.required_literals_present(
-            rule_pass.rule_ordinal,
-            NativeHitKey {
-                input: NativeInputId {
-                    pass: rule_pass.decoded_pass,
-                    segment: None,
-                },
-                address: rule_pass.current_raw.as_ptr() as usize,
-                length: rule_pass.current_raw.len(),
-            },
+        if !self.content_gates_open(
+            rule_pass,
+            options,
+            NativeHitKey::whole_pass(rule_pass.decoded_pass, rule_pass.current_raw),
             rule_pass.current_raw,
             context,
         )? {
-            context.explanations.record(
-                Some(rule_pass.rule_ordinal),
-                rule_pass.decoded_pass,
-                None,
-                ExplanationReason::PatternMissed,
-            );
             return Ok(Vec::new());
         }
 
@@ -2127,9 +2054,8 @@ impl Engine {
         {
             context.work()?;
             any_match = true;
-            context.explanations.record(
-                Some(rule_pass.rule_ordinal),
-                rule_pass.decoded_pass,
+            rule_pass.explain(
+                context,
                 Some(candidate_ordinal),
                 ExplanationReason::PatternMatched,
             );
@@ -2151,18 +2077,22 @@ impl Engine {
             }
         }
         if !any_match {
-            context.explanations.record(
-                Some(rule_pass.rule_ordinal),
-                rule_pass.decoded_pass,
-                None,
-                ExplanationReason::PatternMissed,
-            );
+            rule_pass.explain(context, None, ExplanationReason::PatternMissed);
         }
         if rule_pass.inherited_from_finding || rule.required.is_empty() || findings.is_empty() {
             return Ok(findings);
         }
 
         self.project_required_findings(fragment, options, rule, rule_pass, findings, context)
+    }
+
+    /// Returns the ordinal and the rule with this ID.
+    fn rule_by_id(&self, id: &str) -> Option<(usize, &CompiledRule)> {
+        let ordinal = self
+            .rule_ids
+            .binary_search_by(|candidate| (**candidate).cmp(id))
+            .ok()?;
+        self.config.rules.get(id).map(|rule| (ordinal, rule))
     }
 
     /// An empty native pattern set for one prefilter pass, when the prefilter
@@ -2180,6 +2110,31 @@ impl Engine {
             let native = *native as usize;
             words[native / 64] |= 1 << (native % 64);
         }
+    }
+
+    /// Reports whether a rule's content regex must search `bytes`: they are
+    /// within `max_target_bytes` and hold the literals that every match
+    /// needs. Records the gate that closed.
+    fn content_gates_open(
+        &self,
+        pass: RulePass<'_>,
+        options: &ScanOptions,
+        key: NativeHitKey,
+        bytes: &[u8],
+        context: &mut ScanContext<'_>,
+    ) -> Result<bool, ScanTermination> {
+        if options
+            .max_target_bytes()
+            .is_some_and(|maximum| bytes.len() > maximum)
+        {
+            pass.explain(context, None, ExplanationReason::TargetByteLimit);
+            return Ok(false);
+        }
+        if !self.required_literals_present(pass.rule_ordinal, key, bytes, context)? {
+            pass.explain(context, None, ExplanationReason::PatternMissed);
+            return Ok(false);
+        }
+        Ok(true)
     }
 
     /// Returns whether `bytes` contains a literal of each set of which every
@@ -2321,13 +2276,7 @@ impl Engine {
         let mut helpers = Vec::new();
         for edge in &required.edges {
             context.work()?;
-            let candidates = if let Some(helper) = self.config.rules.get(&edge.id) {
-                let rule_ordinal = self
-                    .config
-                    .rules
-                    .keys()
-                    .position(|id| id == &edge.id)
-                    .unwrap_or(pass.rule_ordinal);
+            let candidates = if let Some((rule_ordinal, helper)) = self.rule_by_id(&edge.id) {
                 context.explanations.record(
                     Some(rule_ordinal),
                     pass.decoded_pass,
@@ -2379,21 +2328,13 @@ impl Engine {
                 for helper in &helpers[run] {
                     context.work()?;
                     if native_relation_matches(&candidate, helper, edge.relation) {
-                        let finding = &helper.finding;
-                        context.admit_finding([
-                            finding.rule_id().as_bytes().len(),
-                            finding.line().as_bytes().len(),
-                            finding.match_text().as_bytes().len(),
-                            finding.secret().as_bytes().len(),
-                        ])?;
-                        projected.push(RequiredFinding::from_finding(finding));
+                        projected.push(admit_required(&helper.finding, context)?);
                     }
                 }
                 has_all &= projected.len() > before;
             }
-            context.explanations.record(
-                Some(pass.rule_ordinal),
-                pass.decoded_pass,
+            pass.explain(
+                context,
                 None,
                 if has_all {
                     ExplanationReason::RequiredRulesMatched
@@ -2427,12 +2368,7 @@ impl Engine {
     ) -> Result<Vec<NativeCandidate>, ScanTermination> {
         context.work()?;
         if rule.skip_report && !helper {
-            context.explanations.record(
-                Some(pass.rule_ordinal),
-                pass.decoded_pass,
-                None,
-                ExplanationReason::RuleReportSkipped,
-            );
+            pass.explain(context, None, ExplanationReason::RuleReportSkipped);
             return Ok(Vec::new());
         }
         let patterns = self
@@ -2450,9 +2386,8 @@ impl Engine {
             input: Some(NativeHitKey::new(&input)),
         };
         let matched = native_keyword_gate(rule, lookup, input.bytes, unicode_lower, context)?;
-        context.explanations.record(
-            Some(pass.rule_ordinal),
-            pass.decoded_pass,
+        pass.explain(
+            context,
             None,
             if rule.keywords.is_empty() {
                 ExplanationReason::KeywordNotRequired
@@ -2462,66 +2397,21 @@ impl Engine {
                 ExplanationReason::KeywordMissed
             },
         );
-        if !matched {
+        if !matched || pass.allowlisted(fragment, rule, context)? {
             return Ok(Vec::new());
         }
-        if commit_or_path_allowed(fragment, &rule.allowlists, context)? {
-            context.explanations.record(
-                Some(pass.rule_ordinal),
-                pass.decoded_pass,
-                None,
-                ExplanationReason::AllowlistMatched,
-            );
-            return Ok(Vec::new());
-        }
-        context.explanations.record(
-            Some(pass.rule_ordinal),
-            pass.decoded_pass,
-            None,
-            ExplanationReason::AllowlistNotMatched,
-        );
-        if let Some(path) = &rule.path_matcher {
-            let matched = context.is_match(path, fragment.file_path().as_bytes())?
-                || (!fragment.windows_file_path().is_empty()
-                    && context.is_match(path, fragment.windows_file_path().as_bytes())?);
-            context.explanations.record(
-                Some(pass.rule_ordinal),
-                pass.decoded_pass,
-                None,
-                if matched {
-                    ExplanationReason::PathMatched
-                } else {
-                    ExplanationReason::PathMissed
-                },
-            );
-            if !matched {
-                return Ok(Vec::new());
-            }
-        }
-        if options
-            .max_target_bytes()
-            .is_some_and(|maximum| input.bytes.len() > maximum)
+        if let Some(path) = &rule.path_matcher
+            && !pass.path_matches(path, fragment, context)?
         {
-            context.explanations.record(
-                Some(pass.rule_ordinal),
-                pass.decoded_pass,
-                None,
-                ExplanationReason::TargetByteLimit,
-            );
             return Ok(Vec::new());
         }
-        if !self.required_literals_present(
-            pass.rule_ordinal,
+        if !self.content_gates_open(
+            pass,
+            options,
             NativeHitKey::new(&input),
             input.bytes,
             context,
         )? {
-            context.explanations.record(
-                Some(pass.rule_ordinal),
-                pass.decoded_pass,
-                None,
-                ExplanationReason::PatternMissed,
-            );
             return Ok(Vec::new());
         }
         let regex = if let Some(regex) = &rule.native_byte_matcher {
@@ -2539,12 +2429,7 @@ impl Engine {
         };
         let spans = regex.find_all(input.bytes, context)?;
         if spans.is_empty() {
-            context.explanations.record(
-                Some(pass.rule_ordinal),
-                pass.decoded_pass,
-                None,
-                ExplanationReason::PatternMissed,
-            );
+            pass.explain(context, None, ExplanationReason::PatternMissed);
         }
         let mut candidates = Vec::new();
         let mut line_allowlists = LineAllowlistMemo::default();
@@ -2555,9 +2440,8 @@ impl Engine {
         let mut line_cursor = (0_usize, 1_usize);
         for (candidate_ordinal, whole) in spans.into_iter().enumerate() {
             context.work()?;
-            context.explanations.record(
-                Some(pass.rule_ordinal),
-                pass.decoded_pass,
+            pass.explain(
+                context,
                 Some(candidate_ordinal),
                 ExplanationReason::PatternMatched,
             );
@@ -2576,9 +2460,8 @@ impl Engine {
                 context.regex_caches.as_deref_mut(),
                 &mut capture_scratch,
             ) else {
-                context.explanations.record(
-                    Some(pass.rule_ordinal),
-                    pass.decoded_pass,
+                pass.explain(
+                    context,
                     Some(candidate_ordinal),
                     ExplanationReason::SecretGroupUnavailable,
                 );
@@ -2703,17 +2586,11 @@ impl Engine {
         let mut required_by_id = BTreeMap::<&str, Vec<Finding>>::new();
         for required in &primary_rule.required {
             context.work()?;
-            let Some(rule) = self.config.rules.get(&required.id) else {
-                continue;
-            };
             // The ordinal selects the rule's own keyword and literal data, so
             // it must be the required rule's even without explanations.
-            let rule_ordinal = self
-                .config
-                .rules
-                .keys()
-                .position(|id| id == &required.id)
-                .unwrap_or(rule_pass.rule_ordinal);
+            let Some((rule_ordinal, rule)) = self.rule_by_id(&required.id) else {
+                continue;
+            };
             context.explanations.record(
                 Some(rule_ordinal),
                 rule_pass.decoded_pass,
@@ -2748,13 +2625,7 @@ impl Engine {
                 for finding in findings {
                     context.work()?;
                     if within_proximity(&primary, finding, required) {
-                        context.admit_finding([
-                            finding.rule_id().as_bytes().len(),
-                            finding.line().as_bytes().len(),
-                            finding.match_text().as_bytes().len(),
-                            finding.secret().as_bytes().len(),
-                        ])?;
-                        projected.push(RequiredFinding::from_finding(finding));
+                        projected.push(admit_required(finding, context)?);
                     }
                 }
             }
@@ -2765,20 +2636,10 @@ impl Engine {
                     .any(|finding| finding.rule_id().as_bytes() == required.id.as_bytes())
             });
             if projected.is_empty() || !has_all {
-                context.explanations.record(
-                    Some(rule_pass.rule_ordinal),
-                    rule_pass.decoded_pass,
-                    None,
-                    ExplanationReason::RequiredRulesMissing,
-                );
+                rule_pass.explain(context, None, ExplanationReason::RequiredRulesMissing);
                 continue;
             }
-            context.explanations.record(
-                Some(rule_pass.rule_ordinal),
-                rule_pass.decoded_pass,
-                None,
-                ExplanationReason::RequiredRulesMatched,
-            );
+            rule_pass.explain(context, None, ExplanationReason::RequiredRulesMatched);
             primary.add_required_findings(projected);
             completed.push(primary);
         }
@@ -2806,16 +2667,6 @@ impl Engine {
                 }
             };
         }
-        macro_rules! explain {
-            ($reason:expr) => {
-                context.explanations.record(
-                    Some(pass.rule_ordinal),
-                    pass.decoded_pass,
-                    Some(pass.candidate_ordinal),
-                    $reason,
-                )
-            };
-        }
         let original_raw = fragment.content().as_bytes();
         let matched = candidate!(pass.current_raw.get(whole.start..whole.end));
         let (trimmed_offset, trimmed) = trim_newlines(matched);
@@ -2833,7 +2684,7 @@ impl Engine {
                 let overlapping =
                     segments_with_decoded_overlap(pass.encoded_segments, whole.start, whole.end);
                 if overlapping.is_empty() {
-                    explain!(ExplanationReason::DecodedMappingUnavailable);
+                    pass.explain(context, ExplanationReason::DecodedMappingUnavailable);
                     return Ok(None);
                 }
                 let (start, end) =
@@ -2864,7 +2715,7 @@ impl Engine {
                 .original
                 .has_allow_marker(line, source.start_line_index, source.end_line_index)
         {
-            explain!(ExplanationReason::AllowMarkerMatched);
+            pass.explain(context, ExplanationReason::AllowMarkerMatched);
             return Ok(None);
         }
 
@@ -2884,7 +2735,7 @@ impl Engine {
                 context,
             )?
             else {
-                explain!(ExplanationReason::SecretGroupUnavailable);
+                pass.explain(context, ExplanationReason::SecretGroupUnavailable);
                 return Ok(None);
             };
             secret
@@ -2901,14 +2752,17 @@ impl Engine {
             Some(policy) => policy.rejects(entropy),
             None => entropy <= rule.entropy,
         }) {
-            explain!(ExplanationReason::EntropyRejected);
+            pass.explain(context, ExplanationReason::EntropyRejected);
             return Ok(None);
         }
-        explain!(if threshold_entropy.is_none() {
-            ExplanationReason::EntropyNotRequired
-        } else {
-            ExplanationReason::EntropyAccepted
-        });
+        pass.explain(
+            context,
+            if threshold_entropy.is_none() {
+                ExplanationReason::EntropyNotRequired
+            } else {
+                ExplanationReason::EntropyAccepted
+            },
+        );
         if let Some(predicate) = &rule.native_predicate {
             use crate::native::predicate::{MAX_DECODED_BYTES, NativePredicate, vercel};
             let accepted = match predicate {
@@ -2926,11 +2780,14 @@ impl Engine {
                     vercel::accepts(secret, &mut || context.work())?
                 }
             };
-            explain!(if accepted {
-                ExplanationReason::NativePredicateAccepted
-            } else {
-                ExplanationReason::NativePredicateRejected
-            });
+            pass.explain(
+                context,
+                if accepted {
+                    ExplanationReason::NativePredicateAccepted
+                } else {
+                    ExplanationReason::NativePredicateRejected
+                },
+            );
             if !accepted {
                 return Ok(None);
             }
@@ -2953,11 +2810,11 @@ impl Engine {
             &mut line_allowlists.rule,
             context,
         )? {
-            explain!(ExplanationReason::AllowlistMatched);
+            pass.explain(context, ExplanationReason::AllowlistMatched);
             return Ok(None);
         }
-        explain!(ExplanationReason::AllowlistNotMatched);
-        explain!(ExplanationReason::CandidateAccepted);
+        pass.explain(context, ExplanationReason::AllowlistNotMatched);
+        pass.explain(context, ExplanationReason::CandidateAccepted);
         if context.explanations.github_classic && context.explanations.begin_annotation() {
             let isolated = extracted_secret.span.is_some_and(|span| {
                 let start = secret_origin.checked_add(span.start);
@@ -2972,10 +2829,8 @@ impl Engine {
                 })
             });
             for assessment in crate::validation::github_classic_pat_in_context(secret, isolated) {
-                context.explanations.record(
-                    Some(pass.rule_ordinal),
-                    pass.decoded_pass,
-                    Some(pass.candidate_ordinal),
+                pass.explain(
+                    context,
                     ExplanationReason::OfflineValidation {
                         check: assessment.check(),
                         state: assessment.state(),
@@ -3014,7 +2869,7 @@ impl Engine {
             crate::decoder::tags_payload_bytes(meta_segments),
         ]))?;
         let meta_tags = decoder_tags(meta_segments);
-        let mut builder = Finding::builder()
+        let builder = Finding::builder()
             .rule_id(rule.id.as_str())
             .description(rule.description.as_str())
             .location(location)
@@ -3033,14 +2888,7 @@ impl Engine {
                 threshold_entropy.unwrap_or_else(|| shannon_entropy(secret)),
             ))
             .tags(rule.tags.iter().cloned().chain(meta_tags));
-        if let Some(metadata) = fragment.commit_metadata() {
-            builder = builder
-                .author(metadata.author_name().as_bytes())
-                .email(metadata.author_email().as_bytes())
-                .date(metadata.date().as_bytes())
-                .message(metadata.message().as_bytes());
-        }
-        Ok(builder.build().ok())
+        Ok(with_commit_metadata(builder, fragment).build().ok())
     }
 }
 
@@ -3333,14 +3181,7 @@ fn attach_shared_helpers(
                         helper,
                         NativeRelation::FullMatchWindow(None)
                     ));
-                    let finding = &helper.finding;
-                    context.admit_finding([
-                        finding.rule_id().as_bytes().len(),
-                        finding.line().as_bytes().len(),
-                        finding.match_text().as_bytes().len(),
-                        finding.secret().as_bytes().len(),
-                    ])?;
-                    projected.push(RequiredFinding::from_finding(finding));
+                    projected.push(admit_required(&helper.finding, context)?);
                 }
                 let projected = Arc::<[RequiredFinding]>::from(projected);
                 shared = Some(Arc::clone(&projected));
@@ -3349,9 +3190,8 @@ fn attach_shared_helpers(
         } else {
             None
         };
-        context.explanations.record(
-            Some(pass.rule_ordinal),
-            pass.decoded_pass,
+        pass.explain(
+            context,
             None,
             if has_all {
                 ExplanationReason::RequiredRulesMatched
@@ -3536,12 +3376,13 @@ fn filter_findings_with_cancellation(
     (apply_finding_filter(findings, include, redact), termination)
 }
 
+/// Reports whether `other`, a finding from the generic finding's bucket in
+/// [`GenericSuppression`], suppresses the generic `finding`. The bucket
+/// already holds only non-generic findings with the same start line and
+/// commit.
 fn suppresses_generic_finding(finding: &Finding, other: &Finding) -> bool {
-    finding.location().start_line() == other.location().start_line()
-        && finding.commit() == other.commit()
-        && finding.rule_id() != other.rule_id()
+    finding.rule_id() != other.rule_id()
         && contains_bytes(other.secret().as_bytes(), finding.secret().as_bytes())
-        && !contains_bytes(&go_lowercase_bytes(other.rule_id().as_bytes()), b"generic")
 }
 
 /// Pair selection for generic-rule suppression over one immutable finding list.
@@ -3618,11 +3459,10 @@ impl<'a> GenericSuppression<'a> {
     /// Returns the lowest list index that suppresses the generic finding.
     fn first_suppressor(&self, index: usize) -> Option<usize> {
         let finding = &self.findings[index];
-        self.bucket(index).iter().copied().find(|&candidate| {
-            let other = &self.findings[candidate];
-            finding.rule_id() != other.rule_id()
-                && contains_bytes(other.secret().as_bytes(), finding.secret().as_bytes())
-        })
+        self.bucket(index)
+            .iter()
+            .copied()
+            .find(|&candidate| suppresses_generic_finding(finding, &self.findings[candidate]))
     }
 }
 
@@ -4376,13 +4216,7 @@ fn extract_native_secret<'a>(
             .copied()
             .flatten()?
     } else {
-        spans
-            .iter()
-            .skip(1)
-            .flatten()
-            .find(|span| span.start != span.end)
-            .copied()
-            .unwrap_or(whole)
+        first_nonempty_group(spans, whole)
     };
     Some(ExtractedSecret {
         bytes: bytes.get(span.start..span.end)?,
@@ -4420,39 +4254,55 @@ fn extract_secret_controlled<'a>(
         // unchanged when FindStringSubmatch consequently returns nil.
         return Ok(Some(whole_match()));
     };
-    Ok((|| {
-        if secret_group > 0 {
-            let index = usize::try_from(secret_group).ok()?;
-            let span = spans.get(index)?;
-            return match span {
-                Some(span) => Some(ExtractedSecret {
-                    bytes: matched.get(span.start..span.end)?,
-                    span: Some(*span),
-                }),
-                // FindStringSubmatch represents a nonparticipating group as an
-                // empty string, which is observably different from an invalid
-                // group index (the latter suppresses the finding).
-                None => Some(ExtractedSecret {
-                    bytes: matched.get(..0)?,
-                    span: None,
-                }),
-            };
-        }
-        let span = spans
-            .iter()
-            .skip(1)
-            .flatten()
-            .find(|span| span.start != span.end)
-            .copied()
-            .unwrap_or(ByteSpan {
-                start: 0,
-                end: matched.len(),
-            });
-        Some(ExtractedSecret {
-            bytes: matched.get(span.start..span.end)?,
-            span: Some(span),
-        })
-    })())
+    Ok(select_secret(matched, spans, secret_group))
+}
+
+/// Selects the secret of a match from its capture spans, which are relative
+/// to `matched`.
+fn select_secret<'a>(
+    matched: &'a [u8],
+    spans: &[Option<ByteSpan>],
+    secret_group: i64,
+) -> Option<ExtractedSecret<'a>> {
+    if secret_group > 0 {
+        let index = usize::try_from(secret_group).ok()?;
+        let span = spans.get(index)?;
+        return match span {
+            Some(span) => Some(ExtractedSecret {
+                bytes: matched.get(span.start..span.end)?,
+                span: Some(*span),
+            }),
+            // FindStringSubmatch represents a nonparticipating group as an
+            // empty string, which is observably different from an invalid
+            // group index (the latter suppresses the finding).
+            None => Some(ExtractedSecret {
+                bytes: matched.get(..0)?,
+                span: None,
+            }),
+        };
+    }
+    let span = first_nonempty_group(
+        spans,
+        ByteSpan {
+            start: 0,
+            end: matched.len(),
+        },
+    );
+    Some(ExtractedSecret {
+        bytes: matched.get(span.start..span.end)?,
+        span: Some(span),
+    })
+}
+
+/// Returns the first nonempty capture group, or `whole` when there is none.
+fn first_nonempty_group(spans: &[Option<ByteSpan>], whole: ByteSpan) -> ByteSpan {
+    spans
+        .iter()
+        .skip(1)
+        .flatten()
+        .find(|span| span.start != span.end)
+        .copied()
+        .unwrap_or(whole)
 }
 
 fn shannon_entropy(bytes: &[u8]) -> f64 {
@@ -4520,10 +4370,24 @@ fn finding_base_payload<'a>(
     }))
 }
 
+/// Charges the budget for a required finding and returns its projection.
+fn admit_required(
+    finding: &Finding,
+    context: &mut ScanContext<'_>,
+) -> Result<RequiredFinding, ScanTermination> {
+    context.admit_finding([
+        finding.rule_id().as_bytes().len(),
+        finding.line().as_bytes().len(),
+        finding.match_text().as_bytes().len(),
+        finding.secret().as_bytes().len(),
+    ])?;
+    Ok(RequiredFinding::from_finding(finding))
+}
+
 fn path_finding(fragment: &Fragment, rule: &CompiledRule) -> Option<Finding> {
     let mut matched = b"file detected: ".to_vec();
     matched.extend_from_slice(fragment.file_path().as_bytes());
-    let mut builder = Finding::builder()
+    let builder = Finding::builder()
         .rule_id(rule.id.as_str())
         .description(rule.description.as_str())
         .location(Location::from_parts_unchecked(0, 0, 0, 0))
@@ -4532,14 +4396,19 @@ fn path_finding(fragment: &Fragment, rule: &CompiledRule) -> Option<Finding> {
         .symlink_file(fragment.symlink_file().as_bytes())
         .commit(fragment.commit().as_bytes())
         .tags(rule.tags.iter().map(String::as_str));
-    if let Some(metadata) = fragment.commit_metadata() {
-        builder = builder
+    with_commit_metadata(builder, fragment).build().ok()
+}
+
+/// Copies the fragment's commit metadata, if any, into a finding.
+fn with_commit_metadata(builder: FindingBuilder, fragment: &Fragment) -> FindingBuilder {
+    match fragment.commit_metadata() {
+        Some(metadata) => builder
             .author(metadata.author_name().as_bytes())
             .email(metadata.author_email().as_bytes())
             .date(metadata.date().as_bytes())
-            .message(metadata.message().as_bytes());
+            .message(metadata.message().as_bytes()),
+        None => builder,
     }
-    builder.build().ok()
 }
 
 #[cfg(test)]
@@ -4647,14 +4516,7 @@ mod native_keyword_budget_tests {
         ];
         for (pass, bytes) in inputs.iter().enumerate() {
             let mut context = ScanContext::new(ScanControl::unlimited());
-            let key = NativeHitKey {
-                input: NativeInputId {
-                    pass,
-                    segment: None,
-                },
-                address: bytes.as_ptr() as usize,
-                length: bytes.len(),
-            };
+            let key = NativeHitKey::whole_pass(pass, bytes);
             for (pattern, keyword) in keywords.iter().enumerate() {
                 let shared = context
                     .native_keyword_hit(key, &matcher, bytes, u32::try_from(pattern).unwrap(), true)
