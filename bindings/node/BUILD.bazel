@@ -12,6 +12,8 @@ exports_files([
 # configuration, such as:
 #
 #   bazelisk run --config=release-macos-aarch64 //bindings/node:perf
+#
+# :perf_test runs it on a small input.
 node_binary(
     name = "perf",
     data = [
@@ -121,6 +123,7 @@ _TEST_ENV = {
         ),
         ("loader_test", "small", [], {}, []),
         ("output_test", "small", [], {}, []),
+        ("perf_test", "medium", ["perf.cjs"], {}, []),
         ("queue_test", "medium", [], {}, []),
         (
             "corpus_test",
@@ -168,6 +171,7 @@ test_suite(
         ":lifetime_test",
         ":loader_test",
         ":output_test",
+        ":perf_test",
         ":queue_test",
         ":reference_test",
     ] + [":" + name for name in _CONSUMER_TESTS],

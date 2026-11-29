@@ -204,8 +204,9 @@ engine scans 10 MB, and the same reads with the thread pool idle, because
 scans share Node's thread pool with file reads. Set `UV_THREADPOOL_SIZE` to
 measure another pool size.
 
-No test or CI job builds or runs the script, and it checks no time. Its
-numbers describe the host that ran it.
+`//bindings/node:perf_test` runs every case once on a small input, with
+`RUSTLEAKS_PERF_SMOKE=1`, so the script keeps working. It checks no time.
+The script's numbers describe the host that ran it.
 
 ## Keeping results
 
