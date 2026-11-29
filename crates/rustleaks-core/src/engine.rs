@@ -720,7 +720,7 @@ struct RuleLiteralAnchor {
 }
 
 /// Keyword start offsets recorded by one keyword pass whose lowercasing keeps
-/// offsets (see `Lowered::same_offsets`), such as any pure-ASCII pass.
+/// offsets (see `LoweredFlags::same_offsets`), such as any pure-ASCII pass.
 ///
 /// Offsets index the raw haystack, which is also the normalized one. A
 /// saturated keyword is too dense for anchored search, so its rules use the
@@ -3727,7 +3727,7 @@ impl EngineBuilder {
         // native patterns are lowercase ASCII. Unless a non-ASCII rune of the
         // pass lowercases to ASCII, a native pattern occurs in the lowered
         // pass exactly where the native automaton finds it ignoring ASCII
-        // case (see `lowercase_bytes_keeping_ascii`). A native pattern equal
+        // case (see `lowercase_into`). A native pattern equal
         // to a keyword shares its pattern.
         let mut prefilter_patterns = keywords
             .iter()

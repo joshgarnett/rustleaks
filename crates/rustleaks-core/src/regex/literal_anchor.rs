@@ -77,7 +77,7 @@
 //! ASCII letter, so every match of `P L` is then ASCII and every byte the
 //! walk-back and occurrence search read means what it does in ASCII. The
 //! shape records whether `P` and `L` qualify. The caller then promises the
-//! rest; the keyword pass checks it (`Lowered::same_offsets`). Priority only selects a path
+//! rest; the keyword pass checks it (`LoweredFlags::same_offsets`). Priority only selects a path
 //! within one start, and the same expression makes that choice. Greedy, lazy
 //! and mixed leading repetitions are therefore all exact.
 //!
