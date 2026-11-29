@@ -43,14 +43,8 @@ mod dense_workloads;
 mod filter_workloads;
 #[path = "git_shape_workloads.rs"]
 mod git_shape_workloads;
-#[path = "pack_workloads.rs"]
-mod pack_workloads;
 #[path = "suite_support.rs"]
 mod suite_support;
-
-#[path = "investigation.rs"]
-mod investigation;
-pub use investigation::main as investigate;
 
 pub const SCOPE: &str = "representative-v1-operation-only";
 pub const MAX_ITERATIONS: usize = 1_000;
@@ -118,7 +112,6 @@ pub fn main(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             .chain(default_rule_workloads::WORKLOADS)
             .chain(representative_io::WORKLOADS)
             .chain(source_scale_workloads::WORKLOADS)
-            .chain(pack_workloads::WORKLOADS)
             .chain(cli_matrix_workloads::WORKLOADS)
             .chain(dense_workloads::WORKLOADS)
             .chain(git_shape_workloads::WORKLOADS)
@@ -165,8 +158,6 @@ pub fn main(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         representative_io::run(workload, iterations)?
     } else if source_scale_workloads::WORKLOADS.contains(&workload) {
         source_scale_workloads::run(workload, iterations)?
-    } else if pack_workloads::WORKLOADS.contains(&workload) {
-        pack_workloads::run(workload, iterations)?
     } else if cli_matrix_workloads::WORKLOADS.contains(&workload) {
         cli_matrix_workloads::run(workload, iterations)?
     } else if dense_workloads::WORKLOADS.contains(&workload) {

@@ -29,15 +29,15 @@ use super::{Phase, fingerprint};
 use crate::representative_io;
 
 pub(super) const WORKLOADS: &[&str] = &[
-    "cli-matrix-startup-packs",
+    "cli-matrix-startup-rule-files",
     "cli-matrix-dir-decode-depth",
     "cli-matrix-git-decode-depth",
     "cli-matrix-dir-archive-depth",
     "cli-matrix-git-archive-depth",
     "cli-matrix-dir-report",
     "cli-matrix-git-report",
-    "cli-matrix-dir-packs-profile",
-    "cli-matrix-git-packs-profile",
+    "cli-matrix-dir-rule-files-profile",
+    "cli-matrix-git-rule-files-profile",
     "cli-matrix-dir-workers",
     "cli-matrix-git-workers",
     "cli-matrix-dir-size-series",
@@ -440,18 +440,18 @@ fn compare(actual: &[Expected], expected: &[Expected]) -> Result<()> {
 
 /// A config file, written into each run root, with the Gitleaks-derived
 /// default rules and none of the built-in Rustleaks rules.
-const GITLEAKS_RULES: &str = "gitleaks-rules.toml";
+const GITLEAKS_RULES_FILE: &str = "gitleaks-rules.toml";
 
 fn write_gitleaks_rules(root: &Path) -> Result<()> {
     // Tests share one folder and run in parallel, so write a temporary file
     // and rename it: a CLI that reads the rules never sees a partial file.
     let temporary = root.join(format!(
-        "{GITLEAKS_RULES}.{}.{:?}.tmp",
+        "{GITLEAKS_RULES_FILE}.{}.{:?}.tmp",
         std::process::id(),
         std::thread::current().id()
     ));
     std::fs::write(&temporary, rustleaks_core::config::DEFAULT_CONFIG)?;
-    std::fs::rename(&temporary, root.join(GITLEAKS_RULES))?;
+    std::fs::rename(&temporary, root.join(GITLEAKS_RULES_FILE))?;
     Ok(())
 }
 
@@ -483,7 +483,7 @@ fn invocation(run: &Run<'_>, flags: Flags, extra: &[&str]) -> Command {
     if !flags.rustleaks_rules {
         // The CLI always adds the built-in rules to the default rules. A
         // config with the Gitleaks-derived default rules alone turns them off.
-        command.args(["--config", GITLEAKS_RULES]);
+        command.args(["--config", GITLEAKS_RULES_FILE]);
     }
     if let Some(workers) = flags.workers {
         command.args(["--complete-profile", &format!("profile-w{workers}.limits")]);
@@ -643,7 +643,7 @@ fn measure(
         units: bytes,
         input_fingerprint,
         config: if flags.rustleaks_rules {
-            b"default-and-all-packs"
+            b"all-rule-files"
         } else {
             b"default"
         },
@@ -651,7 +651,7 @@ fn measure(
         findings: expected.len(),
         counts: json!({
             "mode": flags.mode.name(), "decode_depth": flags.decode,
-            "archive_depth": flags.archive, "packs": flags.rustleaks_rules,
+            "archive_depth": flags.archive, "rustleaks_rule_files": flags.rustleaks_rules,
             "complete_profile_workers": flags.workers, "report": report,
             "commits": if flags.mode == Mode::Git { commits } else { 0 },
             "process_state": "fresh-child-per-iteration",
@@ -662,7 +662,9 @@ fn measure(
 
 pub(super) fn run(id: &str, iterations: usize) -> Result<Vec<Phase>> {
     match id {
-        "cli-matrix-startup-packs" | "cli-matrix-dir-size-series" => run_on(id, iterations, None),
+        "cli-matrix-startup-rule-files" | "cli-matrix-dir-size-series" => {
+            run_on(id, iterations, None)
+        }
         _ if WORKLOADS.contains(&id) => run_on(id, iterations, Some(&prepared_repository()?)),
         _ => Err(format!("unknown CLI matrix workload {id}").into()),
     }
@@ -692,7 +694,7 @@ fn run_on(id: &str, iterations: usize, repository: Option<&Repository>) -> Resul
     }
     let cli = representative_io::executable("RUSTLEAKS_PERF_CLI")?;
     match id {
-        "cli-matrix-startup-packs" => startup(&cli, iterations),
+        "cli-matrix-startup-rule-files" => startup(&cli, iterations),
         "cli-matrix-dir-size-series" => size_series(&cli, iterations),
         _ if WORKLOADS.contains(&id) => {
             let repository = repository.ok_or("CLI matrix workload needs the repository")?;
@@ -752,7 +754,7 @@ fn matrix(
             };
             cases.push((phase_name(flags, label), flags));
         }
-    } else if id.ends_with("-packs-profile") {
+    } else if id.ends_with("-rule-files-profile") {
         for rustleaks_rules in [false, true] {
             for workers in [None, Some(1)] {
                 let flags = Flags {
@@ -762,7 +764,7 @@ fn matrix(
                     ..base
                 };
                 let label = format!(
-                    "packs-{}-profile-{}",
+                    "rule-files-{}-profile-{}",
                     if rustleaks_rules { "on" } else { "off" },
                     if workers.is_some() { "on" } else { "off" }
                 );
@@ -825,7 +827,7 @@ fn startup(cli: &Path, iterations: usize) -> Result<Vec<Phase>> {
         phases.push(measure(
             &run,
             iterations,
-            &format!("cold-empty-stdin-packs-{label}"),
+            &format!("cold-empty-stdin-rule-files-{label}"),
             flags,
             &[],
             &[],
@@ -1034,7 +1036,7 @@ mod tests {
 
     fn check(id: &str) {
         let repository = match id {
-            "cli-matrix-startup-packs" | "cli-matrix-dir-size-series" => None,
+            "cli-matrix-startup-rule-files" | "cli-matrix-dir-size-series" => None,
             _ => Some(shared()),
         };
         let phases = run_on(id, 1, repository).unwrap_or_else(|error| panic!("{id}: {error}"));
@@ -1042,8 +1044,8 @@ mod tests {
     }
 
     #[test]
-    fn startup_packs_has_exact_outcomes() {
-        check("cli-matrix-startup-packs");
+    fn startup_rule_files_has_exact_outcomes() {
+        check("cli-matrix-startup-rule-files");
     }
 
     #[test]
@@ -1077,13 +1079,13 @@ mod tests {
     }
 
     #[test]
-    fn dir_packs_profile_has_exact_outcomes() {
-        check("cli-matrix-dir-packs-profile");
+    fn dir_rule_files_profile_has_exact_outcomes() {
+        check("cli-matrix-dir-rule-files-profile");
     }
 
     #[test]
-    fn git_packs_profile_has_exact_outcomes() {
-        check("cli-matrix-git-packs-profile");
+    fn git_rule_files_profile_has_exact_outcomes() {
+        check("cli-matrix-git-rule-files-profile");
     }
 
     #[test]

@@ -182,7 +182,7 @@ pub(super) fn rule_file_selection(ids: &[&str]) -> Result<RuleFileSelection> {
         let (name, contents) = *RULE_FILES
             .iter()
             .find(|(name, _)| name == id)
-            .ok_or("unknown native pack")?;
+            .ok_or("unknown rule file")?;
         rule_files.push((name, contents));
         rules += declared_rules(contents);
         identity.push(0);
@@ -215,7 +215,7 @@ pub(super) fn check_rule_count(
 ) -> Result<()> {
     if config.rules().len() != selection.rules {
         return Err(format!(
-            "native policy compiled {} rules, pack text declares {}",
+            "native policy compiled {} rules, rule file text declares {}",
             config.rules().len(),
             selection.rules
         )

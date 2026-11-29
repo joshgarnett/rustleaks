@@ -35,7 +35,7 @@ use rustleaks_sources::{
 use serde::Serialize;
 
 const SCHEMA_VERSION: u32 = 2;
-const MEASUREMENT_SCOPE: &str = "legacy-v1-includes-verification";
+const MEASUREMENT_SCOPE: &str = "standard-v1-includes-verification";
 /// Rule entries in every built-in rule file, which a `rustleaks` scan and
 /// `ConfigLoader::new().load_default()` use by default: 222 in
 /// `gitleaks.toml`, 3 in `rustleaks-extra-v1`, 303 in
@@ -247,9 +247,6 @@ fn main() {
 
 fn real_main() -> Result<(), Box<dyn Error>> {
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
-    if arguments.first().is_some_and(|arg| arg == "--investigate") {
-        return representative::investigate(&arguments);
-    }
     if arguments
         .first()
         .is_some_and(|arg| arg.starts_with("--representative"))

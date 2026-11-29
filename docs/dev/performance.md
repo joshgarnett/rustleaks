@@ -47,7 +47,7 @@ standard workload IDs.
 ## Standard workloads
 
 The 24 standard workloads use the timing scope
-`legacy-v1-includes-verification`. Their timers include finding or output
+`standard-v1-includes-verification`. Their timers include finding or output
 fingerprinting and, in some cases, dropping the outcome. Fixture preparation
 and build steps are outside the timers. Report workloads count findings; scan
 workloads count input bytes. Do not combine the two into one bytes per second
@@ -107,7 +107,6 @@ commands. Select them by ID, for example `core-mixed-16-kib`.
 | `source-scale` | 26 workloads for traversal, chunking, Git history shape, archive limits and CLI behavior |
 | `gitleaks-rules` | The rules in `gitleaks.toml` at decode depth 0 on keyword, near-miss, Unicode, minified, realistic and contention inputs |
 | `fragments` | JSON, log and invalid UTF-8 records in fragments from 16 KiB to 12 MiB, with the rules in `gitleaks.toml` |
-| `packs` | The three Rustleaks rule files at library level: startup, keyword admission, mixed input and workers. |
 | `cli-matrix` | Fresh CLI processes in `dir` and `git` modes on one generated repository |
 | `dense` | Dense findings from 25,000 to 400,000 bytes, long lines and many findings |
 | `git-shapes` | Git reader shapes: one huge hunk, many files, many branches, merges and renames |
@@ -137,9 +136,9 @@ Notes for some groups:
   sample. Every fragment must finish with one finding, no decoded bytes and
   no termination.
 
-### Rule file, CLI, dense, Git and filter groups
+### CLI, dense, Git and filter groups
 
-These five groups are timed only by hand. Unit tests run every one of
+These four groups are timed only by hand. Unit tests run every one of
 them at a smaller size and check the exact outcome, so `just test` covers
 them; timing stays manual. Planted values are synthetic GitHub tokens,
 database URIs for the connections rule file and fixed literals for custom rules.
@@ -152,7 +151,6 @@ The shared generators are in `suite_support.rs`. All files are in
 
 | Group | Module |
 | --- | --- |
-| `packs` | `pack_workloads.rs` |
 | `cli-matrix` | `cli_matrix_workloads.rs` |
 | `dense` | `dense_workloads.rs` |
 | `git-shapes` | `git_shape_workloads.rs` |
