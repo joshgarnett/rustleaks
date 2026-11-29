@@ -8,14 +8,16 @@ import shutil
 import sys
 import time
 
-from comparison_support import package_sha256, repository_root, sha256_file
+from comparison_support import (
+    clean_git_environment, ComparisonError, package_sha256, repository_root, sha256_file,
+)
 from comparison.adapters import (
     adapter_auto_loaded, adapter_identity_digest, adapter_invocation, adapter_leak_exit_code, adapter_parse,
     adapter_probe, adapter_profile_text, adapter_shared_rules_toml, adapter_status_line, SHARED_RULES,
 )
 from comparison.common import (
-    append_jsonl, background_builds, HarnessError, host_details, load_average, private_dir, resolve_git,
-    run_text, SCHEMA_RUN, SCHEMA_SAMPLE, sha256_text, slug, SYSTEM_PATH, thermal_state, utc_now, write_json,
+    append_jsonl, background_builds, host_details, load_average, private_dir, resolve_git, run_text,
+    SCHEMA_RUN, SCHEMA_SAMPLE, sha256_text, slug, SYSTEM_PATH, thermal_state, utc_now, write_json,
     write_private,
 )
 from comparison.lanes import lanes_plan
@@ -287,7 +289,7 @@ def run_command(options):
     os.umask(0o077)
     output = os.path.abspath(options.output)
     if os.path.exists(output):
-        raise HarnessError('output folder already exists: %s' % output)
+        raise ComparisonError('output folder already exists: %s' % output)
     cache_root = os.path.abspath(options.cache_root)
     tools_manifest = manifest_load_tools(options.tools)
     tools = tools_manifest['tools']
@@ -295,15 +297,15 @@ def run_command(options):
         tools = [tool for tool in tools if tool['id'] in options.tool]
         missing = set(options.tool) - {tool['id'] for tool in tools}
         if missing:
-            raise HarnessError('unknown tool id: %s' % ', '.join(sorted(missing)))
+            raise ComparisonError('unknown tool id: %s' % ', '.join(sorted(missing)))
     workloads, workload_sources = manifest_load_workloads(options.workloads, cache_root)
     if options.workload:
         missing = set(options.workload) - {workload['id'] for workload in workloads}
         if missing:
-            raise HarnessError('unknown workload id: %s' % ', '.join(sorted(missing)))
+            raise ComparisonError('unknown workload id: %s' % ', '.join(sorted(missing)))
         workloads = [workload for workload in workloads if workload['id'] in options.workload]
     if not workloads:
-        raise HarnessError('no workloads selected')
+        raise ComparisonError('no workloads selected')
     git = resolve_git(options.git)
     private_dir(output)
     for name in ('reports', 'logs', 'homes', 'instrument'):
@@ -423,7 +425,7 @@ def run_command(options):
     if git and not git['sha256_verified']:
         bad.append('git')
     if bad:
-        raise HarnessError('binary changed during the run: %s' % ', '.join(bad))
+        raise ComparisonError('binary changed during the run: %s' % ', '.join(bad))
     return 0
 
 
@@ -435,8 +437,7 @@ def run_source_state():
     git = resolve_git()
     if not git:
         return None
-    env = {'PATH': SYSTEM_PATH, 'LC_ALL': 'C', 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null',
-           'HOME': '/nonexistent'}
+    env = clean_git_environment('/nonexistent', SYSTEM_PATH)
     code, head, _ = run_text([git['path'], '-C', root, 'rev-parse', 'HEAD'], env=env)
     code2, status, _ = run_text([git['path'], '-C', root, 'status', '--porcelain'], env=env)
     if code != 0:

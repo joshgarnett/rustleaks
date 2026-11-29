@@ -10,19 +10,18 @@ import stat
 import subprocess
 import sys
 
-from comparison_support import line_of, sha256_bytes, sha256_file, stop_process_group, WORKLOADS_SCHEMA
+from comparison_support import (
+    clean_git_environment, ComparisonError, is_inside, line_of, sha256_bytes, sha256_file, stop_process_group,
+    WORKLOADS_SCHEMA,
+)
 
 INVENTORY_SCHEMA = 'rustleaks-comparison-inventory-v1'
 FETCH_SCHEMA = 'rustleaks-comparison-fetch-v1'
 MANIFEST_DIRECTORY = 'benchmarks/comparison/workloads'
 
 
-class WorkloadError(Exception):
-    pass
-
-
 def fail(message):
-    raise WorkloadError(message)
+    raise ComparisonError(message)
 
 
 def git_blob_sha1(data):
@@ -113,12 +112,8 @@ def resolve_cache(cache, source_root):
     path = pathlib.Path(os.path.abspath(str(path)))
     if path.is_symlink():
         fail('the cache folder must not be a symlink: %s' % path)
-    # Compare file identities, not path text: on a case-insensitive file
-    # system a differently cased path can name the repository.
-    real = pathlib.Path(os.path.realpath(str(path)))
-    for candidate in [real] + list(real.parents):
-        if candidate.exists() and os.path.samefile(str(candidate), str(source_root)):
-            fail('the cache folder must be outside the repository: %s' % path)
+    if is_inside(path, source_root):
+        fail('the cache folder must be outside the repository: %s' % path)
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     return path
 
@@ -204,22 +199,22 @@ def file_inventory(root, skip_git=True):
 # Git helpers. Every call gets a clean environment without user or system
 # configuration, hooks or prompts.
 
+# Generated commits get this author, committer and date, so their IDs do not
+# depend on the host.
+COMMIT_IDENTITY = {
+    'GIT_AUTHOR_NAME': 'Synthetic Benchmark',
+    'GIT_AUTHOR_EMAIL': 'benchmark@example.invalid',
+    'GIT_COMMITTER_NAME': 'Synthetic Benchmark',
+    'GIT_COMMITTER_EMAIL': 'benchmark@example.invalid',
+    'GIT_AUTHOR_DATE': '946684800 +0000',
+    'GIT_COMMITTER_DATE': '946684800 +0000'}
+
+
 def git_environment(home):
     home = pathlib.Path(home)
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    environment = {
-        'HOME': str(home), 'XDG_CONFIG_HOME': str(home),
-        'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
-        'LANG': 'C', 'LC_ALL': 'C', 'TZ': 'UTC',
-        'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull,
-        'GIT_ATTR_NOSYSTEM': '1', 'GIT_TERMINAL_PROMPT': '0',
-        'GIT_OPTIONAL_LOCKS': '0', 'GIT_CONFIG_COUNT': '0',
-        'GIT_AUTHOR_NAME': 'Synthetic Benchmark',
-        'GIT_AUTHOR_EMAIL': 'benchmark@example.invalid',
-        'GIT_COMMITTER_NAME': 'Synthetic Benchmark',
-        'GIT_COMMITTER_EMAIL': 'benchmark@example.invalid',
-        'GIT_AUTHOR_DATE': '946684800 +0000',
-        'GIT_COMMITTER_DATE': '946684800 +0000'}
+    environment = clean_git_environment(home, os.environ.get('PATH', '/usr/bin:/bin'))
+    environment.update(COMMIT_IDENTITY)
     for name in ('SSL_CERT_FILE', 'SSL_CERT_DIR', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY',
                  'https_proxy', 'http_proxy', 'no_proxy'):
         if name in os.environ:

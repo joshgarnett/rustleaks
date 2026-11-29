@@ -25,6 +25,11 @@ LABEL_FIELDS = ('workload', 'path', 'commit', 'start', 'end', 'line', 'secret_sh
                 'category', 'label', 'source')
 
 
+class ComparisonError(Exception):
+    """A problem with inputs or the environment. The tool prints the message
+    without a traceback and exits with status 1."""
+
+
 def repository_root():
     """The repository checkout. `bazel run` names it in BUILD_WORKSPACE_DIRECTORY.
     Elsewhere, such as in a Bazel test, it is the folder above `benchmarks/`
@@ -103,3 +108,23 @@ def stop_process_group(process, wait):
             process.wait(timeout=wait)
         except subprocess.TimeoutExpired:
             pass
+
+
+def is_inside(path, root):
+    """Whether `path` names `root` or a folder or file below it. File
+    identities are compared, not path text, so a link or a differently cased
+    path to `root` on a case-insensitive file system also counts."""
+    real = pathlib.Path(os.path.realpath(str(path)))
+    return any(candidate.exists() and os.path.samefile(str(candidate), str(root))
+               for candidate in [real] + list(real.parents))
+
+
+def clean_git_environment(home, path):
+    """A Git environment without user or system configuration, attributes,
+    prompts or optional locks. Nothing from the caller's environment is
+    copied."""
+    return {'HOME': str(home), 'XDG_CONFIG_HOME': str(home), 'PATH': path,
+            'LANG': 'C', 'LC_ALL': 'C', 'TZ': 'UTC',
+            'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull,
+            'GIT_ATTR_NOSYSTEM': '1', 'GIT_TERMINAL_PROMPT': '0',
+            'GIT_OPTIONAL_LOCKS': '0', 'GIT_CONFIG_COUNT': '0'}

@@ -15,14 +15,14 @@ import sys
 import tempfile
 import time
 
-from comparison_support import python_path, sha256_bytes, sha256_file, WORKLOADS_SCHEMA
+from comparison_support import ComparisonError, python_path, sha256_bytes, sha256_file, WORKLOADS_SCHEMA
 from comparison.adapters import (
     adapter_auto_loaded, adapter_finding, adapter_invocation, adapter_parse, adapter_profile_text,
     adapter_shared_rules_toml, SHARED_RULES,
 )
 from comparison.common import (
-    HarnessError, json_bytes, private_dir, read_json, read_jsonl, run_text, SCHEMA_TOOLS, sha256_text,
-    SYSTEM_PATH, write_json, write_private,
+    json_bytes, private_dir, read_json, read_jsonl, run_text, SCHEMA_TOOLS, sha256_text, SYSTEM_PATH,
+    write_json, write_private,
 )
 from comparison.cli import main_normalize, main_parser
 from comparison import measure as measure_module, run as run_module
@@ -132,6 +132,14 @@ def selftest_units():
         selftest_check([workload['id'] for workload in loaded] == ['b'] and loaded[0]['modes'] == ['dir']
                        and [item['id'] for item in sources[0]['skipped_workloads']] == ['a', 'b'],
                        'unsupported modes are dropped and listed')
+    for depths in ('x', '1,-1', ''):
+        options = main_parser().parse_args(['run', '--tools', 't', '--workloads', 'w', '--cache-root', 'c',
+                                            '--output', 'o', '--decode-depths', depths])
+        try:
+            main_normalize(options)
+        except ComparisonError:
+            continue
+        selftest_check(False, '--decode-depths %r is refused' % depths)
     split = {'target': '/cache/repos/x', 'targets': {'dir': '/cache/repos/x/tree', 'git': '/cache/repos/x/repo'}}
     selftest_check(workload_target(split, 'dir') == '/cache/repos/x/tree'
                    and workload_target(split, 'git') == '/cache/repos/x/repo', 'per-mode paths pick the mode target')
@@ -567,7 +575,7 @@ def selftest_end_to_end():
         try:
             manifest_load_tools(base['tools'])
             selftest_check(False, 'a wrong binary hash is rejected')
-        except HarnessError:
+        except ComparisonError:
             pass
     finally:
         shutil.rmtree(directory, ignore_errors=True)

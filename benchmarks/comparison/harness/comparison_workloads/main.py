@@ -13,12 +13,13 @@ import tempfile
 import zlib
 
 from comparison_support import (
-    enter_working_directory, LABEL_FIELDS, line_of, repository_root, sha256_bytes, sha256_file, WORKLOADS_SCHEMA,
+    ComparisonError, enter_working_directory, LABEL_FIELDS, line_of, repository_root, sha256_bytes,
+    sha256_file, WORKLOADS_SCHEMA,
 )
 from comparison_workloads.common import (
     canonical_json, fail, file_inventory, find_git, fresh_directory, git_environment, git_run, git_summary,
     git_text, INVENTORY_SCHEMA, load_manifest, MANIFEST_DIRECTORY, print_line, read_json, remove_tree,
-    require_posix, resolve_cache, safe_relative, Stream, WorkloadError, write_file, write_json, write_labels,
+    require_posix, resolve_cache, safe_relative, Stream, write_file, write_json, write_labels,
 )
 from comparison_workloads.matrix import betterleaks_cases, command_matrix, write_cases, yaml_examples
 from comparison_workloads.repos import command_fetch, fetch_repository, verify_repository, workload_modes
@@ -366,7 +367,7 @@ def main(argv):
         else:
             parser().print_usage(sys.stderr)
             return 2
-    except WorkloadError as error:
+    except ComparisonError as error:
         sys.stderr.write('compare-workloads: %s\n' % error)
         return 1
     return 0
@@ -527,7 +528,7 @@ def self_test_matrix(cache):
     for bad in ('../x', '', 'a/../../b'):
         try:
             safe_relative(bad)
-        except WorkloadError:
+        except ComparisonError:
             continue
         fail('self-test: unsafe path accepted: %r' % bad)
 
@@ -604,20 +605,20 @@ def self_test_fetch(cache, git):
         if not history:
             try:
                 verify_repository(git, environment, commit, destination, history=True)
-            except WorkloadError:
+            except ComparisonError:
                 pass
             else:
                 fail('self-test: a one-commit fetch passed verification for git mode')
         (destination / 'tree' / 'docs' / 'b.txt').write_bytes(b'changed\n')
         try:
             verify_repository(git, environment, commit, destination)
-        except WorkloadError:
+        except ComparisonError:
             pass
         else:
             fail('self-test: a changed tree passed verification')
     try:
         fetch_repository(git, environment, url, 'refs/tags/v1', '0' * 40, cache / 'repos' / 'wrong', False)
-    except WorkloadError:
+    except ComparisonError:
         pass
     else:
         fail('self-test: a mismatched pin was accepted')
@@ -637,7 +638,7 @@ def self_test_verify(cache, source_root, git):
     target.write_bytes(bytes(data))
     try:
         verify_synthetic(cache, source_root, set(identities), git, environment)
-    except WorkloadError:
+    except ComparisonError:
         return
     fail('self-test: a changed synthetic workload passed verification')
 
@@ -683,7 +684,7 @@ def self_test(source_root):
                 continue
             try:
                 resolve_cache(str(inside), source_root)
-            except WorkloadError:
+            except ComparisonError:
                 continue
             fail('self-test: a cache inside the repository was accepted: %s' % inside)
         self_test_stream()

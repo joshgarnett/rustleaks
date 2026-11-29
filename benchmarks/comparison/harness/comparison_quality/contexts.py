@@ -2,7 +2,7 @@
 # realistic text around them. Filler is keyword-dense on purpose (key, token,
 # secret, password) but never holds a credential value.
 
-from comparison_quality.common import QualityError
+from comparison_support import ComparisonError
 from comparison_quality.formats import Fragment
 
 
@@ -41,7 +41,7 @@ def transform(fragment, function):
     spans = []
     for start, end, label, category in fragment.spans:
         if (start, end) != (0, len(fragment.text)):
-            raise QualityError('a partial span cannot pass through a text transform')
+            raise ComparisonError('a partial span cannot pass through a text transform')
         spans.append((0, len(text), label, category))
     return Fragment(text, spans)
 

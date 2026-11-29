@@ -12,11 +12,11 @@ import json
 import pathlib
 import re
 
-from comparison_support import sha256_file
+from comparison_support import ComparisonError, sha256_file
 from comparison_workloads.common import (
     fail, file_inventory, find_git, fresh_directory, git_environment, INVENTORY_SCHEMA, load_manifest,
-    make_label, print_line, read_json, require_posix, resolve_cache, safe_relative, WorkloadError, write_file,
-    write_json, write_labels,
+    make_label, print_line, read_json, require_posix, resolve_cache, safe_relative, write_file, write_json,
+    write_labels,
 )
 from comparison_workloads.repos import fetch_repository, verify_repository
 
@@ -252,7 +252,7 @@ class GoReader:
         reader.index = start
         try:
             return reader.expression()
-        except WorkloadError as error:
+        except ComparisonError as error:
             return Unresolved(str(error))
 
     def arguments(self):
@@ -425,7 +425,7 @@ def betterleaks_cases(source):
             reader.index = index
             try:
                 literal = reader.term()
-            except WorkloadError as error:
+            except ComparisonError as error:
                 tally(skipped, 'unreadable test list in %s: %s' % (relative, error))
                 continue
             if function is not None and function not in registered:
@@ -447,7 +447,7 @@ def betterleaks_cases(source):
             reader.index = index + 4
             try:
                 call = reader.term()
-            except WorkloadError as error:
+            except ComparisonError as error:
                 tally(skipped, 'unreadable rule call in %s: %s' % (relative, error))
                 continue
             if not (isinstance(call, dict) and call.get('_type') == 'call'):

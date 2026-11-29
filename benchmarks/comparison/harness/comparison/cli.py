@@ -2,8 +2,10 @@
 
 import argparse
 import math
+import re
 
-from comparison.common import DEFAULT_SEED, HarnessError, MODES, number_list, word_list
+from comparison_support import ComparisonError
+from comparison.common import DEFAULT_SEED, MODES, number_list, word_list
 from comparison.lanes import LANES
 from comparison.score import SCORE_DEFAULT_HOURS
 
@@ -78,17 +80,18 @@ def main_normalize(options):
     options.shared_threads = number_list(options.shared_threads, '--shared-threads')
     options.features_threads = None if options.features_threads == 'default' else number_list(
         options.features_threads, '--features-threads')[0]
-    options.decode_depths = sorted({int(part) for part in options.decode_depths.split(',') if part.strip()})
-    if any(value < 0 for value in options.decode_depths) or not options.decode_depths:
-        raise HarnessError('--decode-depths takes whole numbers of 0 or more')
+    depths = [part.strip() for part in options.decode_depths.split(',') if part.strip()]
+    if not depths or not all(re.fullmatch('[0-9]+', part) for part in depths):
+        raise ComparisonError('--decode-depths takes whole numbers of 0 or more, not %r' % options.decode_depths)
+    options.decode_depths = sorted({int(part) for part in depths})
     if 'warm' not in options.caches:
-        raise HarnessError('--cache must include warm')
+        raise ComparisonError('--cache must include warm')
     for name in ('warmups', 'runs_fast', 'runs_slow', 'long_runs'):
         if getattr(options, name) < (0 if name == 'warmups' else 1):
-            raise HarnessError('--%s is too small' % name.replace('_', '-'))
+            raise ComparisonError('--%s is too small' % name.replace('_', '-'))
     if options.runs is not None and options.runs < 1:
-        raise HarnessError('--runs must be at least 1')
+        raise ComparisonError('--runs must be at least 1')
     for name in ('timeout', 'max_hours'):
         value = getattr(options, name)
         if not (value > 0 and math.isfinite(value)):
-            raise HarnessError('--%s must be a finite number more than 0' % name.replace('_', '-'))
+            raise ComparisonError('--%s must be a finite number more than 0' % name.replace('_', '-'))

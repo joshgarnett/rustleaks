@@ -10,8 +10,8 @@ import os
 import pathlib
 import subprocess
 
-from comparison_support import sha256_bytes
-from comparison_workloads.common import remove_tree
+from comparison_support import clean_git_environment, sha256_bytes
+from comparison_workloads.common import COMMIT_IDENTITY, remove_tree
 
 
 COMPARISON_FIXTURE_VERSION = 'cli-synthetic-v1'
@@ -202,18 +202,9 @@ def comparison_fixture_tree(root, identity, seed, count, total_bytes, kinds,
 def comparison_fixture_git_environment(root, git):
     home = root / '.control' / 'home'
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return {'HOME': str(home), 'XDG_CONFIG_HOME': str(home),
-            'PATH': str(pathlib.Path(git).parent) + os.pathsep + '/usr/bin:/bin',
-            'LANG': 'C', 'LC_ALL': 'C', 'TZ': 'UTC',
-            'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull,
-            'GIT_ATTR_NOSYSTEM': '1', 'GIT_TERMINAL_PROMPT': '0',
-            'GIT_OPTIONAL_LOCKS': '0', 'GIT_CONFIG_COUNT': '0',
-            'GIT_AUTHOR_NAME': 'Synthetic Benchmark',
-            'GIT_AUTHOR_EMAIL': 'benchmark@example.invalid',
-            'GIT_COMMITTER_NAME': 'Synthetic Benchmark',
-            'GIT_COMMITTER_EMAIL': 'benchmark@example.invalid',
-            'GIT_AUTHOR_DATE': '946684800 +0000',
-            'GIT_COMMITTER_DATE': '946684800 +0000'}
+    environment = clean_git_environment(home, str(pathlib.Path(git).parent) + os.pathsep + '/usr/bin:/bin')
+    environment.update(COMMIT_IDENTITY)
+    return environment
 
 
 def comparison_fixture_git_run(git, repository, environment, arguments, stdin=None):

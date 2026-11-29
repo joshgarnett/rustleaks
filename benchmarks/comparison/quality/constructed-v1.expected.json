@@ -1,7 +1,7 @@
 {
   "schema": "rustleaks-comparison-quality-expected-v1",
   "corpus": "constructed-v1",
-  "generator_sha256": "3adf7d7163fb0236eb41c37888de8482095c159017093a25fbcd95730087bc16",
+  "generator_sha256": "e77ac7cb9e19e17ca9c2223980d6cf736e16a5e56e67acbb88cefe5aa1d17a50",
   "seed": "rustleaks-quality-constructed-v1",
   "scale": 2.0,
   "tree_sha256": "dad7e9cf119b6542ae6a7a32ec9a31463cb8ff693ff829865346522c2d926322",

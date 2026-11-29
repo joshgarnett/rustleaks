@@ -5,8 +5,8 @@
 import csv
 from pathlib import Path
 
-from comparison_support import line_of, sha256_bytes, WORKLOADS_SCHEMA
-from comparison_quality.common import json_bytes, label_line, QualityError, tree_digest, write_bytes
+from comparison_support import ComparisonError, line_of, sha256_bytes, WORKLOADS_SCHEMA
+from comparison_quality.common import json_bytes, label_line, tree_digest, write_bytes
 from comparison_quality.generator import label_counts
 
 CREDDATA_URL = 'https://github.com/Samsung/CredData'
@@ -35,7 +35,7 @@ def read_meta_rows(meta_directory):
         with open(path, newline='', encoding='utf-8') as handle:
             reader = csv.DictReader(handle)
             if tuple(reader.fieldnames or ()) != CREDDATA_META_FIELDS:
-                raise QualityError(f'{path}: unexpected CredData metadata columns')
+                raise ComparisonError(f'{path}: unexpected CredData metadata columns')
             for row in reader:
                 rows.append((path.name, row))
     return rows
@@ -103,9 +103,9 @@ def convert_creddata(checkout, max_problems):
     meta = checkout / 'meta'
     data = checkout / 'data'
     if not meta.is_dir():
-        raise QualityError(f'{meta} is missing; check out CredData at {CREDDATA_COMMIT}')
+        raise ComparisonError(f'{meta} is missing; check out CredData at {CREDDATA_COMMIT}')
     if not data.is_dir():
-        raise QualityError(f'{data} is missing; run CredData download_data.py first (see docs/dev/comparison-quality.md)')
+        raise ComparisonError(f'{data} is missing; run CredData download_data.py first (see docs/dev/comparison-quality.md)')
     documents = {}
     spans = {}
     problems = []
@@ -161,7 +161,7 @@ def convert_creddata(checkout, max_problems):
     labels.sort(key=lambda record: (record['path'], record['start'], record['end']))
     if len(problems) > max_problems:
         shown = '\n  '.join(problems[:20])
-        raise QualityError(f'{len(problems)} CredData rows could not be converted (limit {max_problems}):\n  {shown}')
+        raise ComparisonError(f'{len(problems)} CredData rows could not be converted (limit {max_problems}):\n  {shown}')
     return labels, problems, sorted(conflicts)
 
 
@@ -169,13 +169,13 @@ def write_creddata(cache_root, checkout, max_problems, force):
     try:
         data_relative = (checkout / 'data').relative_to(cache_root).as_posix()
     except ValueError:
-        raise QualityError(f'the CredData checkout {checkout} must be inside the cache folder {cache_root}')
+        raise ComparisonError(f'the CredData checkout {checkout} must be inside the cache folder {cache_root}')
     labels, problems, conflicts = convert_creddata(checkout, max_problems)
     target = cache_root / CREDDATA_WORKLOAD
     target.mkdir(parents=True, exist_ok=True)
     output = target / 'labels.jsonl'
     if output.exists() and not force:
-        raise QualityError(f'{output} already exists; pass --force to replace it')
+        raise ComparisonError(f'{output} already exists; pass --force to replace it')
     labels_bytes = ''.join(label_line(record) + '\n' for record in labels).encode('ascii')
     write_bytes(output, labels_bytes)
     digest, file_count, total = tree_digest(checkout / 'data')

@@ -4,9 +4,9 @@ import os
 import re
 import stat
 
-from comparison_support import sha256_file, WORKLOADS_SCHEMA
+from comparison_support import ComparisonError, sha256_file, WORKLOADS_SCHEMA
 from comparison.adapters import adapter_name, TARGET_CONFIG_FILES
-from comparison.common import FAMILIES, HarnessError, MODES, read_json, SCHEMA_TOOLS
+from comparison.common import FAMILIES, MODES, read_json, SCHEMA_TOOLS
 
 
 TOOL_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
@@ -17,31 +17,31 @@ def manifest_load_tools(path):
     """Load and check a tools manifest. Every binary hash is verified."""
     data = read_json(path)
     if not isinstance(data, dict) or data.get('schema') != SCHEMA_TOOLS:
-        raise HarnessError('%s: schema must be %s' % (path, SCHEMA_TOOLS))
+        raise ComparisonError('%s: schema must be %s' % (path, SCHEMA_TOOLS))
     entries = data.get('tools')
     if not isinstance(entries, list) or not entries:
-        raise HarnessError('%s: "tools" must be a non-empty list' % path)
+        raise ComparisonError('%s: "tools" must be a non-empty list' % path)
     tools, seen = [], set()
     for index, entry in enumerate(entries):
         where = '%s: tools[%d]' % (path, index)
         if not isinstance(entry, dict):
-            raise HarnessError(where + ' must be an object')
+            raise ComparisonError(where + ' must be an object')
         for key in ('id', 'family', 'version', 'binary', 'sha256', 'build'):
             if not isinstance(entry.get(key), str) or not entry[key]:
-                raise HarnessError('%s: "%s" must be a non-empty string' % (where, key))
+                raise ComparisonError('%s: "%s" must be a non-empty string' % (where, key))
         if not TOOL_ID.match(entry['id']) or entry['id'] in seen:
-            raise HarnessError('%s: id %r is invalid or repeated' % (where, entry['id']))
+            raise ComparisonError('%s: id %r is invalid or repeated' % (where, entry['id']))
         seen.add(entry['id'])
         if entry['family'] not in FAMILIES:
-            raise HarnessError('%s: family must be one of %s' % (where, ', '.join(FAMILIES)))
+            raise ComparisonError('%s: family must be one of %s' % (where, ', '.join(FAMILIES)))
         if not HEX64.match(entry['sha256']):
-            raise HarnessError(where + ': sha256 must be 64 lowercase hex digits')
+            raise ComparisonError(where + ': sha256 must be 64 lowercase hex digits')
         binary = entry['binary']
         if not os.path.isabs(binary) or not os.path.isfile(binary) or not os.access(binary, os.X_OK):
-            raise HarnessError(where + ': binary must be an absolute path to an executable file')
+            raise ComparisonError(where + ': binary must be an absolute path to an executable file')
         actual = sha256_file(binary)
         if actual != entry['sha256']:
-            raise HarnessError('%s: binary SHA-256 is %s, manifest says %s' % (where, actual, entry['sha256']))
+            raise ComparisonError('%s: binary SHA-256 is %s, manifest says %s' % (where, actual, entry['sha256']))
         tool = dict(entry)
         tool.setdefault('regex_engine', None)
         tool.setdefault('notes', '')
@@ -61,21 +61,21 @@ def manifest_load_workloads(paths, cache_root):
     for path in paths:
         data = read_json(path)
         if not isinstance(data, dict) or data.get('schema') != WORKLOADS_SCHEMA:
-            raise HarnessError('%s: schema must be %s' % (path, WORKLOADS_SCHEMA))
+            raise ComparisonError('%s: schema must be %s' % (path, WORKLOADS_SCHEMA))
         entries = data.get('workloads')
         if not isinstance(entries, list):
-            raise HarnessError('%s: "workloads" must be a list' % path)
+            raise ComparisonError('%s: "workloads" must be a list' % path)
         sources.append({'path': os.path.abspath(path), 'sha256': sha256_file(path), 'set': data.get('set')})
         for index, entry in enumerate(entries):
             where = '%s: workloads[%d]' % (path, index)
             if not isinstance(entry, dict) or not isinstance(entry.get('id'), str) or not TOOL_ID.match(entry['id']):
-                raise HarnessError(where + ': needs an "id" made of letters, digits, ".", "_" or "-"')
+                raise ComparisonError(where + ': needs an "id" made of letters, digits, ".", "_" or "-"')
             if entry['id'] in seen:
-                raise HarnessError(where + ': id %r is repeated' % entry['id'])
+                raise ComparisonError(where + ': id %r is repeated' % entry['id'])
             seen.add(entry['id'])
             modes = entry.get('modes')
             if not isinstance(modes, list) or not modes or any(not isinstance(mode, str) for mode in modes):
-                raise HarnessError(where + ': "modes" must be a list of mode names')
+                raise ComparisonError(where + ': "modes" must be a list of mode names')
             unsupported = [mode for mode in modes if mode not in MODES]
             modes = [mode for mode in modes if mode in MODES]
             if unsupported:
@@ -88,7 +88,7 @@ def manifest_load_workloads(paths, cache_root):
                 entry = dict(entry, modes=modes)
             relative = entry.get('path')
             if not isinstance(relative, str) or not relative or os.path.isabs(relative) or '..' in relative.split('/'):
-                raise HarnessError(where + ': "path" must be relative to the cache root')
+                raise ComparisonError(where + ': "path" must be relative to the cache root')
             workload = dict(entry)
             workload['set'] = data.get('set')
             workload['manifest'] = os.path.abspath(path)

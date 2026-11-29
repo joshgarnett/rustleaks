@@ -8,14 +8,10 @@ import shutil
 import zlib
 from pathlib import Path
 
-from comparison_support import LABEL_FIELDS, line_of, sha256_bytes
+from comparison_support import ComparisonError, is_inside, LABEL_FIELDS, line_of, sha256_bytes
 
 EXPECTED_SCHEMA = 'rustleaks-comparison-quality-expected-v1'
 LABEL_VALUES = ('secret', 'not-secret')
-
-
-class QualityError(Exception):
-    """A failure that is reported to the user without a traceback."""
 
 
 class Drbg:
@@ -117,7 +113,7 @@ def tree_digest(root):
         for name in sorted(files):
             full = Path(directory) / name
             if full.is_symlink() or not full.is_file():
-                raise QualityError(f'unexpected non-regular file {full}')
+                raise ComparisonError(f'unexpected non-regular file {full}')
             data = full.read_bytes()
             total += len(data)
             relative = full.relative_to(root).as_posix()
@@ -127,41 +123,35 @@ def tree_digest(root):
 
 
 def resolve_outside(path, source_root, what):
-    """Resolve path and refuse locations inside the source checkout.
-
-    Compare file identities, not path text: on a case-insensitive file system
-    a differently cased path can name the checkout.
-    """
+    """Resolve path and refuse locations inside the source checkout."""
     resolved = Path(path).expanduser().resolve()
-    if source_root is not None:
-        for candidate in (resolved, *resolved.parents):
-            if candidate.exists() and os.path.samefile(candidate, source_root):
-                raise QualityError(f'{what} {resolved} is inside the source checkout; '
-                                   'use a cache folder outside the repository')
+    if is_inside(resolved, source_root):
+        raise ComparisonError(f'{what} {resolved} is inside the source checkout; '
+                              'use a cache folder outside the repository')
     return resolved
 
 
 def reset_directory(path, force):
     if path.exists():
         if not force:
-            raise QualityError(f'{path} already exists; pass --force to replace it')
+            raise ComparisonError(f'{path} already exists; pass --force to replace it')
         shutil.rmtree(path)
     path.mkdir(parents=True)
 
 
 def check_label_record(record, where):
     if list(record.keys()) != list(LABEL_FIELDS):
-        raise QualityError(f'{where}: label fields must be exactly {", ".join(LABEL_FIELDS)}')
+        raise ComparisonError(f'{where}: label fields must be exactly {", ".join(LABEL_FIELDS)}')
     if record['label'] not in LABEL_VALUES:
-        raise QualityError(f'{where}: label must be secret or not-secret')
+        raise ComparisonError(f'{where}: label must be secret or not-secret')
     if not (isinstance(record['start'], int) and isinstance(record['end'], int)
             and 0 <= record['start'] < record['end']):
-        raise QualityError(f'{where}: start and end must be increasing byte offsets')
+        raise ComparisonError(f'{where}: start and end must be increasing byte offsets')
     if not (isinstance(record['line'], int) and record['line'] >= 1):
-        raise QualityError(f'{where}: line must be a positive integer')
+        raise ComparisonError(f'{where}: line must be a positive integer')
     path = record['path']
     if path.startswith('/') or '\\' in path or '..' in path.split('/'):
-        raise QualityError(f'{where}: path must be relative with forward slashes')
+        raise ComparisonError(f'{where}: path must be relative with forward slashes')
 
 
 def check_labels_against_tree(labels_path, tree_root):
@@ -178,11 +168,11 @@ def check_labels_against_tree(labels_path, tree_root):
                 cache[path] = (Path(tree_root) / path).read_bytes()
             data = cache[path]
             if record['end'] > len(data):
-                raise QualityError(f'{where}: span ends after the file')
+                raise ComparisonError(f'{where}: span ends after the file')
             span = data[record['start']:record['end']]
             if sha256_bytes(span) != record['secret_sha256']:
-                raise QualityError(f'{where}: secret_sha256 does not match the span')
+                raise ComparisonError(f'{where}: secret_sha256 does not match the span')
             if line_of(data, record['start']) != record['line']:
-                raise QualityError(f'{where}: line does not match the start offset')
+                raise ComparisonError(f'{where}: line does not match the start offset')
             records.append(record)
     return records

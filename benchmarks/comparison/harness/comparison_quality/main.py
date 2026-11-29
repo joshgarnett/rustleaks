@@ -7,10 +7,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from comparison_support import enter_working_directory, repository_root, WORKLOADS_SCHEMA
-from comparison_quality.common import (
-    ALNUM, check_labels_against_tree, crc32, Drbg, QualityError, resolve_outside,
-)
+from comparison_support import ComparisonError, enter_working_directory, repository_root, WORKLOADS_SCHEMA
+from comparison_quality.common import ALNUM, check_labels_against_tree, crc32, Drbg, resolve_outside
 from comparison_quality.contexts import Doc, escape_newlines, transform
 from comparison_quality.creddata import (
     convert_creddata, CREDDATA_COMMIT, CREDDATA_META_FIELDS, write_creddata,
@@ -34,7 +32,7 @@ Then run: just compare-quality credata --cache CACHE'''
 
 def command_generate(arguments, root):
     if arguments.write_committed and (arguments.seed, arguments.scale) != (DEFAULT_SEED, DEFAULT_SCALE):
-        raise QualityError('--write-committed needs the default --seed and --scale')
+        raise ComparisonError('--write-committed needs the default --seed and --scale')
     cache = resolve_outside(arguments.out, root, 'output folder')
     target, summary = write_corpus(cache, arguments.seed, arguments.scale, arguments.force)
     check_corpus(target)
@@ -73,8 +71,8 @@ def command_credata(arguments, root):
     checkout = (resolve_outside(arguments.checkout, root, 'CredData checkout')
                 if arguments.checkout else cache / 'credata' / 'CredData')
     if not (checkout / 'meta').is_dir():
-        raise QualityError(f'no CredData checkout at {checkout}.\n' +
-                           CREDDATA_STEPS.format(commit=CREDDATA_COMMIT).replace('CACHE', str(cache)))
+        raise ComparisonError(f'no CredData checkout at {checkout}.\n' +
+                              CREDDATA_STEPS.format(commit=CREDDATA_COMMIT).replace('CACHE', str(cache)))
     target, summary = write_creddata(cache, checkout, arguments.max_problems, arguments.force)
     print(f'wrote {summary["labels"]["total"]} CredData labels ({summary["labels"]["secret"]} secret) to {target}')
     if summary['problems'] or summary['conflicts']:
@@ -124,15 +122,15 @@ def self_test_creddata(root):
         ('not-secret', 'credata-secret-token', second_value, 6),
     ]
     if spans != expected:
-        raise QualityError(f'CredData conversion self-test failed: {spans!r}')
+        raise ComparisonError(f'CredData conversion self-test failed: {spans!r}')
     if any(record['path'] != 'abcd1234/src/f0000001.py' or record['source'] != 'credData' for record in records):
-        raise QualityError('CredData conversion self-test produced wrong paths or sources')
+        raise ComparisonError('CredData conversion self-test produced wrong paths or sources')
     manifest = json.loads((target / 'workload.json').read_text(encoding='ascii'))
     workload = manifest['workloads'][0]
     if workload['path'] != 'credata/CredData/data' or workload['labels'] != 'credata/labels.jsonl':
-        raise QualityError('CredData manifest paths are wrong')
+        raise ComparisonError('CredData manifest paths are wrong')
     if workload.get('labels_complete') is not False:
-        raise QualityError('the CredData manifest must mark its labels incomplete')
+        raise ComparisonError('the CredData manifest must mark its labels incomplete')
     # Rows past the end of a line or the file are problems, not silent
     # labels, and a span labeled both ways is left out and reported.
     bad_rows = [
@@ -144,13 +142,13 @@ def self_test_creddata(root):
     (meta / 'abcd1234.csv').write_text(header + '\n' + '\n'.join(bad_rows) + '\n', encoding='utf-8')
     try:
         write_creddata(cache, checkout, 0, True)
-    except QualityError:
+    except ComparisonError:
         pass
     else:
-        raise QualityError('CredData conversion accepted rows past the end of a line or file')
+        raise ComparisonError('CredData conversion accepted rows past the end of a line or file')
     labels, problems, conflicts = convert_creddata(checkout, 2)
     if labels or len(problems) != 2 or len(conflicts) != 1:
-        raise QualityError(f'CredData conversion did not report bad rows and conflicts: {problems!r} {conflicts!r}')
+        raise ComparisonError(f'CredData conversion did not report bad rows and conflicts: {problems!r} {conflicts!r}')
 
 
 def self_test_generator(root, repository):
@@ -159,32 +157,32 @@ def self_test_generator(root, repository):
     second, again = write_corpus(root / 'two', 'self-test', 0.05, False)
     check_corpus(second)
     if (summary['tree_sha256'], summary['labels_sha256']) != (again['tree_sha256'], again['labels_sha256']):
-        raise QualityError('the generator is not deterministic')
+        raise ComparisonError('the generator is not deterministic')
     other, different = write_corpus(root / 'three', 'self-test-other', 0.05, False)
     if different['tree_sha256'] == summary['tree_sha256']:
-        raise QualityError('the seed does not change the corpus')
+        raise ComparisonError('the seed does not change the corpus')
     unsourced = [kind.identifier for kind in KINDS if kind.identifier not in SOURCES]
     if unsourced or len(SOURCES) != len(KINDS):
-        raise QualityError(f'kinds and format sources differ: {", ".join(unsourced) or "extra sources"}')
+        raise ComparisonError(f'kinds and format sources differ: {", ".join(unsourced) or "extra sources"}')
     missing = [kind.identifier for kind in KINDS if kind.identifier not in summary['kinds']]
     if missing:
-        raise QualityError(f'kinds without items: {", ".join(missing)}')
+        raise ComparisonError(f'kinds without items: {", ".join(missing)}')
     for category in CATEGORIES:
         if category not in summary['categories']:
-            raise QualityError(f'category without labels: {category}')
+            raise ComparisonError(f'category without labels: {category}')
     labels = summary['labels']
     if labels['secret'] == 0 or labels['not-secret'] == 0:
-        raise QualityError('the corpus needs both secret and not-secret labels')
+        raise ComparisonError('the corpus needs both secret and not-secret labels')
     manifest = json.loads((first / 'workload.json').read_text(encoding='ascii'))
     workload = manifest['workloads'][0]
     if manifest['schema'] != WORKLOADS_SCHEMA or workload['family'] != 'labeled' or workload['tuned']:
-        raise QualityError('the workload manifest is wrong')
+        raise ComparisonError('the workload manifest is wrong')
     try:
         write_corpus(root / 'one', 'self-test', 0.05, False)
-    except QualityError:
+    except ComparisonError:
         pass
     else:
-        raise QualityError('the generator replaced an existing corpus without --force')
+        raise ComparisonError('the generator replaced an existing corpus without --force')
     checkout = Path(repository).resolve()
     link = root / 'checkout-link'
     os.symlink(checkout, link)
@@ -196,9 +194,9 @@ def self_test_generator(root, repository):
             continue
         try:
             resolve_outside(inside / 'cache', repository, 'output folder')
-        except QualityError:
+        except ComparisonError:
             continue
-        raise QualityError(f'an output folder inside the source checkout was accepted: {inside}')
+        raise ComparisonError(f'an output folder inside the source checkout was accepted: {inside}')
     # A changed byte must fail the label check.
     path = next((first / 'tree').rglob('*.env'), None) or next(p for p in (first / 'tree').rglob('*') if p.is_file())
     data = bytearray(path.read_bytes())
@@ -206,34 +204,34 @@ def self_test_generator(root, repository):
     path.write_bytes(bytes(data))
     try:
         check_corpus(first)
-    except QualityError:
+    except ComparisonError:
         pass
     else:
-        raise QualityError('a modified corpus file passed the check')
+        raise ComparisonError('a modified corpus file passed the check')
     # A span that the generator could break by quoting must stay exact.
     doc = Doc()
     doc.add('key = "')
     doc.fragment(transform(whole('a\nb', SECRET, 'private-key'), escape_newlines))
     doc.line('"')
     if doc.spans != [(7, 11, SECRET, 'private-key')] or doc.data()[7:11] != b'a\\nb':
-        raise QualityError('escaped span offsets are wrong')
+        raise ComparisonError('escaped span offsets are wrong')
     try:
         transform(inner('x', 'y\n', 'z', SECRET, 'password'), escape_newlines)
-    except QualityError:
+    except ComparisonError:
         pass
     else:
-        raise QualityError('a partial span passed through an escaping transform')
+        raise ComparisonError('a partial span passed through an escaping transform')
     # GitHub-style checksum: the last six characters encode CRC32 of the body.
     token = github_classic(Drbg('self-test', 'github'), 'ghp_')
     if len(token) != 40 or base62_fixed(crc32(token[4:34].encode('ascii')), 6) != token[34:]:
-        raise QualityError('the token checksum layout is wrong')
+        raise ComparisonError('the token checksum layout is wrong')
     routable = gitlab_routable(Drbg('self-test', 'gitlab'))
     body, length = routable[len('glpat-'):].split('.01.')
     if (int(length[:2], 36) != len(body) or
             int(routable[-7:], 36) != crc32(routable[:-7].encode('ascii'))):
-        raise QualityError('the routable token layout is wrong')
+        raise ComparisonError('the routable token layout is wrong')
     if crc24(b'') != 0xB704CE:
-        raise QualityError('the armor checksum is wrong')
+        raise ComparisonError('the armor checksum is wrong')
 
 
 def command_self_test(arguments, root):
@@ -273,7 +271,7 @@ def main(argv):
                 'self-test': command_self_test}
     try:
         handlers[arguments.command](arguments, root)
-    except QualityError as error:
+    except ComparisonError as error:
         print(f'compare-quality: {error}', file=sys.stderr)
         return 1
     return 0

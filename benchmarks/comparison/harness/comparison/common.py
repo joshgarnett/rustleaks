@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 
-from comparison_support import sha256_bytes, sha256_file, stop_process_group
+from comparison_support import ComparisonError, sha256_bytes, sha256_file, stop_process_group
 
 SCHEMA_TOOLS = 'rustleaks-comparison-tools-v1'
 SCHEMA_RUN = 'rustleaks-comparison-run-v1'
@@ -21,10 +21,6 @@ FAMILIES = ('rustleaks', 'gitleaks', 'betterleaks', 'kingfisher')
 MODES = ('dir', 'git')
 DEFAULT_SEED = 20261117
 SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
-
-
-class HarnessError(Exception):
-    """A problem with inputs or the environment. The message is printed."""
 
 
 def sha256_text(text):
@@ -70,7 +66,7 @@ def read_jsonl(path):
             try:
                 rows.append(json.loads(line))
             except ValueError as error:
-                raise HarnessError('%s line %d is not JSON: %s' % (path, number, error))
+                raise ComparisonError('%s line %d is not JSON: %s' % (path, number, error))
     return rows
 
 
@@ -220,10 +216,10 @@ def number_list(text, name):
             continue
         if part == 'all':
             values.append(os.cpu_count() or 1)
-        elif part.isdigit() and int(part) > 0:
+        elif re.fullmatch('[0-9]+', part) and int(part) > 0:
             values.append(int(part))
         else:
-            raise HarnessError('%s takes positive whole numbers or "all", not %r' % (name, part))
+            raise ComparisonError('%s takes positive whole numbers or "all", not %r' % (name, part))
     return sorted(set(values))
 
 
@@ -231,5 +227,5 @@ def word_list(text, allowed, name):
     values = [part.strip() for part in text.split(',') if part.strip()]
     unknown = [value for value in values if value not in allowed]
     if unknown:
-        raise HarnessError('unknown %s: %s (allowed: %s)' % (name, ', '.join(unknown), ', '.join(allowed)))
+        raise ComparisonError('unknown %s: %s (allowed: %s)' % (name, ', '.join(unknown), ', '.join(allowed)))
     return values

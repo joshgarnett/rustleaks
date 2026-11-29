@@ -3,9 +3,9 @@
 import os
 import sys
 
-from comparison_support import enter_working_directory
+from comparison_support import ComparisonError, enter_working_directory
 from comparison.cli import main_normalize, main_parser
-from comparison.common import HarnessError, private_dir, write_json, write_private
+from comparison.common import private_dir, write_json, write_private
 from comparison.report import report_command, report_rate, report_write
 from comparison.run import run_command
 from comparison.score import score_adhoc, score_markdown, score_run
@@ -18,10 +18,10 @@ def main_score(options):
         output = os.path.abspath(options.output or options.run)
     else:
         if not options.left or not options.target:
-            raise HarnessError('score needs --run, or --left (and optionally --right) with --target')
+            raise ComparisonError('score needs --run, or --left (and optionally --right) with --target')
         result = score_adhoc(options)
         if not options.output:
-            raise HarnessError('ad hoc score needs --output')
+            raise ComparisonError('ad hoc score needs --output')
         output = os.path.abspath(options.output)
     private_dir(output)
     write_json(os.path.join(output, 'score.json'), result, exclusive=False)
@@ -58,6 +58,6 @@ def main(arguments):
             return selftest_main()
         parser.print_usage(sys.stderr)
         return 2
-    except HarnessError as error:
+    except ComparisonError as error:
         print('compare: %s' % error, file=sys.stderr)
         return 1

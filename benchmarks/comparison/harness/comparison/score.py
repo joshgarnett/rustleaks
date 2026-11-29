@@ -18,9 +18,9 @@ import subprocess
 import sys
 import time
 
-from comparison_support import sha256_bytes, sha256_file
+from comparison_support import clean_git_environment, ComparisonError, sha256_bytes, sha256_file
 from comparison.adapters import adapter_parse
-from comparison.common import HarnessError, read_json, read_jsonl, resolve_git, SCHEMA_SCORE, SYSTEM_PATH
+from comparison.common import read_json, read_jsonl, resolve_git, SCHEMA_SCORE, SYSTEM_PATH
 from comparison.manifests import HEX64, workload_target
 from comparison.report import report_rate
 
@@ -451,12 +451,11 @@ def score_read_blob(root, commit, path, git):
         with open(os.path.join(root, path), 'rb') as handle:
             return handle.read()
     if not git:
-        raise HarnessError('labels with a commit need git')
+        raise ComparisonError('labels with a commit need git')
     spec = ':' + path if commit == SCORE_STAGED else '%s:%s' % (commit, path)
     completed = subprocess.run([git, '-C', root, 'show', spec], stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=SCORE_GIT_SECONDS,
-                               env={'PATH': SYSTEM_PATH, 'LC_ALL': 'C', 'GIT_CONFIG_NOSYSTEM': '1',
-                                    'GIT_CONFIG_GLOBAL': '/dev/null', 'HOME': '/nonexistent'})
+                               env=clean_git_environment('/nonexistent', SYSTEM_PATH))
     if completed.returncode != 0:
         raise OSError('git show failed')
     return completed.stdout
@@ -858,7 +857,7 @@ def score_spec(text):
     adapter, separator, path = text.partition('=')
     allowed = ('rustleaks', 'gitleaks', 'betterleaks-v1', 'betterleaks-v2', 'kingfisher')
     if not separator or adapter not in allowed or not path:
-        raise HarnessError('expected ADAPTER=REPORT with ADAPTER one of %s' % ', '.join(allowed))
+        raise ComparisonError('expected ADAPTER=REPORT with ADAPTER one of %s' % ', '.join(allowed))
     return adapter, path
 
 
@@ -892,7 +891,7 @@ def score_adhoc(args):
         result['comparisons'].append(comparison)
     if args.labels:
         if not os.path.isfile(args.labels):
-            raise HarnessError('labels file not found: %s' % args.labels)
+            raise ComparisonError('labels file not found: %s' % args.labels)
         git = resolve_git(args.git)
         labels, problems = score_load_labels(args.labels, args.workload, target, git and git['path'], args.mode)
         for name, findings, _ in sides:
@@ -906,7 +905,7 @@ def score_limit_start(hours):
     """Start the scoring time limit. Work after it is listed as not scored."""
     hours = SCORE_DEFAULT_HOURS if hours is None else hours
     if hours <= 0:
-        raise HarnessError('--score-hours must be positive')
+        raise ComparisonError('--score-hours must be positive')
     SCORE_LIMIT.update({'deadline': time.monotonic() + hours * 3600, 'hours': hours})
 
 

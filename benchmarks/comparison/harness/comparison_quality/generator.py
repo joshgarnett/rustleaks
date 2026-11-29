@@ -3,10 +3,10 @@
 import json
 from pathlib import Path
 
-from comparison_support import files_sha256, line_of, sha256_bytes, WORKLOADS_SCHEMA
+from comparison_support import ComparisonError, files_sha256, line_of, sha256_bytes, WORKLOADS_SCHEMA
 from comparison_quality.common import (
-    check_labels_against_tree, Drbg, EXPECTED_SCHEMA, json_bytes, label_line, QualityError, reset_directory,
-    tree_digest, write_bytes,
+    check_labels_against_tree, Drbg, EXPECTED_SCHEMA, json_bytes, label_line, reset_directory, tree_digest,
+    write_bytes,
 )
 from comparison_quality.contexts import CONTEXTS, LINE_CONTEXTS, max_entries, pem_path, render, supports
 from comparison_quality.formats import CATEGORIES, KINDS
@@ -51,7 +51,7 @@ def plan_items(rng, scale):
                 scope = 'main'
             candidates = [name for name in kind.contexts if supports(CONTEXTS[name], entries)]
             if not candidates:
-                raise QualityError(f'no context can hold a {kind.identifier} value')
+                raise ComparisonError(f'no context can hold a {kind.identifier} value')
             items.append((kind, entries, scope, rng.choice(candidates)))
     return items
 
@@ -184,27 +184,27 @@ def check_corpus(target):
     records = check_labels_against_tree(target / 'labels.jsonl', target / 'tree')
     digest, file_count, total = tree_digest(target / 'tree')
     if digest != summary['tree_sha256'] or file_count != summary['size']['files'] or total != summary['size']['bytes']:
-        raise QualityError(f'{target}: the tree does not match its summary')
+        raise ComparisonError(f'{target}: the tree does not match its summary')
     if sha256_bytes((target / 'labels.jsonl').read_bytes()) != summary['labels_sha256']:
-        raise QualityError(f'{target}: labels.jsonl does not match its summary')
+        raise ComparisonError(f'{target}: labels.jsonl does not match its summary')
     previous = None
     for record in records:
         if record['workload'] != CORPUS_ID or record['source'] != 'constructed' or record['commit'] is not None:
-            raise QualityError(f'{target}: unexpected label identity fields')
+            raise ComparisonError(f'{target}: unexpected label identity fields')
         if record['category'] not in CATEGORIES:
-            raise QualityError(f'{target}: unknown category {record["category"]}')
+            raise ComparisonError(f'{target}: unknown category {record["category"]}')
         key = (record['path'], record['start'])
         if previous is not None:
             if key < (previous['path'], previous['start']):
-                raise QualityError(f'{target}: labels are not sorted')
+                raise ComparisonError(f'{target}: labels are not sorted')
             if record['path'] == previous['path'] and record['start'] < previous['end']:
-                raise QualityError(f'{target}: labels overlap in {record["path"]}')
+                raise ComparisonError(f'{target}: labels overlap in {record["path"]}')
         previous = record
     secrets = [record['secret_sha256'] for record in records if record['label'] == 'secret']
     if len(secrets) != len(set(secrets)):
-        raise QualityError(f'{target}: a secret value repeats')
+        raise ComparisonError(f'{target}: a secret value repeats')
     if label_counts(records) != summary['categories']:
-        raise QualityError(f'{target}: category counts do not match the summary')
+        raise ComparisonError(f'{target}: category counts do not match the summary')
     return summary
 
 
@@ -221,4 +221,4 @@ def compare_with_committed(source_root, target, summary):
     if generated != manifest:
         problems.append(f'workload manifest differs from {COMMITTED_MANIFEST}')
     if problems:
-        raise QualityError('; '.join(problems) + '; regenerate with `generate` and review the change')
+        raise ComparisonError('; '.join(problems) + '; regenerate with `generate` and review the change')

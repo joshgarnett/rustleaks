@@ -10,11 +10,11 @@ import subprocess
 import threading
 import time
 
-from comparison_support import sha256_bytes
+from comparison_support import ComparisonError, sha256_bytes
 from comparison_workloads.common import (
     fail, FETCH_SCHEMA, find_git, fresh_directory, git_blob_sha1, git_environment, GIT_FLAGS, git_refs,
     git_run, git_text, load_manifest, print_line, read_json, remove_tree, require_posix, resolve_cache,
-    select_workloads, WorkloadError, write_json,
+    select_workloads, write_json,
 )
 
 
@@ -289,7 +289,7 @@ def command_fetch(arguments, source_root):
         if not arguments.force and (destination / 'fetch.json').is_file():
             try:
                 verify_repository(git, environment, source['commit'], destination, history=history)
-            except WorkloadError:
+            except ComparisonError:
                 pass
             else:
                 print_line('%s is already fetched and verified; pass --force to fetch it again' % workload['id'])
