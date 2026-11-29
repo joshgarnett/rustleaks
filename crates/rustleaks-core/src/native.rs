@@ -1,4 +1,4 @@
-//! Native rule-pack composition and scan explanations.
+//! Engines composed from rule files, and scans that record explanations.
 //!
 //! An [`Engine`] scans with only the configuration it is built from. Native
 //! composition starts from the rules in [`DEFAULT_CONFIG`] only and appends
@@ -118,8 +118,8 @@ impl fmt::Debug for NativePolicyIdentity {
 }
 
 impl NativePolicyIdentity {
-    /// Returns an immutable, source-omitting reference for a supported builtin
-    /// composition, including checked content hashes and enabled extensions.
+    /// Returns a reference to a built-in composition, with the SHA-256 of each
+    /// rule file and the enabled extensions. It holds no rule text.
     ///
     /// Present for the default rules alone, and for any subset and order of
     /// the unchanged built-in rule files `rustleaks-extra-v1`,
@@ -131,8 +131,8 @@ impl NativePolicyIdentity {
         self.builtin_review_reference.as_deref()
     }
 
-    /// Returns the exact framed identity for deliberate access-controlled
-    /// persistence or hashing by the caller's established cryptographic stack.
+    /// Returns the identity as bytes, for the caller to store or hash.
+    /// Keep them under access control.
     ///
     /// This contains complete pack configuration, potentially sensitive
     /// literals. Never publish it as a supposedly secret-free diagnostic.
@@ -1113,7 +1113,7 @@ fn extract_rule_entropy(
     Ok(Some(predicate))
 }
 
-/// Immutable composed engine plus exact native policy identity.
+/// A composed engine and the identity of its rules and extensions.
 #[derive(Clone, Debug)]
 pub struct NativeEngine {
     engine: Engine,
@@ -1122,8 +1122,8 @@ pub struct NativeEngine {
 }
 
 impl NativeEngine {
-    /// Returns the immutable effective engine for sessions or rule projections.
-    /// Scans through it omit the native envelope and explanation channel.
+    /// Returns the engine. Its scans record no explanations and give a plain
+    /// [`ScanOutcome`].
     #[must_use]
     pub const fn engine(&self) -> &Engine {
         &self.engine
@@ -1211,7 +1211,7 @@ impl NativeScanOutcome {
         &self.identity
     }
 
-    /// Returns the bounded source-omitting diagnostic projection.
+    /// Returns the explanation log.
     #[must_use]
     pub const fn explanations(&self) -> &ExplanationLog {
         &self.explanations

@@ -1,4 +1,4 @@
-//! Bounded source-omitting diagnostic records for explicitly selected native scans.
+//! Records of the decisions that a [`NativeEngine`](crate::native::NativeEngine) scan makes.
 //!
 //! Records contain only engine ordinals and finite reason codes. Ordinals are
 //! local to a scan and are not persistent occurrence identifiers. The log may
@@ -155,7 +155,8 @@ pub enum ExplanationReason {
     },
 }
 
-/// One source-omitting decision at a scan-local engine location.
+/// One decision of a scan, for a rule, decoded pass and candidate. It holds
+/// no input text.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct ExplanationEvent {
     rule_ordinal: Option<usize>,
@@ -190,9 +191,10 @@ impl ExplanationEvent {
     }
 }
 
-/// Bounded metadata suitable for deliberate diagnostic projection.
+/// The explanation records of one scan, up to the record limit.
 ///
-/// Even source-omitting counts and decisions reveal scan activity. A log is
+/// The records hold no input text, but their counts and decisions still
+/// show what a scan did. A log is
 /// never proof that an input is safe, and a truncated log is not exhaustive.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct ExplanationLog {

@@ -67,8 +67,6 @@ impl IgnoreSet {
                         fields,
                     }),
                 }
-                // Normalization below needs owned storage. Rebuild directly so
-                // temporary replacement buffers never escape this iteration.
                 let normalized = normalize_ignore_entry(token);
                 self.entries.insert(normalized.into());
             }
@@ -975,8 +973,7 @@ fn compare_required(left: &RequiredFinding, right: &RequiredFinding) -> Ordering
         .then_with(|| left.secret().cmp(right.secret()))
 }
 
-// The wire visitor intentionally retains signed coordinates separately from
-// the validated public Finding model.
+// Keeps `Deserialize` off the public `BaselineFinding`.
 #[derive(Default)]
 struct BaselineFindingWire(BaselineFinding);
 

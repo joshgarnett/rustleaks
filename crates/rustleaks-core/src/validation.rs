@@ -1,4 +1,4 @@
-//! Allowlisted, offline structural assessments with no finding suppression.
+//! Offline format checks. They never remove a finding.
 //!
 //! These checks never contact an issuer or establish activation, expiry,
 //! revocation, or safety. A positive layout result is distinct from a checksum

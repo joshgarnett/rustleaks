@@ -1,4 +1,4 @@
-//! Opt-in review state and occurrence-preserving presentation.
+//! Review records for findings, and grouping of findings for display.
 //!
 //! Acknowledgement is a workflow decision, never a statement that a credential
 //! is safe. This module does not filter findings or change baselines.
@@ -476,10 +476,10 @@ pub enum RecordState {
     UnobservedInPartialScan,
 }
 
-/// Review projections with all original findings still accessible.
+/// The result of a review, with every original finding.
 ///
-/// Debug output omits findings and source metadata. The findings accessor is
-/// sensitive; use classification and numeric occurrence projections for logs.
+/// Debug output omits findings and source metadata. The findings are
+/// sensitive; log only classifications and numeric occurrence data.
 pub struct ReviewResult<'a> {
     findings: &'a [Finding],
     occurrences: Vec<ReviewOccurrence>,

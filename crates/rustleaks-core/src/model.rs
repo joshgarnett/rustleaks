@@ -1146,8 +1146,7 @@ impl Finding {
         &self.link
     }
 
-    /// Returns a copy carrying a source-control link without exposing mutable
-    /// finding internals to orchestration layers.
+    /// Returns the finding with its source-control link set.
     #[must_use]
     pub fn with_link(mut self, value: impl Into<ByteText>) -> Self {
         self.link = value.into();

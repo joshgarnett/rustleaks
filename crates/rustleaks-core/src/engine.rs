@@ -1,4 +1,4 @@
-//! Immutable raw-fragment detection engine.
+//! The detection engine.
 
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
@@ -1008,7 +1008,7 @@ impl RulePass<'_> {
     }
 }
 
-/// Metadata exists only for an explicitly buffer-local native evaluation.
+/// A native match with the input and lines that relations compare.
 struct NativeCandidate {
     finding: Finding,
     input: NativeInputId,
