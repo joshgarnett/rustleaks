@@ -831,6 +831,44 @@ fn directory_archives_use_the_same_member_fragments_as_readers() {
     }
 }
 
+#[test]
+fn text_files_named_like_archives_give_their_findings() {
+    // The rule's keyword, kept apart from its value in this file.
+    const TOKEN: &str = "token";
+    let text = |id: &str| format!("name: demo\n{TOKEN}={id}\n").into_bytes();
+    let tree = TempTree::new("names");
+    fs::write(tree.0.join("x.target.yml"), text("T001")).unwrap();
+    fs::write(tree.0.join("x.branch.yml"), text("B002")).unwrap();
+    let member = text("Z003");
+    fs::write(
+        tree.0.join("site.zip"),
+        zip(&[("a.brand/config.yml", member.as_slice(), true)]),
+    )
+    .unwrap();
+    let options = DirectoryOptions::default().logical_root(".").archives(
+        ArchiveOptions::new(ArchiveLimits::new(1, 1_000, 64 << 20, 1 << 30, 64 << 20).unwrap())
+            .emit_limit_issues(true),
+    );
+    let actual = fragments(&mut DirectorySource::with_options(&tree.0, options));
+    let mut found = findings(&summary(&actual))
+        .into_iter()
+        .map(|finding| {
+            let fields = finding.split('|').collect::<Vec<_>>();
+            // A member path keeps native separators.
+            format!("{}|{}", fields[1].replace('\\', "/"), fields[2])
+        })
+        .collect::<Vec<_>>();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "site.zip!a.brand/config.yml|Z003",
+            "x.branch.yml|B002",
+            "x.target.yml|T001",
+        ]
+    );
+}
+
 /// The archive path that the directory source gave, before the first `!`.
 fn outer_path(fragments: &[Fragment]) -> String {
     let path = fragments[0].file_path().to_string_lossy().into_owned();

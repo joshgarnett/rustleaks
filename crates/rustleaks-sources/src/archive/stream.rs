@@ -319,6 +319,16 @@ impl<'a> Metered<'a> {
         }
     }
 
+    /// Sets a lower member limit after some bytes were read. When more bytes
+    /// than `limit` were read already, the next read fails. The caller
+    /// passes on only the first `limit` of those bytes.
+    pub(super) fn limit_member(&mut self, limit: usize) {
+        self.limit = self.limit.min(limit);
+        if self.produced > self.limit && !self.failed {
+            self.failed_next.get_or_insert(self.message);
+        }
+    }
+
     /// Passes on bytes up to the limit, then fails on the next read, so the
     /// bytes before a limit do not depend on read sizes.
     fn read_counted(&mut self, buffer: &mut [u8]) -> io::Result<usize> {

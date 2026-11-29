@@ -837,9 +837,16 @@ mod archives {
     #[test]
     fn corrupt_decode_spool_and_member_limit_failures_are_incomplete() {
         let valid = archive(&[Member::new("value.txt", b"token=A001", Method::Copy)]);
+        // The TAR header ends after its USTAR magic, and the gzip stream
+        // after its magic.
+        let short_tar = archive_seeds::synthetic_tar(&[("value.txt", b"value")])[..300].to_vec();
         for (bytes, path, archive_options) in [
-            (b"not a tar".to_vec(), "bad.tar", options(4, 1024, 1024)),
-            (b"not gzip".to_vec(), "bad.gz", options(4, 1024, 1024)),
+            (short_tar, "bad.tar", options(4, 1024, 1024)),
+            (
+                b"\x1f\x8b not gzip".to_vec(),
+                "bad.gz",
+                options(4, 1024, 1024),
+            ),
             (valid.clone(), "spool.7z", options(4, 1024, valid.len() - 1)),
             (valid, "member.7z", options(4, 9, 1024)),
         ] {
@@ -1509,6 +1516,46 @@ mod exact_leaf_exclusions {
             assert_eq!(normal.termination(), &SourceTermination::Completed);
             assert_eq!(normal.findings().len(), 2);
         }
+    }
+
+    #[test]
+    fn text_under_an_archive_name_is_an_emitted_leaf_for_exact_exclusions() {
+        let text = b"token=A001".to_vec();
+        for (excluded, findings) in [("x.target.yml", 0), ("x.target.yml.other", 1)] {
+            let outcome = run(
+                &mut source(text.clone(), "x.target.yml", true, excluded),
+                &token_detector(),
+                ScanOptions::default(),
+            );
+            assert_eq!(outcome.termination(), &SourceTermination::Completed);
+            assert_eq!(outcome.findings().len(), findings, "{excluded}");
+        }
+
+        // A directory passes the exact path on to the archive reader.
+        let root = std::env::temp_dir().join(format!(
+            "rustleaks-complete-text-name-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("x.target.yml"), &text).unwrap();
+        fs::write(root.join("keep.target.yml"), &text).unwrap();
+        let options = DirectoryOptions::default()
+            .logical_root(".")
+            .file_options(FileOptions::complete(10).unwrap())
+            .exclude_paths(vec![ByteText::from("x.target.yml")])
+            .archives(ArchiveOptions::new(
+                ArchiveLimits::new(4, 20, 1 << 20, 4 << 20, 1 << 20).unwrap(),
+            ));
+        let outcome = run(
+            &mut DirectorySource::with_options(&root, options),
+            &token_detector(),
+            ScanOptions::default(),
+        );
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(outcome.termination(), &SourceTermination::Completed);
+        assert_eq!(outcome.findings().len(), 1);
+        assert_eq!(outcome.findings()[0].file().as_bytes(), b"keep.target.yml");
     }
 
     #[test]

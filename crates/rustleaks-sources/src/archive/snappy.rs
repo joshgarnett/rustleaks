@@ -23,6 +23,40 @@ enum Flavor {
     S2,
 }
 
+/// Whether `head`, the first bytes of an input, start a Snappy or S2 framed
+/// stream: a stream identifier, after only whole skippable chunks.
+pub(crate) fn starts_framed(head: &[u8]) -> bool {
+    first_identifier(head, |chunk_type| (0x80..=0xfe).contains(&chunk_type))
+        .is_some_and(|chunk| chunk == SNAPPY_MAGIC || chunk == S2_MAGIC)
+}
+
+/// Whether `head`, the first bytes of an input, start a `MinLZ` framed
+/// stream: a stream identifier, after only whole skippable or empty end
+/// chunks.
+pub(crate) fn starts_minlz_framed(head: &[u8]) -> bool {
+    first_identifier(head, |chunk_type| {
+        matches!(chunk_type, 0x20 | 0x40..=0xbf | 0xfe)
+    })
+    .is_some_and(|chunk| chunk.len() == 6 && chunk.starts_with(MINLZ_MAGIC))
+}
+
+/// The body of the first stream identifier chunk in `head`, when only
+/// chunks that `skipped` accepts, and that end inside `head`, come before it.
+fn first_identifier(head: &[u8], skipped: impl Fn(u8) -> bool) -> Option<&[u8]> {
+    let mut position = 0_usize;
+    loop {
+        let header = head.get(position..position.checked_add(4)?)?;
+        let length =
+            usize::from(header[1]) | (usize::from(header[2]) << 8) | (usize::from(header[3]) << 16);
+        let body = head.get(position + 4..(position + 4).checked_add(length)?)?;
+        match header[0] {
+            STREAM_IDENTIFIER => return Some(body),
+            chunk_type if skipped(chunk_type) => position += 4 + length,
+            _ => return None,
+        }
+    }
+}
+
 pub(crate) fn decode_framed(
     input: &[u8],
     limit: usize,

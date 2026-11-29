@@ -279,16 +279,20 @@ fn first_level_allowlist_is_not_propagated_to_nested_members() {
 
 #[test]
 fn corrupt_and_limit_failures_are_structured() {
-    let mut corrupt = ArchiveSource::new(Cursor::new(b"short tar".to_vec()), "broken.tar");
+    // The header ends after its USTAR magic.
+    let short = tar(&[("value.txt", b"value")])[..300].to_vec();
+    let mut corrupt = ArchiveSource::new(Cursor::new(short), "broken.tar");
     let (fragments, issues) = collect(&mut corrupt).expect("corrupt is recoverable");
     assert!(fragments.is_empty());
     assert_eq!(issues, [SourceIssueKind::CorruptArchive]);
 
-    let mut malformed_rar = ArchiveSource::new(Cursor::new(b"payload".to_vec()), "data.rar");
+    let rar = b"Rar!\x1a\x07\x00payload".to_vec();
+    let mut malformed_rar = ArchiveSource::new(Cursor::new(rar), "data.rar");
     let (_, issues) = collect(&mut malformed_rar).expect("malformed RAR is recoverable");
     assert_eq!(issues, [SourceIssueKind::CorruptArchive]);
 
-    let mut malformed_lzip = ArchiveSource::new(Cursor::new(b"payload".to_vec()), "data.lz");
+    let lzip = b"LZIPpayload".to_vec();
+    let mut malformed_lzip = ArchiveSource::new(Cursor::new(lzip), "data.lz");
     assert_eq!(
         collect_issues(&mut malformed_lzip).expect("malformed LZIP is recoverable"),
         [(SourceStage::Decode, SourceIssueKind::Decode)]
@@ -340,6 +344,128 @@ fn corrupt_and_limit_failures_are_structured() {
     );
     let (_, issues) = collect(&mut total_limited).expect("cumulative limit is recoverable");
     assert!(issues.contains(&SourceIssueKind::Limit));
+}
+
+/// Names that give each archive and stream format, with the format.
+const FORMAT_NAMES: [&str; 16] = [
+    "x.target.yml",    // TAR
+    "x.zip.txt",       // ZIP
+    "x.7z.txt",        // 7z
+    "notes.rare.txt",  // RAR
+    "x.branch.yml",    // Brotli
+    "x.bz2.txt",       // bzip2
+    "x.gz.txt",        // gzip
+    "x.lz",            // LZIP
+    "x.lz4.txt",       // LZ4
+    "x.mz",            // MinLZ
+    "font.size.json",  // Snappy
+    "x.xz.txt",        // XZ
+    "x.zst.txt",       // Zstandard
+    "x.zz.txt",        // zlib
+    "x.target.gz.txt", // gzip TAR
+    "x.tgz",           // gzip TAR, by its last suffix
+];
+
+/// The content and path of each fragment.
+fn contents(fragments: &[Fragment]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    fragments
+        .iter()
+        .map(|fragment| {
+            (
+                fragment.content().as_bytes().to_vec(),
+                fragment.file_path().as_bytes().to_vec(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn text_named_like_an_archive_is_scanned_as_a_plain_file() {
+    let limits = ArchiveLimits::new(1, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits");
+    let options = ArchiveOptions::new(limits).emit_limit_issues(true);
+    for name in FORMAT_NAMES {
+        let line = format!("plain text, not an archive, in {name}\n");
+        // A short file, and one longer than the first bytes read to check
+        // its format.
+        for text in [line.clone(), line.repeat(40)] {
+            let text = text.into_bytes();
+            // Below the depth limit, where an archive is read.
+            let mut source = ArchiveSource::with_options(
+                Cursor::new(text.clone()),
+                name,
+                FileOptions::default(),
+                options.clone(),
+            );
+            let (fragments, issues) = collect(&mut source).expect(name);
+            assert!(issues.is_empty(), "{name}: {issues:?}");
+            assert_eq!(
+                contents(&fragments),
+                [(text.clone(), name.as_bytes().to_vec())],
+                "{name}"
+            );
+
+            // At the depth limit, where an archive is skipped.
+            let outer = tar(&[(name, &text)]);
+            let mut source = ArchiveSource::with_options(
+                Cursor::new(outer),
+                "outer.tar",
+                FileOptions::default(),
+                options.clone(),
+            );
+            let (fragments, issues) = collect(&mut source).expect(name);
+            assert!(issues.is_empty(), "{name} at the limit: {issues:?}");
+            let path = format!("outer.tar!{name}").into_bytes();
+            assert_eq!(contents(&fragments), [(text, path)], "{name} at the limit");
+        }
+    }
+}
+
+#[test]
+fn compressed_text_named_like_a_tar_is_scanned_as_one_stream() {
+    let text = b"plain text, not a TAR\n".to_vec();
+    let mut source = ArchiveSource::new(
+        Cursor::new(archive_seeds::gzip_stored(&text)),
+        "x.target.gz",
+    );
+    let (fragments, issues) = collect(&mut source).expect("gzip stream");
+    assert!(issues.is_empty(), "{issues:?}");
+    assert_eq!(contents(&fragments), [(text, b"x.target.gz".to_vec())]);
+}
+
+#[test]
+fn an_archive_that_starts_like_its_format_reports_later_damage() {
+    let mut bad_checksum = tar(&[("value.txt", b"value")]);
+    bad_checksum[148] ^= 1;
+    let mut seven = b"7z\xbc\xaf'\x1c\x00\x04".to_vec();
+    seven.resize(32, 0);
+    let damaged: [(&str, Vec<u8>); 10] = [
+        ("x.tar", bad_checksum),
+        ("x.zip", b"PK\x03\x04 damaged".to_vec()),
+        ("x.7z", seven),
+        ("x.rar", b"Rar!\x1a\x07\x01\x00 damaged".to_vec()),
+        ("x.gz", b"\x1f\x8b damaged".to_vec()),
+        ("x.xz", b"\xfd7zXZ\x00 damaged".to_vec()),
+        ("x.zst", b"\x28\xb5\x2f\xfd damaged".to_vec()),
+        ("x.lz4", b"\x04\x22\x4d\x18 damaged".to_vec()),
+        ("x.sz", b"\xff\x06\x00\x00sNaPpY damaged".to_vec()),
+        // A Brotli block of five stored bytes, and no last block.
+        ("x.br", b"\x40\x00\x10hello".to_vec()),
+    ];
+    for (name, bytes) in damaged {
+        let mut source = ArchiveSource::new(Cursor::new(bytes), name);
+        let (fragments, issues) = collect(&mut source).expect(name);
+        // The bytes decoded before the damage are scanned.
+        let decoded: &[u8] = if name == "x.br" { b"hello" } else { b"" };
+        assert_eq!(
+            fragments
+                .iter()
+                .flat_map(|fragment| fragment.content().as_bytes().to_vec())
+                .collect::<Vec<_>>(),
+            decoded,
+            "{name}"
+        );
+        assert_eq!(issues.len(), 1, "{name}: {issues:?}");
+    }
 }
 
 /// The recorded RAR3 fixture, whose one member is a PPMd block, with the
