@@ -1658,8 +1658,7 @@ fn with_codec<T>(
     if codec.walks_frames() {
         let mut random = Random::open(input)?;
         if matches!(codec, Codec::Lz4) {
-            check_lz4_frames(random.reader())
-                .map_err(|message| Failure::Decode(message.to_owned()))?;
+            check_lz4_frames(random.reader())?;
             let mut reader = DecodeErrors(lz4_flex::frame::FrameDecoder::new(random.reader()));
             return Ok(use_reader(&mut reader));
         }
@@ -1930,11 +1929,15 @@ const LZ4_SKIPPABLE_MAGIC: std::ops::RangeInclusive<u32> = 0x184D_2A50..=0x184D_
 /// length. A legacy frame has no end mark and ends at a block boundary. Empty
 /// input is an empty stream. The decoder still verifies checksums and blocks.
 /// The walk seeks over payloads and leaves the input at its start.
-fn check_lz4_frames(input: &mut dyn ReadSeek) -> Result<(), &'static str> {
-    let mut walker = Walker::new(input).map_err(|_| "could not read LZ4 stream")?;
+fn check_lz4_frames(input: &mut dyn ReadSeek) -> Result<(), Failure> {
+    let mut walker = Walker::new(input).map_err(Failure::from_io)?;
     let result = walk_lz4_frames(&mut walker);
-    walker.rewind().map_err(|_| "could not read LZ4 stream")?;
-    result
+    // A failed read ends the walk as a truncated stream would.
+    if let Some(error) = walker.read_error() {
+        return Err(Failure::from_io(error));
+    }
+    walker.rewind().map_err(Failure::from_io)?;
+    result.map_err(|message| Failure::Decode(message.to_owned()))
 }
 
 fn walk_lz4_frames(walker: &mut Walker<'_>) -> Result<(), &'static str> {
@@ -2576,9 +2579,13 @@ mod tests {
         }
     }
 
-    /// Slice form of the LZ4 frame walk.
-    fn check_lz4_frames(input: &[u8]) -> Result<(), &'static str> {
-        super::check_lz4_frames(&mut Cursor::new(input))
+    /// Slice form of the LZ4 frame walk, with the message of its decode
+    /// failure.
+    fn check_lz4_frames(input: &[u8]) -> Result<(), String> {
+        super::check_lz4_frames(&mut Cursor::new(input)).map_err(|failure| match failure {
+            Failure::Decode(message) => message,
+            other => panic!("the walk of bytes in memory gave {other:?}"),
+        })
     }
 
     /// Slice form of the Zstandard window walk.
@@ -2677,7 +2684,7 @@ mod tests {
             for cut in 1..stream.len() {
                 assert_eq!(
                     check_lz4_frames(&stream[..cut]),
-                    Err("truncated LZ4 stream"),
+                    Err("truncated LZ4 stream".to_owned()),
                     "cut {cut}"
                 );
             }
@@ -2714,13 +2721,13 @@ mod tests {
         }
         assert_eq!(
             check_lz4_frames(b"not lz4 at all"),
-            Err("unknown LZ4 frame magic")
+            Err("unknown LZ4 frame magic".to_owned())
         );
         let mut version = 0x184D_2204_u32.to_le_bytes().to_vec();
         version.extend_from_slice(&[0x00, 0x40, 0x00, 0, 0, 0, 0]);
         assert_eq!(
             check_lz4_frames(&version),
-            Err("unsupported LZ4 frame version")
+            Err("unsupported LZ4 frame version".to_owned())
         );
     }
 
@@ -2801,6 +2808,34 @@ mod tests {
             Err(SevenPreflightFailure::Read(failure)) => failure,
             _ => panic!("a failed read is a read failure"),
         };
+        assert!(matches!(
+            failure(|| std::io::Error::other("device failed")),
+            Failure::Read(message) if message == "device failed"
+        ));
+        assert!(matches!(
+            failure(|| Failure::Cancelled.into_io()),
+            Failure::Cancelled
+        ));
+    }
+
+    #[test]
+    fn lz4_frame_walk_keeps_read_failures_and_cancellation() {
+        /// Seeks, then fails every read with the error it makes.
+        struct FailingRead(fn() -> std::io::Error);
+
+        impl Read for FailingRead {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err((self.0)())
+            }
+        }
+
+        impl Seek for FailingRead {
+            fn seek(&mut self, _: SeekFrom) -> std::io::Result<u64> {
+                Ok(64)
+            }
+        }
+
+        let failure = |error| super::check_lz4_frames(&mut FailingRead(error)).unwrap_err();
         assert!(matches!(
             failure(|| std::io::Error::other("device failed")),
             Failure::Read(message) if message == "device failed"

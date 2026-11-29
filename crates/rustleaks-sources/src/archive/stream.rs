@@ -1220,10 +1220,14 @@ pub(super) trait ReadSeek: Read + Seek {}
 impl<T: Read + Seek + ?Sized> ReadSeek for T {}
 
 /// A position-tracking view used to walk frame structures without decoding.
+///
+/// A failed read ends a walk step as a short input does, and
+/// [`Walker::read_error`] returns the error.
 pub(super) struct Walker<'a> {
     reader: &'a mut dyn ReadSeek,
     position: u64,
     length: u64,
+    error: Option<io::Error>,
 }
 
 impl<'a> Walker<'a> {
@@ -1234,7 +1238,29 @@ impl<'a> Walker<'a> {
             reader,
             position: 0,
             length,
+            error: None,
         })
+    }
+
+    /// The error of a failed read, if one failed.
+    pub(super) fn read_error(&mut self) -> Option<io::Error> {
+        self.error.take()
+    }
+
+    /// Reads exactly `output.len()` bytes at the current position, and keeps
+    /// the error of a failed read.
+    fn read_at(&mut self, output: &mut [u8]) -> Option<()> {
+        let read = self
+            .reader
+            .seek(SeekFrom::Start(self.position))
+            .and_then(|_| self.reader.read_exact(output));
+        match read {
+            Ok(()) => Some(()),
+            Err(error) => {
+                self.error = Some(error);
+                None
+            }
+        }
     }
 
     pub(super) const fn at_end(&self) -> bool {
@@ -1247,8 +1273,7 @@ impl<'a> Walker<'a> {
         if end > self.length {
             return None;
         }
-        self.reader.seek(SeekFrom::Start(self.position)).ok()?;
-        self.reader.read_exact(output).ok()?;
+        self.read_at(output)?;
         self.position = end;
         Some(())
     }
@@ -1257,8 +1282,7 @@ impl<'a> Walker<'a> {
     pub(super) fn peek(&mut self, output: &mut [u8]) -> Option<usize> {
         let left = usize::try_from(self.length - self.position).unwrap_or(usize::MAX);
         let count = output.len().min(left);
-        self.reader.seek(SeekFrom::Start(self.position)).ok()?;
-        self.reader.read_exact(&mut output[..count]).ok()?;
+        self.read_at(&mut output[..count])?;
         Some(count)
     }
 

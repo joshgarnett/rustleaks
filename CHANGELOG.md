@@ -74,7 +74,8 @@ Check these changes before you upgrade:
   as if they were members.
 - A 7z archive that cannot be read gives a read warning with the system
   error, and a cancelled scan of one stops as cancelled. Before, both gave
-  a corrupt archive warning.
+  a corrupt archive warning. An LZ4 file that cannot be read also gives a
+  read warning with the system error, instead of a decode warning.
 - In a `--complete-profile` scan with an `operation_issues` limit, the
   warning for a worker panic is no longer dropped when source warnings fill
   the limit.
