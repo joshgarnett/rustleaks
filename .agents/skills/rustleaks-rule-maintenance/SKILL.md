@@ -16,11 +16,14 @@ semantics, a Rustleaks rule file, or only Rustleaks test coverage.
 Follow [Changing the Gitleaks-based
 rules](../../../docs/dev/rule-authoring.md#changing-the-gitleaks-based-rules)
 or [Changing a rule
-file](../../../docs/dev/rule-authoring.md#changing-a-rule-file). Never edit
-rules above the generated marker line, a `.sha256` file or a
-`.provenance.json` file by hand. See [Approval
-boundaries](../../../AGENTS.md#approval-boundaries) for a change that makes
-Rustleaks miss a secret.
+file](../../../docs/dev/rule-authoring.md#changing-a-rule-file). Parts of
+`rustleaks-providers-v1.toml` and `rustleaks-connections-v1.toml` are bound
+by hash or generated, so read [Generated parts of the provider and connection
+rule
+files](../../../docs/dev/rule-authoring.md#generated-parts-of-the-provider-and-connection-rule-files)
+before you change either file. Never edit a `.sha256` or `.provenance.json`
+file by hand. See [Approval boundaries](../../../AGENTS.md#approval-boundaries)
+for a change that makes Rustleaks miss a secret.
 
 ## Build evidence
 
@@ -49,7 +52,7 @@ corpus](../../../docs/dev/rule-authoring.md#quality-corpus) and [Performance
 values](../../../docs/dev/rule-authoring.md#performance-values). Never change
 a quality label to improve a result.
 
-## Validate
+## Check
 
 Run the narrow targets that the procedure lists first. Then run the commands
 that the [local workflow](../../../CONTRIBUTING.md#local-workflow) table names

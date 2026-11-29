@@ -25,7 +25,8 @@ approved the exact unchanged action, do not ask a second time.
   publishing](../../../docs/dev/releasing.md#5-revalidate-just-before-publishing)
   says when to reuse results and when to start again, including when a kept
   dry run artifact expires.
-- A compile-only target result is not support for that target.
+- A compile-only target result is not support for that target; see
+  [Platforms](../../../docs/dev/testing.md#platforms).
 - Do not claim an artifact, checksum, SBOM, attestation or native result that
   the release workflow does not produce.
 - Keep tokens and signing keys out of the repository and logs.

@@ -8,10 +8,9 @@ description: Audit Rustleaks threat boundaries, owned code, dependencies, unsafe
 Read `SECURITY.md`, `docs/dev/threat-model.md`,
 `docs/dev/engine-internals.md`, `docs/user/resource-limits.md`,
 `docs/dev/dependencies.md`, `docs/dev/security-checks.md`, and
-`docs/dev/incident-response.md`. Select the
-affected threat-model row and verify its implementation, limits, tests,
-remaining limitations, dependency boundary, and public claims against the
-current tree.
+`docs/dev/incident-response.md`. Select the affected threat-model row and
+check its implementation, limits, tests, remaining limitations, dependency
+boundary and public claims against the current tree.
 
 ## Handle sensitive material
 
@@ -22,26 +21,22 @@ a hash, and reduce it to a synthetic reproducer that does not work as a
 credential before adding a test. Do not test a suspected credential by using
 it.
 
-Check the [unsafe-code
-rules](../../../docs/dev/dependencies.md#unsafe-code-in-rustleaks-ffi).
-Review `rustleaks-ffi` and the Go, Python and Node bindings as one boundary.
-Treat dependency unsafe inventory as a change signal, not proof of safety or
-reachability. Review any new source, build script, native link, license,
-advisory, vet exemption, exception review condition, feature, or
-target-specific edge. Accepting an
-advisory, vetting, unsafe, or native exception, or a change that the
-repository contract reserves for the maintainer, needs maintainer approval.
-See [Approval boundaries](../../../AGENTS.md#approval-boundaries).
+Review `rustleaks-ffi` and the Go, Python and Node bindings together, as
+[Unsafe code in
+rustleaks-ffi](../../../docs/dev/dependencies.md#unsafe-code-in-rustleaks-ffi)
+says. A change in the unsafe inventory of a dependency is a reason to review
+it. The inventory does not show that the code is safe or that Rustleaks
+reaches it. Review each
+new source, build script, native link, license, advisory, vet exemption,
+feature and target-specific dependency. Accepting an advisory, vet, unsafe
+or native exception needs maintainer approval, like the other items under
+[Approval boundaries](../../../AGENTS.md#approval-boundaries).
 
-Before keeping an approved cargo-vet exemption, apply the [exemption
-policy](../../../docs/dev/security-checks.md#exemptions). Confirm that
-configured peer evidence is absent. Record why the required criterion cannot
-be certified, and find out whether the concern is reachable in the dependency
-graph. Record the scope, resolution condition, owner, and the
-review date or approved boundary-change trigger. Never use an exemption for a
-known concern reachable in the runtime graph or as a silent criteria
-downgrade.
-Regenerate the vet inventory after changing an exemption.
+Before keeping an approved cargo-vet exemption, check it against the
+[exemption policy](../../../docs/dev/security-checks.md#exemptions), which
+lists what each exemption records. An exemption never covers a known concern
+that the runtime graph can reach, and never lowers the required criterion.
+Run `cargo xtask generate vet-inventory` after changing an exemption.
 
 Use `rustleaks-build-maintenance` for dependency and lockfile mechanics. This
 skill owns the risk assessment, exception decision, and security evidence for
@@ -58,18 +53,18 @@ just security
 just ci
 ```
 
-Run `just fuzz-smoke`, and add `just package-check` when public APIs, default
-assets, features, manifests, or dependencies change. Do not run
-`just package-check` for an ordinary owned source-code fix; add it only when
-one of those package-facing boundaries changes. Follow the incident procedure
-for a suspected live finding, compromised dependency, release input, or
-unexplained fuzz or sanitizer result.
+Run `just fuzz-smoke`. Add `just package-check` only when a public API,
+default asset, feature, manifest or dependency changes. Follow [Incident
+response](../../../docs/dev/incident-response.md) for a suspected live
+finding, a compromised dependency or release input, or a fuzz or sanitizer
+result that you cannot explain.
 
 For a repository self-scan, follow [Repository
 self-scan](../../../docs/dev/security-checks.md#repository-self-scan) and keep
 all findings redacted.
 
-Report the threat boundary, evidence inspected, exact commands and results,
-finding classification, synthetic regression, dependency and unsafe delta,
-limits and residual risk, private-handling status, and PASS or FAIL. An
-unresolved mandatory finding or unexplained exception is FAIL.
+Report the threat boundary, the evidence you read, and the exact commands
+and results. Then report how you classified each finding, the synthetic
+regression test, what changed in dependencies and unsafe code, the limits
+and remaining risk, how private material was handled, and PASS or FAIL. An
+unresolved required finding or an unexplained exception is FAIL.

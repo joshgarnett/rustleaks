@@ -7,8 +7,7 @@ description: Investigate, draft, create or edit Rustleaks GitHub issues, includi
 
 Follow [Issues](../../../CONTRIBUTING.md#issues) in `CONTRIBUTING.md`. It
 says what belongs in an issue, which form to use, when a difference from
-Gitleaks is a defect, and how labels work. Do not open an issue for a tracker,
-log, status report or plan.
+Gitleaks is a defect, and how labels work.
 
 ## Investigate first
 
@@ -30,10 +29,10 @@ Use the matching form under `.github/ISSUE_TEMPLATE/` and keep its required
 fields and title prefix (`bug: ` or `feat: `). Use only synthetic or
 reviewed public data.
 
-State the problem, the wanted outcome and when it is done. For a defect,
-include the version or commit, environment and smallest synthetic
-reproducer. For a feature, explain the requested capability and alternatives.
-Report checks already run when they help establish the problem.
+Fill in every required field of the form. [Before opening an
+issue](../../../CONTRIBUTING.md#before-opening-an-issue) says what each form
+needs. Say when the issue is done. Report checks already run when they help
+establish the problem.
 
 ## Authority
 
