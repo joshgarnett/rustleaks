@@ -468,6 +468,108 @@ fn an_archive_that_starts_like_its_format_reports_later_damage() {
     }
 }
 
+/// One TAR entry: a USTAR header with the first 100 bytes of `name`,
+/// `typeflag` and the size field `size`, then `body` padded to a block.
+fn tar_entry(name: &[u8], typeflag: u8, size: usize, body: &[u8]) -> Vec<u8> {
+    let mut header = [0_u8; 512];
+    let name = &name[..name.len().min(100)];
+    header[..name.len()].copy_from_slice(name);
+    header[100..108].copy_from_slice(b"0000644\0");
+    header[108..116].copy_from_slice(b"0000000\0");
+    header[116..124].copy_from_slice(b"0000000\0");
+    header[124..136].copy_from_slice(format!("{size:011o}\0").as_bytes());
+    header[136..148].copy_from_slice(b"00000000000\0");
+    header[148..156].fill(b' ');
+    header[156] = typeflag;
+    header[257..263].copy_from_slice(b"ustar\0");
+    header[263..265].copy_from_slice(b"00");
+    let checksum: usize = header.iter().map(|&byte| usize::from(byte)).sum();
+    header[148..156].copy_from_slice(format!("{checksum:06o}\0 ").as_bytes());
+    let mut entry = header.to_vec();
+    entry.extend_from_slice(body);
+    entry.resize(entry.len().div_ceil(512) * 512, 0);
+    entry
+}
+
+/// A PAX header entry of type `typeflag` that holds `records`, written as
+/// Python's `tarfile` writes them: each record is `<length> <key>=<value>\n`,
+/// and the length counts its own digits.
+fn pax_entry(typeflag: u8, records: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut data = Vec::new();
+    for (key, value) in records {
+        let rest = key.len() + value.len() + 3;
+        let mut length = 0;
+        while rest + length.to_string().len() != length {
+            length = rest + length.to_string().len();
+        }
+        data.extend_from_slice(format!("{length} {key}=").as_bytes());
+        data.extend_from_slice(value);
+        data.push(b'\n');
+    }
+    tar_entry(b"././@PaxHeader", typeflag, data.len(), &data)
+}
+
+/// The content and path of each fragment of a TAR named `outer.tar`.
+fn tar_members(entries: &[Vec<u8>]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut bytes = entries.concat();
+    bytes.resize(bytes.len() + 1024, 0);
+    let mut source = ArchiveSource::new(Cursor::new(bytes), "outer.tar");
+    let (fragments, issues) = collect(&mut source).expect("TAR scan");
+    assert!(issues.is_empty(), "{issues:?}");
+    contents(&fragments)
+}
+
+#[test]
+fn pax_headers_give_the_path_and_size_of_the_next_member() {
+    let long = format!("{}/value.txt", "folder".repeat(25)).into_bytes();
+    assert!(long.len() > 100);
+    let accented = "dir/caf\u{e9}.txt".as_bytes();
+    let members = tar_members(&[
+        pax_entry(b'g', &[("comment", b"global records name no member")]),
+        // Python writes the first 100 bytes of a long path in the header.
+        pax_entry(b'x', &[("mtime", b"0"), ("path", &long)]),
+        tar_entry(&long, b'0', 4, b"long"),
+        // Python writes `?` for each character that is not ASCII.
+        pax_entry(b'x', &[("path", accented)]),
+        tar_entry(b"dir/caf?.txt", b'0', 6, b"accent"),
+        // A size too large for the header field is only in the record.
+        pax_entry(b'x', &[("size", b"5")]),
+        tar_entry(b"sized.txt", b'0', 0, b"sized"),
+        tar_entry(b"plain.txt", b'0', 5, b"plain"),
+    ]);
+    let path = |name: &[u8]| [b"outer.tar!".as_slice(), name].concat();
+    assert_eq!(
+        members,
+        [
+            (b"long".to_vec(), path(&long)),
+            (b"accent".to_vec(), path(accented)),
+            (b"sized".to_vec(), path(b"sized.txt")),
+            (b"plain".to_vec(), path(b"plain.txt")),
+        ]
+    );
+}
+
+#[test]
+fn gnu_long_names_name_the_next_member_and_long_link_names_name_none() {
+    let long = format!("{}/value.txt", "gnu".repeat(40)).into_bytes();
+    let mut long_field = long.clone();
+    long_field.push(0);
+    let members = tar_members(&[
+        tar_entry(b"././@LongLink", b'L', long_field.len(), &long_field),
+        tar_entry(&long, b'0', 4, b"long"),
+        tar_entry(b"././@LongLink", b'K', 18, b"linked/target.txt\0"),
+        tar_entry(b"link", b'2', 0, b""),
+        tar_entry(b"after.txt", b'0', 5, b"after"),
+    ]);
+    assert_eq!(
+        members,
+        [
+            (b"long".to_vec(), [b"outer.tar!".as_slice(), &long].concat()),
+            (b"after".to_vec(), b"outer.tar!after.txt".to_vec()),
+        ]
+    );
+}
+
 /// The recorded RAR3 fixture, whose one member is a PPMd block, with the
 /// model size byte of that block set to `model_byte` (the size in MiB minus
 /// one). The member holds a short text, so the model size does not change the

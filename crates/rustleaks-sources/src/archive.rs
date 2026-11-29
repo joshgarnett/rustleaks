@@ -1068,7 +1068,7 @@ impl<'a> ArchiveState<'a> {
         cancellation: &dyn Cancellation,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
-        let mut pending_long_name = None;
+        let mut next = NextTarEntry::default();
         let mut saw_header = false;
         let mut header = [0_u8; 512];
         loop {
@@ -1102,33 +1102,43 @@ impl<'a> ArchiveState<'a> {
             if let Err(issue) = self.bump_entry() {
                 return emit_issue(issue, emit);
             }
-            let name = pending_long_name
-                .take()
-                .unwrap_or_else(|| tar_name(&header));
+            // GNU long names (`L`) and long link names (`K`), and PAX
+            // extended (`x`) and global (`g`) headers, describe other
+            // entries. They are read into memory and are not members.
+            let metadata = matches!(typeflag, b'L' | b'K' | b'x' | b'g');
+            let (name, size) = if metadata {
+                (Vec::new(), size)
+            } else {
+                next.take(&header, size)
+            };
             let mut body = Body::new(reader, size as u64);
-            if typeflag == b'L' {
-                if size > self.memory_limit() {
-                    return emit_issue(
-                        limit_issue(self.physical_path, "TAR long name exceeds limit"),
-                        emit,
-                    );
+            if metadata {
+                let limit = if matches!(typeflag, b'L' | b'K') {
+                    "TAR long name exceeds limit"
+                } else {
+                    "TAR extended header exceeds limit"
+                };
+                let mut data = Vec::new();
+                if size > self.memory_limit() || data.try_reserve_exact(size).is_err() {
+                    return emit_issue(limit_issue(self.physical_path, limit), emit);
                 }
-                let mut long_name = Vec::new();
-                if long_name.try_reserve_exact(size).is_err() {
-                    return emit_issue(
-                        limit_issue(self.physical_path, "TAR long name exceeds limit"),
-                        emit,
-                    );
-                }
-                long_name.resize(size, 0);
-                if let Err(failure) = stream::read_full(&mut body, &mut long_name) {
+                data.resize(size, 0);
+                if let Err(failure) = stream::read_full(&mut body, &mut data) {
                     return self.emit_failure(failure, emit);
                 }
-                while long_name.last() == Some(&0) {
-                    long_name.pop();
+                match typeflag {
+                    b'L' => {
+                        while data.last() == Some(&0) {
+                            data.pop();
+                        }
+                        next.long_name = Some(data);
+                    }
+                    b'x' => next.read_pax(&data),
+                    // A long link name names the target of a link, and a
+                    // global header is ignored.
+                    _ => {}
                 }
-                pending_long_name = Some(long_name);
-            } else if !matches!(typeflag, b'5' | b'x' | b'g') {
+            } else if typeflag != b'5' {
                 let name = clean_member_name(&name);
                 // Header, body and padding boundaries still belong to the
                 // container contract. Skip an explicitly excluded payload
@@ -2388,6 +2398,70 @@ fn normalize_member(name: &[u8]) -> Vec<u8> {
     {
         name.to_vec()
     }
+}
+
+/// What GNU long-name and PAX extended headers say about the next TAR entry.
+#[derive(Default)]
+struct NextTarEntry {
+    /// The name from a GNU `L` header.
+    long_name: Option<Vec<u8>>,
+    /// The `path` record of a PAX `x` header.
+    path: Option<Vec<u8>>,
+    /// The `size` record of a PAX `x` header.
+    size: Option<usize>,
+}
+
+impl NextTarEntry {
+    /// Reads the records of a PAX extended header. Each record is
+    /// `<length> <key>=<value>\n`, and the length counts the whole record.
+    /// An empty value removes the key. Reading stops at a malformed record.
+    fn read_pax(&mut self, mut data: &[u8]) {
+        while let Some(space) = data.iter().position(|byte| *byte == b' ') {
+            let Some(length) = parse_decimal(&data[..space]) else {
+                return;
+            };
+            if length <= space + 1 || length > data.len() || data[length - 1] != b'\n' {
+                return;
+            }
+            let record = &data[space + 1..length - 1];
+            data = &data[length..];
+            let Some(equals) = record.iter().position(|byte| *byte == b'=') else {
+                return;
+            };
+            let value = &record[equals + 1..];
+            match &record[..equals] {
+                b"path" => self.path = (!value.is_empty()).then(|| value.to_vec()),
+                b"size" => self.size = parse_decimal(value),
+                _ => {}
+            }
+        }
+    }
+
+    /// Takes the name and size of the entry whose header is `header` and
+    /// whose header field gives `size`. A PAX record comes before a GNU long
+    /// name, which comes before the header fields.
+    fn take(&mut self, header: &[u8], size: usize) -> (Vec<u8>, usize) {
+        let long_name = self.long_name.take();
+        let name = self
+            .path
+            .take()
+            .or(long_name)
+            .unwrap_or_else(|| tar_name(header));
+        (name, self.size.take().unwrap_or(size))
+    }
+}
+
+/// Parses a nonempty run of ASCII decimal digits.
+fn parse_decimal(bytes: &[u8]) -> Option<usize> {
+    if bytes.is_empty() {
+        return None;
+    }
+    bytes.iter().try_fold(0_usize, |value, byte| {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value.checked_mul(10)?.checked_add(usize::from(byte - b'0'))
+    })
 }
 
 fn tar_name(header: &[u8]) -> Vec<u8> {
