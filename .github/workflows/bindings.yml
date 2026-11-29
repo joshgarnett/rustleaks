@@ -535,8 +535,13 @@ jobs:
           work="${RUNNER_TEMP}/bindings"
           gh run download "${GITHUB_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
             --name "rustleaks-bindings-${EXPECTED_VERSION}-packages" --dir "${work}"
-          (cd "${work}" && sha256sum --check --quiet SHA256SUMS 2>/dev/null || shasum -a 256 --check --quiet SHA256SUMS)
           packages="${work}"
+          # macOS has shasum but no sha256sum.
+          if command -v sha256sum >/dev/null; then
+            (cd "${packages}" && sha256sum --check --strict SHA256SUMS)
+          else
+            (cd "${packages}" && shasum -a 256 --check --strict SHA256SUMS)
+          fi
           diff <(cd "${packages}" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\./||' | LC_ALL=C sort) \
             <(awk '{print $2}' "${packages}/SHA256SUMS" | LC_ALL=C sort)
           goroot="$(bazelisk run @rules_go//go -- env GOROOT | tail -n 1)"

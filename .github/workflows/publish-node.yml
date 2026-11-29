@@ -136,7 +136,9 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
           test "$(find "${packages}/npm" -type f | wc -l)" = 9
           test -f "${packages}/npm/rustleaks-${EXPECTED_VERSION}.tgz"
           for suffix in darwin-arm64 darwin-x64 linux-arm64-gnu linux-arm64-musl linux-x64-gnu linux-x64-musl \
@@ -228,7 +230,9 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
       - name: Install the pinned Node
         run: |
           set -euo pipefail
@@ -348,7 +352,9 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
           tarballs=("${packages}"/npm/rustleaks-binding-*-"${EXPECTED_VERSION}".tgz)
           test "${#tarballs[@]}" = 8
           bash release/node/verify_public.sh "${EXPECTED_VERSION}" "${TAG}" "${tarballs[@]}"
@@ -405,7 +411,9 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
       - name: Install the pinned Node
         run: |
           set -euo pipefail
@@ -520,7 +528,9 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
           tarballs=("${packages}"/npm/rustleaks-binding-*-"${EXPECTED_VERSION}".tgz)
           test "${#tarballs[@]}" = 8
           tarballs+=("${packages}/npm/rustleaks-${EXPECTED_VERSION}.tgz")

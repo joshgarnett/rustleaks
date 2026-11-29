@@ -429,7 +429,8 @@ fn validate_github_release_workflow(source: &str) -> Result<(), String> {
         "test \"$(jq '.assets | length' <<<\"${release_json}\")\" = 69",
         "            \"rustleaks-bindings-${EXPECTED_VERSION}-packages\"\n          )\n",
         "--name \"rustleaks-bindings-${EXPECTED_VERSION}-packages\"",
-        "(cd \"${packages}\" && sha256sum --check --strict --quiet SHA256SUMS)",
+        "(cd \"${packages}\" && sha256sum --check --strict SHA256SUMS)",
+        PACKAGES_ATTESTATION,
         FILE_SET_CHECK,
         "--signer-workflow \"${GITHUB_REPOSITORY}/.github/workflows/bindings.yml\"",
         "--bundle \"${packages}/files/rustleaks-bindings-${EXPECTED_VERSION}.attestation.jsonl\"",
@@ -742,6 +743,11 @@ fn published_native_bindings(platform: &str) -> &'static [&'static str] {
 /// its `SHA256SUMS` lists.
 const FILE_SET_CHECK: &str = "diff <(cd \"${packages}\" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\\./||' | LC_ALL=C sort) \\\n            <(awk '{print $2}' \"${packages}/SHA256SUMS\" | LC_ALL=C sort)";
 
+/// The check of the attestation of the binding packages' `SHA256SUMS`: made
+/// by `bindings.yml` for the candidate on `main` on a hosted runner, as
+/// `release.yml` checks it.
+const PACKAGES_ATTESTATION: &str = "gh attestation verify \"${packages}/SHA256SUMS\" \\\n            --repo \"${GITHUB_REPOSITORY}\" \\\n            --bundle \"${packages}/SHA256SUMS.attestation.jsonl\" \\\n            --signer-workflow \"${GITHUB_REPOSITORY}/.github/workflows/bindings.yml\" \\\n            --source-digest \"${CANDIDATE}\" \\\n            --source-ref refs/heads/main \\\n            --deny-self-hosted-runners\n";
+
 /// The pinned action that signs the PyPI publish attestation of a wheel.
 const ATTEST_ACTION: &str = "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2";
 
@@ -894,6 +900,12 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 "{context} {gate_job} job omits required boundary {required:?}"
             ));
         }
+    }
+    let verifications = source.matches("gh attestation verify").count();
+    if verifications == 0 || source.matches(PACKAGES_ATTESTATION).count() != verifications {
+        return Err(format!(
+            "{context} must check every attestation as {PACKAGES_ATTESTATION:?}"
+        ));
     }
     let checkouts = source.matches("uses: actions/checkout@").count();
     if checkouts == 0 || source.matches("persist-credentials: false").count() != checkouts {
@@ -2784,6 +2796,9 @@ mod tests {
                     "test -n \"${TRIGGER_REF}\"",
                 ),
                 ("sha256sum --check --strict SHA256SUMS", "true"),
+                (" \\\n            --source-ref refs/heads/main", ""),
+                (" \\\n            --deny-self-hosted-runners", ""),
+                ("--source-ref refs/heads/main", "--source-ref refs/tags/v1"),
                 ("[[ \"${DRY_RUN_ID}\" =~ ^[0-9]+$ ]]", "true"),
                 ("persist-credentials: false", "persist-credentials: true"),
                 ("find . -type f ! -name 'SHA256SUMS*'", "find . -type f"),

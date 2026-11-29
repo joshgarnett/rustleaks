@@ -116,7 +116,9 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
           grep -q "^github.com/joshgarnett/rustleaks-go v${EXPECTED_VERSION} h1:" "${packages}/proxy/hashes.txt"
       - name: Require that rustleaks-go has no tag for the version
         id: remote
@@ -188,7 +190,9 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
       - name: Prepare the release commit on the checked head
         env:
           EXPECTED_HEAD: ${{ needs.check.outputs.head }}
@@ -284,7 +288,9 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
           modules=(github.com/joshgarnett/rustleaks-go)
           for platform in linux-amd64 linux-arm64 linux-amd64-musl linux-arm64-musl darwin-amd64 darwin-arm64 windows-amd64 windows-arm64; do
             modules+=("github.com/joshgarnett/rustleaks-go/lib/${platform}")
