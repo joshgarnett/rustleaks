@@ -535,6 +535,27 @@ fn path_limit_is_inclusive_and_checked_before_the_input() {
     // SAFETY: the library rejects the path before it reads the input.
     let error = unsafe { engine.scan_raw(ptr::null(), 6, Some(&args), None) }.unwrap_err();
     assert_eq!(error.kind, ERROR_INVALID_ARGUMENT);
+
+    // The path length is checked before the path pointer is read.
+    let mut args = scan_args(b"").raw();
+    args.path_len = MAX_PATH_BYTES + 1;
+    // SAFETY: the input is a valid slice. The path pointer is null with a
+    // length, which the library rejects by that length before it reads it.
+    let error = unsafe { engine.scan_raw(b"TOKEN".as_ptr(), 5, Some(&args), None) }.unwrap_err();
+    assert_eq!(
+        (error.kind, error.message.as_str()),
+        (
+            ERROR_INVALID_ARGUMENT,
+            "the path is 32769 bytes, more than the limit of 32768 bytes"
+        )
+    );
+    args.path_len = 4;
+    // SAFETY: as above; the library checks the null path before it reads it.
+    let error = unsafe { engine.scan_raw(b"TOKEN".as_ptr(), 5, Some(&args), None) }.unwrap_err();
+    assert_eq!(error.message, "the scan path pointer is null");
+    // SAFETY: the library checks the null input before it reads it.
+    let error = unsafe { engine.scan_raw(ptr::null(), 5, None, None) }.unwrap_err();
+    assert_eq!(error.message, "the input pointer is null");
 }
 
 #[test]
