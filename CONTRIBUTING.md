@@ -65,12 +65,13 @@ issues.
 
 ## Local workflow
 
-Install Bazelisk and Just 1.53.0, as in CI. The Rust toolchain comes from
-`rust-toolchain.toml`, and `.bazelversion` pins Bazel. `just doctor` reports
-the selected versions and changes nothing. Bazel downloads the Go SDK for the
-Go package tests, so no Go installation or Gitleaks checkout is needed.
-Security checks need the exact tools listed in [Security
-checks](docs/dev/security-checks.md). On Linux and macOS,
+Install Bazelisk, Just 1.53.0 and rustup, as in CI. `.bazelversion` pins
+Bazel. Bazel downloads the Rust toolchain that `MODULE.bazel` pins, and the
+Go SDK, Node 24 and 26 and CPython for the binding tests, so no Go, Node or
+Python installation or Gitleaks checkout is needed. Cargo commands use the
+Rust version in `rust-toolchain.toml`. `just doctor` reports the selected
+versions and changes nothing. Security checks need the exact tools listed in
+[Security checks](docs/dev/security-checks.md). On Linux and macOS,
 `//release/node:verify_public_test` needs `bash`, `jq`, `openssl` and `tar`
 on Bazel's default `PATH`.
 
@@ -87,18 +88,28 @@ Then run the broader command that fits the change:
 
 | Change | Command |
 | --- | --- |
-| Formatting check (it does not change files) | `just format` |
+| Rust formatting check (it does not change files) | `just format` |
 | Documentation only | `just docs-check` |
-| Prose, links, Clippy, Rustdoc, build and the eight-target compile check | `just check` |
+| Prose, links, Rust formatting, Clippy, Rustdoc, build and the eight-target compile check | `just check`. `just build` runs only the host build, and `just docs` only Rustdoc |
 | Any code | `just test` |
-| Go or Python binding, the C ABI crate or the binding package tools | `just test-go` and `just test-python`, then `just test` |
-| Node package in `bindings/node/`, the Node addon, or Node or TypeScript build rules in `bazel/node/` | `just test-node`, then `just test`. The guide is `docs/user/node.md`; after a change to it, `bazelisk run //bindings/node:readme` writes `bindings/node/README.md` from it |
-| Pinned tools or downloads, such as Node, Go, npm or Alpine pins | `cargo xtask pins check`, then `just ci` |
+| The C ABI or the Node addon in `crates/rustleaks-ffi` | `just test-go`, `just test-python` and `just test-node`, then `just test` |
+| Go package in `bindings/go/` | `just test-go`, then `just test` |
+| Python package in `bindings/python/` | `just test-python`, then `just test` |
+| Node package in `bindings/node/`, or Node or TypeScript build rules in `bazel/node/` | `just test-node`, then `just test` |
+| Go, Python or npm package contents: `release/go/`, `release/python/`, `release/node/` or `crates/xtask/src/bindings*` | `cargo xtask bindings npm-local WORK` for the npm packages on this host. Pull request CI does not build these packages. To check all three on the eight lanes, dispatch `Binding Packages` with the full commit ID of the pushed branch and the version that the commit names |
+| Dependencies, lockfiles, toolchains, `MODULE.bazel` or `.bazelrc` | `just deps-repin` and `cargo xtask release-artifact notices`, and `cargo xtask generate vet-inventory` after a crate change. Then run the [clean-clone checks](#clean-clone-checks) |
+| Pinned tools or downloads, such as Node, Go, npm or Alpine pins | `cargo xtask pins check`, then `just ci`. See [Refreshing pins](docs/dev/dependencies.md#refreshing-pins) |
 | Timers, cancellation, subprocesses, directory traversal, temporary paths or concurrency | `just flake-check` (all ten runs must pass) |
 | Public API, manifests, features, packaged assets or release inputs | `just package-check` |
-| Publish metadata or package contents | `just release-dry-run` (it includes `just package-check`) |
-| Parser, matcher, decoder, source, report, CLI, resource limit or fuzz input | `just fuzz-build` and `just fuzz-smoke` |
+| Publish metadata or package contents of `rustleaks-core` | `just release-dry-run`. It runs `just package-check` and a no-upload `cargo publish --dry-run` of `rustleaks-core`, and builds no Go, Python or npm package |
+| Parser, matcher, decoder, source, report, CLI, C ABI, Node addon, resource limit or fuzz input | `just fuzz-build` and `just fuzz-smoke` |
 | Public API snapshot, MSRV or a release candidate | `cargo xtask qualify`, from a clean, committed tree |
+
+`bindings/python/README.md` and `bindings/node/README.md` are generated from
+`docs/user/python.md` and `docs/user/node.md`, and the package tests fail
+when a README differs from its guide. After a change to a guide, run
+`bazelisk run //bindings/python:readme` or
+`bazelisk run //bindings/node:readme`.
 
 Before opening a pull request, run:
 
@@ -107,9 +118,28 @@ just ci
 just security
 ```
 
+CI also runs `cargo xtask release-artifact notices --check`, after
+`cargo fetch --locked`. It fails when a file that the notice catalog binds
+has changed, such as a lockfile, a crate manifest, `MODULE.bazel`,
+`.bazelrc`, or a license or notice file of a packaged crate. Run
+`cargo xtask release-artifact notices` to regenerate the catalog.
+
 Package checks run Cargo consumers offline. In a fresh clone, run
 `cargo fetch --locked` once before `just package-check` or
 `just release-dry-run`.
+
+Do not make a functional test depend on timing. See
+[Testing](docs/dev/testing.md) for how to add and register tests.
+[Platforms](docs/dev/testing.md#platforms) says what cross-compilation
+proves and what a target support claim needs.
+
+Use Cargo only for package metadata, crates.io packaging, `cargo xtask`,
+`cargo fetch --locked`, `cargo public-api`, `cargo-semver-checks`, the named
+security, fuzz, Miri and MSRV tools, and two workflow checks: `cargo check`
+on current stable, and the docs.rs-compatible documentation and doc tests
+of `rustleaks-core`. Never use Cargo to work around a failed Bazel action.
+`just deps-repin` is the only command that regenerates the Cargo,
+crate-universe and Bazel module lockfiles.
 
 ### Clean-clone checks
 
@@ -118,22 +148,10 @@ checks. In a fresh clone of the branch, run:
 
 ```sh
 cargo fetch --locked
+cargo xtask release-artifact notices --check
 just ci
 just security
 ```
-
-Do not make a functional test depend on timing. See
-[Testing](docs/dev/testing.md) for how to add and
-register tests.
-
-[Platforms](docs/dev/testing.md#platforms) says what cross-compilation
-proves and what a target support claim needs.
-
-Use Cargo only for package metadata, crates.io packaging, `cargo xtask`,
-`cargo fetch --locked`, `cargo public-api`, `cargo-semver-checks`, and the
-named security, fuzz, Miri and MSRV tools. Never use Cargo to work around
-a failed Bazel action. `just deps-repin` is the only command that regenerates
-the Cargo, crate-universe and Bazel module lockfiles.
 
 ## Test data
 
