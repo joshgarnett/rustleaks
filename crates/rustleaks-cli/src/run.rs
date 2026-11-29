@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
-use std::io::{Read, Write};
+use std::fmt::Display;
+use std::io::{self, Read, Write};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -73,14 +74,14 @@ pub fn run_from<R: Read + Send + 'static>(
     let action = match args::parse(arguments) {
         Ok(action) => action,
         Err(error) => {
-            let _ = output::parse_error(stderr, &error.message);
+            ignore_write(output::parse_error(stderr, &error.message));
             if error.kind == ParseErrorKind::UnknownCommand {
-                let _ = help::root_hint(stderr);
+                ignore_write(help::root_hint(stderr));
             } else if let Some(command) = error.command {
-                let _ = help::usage_block(command, stderr);
+                ignore_write(help::usage_block(command, stderr));
             }
             if error.kind != ParseErrorKind::UnknownLong {
-                let _ = output::fatal(stderr, &error.message);
+                ignore_write(output::fatal(stderr, &error.message));
             }
             return if error.kind == ParseErrorKind::UnknownLong {
                 126
@@ -123,8 +124,8 @@ fn run_scan<R: Read + Send + 'static>(
             Ok(profile) => Some(profile),
             Err(error) => {
                 status.reason = CompletionReason::ProfileError;
-                let _ = output::error(stderr, error);
-                let _ = status.write(invocation, stderr);
+                ignore_write(output::error(stderr, error));
+                ignore_write(status.write(invocation, stderr));
                 return 2;
             }
         },
@@ -194,6 +195,8 @@ fn run_scan_inner<R: Read + Send + 'static>(
     write_outputs(invocation, &setup, &result, stdout, stderr, status)
 }
 
+/// Builds what a scan needs before it reads input. The timer stops when it
+/// is dropped, so every early return stops it.
 #[allow(
     clippy::too_many_lines,
     reason = "setup runs its steps in one order that decides which error is printed first"
@@ -213,27 +216,16 @@ fn set_up<R: Read + Send + 'static>(
     let mut timer = if invocation.command == CommandKind::Directory {
         None
     } else {
-        Timer::start(limits::timeout(&invocation.options), cancellation.clone()).map_err(
-            |error| {
-                let _ = output::error(stderr, error);
-                1
-            },
-        )?
+        Timer::start(limits::timeout(&invocation.options), cancellation.clone())
+            .map_err(|error| error_exit(stderr, error))?
     };
     let log_level = select_log_level(invocation, stderr);
     if !invocation.options.no_banner && output::banner(stderr).is_err() {
-        finish_timer(timer.take());
         return Err(1);
     }
-    let limits = match ScanLimits::from_options(&invocation.options) {
-        Ok(limits) => limits,
-        Err(error) => {
-            finish_timer(timer.take());
-            let _ = output::fatal(stderr, error);
-            return Err(1);
-        }
-    };
-    let config = match config::assemble(
+    let limits =
+        ScanLimits::from_options(&invocation.options).map_err(|error| fatal_exit(stderr, error))?;
+    let assembled = config::assemble(
         invocation,
         ConfigEnvironment {
             path: environment.config_path.as_ref(),
@@ -243,76 +235,43 @@ fn set_up<R: Read + Send + 'static>(
         },
         &environment.cwd,
         &mut |rules| {
-            if log_level.shows_info() {
-                let _ = output::info(
-                    stderr,
-                    format_args!("overriding enabled rules: {}", JoinedRules(rules)),
-                );
-            }
+            log_level.info(
+                stderr,
+                format_args!("overriding enabled rules: {}", JoinedRules(rules)),
+            );
         },
-    ) {
-        Ok(config) => config,
-        Err(error) => {
-            finish_timer(timer.take());
-            let _ = output::fatal(stderr, error);
-            return Err(1);
-        }
-    };
+    );
+    let config = assembled.map_err(|error| fatal_exit(stderr, error))?;
     if invocation.command == CommandKind::Directory {
         started = Instant::now();
-        timer = Timer::start(limits::timeout(&invocation.options), cancellation.clone()).map_err(
-            |error| {
-                let _ = output::error(stderr, error);
-                1
-            },
-        )?;
+        timer = Timer::start(limits::timeout(&invocation.options), cancellation.clone())
+            .map_err(|error| error_exit(stderr, error))?;
     }
-    if log_level.shows_warn() {
-        for warning in &config.warnings {
-            let _ = output::warn(stderr, warning);
-        }
+    for warning in &config.warnings {
+        log_level.warn(stderr, warning);
     }
-    if log_level.shows_error() {
-        for error in &config.errors {
-            let _ = output::error(stderr, error);
-        }
+    for error in &config.errors {
+        log_level.error(stderr, error);
     }
-    if log_level.shows_debug() {
-        let _ = output::info(stderr, format_args!("using config {}", config.origin));
-    }
+    log_level.debug(stderr, format_args!("using config {}", config.origin));
 
-    let report = match ReportPlan::new(&invocation.options, config.full.as_ref(), &environment.cwd)
-    {
-        Ok(report) => report,
-        Err(error) => {
-            finish_timer(timer.take());
+    let report = ReportPlan::new(&invocation.options, config.full.as_ref(), &environment.cwd)
+        .map_err(|error| {
             status.reason = CompletionReason::ReportFailure;
-            let _ = output::fatal(stderr, error);
-            return Err(1);
-        }
-    };
-    let engine = match Engine::builder(config.selected).build() {
-        Ok(engine) => engine,
-        Err(error) => {
-            finish_timer(timer.take());
-            let _ = output::error(stderr, error);
-            return Err(1);
-        }
-    };
+            fatal_exit(stderr, error)
+        })?;
+    let engine = Engine::builder(config.selected)
+        .build()
+        .map_err(|error| error_exit(stderr, error))?;
     let scan_options = build_scan_options(invocation, &limits);
     let jobs = invocation.options.jobs;
-    let runner = match profile.map_or_else(
-        || default_runner(jobs, thread::available_parallelism),
-        |profile| profile.runner(jobs),
-    ) {
-        Ok(runner) => runner,
-        Err(error) => {
-            finish_timer(timer.take());
-            let _ = output::error(stderr, error);
-            return Err(1);
-        }
-    };
-    let source = match source::build(
+    let runner = profile
+        .map_or_else(
+            || default_runner(jobs, thread::available_parallelism),
+            |profile| profile.runner(jobs),
+        )
+        .map_err(|error| error_exit(stderr, error))?;
+    let source = source::build(
         invocation,
         stdin,
         &config.full,
@@ -321,14 +280,8 @@ fn set_up<R: Read + Send + 'static>(
         &limits,
         profile,
         git_history_processes(runner.workers()),
-    ) {
-        Ok(source) => source,
-        Err(error) => {
-            finish_timer(timer.take());
-            let _ = output::error(stderr, error);
-            return Err(1);
-        }
-    };
+    )
+    .map_err(|error| error_exit(stderr, error))?;
 
     let remote = match discover_remote(
         invocation,
@@ -339,14 +292,15 @@ fn set_up<R: Read + Send + 'static>(
     ) {
         Ok(remote) => remote,
         Err(error) => {
-            finish_timer(timer.take());
+            // Stop the timer before reading the token, so a timeout that
+            // passes now does not change the reason.
+            drop(timer);
             status.reason = if cancellation.is_cancelled() {
                 CompletionReason::Cancelled
             } else {
                 CompletionReason::MetadataFailure
             };
-            let _ = output::error(stderr, error);
-            return Err(1);
+            return Err(error_exit(stderr, error));
         }
     };
     Ok(ScanSetup {
@@ -376,9 +330,7 @@ fn scan(
     warn_quoted_log_options(invocation, stderr, log_level);
     let workers = setup.runner.workers();
     setup.source.set_read_threads(read_threads(workers));
-    if log_level.shows_debug() {
-        let _ = output::info(stderr, format_args!("detection threads: {workers}"));
-    }
+    log_level.debug(stderr, format_args!("detection threads: {workers}"));
     let outcome = setup.runner.run(
         &mut setup.source,
         &setup.engine,
@@ -386,7 +338,8 @@ fn scan(
         &setup.policy,
         &setup.cancellation,
     );
-    finish_timer(setup.timer.take());
+    // The scan clock and the timeout stop here.
+    drop(setup.timer.take());
     status.observe(&outcome);
 
     log_source_issues(
@@ -404,27 +357,23 @@ fn scan(
         )
     };
     if partial && let Some(line) = outcome_termination(outcome.termination()) {
-        let _ = output::error(stderr, line);
+        ignore_write(output::error(stderr, line));
     }
     let Some(bytes) = outcome
         .scanned_bytes()
         .checked_add(setup.source.excluded_bytes())
     else {
         status.reason = CompletionReason::ResourceExhaustion;
-        let _ = output::error(stderr, "source byte accounting overflowed");
-        return Err(1);
+        return Err(error_exit(stderr, "source byte accounting overflowed"));
     };
     if invocation.command == CommandKind::Git {
         let Some(commits) =
             commit_union_count(outcome.unique_commits(), setup.source.excluded_commits())
         else {
             status.reason = CompletionReason::ResourceExhaustion;
-            let _ = output::error(stderr, "source commit accounting overflowed");
-            return Err(1);
+            return Err(error_exit(stderr, "source commit accounting overflowed"));
         };
-        if log_level.shows_info() {
-            let _ = output::info(stderr, format_args!("{commits} commits scanned."));
-        }
+        log_level.info(stderr, format_args!("{commits} commits scanned."));
     }
     Ok(ScanResult {
         findings: outcome.into_findings(),
@@ -465,12 +414,10 @@ fn attach_links(
                     if profile.is_some() {
                         status.reason = CompletionReason::MetadataFailure;
                     }
-                    if setup.log_level.shows_warn() {
-                        let _ = output::warn(
-                            stderr,
-                            format_args!("could not construct source link: {error}"),
-                        );
-                    }
+                    setup.log_level.warn(
+                        stderr,
+                        format_args!("could not construct source link: {error}"),
+                    );
                     finding
                 }
             }
@@ -513,11 +460,10 @@ fn write_outputs(
         && let Err(error) = report.write(stdout, findings)
     {
         status.reason = CompletionReason::ReportFailure;
-        let _ = output::error(
+        return error_exit(
             stderr,
             format_args!("could not write {} report: {error}", report.format),
         );
-        return 1;
     }
     if result.partial {
         1
@@ -540,28 +486,11 @@ fn log_source_issues(
         let path = issue
             .path()
             .map_or_else(String::new, |path| format!(" {}", path.display()));
+        let line = IssueLine { issue, path: &path };
         if source_issue_is_error(issue.kind()) {
-            if log_level.shows_error() {
-                let _ = output::error(
-                    stderr,
-                    format_args!(
-                        "source {:?}/{:?}{path}: {}",
-                        issue.stage(),
-                        issue.kind(),
-                        issue.message()
-                    ),
-                );
-            }
-        } else if log_level.shows_warn() {
-            let _ = output::warn(
-                stderr,
-                format_args!(
-                    "source {:?}/{:?}{path}: {}",
-                    issue.stage(),
-                    issue.kind(),
-                    issue.message()
-                ),
-            );
+            log_level.error(stderr, line);
+        } else {
+            log_level.warn(stderr, line);
         }
     }
     if omitted > 0 {
@@ -569,9 +498,9 @@ fn log_source_issues(
         // the lowest level that the log level shows.
         let message = format!("{omitted} more source warnings and errors were not shown");
         if log_level.shows_warn() {
-            let _ = output::warn(stderr, &message);
-        } else if log_level.shows_error() {
-            let _ = output::error(stderr, &message);
+            log_level.warn(stderr, &message);
+        } else {
+            log_level.error(stderr, &message);
         }
     }
 }
@@ -642,36 +571,24 @@ fn discover_remote(
         Ok(metadata) => {
             if platform == ScmPlatform::Unknown {
                 match metadata.platform() {
-                    ScmPlatform::Unknown => {
-                        if log_level.shows_info() {
-                            let _ = output::info(
-                                stderr,
-                                format_args!(
-                                    "unknown SCM platform for host {}; use --platform to include links in findings",
-                                    remote_host(metadata.url())
-                                ),
-                            );
-                        }
-                    }
-                    ScmPlatform::NoPlatform => {
-                        if log_level.shows_debug() {
-                            let _ = output::info(
-                                stderr,
-                                "skipping finding links: repository has no configured remote",
-                            );
-                        }
-                    }
-                    resolved => {
-                        if log_level.shows_debug() {
-                            let _ = output::info(
-                                stderr,
-                                format_args!(
-                                    "SCM platform {resolved} parsed from host {}",
-                                    remote_host(metadata.url())
-                                ),
-                            );
-                        }
-                    }
+                    ScmPlatform::Unknown => log_level.info(
+                        stderr,
+                        format_args!(
+                            "unknown SCM platform for host {}; use --platform to include links in findings",
+                            remote_host(metadata.url())
+                        ),
+                    ),
+                    ScmPlatform::NoPlatform => log_level.debug(
+                        stderr,
+                        "skipping finding links: repository has no configured remote",
+                    ),
+                    resolved => log_level.debug(
+                        stderr,
+                        format_args!(
+                            "SCM platform {resolved} parsed from host {}",
+                            remote_host(metadata.url())
+                        ),
+                    ),
                 }
             }
             Ok(Some(metadata))
@@ -683,12 +600,10 @@ fn discover_remote(
                     scm_error_words(error.kind())
                 ));
             }
-            if log_level.shows_error() {
-                let _ = output::error(
-                    stderr,
-                    format_args!("skipping finding links: unable to parse remote URL: {error}"),
-                );
-            }
+            log_level.error(
+                stderr,
+                format_args!("skipping finding links: unable to parse remote URL: {error}"),
+            );
             Ok(None)
         }
     }
@@ -811,6 +726,51 @@ impl LogLevel {
     const fn shows_error(self) -> bool {
         !matches!(self, Self::Fatal)
     }
+
+    /// Writes a debug line. Debug lines have the `info` prefix.
+    fn debug(self, stderr: &mut dyn Write, message: impl Display) {
+        if self.shows_debug() {
+            ignore_write(output::info(stderr, message));
+        }
+    }
+
+    fn info(self, stderr: &mut dyn Write, message: impl Display) {
+        if self.shows_info() {
+            ignore_write(output::info(stderr, message));
+        }
+    }
+
+    fn warn(self, stderr: &mut dyn Write, message: impl Display) {
+        if self.shows_warn() {
+            ignore_write(output::warn(stderr, message));
+        }
+    }
+
+    fn error(self, stderr: &mut dyn Write, message: impl Display) {
+        if self.shows_error() {
+            ignore_write(output::error(stderr, message));
+        }
+    }
+}
+
+/// Drops the result of writing a log line. Log lines go to stderr, the only
+/// place where a failed write could be reported, so the command goes on
+/// without the line.
+fn ignore_write(result: io::Result<()>) {
+    drop(result);
+}
+
+/// Writes an error line, which every log level shows, and returns exit
+/// code 1, for an error that stops the command.
+fn error_exit(stderr: &mut dyn Write, message: impl Display) -> i32 {
+    ignore_write(output::error(stderr, message));
+    1
+}
+
+/// Writes a fatal line, which every log level shows, and returns exit code 1.
+fn fatal_exit(stderr: &mut dyn Write, message: impl Display) -> i32 {
+    ignore_write(output::fatal(stderr, message));
+    1
 }
 
 fn select_log_level(invocation: &Invocation, stderr: &mut dyn Write) -> LogLevel {
@@ -823,10 +783,10 @@ fn select_log_level(invocation: &Invocation, stderr: &mut dyn Write) -> LogLevel
         "err" | "error" => LogLevel::Error,
         "fatal" => LogLevel::Fatal,
         _ => {
-            let _ = output::warn(
+            ignore_write(output::warn(
                 stderr,
                 format_args!("unknown log level: {}", invocation.options.log_level),
-            );
+            ));
             LogLevel::Info
         }
     }
@@ -842,8 +802,8 @@ fn warn_quoted_log_options(invocation: &Invocation, stderr: &mut dyn Write, log_
     let Some(options) = &invocation.options.git_log_args else {
         return;
     };
-    if log_level.shows_warn() && options.split(' ').any(is_quoted_log_token) {
-        let _ = output::warn(
+    if options.split(' ').any(is_quoted_log_token) {
+        log_level.warn(
             stderr,
             format_args!(
                 "the following `--log-opts` values may not work as expected: {}",
@@ -871,6 +831,26 @@ impl std::fmt::Display for QuotedLogTokens<'_> {
             separator = " ";
         }
         formatter.write_str("]")
+    }
+}
+
+/// The log line of one source issue.
+struct IssueLine<'a> {
+    issue: &'a SourceIssue,
+    /// The issue path after a space, or nothing.
+    path: &'a str,
+}
+
+impl Display for IssueLine<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "source {:?}/{:?}{}: {}",
+            self.issue.stage(),
+            self.issue.kind(),
+            self.path,
+            self.issue.message()
+        )
     }
 }
 
@@ -916,9 +896,10 @@ fn remote_host(url: &rustleaks_core::model::ByteText) -> std::borrow::Cow<'_, st
     String::from_utf8_lossy(host)
 }
 
+/// Cancels the scan when its timeout passes. Dropping the timer stops it.
 struct Timer {
     done: mpsc::Sender<()>,
-    handle: thread::JoinHandle<()>,
+    handle: Option<thread::JoinHandle<()>>,
 }
 
 impl Timer {
@@ -941,18 +922,22 @@ impl Timer {
                 }
             })
             .map_err(|error| format!("could not start timeout helper: {error}"))?;
-        Ok(Self { done, handle })
-    }
-
-    fn finish(self) {
-        let _ = self.done.send(());
-        let _ = self.handle.join();
+        Ok(Self {
+            done,
+            handle: Some(handle),
+        })
     }
 }
 
-fn finish_timer(timer: Option<Timer>) {
-    if let Some(timer) = timer {
-        timer.finish();
+impl Drop for Timer {
+    fn drop(&mut self) {
+        // The send fails when the thread has already ended at the timeout.
+        let _ = self.done.send(());
+        if let Some(handle) = self.handle.take() {
+            // The thread only cancels a token, so a panic in it leaves
+            // nothing to report.
+            let _ = handle.join();
+        }
     }
 }
 
@@ -1224,8 +1209,17 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         let cancelled = token.is_cancelled();
-        timer.finish();
+        drop(timer);
         assert!(cancelled);
+    }
+
+    #[test]
+    fn a_dropped_timer_stops_without_cancelling() {
+        let token = CancellationToken::new();
+        let timer = Timer::start_after(Duration::from_secs(3600), token.clone()).unwrap();
+        // The drop joins the helper thread, so it has ended after this line.
+        drop(timer);
+        assert!(!token.is_cancelled());
     }
 
     #[test]
