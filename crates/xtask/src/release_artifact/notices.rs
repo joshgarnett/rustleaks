@@ -809,12 +809,12 @@ fn validate_runtime_pins(
                 ));
             }
         }
-        if let Some(url) = source["registry_source_url"].as_str() {
-            if lock["registryFileHashes"][url] != source["registry_source_sha256"] {
-                return Err(format!(
-                    "runtime component {id} names a registry source that MODULE.bazel.lock does not record; review the runtime catalog"
-                ));
-            }
+        if let Some(url) = source["registry_source_url"].as_str()
+            && lock["registryFileHashes"][url] != source["registry_source_sha256"]
+        {
+            return Err(format!(
+                "runtime component {id} names a registry source that MODULE.bazel.lock does not record; review the runtime catalog"
+            ));
         }
         if source["kind"] == "rust-distribution" {
             if string(component, "version")? != rust {
