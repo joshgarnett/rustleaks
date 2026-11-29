@@ -19,7 +19,8 @@ const libraryPathUsed = false
 
 // The Go mirrors in abi.go must have the C sizes and field offsets. Each
 // pair of constants below fails to compile when a value differs, because a
-// negative uintptr constant overflows.
+// negative uintptr constant overflows. abi_test.go checks every field and
+// constant; these checks use the C compiler's own layout.
 const (
 	_ = unsafe.Sizeof(nativeBytes{}) - unsafe.Sizeof(C.rustleaks_bytes{})
 	_ = unsafe.Sizeof(C.rustleaks_bytes{}) - unsafe.Sizeof(nativeBytes{})
