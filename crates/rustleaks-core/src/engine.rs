@@ -3,7 +3,6 @@
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
-use std::error::Error;
 use std::fmt;
 use std::ops::{Bound, Range};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -333,6 +332,8 @@ impl ScanUsage {
 }
 
 /// The aggregate resource whose inclusive limit stopped a scan.
+///
+/// `Display` names the resource in words, such as `work units`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ScanBudgetKind {
@@ -350,13 +351,30 @@ pub enum ScanBudgetKind {
     NormalizationBytes,
 }
 
+impl fmt::Display for ScanBudgetKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::DecodedBytes => "decoded bytes",
+            Self::WorkUnits => "work units",
+            Self::FindingRecords => "finding records",
+            Self::FindingPayloadBytes => "finding payload bytes",
+            Self::CollectedSpans => "collected spans",
+            Self::NormalizationBytes => "normalization bytes",
+        })
+    }
+}
+
 /// Why a controlled scan returned a partial outcome.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ScanTermination {
     /// The caller's synchronous signal requested cancellation.
+    #[error("fragment scan cancelled")]
     Cancelled,
     /// Starting one more aggregate unit would exceed an inclusive limit.
+    #[error(
+        "fragment scan {kind} budget exceeded: limit {limit}, consumed {consumed}, requested {requested}"
+    )]
     BudgetExceeded {
         /// The exceeded resource.
         kind: ScanBudgetKind,
@@ -368,25 +386,6 @@ pub enum ScanTermination {
         requested: usize,
     },
 }
-
-impl fmt::Display for ScanTermination {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Cancelled => formatter.write_str("fragment scan cancelled"),
-            Self::BudgetExceeded {
-                kind,
-                limit,
-                consumed,
-                requested,
-            } => write!(
-                formatter,
-                "fragment scan {kind:?} budget exceeded: limit {limit}, consumed {consumed}, requested {requested}"
-            ),
-        }
-    }
-}
-
-impl Error for ScanTermination {}
 
 /// Immutable, shareable detector state.
 ///
@@ -4101,25 +4100,16 @@ impl ScanOutcome {
 }
 
 /// Error while constructing or running detector state.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ScanError {
     /// The global keyword prefilter could not be constructed.
+    #[error("keyword prefilter error: {message}")]
     Prefilter {
         /// Backend construction diagnostic.
         message: String,
     },
 }
-
-impl fmt::Display for ScanError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Prefilter { message } => write!(formatter, "keyword prefilter error: {message}"),
-        }
-    }
-}
-
-impl Error for ScanError {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct SourceLocation {

@@ -5,7 +5,6 @@
 //! explicit UTF-8 and lossy-display conversions.
 
 use std::borrow::{Borrow, Cow};
-use std::error::Error;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -1971,10 +1970,11 @@ impl ScanOptionsBuilder {
 }
 
 /// Structured errors produced while constructing core model values.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ModelError {
     /// A byte range's end precedes its start.
+    #[error("byte range end {end} precedes start {start}")]
     InvalidByteRange {
         /// Inclusive start offset.
         start: usize,
@@ -1982,6 +1982,7 @@ pub enum ModelError {
         end: usize,
     },
     /// Adding a range's start and length overflowed `usize`.
+    #[error("byte range start {start} plus length {len} overflows")]
     ByteRangeOverflow {
         /// Inclusive start offset.
         start: usize,
@@ -1989,6 +1990,7 @@ pub enum ModelError {
         len: usize,
     },
     /// A location's end line precedes its start line.
+    #[error("location end line {end} precedes start line {start}")]
     InvalidLineRange {
         /// Start line.
         start: usize,
@@ -1996,6 +1998,7 @@ pub enum ModelError {
         end: usize,
     },
     /// A single-line location's end column precedes its start column.
+    #[error("location end column {end} precedes start column {start}")]
     InvalidColumnRange {
         /// Start byte column.
         start: usize,
@@ -2003,6 +2006,7 @@ pub enum ModelError {
         end: usize,
     },
     /// A required builder field was not supplied.
+    #[error("{model} builder is missing required field `{field}`")]
     MissingField {
         /// Model being constructed.
         model: &'static str,
@@ -2010,40 +2014,6 @@ pub enum ModelError {
         field: &'static str,
     },
 }
-
-impl fmt::Display for ModelError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Self::InvalidByteRange { start, end } => {
-                write!(formatter, "byte range end {end} precedes start {start}")
-            }
-            Self::ByteRangeOverflow { start, len } => {
-                write!(
-                    formatter,
-                    "byte range start {start} plus length {len} overflows"
-                )
-            }
-            Self::InvalidLineRange { start, end } => {
-                write!(
-                    formatter,
-                    "location end line {end} precedes start line {start}"
-                )
-            }
-            Self::InvalidColumnRange { start, end } => write!(
-                formatter,
-                "location end column {end} precedes start column {start}"
-            ),
-            Self::MissingField { model, field } => {
-                write!(
-                    formatter,
-                    "{model} builder is missing required field `{field}`"
-                )
-            }
-        }
-    }
-}
-
-impl Error for ModelError {}
 
 #[cfg(test)]
 mod shared_text_tests {

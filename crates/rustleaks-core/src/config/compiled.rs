@@ -588,45 +588,48 @@ impl CompiledConfig {
 ///
 /// A requested rule ID is unknown, the selection exceeds a count or size
 /// limit, or memory for the selected rules cannot be reserved.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
+#[error(transparent)]
 pub struct RuleSelectionError {
-    rule_id: String,
     kind: RuleSelectionErrorKind,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 enum RuleSelectionErrorKind {
-    NotFound,
+    #[error("requested rule {0} not found in rules")]
+    NotFound(String),
+    #[error("rule selection exceeds the {maximum}-item safety limit")]
     Limit { maximum: usize },
+    #[error("could not allocate projected rule selection")]
     Allocation,
+    #[error(
+        "rule selection exceeds the {}-byte safety limit",
+        CompiledConfig::MAX_SELECTED_BYTES
+    )]
     SizeLimit,
 }
 
 impl RuleSelectionError {
     const fn not_found(rule_id: String) -> Self {
         Self {
-            rule_id,
-            kind: RuleSelectionErrorKind::NotFound,
+            kind: RuleSelectionErrorKind::NotFound(rule_id),
         }
     }
 
     const fn limit(maximum: usize) -> Self {
         Self {
-            rule_id: String::new(),
             kind: RuleSelectionErrorKind::Limit { maximum },
         }
     }
 
     const fn allocation() -> Self {
         Self {
-            rule_id: String::new(),
             kind: RuleSelectionErrorKind::Allocation,
         }
     }
 
     const fn size_limit() -> Self {
         Self {
-            rule_id: String::new(),
             kind: RuleSelectionErrorKind::SizeLimit,
         }
     }
@@ -635,35 +638,12 @@ impl RuleSelectionError {
     /// allocation failed.
     #[must_use]
     pub fn rule_id(&self) -> &str {
-        &self.rule_id
-    }
-}
-
-impl std::fmt::Display for RuleSelectionError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.kind {
-            RuleSelectionErrorKind::NotFound => write!(
-                formatter,
-                "requested rule {} not found in rules",
-                self.rule_id
-            ),
-            RuleSelectionErrorKind::Limit { maximum } => write!(
-                formatter,
-                "rule selection exceeds the {maximum}-item safety limit"
-            ),
-            RuleSelectionErrorKind::Allocation => {
-                formatter.write_str("could not allocate projected rule selection")
-            }
-            RuleSelectionErrorKind::SizeLimit => write!(
-                formatter,
-                "rule selection exceeds the {}-byte safety limit",
-                CompiledConfig::MAX_SELECTED_BYTES
-            ),
+        match &self.kind {
+            RuleSelectionErrorKind::NotFound(rule_id) => rule_id,
+            _ => "",
         }
     }
 }
-
-impl std::error::Error for RuleSelectionError {}
 
 fn try_copy_selection_string(value: &str) -> Result<String, RuleSelectionError> {
     let mut copied = String::new();
