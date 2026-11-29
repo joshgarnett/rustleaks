@@ -86,9 +86,11 @@ These limits apply to each expression or component, not to the whole engine.
 
 Core chooses a compiler stack by counting opening-parenthesis bytes in
 the pattern passed to its backend, after translation for Go patterns. More
-than 200 uses a joined thread with a 32 MiB stack; otherwise compilation
-runs on the thread that loads the configuration or runs the first search.
-This is a byte-count heuristic, not a count of parsed groups or nesting depth.
+than 200 uses a new thread with a 32 MiB stack, which core joins before the
+call returns. This is the only thread that detection starts. Otherwise
+compilation runs on the thread that loads the configuration or runs the
+first search. This is a byte-count heuristic, not a count of parsed groups
+or nesting depth.
 
 - The private meta backend applies the NFA limit to each NFA it builds,
   including the reverse NFA. A temporary forward NFA checks the PikeVM
@@ -163,12 +165,15 @@ longer choices.
 
 ## Keyword automaton
 
+On this page, native rules are the rules of the Rustleaks rule files, which
+load through `NativePolicy`. Native patterns are the ASCII keywords of the
+native rules and the [required literals](#required-literals) of every rule.
+
 The keyword automaton is separate from the regex engines. It holds the
-keywords, then every native pattern that is not also a keyword (see
-[Required literals](#required-literals) and [Native rule
-costs](#native-rule-costs)). It is a full Aho-Corasick DFA when its patterns
-total at most 16 KiB and the lengths of all their prefixes sum to at most
-64 Ki bytes. Otherwise the builder chooses the kind, and that choice still
+keywords, then every native pattern that is not also a keyword (see [Native
+rule costs](#native-rule-costs)). It is a full Aho-Corasick DFA when its
+patterns total at most 16 KiB and the lengths of all their prefixes sum to
+at most 64 Ki bytes. Otherwise the builder chooses the kind, and that choice still
 builds a full DFA for at most 100 patterns. These limits do not bound that
 construction work.
 
@@ -176,11 +181,13 @@ At the 16 KiB limit, the DFA table is about 17 MiB, at most one kilobyte per
 state. Building a state's row follows a failure chain for each byte class
 without a transition, and the chain is no longer than the state's depth. Every
 state is a keyword prefix, so the prefix limit bounds the sum of depths; a
-long keyword counts quadratically. At 0.2.0, the keywords of `gitleaks.toml`
-total about 1.8 KB, their prefix lengths sum to about 9,300 bytes, and the
-longest is 34 bytes. The automaton kind never changes which keyword hits are
-reported. At 0.2.0, with every built-in rule the automaton has about 940
-patterns and its DFA uses about 2.3 MiB. With only the Gitleaks-based rules
+long keyword counts quadratically. The automaton kind never changes which
+keyword hits are reported.
+
+With the built-in rules of 2026-11-24, the keywords of `gitleaks.toml` total
+about 1.8 KB, their prefix lengths sum to about 9,300 bytes, and the longest
+is 34 bytes. With every built-in rule the automaton has about 940 patterns
+and its DFA uses about 2.3 MiB. With only the Gitleaks-based rules
 (`gitleaks.toml`) it has about 510 patterns and uses about 0.6 MiB. These
 figures change with the rules.
 
@@ -553,15 +560,15 @@ grows with these numbers:
   10.7 MiB, so it drops and rebuilds caches that it has not used recently. A
   [required literal](#required-literals) or keyword that rules out a buffer
   means that expression is not searched and its caches stay small.
-- These numbers are from an Apple M5 Ultra with macOS 27.2.1, an optimized
-  build and the median of three runs, for a `dir` scan of the gitlab tree
-  (691 MB) with every built-in rule. Peak RSS was about 95 MB with one
-  detection thread, 177 MB with 4, 211 MB with 12 and 285 MB with 24. At 12
-  threads, the limit costs about 5 percent more instructions than keeping
-  every cache, which peaked at about 340 MB.
+- These numbers were measured on 2026-11-25 on an Apple M5 Ultra with
+  macOS 27.2.1, with an optimized build and the median of three runs, for a
+  `dir` scan of the gitlab tree (691 MB) with every built-in rule. Peak RSS
+  was about 95 MB with one detection thread, 177 MB with 4, 211 MB with 12
+  and 285 MB with 24. At 12 threads, the limit costs about 5 percent more
+  instructions than keeping every cache, which peaked at about 340 MB.
 
-The figures in this paragraph were measured for pull request #163 on macOS
-with 36 CPUs. With 12 detection threads, history scans of six public
+The figures in this paragraph were measured on 2026-11-19 on a Mac with 36
+logical CPUs. With 12 detection threads, history scans of six public
 repositories, from 5,000 to 100,000 commits, took 0.3 to 0.6 times as long
 with 6 Git processes as with one. All Git processes together used about as
 much memory as one Git process for the whole history, or less. Rustleaks
@@ -601,39 +608,39 @@ The Node addon changes these:
 The [compiler stack heuristic](#regex-compilation-and-caches) leaves some
 patterns on the calling thread. A Go program on musl calls C on
 threads with a 128 KiB stack. That is why the library uses its own threads.
-On an Apple Silicon Mac, an unoptimized build needed 512 to 768 KiB of stack
-to build an engine and scan with a rule of 200 nested groups. It needed 128
-to 192 KiB to scan with every built-in rule. An optimized build needed 48 to
-64 KiB and 16 to 24 KiB. The test
+On an Apple Silicon Mac on 2026-11-27, an unoptimized build needed 512 to
+768 KiB of stack to build an engine and scan with a rule of 200 nested
+groups. It needed 128 to 192 KiB to scan with every built-in rule. An
+optimized build needed 48 to 64 KiB and 16 to 24 KiB. The test
 `a_rule_with_200_nested_groups_builds_and_scans_on_a_128_kib_stack` checks
 the first case from a 128 KiB thread.
 
-On the same host, in an optimized build, a scan of 1 KiB of ordinary text
-with every built-in rule took about 3 microseconds, and handing a scan to a
-scan thread and back took about 3 microseconds more. A wrapper whose calling
-threads have large stacks can set `RUSTLEAKS_OPTION_SCAN_ON_CALLER_THREAD`
-to save the hand-off.
+On the same host and date, in an optimized build, a scan of 1 KiB of
+ordinary text with every built-in rule took about 3 microseconds. Handing a
+scan to a scan thread and back took about 3 microseconds more. A wrapper
+whose calling threads have large stacks can set
+`RUSTLEAKS_OPTION_SCAN_ON_CALLER_THREAD` to save the hand-off.
 
 A deadline or a set cancel handle stops a scan only at the next poll, and
 core polls between work units: once for a run of units that it charges
 together, because the signal only reads state (see
 [Cancellation](#cancellation)). One long step runs to its end first, such
 as one pattern search or the keyword pass over a large input. On an Apple
-Silicon Mac, a 9 MB input of ordinary words with every built-in rule and a
-1 ms deadline stopped with `RUSTLEAKS_TERMINATION_DEADLINE` after about
-90 ms, close to the 99 ms of the whole scan. The signal reads the clock at
+Silicon Mac on 2026-11-27, a 9 MB input of ordinary words with every
+built-in rule and a 1 ms deadline stopped with
+`RUSTLEAKS_TERMINATION_DEADLINE` after about 90 ms, close to the 99 ms of
+the whole scan. The signal reads the clock at
 every poll; that costs tens of nanoseconds, and no poll interval could
 shorten a single long step.
 
 ## Startup memory of the built-in rules
 
-In the measurements for pull request #194 (Apple M5 Ultra, macOS 27.2.1,
-optimized CLI), an empty scan
-(`rustleaks stdin < /dev/null`) reached a peak RSS of about 31 MB with every
-built-in rule and about 16 MB with
+Measured on 2026-11-22 on an Apple M5 Ultra with macOS 27.2.1 and an
+optimized CLI, an empty scan (`rustleaks stdin < /dev/null`) reached a peak
+RSS of about 31 MB with every built-in rule and about 16 MB with
 `--config crates/rustleaks-core/default/gitleaks.toml`. The heap footprint
-peaked at about 22 MiB and 9 MiB. The difference comes from the 547 rules and
-their allowlists:
+peaked at about 22 MiB and 9 MiB. Most of the difference comes from the 325
+rules of the Rustleaks rule files and their allowlists. The memory goes to:
 
 - Compiled rules. Each expression keeps its pattern text and its literal
   analysis until its first search, which builds its matcher. Expressions
@@ -643,8 +650,8 @@ their allowlists:
 - The compiled configuration: IDs, descriptions, patterns, keywords and
   allowlist entries. The CLI keeps two copies, one in the engine and one for
   path filtering and reports, about 2 MiB each.
-- Work while loading: parsing `rustleaks-providers-v1.toml` (about 590 KB
-  at 0.2.0) and every expression. This memory is freed, but the allocator
+- Work while loading: parsing `rustleaks-providers-v1.toml` (about 590 KB)
+  and every expression. This memory is freed, but the allocator
   keeps most of it, so peak RSS stays near the highest point of loading.
 
 ## Git history processes
@@ -680,7 +687,10 @@ With more than one, and with the default history options, `visit` in
    `GitSource::history_batch_commits` sets another size. A list of one batch
    uses one process.
 
-If a check fails, the history uses one process.
+If a check fails, the history uses one process. `--log-opts` with a value,
+`--staged` and `--pre-commit` also use one process, because options such as
+a path, `--follow`, `--reverse` or `-n` change which commits Git shows or
+how it shows them.
 
 Batches start once the list holds two of them, while `git rev-list` still
 runs. Until the list has passed every check, the parser keeps the events it
@@ -692,12 +702,12 @@ When the list fails, the kept events are dropped, the batch processes are
 stopped, and one process reads the history, unless the scan was cancelled or
 a batch process could not be stopped. A batch failure before the list
 has ended waits for the list: if the list succeeds, the kept events are
-published and the failure is reported, as one process would. On the rails
-history with 12 detection threads, starting batches early cut wall time by
-about 9 percent and raised peak memory by about 30 MB. `--log-opts` with a value,
-`--staged` and `--pre-commit` also use one process, because options such as
-a path, `--follow`, `--reverse` or `-n` change which commits Git shows or how
-it shows them.
+published and the failure is reported, as one process would.
+
+Starting batches early saves time and costs memory. On 2026-11-25, on an
+Apple M5 Ultra with 12 detection threads, a scan of the rails history took
+about 9 percent less wall time than one that waits for the list. Its peak
+memory was about 30 MB higher.
 
 `visit` starts one thread for each process. Each thread takes the next
 batch, writes its commit names to the standard input of
@@ -750,8 +760,8 @@ reports for several `--jobs` values.
 `DirectoryOptions::read_threads` sets how many threads open and read the
 files of a directory walk. The default, 1, reads every file on the calling
 thread. The `rustleaks` command uses one reader for each detection thread, up
-to 2 (`MAX_READ_THREADS` in `crates/rustleaks-cli/src/run.rs`, which records
-the measurement).
+to 2 (`MAX_READ_THREADS` in `crates/rustleaks-cli/src/run.rs`, whose doc
+comment gives the reason).
 
 With more than one reader:
 
@@ -908,8 +918,8 @@ user guide keeps only the advice that follows from them.
 How the scans were run:
 
 - An optimized build (`bazelisk build -c opt //crates/rustleaks-cli:rustleaks`).
-- Every built-in rule, which is the default, with the rules as they were
-  when pull request #151 was measured (2026-11-16).
+- Every built-in rule, which is the default, as the rule files were on
+  2026-11-16.
 - `--complete-profile` with the example profile, `--max-decode-depth 5`,
   `--max-archive-depth 0` and `--base64-mode compatible`.
 - Synthetic inputs with known GitHub tokens. Each row is one scan of one file,
@@ -944,9 +954,3 @@ the example profile in both modes and needed less than 250,000 work units.
 
 An 8 MiB source limit is not an 8 MiB memory limit. Record an exhausted
 budget as incomplete coverage, not as a fast clean scan.
-
-Owned code forbids unsafe Rust, except the C ABI and the Node addon in
-`rustleaks-ffi`; see
-[Dependencies](dependencies.md#unsafe-code-in-rustleaks-ffi). CI runs the
-resource-limit tests natively on all eight required targets. These tests do
-not measure time or memory. See [Testing](testing.md#platforms).
