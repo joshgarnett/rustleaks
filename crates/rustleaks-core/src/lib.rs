@@ -28,5 +28,3 @@ pub use engine::{
     Engine, EngineBuilder, ScanBudget, ScanBudgetKind, ScanCancellation, ScanControl, ScanError,
     ScanOutcome, ScanScratch, ScanTermination, ScanUsage,
 };
-
-pub use model::Base64Mode;

@@ -454,7 +454,7 @@ keywords = ["gamma"]
 
 #[test]
 fn extended_base64_options_preserve_defaults_and_decoded_byte_admission() {
-    use crate::Base64Mode;
+    use crate::model::Base64Mode;
 
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Base64Mode>();

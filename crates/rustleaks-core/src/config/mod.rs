@@ -47,8 +47,8 @@ pub use loader::{
     ResolvedConfig, ResolverError, VirtualResolver,
 };
 pub use raw::{
-    AllowlistCondition, AllowlistSpec, Condition, ConfigExtension, RawAllowlist, RawConfig,
-    RawGlobalAllowlist, RegexTarget, RequiredRuleSpec, RuleSpec,
+    AllowlistSpec, Condition, ConfigExtension, RawConfig, RawGlobalAllowlist, RegexTarget,
+    RequiredRuleSpec, RuleSpec,
 };
 
 /// The rules in `gitleaks.toml`. They started from the Gitleaks default

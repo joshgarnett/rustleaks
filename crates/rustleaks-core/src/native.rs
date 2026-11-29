@@ -1237,12 +1237,6 @@ impl NativeScanOutcome {
     pub const fn explanations(&self) -> &ExplanationLog {
         &self.explanations
     }
-
-    /// Consumes the envelope and returns the scan outcome.
-    #[must_use]
-    pub fn into_scan(self) -> ScanOutcome {
-        self.scan
-    }
 }
 
 /// Structured native composition failure.

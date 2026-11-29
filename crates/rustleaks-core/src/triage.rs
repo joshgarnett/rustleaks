@@ -100,8 +100,6 @@ use crate::model::{Finding, FindingRange, Location, ScanOptions};
 use crate::native::{NativePolicyIdentity, NativeScanOutcome};
 use crate::{ScanOutcome, ScanTermination};
 
-/// Review-record schema version, independent of detection-policy versions.
-pub const REVIEW_SCHEMA_VERSION: u32 = 1;
 /// Hard ceiling on records in one review operation or serialized artifact.
 pub const MAX_REVIEW_RECORDS: usize = 4_096;
 /// Hard ceiling on findings projected or grouped in one operation.
@@ -605,11 +603,9 @@ impl<'a> PresentationGroups<'a> {
     }
 }
 
-/// Validates the hard record ceiling and rejects ambiguous duplicate decisions.
-///
-/// # Errors
-/// Returns `LimitExceeded` or `DuplicateRecord` without partial acceptance.
-pub fn validate_records(records: &[ReviewRecord]) -> Result<(), ReviewError> {
+/// Checks the hard record ceiling and rejects ambiguous duplicate decisions,
+/// returning `LimitExceeded` or `DuplicateRecord` without partial acceptance.
+fn validate_records(records: &[ReviewRecord]) -> Result<(), ReviewError> {
     if records.len() > MAX_REVIEW_RECORDS {
         return Err(ReviewError::LimitExceeded);
     }

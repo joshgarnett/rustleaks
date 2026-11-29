@@ -65,9 +65,9 @@ pub struct RuleSpec {
     pub tags: Vec<String>,
     /// Deprecated singular rule allowlist spelling.
     #[serde(rename = "allowlist")]
-    pub allowlist: Option<RawAllowlist>,
+    pub allowlist: Option<AllowlistSpec>,
     /// Preferred plural rule allowlist entries.
-    pub allowlists: Vec<RawAllowlist>,
+    pub allowlists: Vec<AllowlistSpec>,
     /// Composite-rule dependencies.
     pub required: Vec<RequiredRuleSpec>,
     /// Whether findings from this rule are omitted from reports.
@@ -111,9 +111,6 @@ pub struct AllowlistSpec {
     pub stop_words: Vec<String>,
 }
 
-/// Rule-local raw allowlist.
-pub type RawAllowlist = AllowlistSpec;
-
 /// Global raw allowlist, optionally attached to selected rule IDs.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -140,9 +137,6 @@ pub enum Condition {
     /// Unrecognized raw value retained for contextual compilation errors.
     Unknown(String),
 }
-
-/// Another name for [`Condition`].
-pub type AllowlistCondition = Condition;
 
 impl Condition {
     pub(crate) fn parse(value: &str) -> Self {

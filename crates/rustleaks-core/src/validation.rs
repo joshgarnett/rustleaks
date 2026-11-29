@@ -20,30 +20,27 @@ pub enum OfflineCheck {
     GithubClassicPatChecksumV1,
 }
 
-/// Source-omitting result of one explicitly identified offline check.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub struct OfflineAssessment {
+/// The result of one offline check. It holds no input bytes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct OfflineAssessment {
     check: OfflineCheck,
     state: ValidationState,
     reason: ValidationReason,
 }
 
 impl OfflineAssessment {
-    /// Returns the exact structural check evaluated.
-    #[must_use]
-    pub const fn check(self) -> OfflineCheck {
+    /// Returns the check.
+    pub(crate) const fn check(self) -> OfflineCheck {
         self.check
     }
 
-    /// Returns structural validity or uncertainty for this check alone.
-    #[must_use]
-    pub const fn state(self) -> ValidationState {
+    /// Returns the result of this check alone.
+    pub(crate) const fn state(self) -> ValidationState {
         self.state
     }
 
-    /// Returns the decision's finite reason code.
-    #[must_use]
-    pub const fn reason(self) -> ValidationReason {
+    /// Returns the reason for the result.
+    pub(crate) const fn reason(self) -> ValidationReason {
         self.reason
     }
 }
@@ -61,8 +58,7 @@ impl OfflineAssessment {
 /// enough for this implementation to assert checksum validity. See
 /// `docs/dev/rule-authoring.md`. Both results omit input bytes.
 /// The operation examines at most 40 bytes and allocates nothing.
-#[must_use]
-pub fn github_classic_pat(candidate: &[u8]) -> [OfflineAssessment; 2] {
+fn github_classic_pat(candidate: &[u8]) -> [OfflineAssessment; 2] {
     let in_scope = candidate.len() == 40 && candidate.starts_with(b"ghp_");
     let (state, reason) = if !in_scope {
         (
@@ -110,4 +106,56 @@ pub(crate) fn github_classic_pat_in_context(
         }
     }
     assessments
+}
+
+#[cfg(test)]
+mod tests {
+    use super::github_classic_pat;
+    use crate::explanation::{ValidationReason, ValidationState};
+    use crate::validation::OfflineCheck;
+
+    #[test]
+    fn issuer_layout_is_assessed_separately_from_checksum_and_activity() {
+        let token = format!("ghp_{}", "A1b2C3d4E5f6".repeat(3));
+        let result = github_classic_pat(token.as_bytes());
+        assert_eq!(result[0].state(), ValidationState::Valid);
+        assert_eq!(
+            result[0].reason(),
+            ValidationReason::HistoricalLayoutMatched
+        );
+        assert_eq!(result[1].check(), OfflineCheck::GithubClassicPatChecksumV1);
+        assert_eq!(result[1].state(), ValidationState::Unknown);
+        let mut invalid = token.as_bytes().to_vec();
+        invalid[10] = 0xff;
+        assert_eq!(
+            github_classic_pat(&invalid)[0].state(),
+            ValidationState::Invalid
+        );
+        invalid[10] = b'_';
+        assert_eq!(
+            github_classic_pat(&invalid)[0].reason(),
+            ValidationReason::HistoricalAlphabetMismatch
+        );
+        for unsupported in [
+            b"ghp_short".as_slice(),
+            b"github_pat_123456789",
+            b"ghs_123_JWT",
+            b"0123456789012345678901234567890123456789",
+        ] {
+            assert!(
+                github_classic_pat(unsupported)
+                    .iter()
+                    .all(|assessment| assessment.state() == ValidationState::Unknown)
+            );
+        }
+        assert_eq!(
+            github_classic_pat(&token.as_bytes()[..39])[0].state(),
+            ValidationState::Unknown
+        );
+        let longer = format!("{token}0");
+        assert_eq!(
+            github_classic_pat(longer.as_bytes())[0].state(),
+            ValidationState::Unknown
+        );
+    }
 }

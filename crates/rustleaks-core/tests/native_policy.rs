@@ -9,7 +9,7 @@ use rustleaks_core::explanation::{
 };
 use rustleaks_core::model::{Finding, Fragment, ScanOptions};
 use rustleaks_core::native::{NativeExtension, NativePolicy, NativePolicyError};
-use rustleaks_core::validation::{OfflineCheck, github_classic_pat};
+use rustleaks_core::validation::OfflineCheck;
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
 
 fn scan(engine: &Engine, bytes: &[u8], depth: usize) -> Vec<Finding> {
@@ -361,51 +361,6 @@ fn unsupported_or_unspecified_checksum_formats_remain_visible_and_unknown() {
     assert!(!disabled.offline_annotations_enabled());
     assert!(outcome.offline_annotations_enabled());
     assert_eq!(outcome.scan().findings(), disabled.scan().findings());
-}
-
-#[test]
-fn issuer_layout_is_assessed_separately_from_checksum_and_activity() {
-    let token = format!("ghp_{}", "A1b2C3d4E5f6".repeat(3));
-    let result = github_classic_pat(token.as_bytes());
-    assert_eq!(result[0].state(), ValidationState::Valid);
-    assert_eq!(
-        result[0].reason(),
-        ValidationReason::HistoricalLayoutMatched
-    );
-    assert_eq!(result[1].check(), OfflineCheck::GithubClassicPatChecksumV1);
-    assert_eq!(result[1].state(), ValidationState::Unknown);
-    let mut invalid = token.as_bytes().to_vec();
-    invalid[10] = 0xff;
-    assert_eq!(
-        github_classic_pat(&invalid)[0].state(),
-        ValidationState::Invalid
-    );
-    invalid[10] = b'_';
-    assert_eq!(
-        github_classic_pat(&invalid)[0].reason(),
-        ValidationReason::HistoricalAlphabetMismatch
-    );
-    for unsupported in [
-        b"ghp_short".as_slice(),
-        b"github_pat_123456789",
-        b"ghs_123_JWT",
-        b"0123456789012345678901234567890123456789",
-    ] {
-        assert!(
-            github_classic_pat(unsupported)
-                .iter()
-                .all(|assessment| assessment.state() == ValidationState::Unknown)
-        );
-    }
-    assert_eq!(
-        github_classic_pat(&token.as_bytes()[..39])[0].state(),
-        ValidationState::Unknown
-    );
-    let longer = format!("{token}0");
-    assert_eq!(
-        github_classic_pat(longer.as_bytes())[0].state(),
-        ValidationState::Unknown
-    );
 }
 
 #[test]
