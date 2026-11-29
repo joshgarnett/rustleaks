@@ -2,19 +2,17 @@ package rustleaks
 
 import (
 	"os"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
-	"unsafe"
 )
 
-// These tests compare abi.go and the kind values that the package passes
-// to the library or casts from it with rustleaks.h. They read the header
-// as text, so they run on every system, Windows too, where the package
-// builds without cgo.
+// This test compares the constants of abi.go, and the kind values that the
+// package passes to the library or casts from it, with rustleaks.h. It
+// reads the header as text, so it runs on every system, Windows too, where
+// the package builds without cgo. It also finds a define that the package
+// does not know.
 
 // headerConstants maps each define of rustleaks.h, without the RUSTLEAKS_
 // prefix, to the Go value for it.
@@ -123,109 +121,6 @@ func TestABIConstantsMatchTheHeader(t *testing.T) {
 	for _, name := range unusedDefines {
 		if !seen[name] {
 			t.Errorf("RUSTLEAKS_%s is not in the header", name)
-		}
-	}
-}
-
-// cField is a struct field of the header with its C type.
-type cField struct {
-	name, cType string
-}
-
-// headerStructs returns the fields of each struct of the header.
-func headerStructs(t *testing.T) map[string][]cField {
-	t.Helper()
-	text := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(headerText(t), "")
-	structs := map[string][]cField{}
-	for _, match := range regexp.MustCompile(`(?s)typedef struct (\w+) \{(.*?)\} (\w+);`).FindAllStringSubmatch(text, -1) {
-		if match[1] != match[3] {
-			t.Fatalf("struct %s has the typedef name %s", match[1], match[3])
-		}
-		var fields []cField
-		for _, line := range strings.Split(match[2], ";") {
-			words := strings.Fields(strings.ReplaceAll(line, "*", " * "))
-			if len(words) == 0 {
-				continue
-			}
-			fields = append(fields, cField{name: words[len(words)-1], cType: strings.Join(words[:len(words)-1], " ")})
-		}
-		structs[match[1]] = fields
-	}
-	return structs
-}
-
-// cLayout is the size, alignment and Go kind of a C field type, on the
-// 64-bit systems that the package supports.
-func cLayout(t *testing.T, cType string) (size, align uintptr, kind reflect.Kind) {
-	t.Helper()
-	word := unsafe.Sizeof(uintptr(0))
-	switch {
-	case strings.HasSuffix(cType, "*"):
-		return word, word, reflect.UnsafePointer
-	case cType == "size_t":
-		return word, word, reflect.Uintptr
-	case cType == "uint64_t":
-		return 8, unsafe.Alignof(uint64(0)), reflect.Uint64
-	case cType == "double":
-		return 8, unsafe.Alignof(float64(0)), reflect.Float64
-	case cType == "int32_t":
-		return 4, 4, reflect.Int32
-	case cType == "uint8_t":
-		return 1, 1, reflect.Uint8
-	case cType == "rustleaks_bytes":
-		return 2 * word, word, reflect.Struct
-	}
-	t.Fatalf("unknown C field type %q", cType)
-	return 0, 0, reflect.Invalid
-}
-
-// goName is a C or Go field name in one spelling: lower case without
-// underscores, so deadline_ns and deadlineNS are both deadlinens.
-func goName(name string) string {
-	return strings.ToLower(strings.ReplaceAll(name, "_", ""))
-}
-
-func TestABIStructsMatchTheHeader(t *testing.T) {
-	mirrors := map[string]reflect.Type{
-		"rustleaks_bytes":        reflect.TypeFor[nativeBytes](),
-		"rustleaks_scan_args":    reflect.TypeFor[scanArgs](),
-		"rustleaks_rule_view":    reflect.TypeFor[ruleView](),
-		"rustleaks_finding_view": reflect.TypeFor[findingView](),
-		"rustleaks_status_view":  reflect.TypeFor[statusView](),
-	}
-	structs := headerStructs(t)
-	if len(structs) != len(mirrors) {
-		t.Errorf("the header has %d structs and abi.go %d", len(structs), len(mirrors))
-	}
-	for name, fields := range structs {
-		mirror, ok := mirrors[name]
-		if !ok {
-			t.Errorf("struct %s has no Go type", name)
-			continue
-		}
-		if mirror.NumField() != len(fields) {
-			t.Errorf("%s has %d fields and %s %d", name, len(fields), mirror.Name(), mirror.NumField())
-			continue
-		}
-		var offset, align uintptr = 0, 1
-		for i, field := range fields {
-			size, fieldAlign, kind := cLayout(t, strings.TrimPrefix(field.cType, "const "))
-			offset = (offset + fieldAlign - 1) / fieldAlign * fieldAlign
-			align = max(align, fieldAlign)
-			got := mirror.Field(i)
-			switch {
-			case goName(got.Name) != goName(field.name):
-				t.Errorf("%s field %d is %s in C and %s in Go", name, i, field.name, got.Name)
-			case got.Type.Kind() != kind || got.Type.Size() != size,
-				kind == reflect.Struct && got.Type != mirrors["rustleaks_bytes"]:
-				t.Errorf("%s.%s is %s in C and %s in Go", name, field.name, field.cType, got.Type)
-			case got.Offset != offset:
-				t.Errorf("%s.%s is at %d in C and %d in Go", name, field.name, offset, got.Offset)
-			}
-			offset += size
-		}
-		if size := (offset + align - 1) / align * align; mirror.Size() != size {
-			t.Errorf("%s is %d bytes in C and %d in Go", name, size, mirror.Size())
 		}
 	}
 }

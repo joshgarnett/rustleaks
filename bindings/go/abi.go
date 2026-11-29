@@ -2,10 +2,10 @@ package rustleaks
 
 import "unsafe"
 
-// The numbers and struct layouts of the C ABI in rustleaks.h. abi_test.go
-// checks every constant and every struct field against the header on each
-// system that runs the tests. On Linux and macOS, call_cgo.go also checks
-// some of them against the C compiler when the package builds.
+// The numbers and struct layouts of the C ABI in rustleaks.h. On Linux and
+// macOS, call_cgo.go checks every constant, struct size and field offset
+// against the C compiler when the package builds. abi_test.go also checks
+// the constants against the header text on every system, Windows too.
 
 // abiVersion is the ABI number this package was written for.
 const abiVersion = 3
