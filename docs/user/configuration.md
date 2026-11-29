@@ -302,9 +302,10 @@ is scanned for secrets. Binary content is still skipped, as at depth 0.
   bytes follow it. Some single bytes, such as `;`, are a whole Brotli
   stream, so a text file that starts with one is still scanned as text.
   Other bytes after a longer Brotli stream give a decode warning.
-- Below the depth limit, a ZIP or RAR file whose signature comes after
-  other data, such as a self-extracting program, is still opened. It is
-  scanned as a plain file only when it cannot be opened.
+- A ZIP or RAR file whose signature comes after other data, such as a
+  self-extracting program, is still opened. It is scanned as a plain file
+  only when it cannot be opened. At the depth limit, a file that opens is
+  skipped like any other archive.
 - A compressed TAR name, such as `x.tar.gz`, whose decompressed content does
   not start like a TAR is scanned as one decompressed file, as `x.gz` is.
 - A file that starts like its format and is damaged later, or that ends

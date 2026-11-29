@@ -346,25 +346,50 @@ fn corrupt_and_limit_failures_are_structured() {
     assert!(issues.contains(&SourceIssueKind::Limit));
 }
 
-/// Names that give each archive and stream format, with the format.
-const FORMAT_NAMES: [&str; 16] = [
-    "x.target.yml",    // TAR
-    "x.zip.txt",       // ZIP
-    "x.7z.txt",        // 7z
-    "notes.rare.txt",  // RAR
-    "x.branch.yml",    // Brotli
-    "x.bz2.txt",       // bzip2
-    "x.gz.txt",        // gzip
-    "x.lz",            // LZIP
-    "x.lz4.txt",       // LZ4
-    "x.mz",            // MinLZ
-    "font.size.json",  // Snappy
-    "x.xz.txt",        // XZ
-    "x.zst.txt",       // Zstandard
-    "x.zz.txt",        // zlib
-    "x.target.gz.txt", // gzip TAR
-    "x.tgz",           // gzip TAR, by its last suffix
-];
+/// Each archive and stream format, a name that gives it, and bytes that
+/// start like the format and are damaged later.
+fn formats() -> [(&'static str, &'static str, Vec<u8>); 16] {
+    let mut bad_checksum = tar(&[("value.txt", b"value")]);
+    bad_checksum[148] ^= 1;
+    let mut seven = b"7z\xbc\xaf'\x1c\x00\x04".to_vec();
+    seven.resize(32, 0);
+    let gzip = b"\x1f\x8b damaged".to_vec();
+    [
+        ("TAR", "x.target.yml", bad_checksum),
+        ("ZIP", "x.zip.txt", b"PK\x03\x04 damaged".to_vec()),
+        ("7z", "x.7z.txt", seven),
+        (
+            "RAR",
+            "notes.rare.txt",
+            b"Rar!\x1a\x07\x01\x00 damaged".to_vec(),
+        ),
+        // A block of five stored bytes, and no last block.
+        ("Brotli", "x.branch.yml", b"\x40\x00\x10hello".to_vec()),
+        ("bzip2", "x.bz2.txt", b"BZh damaged".to_vec()),
+        ("gzip", "x.gz.txt", gzip.clone()),
+        ("LZIP", "x.lz", b"LZIP damaged".to_vec()),
+        ("LZ4", "x.lz4.txt", b"\x04\x22\x4d\x18 damaged".to_vec()),
+        (
+            "MinLZ",
+            "x.mz",
+            b"\xff\x06\x00\x00MinLz\x00 damaged".to_vec(),
+        ),
+        (
+            "Snappy",
+            "x.sz.txt",
+            b"\xff\x06\x00\x00sNaPpY damaged".to_vec(),
+        ),
+        ("XZ", "x.xz.txt", b"\xfd7zXZ\x00 damaged".to_vec()),
+        (
+            "Zstandard",
+            "x.zst.txt",
+            b"\x28\xb5\x2f\xfd damaged".to_vec(),
+        ),
+        ("zlib", "x.zz.txt", b"\x78\x9c damaged".to_vec()),
+        ("gzip TAR", "x.target.gz.txt", gzip.clone()),
+        ("gzip TAR, by its last suffix", "x.tgz", gzip),
+    ]
+}
 
 /// The content and path of each fragment.
 fn contents(fragments: &[Fragment]) -> Vec<(Vec<u8>, Vec<u8>)> {
@@ -383,40 +408,73 @@ fn contents(fragments: &[Fragment]) -> Vec<(Vec<u8>, Vec<u8>)> {
 fn text_named_like_an_archive_is_scanned_as_a_plain_file() {
     let limits = ArchiveLimits::new(1, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits");
     let options = ArchiveOptions::new(limits).emit_limit_issues(true);
-    for name in FORMAT_NAMES {
-        let line = format!("plain text, not an archive, in {name}\n");
-        // A short file, and one longer than the first bytes read to check
-        // its format.
-        for text in [line.clone(), line.repeat(40)] {
-            let text = text.into_bytes();
-            // Below the depth limit, where an archive is read.
-            let mut source = ArchiveSource::with_options(
-                Cursor::new(text.clone()),
-                name,
-                FileOptions::default(),
-                options.clone(),
-            );
-            let (fragments, issues) = collect(&mut source).expect(name);
-            assert!(issues.is_empty(), "{name}: {issues:?}");
-            assert_eq!(
-                contents(&fragments),
-                [(text.clone(), name.as_bytes().to_vec())],
-                "{name}"
-            );
+    for (_, name, _) in formats() {
+        // `;` and odd digits are each a whole empty Brotli stream, so text
+        // that starts with one is checked for other bytes after the stream.
+        for start in ["plain text, not an archive", "; settings", "7 days"] {
+            let line = format!("{start}, in {name}\n");
+            // A short file, and one longer than the first bytes read to
+            // check its format.
+            for text in [line.clone(), line.repeat(40)] {
+                let text = text.into_bytes();
+                // Below the depth limit, where an archive is read.
+                let mut source = ArchiveSource::with_options(
+                    Cursor::new(text.clone()),
+                    name,
+                    FileOptions::default(),
+                    options.clone(),
+                );
+                let (fragments, issues) = collect(&mut source).expect(name);
+                assert!(issues.is_empty(), "{name}: {issues:?}");
+                assert_eq!(
+                    contents(&fragments),
+                    [(text.clone(), name.as_bytes().to_vec())],
+                    "{name}"
+                );
 
-            // At the depth limit, where an archive is skipped.
-            let outer = tar(&[(name, &text)]);
-            let mut source = ArchiveSource::with_options(
-                Cursor::new(outer),
-                "outer.tar",
-                FileOptions::default(),
-                options.clone(),
-            );
-            let (fragments, issues) = collect(&mut source).expect(name);
-            assert!(issues.is_empty(), "{name} at the limit: {issues:?}");
-            let path = format!("outer.tar!{name}").into_bytes();
-            assert_eq!(contents(&fragments), [(text, path)], "{name} at the limit");
+                // At the depth limit, where an archive is skipped.
+                let outer = tar(&[(name, &text)]);
+                let mut source = ArchiveSource::with_options(
+                    Cursor::new(outer),
+                    "outer.tar",
+                    FileOptions::default(),
+                    options.clone(),
+                );
+                let (fragments, issues) = collect(&mut source).expect(name);
+                assert!(issues.is_empty(), "{name} at the limit: {issues:?}");
+                let path = format!("outer.tar!{name}").into_bytes();
+                assert_eq!(contents(&fragments), [(text, path)], "{name} at the limit");
+            }
         }
+    }
+}
+
+#[test]
+fn text_named_like_an_archive_is_scanned_with_archives_off() {
+    let limits = ArchiveLimits::new(0, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits");
+    let options = ArchiveOptions::new(limits).emit_limit_issues(true);
+    for (_, name, damaged) in formats() {
+        let text = format!("plain text, not an archive, in {name}\n").into_bytes();
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(text.clone()),
+            name,
+            FileOptions::default(),
+            options.clone(),
+        );
+        let (fragments, issues) = collect(&mut source).expect(name);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        assert_eq!(contents(&fragments), [(text, name.as_bytes().to_vec())]);
+
+        // Bytes that start like the format are skipped without an issue.
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(damaged),
+            name,
+            FileOptions::default(),
+            options.clone(),
+        );
+        let (fragments, issues) = collect(&mut source).expect(name);
+        assert!(fragments.is_empty(), "{name}");
+        assert!(issues.is_empty(), "{name}: {issues:?}");
     }
 }
 
@@ -434,37 +492,69 @@ fn compressed_text_named_like_a_tar_is_scanned_as_one_stream() {
 
 #[test]
 fn an_archive_that_starts_like_its_format_reports_later_damage() {
-    let mut bad_checksum = tar(&[("value.txt", b"value")]);
-    bad_checksum[148] ^= 1;
-    let mut seven = b"7z\xbc\xaf'\x1c\x00\x04".to_vec();
-    seven.resize(32, 0);
-    let damaged: [(&str, Vec<u8>); 10] = [
-        ("x.tar", bad_checksum),
-        ("x.zip", b"PK\x03\x04 damaged".to_vec()),
-        ("x.7z", seven),
-        ("x.rar", b"Rar!\x1a\x07\x01\x00 damaged".to_vec()),
-        ("x.gz", b"\x1f\x8b damaged".to_vec()),
-        ("x.xz", b"\xfd7zXZ\x00 damaged".to_vec()),
-        ("x.zst", b"\x28\xb5\x2f\xfd damaged".to_vec()),
-        ("x.lz4", b"\x04\x22\x4d\x18 damaged".to_vec()),
-        ("x.sz", b"\xff\x06\x00\x00sNaPpY damaged".to_vec()),
-        // A Brotli block of five stored bytes, and no last block.
-        ("x.br", b"\x40\x00\x10hello".to_vec()),
+    // Each name gives the format that its bytes start like. A name that
+    // gives another format, or none, is scanned as a plain file without an
+    // issue, and fails here.
+    let ends_inside_the_signature = [
+        ("ZIP", "x.zip", b"PK\x03".to_vec()),
+        ("RAR", "x.rar", b"Rar!\x1a".to_vec()),
+        ("gzip", "x.gz", b"\x1f".to_vec()),
     ];
-    for (name, bytes) in damaged {
+    for (format, name, bytes) in formats().into_iter().chain(ends_inside_the_signature) {
         let mut source = ArchiveSource::new(Cursor::new(bytes), name);
         let (fragments, issues) = collect(&mut source).expect(name);
         // The bytes decoded before the damage are scanned.
-        let decoded: &[u8] = if name == "x.br" { b"hello" } else { b"" };
+        let decoded: &[u8] = if format == "Brotli" { b"hello" } else { b"" };
         assert_eq!(
             fragments
                 .iter()
                 .flat_map(|fragment| fragment.content().as_bytes().to_vec())
                 .collect::<Vec<_>>(),
             decoded,
-            "{name}"
+            "{format} in {name}"
         );
-        assert_eq!(issues.len(), 1, "{name}: {issues:?}");
+        assert_eq!(issues.len(), 1, "{format} in {name}: {issues:?}");
+    }
+}
+
+#[test]
+fn a_zip_or_rar_after_a_program_is_skipped_at_the_depth_limit() {
+    // Text longer than the first bytes that are checked, in place of the
+    // program that extracts the archive.
+    let program = b"a program that extracts the archive\n".repeat(20);
+    let rar = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/archives/rar-test-files-16b785c/testfile.rar5.rar");
+    let options =
+        ArchiveOptions::new(ArchiveLimits::new(1, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits"))
+            .emit_limit_issues(true);
+    for (name, archive) in [("x.zip", fixture("files.zip")), ("x.rar", rar)] {
+        let bytes = [program.clone(), fs::read(archive).expect(name)].concat();
+        // Below the depth limit, the members are scanned.
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(bytes.clone()),
+            name,
+            FileOptions::default(),
+            options.clone(),
+        );
+        let (fragments, issues) = collect(&mut source).expect(name);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        assert!(!fragments.is_empty(), "{name}");
+        let member = format!("{name}!");
+        for (_, path) in contents(&fragments) {
+            assert!(path.starts_with(member.as_bytes()), "{name}");
+        }
+
+        // At the depth limit, it is skipped like any other archive.
+        let outer = tar(&[(name, &bytes)]);
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(outer),
+            "outer.tar",
+            FileOptions::default(),
+            options.clone(),
+        );
+        let (fragments, issues) = collect(&mut source).expect(name);
+        assert!(fragments.is_empty(), "{name}");
+        assert_eq!(issues, [SourceIssueKind::Limit], "{name}");
     }
 }
 

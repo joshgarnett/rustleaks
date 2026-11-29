@@ -400,10 +400,6 @@ impl ArchiveSource {
                 }
             };
         }
-        // A `.tgz` name that is not gzip is still scanned as a plain file.
-        if self.options.limits.depth == 0 && !has_tgz_suffix(&name) {
-            return Ok(SourceControl::Continue);
-        }
         let budget = Budget::new(self.options.limits.total_bytes.get());
         let mut state = ArchiveState {
             physical_path: &self.physical_path,
@@ -580,18 +576,18 @@ impl<'a> ArchiveState<'a> {
         let (chunked, reader) = match input {
             Input::Memory(bytes) => {
                 let start = &bytes[..bytes.len().min(HEAD_BYTES)];
-                let format = self.read_as(format, name, start, start.len() == bytes.len(), depth);
+                let reading = self.read_as(format, name, start, start.len() == bytes.len());
                 let input = Input::Memory(bytes);
-                return self.read_named(format, input, logical, depth, cancellation, emit);
+                return self.read_named(reading, input, logical, depth, cancellation, emit);
             }
             Input::File(file) => {
                 let count = match file_head(file, &mut head) {
                     Ok(count) => count,
                     Err(failure) => return self.emit_failure(failure, emit),
                 };
-                let format = self.read_as(format, name, &head[..count], count < HEAD_BYTES, depth);
+                let reading = self.read_as(format, name, &head[..count], count < HEAD_BYTES);
                 let input = Input::File(file);
-                return self.read_named(format, input, logical, depth, cancellation, emit);
+                return self.read_named(reading, input, logical, depth, cancellation, emit);
             }
             Input::Stream(reader) => (false, reader),
             Input::Chunked(reader) => (true, reader),
@@ -600,63 +596,64 @@ impl<'a> ArchiveState<'a> {
             Ok(count) => count,
             Err(failure) => return self.emit_failure(failure, emit),
         };
-        let format = self.read_as(format, name, &head[..count], count < HEAD_BYTES, depth);
+        let reading = self.read_as(format, name, &head[..count], count < HEAD_BYTES);
         let mut prefixed = Prefixed::new(&head[..count], reader);
         let input = if chunked {
             Input::Chunked(&mut prefixed)
         } else {
             Input::Stream(&mut prefixed)
         };
-        self.read_named(format, input, logical, depth, cancellation, emit)
+        self.read_named(reading, input, logical, depth, cancellation, emit)
     }
 
-    /// The format to read a named file as, or `None` to scan it as a plain
-    /// file. `head` holds its first bytes, and `whole` says that it holds
-    /// all of them.
+    /// How to read a named file. `head` holds its first bytes, and `whole`
+    /// says that it holds all of them.
     ///
     /// A `.tgz` name takes its format from its first bytes; see
     /// [`tgz_format`]. Bytes that do not start like their format are a plain
-    /// file; see [`starts`]. Below the depth limit, a ZIP or RAR whose
-    /// signature is not in `head` is opened, and is read as a plain file when
-    /// no signature is found.
-    fn read_as(
-        &self,
-        format: Format,
-        name: &[u8],
-        head: &[u8],
-        whole: bool,
-        depth: usize,
-    ) -> Option<Format> {
+    /// file; see [`starts`]. A ZIP or RAR whose signature is not in `head`
+    /// is searched for one, unless a depth limit of zero turns archives off.
+    fn read_as(&self, format: Format, name: &[u8], head: &[u8], whole: bool) -> Reading {
         let format = if has_tgz_suffix(name) {
-            tgz_format(name, head.starts_with(&GZIP_MAGIC), self.complete())?
+            match tgz_format(name, head.starts_with(&GZIP_MAGIC), self.complete()) {
+                Some(format) => format,
+                None => return Reading::Plain,
+            }
         } else {
             format
         };
         match starts(format, head, whole) {
-            Start::Yes => Some(format),
-            Start::Unknown if depth < self.options.limits.depth => Some(format),
-            Start::Unknown | Start::No => None,
+            Start::Yes => Reading::Format(format),
+            Start::Unknown if self.options.limits.depth > 0 => Reading::Search(format),
+            Start::Unknown | Start::No => Reading::Plain,
         }
     }
 
-    /// Reads a named file in the format that [`ArchiveState::read_as`] chose.
+    /// Reads a named file as [`ArchiveState::read_as`] chose.
     fn read_named(
         &mut self,
-        format: Option<Format>,
+        reading: Reading,
         input: Input<'_>,
         logical: &LogicalPath,
         depth: usize,
         cancellation: &dyn Cancellation,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
-        match format {
-            None => self.not_archive(input, logical, cancellation, emit),
+        match reading {
+            Reading::Plain => self.not_archive(input, logical, cancellation, emit),
             // A `.tgz` name can be read as a compressed stream, which gives
             // fragments under its own path, so an exact exclusion applies.
-            Some(Format::Stream(_)) if self.complete() && self.options.leaf_excluded(logical) => {
+            Reading::Format(Format::Stream(_))
+                if self.complete() && self.options.leaf_excluded(logical) =>
+            {
                 Ok(SourceControl::Continue)
             }
-            Some(format) => self.archive(format, input, logical, depth, cancellation, emit),
+            Reading::Format(format) => {
+                self.archive(format, input, logical, depth, cancellation, emit)
+            }
+            // The ZIP and RAR readers check the depth limit once they find
+            // the signature.
+            Reading::Search(format) => self.open(format, input, logical, depth, cancellation, emit),
         }
     }
 
@@ -677,7 +674,8 @@ impl<'a> ArchiveState<'a> {
         self.plain(input, logical, cancellation, emit)
     }
 
-    /// Reads an archive or compressed stream of a known format.
+    /// Reads an archive or compressed stream of a known format, or skips it
+    /// at the depth limit.
     fn archive(
         &mut self,
         format: Format,
@@ -688,20 +686,41 @@ impl<'a> ArchiveState<'a> {
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
         if depth >= self.options.limits.depth {
-            // A depth of zero turns archives off, so it skips them without
-            // an issue.
-            if !self.options.emit_limit_issues || self.options.limits.depth == 0 {
-                return Ok(SourceControl::Continue);
-            }
-            return emit_issue(
-                limit_issue(
-                    self.physical_path,
-                    "skipping archive: exceeds maximum archive depth",
-                )
-                .excluded(),
-                emit,
-            );
+            return self.skip_at_depth_limit(emit);
         }
+        self.open(format, input, logical, depth, cancellation, emit)
+    }
+
+    /// Skips an archive at the depth limit.
+    fn skip_at_depth_limit(
+        &self,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        // A depth of zero turns archives off, so it skips them without an
+        // issue.
+        if !self.options.emit_limit_issues || self.options.limits.depth == 0 {
+            return Ok(SourceControl::Continue);
+        }
+        emit_issue(
+            limit_issue(
+                self.physical_path,
+                "skipping archive: exceeds maximum archive depth",
+            )
+            .excluded(),
+            emit,
+        )
+    }
+
+    /// Reads an archive or compressed stream of a known format.
+    fn open(
+        &mut self,
+        format: Format,
+        input: Input<'_>,
+        logical: &LogicalPath,
+        depth: usize,
+        cancellation: &dyn Cancellation,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
         match format {
             Format::Tar => match Sequential::open(input) {
                 Ok(mut sequential) => {
@@ -1206,8 +1225,17 @@ impl<'a> ArchiveState<'a> {
             Err(failure) => return self.emit_rar_failure(failure, emit),
         };
         if !start.has_signature() {
+            // Bytes that end inside the signature are shorter than it, so
+            // they are the whole input, and it starts like a RAR.
+            if magic_starts(start.bytes(), true, rar::SIGNATURE) {
+                return emit_issue(corrupt(self.physical_path, "truncated RAR signature"), emit);
+            }
             let mut prefixed = Prefixed::new(start.bytes(), reader);
             return self.not_archive(Input::Stream(&mut prefixed), logical, cancellation, emit);
+        }
+        // A RAR found by a search; see [`Reading::Search`].
+        if depth >= self.options.limits.depth {
+            return self.skip_at_depth_limit(emit);
         }
         let remaining_entries = self
             .options
@@ -1358,6 +1386,10 @@ impl<'a> ArchiveState<'a> {
         cancellation: &dyn Cancellation,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
+        // A ZIP found by a search; see [`Reading::Search`].
+        if depth >= self.options.limits.depth {
+            return self.skip_at_depth_limit(emit);
+        }
         let mut entries = archive.entries(buffer);
         loop {
             if cancellation.is_cancelled() {
@@ -2088,6 +2120,17 @@ enum Format {
     Rar,
     CompressedTar(Codec),
     Stream(Codec),
+}
+
+/// How a file whose name gives a format is read.
+enum Reading {
+    /// As a plain file: its bytes do not start like the format.
+    Plain,
+    /// In the format, which its first bytes start like.
+    Format(Format),
+    /// As a ZIP or RAR whose first bytes hold no signature. It is opened to
+    /// find one, also at the depth limit, and is a plain file without one.
+    Search(Format),
 }
 
 /// Whether the first bytes of an input start like a format.
