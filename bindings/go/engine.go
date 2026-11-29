@@ -180,9 +180,9 @@ func buildEngine(s *engineSettings) (unsafe.Pointer, error) {
 	kind, message := takeError(failure, status)
 	switch kind {
 	case errorConfig:
-		return nil, &ConfigError{Kind: KindConfig, Message: message}
+		return nil, &ConfigError{Kind: ConfigLoad, Message: message}
 	case errorRuleSelection:
-		return nil, &ConfigError{Kind: KindRuleSelection, Message: message}
+		return nil, &ConfigError{Kind: ConfigRuleSelection, Message: message}
 	default:
 		return nil, &LibraryError{Kind: libraryKind(kind), Op: "create engine", Message: message}
 	}

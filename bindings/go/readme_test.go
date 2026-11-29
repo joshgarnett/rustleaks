@@ -159,7 +159,7 @@ func TestReadmeNamesEveryOptionAndError(t *testing.T) {
 			}
 		}
 	}
-	wanted := regexp.MustCompile(`^(With[A-Z]|Err[A-Z]|Budget[A-Z]|Termination[A-Z]|Library[A-Z]|Kind[A-Z]|Base64[A-Z]|New$|SetLibraryPath$|Unlimited$)|Error$`)
+	wanted := regexp.MustCompile(`^(With[A-Z]|Err[A-Z]|Budget[A-Z]|Termination[A-Z]|Library[A-Z]|Config[A-Z]|Base64[A-Z]|New$|SetLibraryPath$|Unlimited$)|Error$`)
 	checked := 0
 	for _, name := range names {
 		if !token.IsExported(name) || !wanted.MatchString(name) {

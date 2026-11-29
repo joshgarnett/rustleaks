@@ -210,11 +210,11 @@ func checkCorpusError(t *testing.T, method string, err error, want string) {
 	var incomplete *IncompleteError
 	switch want {
 	case "config":
-		if !errors.As(err, &config) || config.Kind != KindConfig {
+		if !errors.As(err, &config) || config.Kind != ConfigLoad {
 			t.Fatalf("%s: error %v, want a config error", method, err)
 		}
 	case "rule_selection":
-		if !errors.As(err, &config) || config.Kind != KindRuleSelection {
+		if !errors.As(err, &config) || config.Kind != ConfigRuleSelection {
 			t.Fatalf("%s: error %v, want a rule selection error", method, err)
 		}
 	case "input_too_large":

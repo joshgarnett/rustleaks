@@ -170,7 +170,7 @@ func (s *scanSettings) err() error { return errors.Join(s.detection.errs...) }
 // format instead of the built-in rules. A configuration with
 // [extend] useDefault = true keeps the built-in rules and adds its own. A
 // configuration with [extend] path fails with a [*ConfigError] of kind
-// [KindConfig], because the package reads no files, and so does one that is
+// [ConfigLoad], because the package reads no files, and so does one that is
 // not valid TOML or has a pattern that does not compile. An empty
 // configuration builds an engine with no rules, which finds nothing. The
 // bytes are copied.
@@ -184,7 +184,7 @@ func WithConfig(toml []byte) Option {
 // WithRules keeps only the named rules for findings, like the --enable-rule
 // flag of the rustleaks command. A rule that a kept rule needs through
 // [[rules.required]] stays, but does not report findings. An unknown ID
-// makes [New] fail with a [*ConfigError] of kind [KindRuleSelection]. Several
+// makes [New] fail with a [*ConfigError] of kind [ConfigRuleSelection]. Several
 // WithRules options add up.
 func WithRules(ids ...string) Option {
 	ids = append([]string(nil), ids...)

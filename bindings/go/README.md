@@ -358,7 +358,7 @@ for how budgets behave in the engine.
 
 | Error | When |
 | --- | --- |
-| `*ConfigError` | `New` could not load the configuration (`KindConfig`), or a rule ID does not exist or `WithRules` names more than 4,096 IDs (`KindRuleSelection`). `Kind` is a `ConfigErrorKind`. `Message` is the full message from the engine and can quote configuration text. |
+| `*ConfigError` | `New` could not load the configuration (`ConfigLoad`), or a rule ID does not exist or `WithRules` names more than 4,096 IDs (`ConfigRuleSelection`). `Kind` is a `ConfigErrorKind`. `Message` is the full message from the engine and can quote configuration text. |
 | `*IncompleteError` | A scan stopped early. `Termination` says why: `TerminationCancelled`, `TerminationDeadline`, `TerminationBudget` or `TerminationOther`. For a budget, `Budget`, `Limit`, `Consumed` and `Requested` say which budget ran out, its limit, what the scan used and what the next step asked for. `Usage` is what the scan used. |
 | `*InputTooLargeError` | The input is longer than the input limit. `Size` is the input length and `Limit` the limit, both in bytes. It wraps `ErrInputTooLarge`, so `errors.Is(err, rustleaks.ErrInputTooLarge)` is true. |
 | `ErrClosed` | The engine is closed, or the process is a child that a fork made from a process with engines. |

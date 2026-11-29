@@ -43,21 +43,21 @@ func (e *InputTooLargeError) Unwrap() error { return ErrInputTooLarge }
 type ConfigErrorKind int
 
 const (
-	// KindConfig means the configuration could not be loaded, for example
+	// ConfigLoad means the configuration could not be loaded, for example
 	// because it is not valid TOML, a pattern does not compile, or it uses
 	// [extend] path.
-	KindConfig ConfigErrorKind = iota + 1
-	// KindRuleSelection means a rule ID given to [WithRules] does not
+	ConfigLoad ConfigErrorKind = iota + 1
+	// ConfigRuleSelection means a rule ID given to [WithRules] does not
 	// exist, or the selection is over a limit.
-	KindRuleSelection
+	ConfigRuleSelection
 )
 
 // String returns the kind name.
 func (k ConfigErrorKind) String() string {
 	switch k {
-	case KindConfig:
+	case ConfigLoad:
 		return "config"
-	case KindRuleSelection:
+	case ConfigRuleSelection:
 		return "rule selection"
 	default:
 		return "ConfigErrorKind(" + strconv.Itoa(int(k)) + ")"
