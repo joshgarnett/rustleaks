@@ -814,19 +814,13 @@ fn parse_hunk(
     cancellation: &dyn Cancellation,
 ) -> PatchResult<(ParsedHunk, usize)> {
     let header = trim_line(lines[start]);
-    let plus = header
-        .windows(2)
-        .position(|window| window == b" +")
-        .ok_or_else(|| {
-            PatchError::Invalid("invalid Git hunk header: missing new range".to_owned())
-        })?;
+    let plus = memchr::memmem::find(header, b" +").ok_or_else(|| {
+        PatchError::Invalid("invalid Git hunk header: missing new range".to_owned())
+    })?;
     let range = &header[plus + 2..];
-    let end = range
-        .windows(3)
-        .position(|window| window == b" @@")
-        .ok_or_else(|| {
-            PatchError::Invalid("invalid Git hunk header: missing range terminator".to_owned())
-        })?;
+    let end = memchr::memmem::find(range, b" @@").ok_or_else(|| {
+        PatchError::Invalid("invalid Git hunk header: missing range terminator".to_owned())
+    })?;
     let range = &range[..end];
     let comma = range.iter().position(|byte| *byte == b',');
     let new_position =

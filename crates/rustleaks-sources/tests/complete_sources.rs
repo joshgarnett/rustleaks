@@ -1431,7 +1431,6 @@ mod excluded_archive_members {
 #[cfg(feature = "archives")]
 mod exact_leaf_exclusions {
     use super::*;
-    use rustleaks_core::model::ByteText;
     use rustleaks_sources::{ArchiveLimits, ArchiveOptions, ArchiveSource};
     use sevenz_seeds::{Member, Method, archive};
 

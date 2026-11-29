@@ -973,9 +973,8 @@ mod tests {
     }
 
     fn boundary_buffer(input: &[u8], nominal: usize, maximum: usize) -> Vec<u8> {
-        let reader: Box<dyn SourceReader> = Box::new(StandardReader(std::io::Cursor::new(
-            input[nominal..].to_vec(),
-        )));
+        let reader: Box<dyn SourceReader> =
+            Box::new(StandardReader(io::Cursor::new(input[nominal..].to_vec())));
         let mut reader = BufferedSourceReader::new(reader);
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(nominal).expect("small buffer");
@@ -1019,7 +1018,7 @@ mod tests {
     #[test]
     fn hard_ceiling_is_exact() {
         let input = vec![b'a'; DEFAULT_CHUNK_SIZE + MAX_BOUNDARY_READ_AHEAD + 1];
-        let actual = fragments(FileSource::new(std::io::Cursor::new(input), "input"));
+        let actual = fragments(FileSource::new(io::Cursor::new(input), "input"));
         assert_eq!(actual[0].content().len(), 125_000);
         assert_eq!(actual[1].content().len(), 1);
         assert_eq!(actual[0].start_line(), 1);
@@ -1033,7 +1032,7 @@ mod tests {
         input.extend(std::iter::repeat_n(b'x', MAX_BOUNDARY_READ_AHEAD));
         input.push(b'c');
         let actual = fragments(FileSource::with_options(
-            std::io::Cursor::new(input),
+            io::Cursor::new(input),
             "input",
             options,
         ));
@@ -1049,7 +1048,7 @@ mod tests {
         input.extend_from_slice(b"%PDF remainder");
         let options = FileOptions::new(BUFFERED_READER_CAPACITY).expect("positive");
         let actual = fragments(FileSource::with_options(
-            std::io::Cursor::new(input),
+            io::Cursor::new(input),
             "input",
             options,
         ));
@@ -1108,7 +1107,7 @@ mod tests {
         // bytes. Each later read returns only that leftover, then appends
         // 25,000 more, so later fragments are 28,672 bytes.
         let input = vec![b'a'; 125_000 + 3 * 28_672 + 5];
-        let actual = fragments(FileSource::new(std::io::Cursor::new(input), "input"));
+        let actual = fragments(FileSource::new(io::Cursor::new(input), "input"));
         let lengths = actual
             .iter()
             .map(|fragment| fragment.content().len())

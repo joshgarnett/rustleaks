@@ -1119,10 +1119,6 @@ impl Default for SourceRunner {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Condvar};
-    use std::time::Duration;
-
     use rustleaks_core::config::ConfigLoader;
     use rustleaks_core::session::Baseline;
 

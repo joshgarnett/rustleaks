@@ -512,9 +512,7 @@ impl DirectorySource {
         let logical = self.logical_path(path);
         config.source_path_allowed(
             logical.normalized().as_bytes(),
-            logical
-                .windows_original()
-                .map(rustleaks_core::model::ByteText::as_bytes),
+            logical.windows_original().map(ByteText::as_bytes),
         )
     }
 
