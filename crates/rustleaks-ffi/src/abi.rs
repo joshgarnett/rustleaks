@@ -219,6 +219,18 @@ pub struct RuleView {
     pub keyword_count: usize,
 }
 
+impl RuleView {
+    /// The view of a rule with no text, tags or keywords.
+    pub const EMPTY: Self = Self {
+        id: Bytes::EMPTY,
+        description: Bytes::EMPTY,
+        tags: std::ptr::null(),
+        tag_count: 0,
+        keywords: std::ptr::null(),
+        keyword_count: 0,
+    };
+}
+
 /// One finding of a result.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

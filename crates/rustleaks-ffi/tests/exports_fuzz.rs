@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 //! Replays the `exports` fuzz seeds, and short generated inputs, through the
 //! same harness that the fuzz target runs.
 

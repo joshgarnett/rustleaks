@@ -3,7 +3,7 @@
 //! struct fields whose C layout equals the Rust layout.
 
 use std::collections::BTreeMap;
-use std::mem::{offset_of, size_of};
+use std::mem::offset_of;
 
 use crate::abi::{self, Bytes, FindingView, RuleView, ScanArgs, StatusView};
 

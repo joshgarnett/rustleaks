@@ -3,14 +3,38 @@
 // Reads the result buffer of the Node addon, as described in
 // src/node/pack.rs. The tests use it; the package has its own reader.
 
+// The slot numbers of the layout. src/node/pack.rs owns them: these are
+// its HEADER_SLOTS, RECORD_SLOTS, H_* and R_* constants.
 const HEADER = 20;
 const RECORD = 20;
+const H_FORMAT = 0;
+const H_TERMINATION = 1;
+const H_BUDGET = 2;
+const H_LIMIT = 3;
+const H_CONSUMED = 4;
+const H_REQUESTED = 5;
+const H_USAGE = 6;
+const H_FINDINGS = 12;
+const H_STRINGS = 13;
+const H_BYTES_OFFSET = 15;
+const H_REQUIRED = 17;
+const R_RULE_ID = 0;
+const R_DESCRIPTION = 1;
+const R_TAG_START = 2;
+const R_TAG_COUNT = 3;
+const R_SECRET = 4;
+const R_MATCH = 6;
+const R_LINE = 8;
+const R_LOCATION = 10;
+const R_SECRET_RANGE = 14;
+const R_MATCH_RANGE = 16;
+const R_ENTROPY = 18;
 
 function read(buffer) {
   const header = new Float64Array(buffer, 0, HEADER);
-  const findings = header[12];
-  const strings = header[13];
-  const bytesOffset = header[15];
+  const findings = header[H_FINDINGS];
+  const strings = header[H_STRINGS];
+  const bytesOffset = header[H_BYTES_OFFSET];
   const slots = new Float64Array(buffer, 0, bytesOffset / 8);
   const bytes = new Uint8Array(buffer, bytesOffset);
   const decoder = new TextDecoder();
@@ -24,33 +48,35 @@ function read(buffer) {
   const list = [];
   for (let index = 0; index < findings; index += 1) {
     const at = records + RECORD * index;
-    const range = (slot) => (slots[at + slot] < 0 ? null : [slots[at + slot], slots[at + slot + 1]]);
+    const slot = (offset) => slots[at + offset];
+    const range = (offset) => (slot(offset) < 0 ? null : [slot(offset), slot(offset + 1)]);
+    const tagStart = tags + slot(R_TAG_START);
     list.push({
-      ruleId: table[slots[at]],
-      description: table[slots[at + 1]],
-      tags: Array.from(slots.subarray(tags + slots[at + 2], tags + slots[at + 2] + slots[at + 3]), (tag) => table[tag]),
-      secret: text(slots[at + 4], slots[at + 5]),
-      match: text(slots[at + 6], slots[at + 7]),
-      line: text(slots[at + 8], slots[at + 9]),
-      lineOffset: slots[at + 8],
-      startLine: slots[at + 10],
-      endLine: slots[at + 11],
-      startColumn: slots[at + 12],
-      endColumn: slots[at + 13],
-      secretRange: range(14),
-      matchRange: range(16),
-      entropy: slots[at + 18],
+      ruleId: table[slot(R_RULE_ID)],
+      description: table[slot(R_DESCRIPTION)],
+      tags: Array.from(slots.subarray(tagStart, tagStart + slot(R_TAG_COUNT)), (tag) => table[tag]),
+      secret: text(slot(R_SECRET), slot(R_SECRET + 1)),
+      match: text(slot(R_MATCH), slot(R_MATCH + 1)),
+      line: text(slot(R_LINE), slot(R_LINE + 1)),
+      lineOffset: slot(R_LINE),
+      startLine: slot(R_LOCATION),
+      endLine: slot(R_LOCATION + 1),
+      startColumn: slot(R_LOCATION + 2),
+      endColumn: slot(R_LOCATION + 3),
+      secretRange: range(R_SECRET_RANGE),
+      matchRange: range(R_MATCH_RANGE),
+      entropy: slot(R_ENTROPY),
     });
   }
   return {
-    format: header[0],
-    termination: header[1],
-    budget: header[2],
-    limit: header[3],
-    consumed: header[4],
-    requested: header[5],
-    usage: Array.from(header.subarray(6, 12)),
-    required: header[17],
+    format: header[H_FORMAT],
+    termination: header[H_TERMINATION],
+    budget: header[H_BUDGET],
+    limit: header[H_LIMIT],
+    consumed: header[H_CONSUMED],
+    requested: header[H_REQUESTED],
+    usage: Array.from(header.subarray(H_USAGE, H_USAGE + 6)),
+    required: header[H_REQUIRED],
     findings: list,
   };
 }

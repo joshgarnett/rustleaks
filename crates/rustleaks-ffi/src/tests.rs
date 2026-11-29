@@ -109,14 +109,7 @@ fn null_handles_and_out_pointers_are_invalid_arguments() {
     let mut count = 0_usize;
     let mut status_view = StatusView::default();
     let mut finding_view = empty_finding_view();
-    let mut rule_view = RuleView {
-        id: crate::abi::Bytes::EMPTY,
-        description: crate::abi::Bytes::EMPTY,
-        tags: ptr::null(),
-        tag_count: 0,
-        keywords: ptr::null(),
-        keyword_count: 0,
-    };
+    let mut rule_view = RuleView::EMPTY;
     let mut kind = 0;
     let mut text = ptr::null();
     let mut len = 0;

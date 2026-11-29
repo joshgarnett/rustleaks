@@ -194,7 +194,7 @@ pub fn engine_settings(slots: &[f64]) -> Result<EngineSettings, FfiError> {
 /// # Errors
 ///
 /// Returns `ERROR_INVALID_ARGUMENT` for a path over
-/// [`crate::handles::MAX_PATH_BYTES`], a wrong slot count or value, or a
+/// [`crate::abi::MAX_PATH_BYTES`], a wrong slot count or value, or a
 /// negative or `NaN` time.
 pub fn scan_request<'a>(
     path: &'a [u8],
@@ -273,8 +273,7 @@ fn nanoseconds(ms: f64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::abi::ERROR_INVALID_ARGUMENT;
-    use crate::handles::MAX_PATH_BYTES;
+    use crate::abi::MAX_PATH_BYTES;
 
     fn unset<const N: usize>() -> [f64; N] {
         [f64::NAN; N]
@@ -291,7 +290,7 @@ mod tests {
                 .unwrap();
             options
         };
-        assert_eq!(format!("{:?}", settings.options), format!("{defaults:?}"));
+        assert_eq!(settings.options, defaults);
     }
 
     #[test]
@@ -320,7 +319,7 @@ mod tests {
         expected
             .set_bool(OPTION_SCAN_ON_CALLER_THREAD, true)
             .unwrap();
-        assert_eq!(format!("{:?}", settings.options), format!("{expected:?}"));
+        assert_eq!(settings.options, expected);
         assert_eq!(settings.max_result_bytes, 9);
 
         slots[4..10].fill(f64::INFINITY);
@@ -332,7 +331,7 @@ mod tests {
             expected.set_u64(key, UNLIMITED).unwrap();
         }
         expected.set_u64(OPTION_MAX_INPUT_BYTES, UNLIMITED).unwrap();
-        assert_eq!(format!("{:?}", settings.options), format!("{expected:?}"));
+        assert_eq!(settings.options, expected);
     }
 
     #[test]
