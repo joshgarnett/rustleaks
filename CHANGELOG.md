@@ -51,6 +51,13 @@ Check these changes before you upgrade:
   `source` field. Match it as `InvalidNativePredicate { .. }`. When the
   regex of a predicate does not compile, `source()` returns the regex
   error.
+- TAR members whose path is in a PAX extended header, such as paths longer
+  than 100 bytes or paths that are not ASCII, are reported under their full
+  path. Python's `tarfile`, bsdtar and Go write such paths. The file path
+  and fingerprint of findings in such members change, so baseline and
+  ignore file entries for them need the new fingerprint. A PAX `size`
+  record sets the size of the member. A GNU long link (`K`) entry holds the
+  target of a link, and is no longer scanned as a file.
 
 - With `--max-archive-depth` above 0, a file whose name contains an
   archive or compressed-file suffix, but whose content does not start like
@@ -65,13 +72,6 @@ Check these changes before you upgrade:
   other bytes follow a stream that ends in them. Other bytes after a longer
   Brotli stream give a decode warning. Before, they were skipped without
   one. See [Archives](docs/user/configuration.md#archives).
-- TAR members whose path is in a PAX extended header, such as paths longer
-  than 100 bytes or paths that are not ASCII, are reported under their full
-  path. Python's `tarfile`, bsdtar and Go write such paths. A PAX `size`
-  record sets the size of the member. The file path and fingerprint of
-  findings in such members change, so baseline and ignore file entries for
-  them need the new fingerprint. GNU long link names are no longer scanned
-  as if they were members.
 - A 7z archive that cannot be read gives a read warning with the system
   error, and a cancelled scan of one stops as cancelled. Before, both gave
   a corrupt archive warning. An LZ4 file that cannot be read also gives a
