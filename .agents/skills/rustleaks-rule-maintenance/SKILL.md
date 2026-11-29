@@ -45,11 +45,9 @@ For each rule behavior, add or find:
 Keep Go regex translation and dependency types private. Do not alter matching
 bytes or offsets in a corpus normalizer.
 
-Any edit to a rule file changes the quality baseline and the performance
-values. Follow [Quality
-corpus](../../../docs/dev/rule-authoring.md#quality-corpus) and [Performance
-values](../../../docs/dev/rule-authoring.md#performance-values). Never change
-a quality label to improve a result.
+Any edit to a rule file changes the quality baseline. Follow [Quality
+corpus](../../../docs/dev/rule-authoring.md#quality-corpus). Never change a
+quality label to improve a result.
 
 ## Check
 

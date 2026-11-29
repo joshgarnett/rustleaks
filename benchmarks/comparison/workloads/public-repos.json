@@ -14,7 +14,7 @@
   "git -C repo symbolic-ref HEAD refs/heads/main",
   "write tree/ from git ls-tree -r -z -l --full-tree COMMIT and git cat-file --batch"
  ],
- "fetch_command": "cargo xtask compare-workloads fetch --cache DIR [--only ID,...] [--mode dir|git|both] [--allow-large]",
+ "fetch_command": "just compare-workloads fetch --cache DIR [--only ID,...] [--mode dir|git|both] [--allow-large]",
  "notes": "Repositories are used for speed only. They carry no labels, and real findings in them are not recorded in this repository. The git path holds only history reachable from the pinned commit, with one ref and no worktree checkout. The dir path holds the exact blob bytes of that commit.",
  "workloads": [
   {

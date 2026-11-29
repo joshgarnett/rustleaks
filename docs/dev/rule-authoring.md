@@ -346,11 +346,8 @@ A change to the Gitleaks-based rules needs normal review, and:
 - for an added allowlist, an update to
   `crates/rustleaks-core/tests/default_rules.rs`, which names the allowlists
   that Rustleaks adds;
-- updates of `DEFAULT_CONFIG_SHA256` in `rustleaks-core` and
-  `DEFAULT_RULES_SHA256` in `xtask`, a regenerated quality baseline (see
-  [Quality corpus](#quality-corpus)), and updated `default-compile` and
-  `gitleaks-compile` performance values (see [Performance
-  values](#performance-values));
+- an update of `DEFAULT_CONFIG_SHA256` in `rustleaks-core` and a
+  regenerated quality baseline (see [Quality corpus](#quality-corpus));
 - an update to
   [Gitleaks-based rules](../user/built-in-rules.md#gitleaks-based-rules)
   when users see the change, and a
@@ -466,14 +463,6 @@ of each rule file. Regenerate it with the `baseline` command above.
 
 Never change a label to improve a detector result. See the
 [quality corpus README](../../testdata/quality-corpus/README.md).
-
-### Performance values
-
-The `default-compile` and `gitleaks-compile` workloads of the benchmark
-runner compile the built-in rules. They check the rule count, the byte
-length and a hash of the rule IDs against values that the runner reads from
-the rule file text at run time, not from the configuration loader. A rule
-file edit needs no update to them. `just test` runs both workloads.
 
 ### Notes for each rule file
 

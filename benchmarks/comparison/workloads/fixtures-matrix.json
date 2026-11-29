@@ -1,7 +1,7 @@
 {
  "schema": "rustleaks-comparison-workloads-v1",
  "set": "fixtures-matrix",
- "build": "cargo xtask compare-workloads matrix --cache DIR",
+ "build": "just compare-workloads matrix --cache DIR",
  "sources": [
   {
    "tool": "gitleaks",

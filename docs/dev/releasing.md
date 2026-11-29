@@ -115,8 +115,6 @@ exists, so a new package, such as a new platform package, first needs a
       `cargo xtask release-artifact notices` and
       `bazelisk run //crates/rustleaks-eval:rustleaks_quality -- baseline`
       (`testdata/quality-corpus/baseline-v1.json`).
-- [ ] `DEFAULT_CONFIG_SHA256` in `rustleaks-core` and `DEFAULT_RULES_SHA256`
-      in `xtask` agree.
 - [ ] The candidate is merged to `main`.
 
 ### 2. Run the local checks
