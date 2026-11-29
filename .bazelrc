@@ -70,6 +70,15 @@ build:release-macos-aarch64 --config=macos-aarch64 --config=release-opt --config
 build:release-windows-x86_64-msvc --config=windows-x86_64-msvc --config=release-opt
 build:release-windows-aarch64-msvc --config=windows-aarch64-msvc --config=release-opt
 
+# Profiling builds for the host use the release settings, so a profiler sees
+# the code that ships, plus line tables, kept from the strip that the opt
+# mode of rules_rust adds, and frame pointers for stack walking. See
+# docs/dev/performance.md.
+build:profiling --config=release-opt --config=release-lto
+build:profiling --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=line-tables-only
+build:profiling --@rules_rust//rust/settings:extra_rustc_flag=-Cstrip=none
+build:profiling --@rules_rust//rust/settings:extra_rustc_flag=-Cforce-frame-pointers=yes
+
 # Binding release libraries and wheels use the release settings of their
 # lane, with one difference: musl lanes build for the musl C platform, so
 # the shared library links the shared musl libc. macOS libraries keep their
