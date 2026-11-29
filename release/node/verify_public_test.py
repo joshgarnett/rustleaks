@@ -102,10 +102,14 @@ class Registry:
         """Entries of (from time, status, body file, seconds taken)."""
         self.routes[url] = [list(entry) for entry in entries]
 
-    def package(self, short, listed_at=START, delay=1, served=None):
-        """Adds a tested tarball and the registry files that match it."""
+    def package(self, short, listed_at=START, delay=1, served=None, change=None, tested_version=VERSION):
+        """Adds a tested tarball and the registry files that match it.
+
+        change, if given, receives the published manifest, the dist-tags and
+        the provenance statement, and may change them before they are
+        served."""
         name = f"@rustleaks/binding-{short}"
-        manifest = {"name": name, "version": VERSION, "os": ["linux"], "cpu": ["x64"], "main": "index.js"}
+        manifest = {"name": name, "version": tested_version, "os": ["linux"], "cpu": ["x64"], "main": "index.js"}
         data = io.BytesIO()
         with tarfile.open(fileobj=data, mode="w:gz") as tar:
             content = json.dumps(manifest).encode()
@@ -124,14 +128,24 @@ class Registry:
             "attestations": {"url": attestations_url, "provenance": {"predicateType": "https://slsa.dev/provenance/v1"}},
         }
         tags = {"latest": "1.2.2", TAG: VERSION}
-        listed = self.file(f"{short}-listed.json", json.dumps({"versions": {VERSION: published}, "dist-tags": tags}).encode())
-        unlisted = self.file(f"{short}-unlisted.json", json.dumps({"versions": {}, "dist-tags": {"latest": "1.2.2"}}).encode())
         workflow = {
             "repository": "https://github.com/joshgarnett/rustleaks",
             "path": ".github/workflows/publish-node.yml",
             "ref": "refs/heads/main",
         }
-        payload = {"predicate": {"buildDefinition": {"externalParameters": {"workflow": workflow}}}}
+        payload = {
+            "subject": [
+                {
+                    "name": f"pkg:npm/%40rustleaks/binding-{short}@{VERSION}",
+                    "digest": {"sha512": hashlib.sha512(data.getvalue()).hexdigest()},
+                }
+            ],
+            "predicate": {"buildDefinition": {"externalParameters": {"workflow": workflow}}},
+        }
+        if change:
+            change(published, tags, payload)
+        listed = self.file(f"{short}-listed.json", json.dumps({"versions": {VERSION: published}, "dist-tags": tags}).encode())
+        unlisted = self.file(f"{short}-unlisted.json", json.dumps({"versions": {}, "dist-tags": {"latest": "1.2.2"}}).encode())
         attestations = {
             "attestations": [
                 {
@@ -293,6 +307,96 @@ class VerifyPublicTest(unittest.TestCase):
         self.assertEqual(requests[-1], {"at": START + 1798, "max_time": 2, "url": f"{REGISTRY}/@rustleaks%2fbinding-a"})
         self.assertEqual(self.slept(), [30] * 58)
         self.assertEqual(self.now(), DEADLINE)
+
+    def assert_fails_at_once(self, message, **package):
+        self.registry.package("a", **package)
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn(message, result.stderr)
+        self.assertEqual(self.slept(), [])
+        return result
+
+    def test_fails_at_once_on_a_tarball_of_another_version(self):
+        self.assert_fails_at_once(f"holds version 1.2.4, not {VERSION}", tested_version="1.2.4")
+        self.assertEqual(self.requests(), [])
+
+    def test_fails_at_once_on_another_integrity(self):
+        def change(published, tags, payload):
+            published["dist"]["integrity"] = "sha512-other\x1b[2J"
+
+        result = self.assert_fails_at_once("the registry has integrity sha512-other?[2J", change=change)
+        # A registry value in a message has its control characters replaced.
+        self.assertNotIn("\x1b", result.stderr)
+
+    def test_fails_at_once_on_other_install_fields(self):
+        def change(published, tags, payload):
+            published["cpu"] = ["arm64"]
+
+        self.assert_fails_at_once("the registry manifest differs from the tarball package.json", change=change)
+
+    def test_fails_at_once_when_latest_names_a_pre_release(self):
+        def change(published, tags, payload):
+            tags["latest"] = VERSION
+
+        self.assert_fails_at_once(f"dist-tag latest names the pre-release {VERSION}", change=change)
+
+    def test_fails_at_once_without_provenance(self):
+        def change(published, tags, payload):
+            del published["dist"]["attestations"]["provenance"]
+
+        self.assert_fails_at_once("the registry lists no npm provenance", change=change)
+
+    def test_fails_at_once_on_attestations_off_the_registry(self):
+        def change(published, tags, payload):
+            published["dist"]["attestations"]["url"] = "https://example.invalid/attestations"
+
+        self.assert_fails_at_once("the attestation URL https://example.invalid/attestations is not on", change=change)
+
+    def test_fails_at_once_on_provenance_from_another_workflow(self):
+        for field, value in [
+            ("ref", "refs/heads/other"),
+            ("path", ".github/workflows/other.yml"),
+            ("repository", "https://github.com/someone/rustleaks"),
+        ]:
+            with self.subTest(field=field):
+                self.registry = Registry(self.temp.name)
+
+                def change(published, tags, payload):
+                    payload["predicate"]["buildDefinition"]["externalParameters"]["workflow"][field] = value
+
+                self.assert_fails_at_once("the npm provenance names the workflows", change=change)
+
+    def test_fails_at_once_on_provenance_of_other_bytes(self):
+        def change(published, tags, payload):
+            payload["subject"][0]["digest"]["sha512"] = hashlib.sha512(b"other bytes").hexdigest()
+
+        self.assert_fails_at_once("the npm provenance names the subjects", change=change)
+
+    def test_fails_at_once_on_provenance_of_two_subjects(self):
+        def change(published, tags, payload):
+            payload["subject"].append(dict(payload["subject"][0]))
+
+        self.assert_fails_at_once("the npm provenance names the subjects", change=change)
+
+    def test_registry_text_cannot_act_as_a_workflow_command(self):
+        # The document fails once with a body that holds a workflow command,
+        # then answers.
+        self.registry.package("a")
+        failure = self.registry.file("failure.txt", b"::error::from the registry\nsecond line\n")
+        listed = os.path.join(self.temp.name, "a-listed.json")
+        self.registry.route(f"{REGISTRY}/@rustleaks%2fbinding-a", (START, 503, failure, 1), (START + 1, 200, listed, 1))
+        self.env["GITHUB_ACTIONS"] = "true"
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertRegex(lines[0], r"^::stop-commands::[0-9a-f]{32}$")
+        resume = lines[0].removeprefix("::stop-commands::")
+        self.assertEqual(lines[-1], f"::{resume}::")
+        self.assertIn("@rustleaks/binding-a: HTTP 503", lines)
+        self.assertIn("| ::error::from the registry", lines)
+        self.assertIn("| second line", lines)
+        self.assertEqual([line for line in lines[1:-1] if line.startswith("::")], [])
+
 
 if __name__ == "__main__":
     unittest.main()

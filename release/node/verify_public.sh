@@ -16,7 +16,8 @@
 # - the dist-tag TAG to name the version, and `latest` never to name a
 #   pre-release;
 # - npm provenance whose workflow is publish-node.yml of
-#   joshgarnett/rustleaks on refs/heads/main; and
+#   joshgarnett/rustleaks on refs/heads/main, and whose one subject is the
+#   tested tarball's SHA-512; and
 # - the public tarball URL to serve the tested bytes.
 #
 # A version that is not listed yet, or a tarball URL that does not answer
@@ -31,7 +32,8 @@
 # while the script runs. The script only reads, so a rerun is safe.
 #
 # verify_public_test.py runs the script with its own curl, date and sleep
-# first on PATH, to check the deadline without a network.
+# first on PATH, to check each of these rules and the deadline without a
+# network.
 
 set -euo pipefail
 
@@ -43,17 +45,16 @@ if [[ "$#" -eq 0 ]]; then
   exit 2
 fi
 
-work=''
-trap 'if [[ -n "${work}" ]]; then rm -rf "${work}"; fi' EXIT
-work="$(mktemp -d)"
 # Text from the registry cannot start a workflow command: commands stay off
 # until the script ends.
+resume=''
 if [[ "${GITHUB_ACTIONS:-}" = true ]]; then
   resume="$(openssl rand -hex 16)"
+fi
+work="$(mktemp -d)"
+trap 'rm -rf "${work}"; if [[ -n "${resume}" ]]; then echo "::${resume}::"; fi' EXIT
+if [[ -n "${resume}" ]]; then
   echo "::stop-commands::${resume}"
-  trap 'rm -rf "${work}"; echo "::${resume}::"' EXIT
-else
-  trap 'rm -rf "${work}"' EXIT
 fi
 registry=https://registry.npmjs.org
 curl_flags=(--globoff --silent --show-error --user-agent rustleaks-release-verifier/0.1
@@ -117,8 +118,14 @@ while true; do
     fi
     manifest="$(tar -xOzf "${tarball}" package/package.json)"
     name="$(jq -r '.name' <<<"${manifest}")"
-    test "$(jq -r '.version' <<<"${manifest}")" = "${version}"
+    tested_version="$(jq -r '.version' <<<"${manifest}")"
+    if [[ "${tested_version}" != "${version}" ]]; then
+      printf '%s: the tarball holds version %s, not %s\n' "${tarball}" "$(shown "${tested_version}")" "${version}" >&2
+      exit 1
+    fi
     expected="sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 | tr -d '\n')"
+    # The SHA-512 of the tarball in hex, as the provenance names it.
+    digest="$(openssl dgst -sha512 -binary "${tarball}" | od -An -v -tx1 | tr -d ' \n')"
     document="${work}/document.json"
     request "${document}" --header 'Accept: application/json' "${registry}/${name/\//%2f}"
     if [[ "${status}" != 200 ]]; then
@@ -182,6 +189,16 @@ while true; do
     if [[ "${workflow}" != "${expected_workflow}" ]]; then
       printf '%s@%s: the npm provenance names the workflows %s, not %s\n' \
         "${name}" "${version}" "$(shown "${workflow}")" "${expected_workflow}" >&2
+      exit 1
+    fi
+    # Its one subject is the tested tarball, by SHA-512.
+    subjects="$(jq -c '[.attestations[]
+      | select(.predicateType == "https://slsa.dev/provenance/v1")
+      | .bundle.dsseEnvelope.payload | @base64d | fromjson
+      | .subject[] | .digest.sha512]' "${attestations}")" || subjects=unreadable
+    if [[ "${subjects}" != "[\"${digest}\"]" ]]; then
+      printf '%s@%s: the npm provenance names the subjects %s, not the tested tarball %s\n' \
+        "${name}" "${version}" "$(shown "${subjects}")" "${digest}" >&2
       exit 1
     fi
     url="$(jq -r '.dist.tarball' <<<"${published}")"
