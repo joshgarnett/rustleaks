@@ -2212,13 +2212,13 @@ fn validate_setup_toolchains(setup: &str, rust_toolchain: &str) -> Result<(), St
             "setup action must install the toolchain of rust-toolchain.toml with {stable:?}"
         ));
     }
-    let nightly = format!("    default: {}\n", crate::FUZZ_TOOLCHAIN);
-    if crate::FUZZ_TOOLCHAIN != crate::security::MIRI_TOOLCHAIN
+    let nightly = format!("    default: {}\n", crate::fuzzing::FUZZ_TOOLCHAIN);
+    if crate::fuzzing::FUZZ_TOOLCHAIN != crate::security::MIRI_TOOLCHAIN
         || setup.matches(&nightly).count() != 1
     {
         return Err(format!(
             "setup action and xtask must name one nightly toolchain, {}",
-            crate::FUZZ_TOOLCHAIN
+            crate::fuzzing::FUZZ_TOOLCHAIN
         ));
     }
     Ok(())
@@ -2544,7 +2544,7 @@ mod tests {
         let newer = rust_toolchain.replace("1.95.0", "1.96.0");
         assert!(super::validate_setup_toolchains(&source, &newer).is_err());
         let nightly = source.replace(
-            &format!("default: {}", crate::FUZZ_TOOLCHAIN),
+            &format!("default: {}", crate::fuzzing::FUZZ_TOOLCHAIN),
             "default: nightly-2026-01-01",
         );
         assert!(super::validate_setup_toolchains(&nightly, rust_toolchain).is_err());
