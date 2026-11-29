@@ -70,8 +70,9 @@ To run only this crate's targets, from the repository root:
 just fuzz run --targets exports,node_options,node_pack --output /private/tmp/rustleaks-ffi-fuzz-run
 ```
 
-The output folder must be new and outside the checkout. Treat crash inputs
-and diagnostics as sensitive. `just fuzz-build` and `just fuzz-smoke` cover
-every fuzz target. See
-[Fuzzing](../../../docs/dev/security-checks.md#fuzzing) for replay,
-minimizing and corpus promotion.
+Run campaigns only with `just fuzz`, never with `cargo fuzz` directly.
+[Fuzzing](../../../docs/dev/security-checks.md#fuzzing) owns the rules for
+the output folder and crash data, and describes replay, minimizing and
+corpus promotion. `just fuzz-build` and `just fuzz-smoke` cover every fuzz
+target. For inputs above these limits, see the [larger structured
+tests](../../../docs/dev/security-checks.md#larger-structured-tests).

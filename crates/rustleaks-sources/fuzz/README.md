@@ -121,13 +121,11 @@ just fuzz run --targets archive,reader_schedule,git_patch \
   --output /private/tmp/rustleaks-source-fuzz-run
 ```
 
-The archive and framed seeds are generated automatically. Do not run an
-unreviewed pull request corpus through a trusted cache.
-The output folder must be new and outside the checkout. Treat crash inputs
-and diagnostics as sensitive. Direct `cargo fuzz` commands print raw crash
-bytes, so use `just fuzz`. `just fuzz-build` and `just fuzz-smoke` cover
-every fuzz target in the four crates. See
-[Fuzzing](../../../docs/dev/security-checks.md#fuzzing) for replay,
-minimizing and corpus promotion.
-For inputs above these limits, see the [larger structured
+The archive and framed seeds are generated automatically.
+
+Run campaigns only with `just fuzz`, never with `cargo fuzz` directly.
+[Fuzzing](../../../docs/dev/security-checks.md#fuzzing) owns the rules for
+the output folder and crash data, and describes replay, minimizing and
+corpus promotion. `just fuzz-build` and `just fuzz-smoke` cover every fuzz
+target. For inputs above these limits, see the [larger structured
 tests](../../../docs/dev/security-checks.md#larger-structured-tests).
