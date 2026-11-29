@@ -124,8 +124,8 @@ Check these changes before you upgrade:
   could let the Node.js package accept more workers than Node's thread
   pool had. The package now never reads a larger pool size than libuv.
 - On Windows, when no loaded module exports every Node-API function that
-  the Node.js addon needs, the error names a missing function of the
-  module that exports the most of them.
+  the Node.js addon needs, the error names a missing function of the first
+  module that exports any of them, not of an executable that exports none.
 - The npm packages of a stable release older than the version that the
   `latest` dist-tag names are published with the dist-tag
   `latest-MAJOR.MINOR`, such as `latest-0.3`, so `npm install rustleaks`

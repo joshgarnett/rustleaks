@@ -186,12 +186,15 @@ macro_rules! node_api {
         /// executable, or else `node.dll` or `libnode.dll` when the process
         /// loaded one of them already, as a host that embeds Node as a DLL
         /// does. It loads no module. When no module has every function, it
-        /// stores what the module with the most of them has and returns the
-        /// name of the first function missing there, which the addon then
-        /// registers as `missingNodeApi`.
+        /// stores what the first module that exports any of them has, or
+        /// else what the first module has, and returns the name of the
+        /// first function missing there, which the addon then registers as
+        /// `missingNodeApi`. An executable that embeds Node as a DLL
+        /// exports none of them, so its missing name would not help.
         #[cfg(windows)]
         pub fn resolve() -> Result<(), &'static str> {
-            let loaded = HOST_MODULES.into_iter().filter_map(|name| {
+            let mut first: Option<(*mut c_void, usize, &'static str)> = None;
+            for name in HOST_MODULES {
                 // SAFETY: a null name asks for the executable of the
                 // process, and a name, a NUL-terminated UTF-16 string, asks
                 // only for a DLL that the process loaded already. A module
@@ -201,16 +204,23 @@ macro_rules! node_api {
                 let module = unsafe {
                     GetModuleHandleW(name.map_or(std::ptr::null(), <[u16]>::as_ptr))
                 };
-                (!module.is_null()).then(|| {
-                    let (found, missing) = exported(module);
-                    (module, found, missing)
-                })
-            });
-            let Some((module, missing)) = super::best_module(loaded) else {
+                if module.is_null() {
+                    continue;
+                }
+                let (found, missing) = exported(module);
+                let Some(missing) = missing else {
+                    store(module);
+                    return Ok(());
+                };
+                if first.is_none_or(|(_, kept, _)| kept == 0 && found > 0) {
+                    first = Some((module, found, missing));
+                }
+            }
+            let Some((module, _, missing)) = first else {
                 return Err("GetModuleHandleW");
             };
             store(module);
-            missing.map_or(Ok(()), Err)
+            Err(missing)
         }
 
         /// How many Node-API functions `module` exports, and the first one
