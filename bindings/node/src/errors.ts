@@ -53,23 +53,6 @@ export type RustleaksErrorCode =
   | "ERR_RUSTLEAKS_TEXT_ENCODING"
   | "ERR_RUSTLEAKS_TIMEOUT";
 
-// The code of each class, and the termination of each IncompleteScanError
-// class, filled in at the end of this file. The constructors look them up
-// from new.target, so no constructor takes them as arguments. A subclass
-// that a program defines gets the values of the nearest class here.
-const CODES = new Map<object, RustleaksErrorCode>();
-const TERMINATIONS = new Map<object, Termination>();
-
-function classValue<T>(table: ReadonlyMap<object, T>, target: object, fallback: T): T {
-  for (let current: object | null = target; current !== null; current = Object.getPrototypeOf(current) as object | null) {
-    const value = table.get(current);
-    if (value !== undefined) {
-      return value;
-    }
-  }
-  return fallback;
-}
-
 /**
  * The base class of every error of the package. Wrong argument types reject
  * with `TypeError` and bad values with `RangeError`; those are not
@@ -77,8 +60,12 @@ function classValue<T>(table: ReadonlyMap<object, T>, target: object, fallback: 
  * when two copies of the package can be loaded, as under some test runners.
  */
 export class RustleaksError extends Error {
-  /** The stable code of the error's class; see {@link RustleaksErrorCode}. */
-  readonly code: RustleaksErrorCode;
+  /**
+   * The stable code of the error's class; see {@link RustleaksErrorCode}.
+   * A subclass that a program defines has the code of the nearest class of
+   * the package.
+   */
+  readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS";
 
   /**
    * Builds an error with a message. Its `code` is the code of its class.
@@ -87,7 +74,6 @@ export class RustleaksError extends Error {
    */
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
-    this.code = classValue(CODES, new.target, "ERR_RUSTLEAKS");
   }
 }
 Object.defineProperty(RustleaksError.prototype, BRAND, { value: true });
@@ -112,6 +98,7 @@ export interface ConfigErrorDetails {
  * text.
  */
 export class ConfigError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_CONFIG";
   /** The kind; see {@link ConfigErrorKind}. */
   readonly kind: ConfigErrorKind;
 
@@ -132,6 +119,7 @@ export interface InputTooLargeErrorDetails {
 
 /** The input is longer than the engine's `maxInputBytes`. */
 export class InputTooLargeError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_INPUT_TOO_LARGE";
   /** The input length in bytes; for text, its UTF-8 length. */
   readonly size: number;
   /** The engine's `maxInputBytes`. */
@@ -159,6 +147,7 @@ export interface ResultTooLargeErrorDetails {
  * or lower `budget.findingRecords` or `budget.findingPayloadBytes`.
  */
 export class ResultTooLargeError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_RESULT_TOO_LARGE";
   /** The engine's `maxResultBytes`. */
   readonly limit: number;
   /** What the scan used. */
@@ -178,6 +167,8 @@ export class ResultTooLargeError extends RustleaksError {
  * reject with it.
  */
 export class BusyError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_BUSY";
+
   /** Builds a `BusyError` with code `ERR_RUSTLEAKS_BUSY`. */
   constructor(message: string) {
     super(message);
@@ -186,6 +177,8 @@ export class BusyError extends RustleaksError {
 
 /** The engine is closed. */
 export class ClosedError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_CLOSED";
+
   /** Builds a `ClosedError` with code `ERR_RUSTLEAKS_CLOSED`. */
   constructor(message: string) {
     super(message);
@@ -211,6 +204,7 @@ export interface TextEncodingErrorDetails {
  * and the index, never the text.
  */
 export class TextEncodingError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_TEXT_ENCODING";
   /**
    * The argument or option that holds the text: `"input"`, `"path"`,
    * `"config"` or `"rules[N]"` for the rule ID at index N.
@@ -242,6 +236,7 @@ export interface LibraryErrorDetails {
  * The message says what to do. See the troubleshooting table of the guide.
  */
 export class LibraryError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_LIBRARY";
   /** The kind; see {@link LibraryErrorKind}. */
   readonly kind: LibraryErrorKind;
 
@@ -266,8 +261,9 @@ export interface IncompleteScanErrorDetails {
  * subclasses say why. A scan never returns part of its findings.
  */
 export class IncompleteScanError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_INCOMPLETE";
   /** Why the scan stopped; see {@link Termination}. */
-  readonly termination: Termination;
+  readonly termination: Termination = "other";
   /** What the scan used before it stopped. All 0 for a scan that never started. */
   readonly usage: Usage;
 
@@ -278,7 +274,6 @@ export class IncompleteScanError extends RustleaksError {
    */
   constructor(message: string, details: IncompleteScanErrorDetails) {
     super(message, "cause" in details ? { cause: details.cause } : undefined);
-    this.termination = classValue(TERMINATIONS, new.target, "other");
     this.usage = details.usage;
   }
 }
@@ -288,6 +283,9 @@ export class IncompleteScanError extends RustleaksError {
  * Node APIs, and `cause` is `signal.reason`.
  */
 export class ScanCancelledError extends IncompleteScanError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_CANCELLED";
+  override readonly termination: Termination = "cancelled";
+
   /**
    * Builds a `ScanCancelledError` with code `ERR_RUSTLEAKS_CANCELLED` and
    * termination `"cancelled"`.
@@ -302,6 +300,9 @@ export class ScanCancelledError extends IncompleteScanError {
  * `"TimeoutError"`.
  */
 export class ScanTimeoutError extends IncompleteScanError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_TIMEOUT";
+  override readonly termination: Termination = "timeout";
+
   /**
    * Builds a `ScanTimeoutError` with code `ERR_RUSTLEAKS_TIMEOUT` and
    * termination `"timeout"`.
@@ -325,6 +326,8 @@ export interface BudgetExceededErrorDetails extends IncompleteScanErrorDetails {
 
 /** A {@link Budget} ran out. */
 export class BudgetExceededError extends IncompleteScanError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_BUDGET";
+  override readonly termination: Termination = "budget";
   /** The budget that ran out. */
   readonly budget: BudgetName;
   /** Its limit, inclusive. */
@@ -348,25 +351,21 @@ export class BudgetExceededError extends IncompleteScanError {
 }
 
 // Each class names itself, on the prototype so that the name is not an own
-// property of each error, and has its code. A cancelled scan and a timeout
-// use the names that Node gives these errors.
-for (const [constructor, name, code] of [
-  [RustleaksError, "RustleaksError", "ERR_RUSTLEAKS"],
-  [ConfigError, "ConfigError", "ERR_RUSTLEAKS_CONFIG"],
-  [InputTooLargeError, "InputTooLargeError", "ERR_RUSTLEAKS_INPUT_TOO_LARGE"],
-  [ResultTooLargeError, "ResultTooLargeError", "ERR_RUSTLEAKS_RESULT_TOO_LARGE"],
-  [BusyError, "BusyError", "ERR_RUSTLEAKS_BUSY"],
-  [ClosedError, "ClosedError", "ERR_RUSTLEAKS_CLOSED"],
-  [TextEncodingError, "TextEncodingError", "ERR_RUSTLEAKS_TEXT_ENCODING"],
-  [LibraryError, "LibraryError", "ERR_RUSTLEAKS_LIBRARY"],
-  [IncompleteScanError, "IncompleteScanError", "ERR_RUSTLEAKS_INCOMPLETE"],
-  [ScanCancelledError, "AbortError", "ERR_RUSTLEAKS_CANCELLED"],
-  [ScanTimeoutError, "TimeoutError", "ERR_RUSTLEAKS_TIMEOUT"],
-  [BudgetExceededError, "BudgetExceededError", "ERR_RUSTLEAKS_BUDGET"],
+// property of each error. A cancelled scan and a timeout use the names that
+// Node gives these errors.
+for (const [constructor, name] of [
+  [RustleaksError, "RustleaksError"],
+  [ConfigError, "ConfigError"],
+  [InputTooLargeError, "InputTooLargeError"],
+  [ResultTooLargeError, "ResultTooLargeError"],
+  [BusyError, "BusyError"],
+  [ClosedError, "ClosedError"],
+  [TextEncodingError, "TextEncodingError"],
+  [LibraryError, "LibraryError"],
+  [IncompleteScanError, "IncompleteScanError"],
+  [ScanCancelledError, "AbortError"],
+  [ScanTimeoutError, "TimeoutError"],
+  [BudgetExceededError, "BudgetExceededError"],
 ] as const) {
   Object.defineProperty(constructor.prototype, "name", { configurable: true, value: name, writable: true });
-  CODES.set(constructor, code);
 }
-TERMINATIONS.set(ScanCancelledError, "cancelled");
-TERMINATIONS.set(ScanTimeoutError, "timeout");
-TERMINATIONS.set(BudgetExceededError, "budget");
