@@ -1476,6 +1476,7 @@ impl<'a> ArchiveState<'a> {
             let issue = match failure {
                 SevenPreflightFailure::Limit(message) => limit_issue(self.physical_path, message),
                 SevenPreflightFailure::Corrupt(message) => corrupt(self.physical_path, message),
+                SevenPreflightFailure::Read(failure) => return self.emit_failure(failure, emit),
             };
             return emit_issue(issue, emit);
         }
@@ -1746,6 +1747,8 @@ fn read_bounded(reader: &mut dyn Read, limit: usize) -> Result<Vec<u8>, Failure>
 enum SevenPreflightFailure {
     Limit(&'static str),
     Corrupt(&'static str),
+    /// The input could not be read, or the scan was cancelled.
+    Read(Failure),
 }
 
 struct SevenOpenFailure {
@@ -1845,14 +1848,13 @@ fn preflight_7z(
     memory_limit: usize,
 ) -> Result<(), SevenPreflightFailure> {
     const HEADER_BYTES: usize = 32;
-    const UNREADABLE: SevenPreflightFailure =
-        SevenPreflightFailure::Corrupt("could not read 7z input");
+    let unreadable = |error| SevenPreflightFailure::Read(Failure::from_io(error));
 
-    let length = source.seek(SeekFrom::End(0)).map_err(|_| UNREADABLE)?;
-    source.seek(SeekFrom::Start(0)).map_err(|_| UNREADABLE)?;
+    let length = source.seek(SeekFrom::End(0)).map_err(unreadable)?;
+    source.seek(SeekFrom::Start(0)).map_err(unreadable)?;
     let mut data = [0_u8; HEADER_BYTES];
-    let read = stream::read_full(source, &mut data).map_err(|_| UNREADABLE)?;
-    source.seek(SeekFrom::Start(0)).map_err(|_| UNREADABLE)?;
+    let read = stream::read_full(source, &mut data).map_err(SevenPreflightFailure::Read)?;
+    source.seek(SeekFrom::Start(0)).map_err(unreadable)?;
     if read < HEADER_BYTES || &data[..SEVEN_SIGNATURE.len()] != SEVEN_SIGNATURE {
         return Err(SevenPreflightFailure::Corrupt(
             "invalid 7z signature header",
@@ -2742,6 +2744,40 @@ mod tests {
                 &cancellation
             ),
             Err(DecodeFailure::Limit)
+        ));
+    }
+
+    #[test]
+    fn seven_preflight_keeps_read_failures_and_cancellation() {
+        /// Seeks, then fails every read with the error it makes.
+        struct FailingRead(fn() -> std::io::Error);
+
+        impl Read for FailingRead {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err((self.0)())
+            }
+        }
+
+        impl Seek for FailingRead {
+            fn seek(&mut self, _: SeekFrom) -> std::io::Result<u64> {
+                Ok(64)
+            }
+        }
+
+        let failure = |error: fn() -> std::io::Error| match preflight_7z(
+            &mut FailingRead(error),
+            MEMORY_BYTES,
+        ) {
+            Err(SevenPreflightFailure::Read(failure)) => failure,
+            _ => panic!("a failed read is a read failure"),
+        };
+        assert!(matches!(
+            failure(|| std::io::Error::other("device failed")),
+            Failure::Read(message) if message == "device failed"
+        ));
+        assert!(matches!(
+            failure(|| Failure::Cancelled.into_io()),
+            Failure::Cancelled
         ));
     }
 
