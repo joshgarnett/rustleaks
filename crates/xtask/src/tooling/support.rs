@@ -355,6 +355,77 @@ mod tests {
     use super::*;
 
     #[test]
+    fn subprocess_diagnostics_preserve_bounded_output_tails() {
+        assert_eq!(diagnostic_tail(b"", 4), "<empty>");
+        assert_eq!(diagnostic_tail(b" full output \n", 32), "full output");
+        assert_eq!(
+            diagnostic_tail(b"prefix-failure detail\n", 15),
+            "... 7 bytes omitted ...\nfailure detail"
+        );
+    }
+
+    #[derive(Default)]
+    struct TimeoutLifecycleProbe {
+        killed: bool,
+        reaped: bool,
+        fail_reap: bool,
+    }
+
+    impl TimeoutChild for TimeoutLifecycleProbe {
+        fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+            Ok(None)
+        }
+
+        fn kill(&mut self) -> std::io::Result<()> {
+            self.killed = true;
+            Ok(())
+        }
+
+        fn reap(&mut self) -> std::io::Result<()> {
+            assert!(self.killed, "child must be killed before it is reaped");
+            self.reaped = true;
+            if self.fail_reap {
+                Err(std::io::Error::other("injected reap failure"))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    #[test]
+    fn timeout_lifecycle_requires_kill_and_reap() {
+        let mut child = TimeoutLifecycleProbe::default();
+        let error = wait_for_child_with_timeout(
+            &mut child,
+            Duration::ZERO,
+            "lifecycle probe",
+            "injected child",
+        )
+        .unwrap_err();
+        assert!(error.contains("exceeded its external 0 second deadline"));
+        assert!(child.killed, "timeout did not terminate the child");
+        assert!(child.reaped, "timeout did not reap the terminated child");
+    }
+
+    #[test]
+    fn timeout_lifecycle_fails_closed_when_reap_fails() {
+        let mut child = TimeoutLifecycleProbe {
+            fail_reap: true,
+            ..TimeoutLifecycleProbe::default()
+        };
+        let error = wait_for_child_with_timeout(
+            &mut child,
+            Duration::ZERO,
+            "lifecycle probe",
+            "injected child",
+        )
+        .unwrap_err();
+        assert!(error.contains("failed to reap timed-out lifecycle probe"));
+        assert!(child.killed);
+        assert!(child.reaped);
+    }
+
+    #[test]
     fn inside_check_resolves_the_nearest_existing_ancestor() {
         let scratch = ScopedTempDir::new("inside-check").unwrap();
         let root = scratch.path.join("checkout");
