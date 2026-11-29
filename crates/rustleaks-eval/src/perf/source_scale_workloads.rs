@@ -19,15 +19,14 @@ use rustleaks_core::config::{CompiledConfig, ConfigLoader, DEFAULT_CONFIG_BYTES}
 use rustleaks_core::model::{CommitMetadata, Finding, Fragment, ScanOptions};
 use rustleaks_core::session::SessionPolicy;
 use rustleaks_sources::{
-    CallbackError, Cancellation, CancellationToken, DirectoryOptions, DirectorySource, GitMode,
-    GitSource, Source, SourceControl, SourceError, SourceEvent, SourceOutcome, SourceRunner,
-    SourceTermination,
+    CallbackError, CancellationToken, DirectoryOptions, DirectorySource, GitMode, GitSource,
+    Source, SourceControl, SourceEvent, SourceOutcome, SourceRunner, SourceTermination,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::{Phase, SCOPE, fingerprint};
-use crate::representative_io;
+use crate::representative_io::{self, Replay};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -301,28 +300,6 @@ fn verify_fragments(mut actual: Vec<Fragment>, expected: &[Fragment], sorted: bo
         .into());
     }
     Ok(())
-}
-
-struct Replay<'a>(&'a [Fragment]);
-
-impl Source for Replay<'_> {
-    fn visit(
-        &mut self,
-        cancellation: &dyn Cancellation,
-        emit: &mut dyn FnMut(SourceEvent) -> std::result::Result<SourceControl, CallbackError>,
-    ) -> std::result::Result<SourceControl, SourceError> {
-        for fragment in self.0 {
-            if cancellation.is_cancelled() {
-                return Err(SourceError::Cancelled);
-            }
-            if emit(SourceEvent::fragment(fragment.clone())).map_err(SourceError::Callback)?
-                == SourceControl::Stop
-            {
-                return Ok(SourceControl::Stop);
-            }
-        }
-        Ok(SourceControl::Continue)
-    }
 }
 
 pub(super) struct Row<'a> {

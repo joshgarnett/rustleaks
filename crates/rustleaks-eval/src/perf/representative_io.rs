@@ -270,7 +270,9 @@ impl Source for Counted<'_> {
     }
 }
 
-struct Replay<'a>(&'a [Fragment]);
+/// A source that emits the given fragments in order.
+pub(super) struct Replay<'a>(pub(super) &'a [Fragment]);
+
 impl Source for Replay<'_> {
     fn visit(
         &mut self,
