@@ -89,7 +89,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 The value above is synthetic test data. The engine is synchronous and starts a
-thread only to compile a pattern with more than 200 groups. It reads files
+helper thread only to compile a complex regular expression. It reads files
 only through two helpers that you call yourself.
 See [Using
 rustleaks-core](docs/user/library.md) and the [API

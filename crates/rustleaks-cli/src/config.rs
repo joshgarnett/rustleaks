@@ -21,19 +21,19 @@ use crate::args::{CommandKind, Invocation};
 /// warning.
 const IMPLEMENTED_GITLEAKS_VERSION: &str = "8.30.0";
 
-/// Largest configuration file, in bytes, that Rustleaks reads.
+/// Largest accepted configuration file, in bytes.
 ///
 /// The largest packaged configuration is under 1 MiB. A configuration can
-/// come from the scanned folder, so a larger file fails before more than this
-/// many bytes are read. `FileSystemResolver` in `rustleaks-core` uses the same
-/// limit.
+/// come from the scanned folder. Metadata rejects a file already over the
+/// limit; bounded reads use at most one extra byte to detect growth.
+/// `FileSystemResolver` in `rustleaks-core` uses the same size limit.
 const MAX_CONFIG_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Largest baseline file, in bytes, that Rustleaks reads.
+/// Largest accepted baseline file, in bytes.
 ///
 /// A baseline is a JSON report with one entry for each finding, so it can be
-/// much larger than a configuration. A larger file fails before more than
-/// this many bytes are read, as an unreadable baseline does.
+/// much larger than a configuration. Bounded reads use at most one extra
+/// byte to detect an oversized file, which is treated as an unreadable baseline.
 const MAX_BASELINE_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Bytes in the longest ignore file line, without its line feed, that the
@@ -92,8 +92,8 @@ fn read_config_file(path: &Path) -> io::Result<String> {
 
 /// Reads a file of at most `limit` bytes.
 ///
-/// A file that is larger fails with `InvalidData` before more than `limit`
-/// bytes are read. A regular file whose size is already over the limit is
+/// Reads at most one byte beyond `limit` to detect an oversized file, which
+/// fails with `InvalidData`. A regular file whose size is already over the limit is
 /// not read at all. `kind` names the file in the error.
 fn read_limited(path: &Path, limit: u64, kind: &str) -> io::Result<Vec<u8>> {
     let too_large = || {

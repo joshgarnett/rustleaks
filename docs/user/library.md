@@ -37,13 +37,14 @@ report writers and the command-line program are not published crates.
 
 The engine takes bytes that you give it and returns findings. It does not read
 files, run Git, read environment variables, write logs or need an async
-runtime. It starts a thread only to compile a pattern with more than 200
-groups, with a 32 MiB stack, and waits for it. Other patterns compile on the
+runtime. It can start and join a helper thread with a 32 MiB stack to compile a
+complex regular expression. Other patterns compile on the
 thread that loads the configuration or runs the first search, so do not
 scan on a thread with a very small stack. Only two helpers read files, and
 only when you call them: `Baseline::load_go_json` and `FileSystemResolver`.
 An `Engine` can be shared between threads (`Send + Sync`). Build it once and
-reuse it, because building it compiles every rule.
+reuse it: construction prepares rule matchers and indexes, and some
+matchers finish compiling on their first search.
 
 ## A first scan
 
@@ -92,7 +93,8 @@ then builds the engine.
 
 A configuration can use `[extend] useDefault = true` to build on the
 built-in rules. A configuration with `[extend] path = "..."` needs file
-access, which the loader does not have by default. Give it a resolver:
+access, which the loader does not have by default. If `config/base.toml`
+contains your base configuration, give the loader a resolver:
 
 ```rust
 use rustleaks_core::config::{ConfigLoader, FileSystemResolver};
@@ -100,8 +102,8 @@ use rustleaks_core::config::{ConfigLoader, FileSystemResolver};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let loader = ConfigLoader::new()
         .with_resolver(FileSystemResolver::with_base_directory("config"));
-    let config = loader.load_toml("[extend]\nuseDefault = true\n")?;
-    assert!(config.rule("aws-access-token").is_some());
+    let config = loader.load_toml("[extend]\npath = \"base.toml\"\n")?;
+    let engine = rustleaks_core::Engine::builder(config).build()?;
     Ok(())
 }
 ```
@@ -111,9 +113,10 @@ configuration that names it, when that configuration came from a file. Load a
 file with `load_toml_at(text, Some(ConfigOrigin::Path(path)))` to give it that
 folder. For text without a file path, the resolver uses the folder set with
 `FileSystemResolver::with_base_directory`, or the process working folder when
-you use `FileSystemResolver::new()`. It reads files of at most 16 MiB, and
-a larger file fails with `ConfigError::Resolve`. `VirtualResolver` serves base
-configurations from memory instead.
+you use `FileSystemResolver::new()`. It accepts files of at most 16 MiB,
+reading at most one extra byte to detect a larger file, which fails with
+`ConfigError::Resolve`. `VirtualResolver` serves base configurations from
+memory instead.
 
 The CLI is different: it reads a relative `extend.path` from the current
 working folder.
@@ -161,12 +164,14 @@ fn main() {
 | `honor_allow_markers` | `true` | `true` |
 
 Set `max_decode_depth(5)` to decode encoded text the way the CLI does.
-`max_target_bytes` skips rules for a fragment that is larger than the limit.
+`max_target_bytes` skips content-rule matching for a fragment larger than
+the limit; path-only rules remain eligible.
 It is not a budget, and the outcome is still reported as complete.
 
 ## Budgets and cancellation
 
-`Engine::scan_fragment` runs with no limits. For untrusted input, use
+`Engine::scan_fragment` has no aggregate scan budget or cancellation; it
+still applies `ScanOptions`. For untrusted input, use
 `Engine::scan_fragment_controlled` with a `ScanControl`:
 
 - `ScanControl::unlimited()` has no cancellation.

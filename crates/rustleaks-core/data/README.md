@@ -34,8 +34,7 @@ runtime dependency, thread-local machinery or unsafe code is imported.
 
 `cargo xtask generate native-pack-identity` regenerates the derived table,
 and `cargo xtask generate native-pack-identity --check` verifies it. The
-command name is older than the removal of rule packs; it also regenerates
-other rule file data. `cargo xtask build-system-check` also runs this
+command also regenerates other rule file data. `cargo xtask build-system-check` also runs this
 verification. The generator verifies original
 source size and hash, both license hashes, 100,256 unique tokens and ranks,
 all 256 singleton tokens, and every one-to-three-digit token. It derives all

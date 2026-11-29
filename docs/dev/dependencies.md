@@ -279,14 +279,17 @@ Rules for the crate:
   relaxed. Its own lint table and its crate root deny
   `unsafe_op_in_unsafe_fn`, `clippy::undocumented_unsafe_blocks` and
   `clippy::missing_safety_doc`. Every unsafe block has a `SAFETY:` comment,
-  and every exported function documents its pointer rules.
-- Exports use edition 2024 `#[unsafe(no_mangle)]`. Every body runs inside
+  and every exported function documents its pointer rules. Every unsafe
+  `Send` or `Sync` implementation explains why its pointer views or handles
+  can be shared between threads.
+- C ABI exports are `unsafe extern "C"` functions marked with edition 2024
+  `#[unsafe(no_mangle)]`. Every body runs inside
   `catch_unwind`, which keeps a panic from aborting the host process, and the
   crate does not compile without `panic = "unwind"`.
 - Outside the `node` module, unsafe code only checks and reads caller
   pointers, writes out parameters, turns handles into boxes and back, and
   marks the lists of views that a handle owns as safe to share between
-  threads. `src/harness.rs` is a safe
+  threads. It frees only handles that the library made. `src/harness.rs` is a safe
   Rust client of the ABI for the tests and the fuzz target; it marks its
   engine and cancel handle wrappers as safe to share between threads, as the
   ABI allows.

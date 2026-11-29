@@ -408,7 +408,7 @@ requests run the worktree scan, and the nightly workflow runs both scans.
   and keep the old one, because the Git history scan still finds the value
   at the old line in older commits. Before you remove an entry as stale, run
   both the `git` history scan and the `dir` scan without it.
-- GitHub secret scanning skips only the generated corpora, copied fixtures and
+- GitHub secret scanning skips only the recorded Gitleaks corpora, copied fixtures and
   the default configuration files listed in `.github/secret_scanning.yml`.
   Repository checks require that exact list. Generator source, examples and
   documentation are scanned.
@@ -440,7 +440,7 @@ Untrusted pull request code never runs from `pull_request_target`,
 | --- | --- |
 | Pull request | `just ci`, the worktree self-scan, `just security` (cargo-deny, RustSec, locked cargo-vet, unsafe policy and inventory, foreign declarations, Miri and panic policy), `just fuzz-smoke` (builds and runs the fuzz targets), `just release-dry-run`, dependency review on graph changes, current stable and MSRV, and the native platform lanes. No pull request job gets secrets |
 | Nightly | Longer fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 120 seconds), newest allowed dependency resolution in a checkout that is not committed, and the worktree and history self-scan |
-| Weekly | The CI workflow on its weekly schedule runs every CI job, including `just security` and all native target lanes. `weekly.yml` runs slower fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 600 seconds), which keep the smoke input limits and do not run the deep profile, a Bazel coverage review, which measures ordinary tests, not fuzz coverage, and `cargo xtask pins check` (see [Pinned tools and downloads](dependencies.md#pinned-tools-and-downloads)). |
+| Weekly | The CI workflow on its weekly schedule runs every CI job, including `just security` and all native target lanes. `weekly.yml` runs slower fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 600 seconds), which keep the smoke input limits and do not run the deep profile, a Bazel coverage review, which measures ordinary tests, not fuzz coverage, `cargo xtask pins check` (see [Pinned tools and downloads](dependencies.md#pinned-tools-and-downloads)), and the installed [binding package checks](releasing.md#binding-packages), without attestations. |
 | CodeQL and Scorecard | CodeQL runs on every pull request, on each push to `main` and weekly. OpenSSF Scorecard runs on each push to `main` and weekly |
 | Release candidate | A manual dry run without secrets for the exact `main` commit and version. See [Releasing](releasing.md) |
 

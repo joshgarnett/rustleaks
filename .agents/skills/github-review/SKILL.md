@@ -31,11 +31,9 @@ quality, maintainability and documentation.
 For this repository, also check:
 
 - the [invariants](../../../AGENTS.md#invariants), including the synchronous
-  in-memory core, the ban on unsafe code in owned crates other than
-  `rustleaks-ffi`, and a `SAFETY:` comment on every unsafe block there;
-- that the unsafe code of the exports and of the Node module stays within
-  its stated limits, and that only `src/node/sys.rs` declares foreign
-  functions;
+  in-memory core, and the [unsafe-code
+  rules](../../../docs/dev/dependencies.md#unsafe-code-in-rustleaks-ffi) for
+  the native interface and its bindings;
 - that expected findings, spans, fingerprints, report fields, exit codes and
   error classes come from the intended behavior, not from current output;
 - that a presentation change has an updated expectation that matches its

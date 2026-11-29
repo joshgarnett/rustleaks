@@ -79,25 +79,10 @@ compilation.
   `NOTICE` attribution for copied configuration and fixtures.
 - Use only synthetic values or reviewed upstream fixtures in tests, examples,
   fuzz seeds and issues. Treat findings and crash artifacts as sensitive.
-- Owned crates forbid unsafe Rust, except `rustleaks-ffi`. Its exports are
-  `unsafe extern "C"` functions marked `#[unsafe(no_mangle)]`. Their unsafe
-  code checks, reads and writes only the pointers that a C caller passes,
-  and frees only handles that the library made. Its `harness` module, its
-  tests and the link test library `tests/linktest/other.rs` call or define
-  exports with unsafe code. Its `node` module, the Node-API addon, uses
-  unsafe code for these things only. It calls the Node-API functions on the
-  thread Node called it on, copies bytes out of a typed array and into a
-  new `ArrayBuffer`, and turns job and handle pointers into boxes and back
-  in the callbacks Node invokes. It pins its own image on macOS and
-  Windows, and on Windows it looks up the Node-API functions in the host
-  process. Only `src/node/sys.rs`
-  declares foreign functions: the Node-API functions and the few system
-  functions of the pin and the lookup. Every unsafe block there has a
-  `SAFETY:` comment, and every `unsafe impl Send` or `Sync` says why its
-  pointer views or handles can be shared between threads. Detection stays
-  in safe `rustleaks-core` code. The Go `unsafe`, cgo and `syscall` code,
-  the Python ctypes code and the TypeScript code of the Node package under
-  `bindings/` are part of the same reviewed boundary. Apply the
+- Owned crates forbid unsafe Rust, except `rustleaks-ffi`. Follow the
+  [unsafe-code rules](docs/dev/dependencies.md#unsafe-code-in-rustleaks-ffi)
+  for that crate and review it with the Go, Python and Node bindings as one
+  boundary. Detection stays in safe `rustleaks-core` code. Apply the
   [threat model](docs/dev/threat-model.md),
   [resource limits](docs/user/resource-limits.md) with
   [engine internals](docs/dev/engine-internals.md), and the

@@ -8,7 +8,7 @@ Rust. It scans data that you give it; it does not read files, run Git or
 write reports. It does not install the `rustleaks` command; [Getting
 started](getting-started.md) shows how to install that.
 
-The package is new in this pre-release, so its API can still change. Pin
+The package has a pre-release API that can still change. Pin
 the version you install.
 
 ## Requirements
@@ -26,9 +26,9 @@ the version you install.
 | macOS on Intel or Apple silicon | `@rustleaks/binding-darwin-x64`, `@rustleaks/binding-darwin-arm64` |
 | Windows x86_64 or ARM64 | `@rustleaks/binding-win32-x64-msvc`, `@rustleaks/binding-win32-arm64-msvc` |
 
-No install script runs, nothing is compiled or downloaded at install time,
-and `--ignore-scripts` changes nothing. The package has no other
-dependencies.
+npm downloads the root and selected platform packages. No install script
+downloads or compiles the addon, and `--ignore-scripts` changes nothing.
+The package has no other dependencies.
 
 Bun, Deno and Electron are not tested. The package does not refuse them,
 but nothing checks that it works there.
@@ -70,7 +70,7 @@ package. The package tests load the addon from Bazel's output; see
 ## A first scan
 
 `createEngine()` with no options loads every [built-in
-rule](built-in-rules.md). Building an engine compiles every rule, so build
+rule](built-in-rules.md). Building an engine prepares rule matchers and indexes, so build
 it once and reuse it for many scans.
 
 ```js
@@ -235,7 +235,7 @@ and Proxies work.
 | --- | --- | --- |
 | `config` | The built-in rules | A TOML configuration; see [Choosing rules](#choosing-rules). |
 | `rules` | Every rule | The rule IDs to use, 1 to 4,096 of them. |
-| `workers` | One per CPU, up to the thread pool size and at most 12 | How many scans of the engine run at once, from 1 to the size of Node's thread pool. See [Threads and the thread pool](#threads-and-the-thread-pool). |
+| `workers` | One per CPU, up to the thread pool size and at most 12 | How many scans of the engine run at once, from 1 to the smaller of 256 and Node's thread pool size. See [Threads and the thread pool](#threads-and-the-thread-pool). |
 | `maxInputBytes` | 10,000,000 | The largest input, in bytes, inclusive. A longer input rejects with `InputTooLargeError`; it is never skipped. `Infinity` turns the limit off. |
 | `maxResultBytes` | 67,108,864 (64 MiB) | The largest result buffer, at least 160 bytes. The findings of a scan cross from the addon in one buffer, and the limit covers the whole buffer with its 160-byte header; a larger one rejects with `ResultTooLargeError`. A value below 160 rejects with `RangeError`. |
 | `maxQueuedBytes` | 67,108,864 (64 MiB) | The most bytes that byte scans waiting for a worker may hold. A byte scan that would go over rejects with `BusyError`. |
@@ -257,12 +257,7 @@ Each scan takes these options:
 | `timeoutMs` | No timeout | Milliseconds from the call, from 1 to 2,147,483,647. 0 rejects, because other Node APIs use 0 for no timeout. |
 | `allowComments`, `decodeDepth`, `base64Mode`, `redaction`, `budget` | The engine's value | Override the engine's option for this scan. A `budget` overrides the engine's budget field by field. |
 
-The defaults use every built-in rule, decode nothing and honor allow
-comments. An input can have up to 10,000,000 bytes and a path up to 32,768
-bytes. Each scan has a budget of 100,000 finding records and no other
-budget, and a result of up to 64 MiB. Waiting byte inputs can hold up to 64
-MiB, and an engine has one worker per CPU, up to the pool size and at most
-12. None of these is a limit on the memory of the process. Each engine and
+None of these is a limit on the memory of the process. Each engine and
 each scan in flight holds its own input, findings and result, and many
 engines or many scans at once use memory for each.
 
@@ -420,7 +415,8 @@ A `budget` limits one scan. Each field is a whole number, `Infinity`, or
 - `findingRecords`: finding records, 100,000 by default. The engine counts
   a record before its last filters, so a scan can stop at this limit with
   fewer findings than the limit.
-- `findingPayloadBytes`: bytes held by findings.
+- `findingPayloadBytes`: cumulative finding field lengths, counting each source
+  line in full even when findings share its storage.
 - `collectedSpans`: candidate matches. Any limit here, even a large one,
   turns off the literal-anchored search that the engine uses for some rules
   with keywords, so those rules search more of the input and scans can take
@@ -437,8 +433,8 @@ engine, the wait for a thread of Node's pool and the scan itself. When it
 passes, the scan rejects with `ScanTimeoutError`. A scan whose timeout
 passes while it waits for a worker never starts. A scan that waits for a
 pool thread cannot leave the pool's queue, so it rejects when a thread
-picks it up. Set a timeout or a budget when you scan input that other
-people control.
+picks it up. For input that other people control, follow the
+[untrusted-input guidance](#scanning-content-that-other-people-write).
 
 `signal` cancels a scan that waits or runs. An `AbortController` or
 `AbortSignal.timeout(ms)` gives one; one signal can cancel many scans. A
@@ -469,8 +465,9 @@ check.
 
 Scans and engine builds run on Node's own thread pool, the libuv pool that
 also serves file system, DNS lookup, crypto and zlib work, not on the
-JavaScript thread. Many scans can be in flight at once. The package starts
-no threads of its own.
+JavaScript thread. Many scans can be in flight at once. Core may start and
+join a helper thread to compile a complex regular expression; see
+[Regex compilation](../dev/engine-internals.md#regex-compilation-and-caches).
 
 An engine runs at most `engine.workers` scans at a time. Other scans of the
 engine wait in the order of the calls. A waiting byte scan holds its copy
@@ -483,7 +480,8 @@ The pool has 4 threads unless the `UV_THREADPOOL_SIZE` environment variable
 sets another size, from 1 to 1,024, before the pool starts. Set it when you
 start Node, as in `UV_THREADPOOL_SIZE=8 node server.js`. The default worker
 count is one per CPU that the process may use, up to the pool size and at
-most 12, and `workers` above the pool size rejects with `RangeError`.
+most 12. An explicit `workers` value above 256 or above the pool size
+rejects with `RangeError`.
 
 The worker limit is per engine. A scan that has a worker can still wait for
 a pool thread, behind other engines and behind your program's file reads,
@@ -507,8 +505,9 @@ using` calls it.
 A pending build, scan or close keeps the process alive; an idle engine does
 not. A scan in flight keeps its engine, so `(await createEngine()).scanText(text)`
 works. An engine that is garbage collected without `close()` is freed, and
-the package prints one warning per process, `RUSTLEAKS_ENGINE_NOT_CLOSED`,
-the first time that happens.
+the package emits `RUSTLEAKS_ENGINE_NOT_CLOSED` the first time that happens
+for each loaded package instance. Worker threads and separately loaded
+package copies have their own warning state.
 
 `process.exit()` and `worker.terminate()` wait for the scans and builds
 that are running, as they wait for Node's own crypto and zlib work. They do
@@ -631,7 +630,7 @@ tests.
 
 ## Common mistakes
 
-- Building a new engine for each scan. Building one compiles every rule.
+- Building a new engine for each scan. Building one prepares rule matchers and indexes.
   Build it once and reuse it, also for many scans at once.
 - Passing a string to `scanBytes` or bytes to `scanText`. Both reject with
   `TypeError`. Offsets and columns count bytes, also for `scanText`.
@@ -641,7 +640,9 @@ tests.
 - Logging `secret`, `match` or `line`. Log the finding or the fields you
   need.
 - Scanning content that other people write with the defaults. Set
-  `allowComments: false`, and `timeoutMs` or a `budget`.
+  `allowComments: false`, a `timeoutMs` and a `budget`; see
+  [Scanning content that other people
+  write](#scanning-content-that-other-people-write).
 - Expecting decoded findings. `decodeDepth` is 0 here and 5 in the command.
 - Passing inputs over 10,000,000 bytes. They reject with
   `InputTooLargeError`; see [Scanning files and

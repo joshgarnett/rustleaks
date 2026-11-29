@@ -17,7 +17,7 @@ Start with these names:
 
 Three rules of use:
 
-- Build one engine and reuse it. Building one compiles every rule.
+- Build one engine and reuse it. Building one prepares rule matchers and indexes.
 - Bytes go in, and byte offsets come out. Columns and ranges count bytes,
   also for ``scan_text``.
 - Findings hold secrets. Log the finding, whose ``repr`` leaves out the

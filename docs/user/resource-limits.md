@@ -9,9 +9,10 @@ one.
 
 A scan that reaches a limit has not checked all of its input. Treat it as
 incomplete coverage, not as a clean result. Depending on the limit, Rustleaks
-skips one input with a warning, or stops and exits with code 1. Only a scan
-with `--complete-profile` turns every coverage gap into a failure. See
-[Complete scanning](complete-scanning.md).
+skips one input with a warning, or stops and exits with code 1. A scan
+with `--complete-profile` fails on coverage gaps within its selected input
+scope. See [What a complete scan does not
+cover](complete-scanning.md#what-a-complete-scan-does-not-cover).
 
 ## Limits in normal CLI scans
 
@@ -43,9 +44,10 @@ with `--complete-profile` turns every coverage gap into a failure. See
 The profile keys belong to a `--complete-profile` file, so you can change
 those limits only in a complete scan. A complete scan also limits detection
 work and finding memory, with the profile keys that start with `fragment_`
-and `operation_`. In a complete scan, reaching any limit makes the scan
-incomplete, and it exits with 2. See [Complete
-scanning](complete-scanning.md#profile-keys).
+and `operation_`. Exceeding a coverage limit within the selected input scope
+makes the scan incomplete, and it exits with 2. Decode and archive depth
+set that scope; reaching them does not make the scan incomplete. See
+[Complete scanning](complete-scanning.md#what-a-complete-scan-does-not-cover).
 
 Detection work grows with the input size, the number of rules and the decode
 depth. Many encoded values in one piece of input, such as one Base64 value on
@@ -188,10 +190,10 @@ Temporary files:
 
 - are created in the system temporary folder, which `TMPDIR` sets on Unix
   and `TMP` or `TEMP` sets on Windows;
-- can be read and written only by the user who runs Rustleaks;
-- have no name after they are created on Unix, and are deleted when they are
-  closed on Windows, so they are removed on every path, also after an error,
-  a cancelled scan or a stopped process; and
+- have owner-only permissions on Unix and exclusive handles on Windows;
+- are unlinked after opening on Unix and deleted on close on Windows. After
+  those steps, closing handles or process exit reclaims the storage. A
+  process killed before the Unix unlink can leave the named file behind; and
 - count toward the temporary storage limit of one archive, together with the
   copies kept in memory. Nested copies count together.
 
@@ -251,8 +253,8 @@ storage of the archives inside it at the same time.
 | Path components when Rustleaks cleans a path | 4,096 |
 | `--enable-rule` IDs | 4,096. The selected rules and the rules they require can hold at most 8 MiB of rule source text. |
 | `extend` levels in a configuration | 2 |
-| One configuration file, including `.gitleaks.toml` or `.rustleaks.toml` in the scanned folder and each `[extend]` file | 16 MiB. A larger file fails to load before Rustleaks reads more than 16 MiB of it. |
-| `--baseline-path` file | 256 MiB. Rustleaks reads no more than 256 MiB of a larger file. It logs an error and scans without the baseline, as for a baseline it cannot read. See [Baselines](configuration.md#baselines). |
+| One configuration file, including `.gitleaks.toml` or `.rustleaks.toml` in the scanned folder and each `[extend]` file | 16 MiB. A larger file fails to load. Rustleaks reads at most one extra byte to detect an oversized input. |
+| `--baseline-path` file | 256 MiB. Rustleaks reads at most one byte beyond the limit to detect an oversized input. It logs an error and scans without the baseline, as for a baseline it cannot read. See [Baselines](configuration.md#baselines). |
 | One regular expression | 1 MiB of source, 4,096 levels of nesting, and 256 MiB for each compiled form. A repeat count can be at most 1,000, and the counts of nested repeats multiplied together can be at most 1,000. |
 | One line of an ignore file | 64 KiB. Parsing of that file stops at a longer line. Rustleaks reads an ignore file one line at a time, so it never holds more than one line of the file in memory, plus the entries it keeps. |
 | Report template | 1 MiB of source, 1,000,000 actions plus 1,000 actions for each finding, 128 levels of nesting. The report size has no limit, because Rustleaks writes the report while it renders. |
@@ -269,7 +271,8 @@ stop a complete scan:
 - Many encoded values, such as one Base64 value on each line, can reach
   `fragment_work_units` or `operation_work_units`.
 - Many findings on one long line can reach `fragment_finding_payload_bytes`,
-  because each finding keeps a copy of the whole line.
+  because the budget counts the full line length for each finding, even
+  when findings share the stored line bytes.
 
 A scan that stops at a limit is incomplete. It exits with 2, and its report
 can miss secrets. It is not a pass. If this happens, raise the limit that the
@@ -281,8 +284,10 @@ status line names, run the scan again, and check that the status line says
 Rustleaks does not set a limit on total process memory, and the limits above
 are not memory limits. Some cases use much more memory than the input size:
 
-- Each finding keeps a copy of its source line. Many findings on one long line
-  can use a lot of memory, even for a small file.
+- Findings keep source lines, matches and secrets. The engine can share
+  long source lines between findings, but the finding payload budget counts
+  the full field lengths for each record. That budget measures logical
+  payload, not allocated memory.
 - Some association rules in the Rustleaks provider rule file, such as
   `rustleaks.association.ramp-client-secret`, attach every helper in a
   piece of the input to every finding of the rule in that piece. Rustleaks

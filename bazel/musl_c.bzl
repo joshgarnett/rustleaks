@@ -1,8 +1,8 @@
 """Runs a test on the musl platform that also selects the LLVM musl C library.
 
 The repository's musl platforms keep the LLVM C toolchain's default libc, so
-Rust executables link as static PIE with Rust's own musl objects. The Go and
-Python binding tests compile or link C code for musl, so on a musl lane they
+Rust executables link statically with Rust's own musl objects. The Go,
+Python and Node binding tests link native code for musl, so on a musl lane they
 build for `//platforms:linux_<cpu>_musl_c` instead. On other platforms the
 wrapper is incompatible and the wrapped test runs directly.
 """

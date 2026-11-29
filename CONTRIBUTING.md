@@ -27,9 +27,9 @@ policy](SECURITY.md), not in an issue.
 
 ### Before opening an issue
 
-Search the existing issues and choose the defect or feature form. Give the
-exact Rustleaks revision, target, feature set, commands and the smallest
-synthetic reproducer that the form asks for.
+Search the existing issues and fill in the defect or feature form. For a
+defect, give the version or commit, environment and smallest synthetic
+reproducer. For a feature, describe the problem, proposed outcome and impact.
 
 A difference from Gitleaks is not a defect by itself. [Moving from
 Gitleaks](docs/user/moving-from-gitleaks.md) lists the known differences.

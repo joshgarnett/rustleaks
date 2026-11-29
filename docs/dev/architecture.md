@@ -8,8 +8,9 @@ between them, and where to make common changes. For using the library, see
 
 - Detection is synchronous and works on bytes in memory. The engine reads no
   files, uses no async runtime, writes no logs and keeps no process-wide
-  state. It starts one thread only to compile a pattern with more than 200
-  groups, with a 32 MiB stack, and waits for it. Other patterns are checked
+  state. It can start and join a compiler thread with a 32 MiB stack for
+  complex patterns; see [Regex compilation](engine-internals.md#regex-compilation-and-caches).
+  Other patterns are checked
   on the thread that loads the configuration and compiled on the thread
   that runs the first search.
 - An `Engine` is immutable, `Send` and `Sync`. Callers decide how to share it

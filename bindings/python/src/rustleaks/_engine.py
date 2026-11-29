@@ -332,8 +332,8 @@ class Engine:
     hide a secret with an allow comment, and set a ``timeout`` or a
     ``Budget``, so one input cannot hold a worker for long.
 
-    An engine can scan on many threads at once. Building an engine compiles
-    every rule, so build it once and reuse it. Close it with ``close()`` or
+    An engine can scan on many threads at once. Building an engine prepares
+    rule matchers and indexes, so build it once and reuse it. Close it with ``close()`` or
     a ``with`` block. Wrong argument types raise ``TypeError`` and values
     out of range raise ``ValueError``. ``LibraryError`` means the native
     library cannot be loaded or used.

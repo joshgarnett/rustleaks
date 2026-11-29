@@ -71,7 +71,7 @@ pub const MAX_PATH_BYTES: usize = 32_768;
 pub const OPTION_ALLOW_COMMENTS: u32 = 1;
 /// `rustleaks_options_set_bool` key: run scans on the calling thread
 /// instead of the engine's scan threads, default false. A scan can compile a
-/// pattern with up to 200 groups on the thread that runs it, so set it only
+/// pattern on the thread that runs it, so set it only
 /// when every calling thread has a large stack, such as 8 MiB.
 /// Core can then also wait on the calling thread, for example when two scans
 /// compile the same pattern at once, and on Apple platforms such a wait can

@@ -139,7 +139,8 @@ them natively:
   link the FFI static library through cgo. On Windows they build without cgo
   and load the FFI DLL.
 - Python uses the CPython builds that `MODULE.bazel` pins: 3.12 and 3.15 on
-  every lane. The release dry run also installs the wheels on 3.13 and 3.14. The tests load the FFI shared library with `ctypes`.
+  every lane. The release dry run and weekly workflow also install the wheels
+  on 3.13 and 3.14. The tests load the FFI shared library with `ctypes`.
 - Node uses the Node 24 and 26 builds that `MODULE.bazel` pins, on all
   eight lanes. `//bindings/node:all_tests` runs the package tests on both
   lines, through the compiled package and the addon that Bazel built.
@@ -185,29 +186,19 @@ them natively:
   `reference_test` and `//bindings/node:reference_test` scan the same
   inputs and require the same findings in the same order.
 
-Every lane runs the Node tests on both pinned Node lines, with the npm that
-ships with each:
-
-| Lane | Node 24 | Node 26 | TypeScript checks |
-| --- | --- | --- | --- |
-| `x86_64-unknown-linux-gnu` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3, 7.0.2 |
-| `aarch64-unknown-linux-gnu` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3 |
-| `x86_64-unknown-linux-musl` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3, 7.0.2 |
-| `aarch64-unknown-linux-musl` | 24.22.3 (unofficial build), npm 11.19.1 | 26.13.1 (unofficial build), npm 11.20.0 | 5.7.3, 6.0.3 |
-| `x86_64-apple-darwin` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3 |
-| `aarch64-apple-darwin` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3 |
-| `x86_64-pc-windows-msvc` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3 |
-| `aarch64-pc-windows-msvc` | 24.22.3, npm 11.19.1 | 26.13.1, npm 11.20.0 | 5.7.3, 6.0.3 |
+Every lane tests Node 24.22.3 and 26.13.1. The package installation checks
+use their bundled npm versions, 11.19.1 and 11.20.0 respectively.
 
 The ARM64 musl builds come from Node's unofficial-builds site; every other
 build is a nodejs.org release. Type checking does not depend on the
 platform, so TypeScript 7, which ships one native compiler per platform,
 runs only on Linux x86_64.
 
-The release dry run also runs `Binding Packages` on all eight lanes. It builds
+The release dry run and the weekly workflow run `Binding Packages` on all
+eight lanes. They build
 a Go program from the packed `rustleaks-go` modules with the host C compiler
-and installs each wheel into a new virtual environment without network
-access. It installs the nine npm tarballs with the npm of each Node line
+and install each wheel into a new virtual environment without network
+access. They install the nine npm tarballs with the npm of each Node line
 from a registry on 127.0.0.1 (`//release/node:consumer_test`). The consumer test
 is not in `//:test`: it needs the tarballs of all eight targets, which exist
 together only after the eight lanes, and npm's choice among them is what it

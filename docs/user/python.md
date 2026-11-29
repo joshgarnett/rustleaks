@@ -71,7 +71,7 @@ python -m pip install bazel-bin/release/python/rustleaks-*.whl
 ## A first scan
 
 `Engine()` with no arguments loads every [built-in rule](built-in-rules.md).
-Building an engine compiles every rule, so build it once and reuse it.
+Building an engine prepares rule matchers and indexes, so build it once and reuse it.
 
 ```python
 import rustleaks
@@ -380,7 +380,8 @@ or `None` to keep the value that applies already:
 - `finding_records`: finding records, 100,000 by default. The engine counts
   a record before its last filters, so a scan can stop at this limit with
   fewer findings than the limit.
-- `finding_payload_bytes`: bytes held by findings.
+- `finding_payload_bytes`: cumulative finding field lengths, counting each source
+  line in full even when findings share its storage.
 - `collected_spans`: candidate matches. Any limit here, even a large one,
   turns off the literal-anchored search that the engine uses for some rules
   with keywords, so those rules search more of the input and scans can take
@@ -534,7 +535,7 @@ that use only the standard library. Each one runs in the package's tests.
 
 ## Common mistakes
 
-- Building a new `Engine` for each scan. Building one compiles every rule.
+- Building a new `Engine` for each scan. Building one prepares rule matchers and indexes.
   Build it once and reuse it, also from many threads.
 - Passing a `str` to `scan`. It raises `TypeError`; use `scan_text`.
   Offsets and columns count bytes, also for `scan_text`.

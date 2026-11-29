@@ -105,7 +105,7 @@ It prints:
 {RuleID:aws-access-token Path:src/app.go StartLine:1 EndLine:1 StartColumn:20 EndColumn:39}
 ```
 
-Build an `Engine` once and reuse it, because `New` compiles every rule.
+Build an `Engine` once and reuse it, because `New` prepares rule matchers and indexes.
 `ScanString` takes a `string` and `ScanBytes` takes a `[]byte`. Both return
 a `Result`: `Findings` holds the findings in report order, or `nil` when
 there are none, and `Usage` says what the scan used, in the units of the
@@ -329,7 +329,7 @@ runs.
 | `BudgetDecodedBytes` | Bytes that the decoder produces. |
 | `BudgetWorkUnits` | Detection steps. A work unit has no fixed time cost, and the count for one input can change between releases. |
 | `BudgetFindingRecords` | Finding records. The engine counts a record for each candidate finding before its final filters, so a scan can stop with fewer findings than the limit. The default is 100,000. |
-| `BudgetFindingPayloadBytes` | Bytes that findings hold. |
+| `BudgetFindingPayloadBytes` | Cumulative finding field lengths, counting each source line in full even when findings share its storage. |
 | `BudgetCollectedSpans` | Candidate matches collected. A finite limit turns off a faster search path for some rules. |
 | `BudgetNormalizationBytes` | Bytes produced when text is normalized for matching. |
 
@@ -503,7 +503,7 @@ On Linux and macOS the library is linked into the program, and
 
 ## Rules for correct use
 
-- Build one `Engine` and reuse it. `New` compiles every rule.
+- Build one `Engine` and reuse it. `New` prepares rule matchers and indexes.
 - Call `Close` when you are done with an engine.
 - An error means no findings. Do not use the `Result` of a call that
   returned an error.

@@ -258,7 +258,7 @@ commands. Select them by ID, for example `core-mixed-16-kib`.
 | `source-scale` | 26 workloads for traversal, chunking, Git history shape, archive limits and CLI behavior |
 | `gitleaks-rules` | The rules in `gitleaks.toml` at decode depth 0 on keyword, near-miss, Unicode, minified, realistic and contention inputs |
 | `fragments` | JSON, log and invalid UTF-8 records in fragments from 16 KiB to 12 MiB, with the rules in `gitleaks.toml` |
-| `packs` | The three Rustleaks rule files at library level: startup, keyword admission, mixed input and workers. The name is older than the removal of rule packs. |
+| `packs` | The three Rustleaks rule files at library level: startup, keyword admission, mixed input and workers. |
 | `cli-matrix` | Fresh CLI processes in `dir` and `git` modes on one generated repository |
 | `dense` | Dense findings from 25,000 to 400,000 bytes, long lines and many findings |
 | `git-shapes` | Git reader shapes: one huge hunk, many files, many branches, merges and renames |

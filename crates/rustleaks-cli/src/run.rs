@@ -734,8 +734,8 @@ fn outcome_termination(termination: &SourceTermination) -> Option<String> {
 }
 
 /// The most fragments that wait for a detection thread without a profile.
-/// Waiting fragments hold their bytes, so this bounds that memory for any
-/// `--jobs` value. The profile key `queue_capacity` has the same maximum.
+/// This caps the waiting fragment count, not their total bytes. The profile
+/// key `queue_capacity` has the same maximum.
 const MAX_DEFAULT_QUEUE_CAPACITY: usize = 1024;
 
 /// The most detection threads that a scan starts when neither `--jobs` nor a
@@ -758,8 +758,8 @@ fn git_history_processes(workers: usize) -> NonZeroUsize {
 /// Builds the runner of a scan without `--complete-profile`. `--jobs` sets the
 /// detection threads; otherwise there is one for each CPU that the process
 /// may use, up to `MAX_DEFAULT_JOBS`, or one when that number is unknown. The
-/// queue holds one fragment for each thread, so memory for waiting fragments
-/// grows with the thread count and stays bounded.
+/// queue has one waiting slot per thread, up to `MAX_DEFAULT_QUEUE_CAPACITY`.
+/// Memory use also depends on the size of each queued fragment.
 fn default_runner(
     jobs: Option<NonZeroUsize>,
     available: impl FnOnce() -> std::io::Result<NonZeroUsize>,

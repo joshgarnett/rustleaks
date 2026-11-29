@@ -113,7 +113,7 @@ extern "C" {
 /*
  * Default 0: scans run on the engine's scan threads. 1 runs scans on the
  * calling thread, which saves a thread hand-off per scan. A scan can compile
- * a pattern with up to 200 groups on the thread that runs it, so set it only
+ * a pattern on the thread that runs it, so set it only
  * when every calling thread has a large stack, such as 8 MiB. Core can then
  * also wait on the calling thread, for example when two scans compile the
  * same pattern at once, and on Apple platforms such a wait can make a child

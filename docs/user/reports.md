@@ -25,8 +25,9 @@ give `--report-format`. To use a template, give both
 `--report-format template` and `--report-template FILE`.
 
 The report is written at the end of the scan, even when there are no findings.
-Log lines go to standard error, so `--report-path -` gives clean report output
-on standard output.
+Log lines go to standard error. Leave `--verbose` off when piping a report
+from `--report-path -` to another program: verbose findings also go to
+standard output, before the report.
 
 ### Report files
 

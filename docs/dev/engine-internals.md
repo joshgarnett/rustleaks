@@ -12,9 +12,10 @@ when memory runs out.
 
 ## Scan control and budgets
 
-`rustleaks-core` is synchronous. `Engine::scan_fragment` runs with no limits
-and is never cancelled. `scan_fragment_controlled` takes a `ScanControl` with
-an optional cancellation flag and a `ScanBudget`.
+`rustleaks-core` is synchronous. `Engine::scan_fragment` has no aggregate
+scan budget or cancellation; it still applies `ScanOptions`.
+`scan_fragment_controlled` takes a `ScanControl` with an optional
+cancellation flag and a `ScanBudget`.
 
 All budgets include their value and count one fragment scan:
 
@@ -82,6 +83,12 @@ built on this, so it is not a hard deadline.
 | Lazy DFA cache | 2 MiB for each direction, grows on demand |
 
 These limits apply to each expression or component, not to the whole engine.
+
+Core chooses a compiler stack by counting opening-parenthesis bytes in
+the pattern passed to its backend, after translation for Go patterns. More
+than 200 uses a joined thread with a 32 MiB stack; otherwise compilation
+runs on the thread that loads the configuration or runs the first search.
+This is a byte-count heuristic, not a count of parsed groups or nesting depth.
 
 - The private meta backend applies the NFA limit to each NFA it builds,
   including the reverse NFA. A temporary forward NFA checks the PikeVM
@@ -585,14 +592,14 @@ The Node addon changes these:
 
 | Item | Value | Code |
 | --- | --- | --- |
-| Threads | None. The addon sets `RUSTLEAKS_OPTION_SCAN_ON_CALLER_THREAD`, so engine builds and scans run on Node's thread pool, whose threads have an 8 MiB stack. | `options.rs`, `glue.rs` in `src/node/` |
-| Workers | One per CPU that the process may use, up to the pool size and 12. `workers` above the pool size is a `RangeError`. | `bindings/node/src/options.ts` |
+| Threads | No dedicated engine or scan threads. Core may use a joined regex compiler thread as described below. The addon sets `RUSTLEAKS_OPTION_SCAN_ON_CALLER_THREAD`, so engine builds and scans run on Node's thread pool, whose threads have an 8 MiB stack. | `options.rs`, `glue.rs` in `src/node/` |
+| Workers | One per CPU that the process may use, up to the pool size and 12. `workers` above 256 or the pool size is a `RangeError`. | `bindings/node/src/options.ts` |
 | Result buffer | 64 MiB by default (`maxResultBytes`). The packer adds up the size first and fails with the result-size error before it allocates. | `DEFAULT_MAX_RESULT_BYTES` in `src/node/options.rs`, `src/node/pack.rs` |
 | Waiting byte inputs | 64 MiB for each engine (`maxQueuedBytes`). A byte scan that would wait and go over is a `BusyError`; a waiting text scan is not counted. | `bindings/node/src/engine.ts` |
 | Deadline | Fixed when the scan is called, so time spent waiting for a worker and for a pool thread counts. | `bindings/node/src/engine.ts`, `src/node/glue.rs` |
 
-Core compiles a pattern with at most 200 groups on the thread that loads the
-configuration or runs the first search. A Go program on musl calls C on
+The [compiler stack heuristic](#regex-compilation-and-caches) leaves some
+patterns on the calling thread. A Go program on musl calls C on
 threads with a 128 KiB stack. That is why the library uses its own threads.
 On an Apple Silicon Mac, an unoptimized build needed 512 to 768 KiB of stack
 to build an engine and scan with a rule of 200 nested groups. It needed 128
@@ -629,8 +636,8 @@ peaked at about 22 MiB and 9 MiB. The difference comes from the 547 rules and
 their allowlists:
 
 - Compiled rules. Each expression keeps its pattern text and its literal
-  analysis until its first search, which builds its matcher. Only deeply
-  nested expressions build at load.
+  analysis until its first search, which builds its matcher. Expressions
+  selected for the larger compiler stack build at load.
 - The keyword automaton, about 2.3 MiB (see [Keyword
   automaton](#keyword-automaton)).
 - The compiled configuration: IDs, descriptions, patterns, keywords and

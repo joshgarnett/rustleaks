@@ -13,7 +13,7 @@ import (
 // Engine scans bytes for secrets with a fixed set of rules.
 //
 // An Engine is safe for concurrent use. Build it once with [New] and reuse
-// it, because building it compiles every rule. Up to [Engine.Workers] scans
+// it, because building it prepares rule matchers and indexes. Up to [Engine.Workers] scans
 // run at once; other callers wait for a free worker, and the wait honors
 // their context. Call [Engine.Close] when you are done with it.
 type Engine struct {
@@ -41,7 +41,7 @@ type Engine struct {
 // depth 0, allow comments honored, an input limit of 10,000,000 bytes and a
 // limit of 100,000 finding records.
 //
-// New compiles every rule, so call it once and share the engine. Options
+// New prepares rule matchers and indexes, so call it once and share the engine. Options
 // apply in order: a later option of the same kind replaces an earlier one,
 // except that [WithRules] options add up. A bad option value, such as a
 // negative decode depth, makes New return an error before the library is

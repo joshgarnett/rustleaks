@@ -13,8 +13,7 @@ committing. Follow it. This skill adds what agents get wrong.
 
 - Run the four inspections in CONTRIBUTING.md before staging. Read every new
   file directly, because `git diff` does not show it.
-- Stage explicit paths or hunks. Use `git add -A` only when you read every
-  changed path and all of it belongs in the commit.
+- Stage explicit paths or hunks.
 - Leave caches, build output, local settings, credentials, raw findings and
   audit or planning notes out of the commit.
 - Never discard, stash or overwrite unrelated work.
@@ -35,7 +34,8 @@ bazelisk test //crates/rustleaks-core:engine_test
 
 A check that reads the working tree does not prove the staged state while
 unstaged tracked changes exist. Check the staged content in a clean worktree,
-or report the check as not done. Report only commands that passed.
+or report the check as not done. Report each command and its actual outcome,
+including failures and checks that have not run on the staged content.
 
 ## Write and commit
 

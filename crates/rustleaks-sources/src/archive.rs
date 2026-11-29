@@ -45,8 +45,9 @@ const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 
 /// Checked resource ceilings applied across one archive traversal.
 ///
-/// Members are decompressed and scanned as they are read, so memory does not
-/// grow with the member or archive size. The member and total limits bound
+/// Most members are streamed, but some formats need bounded memory buffers
+/// or spools. Complete scans hold each target up to its configured limit.
+/// The member and total limits bound
 /// the work that one archive can cause, such as a decompression bomb. Entry
 /// counts bound the number of members. Spool storage bounds the copies made
 /// when a ZIP, 7z, Zstandard or LZ4 input is not a file on disk.
@@ -223,11 +224,12 @@ impl ArchiveOptions {
 /// Unrecognized names are scanned as ordinary bytes. Recognized names consume
 /// one depth before any decoding, including externally compressed TAR files.
 ///
-/// Archives are read as streams. Members are decompressed and scanned while
-/// they are read, so memory does not grow with the archive size. ZIP and 7z
-/// need random access: a file on disk is read in place, and other input is
+/// Most archive data is streamed, with bounded buffers for formats that
+/// need them. Complete scans assemble each target in memory up to its limit.
+/// ZIP and 7z need random access: a file on disk is read in place, and other input is
 /// copied to a bounded spool first, in memory when small and otherwise in an
-/// anonymous owner-only temporary file in the system temporary folder.
+/// unlinked Unix file with owner-only permissions or an exclusive Windows
+/// file deleted on close, in the system temporary folder.
 pub struct ArchiveSource {
     input: Option<SourceInput>,
     physical_path: PathBuf,

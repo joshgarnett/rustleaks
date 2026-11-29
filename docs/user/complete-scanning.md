@@ -22,8 +22,10 @@ With `--complete-profile FILE`, Rustleaks changes these rules:
 - Each file, archive member or standard input stream that the scan covers is
   read to the end and scanned as one piece, up to a byte limit that you
   choose.
-- Every input that cannot be read in full makes the scan incomplete.
-- Every work and size limit comes from the profile file.
+- An input within the [selected scope](#what-a-complete-scan-does-not-cover)
+  that cannot be read in full makes the scan incomplete.
+- The profile sets work budgets and configurable size limits. Fixed limits
+  and the command-line timeout and depth settings still apply.
 - At the end, Rustleaks prints one status line that says whether the scan was
   complete.
 - An incomplete scan exits with code 2.

@@ -735,8 +735,8 @@ fn on_small_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
 #[test]
 #[cfg_attr(miri, ignore = "compiles a deep pattern")]
 fn a_rule_with_200_nested_groups_builds_and_scans_on_a_128_kib_stack() {
-    // 200 groups is the most that core compiles on the thread that builds
-    // the engine or searches. An unoptimized build needs more than 128 KiB
+    // This pattern has 200 opening-parenthesis bytes, the most that core
+    // compiles on the thread that builds the engine or searches. An unoptimized build needs more than 128 KiB
     // for it, so this passes only because the library builds and scans on
     // its own threads.
     let pattern = format!("{}a{}", "(".repeat(200), ")".repeat(200));
