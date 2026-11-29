@@ -169,6 +169,20 @@ jobs:
     # this job. It checks out no Rustleaks code and runs no setup action, so
     # no build code shares the runner with the identity token.
     steps:
+      # The release checks of the check job again, after the approval and on
+      # a rerun.
+      - name: Require the GitHub release of this commit again
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.draft' <<<"${release_json}")" = false
+          ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.object.type' <<<"${ref_json}")" = commit
+          test "$(jq -r '.object.sha' <<<"${ref_json}")" = "${CANDIDATE}"
       - name: Download and check the dry run tarballs
         env:
           CANDIDATE: ${{ inputs.candidate }}
@@ -308,6 +322,20 @@ jobs:
     # this job. It checks out no Rustleaks code and runs no setup action, so
     # no build code shares the runner with the identity token.
     steps:
+      # The release checks of the check job again, after the approval and on
+      # a rerun.
+      - name: Require the GitHub release of this commit again
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.draft' <<<"${release_json}")" = false
+          ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.object.type' <<<"${ref_json}")" = commit
+          test "$(jq -r '.object.sha' <<<"${ref_json}")" = "${CANDIDATE}"
       - name: Download and check the dry run tarballs
         env:
           CANDIDATE: ${{ inputs.candidate }}

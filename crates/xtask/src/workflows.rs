@@ -787,7 +787,15 @@ const GO_PUBLISH_CHECKOUT: &[&str] = &[
     "          refs=(HEAD:refs/heads/main)\n",
 ];
 
-/// The two binding publication workflows.
+/// The release checks that each protected job repeats after its approval
+/// and on a rerun: the release of the version is not a draft, and its tag
+/// names the candidate.
+const RELEASE_RECHECK: &[&str] = &[
+    "          release_json=\"$(gh api \"repos/${GITHUB_REPOSITORY}/releases/tags/v${EXPECTED_VERSION}\")\"\n          test \"$(jq -r '.draft' <<<\"${release_json}\")\" = false\n",
+    "          ref_json=\"$(gh api \"repos/${GITHUB_REPOSITORY}/git/ref/tags/v${EXPECTED_VERSION}\")\"\n          test \"$(jq -r '.object.type' <<<\"${ref_json}\")\" = commit\n          test \"$(jq -r '.object.sha' <<<\"${ref_json}\")\" = \"${CANDIDATE}\"\n",
+];
+
+/// The binding publication workflows.
 #[derive(Clone, Copy)]
 enum BindingPublish {
     Go,
@@ -844,6 +852,19 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
         "      version:\n",
         "        required: true\n",
         "permissions:\n  contents: read\n",
+    ] {
+        if !source.contains(required) {
+            return Err(format!("{context} omits required boundary {required:?}"));
+        }
+    }
+    // The job that checks the candidate, the release and the dry run before
+    // any job uses a credential.
+    let gate_job = match kind {
+        BindingPublish::Python => "publish",
+        BindingPublish::Go | BindingPublish::Node => "check",
+    };
+    let gate = workflow_job(source, gate_job)?;
+    for required in [
         "test \"${TRIGGER_COMMIT}\" = \"${CANDIDATE}\"",
         "test \"${TRIGGER_REF}\" = refs/heads/main",
         "test \"$(git rev-parse origin/main)\" = \"${CANDIDATE}\"",
@@ -868,8 +889,10 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
         "test \"$(jq -r '.object.type' <<<\"${ref_json}\")\" = commit",
         "test \"$(jq -r '.object.sha' <<<\"${ref_json}\")\" = \"${CANDIDATE}\"",
     ] {
-        if !source.contains(required) {
-            return Err(format!("{context} omits required boundary {required:?}"));
+        if !gate.contains(required) {
+            return Err(format!(
+                "{context} {gate_job} job omits required boundary {required:?}"
+            ));
         }
     }
     let checkouts = source.matches("uses: actions/checkout@").count();
@@ -1076,9 +1099,10 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
             ));
         }
     }
-    let credential = match kind {
-        BindingPublish::Go => PACKAGING_SECRET,
-        BindingPublish::Python | BindingPublish::Node => "id-token: write",
+    let (credential, first_use) = match kind {
+        BindingPublish::Go => (PACKAGING_SECRET, PACKAGING_SECRET),
+        BindingPublish::Python => ("id-token: write", "audience=pypi"),
+        BindingPublish::Node => ("id-token: write", NPM_PUBLISH),
     };
     for name in protected_jobs {
         let protected = workflow_job(source, name)?;
@@ -1091,6 +1115,18 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
             return Err(format!(
                 "{context} must keep {credential:?} in its {name} job"
             ));
+        }
+        // The release can change between the check job and the approval of
+        // this job, or before a rerun of it.
+        let used = protected
+            .find(first_use)
+            .ok_or_else(|| format!("{context} {name} job omits {first_use:?}"))?;
+        for needle in RELEASE_RECHECK {
+            if !protected[..used].contains(needle) {
+                return Err(format!(
+                    "{context} {name} job must check the release again before it uses its credential: {needle:?}"
+                ));
+            }
         }
     }
     Ok(())
@@ -2726,6 +2762,35 @@ mod tests {
                 );
             }
         }
+        // Each protected job checks the release again before it uses its
+        // credential: a removed check, or one after the credential, fails.
+        for (file, kind, job) in [
+            ("publish-go.yml", BindingPublish::Go, "publish"),
+            ("publish-python.yml", BindingPublish::Python, "publish"),
+            ("publish-node.yml", BindingPublish::Node, "publish-platforms"),
+            ("publish-node.yml", BindingPublish::Node, "publish-root"),
+        ] {
+            let source = std::fs::read_to_string(root.join(".github/workflows").join(file))
+                .expect("read binding publication workflow");
+            let protected = super::workflow_job(&source, job).unwrap();
+            for (before, after) in [
+                (
+                    "          test \"$(jq -r '.draft' <<<\"${release_json}\")\" = false\n",
+                    "",
+                ),
+                (
+                    "          test \"$(jq -r '.object.sha' <<<\"${ref_json}\")\" = \"${CANDIDATE}\"\n",
+                    "          test -n \"${CANDIDATE}\"\n",
+                ),
+            ] {
+                assert!(protected.contains(before), "{file} {job} omits {before:?}");
+                let changed = source.replacen(protected, &protected.replacen(before, after, 1), 1);
+                assert!(
+                    validate_binding_publish_workflow(&changed, kind).is_err(),
+                    "{file} {job} accepted {after:?} in place of {before:?}"
+                );
+            }
+        }
         let go = std::fs::read_to_string(root.join(".github/workflows/publish-go.yml")).unwrap();
         let forced = go.replacen("push --atomic", "push --force --atomic", 1);
         assert!(validate_binding_publish_workflow(&forced, BindingPublish::Go).is_err());
@@ -2987,8 +3052,8 @@ mod tests {
             ),
             ("  NODE_SHA256: 4f2b", "  NODE_SHA256: 0f2b"),
             (
-                "    steps:\n      - name: Download and check the dry run tarballs",
-                "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n      - name: Download and check the dry run tarballs",
+                "    steps:\n      # The release checks of the check job again",
+                "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n      # The release checks of the check job again",
             ),
         ] {
             assert!(source.contains(before), "publish-node.yml omits {before:?}");
