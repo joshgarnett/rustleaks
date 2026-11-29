@@ -326,8 +326,14 @@ class RustleaksEngine implements Engine {
     return new ScanTimeoutError(`the scan did not start within ${job.request.timeoutMs} ms`, { usage: ZERO_USAGE });
   }
 
-  #cancelledWaiting(job: Job): ScanCancelledError {
-    return new ScanCancelledError("the scan was cancelled while it waited for a worker", { usage: ZERO_USAGE, cause: job.request.signal?.reason });
+  // The error of a scan whose signal was aborted while it waited, or the
+  // value that the signal's reason getter threw.
+  #cancelledWaiting(job: Job): unknown {
+    try {
+      return new ScanCancelledError("the scan was cancelled while it waited for a worker", { usage: ZERO_USAGE, cause: job.request.signal?.reason });
+    } catch (error) {
+      return error;
+    }
   }
 
   #abort(job: Job): void {
@@ -369,19 +375,20 @@ class RustleaksEngine implements Engine {
   }
 
   // Starts a job on a worker, unless its signal was aborted while it
-  // waited. A signal whose aborted getter throws rejects its job with the
-  // thrown value, and the other jobs go on.
+  // waited. A signal whose aborted or reason getter throws rejects its job
+  // with the thrown value, and the other jobs go on.
   #run(job: Job): void {
     if (job.state === "waiting") {
-      let aborted: boolean;
+      let cancelled: { readonly error: unknown } | undefined;
       try {
-        aborted = job.request.signal?.aborted === true;
+        if (job.request.signal?.aborted === true) {
+          cancelled = { error: this.#cancelledWaiting(job) };
+        }
       } catch (error) {
-        this.#settle(job, undefined, error);
-        return;
+        cancelled = { error };
       }
-      if (aborted) {
-        this.#settle(job, undefined, this.#cancelledWaiting(job));
+      if (cancelled !== undefined) {
+        this.#settle(job, undefined, cancelled.error);
         return;
       }
     }

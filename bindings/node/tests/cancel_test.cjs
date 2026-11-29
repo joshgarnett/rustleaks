@@ -3,7 +3,8 @@
 // Cancellation and close: abort and timeout while a scan waits and while it
 // runs, a scan that completes first, close with waiting and running scans,
 // the abort listeners on a shared signal, a signal with an earlier
-// listener that stops the abort event, and one whose aborted getter throws.
+// listener that stops the abort event, and one whose aborted or reason
+// getter throws.
 
 const assert = require("node:assert/strict");
 const { getEventListeners } = require("node:events");
@@ -184,6 +185,43 @@ test("a waiting scan whose aborted getter throws at dispatch rejects with the th
   assert.equal((await after).findings[0].secret, "EFGH");
   assert.equal(getEventListeners(signal, "abort").length, 0);
   await single.close();
+});
+
+test("a waiting scan whose reason getter throws rejects with the thrown error", async (t) => {
+  const thrown = new Error("reason");
+  const throwingReason = (signal) =>
+    Object.defineProperty(signal, "reason", {
+      get() {
+        throw thrown;
+      },
+    });
+  await t.test("when a worker is free and the signal reads aborted", async () => {
+    const single = await createEngine({ config: markerConfig, workers: 1 });
+    const { signal } = new AbortController();
+    const running = single.scanText("MARK-ABCD");
+    const failing = rejection(single.scanText("MARK-ABCD", { signal }));
+    const after = single.scanText("MARK-EFGH");
+    // No abort event reaches the engine; the scan sees the signal when a
+    // worker is free.
+    Object.defineProperty(signal, "aborted", { value: true });
+    throwingReason(signal);
+    assert.equal((await running).findings.length, 1);
+    assert.equal(await failing, thrown);
+    assert.equal((await after).findings[0].secret, "EFGH");
+    await single.close();
+  });
+  await t.test("when the abort event arrives", async () => {
+    const single = await createEngine({ config: markerConfig, workers: 1 });
+    const controller = new AbortController();
+    const running = single.scanText("MARK-ABCD");
+    const failing = rejection(single.scanText("MARK-ABCD", { signal: throwingReason(controller.signal) }));
+    const after = single.scanText("MARK-EFGH");
+    controller.abort();
+    assert.equal(await failing, thrown);
+    assert.equal((await running).findings.length, 1);
+    assert.equal((await after).findings[0].secret, "EFGH");
+    await single.close();
+  });
 });
 
 test("abort listeners on a shared signal return to their count on every path", async () => {
