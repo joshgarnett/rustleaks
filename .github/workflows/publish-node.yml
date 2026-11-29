@@ -1,21 +1,23 @@
 name: Publish npm Packages
 
-# Stages the nine npm packages that a successful release dry run built and
-# tested, with npm trusted publishing. It builds nothing: the tarballs are
-# the dry run's files, checked against its SHA256SUMS. A staged version
-# becomes public only when the maintainer approves it on npm with 2FA. Run
-# it three times, in order:
+# Publishes the nine npm packages that a successful release dry run built
+# and tested, with npm trusted publishing. It builds nothing: the tarballs
+# are the dry run's files, checked against its SHA256SUMS. One dispatch
+# runs, in order:
 #
-# 1. step platforms: stage the eight @rustleaks/binding-* packages. The
-#    maintainer compares each staged checksum with the tested tarball and
-#    approves the eight.
-# 2. step root: a job with no credential checks that the registry serves
-#    the eight approved packages with the tested bytes, then the root
-#    package rustleaks is staged. The maintainer approves it.
-# 3. step verify: the same check for all nine.
+# 1. publish-platforms publishes the eight @rustleaks/binding-* packages.
+# 2. check-platforms, with no credential, checks that the registry serves
+#    the eight with the tested bytes.
+# 3. publish-root publishes the root package rustleaks, which depends on
+#    the eight.
+# 4. verify, with no credential, checks all nine.
 #
-# A pre-release is staged with the dist-tag next, so that latest never
-# names an alpha. A published npm version is never replaced.
+# Both publish jobs run in the protected release environment, so each
+# waits for its own approval there. A pre-release is published with the
+# dist-tag next, so that latest never names an alpha. A published npm
+# version is never replaced. A publish job skips a tarball that the
+# registry already lists with the tested integrity, so "Re-run failed
+# jobs" is safe after a partial publish.
 
 on:
   workflow_dispatch:
@@ -32,14 +34,6 @@ on:
         description: Exact release version, as in Cargo.toml (for example 0.3.0-alpha.3).
         required: true
         type: string
-      step:
-        description: platforms stages the eight platform packages; root checks them and stages rustleaks; verify checks all nine.
-        required: true
-        type: choice
-        options:
-          - platforms
-          - root
-          - verify
 
 permissions:
   contents: read
@@ -48,8 +42,8 @@ concurrency:
   group: publish-rustleaks-npm-${{ inputs.version }}
   cancel-in-progress: false
 
-# The Node release whose npm stages the packages: the Linux x86_64 build of
-# Node 24 that MODULE.bazel pins, with its SHA-256 from SHASUMS256.txt.
+# The Node release whose npm publishes the packages: the Linux x86_64 build
+# of Node 24 that MODULE.bazel pins, with its SHA-256 from SHASUMS256.txt.
 env:
   NODE_VERSION: 24.22.3
   NODE_SHA256: 4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
@@ -158,64 +152,12 @@ jobs:
             test -f "${packages}/npm/rustleaks-binding-${suffix}-${EXPECTED_VERSION}.tgz"
           done
 
-  # No credential. It runs only for the root and verify steps, which the
-  # maintainer dispatches after approving the staged versions, so it never
-  # asks the registry about a version before it is published. It reads only
-  # from the registry, so "Re-run failed jobs" is safe.
-  public:
-    name: Check the public packages against the tested tarballs
-    needs: check
-    if: inputs.step != 'platforms'
-    runs-on: ubuntu-24.04
-    # The checks wait up to 30 minutes.
-    timeout-minutes: 45
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - name: Check out the candidate
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.candidate }}
-          persist-credentials: false
-      - name: Compare the registry with the tested tarballs
-        env:
-          CANDIDATE: ${{ inputs.candidate }}
-          DRY_RUN_ID: ${{ inputs.dry_run_id }}
-          EXPECTED_VERSION: ${{ inputs.version }}
-          GH_TOKEN: ${{ github.token }}
-          STEP: ${{ inputs.step }}
-          TAG: ${{ needs.check.outputs.tag }}
-        run: |
-          set -euo pipefail
-          packages="${RUNNER_TEMP}/packages"
-          gh run download "${DRY_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
-            --name "rustleaks-bindings-${EXPECTED_VERSION}-packages" --dir "${packages}"
-          (cd "${packages}" && sha256sum --check --strict SHA256SUMS)
-          diff <(cd "${packages}" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\./||' | LC_ALL=C sort) \
-            <(awk '{print $2}' "${packages}/SHA256SUMS" | LC_ALL=C sort)
-          gh attestation verify "${packages}/SHA256SUMS" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
-            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
-          tarballs=("${packages}"/npm/rustleaks-binding-*-"${EXPECTED_VERSION}".tgz)
-          test "${#tarballs[@]}" = 8
-          if [[ "${STEP}" = verify ]]; then
-            tarballs+=("${packages}/npm/rustleaks-${EXPECTED_VERSION}.tgz")
-          fi
-          bash release/node/verify_public.sh "${EXPECTED_VERSION}" "${TAG}" "${tarballs[@]}"
-          printf 'The registry serves the %d tested tarballs\n' "${#tarballs[@]}" >> "${GITHUB_STEP_SUMMARY}"
-
-  publish:
-    name: Stage the packages
+  publish-platforms:
+    name: Publish the eight platform packages
     needs:
       - check
-      - public
-    # The platforms step stages the eight platform packages. The root step
-    # stages rustleaks only after the public job found the eight on the
-    # registry with the tested bytes.
-    if: needs.check.result == 'success' && !cancelled() && (inputs.step == 'platforms' || (inputs.step == 'root' && needs.public.result == 'success'))
+    # A cancelled run publishes nothing.
+    if: needs.check.result == 'success' && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release
@@ -223,9 +165,9 @@ jobs:
       actions: read
       contents: read
       id-token: write
-    # Only the GitHub CLI and the npm of the pinned Node run in this job. It
-    # checks out no Rustleaks code and runs no setup action, so no build
-    # code shares the runner with the identity token.
+    # Only the GitHub CLI, curl, jq and the npm of the pinned Node run in
+    # this job. It checks out no Rustleaks code and runs no setup action, so
+    # no build code shares the runner with the identity token.
     steps:
       - name: Download and check the dry run tarballs
         env:
@@ -257,35 +199,227 @@ jobs:
           tar -xJf "${archive}" -C "${RUNNER_TEMP}/node" --strip-components=1
           "${RUNNER_TEMP}/node/bin/node" --version
       # npm trusted publishing: npm exchanges this job's GitHub identity
-      # token for a short-lived token that may only stage, because the
-      # trusted publisher of each package allows staged publishing and not
-      # npm publish. npm adds provenance from this workflow. No credential
-      # is stored in the repository.
-      - name: Stage the tarballs
+      # token for a short-lived publish token, and --provenance makes npm
+      # stop before the upload if it cannot sign provenance for this
+      # workflow. No credential is stored in the repository.
+      - name: Publish the platform tarballs
         env:
           EXPECTED_VERSION: ${{ inputs.version }}
-          STEP: ${{ inputs.step }}
           TAG: ${{ needs.check.outputs.tag }}
         run: |
           set -euo pipefail
-          packages="${RUNNER_TEMP}/packages/npm"
-          if [[ "${STEP}" = platforms ]]; then
-            tarballs=()
-            for suffix in darwin-arm64 darwin-x64 linux-arm64-gnu linux-arm64-musl linux-x64-gnu linux-x64-musl \
-              win32-arm64-msvc win32-x64-msvc; do
-              tarballs+=("${packages}/rustleaks-binding-${suffix}-${EXPECTED_VERSION}.tgz")
-            done
-          else
-            tarballs=("${packages}/rustleaks-${EXPECTED_VERSION}.tgz")
-          fi
+          names=()
+          for suffix in darwin-arm64 darwin-x64 linux-arm64-gnu linux-arm64-musl linux-x64-gnu linux-x64-musl \
+            win32-arm64-msvc win32-x64-msvc; do
+            names+=("@rustleaks/binding-${suffix}")
+          done
           node="${RUNNER_TEMP}/node/bin/node"
           npm_cli="${RUNNER_TEMP}/node/lib/node_modules/npm/bin/npm-cli.js"
-          for tarball in "${tarballs[@]}"; do
-            # The integrity that npm shows for the staged version, for the
-            # maintainer to compare before approving it.
+          for name in "${names[@]}"; do
+            file="${name#@}"
+            tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
+            test "$(tar -xOzf "${tarball}" package/package.json | jq -r '.name + "@" + .version')" = "${name}@${EXPECTED_VERSION}"
             integrity="sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 -w 0)"
-            "${node}" "${npm_cli}" stage publish --tag "${TAG}" --access public \
+            # The package document, as verify_public.sh reads it. Each
+            # package exists before any release, so it must answer. A
+            # version that a run before this one published with the tested
+            # bytes is skipped; one with other bytes stops the run.
+            document="${RUNNER_TEMP}/document.json"
+            curl --fail --silent --show-error --globoff --connect-timeout 20 --max-time 120 \
+              --header 'Accept: application/json' --output "${document}" \
+              "https://registry.npmjs.org/${name/\//%2f}"
+            published="$(jq -r --arg version "${EXPECTED_VERSION}" '.versions[$version].dist.integrity // ""' "${document}")"
+            if [[ "${published}" = "${integrity}" ]]; then
+              printf '%s@%s was published already, with the tested integrity %s\n' \
+                "${name}" "${EXPECTED_VERSION}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+              continue
+            fi
+            if [[ -n "${published}" ]]; then
+              printf '%s@%s is published with integrity %s, not the tested %s\n' "${name}" "${EXPECTED_VERSION}" \
+                "$(printf '%s' "${published}" | LC_ALL=C tr -c '[:print:]' '?')" "${integrity}" >&2
+              exit 1
+            fi
+            "${node}" "${npm_cli}" publish --tag "${TAG}" --access public --provenance \
               --registry https://registry.npmjs.org/ "${tarball}"
-            printf 'npm stage publish %s with the dist-tag %s: integrity %s\n' \
-              "$(basename "${tarball}")" "${TAG}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+            printf 'npm publish %s@%s with the dist-tag %s: integrity %s\n' \
+              "${name}" "${EXPECTED_VERSION}" "${TAG}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
           done
+
+  check-platforms:
+    name: Check the public platform packages against the tested tarballs
+    needs:
+      - check
+      - publish-platforms
+    # No credential. It only reads from the registry, so "Re-run failed
+    # jobs" is safe when it times out.
+    runs-on: ubuntu-24.04
+    # The checks wait up to 30 minutes.
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate }}
+          persist-credentials: false
+      - name: Compare the registry with the tested platform tarballs
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          DRY_RUN_ID: ${{ inputs.dry_run_id }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          packages="${RUNNER_TEMP}/packages"
+          gh run download "${DRY_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
+            --name "rustleaks-bindings-${EXPECTED_VERSION}-packages" --dir "${packages}"
+          (cd "${packages}" && sha256sum --check --strict SHA256SUMS)
+          diff <(cd "${packages}" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\./||' | LC_ALL=C sort) \
+            <(awk '{print $2}' "${packages}/SHA256SUMS" | LC_ALL=C sort)
+          gh attestation verify "${packages}/SHA256SUMS" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
+            --source-digest "${CANDIDATE}"
+          tarballs=("${packages}"/npm/rustleaks-binding-*-"${EXPECTED_VERSION}".tgz)
+          test "${#tarballs[@]}" = 8
+          bash release/node/verify_public.sh "${EXPECTED_VERSION}" "${TAG}" "${tarballs[@]}"
+          printf 'The registry serves the eight tested platform tarballs\n' >> "${GITHUB_STEP_SUMMARY}"
+
+  publish-root:
+    name: Publish the root package
+    needs:
+      - check
+      - check-platforms
+    # The root package goes out only after the registry serves the eight
+    # platform packages that it depends on with the tested bytes.
+    if: needs.check.result == 'success' && needs.check-platforms.result == 'success' && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    # Only the GitHub CLI, curl, jq and the npm of the pinned Node run in
+    # this job. It checks out no Rustleaks code and runs no setup action, so
+    # no build code shares the runner with the identity token.
+    steps:
+      - name: Download and check the dry run tarballs
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          DRY_RUN_ID: ${{ inputs.dry_run_id }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          packages="${RUNNER_TEMP}/packages"
+          gh run download "${DRY_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
+            --name "rustleaks-bindings-${EXPECTED_VERSION}-packages" --dir "${packages}"
+          (cd "${packages}" && sha256sum --check --strict SHA256SUMS)
+          diff <(cd "${packages}" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\./||' | LC_ALL=C sort) \
+            <(awk '{print $2}' "${packages}/SHA256SUMS" | LC_ALL=C sort)
+          gh attestation verify "${packages}/SHA256SUMS" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
+            --source-digest "${CANDIDATE}"
+      - name: Install the pinned Node
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/node.tar.xz"
+          curl --fail --silent --show-error --location --output "${archive}" \
+            "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"
+          printf '%s  %s\n' "${NODE_SHA256}" "${archive}" | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/node"
+          tar -xJf "${archive}" -C "${RUNNER_TEMP}/node" --strip-components=1
+          "${RUNNER_TEMP}/node/bin/node" --version
+      # npm trusted publishing: npm exchanges this job's GitHub identity
+      # token for a short-lived publish token, and --provenance makes npm
+      # stop before the upload if it cannot sign provenance for this
+      # workflow. No credential is stored in the repository.
+      - name: Publish the root tarball
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          names=(rustleaks)
+          node="${RUNNER_TEMP}/node/bin/node"
+          npm_cli="${RUNNER_TEMP}/node/lib/node_modules/npm/bin/npm-cli.js"
+          for name in "${names[@]}"; do
+            file="${name#@}"
+            tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
+            test "$(tar -xOzf "${tarball}" package/package.json | jq -r '.name + "@" + .version')" = "${name}@${EXPECTED_VERSION}"
+            integrity="sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 -w 0)"
+            # The package document, as verify_public.sh reads it. Each
+            # package exists before any release, so it must answer. A
+            # version that a run before this one published with the tested
+            # bytes is skipped; one with other bytes stops the run.
+            document="${RUNNER_TEMP}/document.json"
+            curl --fail --silent --show-error --globoff --connect-timeout 20 --max-time 120 \
+              --header 'Accept: application/json' --output "${document}" \
+              "https://registry.npmjs.org/${name/\//%2f}"
+            published="$(jq -r --arg version "${EXPECTED_VERSION}" '.versions[$version].dist.integrity // ""' "${document}")"
+            if [[ "${published}" = "${integrity}" ]]; then
+              printf '%s@%s was published already, with the tested integrity %s\n' \
+                "${name}" "${EXPECTED_VERSION}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+              continue
+            fi
+            if [[ -n "${published}" ]]; then
+              printf '%s@%s is published with integrity %s, not the tested %s\n' "${name}" "${EXPECTED_VERSION}" \
+                "$(printf '%s' "${published}" | LC_ALL=C tr -c '[:print:]' '?')" "${integrity}" >&2
+              exit 1
+            fi
+            "${node}" "${npm_cli}" publish --tag "${TAG}" --access public --provenance \
+              --registry https://registry.npmjs.org/ "${tarball}"
+            printf 'npm publish %s@%s with the dist-tag %s: integrity %s\n' \
+              "${name}" "${EXPECTED_VERSION}" "${TAG}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+          done
+
+  verify:
+    name: Check all nine public packages against the tested tarballs
+    needs:
+      - check
+      - publish-root
+    # No credential, like check-platforms.
+    runs-on: ubuntu-24.04
+    # The checks wait up to 30 minutes.
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate }}
+          persist-credentials: false
+      - name: Compare the registry with all nine tested tarballs
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          DRY_RUN_ID: ${{ inputs.dry_run_id }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          packages="${RUNNER_TEMP}/packages"
+          gh run download "${DRY_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
+            --name "rustleaks-bindings-${EXPECTED_VERSION}-packages" --dir "${packages}"
+          (cd "${packages}" && sha256sum --check --strict SHA256SUMS)
+          diff <(cd "${packages}" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\./||' | LC_ALL=C sort) \
+            <(awk '{print $2}' "${packages}/SHA256SUMS" | LC_ALL=C sort)
+          gh attestation verify "${packages}/SHA256SUMS" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
+            --source-digest "${CANDIDATE}"
+          tarballs=("${packages}"/npm/rustleaks-binding-*-"${EXPECTED_VERSION}".tgz)
+          test "${#tarballs[@]}" = 8
+          tarballs+=("${packages}/npm/rustleaks-${EXPECTED_VERSION}.tgz")
+          bash release/node/verify_public.sh "${EXPECTED_VERSION}" "${TAG}" "${tarballs[@]}"
+          printf 'The registry serves the nine tested tarballs\n' >> "${GITHUB_STEP_SUMMARY}"

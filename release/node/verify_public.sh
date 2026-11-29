@@ -3,11 +3,11 @@
 #
 # Usage: verify_public.sh VERSION TAG TARBALL...
 #
-# Publish npm Packages runs this without a credential, only after the
-# maintainer approved the staged versions. For each tarball it reads the
-# package document of the package, which exists before any release because
-# each package was first published by hand, and never the URL of a version
-# that may not be published yet, so no cache keeps a "not found" for it.
+# Publish npm Packages runs this without a credential, after the job that
+# publishes the tarballs. For each tarball it reads the package document of
+# the package, which exists before any release because each package was
+# first published by hand, and never the URL of a version that may not be
+# published yet, so no cache keeps a "not found" for it.
 # Once the document lists the version, it requires:
 #
 # - the integrity that npm records to be the tested tarball's;
