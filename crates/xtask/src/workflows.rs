@@ -1504,8 +1504,7 @@ fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), Stri
 }
 
 /// The permissions of the one job of `bindings.yml` that can sign.
-const BINDINGS_SIGNING_PERMISSIONS: &str =
-    "    permissions:\n      actions: read\n      attestations: write\n      contents: read\n      id-token: write\n    steps:\n";
+const BINDINGS_SIGNING_PERMISSIONS: &str = "    permissions:\n      actions: read\n      attestations: write\n      contents: read\n      id-token: write\n    steps:\n";
 
 /// Checks the attestations of `bindings.yml`: when the release dry run sets
 /// `attest`, every wheel gets a PyPI publish attestation, every wheel and
@@ -2998,7 +2997,11 @@ mod tests {
         for (file, kind, job) in [
             ("publish-go.yml", BindingPublish::Go, "publish"),
             ("publish-python.yml", BindingPublish::Python, "publish"),
-            ("publish-node.yml", BindingPublish::Node, "publish-platforms"),
+            (
+                "publish-node.yml",
+                BindingPublish::Node,
+                "publish-platforms",
+            ),
             ("publish-node.yml", BindingPublish::Node, "publish-root"),
         ] {
             let source = std::fs::read_to_string(root.join(".github/workflows").join(file))
@@ -3081,8 +3084,14 @@ mod tests {
                 "            status=\"$(curl --silent",
                 "            status=\"$(curl --fail --silent",
             ),
-            ("              head -c 2000 \"${lookup}\" | sed 's/^/| /'\n", ""),
-            ("                log_body\n                missing", "                missing"),
+            (
+                "              head -c 2000 \"${lookup}\" | sed 's/^/| /'\n",
+                "",
+            ),
+            (
+                "                log_body\n                missing",
+                "                missing",
+            ),
             (
                 "head -c 2000 \"${lookup}\" | sed 's/^/| /'",
                 "head -c 2000 \"${lookup}\"",
@@ -3214,10 +3223,7 @@ mod tests {
             // A back-port never moves latest back, and each publish job
             // derives the tag again and compares it with the check job's.
             ("            tag=latest\n", "            tag=next\n"),
-            (
-                "tag=\"latest-${EXPECTED_VERSION%.*}\"",
-                "tag=latest",
-            ),
+            ("tag=\"latest-${EXPECTED_VERSION%.*}\"", "tag=latest"),
             ("sort -V | tail -n 1", "sort -V | head -n 1"),
             (
                 "            if [[ \"${tag}\" != \"${TAG}\" ]]; then\n",
@@ -3374,7 +3380,10 @@ mod tests {
                 node,
                 "      - uses: actions/setup-node@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.0.0\n      - name: Install the pinned Node\n",
             ),
-            (node, "      - run: env\n      - name: Install the pinned Node\n"),
+            (
+                node,
+                "      - run: env\n      - name: Install the pinned Node\n",
+            ),
             (
                 "      id-token: write\n",
                 "      id-token: write\n      packages: write\n",
@@ -3484,7 +3493,10 @@ mod tests {
         }
         for latest in [Some("0.4.0-rc.1"), Some("v0.4.0"), Some(""), None] {
             let error = npm_dist_tag("0.3.0", latest).unwrap_err();
-            assert!(error.contains("not a stable version"), "{latest:?}: {error}");
+            assert!(
+                error.contains("not a stable version"),
+                "{latest:?}: {error}"
+            );
         }
     }
 
