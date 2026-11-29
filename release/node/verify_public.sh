@@ -37,6 +37,8 @@ if [[ "$#" -eq 0 ]]; then
   exit 2
 fi
 
+work=''
+trap 'if [[ -n "${work}" ]]; then rm -rf "${work}"; fi' EXIT
 work="$(mktemp -d)"
 # Text from the registry cannot start a workflow command: commands stay off
 # until the script ends.
@@ -48,7 +50,7 @@ else
   trap 'rm -rf "${work}"' EXIT
 fi
 registry=https://registry.npmjs.org
-curl_flags=(--silent --show-error --user-agent rustleaks-release-verifier/0.1
+curl_flags=(--globoff --silent --show-error --user-agent rustleaks-release-verifier/0.1
   --connect-timeout 20 --max-time 120)
 
 # Prints the status and the start of the body of a failed request.

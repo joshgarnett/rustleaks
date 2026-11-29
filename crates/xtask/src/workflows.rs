@@ -1144,6 +1144,8 @@ fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), Stri
 /// workflow commands.
 fn validate_npm_registry_check(source: &str) -> Result<(), String> {
     for required in [
+        "trap 'if [[ -n \"${work}\" ]]; then rm -rf \"${work}\"; fi' EXIT\nwork=\"$(mktemp -d)\"",
+        "curl_flags=(--globoff",
         "echo \"::stop-commands::${resume}\"",
         "trap 'rm -rf \"${work}\"; echo \"::${resume}::\"' EXIT",
         "printf '%s' \"$1\" | LC_ALL=C tr -c '[:print:]' '?'",
@@ -2751,6 +2753,11 @@ mod tests {
             .expect("read the npm registry check");
         validate_npm_registry_check(&script).unwrap();
         for (before, after) in [
+            ("curl_flags=(--globoff", "curl_flags=("),
+            (
+                "trap 'if [[ -n \"${work}\" ]]; then rm -rf \"${work}\"; fi' EXIT\nwork=\"$(mktemp -d)\"",
+                "work=\"$(mktemp -d)\"",
+            ),
             ("cmp -s \"${download}\" \"${tarball}\"", "true"),
             ("sed 's/^/| /'", "cat"),
             (
