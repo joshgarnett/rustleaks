@@ -314,6 +314,34 @@ rustleaks.createEngine().then(
   }
 });
 
+test("a failed load is tried again on the next createEngine", { skip: !["darwin", "linux", "win32"].includes(process.platform) || !["x64", "arm64"].includes(process.arch) }, async () => {
+  // The first createEngine finds no platform package. The program then
+  // adds one that holds the Bazel addon to a folder on NODE_PATH, which
+  // require searches after the node_modules folders above the package, and
+  // the next call loads it.
+  const { directory } = installedPackage();
+  const script = `
+const fs = require("node:fs");
+const path = require("node:path");
+const rustleaks = require("rustleaks");
+(async () => {
+  const first = await rustleaks.createEngine().then(() => undefined, (error) => error);
+  const name = /^rustleaks needs (@rustleaks\\/binding-[a-z0-9-]+), which is not installed/.exec(first.message)[1];
+  const folder = path.join(process.env.NODE_PATH, ...name.split("/"));
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, "package.json"), JSON.stringify({ name, version: "0.0.0", main: "index.js" }));
+  fs.writeFileSync(path.join(folder, "index.js"), "module.exports = require(" + JSON.stringify(process.argv[1]) + ");");
+  const engine = await rustleaks.createEngine({ config: process.argv[2] });
+  console.log(JSON.stringify({ first: first.kind, rules: engine.rules.map((rule) => rule.id) }));
+  await engine.close();
+})();
+`;
+  const env = { NODE_PATH: path.join(directory, "later") };
+  const child = await runNode(["-e", script, addonPath, markerConfig], { cwd: directory, env, packagePath: "", addon: "" });
+  assert.deepEqual([child.code, child.stderr], [0, ""]);
+  assert.deepEqual(JSON.parse(child.stdout), { first: "packageMissing", rules: ["example-marker"] });
+});
+
 test("a Node older than 24 is kind unsupportedPlatform, and 24 and later are not", () => {
   for (const version of ["24.0.0", "24.22.3", "26.13.1", "30.0.0-pre"]) {
     assert.equal(loader.unsupportedNode(version), undefined, version);

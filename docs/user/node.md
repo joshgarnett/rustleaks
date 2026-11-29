@@ -661,7 +661,8 @@ tests.
 
 Importing the package never fails. The first `createEngine()` loads the
 addon, and rejects with a `LibraryError` whose message says what to do.
-Each message starts as below.
+After a failed load, the next `createEngine()` tries to load the addon
+again. Each message starts as below.
 
 | Message | Cause and fix |
 | --- | --- |
