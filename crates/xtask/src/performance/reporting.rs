@@ -16,8 +16,7 @@ use super::{
     MEASUREMENT_SCOPE, Prepared, Request as StandardRequest, prepare, sha256_bytes,
     validate_records, workspace_root,
 };
-use crate::fuzzing::private;
-use crate::tooling::is_inside;
+use crate::tooling::{is_inside, private};
 mod import;
 #[cfg(test)]
 mod tests;
@@ -151,7 +150,7 @@ fn finish(output: &Path, result: Result<(Value, Vec<u8>), String>) -> Result<(),
 }
 
 fn collect_supervised(output: &Path) -> Result<(), String> {
-    use crate::fuzzing::process::{Outcome, run_with_files};
+    use private::{Outcome, run_with_files};
     let stdout = private::file(&output.join("collector-stdout.txt"))?;
     let stderr = private::file(&output.join("collector-stderr.txt"))?;
     let mut command =
@@ -289,7 +288,7 @@ fn read_private(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
 }
 
 fn inspect_observation(kind: &str, path: &Path) -> Result<Value, String> {
-    use crate::fuzzing::process::{Outcome, run_with_files};
+    use private::{Outcome, run_with_files};
     let bundle = private::Bundle::new(None)?;
     let stdout_path = bundle.path.join("stdout.json");
     let stderr_path = bundle.path.join("stderr.txt");

@@ -8,6 +8,7 @@ mod fuzz_seeds;
 mod generate;
 mod native_assets;
 mod native_coverage_assets;
+pub(crate) mod private;
 mod support;
 mod tokenizer_assets;
 mod vet_inventory;

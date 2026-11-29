@@ -15,8 +15,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::fuzzing::private;
-use crate::tooling::{is_inside, sha256_bytes};
+use crate::tooling::{is_inside, private, sha256_bytes};
 mod boundaries;
 mod check;
 mod connections;
