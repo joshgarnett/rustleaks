@@ -14,8 +14,9 @@ name: Publish npm Packages
 #
 # Both publish jobs run in the protected release environment, so each
 # waits for its own approval there. A pre-release is published with the
-# dist-tag next, so that latest never names an alpha. A published npm
-# version is never replaced. A publish job skips a tarball that the
+# dist-tag next, so that latest never names an alpha, and a stable
+# back-port with latest-MAJOR.MINOR, so that latest never moves back. A
+# published npm version is never replaced. A publish job skips a tarball that the
 # registry already lists with the tested integrity, so "Re-run failed
 # jobs" is safe after a partial publish.
 
@@ -57,7 +58,7 @@ jobs:
       actions: read
       contents: read
     outputs:
-      tag: ${{ steps.version.outputs.tag }}
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,7 +67,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Require the current protected branch version
-        id: version
         env:
           CANDIDATE: ${{ inputs.candidate }}
           EXPECTED_VERSION: ${{ inputs.version }}
@@ -85,14 +85,6 @@ jobs:
           test -z "${status}"
           cargo_version="$(python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["workspace"]["package"]["version"])' Cargo.toml)"
           test "${cargo_version}" = "${EXPECTED_VERSION}"
-          # A pre-release goes to the dist-tag next, so that npm install
-          # rustleaks never gives an alpha.
-          if [[ "${EXPECTED_VERSION}" = *-* ]]; then
-            tag=next
-          else
-            tag=latest
-          fi
-          printf 'tag=%s\n' "${tag}" >> "${GITHUB_OUTPUT}"
       - name: Require the GitHub release of this commit
         env:
           CANDIDATE: ${{ inputs.candidate }}
@@ -151,6 +143,41 @@ jobs:
             win32-arm64-msvc win32-x64-msvc; do
             test -f "${packages}/npm/rustleaks-binding-${suffix}-${EXPECTED_VERSION}.tgz"
           done
+      # The dist-tag from the document of the root package. Each publish
+      # job derives it again from the document of each package and stops
+      # when the two differ.
+      - name: Choose the dist-tag
+        id: tag
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          name=rustleaks
+          document="${RUNNER_TEMP}/document.json"
+          rm -f "${document}"
+          curl --fail --silent --show-error --globoff --connect-timeout 20 --max-time 120 \
+            --header 'Accept: application/json' --output "${document}" \
+            "https://registry.npmjs.org/${name/\//%2f}"
+          # The dist-tag: next for a pre-release. A stable version gets latest
+          # only when it is not older than the version that latest names, so a
+          # back-port never moves latest back: it gets latest-MAJOR.MINOR.
+          if [[ "${EXPECTED_VERSION}" = *-* ]]; then
+            tag=next
+          else
+            latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
+            if ! [[ "${latest}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              printf '%s: dist-tag latest names %s, not a stable version\n' "${name}" \
+                "$(printf '%s' "${latest}" | LC_ALL=C tr -c '[:print:]' '?')" >&2
+              exit 1
+            fi
+            newest="$(printf '%s\n' "${latest}" "${EXPECTED_VERSION}" | sort -V | tail -n 1)"
+            if [[ "${newest}" = "${EXPECTED_VERSION}" ]]; then
+              tag=latest
+            else
+              tag="latest-${EXPECTED_VERSION%.*}"
+            fi
+          fi
+          printf 'tag=%s\n' "${tag}" >> "${GITHUB_OUTPUT}"
 
   publish-platforms:
     name: Publish the eight platform packages
@@ -239,9 +266,33 @@ jobs:
             # version that a run before this one published with the tested
             # bytes is skipped; one with other bytes stops the run.
             document="${RUNNER_TEMP}/document.json"
+            rm -f "${document}"
             curl --fail --silent --show-error --globoff --connect-timeout 20 --max-time 120 \
               --header 'Accept: application/json' --output "${document}" \
               "https://registry.npmjs.org/${name/\//%2f}"
+            # The dist-tag: next for a pre-release. A stable version gets latest
+            # only when it is not older than the version that latest names, so a
+            # back-port never moves latest back: it gets latest-MAJOR.MINOR.
+            if [[ "${EXPECTED_VERSION}" = *-* ]]; then
+              tag=next
+            else
+              latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
+              if ! [[ "${latest}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                printf '%s: dist-tag latest names %s, not a stable version\n' "${name}" \
+                  "$(printf '%s' "${latest}" | LC_ALL=C tr -c '[:print:]' '?')" >&2
+                exit 1
+              fi
+              newest="$(printf '%s\n' "${latest}" "${EXPECTED_VERSION}" | sort -V | tail -n 1)"
+              if [[ "${newest}" = "${EXPECTED_VERSION}" ]]; then
+                tag=latest
+              else
+                tag="latest-${EXPECTED_VERSION%.*}"
+              fi
+            fi
+            if [[ "${tag}" != "${TAG}" ]]; then
+              printf '%s: the registry gives the dist-tag %s, the check job gave %s\n' "${name}" "${tag}" "${TAG}" >&2
+              exit 1
+            fi
             published="$(jq -r --arg version "${EXPECTED_VERSION}" '.versions[$version].dist.integrity // ""' "${document}")"
             if [[ "${published}" = "${integrity}" ]]; then
               printf '%s@%s was published already, with the tested integrity %s\n' \
@@ -253,10 +304,10 @@ jobs:
                 "$(printf '%s' "${published}" | LC_ALL=C tr -c '[:print:]' '?')" "${integrity}" >&2
               exit 1
             fi
-            "${node}" "${npm_cli}" publish --tag "${TAG}" --access public --provenance \
+            "${node}" "${npm_cli}" publish --tag "${tag}" --access public --provenance \
               --registry https://registry.npmjs.org/ "${tarball}"
             printf 'npm publish %s@%s with the dist-tag %s: integrity %s\n' \
-              "${name}" "${EXPECTED_VERSION}" "${TAG}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+              "${name}" "${EXPECTED_VERSION}" "${tag}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
           done
 
   check-platforms:
@@ -388,9 +439,33 @@ jobs:
             # version that a run before this one published with the tested
             # bytes is skipped; one with other bytes stops the run.
             document="${RUNNER_TEMP}/document.json"
+            rm -f "${document}"
             curl --fail --silent --show-error --globoff --connect-timeout 20 --max-time 120 \
               --header 'Accept: application/json' --output "${document}" \
               "https://registry.npmjs.org/${name/\//%2f}"
+            # The dist-tag: next for a pre-release. A stable version gets latest
+            # only when it is not older than the version that latest names, so a
+            # back-port never moves latest back: it gets latest-MAJOR.MINOR.
+            if [[ "${EXPECTED_VERSION}" = *-* ]]; then
+              tag=next
+            else
+              latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
+              if ! [[ "${latest}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                printf '%s: dist-tag latest names %s, not a stable version\n' "${name}" \
+                  "$(printf '%s' "${latest}" | LC_ALL=C tr -c '[:print:]' '?')" >&2
+                exit 1
+              fi
+              newest="$(printf '%s\n' "${latest}" "${EXPECTED_VERSION}" | sort -V | tail -n 1)"
+              if [[ "${newest}" = "${EXPECTED_VERSION}" ]]; then
+                tag=latest
+              else
+                tag="latest-${EXPECTED_VERSION%.*}"
+              fi
+            fi
+            if [[ "${tag}" != "${TAG}" ]]; then
+              printf '%s: the registry gives the dist-tag %s, the check job gave %s\n' "${name}" "${tag}" "${TAG}" >&2
+              exit 1
+            fi
             published="$(jq -r --arg version "${EXPECTED_VERSION}" '.versions[$version].dist.integrity // ""' "${document}")"
             if [[ "${published}" = "${integrity}" ]]; then
               printf '%s@%s was published already, with the tested integrity %s\n' \
@@ -402,10 +477,10 @@ jobs:
                 "$(printf '%s' "${published}" | LC_ALL=C tr -c '[:print:]' '?')" "${integrity}" >&2
               exit 1
             fi
-            "${node}" "${npm_cli}" publish --tag "${TAG}" --access public --provenance \
+            "${node}" "${npm_cli}" publish --tag "${tag}" --access public --provenance \
               --registry https://registry.npmjs.org/ "${tarball}"
             printf 'npm publish %s@%s with the dist-tag %s: integrity %s\n' \
-              "${name}" "${EXPECTED_VERSION}" "${TAG}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+              "${name}" "${EXPECTED_VERSION}" "${tag}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
           done
 
   verify:

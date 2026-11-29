@@ -1011,8 +1011,6 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
             &[
                 "[[ \"${EXPECTED_VERSION}\" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9a-z.-]+)?$ ]]",
                 "test \"${cargo_version}\" = \"${EXPECTED_VERSION}\"",
-                // A pre-release goes to next, so latest never moves to it.
-                "          if [[ \"${EXPECTED_VERSION}\" = *-* ]]; then\n            tag=next\n          else\n            tag=latest\n          fi\n",
                 "test \"$(find \"${packages}/npm\" -type f | wc -l)\" = 9",
                 "printf '%s  %s\\n' \"${NODE_SHA256}\" \"${archive}\" | sha256sum --check --strict",
                 "\"https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz\"",
@@ -1034,7 +1032,7 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 // The names of the packages that each job publishes.
                 ("names=", 2),
                 ("names+=", 1),
-                ("curl --fail", 4),
+                ("curl --fail", 5),
                 ("needs:", 4),
                 ("    if: ", 2),
             ],
@@ -1133,7 +1131,53 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
 }
 
 /// The npm command of both publish jobs of `publish-node.yml`.
-const NPM_PUBLISH: &str = "\"${node}\" \"${npm_cli}\" publish --tag \"${TAG}\" --access public --provenance \\\n              --registry https://registry.npmjs.org/ \"${tarball}\"";
+const NPM_PUBLISH: &str = "\"${node}\" \"${npm_cli}\" publish --tag \"${tag}\" --access public --provenance \\\n              --registry https://registry.npmjs.org/ \"${tarball}\"";
+
+/// How `publish-node.yml` reads the document of the package `name`, without
+/// indentation: never the URL of a version, which a cache could keep as
+/// "not found".
+const NPM_DOCUMENT_FETCH: &str = r#"rm -f "${document}"
+curl --fail --silent --show-error --globoff --connect-timeout 20 --max-time 120 \
+  --header 'Accept: application/json' --output "${document}" \
+  "https://registry.npmjs.org/${name/\//%2f}"
+"#;
+
+/// How `publish-node.yml` derives the dist-tag of a version from a package
+/// document, without indentation. The check job derives it from the root
+/// package, and each publish job again from each package.
+const NPM_TAG_RULE: &str = r#"# The dist-tag: next for a pre-release. A stable version gets latest
+# only when it is not older than the version that latest names, so a
+# back-port never moves latest back: it gets latest-MAJOR.MINOR.
+if [[ "${EXPECTED_VERSION}" = *-* ]]; then
+  tag=next
+else
+  latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
+  if ! [[ "${latest}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf '%s: dist-tag latest names %s, not a stable version\n' "${name}" \
+      "$(printf '%s' "${latest}" | LC_ALL=C tr -c '[:print:]' '?')" >&2
+    exit 1
+  fi
+  newest="$(printf '%s\n' "${latest}" "${EXPECTED_VERSION}" | sort -V | tail -n 1)"
+  if [[ "${newest}" = "${EXPECTED_VERSION}" ]]; then
+    tag=latest
+  else
+    tag="latest-${EXPECTED_VERSION%.*}"
+  fi
+fi
+"#;
+
+/// Indents each line of `text` that is not empty by `spaces` spaces.
+fn indented(text: &str, spaces: usize) -> String {
+    text.split_inclusive('\n')
+        .map(|line| {
+            if line.trim().is_empty() {
+                line.to_owned()
+            } else {
+                format!("{}{line}", " ".repeat(spaces))
+            }
+        })
+        .collect()
+}
 
 /// The two jobs of `publish-node.yml` that hold an identity token.
 const NPM_PUBLISH_JOBS: [&str; 2] = ["publish-platforms", "publish-root"];
@@ -1175,12 +1219,12 @@ const NPM_JOBS: [(&str, &str, Option<&str>); 5] = [
 const NPM_PUBLISH_STEPS: &[&str] = &[
     "test \"$(tar -xOzf \"${tarball}\" package/package.json | jq -r '.name + \"@\" + .version')\" = \"${name}@${EXPECTED_VERSION}\"",
     "integrity=\"sha512-$(openssl dgst -sha512 -binary \"${tarball}\" | base64 -w 0)\"",
-    "curl --fail --silent --show-error --globoff --connect-timeout 20 --max-time 120 \\\n              --header 'Accept: application/json' --output \"${document}\" \\\n              \"https://registry.npmjs.org/${name/\\//%2f}\"\n",
+    "            if [[ \"${tag}\" != \"${TAG}\" ]]; then\n",
     "published=\"$(jq -r --arg version \"${EXPECTED_VERSION}\" '.versions[$version].dist.integrity // \"\"' \"${document}\")\"",
     "            if [[ \"${published}\" = \"${integrity}\" ]]; then\n              printf '%s@%s was published already, with the tested integrity %s\\n' \\\n                \"${name}\" \"${EXPECTED_VERSION}\" \"${integrity}\" >> \"${GITHUB_STEP_SUMMARY}\"\n              continue\n            fi\n            if [[ -n \"${published}\" ]]; then\n",
     "\"$(printf '%s' \"${published}\" | LC_ALL=C tr -c '[:print:]' '?')\" \"${integrity}\" >&2\n              exit 1\n            fi\n",
     NPM_PUBLISH,
-    "\n            printf 'npm publish %s@%s with the dist-tag %s: integrity %s\\n' \\\n              \"${name}\" \"${EXPECTED_VERSION}\" \"${TAG}\" \"${integrity}\" >> \"${GITHUB_STEP_SUMMARY}\"\n          done\n",
+    "\n            printf 'npm publish %s@%s with the dist-tag %s: integrity %s\\n' \\\n              \"${name}\" \"${EXPECTED_VERSION}\" \"${tag}\" \"${integrity}\" >> \"${GITHUB_STEP_SUMMARY}\"\n          done\n",
     "          EXPECTED_VERSION: ${{ inputs.version }}\n          TAG: ${{ needs.check.outputs.tag }}\n",
 ];
 
@@ -1235,6 +1279,22 @@ fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), Stri
             NPM_JOBS.map(|(name, _, _)| name)
         ));
     }
+    let check = workflow_job(source, "check")?;
+    if !check.contains(&format!(
+        "{}{}",
+        indented(NPM_DOCUMENT_FETCH, 10),
+        indented(NPM_TAG_RULE, 10)
+    )) || !check.contains("      tag: ${{ steps.tag.outputs.tag }}\n")
+    {
+        return Err(format!(
+            "{context} check job must derive the dist-tag with the reviewed rule"
+        ));
+    }
+    let tag_rule = format!(
+        "{}{}",
+        indented(NPM_DOCUMENT_FETCH, 12),
+        indented(NPM_TAG_RULE, 12)
+    );
     for (name, names_line) in [
         (
             "publish-platforms",
@@ -1251,7 +1311,11 @@ fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), Stri
                 return Err(format!("{context} {name} job must not run {forbidden:?}"));
             }
         }
-        for needle in NPM_PUBLISH_STEPS.iter().copied().chain([names_line]) {
+        for needle in NPM_PUBLISH_STEPS
+            .iter()
+            .copied()
+            .chain([names_line, tag_rule.as_str()])
+        {
             if !protected.contains(needle) {
                 return Err(format!("{context} {name} job omits {needle:?}"));
             }
@@ -2968,8 +3032,26 @@ mod tests {
                 "\"${npm_cli}\" stage publish --tag",
             ),
             (
-                "publish --tag \"${TAG}\"",
-                "publish --dry-run --tag \"${TAG}\"",
+                "publish --tag \"${tag}\"",
+                "publish --dry-run --tag \"${tag}\"",
+            ),
+            ("publish --tag \"${tag}\"", "publish --tag \"${TAG}\""),
+            // A back-port never moves latest back, and each publish job
+            // derives the tag again and compares it with the check job's.
+            ("            tag=latest\n", "            tag=next\n"),
+            (
+                "tag=\"latest-${EXPECTED_VERSION%.*}\"",
+                "tag=latest",
+            ),
+            ("sort -V | tail -n 1", "sort -V | head -n 1"),
+            (
+                "            if [[ \"${tag}\" != \"${TAG}\" ]]; then\n",
+                "            if false; then\n",
+            ),
+            ("            rm -f \"${document}\"\n", ""),
+            (
+                "      tag: ${{ steps.tag.outputs.tag }}\n",
+                "      tag: next\n",
             ),
             ("--access public --provenance \\\n", "--access public \\\n"),
             (
@@ -2999,8 +3081,8 @@ mod tests {
                 "\"https://registry.npmjs.org/${name/\\//%2f}/${EXPECTED_VERSION}\"\n",
             ),
             (
-                "\"${name}\" \"${EXPECTED_VERSION}\" \"${TAG}\" \"${integrity}\" >> \"${GITHUB_STEP_SUMMARY}\"",
-                "\"${name}\" \"${EXPECTED_VERSION}\" \"${TAG}\" \"${integrity}\"",
+                "\"${name}\" \"${EXPECTED_VERSION}\" \"${tag}\" \"${integrity}\" >> \"${GITHUB_STEP_SUMMARY}\"",
+                "\"${name}\" \"${EXPECTED_VERSION}\" \"${tag}\" \"${integrity}\"",
             ),
             (
                 "            names+=(\"@rustleaks/binding-${suffix}\")\n",
@@ -3132,6 +3214,60 @@ mod tests {
         ] {
             assert!(script.contains(before), "verify_public.sh omits {before:?}");
             assert!(validate_npm_registry_check(&script.replacen(before, after, 1)).is_err());
+        }
+    }
+
+    /// Runs the dist-tag rule of `publish-node.yml` with bash and jq, for
+    /// `version` and a package document whose `latest` is `latest`.
+    #[cfg(unix)]
+    fn npm_dist_tag(version: &str, latest: Option<&str>) -> Result<String, String> {
+        let directory = crate::tooling::ScopedTempDir::new("npm-dist-tag").unwrap();
+        let document = directory.path.join("document.json");
+        let tags = latest.map_or_else(String::new, |latest| format!("\"latest\": {latest:?}"));
+        std::fs::write(&document, format!("{{\"dist-tags\": {{{tags}}}}}")).unwrap();
+        let output = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(format!(
+                "set -euo pipefail\n{}printf '%s' \"${{tag}}\"\n",
+                super::NPM_TAG_RULE
+            ))
+            .env("EXPECTED_VERSION", version)
+            .env("name", "rustleaks")
+            .env("document", &document)
+            .output()
+            .expect("run bash");
+        if output.status.success() {
+            Ok(String::from_utf8(output.stdout).unwrap())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).into_owned())
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn npm_latest_never_moves_back() {
+        for (version, latest, tag) in [
+            ("0.3.0-alpha.4", "0.0.0", "next"),
+            ("1.0.0-rc.1", "0.9.0", "next"),
+            ("0.3.0", "0.0.0", "latest"),
+            ("0.3.0", "0.2.9", "latest"),
+            ("0.10.0", "0.9.3", "latest"),
+            // A rerun after a partial publish.
+            ("0.3.0", "0.3.0", "latest"),
+            // A back-port.
+            ("0.2.6", "0.3.0", "latest-0.2"),
+            ("1.0.1", "1.1.0", "latest-1.0"),
+            ("0.9.3", "0.10.0", "latest-0.9"),
+        ] {
+            assert_eq!(
+                npm_dist_tag(version, Some(latest)).as_deref(),
+                Ok(tag),
+                "{version} over {latest}"
+            );
+        }
+        for latest in [Some("0.4.0-rc.1"), Some("v0.4.0"), Some(""), None] {
+            let error = npm_dist_tag("0.3.0", latest).unwrap_err();
+            assert!(error.contains("not a stable version"), "{latest:?}: {error}");
         }
     }
 
