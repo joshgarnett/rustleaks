@@ -62,6 +62,26 @@ test("a rule config lists its rules", () => {
   );
 });
 
+test("an empty config finds nothing, and a required rule stays without findings", async () => {
+  const empty = await createEngine({ config: "" });
+  assert.deepEqual(empty.rules, []);
+  assert.deepEqual((await empty.scanText("MARK-ABCD")).findings, []);
+  await empty.close();
+  const config = `${markerConfig}[[rules.required]]\nid = "example-near"\n\n[[rules]]\nid = "example-near"\nregex = '''NEAR-[A-Z]{4}'''\n`;
+  const engine = await createEngine({ config, rules: ["example-marker"] });
+  assert.deepEqual(
+    engine.rules.map((rule) => rule.id),
+    ["example-marker"],
+  );
+  const { findings } = await engine.scanText("MARK-ABCD\nNEAR-EFGH\n");
+  assert.deepEqual(
+    findings.map((finding) => finding.ruleId),
+    ["example-marker"],
+  );
+  assert.deepEqual((await engine.scanText("MARK-ABCD\n")).findings, []);
+  await engine.close();
+});
+
 test("every Promise method rejects and never throws", async () => {
   const calls = [
     () => createEngine(null),
