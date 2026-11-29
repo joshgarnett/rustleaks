@@ -527,8 +527,8 @@ impl<'a> Env<'a> {
             drop(unsafe { Box::from_raw(data) });
             return Err(Failure::napi("napi_create_external", status));
         }
-        // SAFETY: `external` is a new value without a tag, and `tag` lives
-        // for the program.
+        // SAFETY: `external` is a new value without a tag. `tag` is valid for
+        // this call; Node copies it.
         let status = unsafe { sys::napi_type_tag_object(self.raw, external, ptr::from_ref(tag)) };
         check("napi_type_tag_object", status)?;
         Ok(external)
@@ -547,8 +547,8 @@ impl<'a> Env<'a> {
             return Err(wrong());
         }
         let mut tagged = false;
-        // SAFETY: `value` is an external of this callback and `tag` lives
-        // for the program.
+        // SAFETY: `value` is an external of this callback, and `tag` is
+        // valid for this call. Node only reads it during the check.
         let status = unsafe {
             sys::napi_check_object_type_tag(self.raw, value, ptr::from_ref(tag), &raw mut tagged)
         };
@@ -560,11 +560,15 @@ impl<'a> Env<'a> {
         // SAFETY: `value` is an external.
         let status = unsafe { sys::napi_get_value_external(self.raw, value, &raw mut data) };
         check("napi_get_value_external", status)?;
+        let data = data.cast::<T>();
+        if data.is_null() {
+            return Err(wrong());
+        }
         // SAFETY: only `external::<T>` tags a value with the tag of `T`, so
         // `data` is the box of a `T`. The value is an argument of this
         // callback, so it is alive and its finalizer has not run, and the
         // reference does not outlive the callback.
-        Ok(unsafe { &*data.cast::<T>() })
+        Ok(unsafe { &*data })
     }
 }
 
