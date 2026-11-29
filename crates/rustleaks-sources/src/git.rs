@@ -230,7 +230,7 @@ pub struct GitSource {
 /// repository's `core.fsmonitor` can name a command that Git starts when it
 /// reads the index. An empty value turns the monitor off in Git versions
 /// that read the value as a flag and in those that read it as a hook path.
-pub(super) const CONFIG_OVERRIDES: [&str; 2] = ["-c", "core.fsmonitor="];
+const CONFIG_OVERRIDES: [&str; 2] = ["-c", "core.fsmonitor="];
 
 /// Object names of the empty tree in SHA-1 and SHA-256 repositories.
 const EMPTY_TREE_SHA1: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -270,18 +270,12 @@ fn attribute_override(empty_tree: &str) -> [OsString; 2] {
 /// external diff tools; these options keep Git from running them and keep
 /// the raw content in the patch. `--no-color` keeps the output parseable
 /// when a user configuration sets `color.ui=always`.
-pub(super) const DIFF_OPTIONS: [&str; 3] = ["--no-textconv", "--no-ext-diff", "--no-color"];
+const DIFF_OPTIONS: [&str; 3] = ["--no-textconv", "--no-ext-diff", "--no-color"];
 
-/// Options for every `git log` that the source runs: [`DIFF_OPTIONS`] and
-/// `--no-show-signature`, which keeps `log.showSignature` from starting the
-/// configured signature program. Caller `--log-opts` come after these and
-/// can turn them back on.
-pub(super) const LOG_OPTIONS: [&str; 4] = [
-    "--no-textconv",
-    "--no-ext-diff",
-    "--no-color",
-    "--no-show-signature",
-];
+/// The change filter of the default history. Each lowercase letter leaves
+/// out one change type: type changes, unmerged and unknown files,
+/// deletions, and broken pairs.
+pub(super) const DEFAULT_DIFF_FILTER: &str = "--diff-filter=tuxdb";
 
 impl GitSource {
     /// Creates a Git source using the default history command.
@@ -434,47 +428,58 @@ impl GitSource {
     }
 
     fn arguments(&self, empty_tree: &str) -> Vec<OsString> {
-        let mut arguments = vec![OsString::from("-C"), self.repository.as_os_str().to_owned()];
-        arguments.extend(CONFIG_OVERRIDES.map(OsString::from));
-        if self.reads_empty_attributes() {
-            arguments.extend(attribute_override(empty_tree));
-        }
         match &self.mode {
             GitMode::Log { options } => {
-                arguments.extend([
-                    OsString::from("log"),
-                    OsString::from("-p"),
-                    OsString::from("-U0"),
-                ]);
-                arguments.extend(LOG_OPTIONS.map(OsString::from));
+                let mut arguments = self.log_arguments(empty_tree);
                 if let Some(options) = options.as_ref().filter(|value| !value.is_empty()) {
                     arguments.extend(options.split(' ').map(OsString::from));
                 } else {
-                    arguments.extend([
-                        OsString::from("--full-history"),
-                        OsString::from("--all"),
-                        OsString::from("--diff-filter=tuxdb"),
-                    ]);
+                    arguments.extend(
+                        ["--full-history", "--all", DEFAULT_DIFF_FILTER].map(OsString::from),
+                    );
                 }
+                arguments
             }
             GitMode::LogArguments(options) => {
-                arguments.extend([
-                    OsString::from("log"),
-                    OsString::from("-p"),
-                    OsString::from("-U0"),
-                ]);
-                arguments.extend(LOG_OPTIONS.map(OsString::from));
+                let mut arguments = self.log_arguments(empty_tree);
                 arguments.extend(options.iter().cloned());
+                arguments
             }
             GitMode::Diff { staged } => {
-                arguments.extend([OsString::from("diff"), OsString::from("-U0")]);
+                let mut arguments = self.command_prefix(empty_tree);
+                arguments.extend(["diff", "-U0"].map(OsString::from));
                 arguments.extend(DIFF_OPTIONS.map(OsString::from));
                 if *staged {
                     arguments.push(OsString::from("--staged"));
                 }
                 arguments.push(OsString::from("."));
+                arguments
             }
         }
+    }
+
+    /// The arguments before the Git command: the repository, the
+    /// configuration overrides, and the attribute override when the mode
+    /// reads attributes from `empty_tree`.
+    fn command_prefix(&self, empty_tree: &str) -> Vec<OsString> {
+        let mut arguments = vec![OsString::from("-C"), self.repository.as_os_str().to_owned()];
+        arguments.extend(CONFIG_OVERRIDES.map(OsString::from));
+        if self.reads_empty_attributes() {
+            arguments.extend(attribute_override(empty_tree));
+        }
+        arguments
+    }
+
+    /// The start of every `git log` that the source runs, before the
+    /// revision and filter options: [`GitSource::command_prefix`],
+    /// `log -p -U0`, [`DIFF_OPTIONS`] and `--no-show-signature`, which keeps
+    /// `log.showSignature` from starting the configured signature program.
+    /// Caller `--log-opts` come after these and can turn them back on.
+    pub(super) fn log_arguments(&self, empty_tree: &str) -> Vec<OsString> {
+        let mut arguments = self.command_prefix(empty_tree);
+        arguments.extend(["log", "-p", "-U0"].map(OsString::from));
+        arguments.extend(DIFF_OPTIONS.map(OsString::from));
+        arguments.push(OsString::from("--no-show-signature"));
         arguments
     }
 }

@@ -380,7 +380,7 @@ impl ReorderBuffer {
 struct Shared<'a> {
     executable: &'a OsStr,
     environment: &'a [(OsString, OsString)],
-    arguments: [OsString; 16],
+    arguments: Vec<OsString>,
     /// Standard error that the `git log` processes may still keep together.
     stderr: OutputBudget,
     queue: Mutex<Receiver<Job>>,
@@ -415,28 +415,15 @@ pub(super) fn visit(
     // The parser takes listed batches as they arrive; `MAX_LISTED_BYTES`
     // bounds what they can add up to.
     let (list_sender, listed) = mpsc::sync_channel::<Listed>(processes.saturating_mul(4));
-    let [attribute_flag, attribute_value] = super::attribute_override(empty_tree);
+    // The one-process command, with the listed commits in place of
+    // `--full-history --all`.
+    let mut arguments = source.log_arguments(empty_tree);
+    arguments
+        .extend([super::DEFAULT_DIFF_FILTER, "--no-walk=unsorted", "--stdin"].map(OsString::from));
     let shared = Shared {
         executable: &source.executable,
         environment: &source.environment,
-        arguments: [
-            OsString::from("-C"),
-            source.repository.as_os_str().to_owned(),
-            OsString::from(super::CONFIG_OVERRIDES[0]),
-            OsString::from(super::CONFIG_OVERRIDES[1]),
-            attribute_flag,
-            attribute_value,
-            OsString::from("log"),
-            OsString::from("-p"),
-            OsString::from("-U0"),
-            OsString::from(super::LOG_OPTIONS[0]),
-            OsString::from(super::LOG_OPTIONS[1]),
-            OsString::from(super::LOG_OPTIONS[2]),
-            OsString::from(super::LOG_OPTIONS[3]),
-            OsString::from("--diff-filter=tuxdb"),
-            OsString::from("--no-walk=unsorted"),
-            OsString::from("--stdin"),
-        ],
+        arguments,
         stderr: OutputBudget::new(source.limits.stderr_bytes()),
         queue: Mutex::new(queue),
         buffer: ReorderBuffer::new(),
