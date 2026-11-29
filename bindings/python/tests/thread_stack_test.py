@@ -32,7 +32,7 @@ DEEP_CONFIG = f"[[rules]]\nid = \"deep\"\nregex = '''{DEEP_PATTERN}'''\n"
 def keyword_input(engine: rustleaks.Engine) -> bytes:
     """Every keyword of every rule, so the scan compiles every pattern."""
     return b"".join(
-        keyword.encode() + b' = "x"\n' for rule in engine.rules() for keyword in rule.keywords
+        keyword.encode() + b' = "x"\n' for rule in engine.rules for keyword in rule.keywords
     )
 
 

@@ -432,10 +432,11 @@ class Engine:
         """Whether the engine is closed."""
         return self._closed
 
-    def rules(self) -> list[Rule]:
+    @property
+    def rules(self) -> tuple[Rule, ...]:
         """The rules that can report findings, in report order, after the
         ``rules`` selection."""
-        return list(self._rules)
+        return self._rules
 
     def scan(
         self,

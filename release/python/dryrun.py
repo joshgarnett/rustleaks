@@ -60,7 +60,7 @@ def main():
     data = ('string AWSToken = "AKIA' + 'LALEMEL33243OLIB";\n').encode()
     with rustleaks.Engine() as engine:
         findings = engine.scan(data).findings
-        rules = len(engine.rules())
+        rules = len(engine.rules)
     ids = [finding.rule_id for finding in findings]
     if "aws-access-token" not in ids:
         sys.exit(f"no aws-access-token finding in {ids}")

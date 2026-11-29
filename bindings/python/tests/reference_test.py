@@ -94,7 +94,7 @@ class ReferenceTest(unittest.TestCase):
         findings = 0
         rules: set[str] = set()
         with rustleaks.Engine() as engine:
-            rule_count = len(engine.rules())
+            rule_count = len(engine.rules)
             for item in inputs:
                 data = content(files[item["path"]], item["variant"])
                 got = engine.scan(data, path=item["path"]).findings

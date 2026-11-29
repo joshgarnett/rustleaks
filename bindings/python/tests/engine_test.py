@@ -36,7 +36,7 @@ class BuiltinRulesTest(unittest.TestCase):
         cls.engine.close()
 
     def test_every_builtin_rule_by_default(self) -> None:
-        rules = self.engine.rules()
+        rules = self.engine.rules
         ids = [rule.id for rule in rules]
         self.assertGreater(len(rules), 200)
         self.assertEqual(len(ids), len(set(ids)))
@@ -48,7 +48,9 @@ class BuiltinRulesTest(unittest.TestCase):
             self.assertIsInstance(rule.description, str)
             self.assertIsInstance(rule.tags, tuple)
             self.assertIsInstance(rule.keywords, tuple)
-        self.assertIsNot(self.engine.rules(), self.engine.rules())
+        # An immutable tuple, so each read returns the same one.
+        self.assertIsInstance(rules, tuple)
+        self.assertIs(self.engine.rules, rules)
 
     def test_builtin_finding(self) -> None:
         data = b'aws = "' + aws_key() + b'"\n'
@@ -79,15 +81,15 @@ class BuiltinRulesTest(unittest.TestCase):
 class OptionsTest(unittest.TestCase):
     def test_rule_selection(self) -> None:
         with rustleaks.Engine(rules=["aws-access-token"]) as engine:
-            self.assertEqual([rule.id for rule in engine.rules()], ["aws-access-token"])
+            self.assertEqual([rule.id for rule in engine.rules], ["aws-access-token"])
         with rustleaks.Engine(rules=iter(["pkcs12-file"])) as engine:
-            self.assertEqual([rule.id for rule in engine.rules()], ["pkcs12-file"])
+            self.assertEqual([rule.id for rule in engine.rules], ["pkcs12-file"])
 
     def test_config_replaces_the_builtin_rules(self) -> None:
         for config in (MARKER_CONFIG, MARKER_CONFIG.encode()):
             with rustleaks.Engine(config=config) as engine:
-                self.assertEqual([rule.id for rule in engine.rules()], ["synthetic-marker"])
-                rule = engine.rules()[0]
+                self.assertEqual([rule.id for rule in engine.rules], ["synthetic-marker"])
+                rule = engine.rules[0]
                 self.assertEqual(rule.tags, ("synthetic",))
                 self.assertEqual(rule.keywords, ("mark-",))
                 self.assertEqual(rule.description, "A synthetic marker")
@@ -95,7 +97,7 @@ class OptionsTest(unittest.TestCase):
     def test_config_extends_the_builtin_rules(self) -> None:
         config = "[extend]\nuseDefault = true\n" + MARKER_CONFIG
         with rustleaks.Engine(config=config) as engine:
-            ids = {rule.id for rule in engine.rules()}
+            ids = {rule.id for rule in engine.rules}
             self.assertIn("synthetic-marker", ids)
             self.assertIn("aws-access-token", ids)
             findings = engine.scan(marker_input() + b"aws = " + aws_key() + b"\n").findings
@@ -137,7 +139,7 @@ class OptionsTest(unittest.TestCase):
     def test_too_many_rule_ids_is_a_selection_error(self) -> None:
         # The library takes at most 4,096 rule IDs.
         with rustleaks.Engine(config=MARKER_CONFIG, rules=["synthetic-marker"] * 4096) as engine:
-            self.assertEqual([rule.id for rule in engine.rules()], ["synthetic-marker"])
+            self.assertEqual([rule.id for rule in engine.rules], ["synthetic-marker"])
         with self.assertRaises(rustleaks.ConfigError) as caught:
             rustleaks.Engine(config=MARKER_CONFIG, rules=["synthetic-marker"] * 4097)
         self.assertEqual(caught.exception.kind, "rule_selection")
@@ -615,7 +617,7 @@ class LifecycleTest(unittest.TestCase):
         with self.assertRaises(rustleaks.ClosedError):
             with engine:
                 pass
-        self.assertEqual([rule.id for rule in engine.rules()], ["synthetic-marker"])
+        self.assertEqual([rule.id for rule in engine.rules], ["synthetic-marker"])
 
     def test_context_manager(self) -> None:
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:

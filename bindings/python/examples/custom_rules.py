@@ -40,12 +40,12 @@ def main(argv: list[str]) -> int:
         return 2
     # The built-in rules and the new rule.
     with rustleaks.Engine(config=CONFIG) as engine:
-        print(f"{len(engine.rules())} rules")
+        print(f"{len(engine.rules)} rules")
         for finding in engine.scan(SAMPLE, path="tickets.txt").findings:
             print(f"line {finding.start_line}: {finding.rule_id} {finding.tags}")
     # Only the selected rules. An unknown ID raises ConfigError.
     with rustleaks.Engine(config=CONFIG, rules=["internal-ticket-token"]) as engine:
-        print([rule.id for rule in engine.rules()])
+        print([rule.id for rule in engine.rules])
         (finding,) = engine.scan(SAMPLE).findings
         print(f"secret at bytes {finding.secret_range.start} to {finding.secret_range.stop}")
     try:

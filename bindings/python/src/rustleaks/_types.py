@@ -14,8 +14,8 @@ UNLIMITED: int = 2**64 - 1
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Rule:
-    """A rule of an engine that can report findings, as ``Engine.rules()``
-    returns it.
+    """A rule of an engine that can report findings, as ``Engine.rules``
+    lists it.
 
     ``id`` is the rule ID, the value of ``Finding.rule_id`` and of the
     ``rules`` option of ``Engine``. ``description`` is the rule's

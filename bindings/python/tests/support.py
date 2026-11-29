@@ -81,7 +81,7 @@ def slow_input(engine: rustleaks.Engine, size: int = 10_000_000) -> bytes:
     scan of a small input. The test that uses it cancels the scan."""
     block = b"".join(
         keyword.encode() + b' = "x0x0x0x0x0x0"\n'
-        for rule in engine.rules()
+        for rule in engine.rules
         for keyword in rule.keywords
     )
     return block * max(1, size // len(block))

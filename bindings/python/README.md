@@ -194,12 +194,12 @@ keywords = ["mark-"]
 """
 
 with rustleaks.Engine(config=config, rules=["example-marker"]) as engine:
-    print([rule.id for rule in engine.rules()])
+    print([rule.id for rule in engine.rules])
     result = engine.scan(b"token: MARK-ABCD\n")
     assert [finding.secret for finding in result.findings] == [b"ABCD"]
 ```
 
-`Engine.rules()` returns the rules that can report findings, in report
+`engine.rules` is a tuple of the rules that can report findings, in report
 order, as `Rule` values with `id`, `description`, `tags` and `keywords`.
 
 ## Options and defaults
