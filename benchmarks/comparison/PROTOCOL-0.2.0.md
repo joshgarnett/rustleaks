@@ -3,7 +3,7 @@
 This file fixed the method of the 0.2.0 candidate comparison before its
 first timed run. Rustleaks code did not change between this file and the
 [results](results-0.2.0.md). The method follows the
-[2026-11 protocol](PROTOCOL.md) except where this file says otherwise.
+[2026-11 protocol](PROTOCOL-2026-11.md) except where this file says otherwise.
 
 ## Questions
 

@@ -2,28 +2,28 @@
   "schema": "rustleaks-comparison-tools-v1",
   "tools": [
     {
-      "id": "rustleaks-0.1.0-alpha.9",
+      "id": "rustleaks-0.2.0",
       "family": "rustleaks",
-      "version": "0.1.0-alpha.9",
-      "binary": "/opt/scanners/rustleaks-0.1.0-alpha.9-aarch64-apple-darwin/rustleaks",
-      "sha256": "e7967563da6a7e19901799ec0c5f366d4cab130fb1de90ba7252c1ecc521a1a9",
+      "version": "0.2.0",
+      "binary": "/opt/scanners/rustleaks-0.2.0-aarch64-apple-darwin/rustleaks",
+      "sha256": "5c6c3af7d4498fb4cb94362ae235503ed3f8ef928a4c69c41f924740c8978f56",
       "build": "release",
       "regex_engine": "rust-regex",
-      "rule_count": 222,
-      "rule_source": "copied default configuration of the pinned Gitleaks revision",
-      "notes": "macOS arm64 release archive; no native packs or --complete-profile"
+      "rule_count": 547,
+      "rule_source": "every built-in rule: gitleaks.toml and the three Rustleaks rule files, 32 of them hidden helpers",
+      "notes": "macOS arm64 release archive"
     },
     {
       "id": "rustleaks-local",
       "family": "rustleaks",
-      "version": "0.1.0-alpha.9+local",
+      "version": "VERSION+local",
       "binary": "/opt/scanners/rustleaks-local/rustleaks",
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "build": "local bazelisk build -c opt //crates/rustleaks-cli:rustleaks at a named commit",
       "regex_engine": "rust-regex",
-      "rule_count": 222,
-      "rule_source": "default rules; 542 with all three native packs, 32 of them hidden helpers",
-      "notes": "replace the hash with the SHA-256 of the local build and record the commit here"
+      "rule_count": 547,
+      "rule_source": "every built-in rule: gitleaks.toml and the three Rustleaks rule files, 32 of them hidden helpers",
+      "notes": "replace VERSION and the hash with the version and SHA-256 of the local build, and record the commit here"
     },
     {
       "id": "gitleaks-8.30.1",

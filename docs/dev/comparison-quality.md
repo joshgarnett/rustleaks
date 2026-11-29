@@ -109,9 +109,8 @@ The committed copies are `benchmarks/comparison/quality/labeled.json` and
 `benchmarks/comparison/quality/constructed-v1.expected.json`. A unit test
 fails when the generator sources, including
 `crates/xtask/src/embedded_python/support.py`, change without new committed
-digests. To
-update them, run `generate` into an empty cache folder, copy `workload.json`
-and `summary.json` over the committed files, and run `verify`.
+digests. [Committed inputs](comparison.md#committed-inputs) says how to
+update them.
 
 ### Contents
 
