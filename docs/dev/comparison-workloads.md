@@ -46,8 +46,8 @@ Options:
 The cache folder must be outside the repository; the check compares file
 identities, so a link or a differently cased path to the repository is
 refused. The commands need Git. `just compare-workloads` runs the
-standard-library package with `bazelisk run` and the pinned CPython in
-isolated mode (`-I`). `fetch`, `generate` and `matrix` are supported on macOS
+standard-library package with `bazelisk run` and the pinned CPython, in
+isolated mode (`-I`) on Linux and macOS. `fetch`, `generate` and `matrix` are supported on macOS
 and Linux only.
 
 Example:

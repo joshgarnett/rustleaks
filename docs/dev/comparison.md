@@ -45,9 +45,11 @@ ignored. The harness needs a Unix host for `wait4` and process groups.
 | `just compare self-test` | Runs the synthetic self-test with fake scanners |
 
 Each `just compare` command runs `//benchmarks/comparison/harness:compare`
-with `bazelisk run`. Relative paths are read from the folder where you run
-the command. `//benchmarks/comparison/harness:self_test` runs the self-test
-in `just test`.
+with `bazelisk run`. Just runs its recipes from the repository root, so with
+`just compare` a relative path is read from there; give absolute paths for
+files outside the checkout. Run `bazelisk run` yourself to read relative
+paths from your current folder. `//benchmarks/comparison/harness:self_test`
+runs the self-test in `just test`.
 
 Every run records `harness_sha256`, a SHA-256 over the names and bytes of
 `comparison_support.py` and the modules of the `comparison` package. Runs with

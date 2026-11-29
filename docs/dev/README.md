@@ -12,7 +12,7 @@ These pages are for contributors and maintainers. User documentation is in
 | [Engine internals](engine-internals.md) | Change scan budgets, cancellation, caches, threads, Git processes or complete-target scanning |
 | [Rule authoring](rule-authoring.md) | Add or change a built-in rule: a Gitleaks-based rule or a Rustleaks rule file |
 | [Testing](testing.md) | Run tests, add a test, and change the test data under `testdata/` |
-| [Performance](performance.md) | Run the in-repository performance tools and keep their results |
+| [Performance](performance.md) | Measure, compare and profile Rustleaks builds, and record the results |
 
 ## Scanner comparison
 

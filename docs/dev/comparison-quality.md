@@ -38,7 +38,8 @@ just compare-quality self-test
 
 The tool is the standard-library Python package `comparison_quality` in
 `benchmarks/comparison/harness/`. `just compare-quality` runs it with
-`bazelisk run` and the pinned CPython in isolated mode (`-I`).
+`bazelisk run` and the pinned CPython, in isolated mode (`-I`) on Linux and
+macOS.
 
 ## Labels
 

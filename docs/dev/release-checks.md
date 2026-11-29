@@ -75,8 +75,8 @@ checksums and attestation.
 
 The runtime notices are reviewed by hand in
 `release/notice-inputs/runtime/catalog.json`. Generation and preparation
-check that its Rust components come from the Rust version and revision that
-`rust-toolchain.toml` pins, and that its components from Bazel modules name
+check that its Rust components name the Rust version that
+`rust-toolchain.toml` pins and share one Rust revision, and that its components from Bazel modules name
 the versions in `MODULE.bazel` and the registry hashes in `MODULE.bazel.lock`.
 So a toolchain or module update fails until those notices are reviewed again.
 

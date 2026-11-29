@@ -42,7 +42,7 @@ between them, and where to make common changes. For using the library, see
 | `rustleaks-cli` | The `rustleaks` command: arguments, configuration discovery, running a scan, output and exit codes | No |
 | `rustleaks-ffi` | The private C ABI that the Go and Python bindings call: options, engines, scans, results, errors and cancellation, with `include/rustleaks.h`. With the `node` feature, also the Node-API addon of the Node package | No |
 | `rustleaks-eval` | Quality evaluation and performance workloads | No |
-| `xtask` | Repository checks, generators, release, security, fuzz and scanner comparison tools | No |
+| `xtask` | Repository checks, generators, release, security and fuzz tools | No |
 | `rustleaks-bzip2`, `rustleaks-rar-codec`, `rustleaks-sevenz` | Safe forks of archive decoders, used only by `rustleaks-sources` (and `rustleaks-sevenz` uses `rustleaks-bzip2`) | No |
 
 Dependencies point one way:

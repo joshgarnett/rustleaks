@@ -51,7 +51,7 @@ Check these changes before you upgrade:
   `source` field. Match it as `InvalidNativePredicate { .. }`. When the
   regex of a predicate does not compile, `source()` returns the regex
   error.
-- The provider and connection rule files lose two stale comment lines, so
+- The provider and connection rule files lose stale comment text, so
   `PROVIDER_RULES_V1_SHA256` and `CONNECTION_RULES_V1_SHA256` in
   `rustleaks-core` change, and so does the identity of a policy that holds
   either file. Review records made with the old identity report
