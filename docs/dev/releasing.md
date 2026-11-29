@@ -99,10 +99,12 @@ exists, so a new package, such as a new platform package, first needs a
 
       `cargo xtask build-system-check`, which `just test` runs, fails when
       `MODULE.bazel`, `RUSTLEAKS_VERSION`, `bindings/go/library.go` or the
-      `go get` lines of `bindings/go/README.md`, `bindings/node/package.json`
-      or the installs of `docs/user/node.md` differ from the Cargo version,
-      or when one of the three Python versions differs from its PEP 440
-      form. The platform package manifests come from
+      `go get` lines of `bindings/go/README.md` or
+      `bindings/node/package.json` differ from the Cargo version, or when
+      one of the three Python versions differs from its PEP 440 form. The
+      Node and Python package tests fail when an install in
+      `docs/user/node.md` or `docs/user/python.md` names another package
+      version. The platform package manifests come from
       `release/node/templates/` and name no version of their own.
 - [ ] `cargo xtask pins check` reports no dead URL and no failure. Other
       newer releases are updated in an approved pull request, or left with

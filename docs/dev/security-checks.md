@@ -67,6 +67,11 @@ reproduced as possible state leakage or nondeterminism.
 
 ### Private local fuzz evidence
 
+Run campaigns only with `just fuzz`, from the repository root. Direct
+`cargo fuzz` commands print raw crash bytes and skip the private output
+below. The output folder of a run must be new and outside the checkout.
+Treat crash inputs and diagnostics as sensitive.
+
 `just fuzz-smoke` runs every target with these defaults: 16 runs, 20
 seconds per target, five seconds per input, 2,048 MiB RSS, and input limits of
 4 to 16 KiB. `RUSTLEAKS_FUZZ_RUNS` (at most 1,000,000) and
@@ -303,7 +308,7 @@ private runner sets and records it. Unknown profiles fail at startup.
 | Archive expansion and nesting | Zlib member, nested TAR, many entries, total size | Member, depth, entry and total limits with structured issues | No claim for other codecs |
 | Reader scheduling | 8,192 scheduled reads | Exact read, payload and emitted byte counts | Arbitrary chunk equivalence is not assumed |
 | Git parser | 512 added lines beyond 16 KiB | Larger input and a fixed parser result | No per-line counter or source coverage claim |
-| Templates | Large literal source, 16 findings, repeated actions | Exact source, action and output limits with structured errors | Safe template profile only |
+| Templates | Large literal source, 16 findings, repeated actions | Exact source, action and output limits with structured errors | Supported template functions only |
 
 All inputs are fixed synthetic values. Source cases stay below 6 MiB, with at
 most 4 MiB of emitted archive bytes. The deep member limit is 1 MiB, depth 4

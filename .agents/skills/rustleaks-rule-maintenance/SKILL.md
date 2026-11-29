@@ -21,8 +21,11 @@ file](../../../docs/dev/rule-authoring.md#changing-a-rule-file). Parts of
 by hash or generated, so read [Generated parts of the provider and connection
 rule
 files](../../../docs/dev/rule-authoring.md#generated-parts-of-the-provider-and-connection-rule-files)
-before you change either file. Never edit a `.sha256` or `.provenance.json`
-file by hand. See [Approval boundaries](../../../AGENTS.md#approval-boundaries)
+before you change either file. Edit rules before the generated marker line in
+the rule file, and their records in `<id>.provenance.json`. Never edit the
+part after the marker, or a `.sha256` file. That section also says how to
+update the pins in `reviewed.json`. See [Approval
+boundaries](../../../AGENTS.md#approval-boundaries)
 for a change that makes Rustleaks miss a secret.
 
 ## Build evidence

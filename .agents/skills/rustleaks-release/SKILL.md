@@ -36,7 +36,7 @@ approved the exact unchanged action, do not ask a second time.
 - For package publication and its approvals, follow [Go and
   Python](../../../docs/dev/releasing.md#publishing-the-go-and-python-packages)
   and [npm](../../../docs/dev/releasing.md#publishing-the-npm-packages).
-  Apply the [npm release gate](../../../docs/dev/releasing.md#npm-release-gate)
-  before the first npm publication.
+  Check the [release settings](../../../docs/dev/releasing.md#release-settings)
+  before a release.
 - Published package bytes and tags must not be replaced. Follow
   [Rollback](../../../docs/dev/releasing.md#rollback) for a bad release.

@@ -28,9 +28,11 @@ a test, and how the test data under `testdata/` is used.
 - Do not add a second test for something that a maintained test already
   covers.
 
-Help, usage, error wording, log lines and the banner are presentation. A
-change to them updates the test expectation, and a reviewer checks the new
-text against the intent of the change.
+Help, usage, error wording, logs, the banner, summaries, and JSON key or
+CSV column order are presentation, as the [repository
+contract](../../AGENTS.md#repository-contract) says. A change to them
+updates the test expectation, and a reviewer checks the new text against the
+intent of the change.
 
 ## Synthetic secret values
 
@@ -77,6 +79,26 @@ Run all commands from the repository root.
 [Local workflow](../../CONTRIBUTING.md#local-workflow) says which broader
 command each kind of change needs, including `just flake-check`, `just ci`
 and `cargo xtask qualify`.
+
+## Building the packages
+
+To build the Python wheel for your platform and install it with pip, pick
+the `release-bindings-*` configuration in `.bazelrc` that matches your
+platform, for example on Linux x86_64 with glibc:
+
+```sh
+bazelisk build --config=release-bindings-linux-x86_64-gnu //release/python:wheel
+python -m pip install bazel-bin/release/python/rustleaks-*.whl
+```
+
+To build the npm package and its addon:
+
+```sh
+bazelisk build //bindings/node:package //crates/rustleaks-ffi:rustleaks_node_addon
+```
+
+`bazel-bin/bindings/node/package/` then holds the files of the `rustleaks`
+package. The package tests load the addon from Bazel's output.
 
 ## Adding a test
 
@@ -236,7 +258,7 @@ tests. npm decides the C library from the host, not from the Node that runs
 it, and the musl lanes run a musl Node on a glibc Ubuntu host. So on musl
 the consumer test installs with `--libc=musl`, and these lanes do not test
 npm's own detection of musl. The [npm demo](releasing.md#npm-demo) in
-Alpine does. See [Binding packages](releasing.md#binding-packages).
+Alpine does. See [Binding packages](release-checks.md#binding-packages).
 
 Other CI jobs, such as `just ci` and the Cargo stable and MSRV checks, run
 on `ubuntu-24.04` (`x86_64`) only.

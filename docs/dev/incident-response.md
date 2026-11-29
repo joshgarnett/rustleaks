@@ -83,20 +83,9 @@ Never send vulnerability details to a public issue.
 - Yank affected crates.io versions when new installs would create risk.
   Yanking does not delete a version and does not replace a patched release or
   an advisory.
-- Yank an affected PyPI release, with a reason, when new installs would
-  create risk. pip then skips it unless a requirement pins that exact
-  version, so pinned users still get it. A yanked file name can never be
-  uploaded again; publish a fixed release.
-- A Go version cannot be removed or replaced: the checksum database keeps
-  its hashes. Add a `retract` directive for it to `bindings/go/go.mod`,
-  with the reason in a comment on the same line, such as
-  `retract v1.2.3 // Published by mistake.`, and publish a new version,
-  which `go-layout` writes with that directive. Never move, delete or reuse
-  a tag in `joshgarnett/rustleaks-go`; Go users would get a checksum error,
-  not the fix.
-- For npm packages, deprecate an affected published version with
-  `npm deprecate` and publish a fixed version; do not replace its bytes.
-  Follow [Rollback](releasing.md#rollback).
+- Withdraw affected Go, PyPI and npm versions as
+  [Rollback](releasing.md#rollback) says. None of them can be replaced, so
+  publish a fixed version.
 - Tell known downstream users through the least public channel available,
   without credentials or unneeded exploit detail.
 - Restore CI, caches, release permissions and publication only after the

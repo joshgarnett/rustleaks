@@ -612,8 +612,7 @@ These notes add to the steps above.
   in the rule file's `.md` file, in the table under
   [Rule files](#rule-files), in the total under
   [rustleaks-providers-v1](#rustleaks-providers-v1), and in the count
-  assertions in `provider_rules.rs`, `config.rs`, `rule_precedence.rs` and
-  `remaining_verified_rules.rs`.
+  assertions in `config.rs`.
 - Update the rule file's `.md` file and the user
   [built-in rules guide](../user/built-in-rules.md) when its description
   changes.

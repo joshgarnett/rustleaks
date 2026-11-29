@@ -24,8 +24,7 @@ configurations in `.bazelrc` build with `--compilation_mode=opt` and
 `--stamp=no`. The Linux and macOS ones also set
 `--@rules_rust//rust/settings:lto=fat` and
 `--@rules_rust//rust/settings:codegen_units=1`. These settings make those
-binaries 25 to 30 percent smaller and their startup about 10 percent shorter
-in instructions. Scan speed stays within 1 percent. The Windows
+binaries smaller and their startup shorter (see the changelog). The Windows
 configurations do not set them, because a macOS or Linux host cannot link
 Windows binaries, so only the hosted dry run could prove them. Each job
 emits:
@@ -150,12 +149,16 @@ fails if this proof is missing or does not match. The two GNU lanes must
 produce the same source archive.
 
 The same source archive covers `librustleaks_ffi.so` in the two
-`manylinux_2_28` wheels of the version, which links the glibc
-`libc_nonshared.a` members of `io/stat64.c` and `io/fstat64.c`. The
+`manylinux_2_28` wheels and `rustleaks.node` in the two GNU npm platform
+packages of the version. Both link the glibc nonshared `stat64` and
+`fstat64` wrappers. The
 [reconstruction instructions](../../release/corresponding-source/README.md)
-describe the materials and also show how to relink that library. The
-binding publish workflows require the GitHub release with this archive
-first. Source download is an
+describe the materials and also show how to relink them. The relink proof
+covers the executables only. The binding publish workflows require the
+GitHub release with this archive first (see [Publishing the Go and Python
+packages](releasing.md#publishing-the-go-and-python-packages) and
+[Publishing the npm packages](releasing.md#publishing-the-npm-packages)).
+Source download is an
 explicit, pinned `release-artifact fetch-source` step before offline
 preparation. Public verification on GNU targets downloads the source archive
 and relink proof and checks their bindings before it extracts or runs the

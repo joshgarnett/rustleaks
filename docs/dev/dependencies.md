@@ -462,6 +462,7 @@ not an alternative.
 
 - Keeps only the reader and the selected decoders. Encoder, writer, file
   system and AES code is removed.
+- Uses an owned, safe CRC-32 in `src/crc.rs`.
 - `src/reader.rs` adds checked offsets and sizes, fallible allocation,
   bounded metadata and a memory limit set by the caller.
 - `src/reader.rs` checks the coder graph (`validate_coder_graph`) before any

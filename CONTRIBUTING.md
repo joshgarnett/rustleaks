@@ -90,7 +90,7 @@ Then run the broader command that fits the change:
 | --- | --- |
 | Rust formatting check (it does not change files) | `just format` |
 | Documentation only | `just docs-check` |
-| Prose, links, Rust formatting, Clippy, Rustdoc, build and the eight-target compile check | `just check`. `just build` runs only the host build, and `just docs` only Rustdoc |
+| Prose, links, Rust formatting, Clippy, Rustdoc, build and the eight-target compile check | `just check`. `bazelisk build //:build` runs only the host build, and `bazelisk build //:docs` only Rustdoc |
 | Any code | `just test` |
 | The C ABI or the Node addon in `crates/rustleaks-ffi` | `just test-go`, `just test-python` and `just test-node`, then `just test` |
 | Go package in `bindings/go/` | `just test-go`, then `just test` |
