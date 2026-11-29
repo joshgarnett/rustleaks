@@ -19,8 +19,8 @@ the metadata, package, and named-tooling interface.
   graph.
 - Keep all eight declared Rust targets explicit. Cross-build success is not
   native runtime support.
-- Treat `Cargo.lock`, `cargo-bazel-lock.json`, and `MODULE.bazel.lock` as one
-  reviewed lock boundary. Never hand-edit generated lock entries.
+- Treat the workspace, four fuzz-workspace, crate-universe and Bazel module
+  lockfiles as one reviewed boundary. Never hand-edit generated lock entries.
 - Keep Just recipes small and cross-platform. Put nontrivial logic in tested
   Rust `xtask` code rather than Just or Bazel command strings.
 
@@ -36,7 +36,7 @@ Use only this public regeneration command after approval:
 just deps-repin
 ```
 
-Review all three lockfile diffs, dependency source and license changes, build
+Review every changed lockfile, including the four fuzz workspaces, dependency source and license changes, build
 scripts, native links, unsafe inventory, MSRV, and target-specific selection.
 Do not use an unlocked Cargo command to mask a Bazel or lock error.
 
