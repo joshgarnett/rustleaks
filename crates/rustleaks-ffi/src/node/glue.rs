@@ -15,6 +15,11 @@
 //!   the pool thread itself, which has an 8 MiB stack.
 //! - No static object has a destructor and nothing registers an exit
 //!   handler, so an exit with scans in flight has nothing to tear down.
+//! - Node calls each native function, such as `engine_new` or `scan`, with
+//!   the `env` and `info` of a call of that function, on the thread of that
+//!   environment. That is the safety contract of each of them. Only the
+//!   callbacks with another contract, such as `finalize`, `execute` and
+//!   `complete`, have a `# Safety` section.
 
 use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
@@ -970,11 +975,6 @@ enum Start<T> {
 }
 
 /// `engineNew(config, ruleIds, options)`: builds an engine on the pool.
-///
-/// # Safety
-///
-/// Node calls it with the `env` and `info` of a call of this function, on
-/// the thread of that environment.
 unsafe extern "C" fn engine_new(env: napi_env, info: napi_callback_info) -> napi_value {
     promise_entry::<3, BuildTask>(env, info, |env, [config, rule_ids, slots]| {
         let slots = env.slots(slots, "options", ENGINE_SLOTS)?;
@@ -993,6 +993,8 @@ unsafe extern "C" fn engine_new(env: napi_env, info: napi_callback_info) -> napi
             }
             for id in ids {
                 let id = env.string(id, "each rule ID")?;
+                // Node-API writes a string as UTF-8, so the UTF-8 check of
+                // `add_rule_id` does not fail here.
                 options
                     .add_rule_id(&id)
                     .map_err(|status| Failure::new(status, "a rule ID is not UTF-8"))?;
@@ -1007,11 +1009,6 @@ unsafe extern "C" fn engine_new(env: napi_env, info: napi_callback_info) -> napi
 }
 
 /// `engineInfo(engine)`: workers, limits and rules.
-///
-/// # Safety
-///
-/// Node calls it with the `env` and `info` of a call of this function, on
-/// the thread of that environment.
 unsafe extern "C" fn engine_info(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [engine]| {
         let slot: &EngineSlot = env.handle(engine)?;
@@ -1057,11 +1054,6 @@ unsafe extern "C" fn engine_info(env: napi_env, info: napi_callback_info) -> nap
 
 /// `engineClose(engine)`: closes the engine handle and frees the engine on
 /// the pool once no scan holds it.
-///
-/// # Safety
-///
-/// Node calls it with the `env` and `info` of a call of this function, on
-/// the thread of that environment.
 unsafe extern "C" fn engine_close(env: napi_env, info: napi_callback_info) -> napi_value {
     promise_entry::<1, CloseTask>(env, info, |env, [engine]| {
         let slot: &EngineSlot = env.handle(engine)?;
@@ -1076,11 +1068,6 @@ unsafe extern "C" fn engine_close(env: napi_env, info: napi_callback_info) -> na
 }
 
 /// `inputNew(bytes)`: copies a `Uint8Array` into a new input handle.
-///
-/// # Safety
-///
-/// Node calls it with the `env` and `info` of a call of this function, on
-/// the thread of that environment.
 unsafe extern "C" fn input_new(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [bytes]| {
         let bytes = env.bytes(bytes, "input")?;
@@ -1089,11 +1076,6 @@ unsafe extern "C" fn input_new(env: napi_env, info: napi_callback_info) -> napi_
 }
 
 /// `inputFree(input)`: drops the copy of an input that no scan took.
-///
-/// # Safety
-///
-/// Node calls it with the `env` and `info` of a call of this function, on
-/// the thread of that environment.
 unsafe extern "C" fn input_free(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [input]| {
         let slot: &InputSlot = env.handle(input)?;
@@ -1103,21 +1085,11 @@ unsafe extern "C" fn input_free(env: napi_env, info: napi_callback_info) -> napi
 }
 
 /// `cancelNew()`: a new cancel handle.
-///
-/// # Safety
-///
-/// Node calls it with the `env` and `info` of a call of this function, on
-/// the thread of that environment.
 unsafe extern "C" fn cancel_new(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<0>(env, info, |env, []| env.external(CancelHandle::default()))
 }
 
 /// `cancelSet(cancel)`: sets the flag of a cancel handle.
-///
-/// # Safety
-///
-/// Node calls it with the `env` and `info` of a call of this function, on
-/// the thread of that environment.
 unsafe extern "C" fn cancel_set(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [cancel]| {
         let cancel: &CancelHandle = env.handle(cancel)?;
@@ -1128,11 +1100,6 @@ unsafe extern "C" fn cancel_set(env: napi_env, info: napi_callback_info) -> napi
 
 /// `scan(engine, input, path, overrides, cancel, msLeft)`: prepares a scan
 /// on this thread and runs it on the pool.
-///
-/// # Safety
-///
-/// Node calls it with the `env` and `info` of a call of this function, on
-/// the thread of that environment.
 unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value {
     let start = Instant::now();
     promise_entry::<6, ScanTask>(
@@ -1371,11 +1338,6 @@ mod hooks {
 
     /// `testCopiedBytes()`: the bytes that this thread copied out of
     /// JavaScript strings and typed arrays so far.
-    ///
-    /// # Safety
-    ///
-    /// Node calls it with the `env` and `info` of a call of this function,
-    /// on the thread of that environment.
     pub(super) unsafe extern "C" fn test_copied_bytes(
         env: napi_env,
         info: napi_callback_info,
@@ -1390,11 +1352,6 @@ mod hooks {
     }
 
     /// `testPanic(point)`: arms one hook point, or 0 to disarm.
-    ///
-    /// # Safety
-    ///
-    /// Node calls it with the `env` and `info` of a call of this function,
-    /// on the thread of that environment.
     pub(super) unsafe extern "C" fn test_panic(
         env: napi_env,
         info: napi_callback_info,
