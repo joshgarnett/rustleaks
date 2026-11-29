@@ -1,4 +1,4 @@
-"""Runs every binding test module."""
+"""Runs every binding test module: each ``*_test.py`` file beside this one."""
 
 from __future__ import annotations
 
@@ -8,17 +8,11 @@ import unittest
 
 import support
 
-MODULES = [
-    "api_test",
-    "concurrency_test",
-    "corpus_test",
-    "docs_test",
-    "engine_test",
-    "examples_test",
-    "native_test",
-    "reference_test",
-    "thread_stack_test",
-]
+
+def module_names() -> list[str]:
+    """The names of the test modules, so that a new one always runs."""
+    folder = os.path.dirname(os.path.abspath(__file__))
+    return sorted(name.removesuffix(".py") for name in os.listdir(folder) if name.endswith("_test.py"))
 
 
 class InterpreterTest(unittest.TestCase):
@@ -30,9 +24,13 @@ class InterpreterTest(unittest.TestCase):
 
 
 def main() -> int:
+    modules = module_names()
+    if not modules:
+        print("no *_test.py modules beside run_tests.py", file=sys.stderr)
+        return 1
     loader = unittest.TestLoader()
     suite = unittest.TestSuite([loader.loadTestsFromTestCase(InterpreterTest)])
-    for name in MODULES:
+    for name in modules:
         suite.addTests(loader.loadTestsFromName(name))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     return 0 if result.wasSuccessful() else 1

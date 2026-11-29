@@ -276,12 +276,6 @@ impl SourceUsage {
         self.completed_fragments
     }
 
-    /// Returns admitted fragments not completely scanned, including queued work.
-    #[must_use]
-    pub const fn incomplete_fragments(self) -> usize {
-        self.fragments - self.completed_fragments
-    }
-
     /// Returns accounted decoded bytes; see [`Self::is_exact`] after a panic.
     #[must_use]
     pub const fn decoded_bytes(self) -> usize {
@@ -786,10 +780,16 @@ fn run_with_scan_setup(
     let state = operation.lock();
     let stopped_for_budget = state.exceeded.is_some()
         && matches!(run.source_result, Ok(_) | Err(SourceError::Cancelled));
+    // The limit counts source issues, so a worker panic issue that the run
+    // adds is kept.
+    let mut issues = run.issues;
+    if let Some(maximum) = budget.issues {
+        issues.truncate(maximum);
+    }
     let mut outcome = finish_run(
         policy,
         run.batches,
-        run.issues,
+        issues,
         run.source_result,
         run.worker_panicked,
         cancellation.is_cancelled(),
@@ -801,9 +801,6 @@ fn run_with_scan_setup(
         && let Some(exceeded) = state.exceeded
     {
         outcome.termination = SourceTermination::BudgetExceeded(exceeded);
-    }
-    if let Some(maximum) = budget.issues {
-        outcome.issues.truncate(maximum);
     }
     outcome.usage = Some(state.usage);
     outcome
@@ -820,7 +817,7 @@ mod tests {
 
     use super::super::{CallbackError, Job, SourceControl, SourceEvent, TrySendError, schedule};
     use super::*;
-    use crate::SourceStage;
+    use crate::{SourceIssueKind, SourceStage};
 
     fn engine() -> Engine {
         Engine::builder(
@@ -1333,6 +1330,27 @@ mod tests {
             assert!(usage.work_units() <= workers * 3);
             assert!(outcome.findings().is_empty());
         }
+    }
+
+    #[test]
+    fn the_issue_limit_keeps_the_worker_panic_issue() {
+        let outcome = run_with_scan(
+            &SourceRunner::new(1, 1).unwrap(),
+            &mut Fragments(4),
+            &SessionPolicy::default(),
+            &CancellationToken::new(),
+            policy(3, 1).max_issues(0),
+            |_, _| panic!("synthetic scan failure"),
+        );
+        assert_eq!(outcome.termination(), &SourceTermination::WorkerPanic);
+        assert_eq!(
+            outcome
+                .issues()
+                .iter()
+                .map(SourceIssue::kind)
+                .collect::<Vec<_>>(),
+            [SourceIssueKind::WorkerPanic]
+        );
     }
 
     #[test]

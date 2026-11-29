@@ -121,7 +121,7 @@ class ExamplesTest(unittest.TestCase):
         self.assertEqual(result.code, 0)
         lines = result.stdout.splitlines()
         with rustleaks.Engine() as engine:
-            built_in = len(engine.rules())
+            built_in = len(engine.rules)
         self.assertEqual(
             lines,
             [

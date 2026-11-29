@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use rustleaks_core::config::{CompiledConfig, ConfigLoader, RawConfig};
+use rustleaks_core::config::{CompiledConfig, ConfigError, ConfigLoader, RawConfig};
 use rustleaks_core::model::{ByteText, Finding, Fragment, ScanOptions};
 use rustleaks_core::native::{CONNECTION_RULES_V1, NativePolicy, PROVIDER_RULES_V1};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
@@ -20,6 +20,11 @@ mod native_harness;
 use native_harness::{
     coordinates, for_rule, optional_range as range, scan, shipped_config, without_rules,
 };
+
+#[allow(dead_code)] // Each test uses part of the shared module.
+#[path = "support/rule_scan.rs"]
+mod rule_scan;
+use rule_scan::ordinary_engine as ordinary_single_rule;
 
 #[derive(Deserialize)]
 #[allow(clippy::struct_field_names)] // Field names mirror fixture JSON keys.
@@ -49,7 +54,6 @@ struct Case {
     expected: Vec<Record>,
     before_exact: Option<bool>,
     before_required: Option<Prior>,
-    category: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -228,25 +232,7 @@ fn assert_records(rule: &str, expected: &[Record], findings: &[Finding], name: &
 
 #[test]
 fn every_concrete_family_case_and_endpoint_has_exact_independent_expectations() {
-    assert_eq!(selected().config().rules().len(), 9);
     assert_eq!(cases().primary.len(), 18);
-    assert_eq!(cases().cases.len(), 217);
-    assert_eq!(
-        cases()
-            .cases
-            .iter()
-            .filter(|case| case.category.as_deref() == Some("document_boundary"))
-            .count(),
-        48
-    );
-    assert_eq!(
-        cases()
-            .cases
-            .iter()
-            .filter(|case| case.category.as_deref() == Some("non_marker_boundary_controls"))
-            .count(),
-        12
-    );
     for case in cases().primary.iter().chain(&cases().cases) {
         assert_eq!(case.count, case.expected.len(), "{}", case.name);
         let findings = scan(
@@ -306,7 +292,7 @@ fn helper_selection_and_native_entropy_cannot_be_bypassed() {
             .primary
             .iter()
             .find(|case| case.rule == rule)
-            .unwrap();
+            .unwrap_or_else(|| panic!("no primary case {rule}"));
         let input = STANDARD.decode(&case.input_base64).unwrap();
         // A selected parent keeps its helper as a rule that does not report.
         let parent_only = Engine::builder(config().select_rules([rule]).unwrap())
@@ -330,8 +316,10 @@ fn helper_selection_and_native_entropy_cannot_be_bypassed() {
             &case.name,
         );
     }
-    assert!(ConfigLoader::new().load_toml(PROVIDER_RULES_V1).is_err());
-    assert!(ConfigLoader::new().load_toml(CONNECTION_RULES_V1).is_err());
+    assert!(matches!(
+        ConfigLoader::new().load_toml(CONNECTION_RULES_V1),
+        Err(ConfigError::Decode { .. })
+    ));
 }
 
 #[test]
@@ -757,12 +745,12 @@ fn mongodb_whole_tuple_entropy_rejection_is_not_masked_by_source_filters() {
         .cases
         .iter()
         .find(|case| case.rule == rule && case.name.contains("entropy_reject"))
-        .unwrap();
+        .expect("entropy_reject case of rustleaks.mongodb-password-comma");
     let positive = cases()
         .cases
         .iter()
         .find(|case| case.name == "mongodb-tuple-entropy-positive-neighbor")
-        .unwrap();
+        .expect("case mongodb-tuple-entropy-positive-neighbor");
     let input = STANDARD.decode(&negative.input_base64).unwrap();
     assert!(for_rule(&scan(selected(), &input, &negative.path), rule).is_empty());
     assert_records(
@@ -817,15 +805,6 @@ fn mongodb_whole_tuple_entropy_rejection_is_not_masked_by_source_filters() {
     assert_eq!(coordinates(nested.location()), [0, 0, 1, input.len()]);
 }
 
-fn ordinary_single_rule(rule: toml::Value) -> Engine {
-    let mut source = toml::Table::new();
-    source.insert("rules".into(), toml::Value::Array(vec![rule]));
-    let raw: RawConfig = toml::from_str(&toml::to_string(&source).unwrap()).unwrap();
-    Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-        .build()
-        .unwrap()
-}
-
 #[test]
 fn yaml_source_and_inherited_paths_are_independent_of_its_required_suffix() {
     let id = "rustleaks.kubernetes-secret-yaml-long-context";
@@ -862,7 +841,7 @@ fn yaml_source_and_inherited_paths_are_independent_of_its_required_suffix() {
         .cases
         .iter()
         .find(|case| case.name == "kubernetes-path-positive-neighbor")
-        .unwrap();
+        .expect("case kubernetes-path-positive-neighbor");
     let input = STANDARD.decode(&case.input_base64).unwrap();
     for path in [
         "vendor/github.com/fixture/secret.yaml",

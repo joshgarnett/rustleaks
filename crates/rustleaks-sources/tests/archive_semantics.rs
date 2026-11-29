@@ -211,7 +211,11 @@ fn crc_corruption_reports_a_decode_issue_and_container_truncation_publishes_noth
             [(SourceStage::Decode, SourceIssueKind::Decode)]
         );
         let bytes = archive(&[Member::new("value.txt", &content, method)]);
-        for length in [0, 6, 31, 32, bytes.len() - 1] {
+        // An empty file holds no archive, so it is a plain file with no
+        // fragment.
+        let events = collect(Vec::new(), limits(1, 1 << 20));
+        assert!(events.members.is_empty() && events.issues.is_empty());
+        for length in [1, 6, 31, 32, bytes.len() - 1] {
             let events = collect(bytes[..length].to_vec(), limits(1, 1 << 20));
             assert!(events.members.is_empty(), "{method:?}/{length}");
             assert_eq!(

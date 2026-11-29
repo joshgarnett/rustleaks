@@ -98,7 +98,7 @@ impl Base64UrlSegment {
 
 pub(super) fn parse(value: &toml::Value) -> Result<NativePredicate, NativePolicyError> {
     if !value.is_table() {
-        return Err(NativePolicyError::InvalidNativePredicate);
+        return Err(NativePolicyError::invalid_predicate());
     }
     let fields = native_fields(
         value,
@@ -123,7 +123,7 @@ pub(super) fn parse(value: &toml::Value) -> Result<NativePredicate, NativePolicy
                     .get(name)
                     .and_then(|value| value.as_integer())
                     .and_then(|value| usize::try_from(value).ok())
-                    .ok_or(NativePolicyError::InvalidNativePredicate)
+                    .ok_or(NativePolicyError::invalid_predicate())
             };
             let encoded_min = integer("encodedmin")?;
             let encoded_max = integer("encodedmax")?;
@@ -137,17 +137,20 @@ pub(super) fn parse(value: &toml::Value) -> Result<NativePredicate, NativePolicy
                 || decoded_max == 0
                 || decoded_max > MAX_DECODED_BYTES
             {
-                return Err(NativePolicyError::InvalidNativePredicate);
+                return Err(NativePolicyError::invalid_predicate());
             }
             let pattern = fields
                 .get("regex")
                 .and_then(|value| value.as_str())
                 .filter(|pattern| !pattern.is_empty())
-                .ok_or(NativePolicyError::InvalidNativePredicate)?;
+                .ok_or(NativePolicyError::invalid_predicate())?;
             // Require a whole decoded payload match, including when callers use
             // alternation or multiline flags. Existing GoRegex limits still apply.
-            let matcher = GoRegex::compile_whole(pattern)
-                .map_err(|_| NativePolicyError::InvalidNativePredicate)?;
+            let matcher = GoRegex::compile_whole(pattern).map_err(|error| {
+                NativePolicyError::InvalidNativePredicate {
+                    source: Some(Box::new(error)),
+                }
+            })?;
             Ok(NativePredicate::Base64UrlSegment(Base64UrlSegment {
                 encoded_min,
                 encoded_max,
@@ -156,17 +159,14 @@ pub(super) fn parse(value: &toml::Value) -> Result<NativePredicate, NativePolicy
                 matcher,
             }))
         }
-        _ => Err(NativePolicyError::InvalidNativePredicate),
+        _ => Err(NativePolicyError::invalid_predicate()),
     }
 }
 
 pub(super) fn extract(
     value: &mut toml::Value,
 ) -> Result<Vec<Option<NativePredicate>>, NativePolicyError> {
-    fn rule(value: &mut toml::Value) -> Result<Option<NativePredicate>, NativePolicyError> {
-        let table = value
-            .as_table_mut()
-            .ok_or(NativePolicyError::InvalidPackStructure)?;
+    super::map_pack_rules(value, |table| {
         let Some(key) = table
             .keys()
             .find(|key| key.eq_ignore_ascii_case("predicate"))
@@ -176,33 +176,16 @@ pub(super) fn extract(
         };
         // A valid descriptor must fail closed through the ordinary loader.
         // Typed byte regexes cannot deserialize as plain string regexes.
-        let regex = table
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case("regex"))
-            .map(|(_, value)| value)
-            .ok_or(NativePolicyError::InvalidNativePredicate)?;
+        let regex =
+            super::field_mut(table, "regex").ok_or(NativePolicyError::invalid_predicate())?;
         if !regex.is_table() || super::parse_native_regex(regex)?.is_empty() {
-            return Err(NativePolicyError::InvalidNativePredicate);
+            return Err(NativePolicyError::invalid_predicate());
         }
         let value = table
             .remove(&key)
-            .ok_or(NativePolicyError::InvalidNativePredicate)?;
+            .ok_or(NativePolicyError::invalid_predicate())?;
         Ok(Some(parse(&value)?))
-    }
-    let table = value
-        .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
-    let Some((_, rules)) = table
-        .iter_mut()
-        .find(|(key, _)| key.eq_ignore_ascii_case("rules"))
-    else {
-        return Ok(Vec::new());
-    };
-    match rules {
-        toml::Value::Array(rules) => rules.iter_mut().map(rule).collect(),
-        toml::Value::Table(table) if table.is_empty() => Ok(Vec::new()),
-        value => Ok(vec![rule(value)?]),
-    }
+    })
 }
 
 #[cfg(test)]

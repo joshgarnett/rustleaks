@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use libfuzzer_sys::fuzz_target;
 use rustleaks_core::config::ConfigLoader;
-use rustleaks_core::model::{Fragment, ScanOptions};
+use rustleaks_core::model::{Base64Mode, Fragment, ScanOptions};
 use rustleaks_core::session::sort_findings_canonical;
-use rustleaks_core::{Base64Mode, Engine, ScanBudget, ScanControl, ScanOutcome};
+use rustleaks_core::{Engine, ScanBudget, ScanControl, ScanOutcome};
 
 const DECODE_SUFFIX: &[u8] =
     b"\n7365637265743d46555a5a544f4b454e\nc2VjcmV0PUZVWlpUT0tFTg==\nsecret%3DFUZZTOKEN\n+///AHNlY3JldD1GVVpaVE9LRU4hIQ==\n-___AHNlY3JldD1GVVpaVE9LRU4hIQ\n";

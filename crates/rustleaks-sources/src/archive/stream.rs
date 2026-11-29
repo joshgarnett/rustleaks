@@ -319,6 +319,16 @@ impl<'a> Metered<'a> {
         }
     }
 
+    /// Sets a lower member limit after some bytes were read. When more bytes
+    /// than `limit` were read already, the next read fails. The caller
+    /// passes on only the first `limit` of those bytes.
+    pub(super) fn limit_member(&mut self, limit: usize) {
+        self.limit = self.limit.min(limit);
+        if self.produced > self.limit && !self.failed {
+            self.failed_next.get_or_insert(self.message);
+        }
+    }
+
     /// Passes on bytes up to the limit, then fails on the next read, so the
     /// bytes before a limit do not depend on read sizes.
     fn read_counted(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
@@ -916,7 +926,8 @@ pub(super) struct ZstdBuffers {
     fse_scratch: Vec<i16>,
 }
 
-fn allocate_zeroed<T: Clone + Default>(size: usize) -> Result<Vec<T>, Failure> {
+/// Allocates `size` default values, or fails with a limit.
+pub(super) fn allocate_zeroed<T: Clone + Default>(size: usize) -> Result<Vec<T>, Failure> {
     let mut value = Vec::new();
     value
         .try_reserve_exact(size)
@@ -1102,6 +1113,47 @@ impl<R: Read> Read for DecodeErrors<R> {
     }
 }
 
+/// Decodes one Brotli stream, and fails with
+/// [`io::ErrorKind::InvalidData`] when other bytes follow its end.
+///
+/// The decoder stops at the end of the stream. It checks for more bytes
+/// only on the next read, and only in its own buffer, so this reader also
+/// reads one byte from the input after it.
+pub(super) struct BrotliReader<R: Read> {
+    decoder: brotli_decompressor::Decompressor<R>,
+    ended: bool,
+}
+
+impl<R: Read> BrotliReader<R> {
+    pub(super) fn new(input: R, buffer_size: usize) -> Self {
+        Self {
+            decoder: brotli_decompressor::Decompressor::new(input, buffer_size),
+            ended: false,
+        }
+    }
+}
+
+impl<R: Read> Read for BrotliReader<R> {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        if self.ended || output.is_empty() {
+            return Ok(0);
+        }
+        let count = self.decoder.read(output)?;
+        if count == 0 {
+            let mut next = [0_u8; 1];
+            if self.decoder.read(&mut next).is_err() || self.decoder.get_mut().read(&mut next)? > 0
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "brotli stream is followed by other data",
+                ));
+            }
+            self.ended = true;
+        }
+        Ok(count)
+    }
+}
+
 /// Gives back the bytes already read from the start of a stream, then the
 /// rest of the stream.
 ///
@@ -1168,10 +1220,14 @@ pub(super) trait ReadSeek: Read + Seek {}
 impl<T: Read + Seek + ?Sized> ReadSeek for T {}
 
 /// A position-tracking view used to walk frame structures without decoding.
+///
+/// A failed read ends a walk step as a short input does, and
+/// [`Walker::read_error`] returns the error.
 pub(super) struct Walker<'a> {
     reader: &'a mut dyn ReadSeek,
     position: u64,
     length: u64,
+    error: Option<io::Error>,
 }
 
 impl<'a> Walker<'a> {
@@ -1182,7 +1238,29 @@ impl<'a> Walker<'a> {
             reader,
             position: 0,
             length,
+            error: None,
         })
+    }
+
+    /// The error of a failed read, if one failed.
+    pub(super) fn read_error(&mut self) -> Option<io::Error> {
+        self.error.take()
+    }
+
+    /// Reads exactly `output.len()` bytes at the current position, and keeps
+    /// the error of a failed read.
+    fn read_at(&mut self, output: &mut [u8]) -> Option<()> {
+        let read = self
+            .reader
+            .seek(SeekFrom::Start(self.position))
+            .and_then(|_| self.reader.read_exact(output));
+        match read {
+            Ok(()) => Some(()),
+            Err(error) => {
+                self.error = Some(error);
+                None
+            }
+        }
     }
 
     pub(super) const fn at_end(&self) -> bool {
@@ -1195,8 +1273,7 @@ impl<'a> Walker<'a> {
         if end > self.length {
             return None;
         }
-        self.reader.seek(SeekFrom::Start(self.position)).ok()?;
-        self.reader.read_exact(output).ok()?;
+        self.read_at(output)?;
         self.position = end;
         Some(())
     }
@@ -1205,8 +1282,7 @@ impl<'a> Walker<'a> {
     pub(super) fn peek(&mut self, output: &mut [u8]) -> Option<usize> {
         let left = usize::try_from(self.length - self.position).unwrap_or(usize::MAX);
         let count = output.len().min(left);
-        self.reader.seek(SeekFrom::Start(self.position)).ok()?;
-        self.reader.read_exact(&mut output[..count]).ok()?;
+        self.read_at(&mut output[..count])?;
         Some(count)
     }
 

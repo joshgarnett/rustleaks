@@ -1159,7 +1159,7 @@
             "path": "crates/rustleaks-core/NOTICE"
           },
           "original_path": "crates/rustleaks-core/NOTICE",
-          "sha256": "b21f8ab0dbda74c26f488d217b744da0029ae774a81d6094fcdfa9178bc0e2b1"
+          "sha256": "f210e3b858ff78b5fc2c2d7b8674f68ee86e61b3acab1fd1c07e4e0c3e3c73de"
         },
         {
           "archive_path": "licenses/packages/rustleaks-core-0.3.0-alpha.3/crates/rustleaks-core/data/LICENSE.tiktoken",
@@ -6004,12 +6004,12 @@
   ],
   "coverage": "Selected release build graph, including build and proc-macro inputs, plus explicitly mapped native runtime notices; this is not a runtime reachability claim.",
   "input_sha256": {
-    ".bazelrc": "387eaeb1143b605ad248702cb2475d470f8cc5aecd01bff4e0bbbd52bde8927f",
+    ".bazelrc": "1c1f39fc98f3e216dc4e20c5be55f1fb705d0ea4d313b48182f9100d9d03ef7e",
     ".bazelversion": "1b9487d55bea47fea50d226cc9c53bc548877ad2a318bac8fbc8b320f429e5c5",
     "Cargo.lock": "79310466c9edb6105a234449a4a13876eee60d46408de69b1ffb16b0ffffed97",
     "Cargo.toml": "6a030b72bd82181a9760aaf7200d71f22faa09d14b42084606e958b300125a35",
     "LICENSE": "2b5010fc2eb2c6fce349552b161bc4e57c140aeb668c3f297c0185ce5c04ae21",
-    "MODULE.bazel": "7a79f236f338f2b1f29f347f5e379f7823e1824b8217b69bf886f54cf2416bbe",
+    "MODULE.bazel": "8d21607a2ef6ef5aee4409154c6072098af28895aee4e8f2c5c09050f97a3506",
     "MODULE.bazel.lock": "c479eaf5d25bb358a7b6bb3839eda07b2d64cac09e08a06ae9040612381a3963",
     "bazel/BUILD.bazel": "6a8b6b4ae8ce25456371677c70dcb5010e34b996e8433783a1c123bd03195eaf",
     "cargo-bazel-lock.json": "51f9801375ee5677ab58cbddf7bd829df2f3f9ddf014a6222912aa4ffde1fac1",
@@ -6019,7 +6019,7 @@
     "crates/rustleaks-cli/Cargo.toml": "e85c6a157e4c17e26994cc3526fa624b24ab03ddfd3f4da3bfebb27ccf6f34b7",
     "crates/rustleaks-core/Cargo.toml": "bb50be48787e198691bf368e0eb2cff34e39dd2aa1d25dc719e14151a48c332c",
     "crates/rustleaks-core/LICENSE": "2b5010fc2eb2c6fce349552b161bc4e57c140aeb668c3f297c0185ce5c04ae21",
-    "crates/rustleaks-core/NOTICE": "b21f8ab0dbda74c26f488d217b744da0029ae774a81d6094fcdfa9178bc0e2b1",
+    "crates/rustleaks-core/NOTICE": "f210e3b858ff78b5fc2c2d7b8674f68ee86e61b3acab1fd1c07e4e0c3e3c73de",
     "crates/rustleaks-core/data/LICENSE.tiktoken": "418cb499b436128d653d79941333a5437b7be2ea9213dcc2f04d15d5d2c51d86",
     "crates/rustleaks-core/data/LICENSE.tiktoken-rs": "f7c6ddf9d84fd7b8ad5917e4074d4c05e4c1dfb752a28a0058f06bd0f5e2edcc",
     "crates/rustleaks-core/default/LICENSE.betterleaks": "caea114592a8f8e5e05a116d63a99e0ccd79a3ff74f4ddf270bcf4c929eb021e",
@@ -6032,7 +6032,7 @@
     "crates/rustleaks-sevenz/Cargo.toml": "9aa4bea3f9b8ae93abb22897fdfe6fcd31bfc534446a7f467b012e3ec88a03a4",
     "crates/rustleaks-sevenz/LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
     "crates/rustleaks-sources/Cargo.toml": "fa4eae3b45864ad0aa9983678fa144d0d05e4deb037f2fe852bd9156449fe8be",
-    "platforms/BUILD.bazel": "4fc390dd4f93983b36dc369336ff0a657cafcb5adc8ca9bc45289b29574edb39",
+    "platforms/BUILD.bazel": "2fc17dd5f66c0e0aaae91969b5a6c3c7c7aeacc67d31363abd9ea6a79e865be8",
     "release/notice-inputs/packages/catalog.json": "193ae78951cf9184699ea6cf670b3fb80b711c2f0276ff2b94474b5205b7bdfe",
     "release/notice-inputs/runtime/catalog.json": "3cffe8820b2e3eb6620a20cd32296dc71cfec78ce3c14cc5f3ab837d95e73274",
     "rust-toolchain.toml": "e3a213e0d222e94d213cafbc20932eb3f76c643b4dd63756acf95192df2aa310"

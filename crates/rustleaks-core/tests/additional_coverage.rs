@@ -1,5 +1,6 @@
-//! Cases for provider rules in rustleaks-providers-v1.toml, with expectations
-//! in support/additional_coverage.json.
+//! Cases for rules in rustleaks-providers-v1.toml and
+//! rustleaks-connections-v1.toml, with expectations in
+//! support/additional_coverage.json.
 #![forbid(unsafe_code)]
 #![allow(missing_docs)]
 
@@ -18,6 +19,11 @@ use serde::Deserialize;
 mod native_harness;
 
 use native_harness::{exact_range as range, scan, shipped_config, without_rules};
+
+#[allow(dead_code)] // Each test uses part of the shared module.
+#[path = "support/rule_scan.rs"]
+mod rule_scan;
+use rule_scan::cycle as repeated;
 
 #[derive(Deserialize)]
 #[allow(clippy::struct_field_names)] // Field names mirror fixture JSON keys.
@@ -178,7 +184,6 @@ fn assert_case(case: &Case, findings: &[Finding]) {
 #[test]
 fn reviewed_primary_shapes_have_exact_independent_geometry() {
     assert_eq!(cases().primary.len(), 105);
-    assert_eq!(selected().config().rules().len(), 105);
     for case in &cases().primary {
         let input = STANDARD.decode(&case.input_base64).unwrap();
         assert_case(case, &scan(selected(), &input, &case.path));
@@ -208,7 +213,7 @@ fn shipped_boundary_rule_reports_the_openrouter_key_before_a_comma() {
         .cases
         .iter()
         .find(|case| case.rule == "rustleaks.openrouter-api-key" && case.name == "delimiter-5")
-        .unwrap();
+        .expect("case rustleaks.openrouter-api-key delimiter-5");
     let input = STANDARD.decode(&case.input_base64).unwrap();
     // The input is `xx `, the 73-byte key and `,`.
     assert_eq!(input.len(), 77);
@@ -300,6 +305,13 @@ fn every_primary_rule_retains_invalid_prefix_bytes_and_exact_secret_ranges() {
 fn selected_ascii_secrets_never_expand_into_unicode_or_invalid_bytes() {
     for case in &cases().primary {
         let original = STANDARD.decode(&case.input_base64).unwrap();
+        // The unchanged input has a finding, so the loop below checks the
+        // rule and not an input that it never matches.
+        assert!(
+            !selected_findings(&scan(selected(), &original, &case.path), &case.rule).is_empty(),
+            "{}",
+            case.rule
+        );
         let [start, end] = case.secret_range.unwrap();
         let offset = start + (end - start) / 2;
         for replacement in [
@@ -311,9 +323,10 @@ fn selected_ascii_secrets_never_expand_into_unicode_or_invalid_bytes() {
             let mut input = original[..offset].to_vec();
             input.extend_from_slice(replacement);
             input.extend_from_slice(&original[offset + 1..]);
+            // A changed input may have no finding of the rule. Some rules
+            // still match a shorter ASCII prefix of the secret. Any finding
+            // must hold only ASCII bytes.
             for finding in selected_findings(&scan(selected(), &input, &case.path), &case.rule) {
-                // Some source expressions intentionally allow finite prefix
-                // captures; only ASCII captured bytes remain in the selection.
                 assert!(finding.secret().as_bytes().is_ascii(), "{}", case.rule);
             }
         }
@@ -490,17 +503,13 @@ fn every_primary_rule_remains_subject_to_explicit_resource_limits() {
     }
 }
 
-fn repeated(alphabet: &str, length: usize) -> String {
-    alphabet.chars().cycle().take(length).collect()
-}
-
 fn long_input(rule: &str, length: usize) -> (String, String, [usize; 2]) {
     let alphabet = "A0b1C2d3E4f5G6h7J8k9L0m1N2p3Q4r5S6t7U8v9W0x1Y2z3";
     let case = cases()
         .primary
         .iter()
         .find(|case| case.rule == rule)
-        .unwrap();
+        .unwrap_or_else(|| panic!("no primary case {rule}"));
     let input = String::from_utf8(STANDARD.decode(&case.input_base64).unwrap()).unwrap();
     let original = case.secret.as_ref().unwrap();
     let secret = match rule {

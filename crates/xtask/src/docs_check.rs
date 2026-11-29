@@ -1,18 +1,20 @@
 //! Maintained documentation checks.
 //!
-//! The check covers prose style, local Markdown links, Rust documentation
-//! comments, package descriptions, documented commands, and planning or
-//! tracker files that belong outside the repository. It also checks the
-//! commands that workflows and the justfile run, and that automation does not
-//! install or run host Go tooling. Bazel supplies the binding test SDK.
-//! Every documentation problem is reported before
-//! the check fails. Long sentences are reported as warnings and do not fail
-//! the check. Workflow and I/O errors stop the check early.
+//! The check covers prose style, local Markdown links and their anchors,
+//! Rust documentation comments, package descriptions, documented commands,
+//! and planning or tracker files that belong outside the repository. It also
+//! checks the commands that workflows and the justfile run, and checks that
+//! automation does not install or run host Go tooling. Bazel supplies the
+//! binding test SDK. Every documentation problem is reported before the check
+//! fails. Long sentences are reported as warnings and do not fail the check.
+//! I/O errors stop the check early.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::slice;
+
+use crate::tooling::slash_path;
 
 /// Upstream fixture Markdown files that are kept byte for byte.
 const VERBATIM_UPSTREAM_FIXTURES: &[&str] = &[
@@ -107,7 +109,6 @@ const SHELL_FENCE_LANGUAGES: &[&str] = &[
 
 /// Runs every documentation check against the workspace at `root`.
 pub(crate) fn run(root: &Path) -> Result<(), String> {
-    crate::workflows::check(root)?;
     let justfile = fs::read_to_string(root.join("justfile"))
         .map_err(|error| format!("cannot read justfile: {error}"))?;
     let recipes = justfile_recipes(&justfile);
@@ -124,7 +125,7 @@ pub(crate) fn run(root: &Path) -> Result<(), String> {
         let contents = match fs::read_to_string(root.join(relative)) {
             Ok(contents) => contents,
             Err(error) => {
-                problems.push(format!("{}: cannot read: {error}", display(relative)));
+                problems.push(format!("{}: cannot read: {error}", slash_path(relative)));
                 continue;
             }
         };
@@ -145,7 +146,7 @@ pub(crate) fn run(root: &Path) -> Result<(), String> {
     for relative in &tree.manifests {
         match fs::read_to_string(root.join(relative)) {
             Ok(contents) => problems.extend(manifest_problems(relative, &contents)),
-            Err(error) => problems.push(format!("{}: cannot read: {error}", display(relative))),
+            Err(error) => problems.push(format!("{}: cannot read: {error}", slash_path(relative))),
         }
     }
     for warning in &warnings {
@@ -302,7 +303,7 @@ fn tracker_problems(tree: &Tree) -> Vec<String> {
         .map(|path| {
             format!(
                 "{}: planning and tracker files belong in the ignored .tmp/ directory, not the repository",
-                display(path)
+                slash_path(path)
             )
         })
         .collect()
@@ -353,7 +354,7 @@ fn check_document(
     if prose.is_empty() {
         return Checked::Empty;
     }
-    let path = display(relative);
+    let path = slash_path(relative);
     let mut messages = style_problems(&prose);
     if is_markdown {
         messages.extend(link_problems(root, relative, contents));
@@ -396,7 +397,7 @@ fn check_document(
 /// Checks the `package.description` of a Cargo manifest with the dash, emoji,
 /// and phrase rules that apply to prose.
 fn manifest_problems(relative: &Path, contents: &str) -> Vec<String> {
-    let path = display(relative);
+    let path = slash_path(relative);
     let manifest: toml::Value = match toml::from_str(contents) {
         Ok(manifest) => manifest,
         Err(error) => return vec![format!("{path}: cannot parse manifest: {error}")],
@@ -854,31 +855,144 @@ fn markdown_local_links(contents: &str) -> impl Iterator<Item = &str> {
         .filter_map(|tail| tail.split_once(')').map(|(target, _)| target.trim()))
 }
 
+/// Returns the targets of the link reference definitions, such as
+/// `[name]: target "title"`, outside fenced code blocks.
+fn link_definition_targets(contents: &str) -> Vec<&str> {
+    let mut targets = Vec::new();
+    let mut fence: Option<(char, usize)> = None;
+    for line in contents.lines() {
+        let trimmed = line.trim_start();
+        if let Some((marker, length)) = fence {
+            if is_fence_close(trimmed, marker, length) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some((marker, length, _)) = fence_open(trimmed) {
+            fence = Some((marker, length));
+            continue;
+        }
+        if line.len() - trimmed.len() > 3 || !is_link_definition(trimmed) {
+            continue;
+        }
+        if let Some(target) = trimmed
+            .split_once("]:")
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+        {
+            targets.push(target);
+        }
+    }
+    targets
+}
+
+/// Returns the anchors that GitHub gives the headings of a Markdown file.
+///
+/// GitHub lowercases the heading text, drops punctuation and symbols, and
+/// turns each space into `-`. The second heading with the same anchor gets
+/// `-1`, the third `-2`, and so on. Headings inside fenced code blocks are
+/// not headings.
+fn markdown_anchors(contents: &str) -> BTreeSet<String> {
+    let mut anchors = BTreeSet::new();
+    let mut seen = BTreeMap::<String, usize>::new();
+    let mut fence: Option<(char, usize)> = None;
+    for line in contents.lines() {
+        let trimmed = line.trim_start();
+        if let Some((marker, length)) = fence {
+            if is_fence_close(trimmed, marker, length) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some((marker, length, _)) = fence_open(trimmed) {
+            fence = Some((marker, length));
+            continue;
+        }
+        if line.len() - trimmed.len() > 3 || line_kind(trimmed) != LineKind::Heading {
+            continue;
+        }
+        let anchor = heading_anchor(trimmed);
+        let count = seen.entry(anchor.clone()).or_default();
+        anchors.insert(if *count == 0 {
+            anchor
+        } else {
+            format!("{anchor}-{count}")
+        });
+        *count += 1;
+    }
+    anchors
+}
+
+/// Returns the GitHub anchor of one ATX heading line, before any number is
+/// added for a repeated heading.
+fn heading_anchor(heading: &str) -> String {
+    let text = heading.trim_end().trim_start_matches('#').trim();
+    // An optional closing sequence of `#` follows a space.
+    let text = match text.trim_end_matches('#') {
+        rest if rest.len() < text.len() && (rest.is_empty() || rest.ends_with(' ')) => {
+            rest.trim_end()
+        }
+        _ => text,
+    };
+    // Keep only the text that GitHub shows: link text, not link targets.
+    let text = mask_links(text);
+    text.chars()
+        .filter(|character| character.is_alphanumeric() || matches!(character, ' ' | '-' | '_'))
+        .flat_map(char::to_lowercase)
+        .map(|character| if character == ' ' { '-' } else { character })
+        .collect()
+}
+
 fn link_problems(root: &Path, relative: &Path, contents: &str) -> Vec<String> {
     let parent = relative.parent().unwrap_or(Path::new(""));
     let mut problems = Vec::new();
-    for target in markdown_local_links(contents) {
+    let own_anchors = markdown_anchors(contents);
+    let mut anchors = BTreeMap::<PathBuf, Option<BTreeSet<String>>>::new();
+    let targets = markdown_local_links(contents)
+        .chain(link_definition_targets(contents))
+        .collect::<Vec<_>>();
+    for target in targets {
         let target = target.trim_matches(['<', '>']);
         if target.is_empty()
-            || target.starts_with('#')
             || target.starts_with("http://")
             || target.starts_with("https://")
             || target.starts_with("mailto:")
         {
             continue;
         }
-        let target = target.split('#').next().unwrap_or(target);
-        if target.starts_with(".tmp/")
-            || normalize(&parent.join(target))
-                .is_some_and(|path| path.starts_with(SCRATCH_DIRECTORY))
+        let (path, fragment) = target.split_once('#').unwrap_or((target, ""));
+        if path.is_empty() {
+            if !fragment.is_empty() && !own_anchors.contains(fragment) {
+                problems.push(format!("links to missing anchor \"#{fragment}\""));
+            }
+            continue;
+        }
+        if path.starts_with(".tmp/")
+            || normalize(&parent.join(path)).is_some_and(|path| path.starts_with(SCRATCH_DIRECTORY))
         {
             problems.push(format!(
-                "links to local scratch path {target:?}; keep plans and notes out of committed documentation"
+                "links to local scratch path {path:?}; keep plans and notes out of committed documentation"
             ));
             continue;
         }
-        if !root.join(parent).join(target).exists() {
-            problems.push(format!("broken local documentation link {target:?}"));
+        let file = root.join(parent).join(path);
+        if !file.exists() {
+            problems.push(format!("broken local documentation link {path:?}"));
+            continue;
+        }
+        if fragment.is_empty() || !path.ends_with(".md") {
+            continue;
+        }
+        let found = anchors.entry(file.clone()).or_insert_with(|| {
+            fs::read_to_string(&file)
+                .ok()
+                .map(|text| markdown_anchors(&text))
+        });
+        match found {
+            Some(found) if found.contains(fragment) => {}
+            Some(_) => problems.push(format!(
+                "links to missing anchor \"#{fragment}\" in {path:?}"
+            )),
+            None => problems.push(format!("cannot read linked file {path:?}")),
         }
     }
     problems
@@ -917,58 +1031,102 @@ fn rust_documentation_lines(contents: &str) -> Vec<(usize, &str)> {
         .collect()
 }
 
-/// Parses the recipe and alias names that `just` accepts from a justfile.
+/// One recipe or alias of a justfile.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Recipe<'a> {
+    /// The name that `just` accepts.
+    pub(crate) name: &'a str,
+    /// The attributes before it, one per entry, such as `unix` for
+    /// `[unix]` and `unix` and `private` for `[unix, private]`.
+    pub(crate) attributes: Vec<&'a str>,
+    /// The header line, or the alias line.
+    pub(crate) header: &'a str,
+    /// The trimmed command lines. An alias has none.
+    pub(crate) commands: Vec<&'a str>,
+}
+
+/// Splits a justfile into its recipes and aliases, in order.
 ///
-/// Recipe headers start at column 0. Comments, settings, imports, modules,
-/// variable assignments, and attribute lines are not recipes. Recipes marked
-/// `[private]` or named with a leading underscore are not part of the public
-/// interface, so documentation must not name them.
-pub(crate) fn justfile_recipes(justfile: &str) -> BTreeSet<String> {
-    let mut recipes = BTreeSet::new();
-    let mut private = false;
+/// Recipe headers start at column 0, after any attribute lines, and the
+/// indented lines that follow are the commands. Comments, settings,
+/// imports, modules and variable assignments are not recipes, and blank
+/// lines are skipped.
+pub(crate) fn justfile_entries(justfile: &str) -> Vec<Recipe<'_>> {
+    let mut entries = Vec::new();
+    let mut attributes = Vec::new();
+    let mut current: Option<Recipe<'_>> = None;
     for line in justfile.lines() {
-        if line.is_empty() || line.starts_with(char::is_whitespace) || line.starts_with('#') {
+        if line.trim().is_empty() {
             continue;
         }
-        if let Some(attributes) = line.strip_prefix('[') {
-            let attributes = attributes.trim_end().trim_end_matches(']');
-            private |= attributes
-                .split(',')
-                .any(|attribute| attribute.trim() == "private");
+        if line.starts_with(char::is_whitespace) {
+            if let Some(recipe) = current.as_mut() {
+                recipe.commands.push(line.trim());
+            }
+            continue;
+        }
+        entries.extend(current.take());
+        if line.starts_with('#') {
+            continue;
+        }
+        if let Some(list) = line.strip_prefix('[') {
+            attributes.extend(
+                list.trim_end()
+                    .trim_end_matches(']')
+                    .split(',')
+                    .map(str::trim),
+            );
             continue;
         }
         let first = line.split_whitespace().next().unwrap_or_default();
-        if first == "alias" {
-            if let Some((name, _)) = line["alias".len()..].split_once(":=") {
-                let name = name.trim();
-                if is_recipe_name(name) && !name.starts_with('_') && !private {
-                    recipes.insert(name.to_owned());
-                }
-            }
-            private = false;
-            continue;
-        }
-        if matches!(
+        let name = if first == "alias" {
+            line["alias".len()..]
+                .split_once(":=")
+                .map(|(name, _)| name.trim())
+        } else if matches!(
             first,
             "set" | "export" | "import" | "import?" | "mod" | "mod?"
         ) || line.contains(":=")
         {
-            continue;
-        }
-        let Some((header, _)) = line.split_once(':') else {
+            None
+        } else {
+            line.split_once(':').map(|(header, _)| {
+                header
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+                    .trim_start_matches('@')
+            })
+        };
+        let attributes = std::mem::take(&mut attributes);
+        let Some(name) = name.filter(|name| is_recipe_name(name)) else {
             continue;
         };
-        let name = header
-            .split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .trim_start_matches('@');
-        if is_recipe_name(name) && !name.starts_with('_') && !private {
-            recipes.insert(name.to_owned());
+        let recipe = Recipe {
+            name,
+            attributes,
+            header: line.trim_end(),
+            commands: Vec::new(),
+        };
+        if first == "alias" {
+            entries.push(recipe);
+        } else {
+            current = Some(recipe);
         }
-        private = false;
     }
-    recipes
+    entries.extend(current);
+    entries
+}
+
+/// Parses the recipe and alias names that `just` accepts from a justfile.
+/// Recipes marked `[private]` or named with a leading underscore are not
+/// part of the public interface, so documentation must not name them.
+pub(crate) fn justfile_recipes(justfile: &str) -> BTreeSet<String> {
+    justfile_entries(justfile)
+        .into_iter()
+        .filter(|recipe| !recipe.name.starts_with('_') && !recipe.attributes.contains(&"private"))
+        .map(|recipe| recipe.name.to_owned())
+        .collect()
 }
 
 fn is_recipe_name(name: &str) -> bool {
@@ -1177,22 +1335,31 @@ fn xtask_problems(prefix: &str, arguments: &[&str]) -> Vec<String> {
     let Some(command) = arguments.first().copied().filter(|word| is_literal(word)) else {
         return Vec::new();
     };
-    if !crate::XTASK_COMMANDS.contains(&command) {
+    if !crate::command_names(crate::COMMANDS).contains(&command) {
         return vec![format!("names unknown xtask command `{prefix} {command}`")];
     }
     let Some(argument) = arguments.get(1).copied().filter(|word| is_literal(word)) else {
         return Vec::new();
     };
     let accepted = match command {
-        "bindings" => crate::bindings::SUBCOMMANDS,
-        "pins" => crate::pins::PINS_SUBCOMMANDS,
-        "generate" => crate::tooling::GENERATE_TARGETS,
-        "perf" => crate::PERF_SUBCOMMANDS,
-        "compare" => crate::comparison::COMPARE_SUBCOMMANDS,
-        "compare-quality" => crate::comparison_quality::SUBCOMMANDS,
-        "compare-workloads" => crate::comparison_workloads::SUBCOMMANDS,
-        "fuzz" => crate::fuzzing::FUZZ_SUBCOMMANDS,
-        "release-artifact" => crate::release_artifact::RELEASE_ARTIFACT_SUBCOMMANDS,
+        "bindings" => crate::bindings::COMMANDS
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect(),
+        "pins" => crate::pins::PINS_SUBCOMMANDS.to_vec(),
+        "generate" => crate::tooling::GENERATE_TARGETS.to_vec(),
+        "perf" => crate::command_names(crate::PERF_COMMANDS),
+        "compare" => crate::comparison::COMPARE_SUBCOMMANDS.to_vec(),
+        "compare-quality" => crate::comparison_quality::SUBCOMMANDS.to_vec(),
+        "compare-workloads" => crate::comparison_workloads::SUBCOMMANDS.to_vec(),
+        "fuzz" => crate::fuzzing::Operation::ALL
+            .iter()
+            .map(|operation| operation.name())
+            .collect(),
+        "release-artifact" => crate::release_artifact::COMMANDS
+            .iter()
+            .map(|(name, _, _)| *name)
+            .collect(),
         _ => return Vec::new(),
     };
     if accepted.contains(&argument) {
@@ -1225,20 +1392,14 @@ fn automation_problems(
     recipes: &BTreeSet<String>,
 ) -> Result<Vec<String>, String> {
     let mut files = vec![("justfile".to_owned(), justfile.to_owned())];
-    let workflows = root.join(".github/workflows");
-    let mut paths = fs::read_dir(&workflows)
-        .map_err(|error| format!("cannot read {}: {error}", workflows.display()))?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("cannot read workflow entry: {error}"))?;
-    paths.retain(|path| path.extension().is_some_and(|extension| extension == "yml"));
+    let mut paths = crate::tooling::workflow_files(root)?;
     paths.push(root.join(".github/dependabot.yml"));
     paths.sort();
     for path in paths {
         let contents = fs::read_to_string(&path)
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         let relative = path.strip_prefix(root).unwrap_or(&path);
-        files.push((display(relative), contents));
+        files.push((slash_path(relative), contents));
     }
     let mut problems = Vec::new();
     for (path, contents) in &files {
@@ -1269,15 +1430,6 @@ fn go_tooling_problems(contents: &str) -> Vec<String> {
     problems
 }
 
-/// Formats a relative path with forward slashes on every platform.
-fn display(relative: &Path) -> String {
-    relative
-        .components()
-        .map(|component| component.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -1285,9 +1437,9 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        Checked, Findings, automation_problems, check_document, command_problems,
-        go_tooling_problems, is_command_check_exempt, justfile_recipes, manifest_problems,
-        snippet_command_problems, tracker_problems, walk,
+        Checked, Findings, Recipe, automation_problems, check_document, command_problems,
+        go_tooling_problems, is_command_check_exempt, justfile_entries, justfile_recipes,
+        manifest_problems, snippet_command_problems, tracker_problems, walk,
     };
     use crate::tooling::ScopedTempDir;
 
@@ -1569,7 +1721,7 @@ mod tests {
         let manifests = tree
             .manifests
             .iter()
-            .map(|path| super::display(path))
+            .map(|path| super::slash_path(path))
             .collect::<Vec<_>>();
         assert_eq!(
             manifests,
@@ -1628,15 +1780,51 @@ mod tests {
     }
 
     #[test]
-    fn reports_broken_link_and_accepts_link_with_fragment() {
+    fn reports_broken_links_and_missing_anchors() {
         let root = ScopedTempDir::new("docs-check-links").unwrap();
         fs::create_dir(root.path.join("docs")).unwrap();
-        fs::write(root.path.join("docs/B.md"), "# B\n").unwrap();
-        let contents =
-            "[ok](B.md#section) [self](#top) [web](https://example.com) [gone](C.md#x)\n";
+        fs::write(
+            root.path.join("docs/B.md"),
+            "# B\n\n## The `run` command (Unix)\n\n## Notes\n\n## Notes\n\n```md\n# Not a heading\n```\n",
+        )
+        .unwrap();
+        fs::write(root.path.join("docs/data.json"), "{}\n").unwrap();
+        let contents = "# Top\n\n[ok](B.md#the-run-command-unix) [twice](B.md#notes-1) \
+                        [self](#top) [web](https://example.com/#x) [data](data.json#key) \
+                        [gone](C.md#x) [lost](B.md#not-a-heading) [missing](#nowhere)\n\n\
+                        [defined]: B.md#notes\n[undefined]: B.md#other \"Title\"\n\
+                        [absent]: D.md\n\n```md\n[fenced]: E.md\n```\n";
         assert_eq!(
             problems_in(&root.path, "docs/A.md", contents),
-            ["docs/A.md: broken local documentation link \"C.md\""]
+            [
+                "docs/A.md: broken local documentation link \"C.md\"",
+                "docs/A.md: links to missing anchor \"#not-a-heading\" in \"B.md\"",
+                "docs/A.md: links to missing anchor \"#nowhere\"",
+                "docs/A.md: links to missing anchor \"#other\" in \"B.md\"",
+                "docs/A.md: broken local documentation link \"D.md\"",
+            ]
+        );
+    }
+
+    #[test]
+    fn heading_anchors_follow_the_github_rules() {
+        let anchors = super::markdown_anchors(
+            "# Moving from Gitleaks\n## Names to use ##\n### `just ci` and `just security`\n\
+             ## Go, Python & Node.js\n## [Linked](other.md) text\n## Notes\n## Notes\n\
+             #NoSpace\n    # Indented code\n## Caf\u{e9} 1.2\n",
+        );
+        assert_eq!(
+            anchors.into_iter().collect::<Vec<_>>(),
+            [
+                "caf\u{e9}-12",
+                "go-python--nodejs",
+                "just-ci-and-just-security",
+                "linked-text",
+                "moving-from-gitleaks",
+                "names-to-use",
+                "notes",
+                "notes-1",
+            ]
         );
     }
 
@@ -1703,6 +1891,43 @@ mod tests {
         .map(str::to_owned)
         .collect::<BTreeSet<_>>();
         assert_eq!(parsed, expected);
+    }
+
+    #[test]
+    fn justfile_entries_keep_attributes_headers_and_commands() {
+        let justfile = "set default-list\n\n# Run tests.\ntest:\n    bazelisk test //:test\n\n\
+                        [unix]\n[positional-arguments]\nfuzz *arguments:\n    run \"$@\"\n\n\
+                        [unix, private]\nalias f := fuzz\n\
+                        name := \"value\"\nci: test\n    first\n\n    second\n";
+        assert_eq!(
+            justfile_entries(justfile),
+            [
+                Recipe {
+                    name: "test",
+                    attributes: vec![],
+                    header: "test:",
+                    commands: vec!["bazelisk test //:test"],
+                },
+                Recipe {
+                    name: "fuzz",
+                    attributes: vec!["unix", "positional-arguments"],
+                    header: "fuzz *arguments:",
+                    commands: vec!["run \"$@\""],
+                },
+                Recipe {
+                    name: "f",
+                    attributes: vec!["unix", "private"],
+                    header: "alias f := fuzz",
+                    commands: vec![],
+                },
+                Recipe {
+                    name: "ci",
+                    attributes: vec![],
+                    header: "ci: test",
+                    commands: vec!["first", "second"],
+                },
+            ]
+        );
     }
 
     #[test]

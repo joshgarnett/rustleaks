@@ -112,6 +112,8 @@ impl ScanCancellation for ScanSignal<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -127,8 +129,6 @@ mod tests {
         assert!(!signal.deadline_expired());
         assert!(signal.reads_state_only());
     }
-
-    use std::time::Duration;
 
     #[test]
     fn passed_deadline_cancels_at_the_first_poll() {

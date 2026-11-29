@@ -8,9 +8,12 @@ exports_files([
     "LICENSE",
     "NOTICE",
     "cargo-bazel-lock.json",
-    # The Node and Python binding tests run the examples in their guides.
+    # The core guide doc tests and the Node and Python binding tests run the
+    # examples in their guides.
+    "docs/user/library.md",
     "docs/user/node.md",
     "docs/user/python.md",
+    "docs/user/review-records.md",
 ])
 
 filegroup(
@@ -190,6 +193,7 @@ _RUST_TARGETS = [
     "//crates/rustleaks-core:engine_test",
     "//crates/rustleaks-core:format_coverage_test",
     "//crates/rustleaks-core:generic_recall_test",
+    "//crates/rustleaks-core:guides",
     "//crates/rustleaks-core:language_fixtures_test",
     "//crates/rustleaks-core:location_lookup_test",
     "//crates/rustleaks-core:model_test",
@@ -273,26 +277,54 @@ rust_clippy_test(
 test_suite(
     name = "test",
     tests = [
-        "//bazel/node:all_tests",
-        "//bindings/go:all_tests",
-        "//bindings/node:all_tests",
-        "//bindings/python:all_tests",
-        "//release/node:verify_public_test",
-        "//release/python:upload_test",
-        "//crates/rustleaks-bzip2:rustleaks_bzip2_doc_test",
-        "//crates/rustleaks-bzip2:rustleaks_bzip2_unit_test",
+        ":go_tests",
+        ":node_tests",
+        ":python_tests",
+        "//crates/rustleaks-bzip2:all_tests",
         "//crates/rustleaks-cli:all_tests",
         "//crates/rustleaks-eval:all_tests",
         "//crates/rustleaks-core:all_tests",
         "//crates/rustleaks-ffi:all_tests",
-        "//crates/rustleaks-rar-codec:rustleaks_rar_codec_doc_test",
-        "//crates/rustleaks-rar-codec:rustleaks_rar_codec_unit_test",
+        "//crates/rustleaks-rar-codec:all_tests",
         "//crates/rustleaks-report:all_tests",
         "//crates/rustleaks-sevenz:all_tests",
         "//crates/rustleaks-sources:all_tests",
         "//crates/xtask:all_tests",
     ],
     visibility = ["//visibility:public"],
+)
+
+# The focused package suites that `just test-go`, `just test-python` and
+# `just test-node` run, and that `//:test` includes. Each also holds the
+# tests of that package that live outside its folder. A test that cannot run
+# on the host platform is skipped.
+test_suite(
+    name = "go_tests",
+    tests = [
+        "//bindings/go:all_tests",
+        "//crates/rustleaks-ffi:linktest_musl_test",
+        "//crates/rustleaks-ffi:linktest_test",
+    ],
+)
+
+test_suite(
+    name = "python_tests",
+    tests = [
+        "//bindings/python:all_tests",
+        "//release/python:upload_test",
+    ],
+)
+
+test_suite(
+    name = "node_tests",
+    tests = [
+        "//bazel/node:all_tests",
+        "//bindings/node:all_tests",
+        "//crates/rustleaks-ffi:node_addon_test",
+        "//crates/rustleaks-ffi:node_api_signature_test",
+        "//crates/rustleaks-ffi:node_fuzz_test",
+        "//release/node:verify_public_test",
+    ],
 )
 
 build_test(

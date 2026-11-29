@@ -14,6 +14,20 @@ import (
 // engine of the parent process there.
 var ErrClosed = errors.New("rustleaks: engine is closed")
 
+// ErrInvalidOption is what the error for a bad option value wraps, such as
+// a negative decode depth or a path over 32,768 bytes. [New] and the scans
+// return it before the library runs. Test for it with [errors.Is]. The
+// message names the option and the value.
+var ErrInvalidOption = errors.New("rustleaks: invalid option")
+
+// optionError is the error for a bad option value. It wraps
+// ErrInvalidOption and keeps its own message.
+type optionError struct{ message string }
+
+func (e *optionError) Error() string { return e.message }
+
+func (e *optionError) Unwrap() error { return ErrInvalidOption }
+
 // ErrInputTooLarge is what an [*InputTooLargeError] wraps. Test for it with
 // [errors.Is]. See [WithMaxInputBytes].
 var ErrInputTooLarge = errors.New("rustleaks: input is larger than the input limit")
@@ -43,21 +57,21 @@ func (e *InputTooLargeError) Unwrap() error { return ErrInputTooLarge }
 type ConfigErrorKind int
 
 const (
-	// KindConfig means the configuration could not be loaded, for example
+	// ConfigLoad means the configuration could not be loaded, for example
 	// because it is not valid TOML, a pattern does not compile, or it uses
 	// [extend] path.
-	KindConfig ConfigErrorKind = iota + 1
-	// KindRuleSelection means a rule ID given to [WithRules] does not
+	ConfigLoad ConfigErrorKind = iota + 1
+	// ConfigRuleSelection means a rule ID given to [WithRules] does not
 	// exist, or the selection is over a limit.
-	KindRuleSelection
+	ConfigRuleSelection
 )
 
 // String returns the kind name.
 func (k ConfigErrorKind) String() string {
 	switch k {
-	case KindConfig:
+	case ConfigLoad:
 		return "config"
-	case KindRuleSelection:
+	case ConfigRuleSelection:
 		return "rule selection"
 	default:
 		return "ConfigErrorKind(" + strconv.Itoa(int(k)) + ")"
@@ -119,7 +133,7 @@ type Usage struct {
 	WorkUnits uint64
 	// FindingRecords is the candidate findings ([BudgetFindingRecords]).
 	FindingRecords uint64
-	// FindingPayloadBytes is the bytes that findings held
+	// FindingPayloadBytes is the total length of the finding text
 	// ([BudgetFindingPayloadBytes]).
 	FindingPayloadBytes uint64
 	// CollectedSpans is the candidate matches collected
@@ -264,6 +278,8 @@ func scanError(kind int32, message string) error {
 }
 
 // libraryKind is the LibraryErrorKind of a native status or error kind.
+// Every other status, such as errorEngine, errorInvalidArgument or one
+// that this package does not know, is a LibraryEngine failure.
 func libraryKind(status int32) LibraryErrorKind {
 	switch status {
 	case errorPanic:

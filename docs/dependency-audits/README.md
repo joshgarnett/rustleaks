@@ -8,9 +8,16 @@ to the versions it names. The dependency policy is in
 
 The cargo-vet records in `supply-chain/audits.toml` cite these files. A full
 audit reviews one complete version. A delta audit reviews only the changes
-between two versions and builds on an earlier full audit of the older
-version. File names describe the review batch, not the package, so use the
-table below to find a package.
+between two versions and builds on an earlier audit of the older version,
+here or in a peer audit that cargo-vet imports. Many file names end in a
+review batch number, `-batch-N`, so use the tables below to find a package.
+Keep those names, because the cargo-vet notes cite them. Name a new audit
+`<package>-<version>.md`, or `maintenance-<date>.md` for a group of delta
+audits.
+
+The first table lists the audits that cover a version in the locked graph:
+the root `Cargo.lock` and the four fuzz workspace lockfiles. A row of a
+delta chain stays in it while the chain ends at a locked version.
 
 | Package | Version | Audit | Kind |
 | --- | --- | --- | --- |
@@ -33,7 +40,6 @@ table below to find a package.
 | `compcol` | 0.6.10 to 0.7.8 | [compcol-0.7.8.md](compcol-0.7.8.md) | Delta, for the cargo-vet exemption |
 | `compcol` | 0.7.8 to 0.8.0 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta, for the cargo-vet exemption |
 | `const-oid` | 0.10.2 | [runtime-const-oid-batch-27.md](runtime-const-oid-batch-27.md) | Full |
-| `cpufeatures` | 0.3.0 | [runtime-small-residual-batch-41.md](runtime-small-residual-batch-41.md) | Full |
 | `crc32fast` | 1.5.1 | [runtime-crc32fast-batch-25.md](runtime-crc32fast-batch-25.md) | Full |
 | `crc32fast` | 1.5.1 to 1.5.4 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `crypto-common` | 0.2.2 | [runtime-crypto-common-batch-18.md](runtime-crypto-common-batch-18.md) | Full |
@@ -79,8 +85,8 @@ table below to find a package.
 | `serde_spanned` | 1.1.1 | [core-leaves-batch-1.md](core-leaves-batch-1.md) | Full |
 | `serde_spanned` | 1.1.1 to 1.1.2 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `serde_spanned` | 1.1.2 to 1.1.3 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta |
+| `sha2` | 0.11.0 | [runtime-sha2-exception.md](runtime-sha2-exception.md) | Complete-source review, the base of the 0.11.1 audit |
 | `sha2` | 0.11.1 | [maintenance-2026-11.md](maintenance-2026-11.md) | Full |
-| `sha2` | 0.11.0 | [runtime-sha2-exception.md](runtime-sha2-exception.md) | Exception, resolved by 0.11.1 |
 | `simd-adler32` | 0.3.10 | [runtime-simd-adler32-batch-20.md](runtime-simd-adler32-batch-20.md) | Full |
 | `syn` | 3.0.4 | [core-syn-batch-15.md](core-syn-batch-15.md) | Full |
 | `syn` | 3.0.4 to 3.0.9 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
@@ -89,7 +95,6 @@ table below to find a package.
 | `thiserror` | 2.0.20 to 2.0.21 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `thiserror-impl` | 2.0.20 | [core-leaves-batch-2.md](core-leaves-batch-2.md) | Full |
 | `thiserror-impl` | 2.0.20 to 2.0.21 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
-| `tinyvec` | 1.12.0 | [runtime-tinyvec-batch-33.md](runtime-tinyvec-batch-33.md) | Full |
 | `toml` | 1.1.4+spec-1.1.0 | [core-toml-batch-4.md](core-toml-batch-4.md) | Full |
 | `toml` | 1.1.4+spec-1.1.0 to 1.2.0+spec-1.1.0 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `toml` | 1.2.0+spec-1.1.0 to 1.2.1+spec-1.1.0 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta |
@@ -113,3 +118,11 @@ table below to find a package.
 | `zmij` | 1.0.23 | [core-leaves-batch-2.md](core-leaves-batch-2.md) | Full |
 | `zstd-zero` | 0.1.0 | [runtime-small-residual-batch-41.md](runtime-small-residual-batch-41.md) | Full |
 | `zstd-zero` | 0.1.0 to 0.2.1 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
+
+These audits cover versions that are no longer locked. They stay because
+the cargo-vet records cite them.
+
+| Package | Version | Audit | Kind | Locked version and its coverage |
+| --- | --- | --- | --- | --- |
+| `cpufeatures` | 0.3.0 | [runtime-small-residual-batch-41.md](runtime-small-residual-batch-41.md) | Full | 0.3.1, a peer audit |
+| `tinyvec` | 1.12.0 | [runtime-tinyvec-batch-33.md](runtime-tinyvec-batch-33.md) | Full | 1.13.3, peer audits |

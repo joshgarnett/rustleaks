@@ -6,6 +6,8 @@
 //! - `go-proxy` writes a file-based Go module proxy from that layout, so a
 //!   dry run can build a program against the modules exactly as they would
 //!   be published.
+//! - `finish-wheel` adds the third-party notices of a platform to the wheel
+//!   that `//release/python:wheel` built.
 //! - `dry-run` builds and runs a Go program from the proxy, and installs the
 //!   wheel into a new virtual environment without network access and runs a
 //!   scan.
@@ -30,25 +32,22 @@ mod npm;
 mod wheel;
 mod zip;
 
-/// Subcommands accepted after `bindings`.
-pub(crate) const SUBCOMMANDS: &[&str] = &[
-    "go-layout",
-    "go-proxy",
-    "finish-wheel",
-    "dry-run",
-    "python-version",
-    "npm-packages",
-    "node-addon-check",
-    "npm-local",
-];
-
 /// The published Go module path.
 const GO_MODULE: &str = "github.com/joshgarnett/rustleaks-go";
 
 /// The time recorded in the proxy's `.info` files. Go only displays it.
 const PROXY_TIME: &str = "2026-01-01T00:00:00Z";
 
-/// One release platform of the Go module and the Python wheel.
+/// The operating system of a binding platform.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Os {
+    Linux,
+    Macos,
+    Windows,
+}
+
+/// One release platform of the Go module, the Python wheel and the npm
+/// package.
 struct Platform {
     /// The folder under `lib/`, also the last element of the module path.
     name: &'static str,
@@ -65,7 +64,7 @@ struct Platform {
     system_libraries: &'static str,
     /// The wheel platform tag that `//release/python:wheel` writes.
     wheel_tag: &'static str,
-    windows: bool,
+    os: Os,
     musl: bool,
 }
 
@@ -78,7 +77,7 @@ const PLATFORMS: &[Platform] = &[
         description: "macOS on x86_64",
         system_libraries: "-lc -lm",
         wheel_tag: "macosx_14_0_x86_64",
-        windows: false,
+        os: Os::Macos,
         musl: false,
     },
     Platform {
@@ -89,7 +88,7 @@ const PLATFORMS: &[Platform] = &[
         description: "macOS on ARM64",
         system_libraries: "-lc -lm",
         wheel_tag: "macosx_14_0_arm64",
-        windows: false,
+        os: Os::Macos,
         musl: false,
     },
     Platform {
@@ -100,7 +99,7 @@ const PLATFORMS: &[Platform] = &[
         description: "Linux on x86_64 with glibc",
         system_libraries: "-lgcc_s -lutil -lrt -lpthread -lm -ldl -lc",
         wheel_tag: "manylinux_2_28_x86_64",
-        windows: false,
+        os: Os::Linux,
         musl: false,
     },
     Platform {
@@ -111,7 +110,7 @@ const PLATFORMS: &[Platform] = &[
         description: "Linux on x86_64 with musl",
         system_libraries: "-lc",
         wheel_tag: "musllinux_1_2_x86_64",
-        windows: false,
+        os: Os::Linux,
         musl: true,
     },
     Platform {
@@ -122,7 +121,7 @@ const PLATFORMS: &[Platform] = &[
         description: "Linux on ARM64 with glibc",
         system_libraries: "-lgcc_s -lutil -lrt -lpthread -lm -ldl -lc",
         wheel_tag: "manylinux_2_28_aarch64",
-        windows: false,
+        os: Os::Linux,
         musl: false,
     },
     Platform {
@@ -133,7 +132,7 @@ const PLATFORMS: &[Platform] = &[
         description: "Linux on ARM64 with musl",
         system_libraries: "-lc",
         wheel_tag: "musllinux_1_2_aarch64",
-        windows: false,
+        os: Os::Linux,
         musl: true,
     },
     Platform {
@@ -144,7 +143,7 @@ const PLATFORMS: &[Platform] = &[
         description: "Windows on x86_64",
         system_libraries: "",
         wheel_tag: "win_amd64",
-        windows: true,
+        os: Os::Windows,
         musl: false,
     },
     Platform {
@@ -155,7 +154,7 @@ const PLATFORMS: &[Platform] = &[
         description: "Windows on ARM64",
         system_libraries: "",
         wheel_tag: "win_arm64",
-        windows: true,
+        os: Os::Windows,
         musl: false,
     },
 ];
@@ -172,11 +171,11 @@ fn go_library_runtimes(platform: &Platform) -> Vec<&'static str> {
         "runtime:rust-standard-library-",
         "runtime:rust-compiler-builtins-",
     ];
-    if platform.windows {
+    if platform.os == Os::Windows {
         runtimes.push("runtime:microsoft-msvc-runtime-");
     } else if platform.musl {
         runtimes.push("runtime:rust-llvm-runtime-");
-    } else if platform.config.starts_with("linux") {
+    } else if platform.os == Os::Linux {
         runtimes.push("runtime:hermetic-llvm-libunwind-");
     }
     runtimes
@@ -193,7 +192,7 @@ fn c_library_check(platform: &Platform) -> &'static str {
          // #ifdef __GLIBC__\n\
          // #error \"rustleaks-go: -tags musl selects the musl library, but the C library is glibc. Build without -tags musl.\"\n\
          // #endif\n"
-    } else if platform.config.starts_with("linux") {
+    } else if platform.os == Os::Linux {
         "// #include <features.h>\n\
          // #ifndef __GLIBC__\n\
          // #error \"rustleaks-go: the C library is not glibc. On musl, such as Alpine Linux, build with -tags musl.\"\n\
@@ -222,28 +221,52 @@ const PUBLISHED_TEST_FILE: &str = "example_test.go";
 /// The DLL's name, which the Go package also uses for the extracted file.
 const DLL: &str = "rustleaks_ffi.dll";
 
-pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
-    match args {
-        [command, version, libraries, output] if command == "go-layout" => {
-            go_layout(root, version, Path::new(libraries), Path::new(output)).map(|_| ())
-        }
-        [command, layout, proxy] if command == "go-proxy" => {
-            go_proxy(Path::new(layout), Path::new(proxy)).map(|_| ())
-        }
-        [command, config, wheel, output] if command == "finish-wheel" => {
-            let platform = platform_for_config(config)?;
-            let path = wheel::finish(root, platform.target, Path::new(wheel), Path::new(output))?;
-            println!(
-                "wrote {} with the {} notices",
-                path.display(),
-                platform.target
-            );
-            Ok(())
-        }
-        [command, config, go_root, proxy, wheel, work, pythons @ ..]
-            if command == "dry-run" && !pythons.is_empty() =>
-        {
-            dry_run(
+/// The subcommands, with the usage of their arguments.
+/// [`crate::run_subcommand`] dispatches on this table, and the usage text
+/// and the documentation command check read it.
+pub(crate) const COMMANDS: &[(&str, &str, crate::Subcommand)] = &[
+    (
+        "go-layout",
+        "<version> <libraries-dir> <output-dir>",
+        |root, arguments| {
+            let [version, libraries, output] = arguments else {
+                return None;
+            };
+            Some(go_layout(root, version, Path::new(libraries), Path::new(output)).map(|_| ()))
+        },
+    ),
+    ("go-proxy", "<layout-dir> <proxy-dir>", |_, arguments| {
+        let [layout, proxy] = arguments else {
+            return None;
+        };
+        Some(go_proxy(Path::new(layout), Path::new(proxy)).map(|_| ()))
+    }),
+    (
+        "finish-wheel",
+        "<config> <wheel> <output-dir>",
+        |root, arguments| {
+            let [config, wheel, output] = arguments else {
+                return None;
+            };
+            Some(finish_wheel(
+                root,
+                config,
+                Path::new(wheel),
+                Path::new(output),
+            ))
+        },
+    ),
+    (
+        "dry-run",
+        "<config> <go-root> <proxy-dir> <wheel> <work-dir> <python>...",
+        |root, arguments| {
+            let [config, go_root, proxy, wheel, work, pythons @ ..] = arguments else {
+                return None;
+            };
+            if pythons.is_empty() {
+                return None;
+            }
+            Some(dry_run(
                 root,
                 config,
                 Path::new(go_root),
@@ -251,67 +274,82 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
                 Path::new(wheel),
                 Path::new(work),
                 pythons,
-            )
-        }
-        [command, version] if command == "python-version" => {
-            println!("{}", python_version(version)?);
-            Ok(())
-        }
-        [
-            command,
-            version,
-            libraries,
-            node,
-            npm_cli,
-            output,
-            root_package @ ..,
-        ] if command == "npm-packages" && !root_package.is_empty() => {
+            ))
+        },
+    ),
+    ("python-version", "<version>", |_, arguments| {
+        let [version] = arguments else {
+            return None;
+        };
+        Some(python_version(version).map(|version| println!("{version}")))
+    }),
+    (
+        "npm-packages",
+        "<version> <libraries-dir> <node> <npm-cli> <output-dir> <root-package>...",
+        |root, arguments| {
+            let [version, libraries, node, npm_cli, output, root_package @ ..] = arguments else {
+                return None;
+            };
+            if root_package.is_empty() {
+                return None;
+            }
             let root_package = root_package.iter().map(PathBuf::from).collect::<Vec<_>>();
-            npm::npm_packages(
-                root,
-                version,
-                Path::new(libraries),
-                Path::new(node),
-                Path::new(npm_cli),
-                Path::new(output),
-                &root_package,
-                false,
+            Some(
+                npm::npm_packages(
+                    root,
+                    version,
+                    Path::new(libraries),
+                    Path::new(node),
+                    Path::new(npm_cli),
+                    Path::new(output),
+                    &root_package,
+                    false,
+                )
+                .map(|_| ()),
             )
-            .map(|_| ())
-        }
-        [command, config, addon, nm, readobj] if command == "node-addon-check" => {
-            npm::node_addon_check(
+        },
+    ),
+    (
+        "node-addon-check",
+        "<config> <addon> <llvm-nm> <llvm-readobj>",
+        |root, arguments| {
+            let [config, addon, nm, readobj] = arguments else {
+                return None;
+            };
+            Some(npm::node_addon_check(
                 root,
                 config,
                 Path::new(addon),
                 Path::new(nm),
                 Path::new(readobj),
-            )
-        }
-        [command, work] if command == "npm-local" => npm::npm_local(root, Path::new(work), None),
-        [command, work, libraries] if command == "npm-local" => {
-            npm::npm_local(root, Path::new(work), Some(Path::new(libraries)))
-        }
-        _ => Err(usage()),
-    }
-}
+            ))
+        },
+    ),
+    (
+        "npm-local",
+        "<work-dir> [<libraries-dir>]",
+        |root, arguments| match arguments {
+            [work] => Some(npm::npm_local(root, Path::new(work), None)),
+            [work, libraries] => Some(npm::npm_local(
+                root,
+                Path::new(work),
+                Some(Path::new(libraries)),
+            )),
+            _ => None,
+        },
+    ),
+];
 
-fn usage() -> String {
-    format!(
-        "usage: cargo xtask bindings <{}> [ARGS]\n       {}",
-        SUBCOMMANDS.join("|"),
-        USAGE_LINES
-    )
+fn finish_wheel(root: &Path, config: &str, wheel: &Path, output: &Path) -> Result<(), String> {
+    let platform = platform_for_config(config)?;
+    let path = wheel::finish(root, platform.target, wheel, output)?;
+    println!(
+        "wrote {} with the {} notices",
+        path.display(),
+        platform.target
+    );
+    Ok(())
 }
-
-const USAGE_LINES: &str = "cargo xtask bindings go-layout <version> <libraries-dir> <output-dir>\n       \
-     cargo xtask bindings go-proxy <layout-dir> <proxy-dir>\n       \
-     cargo xtask bindings finish-wheel <config> <wheel> <output-dir>\n       \
-     cargo xtask bindings dry-run <config> <go-root> <proxy-dir> <wheel> <work-dir> <python>...\n       \
-     cargo xtask bindings python-version <version>\n       \
-     cargo xtask bindings npm-packages <version> <libraries-dir> <node> <npm-cli> <output-dir> <root-package>...\n       \
-     cargo xtask bindings node-addon-check <config> <addon> <llvm-nm> <llvm-readobj>\n       \
-     cargo xtask bindings npm-local <work-dir> [<libraries-dir>]";
 
 fn platform_for_config(config: &str) -> Result<&'static Platform, String> {
     let config = config.strip_prefix("release-").unwrap_or(config);
@@ -480,14 +518,8 @@ fn module_files(root: &Path) -> Result<Vec<String>, String> {
                 }
                 walk(root, &path, files)?;
             } else if kind.is_file() {
-                let relative = path
-                    .strip_prefix(root)
-                    .map_err(|error| error.to_string())?
-                    .components()
-                    .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                files.push(relative);
+                let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
+                files.push(crate::tooling::slash_path(relative));
             } else {
                 return Err(format!("{} is not a regular file", path.display()));
             }
@@ -592,32 +624,6 @@ fn npm_manifest_version(manifest: &str) -> Result<String, String> {
     Ok(version.to_owned())
 }
 
-/// Returns the version that the `rustleaks@VERSION` installs of the Node
-/// guide name. Every one must name the same version; `rustleaks@next`, the
-/// dist-tag, is not a version.
-fn node_guide_version(guide: &str) -> Result<String, String> {
-    const PATH: &str = "docs/user/node.md";
-    let versions = guide
-        .match_indices("rustleaks@")
-        .map(|(start, needle)| {
-            guide[start + needle.len()..]
-                .split(|character: char| {
-                    character.is_whitespace() || matches!(character, '`' | ')' | '"')
-                })
-                .next()
-                .unwrap_or_default()
-        })
-        .filter(|version| *version != "next")
-        .collect::<BTreeSet<_>>();
-    match (versions.first(), versions.len()) {
-        (Some(version), 1) => Ok((*version).to_owned()),
-        (_, 0) => Err(format!("{PATH} has no `rustleaks@VERSION` install")),
-        _ => Err(format!(
-            "{PATH} installs more than one version: {versions:?}"
-        )),
-    }
-}
-
 /// Returns the version that the `go get` lines of the Go README install.
 /// Every such line must name the same version.
 fn go_readme_version(readme: &str) -> Result<String, String> {
@@ -643,12 +649,7 @@ fn go_readme_version(readme: &str) -> Result<String, String> {
 }
 
 fn gzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    // A fixed header: no file name and modification time 0, so the output
-    // depends only on the input.
-    let mut encoder = flate2::GzBuilder::new()
-        .mtime(0)
-        .operating_system(255)
-        .write(Vec::new(), flate2::Compression::best());
+    let mut encoder = crate::tooling::deterministic_gzip(Vec::new());
     encoder
         .write_all(bytes)
         .and_then(|()| encoder.finish())
@@ -660,7 +661,7 @@ type Notices<'a> = &'a dyn Fn(&Platform, &str) -> Result<String, String>;
 
 /// The start of a platform module's `THIRD_PARTY_NOTICES.txt`.
 fn go_notices_header(platform: &Platform, version: &str) -> String {
-    let library = if platform.windows {
+    let library = if platform.os == Os::Windows {
         DLL
     } else {
         MODULE_STATIC_LIBRARY
@@ -799,7 +800,7 @@ fn go_layout_from(
             ("version", version),
             ("go_version", go_version.as_str()),
         ];
-        let lib_go = if platform.windows {
+        let lib_go = if platform.os == Os::Windows {
             let dll = read(&input.join(DLL))?;
             let compressed = gzip(&dll)?;
             let dll_sha256 = sha256_bytes(&dll);
@@ -844,7 +845,7 @@ fn go_layout_from(
             notices(platform, version)?.as_bytes(),
         )?;
 
-        let import = if platform.windows {
+        let import = if platform.os == Os::Windows {
             "import_windows.go.tmpl"
         } else {
             "import_unix.go.tmpl"
@@ -980,32 +981,6 @@ fn escape_module_path(module: &str) -> String {
     escaped
 }
 
-/// Resolves a path to an absolute one. On Windows it drops the `\\?\`
-/// prefix that `canonicalize` adds, because Go does not match `go:embed`
-/// patterns under such a path.
-fn absolute_path(path: &Path) -> Result<PathBuf, String> {
-    let absolute = fs::canonicalize(path)
-        .map_err(|error| format!("cannot resolve {}: {error}", path.display()))?;
-    let text = absolute.to_string_lossy();
-    match text.strip_prefix(r"\\?\") {
-        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => Ok(PathBuf::from(rest)),
-        _ => Ok(absolute),
-    }
-}
-
-/// Turns a local folder into a `file://` URL that Go accepts on every
-/// system.
-fn file_url(path: &Path) -> Result<String, String> {
-    let absolute = absolute_path(path)?;
-    let text = absolute.to_string_lossy().replace('\\', "/");
-    let text = text.strip_prefix("//?/").unwrap_or(&text);
-    if text.starts_with('/') {
-        Ok(format!("file://{text}"))
-    } else {
-        Ok(format!("file:///{text}"))
-    }
-}
-
 /// Builds and runs a Go program and installs and runs the wheel, as a user
 /// on this lane would.
 fn dry_run(
@@ -1023,7 +998,7 @@ fn dry_run(
     }
     fs::create_dir_all(work)
         .map_err(|error| format!("cannot create {}: {error}", work.display()))?;
-    let work = absolute_path(work)?;
+    let work = crate::tooling::absolute_path(work)?;
     go_dry_run(root, platform, go_root, proxy, &work)?;
     for (index, python) in pythons.iter().enumerate() {
         let venv = work.join(format!("venv-{index}"));
@@ -1058,10 +1033,12 @@ fn go_dry_run(
         &read(&root.join("release/go/dryrun/main.go"))?,
     )?;
 
-    let go = go_root
-        .join("bin")
-        .join(if platform.windows { "go.exe" } else { "go" });
-    let proxy_url = file_url(proxy)?;
+    let go = go_root.join("bin").join(if platform.os == Os::Windows {
+        "go.exe"
+    } else {
+        "go"
+    });
+    let proxy_url = crate::tooling::file_url(proxy)?;
     let configure = |command: &mut Command| {
         command
             .current_dir(&consumer)
@@ -1075,11 +1052,14 @@ fn go_dry_run(
             .env("GOMODCACHE", work.join("go-modules"))
             .env("GOCACHE", work.join("go-cache"))
             .env("GOPATH", work.join("go-path"))
-            .env("CGO_ENABLED", if platform.windows { "0" } else { "1" });
+            .env(
+                "CGO_ENABLED",
+                if platform.os == Os::Windows { "0" } else { "1" },
+            );
         if platform.musl {
             command.env("CC", "musl-gcc");
         }
-        if platform.windows {
+        if platform.os == Os::Windows {
             // The package writes the embedded DLL under the user cache
             // folder; keep it inside the dry run folder.
             command.env("LOCALAPPDATA", work.join("cache"));
@@ -1092,7 +1072,7 @@ fn go_dry_run(
         command
     };
     command_output(&mut go_command(&["mod", "tidy"]))?;
-    let output = if platform.windows {
+    let output = if platform.os == Os::Windows {
         "dryrun.exe"
     } else {
         "dryrun"
@@ -1157,7 +1137,7 @@ fn go_dry_run(
 
     // Without cgo, a Linux or macOS build fails with an error that names
     // the fix.
-    if !platform.windows {
+    if platform.os != Os::Windows {
         let mut nocgo = go_command(&["build", "-o", "dryrun-nocgo", "."]);
         nocgo.env("CGO_ENABLED", "0");
         match command_output(&mut nocgo) {
@@ -1174,7 +1154,7 @@ fn go_dry_run(
     // On Linux, a build for the other C library fails in the C compiler
     // with an error that names the fix, not with undefined references at
     // link time.
-    if platform.config.starts_with("linux") {
+    if platform.os == Os::Linux {
         let wrong: &[&str] = if platform.musl {
             &["build", "-o", "dryrun-glibc", "."]
         } else {
@@ -1208,7 +1188,7 @@ fn go_dry_run(
             return Err(format!("go mod vendor did not copy {}", notices.display()));
         }
     }
-    if !platform.windows {
+    if platform.os != Os::Windows {
         let archive = consumer
             .join("vendor")
             .join(format!("{GO_MODULE}/lib/{}", platform.name))
@@ -1218,11 +1198,11 @@ fn go_dry_run(
             return Err(format!("go mod vendor did not copy {}", archive.display()));
         }
         check_archive_members(platform, &archive)?;
-        if !platform.config.starts_with("macos") {
+        if platform.os != Os::Macos {
             check_linux_archive(&archive)?;
         }
     }
-    let vendored_output = if platform.windows {
+    let vendored_output = if platform.os == Os::Windows {
         "dryrun-vendored.exe"
     } else {
         "dryrun-vendored"
@@ -1485,7 +1465,7 @@ fn python_dry_run(
             .arg(venv)
             .current_dir(work),
     )?;
-    let venv_python = if platform.windows {
+    let venv_python = if platform.os == Os::Windows {
         venv.join("Scripts").join("python.exe")
     } else {
         venv.join("bin").join("python")
@@ -1504,7 +1484,11 @@ fn python_dry_run(
             .arg(wheel)
             .env(
                 "PIP_CONFIG_FILE",
-                if platform.windows { "NUL" } else { "/dev/null" },
+                if platform.os == Os::Windows {
+                    "NUL"
+                } else {
+                    "/dev/null"
+                },
             )
             .current_dir(work),
     )?;
@@ -1516,7 +1500,7 @@ fn python_dry_run(
             .current_dir(work),
     )?;
     println!("Python program: {result}");
-    if !platform.windows {
+    if platform.os != Os::Windows {
         let library = command_output(
             Command::new(&venv_python)
                 .args([
@@ -1535,7 +1519,7 @@ fn python_dry_run(
 /// glibc 2.28 or older symbols on GNU Linux, only `libc.so` on musl, and
 /// only system libraries and an `LC_UUID` load command on macOS.
 fn check_library_dependencies(platform: &Platform, library: &Path) -> Result<(), String> {
-    if platform.config.starts_with("macos") {
+    if platform.os == Os::Macos {
         let bytes = fs::read(library)
             .map_err(|error| format!("cannot read {}: {error}", library.display()))?;
         crate::release_artifact::check_mach_o_library(platform.target, &bytes)?;
@@ -1679,8 +1663,6 @@ pub(crate) fn binding_versions(root: &Path) -> Result<BTreeMap<&'static str, Str
         "bindings/node/package.json",
         npm_manifest_version(&manifest)?,
     );
-    let guide = read_text(&root.join("docs/user/node.md"))?;
-    versions.insert("docs/user/node.md", node_guide_version(&guide)?);
     Ok(versions)
 }
 
@@ -1688,6 +1670,30 @@ pub(crate) fn binding_versions(root: &Path) -> Result<BTreeMap<&'static str, Str
 mod tests {
     use super::*;
     use crate::tooling::ScopedTempDir;
+
+    #[test]
+    fn usage_names_every_subcommand_and_rejects_wrong_arguments() {
+        let usage = crate::subcommand_usage("bindings", COMMANDS);
+        for (name, arguments, _) in COMMANDS {
+            assert!(
+                usage.contains(&format!("cargo xtask bindings {name} {arguments}")),
+                "{name}"
+            );
+        }
+        let root = Path::new("/nonexistent-bindings-root");
+        for arguments in [
+            vec![],
+            vec!["unknown".to_owned()],
+            vec!["go-proxy".to_owned(), "layout".to_owned()],
+            vec!["npm-local".to_owned(); 4],
+            vec!["dry-run".to_owned(); 6],
+        ] {
+            assert_eq!(
+                crate::run_subcommand("bindings", COMMANDS, root, &arguments).unwrap_err(),
+                usage
+            );
+        }
+    }
 
     #[test]
     fn hash1_matches_the_dirhash_definition() {
@@ -1870,16 +1876,6 @@ mod tests {
     }
 
     #[test]
-    fn node_guide_names_one_install_version() {
-        let guide = "```sh\nnpm install rustleaks@next\nnpm install rustleaks@1.2.3-alpha.1\n```\n\
-                     Or `pnpm add rustleaks@1.2.3-alpha.1`.\n";
-        assert_eq!(node_guide_version(guide).unwrap(), "1.2.3-alpha.1");
-        assert!(node_guide_version("npm install rustleaks@next\n").is_err());
-        let two = format!("{guide}npm install rustleaks@1.2.2\n");
-        assert!(node_guide_version(&two).is_err());
-    }
-
-    #[test]
     fn archive_members_must_be_covered_by_the_notices() {
         let platform = |name: &str| PLATFORMS.iter().find(|p| p.name == name).unwrap();
         let library = "rustleaks_ffi_static.rustleaks_ffi_static.afa7ef1af160399b-cgu.0.rcgu.o\n";
@@ -2000,7 +1996,7 @@ mod tests {
         let temp = ScopedTempDir::new("bindings-layout").unwrap();
         let libraries = temp.path.join("libraries");
         for platform in PLATFORMS {
-            let file = if platform.windows {
+            let file = if platform.os == Os::Windows {
                 DLL
             } else {
                 STATIC_LIBRARY
@@ -2099,7 +2095,7 @@ mod tests {
                 .map(|entry| entry.unwrap().file_name().into_string().unwrap())
                 .collect::<Vec<_>>();
             files.sort();
-            let library = if platform.windows {
+            let library = if platform.os == Os::Windows {
                 "rustleaks_ffi.dll.gz"
             } else {
                 "native"

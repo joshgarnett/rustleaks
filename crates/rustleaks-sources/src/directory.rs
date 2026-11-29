@@ -143,12 +143,6 @@ impl DirectoryOptions {
         self
     }
 
-    /// Returns whether plain-text `.git` metadata is scanned.
-    #[must_use]
-    pub const fn scans_git_metadata(&self) -> bool {
-        self.scan_git_metadata
-    }
-
     /// Installs immutable compiled configuration for early global path pruning.
     #[must_use]
     pub fn path_config(mut self, config: Arc<CompiledConfig>) -> Self {
@@ -313,6 +307,12 @@ impl DirectorySource {
         if complete_pruned || git_entry.is_some_and(|entry| !entry.file) {
             return Ok(SourceControl::Continue);
         }
+        // A FIFO, socket or device is skipped without an issue, so a scan
+        // never blocks on it or reads it without end.
+        let symlink = metadata.file_type().is_symlink();
+        if !symlink && !metadata.is_file() {
+            return Ok(SourceControl::Continue);
+        }
 
         // These checks use the symlink's own metadata, before it is resolved.
         if metadata.len() == 0 {
@@ -337,7 +337,7 @@ impl DirectorySource {
             );
         }
 
-        let (target, alias) = if metadata.file_type().is_symlink() {
+        let (target, alias) = if symlink {
             if !self.options.follow_symlinks {
                 return Ok(SourceControl::Continue);
             }
@@ -512,9 +512,7 @@ impl DirectorySource {
         let logical = self.logical_path(path);
         config.source_path_allowed(
             logical.normalized().as_bytes(),
-            logical
-                .windows_original()
-                .map(rustleaks_core::model::ByteText::as_bytes),
+            logical.windows_original().map(ByteText::as_bytes),
         )
     }
 
@@ -561,14 +559,13 @@ impl DirectorySource {
         let logical = self.emitted_path(target)?;
         let physical = LogicalPath::from_native(target);
         let prefix = logical.as_bytes();
-        // A `.tgz` file whose bytes are not a gzip TAR is read as a leaf, so
-        // an exact exclusion of its own path is passed on too.
-        let tgz = crate::archive::path_has_tgz_suffix(target);
+        // A file whose bytes are not in the format its name gives is read as
+        // a plain file, so an exact exclusion of its own path is passed on too.
         let mut paths = Vec::new();
         for excluded in &self.options.excluded_paths {
             let bytes = excluded.as_bytes();
             let member = bytes.starts_with(prefix) && bytes.get(prefix.len()) == Some(&b'!');
-            if member || (tgz && bytes == prefix) {
+            if member || bytes == prefix {
                 paths.try_reserve(1).map_err(|error| {
                     CallbackError::new(format!("could not retain archive exclusion: {error}"))
                 })?;

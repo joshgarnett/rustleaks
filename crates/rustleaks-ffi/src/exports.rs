@@ -29,7 +29,7 @@ use crate::abi::{
     FindingView, RuleView, SCAN_SET_ALL, STATUS_OK, ScanArgs, StatusView,
 };
 use crate::cancel::CancelHandle;
-use crate::handles::{EngineHandle, FfiError, Options, ResultHandle, ScanRequest, check_path};
+use crate::handles::{EngineHandle, FfiError, Options, ResultHandle, ScanRequest, check_path_len};
 
 /// The library version, the same as the `rustleaks-core` version.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -333,7 +333,8 @@ pub unsafe extern "C" fn rustleaks_options_set_config(
     })
 }
 
-/// Adds a rule ID to the selection. The bytes are copied.
+/// Adds a rule ID to the selection. The bytes are copied. With more rule IDs
+/// than core takes, `rustleaks_engine_new` fails with `ERROR_RULE_SELECTION`.
 ///
 /// # Safety
 ///
@@ -618,10 +619,12 @@ unsafe fn scan_request<'a>(args: *const ScanArgs) -> Result<ScanRequest<'a>, Ffi
     // SAFETY: `args` is not null and aligned, and the caller guarantees one
     // readable value. Reading copies it, so later changes do not matter.
     let args = unsafe { args.read() };
+    // The length is checked first, so the path is not read when it is too
+    // long, and a length within the limit fits in `isize`.
+    check_path_len(args.path_len)?;
     // SAFETY: the caller guarantees the path pointer rule.
     let path = unsafe { borrow_bytes(args.path, args.path_len) }
         .map_err(|_| invalid("the scan path pointer is null"))?;
-    check_path(path)?;
     if args.overrides & !SCAN_SET_ALL != 0 {
         return Err(invalid("unknown bits in the scan argument overrides"));
     }
@@ -712,8 +715,13 @@ pub unsafe extern "C" fn rustleaks_scan(
             // Check the length before touching the input.
             engine.check_input_size(input_len)?;
             // SAFETY: the caller guarantees the byte pointer rule for the input.
-            let input = unsafe { borrow_bytes(input, input_len) }
-                .map_err(|_| invalid("the input pointer is null"))?;
+            let input = unsafe { borrow_bytes(input, input_len) }.map_err(|_| {
+                invalid(if input.is_null() {
+                    "the input pointer is null"
+                } else {
+                    "the input is longer than isize::MAX bytes"
+                })
+            })?;
             let result = engine.scan(input, &request, cancel)?;
             out.write(Box::into_raw(Box::new(result)));
             Ok(())

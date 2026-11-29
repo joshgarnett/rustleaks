@@ -8,7 +8,9 @@ pub(crate) fn lowercase(value: &str) -> String {
 }
 
 pub(crate) fn lowercase_bytes(bytes: &[u8]) -> Vec<u8> {
-    lowercase_bytes_keeping_ascii(bytes).bytes
+    let mut output = Vec::new();
+    lowercase_into(bytes, &mut output);
+    output
 }
 
 /// Converts `bytes` to text as Go's JSON encoder does: each byte that is not
@@ -30,10 +32,9 @@ pub(crate) fn utf8_lossy(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(output)
 }
 
-/// A lowercased pass and what it keeps of the input's ASCII text.
-#[derive(Debug, Eq, PartialEq)]
-pub(crate) struct Lowered {
-    pub(crate) bytes: Vec<u8>,
+/// What a lowercased pass keeps of the input's ASCII text.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct LoweredFlags {
     /// Every ASCII byte of the output is an input ASCII byte, lowercased.
     ///
     /// It is false when a non-ASCII rune lowercases to ASCII, such as the
@@ -49,26 +50,9 @@ pub(crate) struct Lowered {
     pub(crate) same_offsets: bool,
 }
 
-/// Lowercases like [`lowercase_bytes`] and reports what the output keeps.
-pub(crate) fn lowercase_bytes_keeping_ascii(bytes: &[u8]) -> Lowered {
-    let mut output = Vec::new();
-    let flags = lowercase_into(bytes, &mut output);
-    Lowered {
-        bytes: output,
-        kept_ascii: flags.kept_ascii,
-        same_offsets: flags.same_offsets,
-    }
-}
-
-/// What a lowercased pass keeps of the input's ASCII text; see [`Lowered`].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct LoweredFlags {
-    pub(crate) kept_ascii: bool,
-    pub(crate) same_offsets: bool,
-}
-
-/// Lowercases like [`lowercase_bytes_keeping_ascii`] into `output`, which
-/// is cleared first, so that a caller can reuse its storage.
+/// Lowercases like [`lowercase_bytes`] into `output`, which is cleared
+/// first so that a caller can reuse its storage, and reports what the output
+/// keeps.
 pub(crate) fn lowercase_into(bytes: &[u8], output: &mut Vec<u8>) -> LoweredFlags {
     output.clear();
     if bytes.is_ascii() {
@@ -244,8 +228,9 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(lowering, ['\u{130}', '\u{212a}']);
         let lowered = |input: &[u8]| {
-            let lowered = lowercase_bytes_keeping_ascii(input);
-            (lowered.bytes, lowered.kept_ascii, lowered.same_offsets)
+            let mut bytes = Vec::new();
+            let flags = lowercase_into(input, &mut bytes);
+            (bytes, flags.kept_ascii, flags.same_offsets)
         };
         assert_eq!(
             lowered("Key \u{c9}".as_bytes()),

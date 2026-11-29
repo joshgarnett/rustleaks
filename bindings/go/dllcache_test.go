@@ -376,11 +376,9 @@ func TestExtractLibraryFromManyGoroutines(t *testing.T) {
 	paths := make([]string, 8)
 	errs := make([]error, 8)
 	for i := range paths {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			paths[i], errs[i] = extractLibrary(root, lib)
-		}()
+		})
 	}
 	wg.Wait()
 	for i := range paths {

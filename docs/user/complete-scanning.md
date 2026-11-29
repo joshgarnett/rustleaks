@@ -127,8 +127,8 @@ piece a fragment. The whole scan is called the operation.
 | `fragment_decoded_bytes`, `operation_decoded_bytes` | Bytes produced by decoding, per piece and for the whole scan. | no |
 | `fragment_work_units`, `operation_work_units` | Detection work, per piece and for the whole scan. | no |
 | `fragment_finding_records`, `operation_finding_records` | Findings created, per piece and for the whole scan. | no |
-| `fragment_finding_payload_bytes`, `operation_finding_payload_bytes` | Bytes copied into findings, per piece and for the whole scan. | no |
-| `fragment_collected_spans`, `operation_collected_spans` | Raw pattern matches collected, per piece and for the whole scan. | no |
+| `fragment_finding_payload_bytes`, `operation_finding_payload_bytes` | Total length of the text fields of findings, per piece and for the whole scan. | no |
+| `fragment_collected_spans`, `operation_collected_spans` | Candidate matches collected, per piece and for the whole scan. | no |
 | `fragment_normalization_bytes`, `operation_normalization_bytes` | Bytes used to prepare text for pattern matching, per piece and for the whole scan. | no |
 | `archive_entries` | Entries in one archive. | yes |
 | `archive_member_bytes` | Size of one archive member after decompression. | yes |
@@ -143,10 +143,11 @@ piece a fragment. The whole scan is called the operation.
 | `scm_link_bytes` | Length of one finding link. | yes |
 | `operation_scm_link_bytes` | Total length of all finding links. | yes |
 
-A work unit is an internal count of detection steps. It has no fixed time
-cost. To choose work and finding limits, run a scan on typical input with a
-large profile and read the `work_units` and other usage values from the status
-line.
+The `fragment_` and `operation_` keys set the scan budgets that
+[Scan budgets](resource-limits.md#scan-budgets) describes. A work unit is an
+internal count of detection steps. It has no fixed time cost. To choose work
+and finding limits, run a scan on typical input with a large profile and
+read the `work_units` and other usage values from the status line.
 
 The archive keys apply only when `--max-archive-depth` is above 0. The Git and
 link keys apply only to `git` scans. The Git keys limit each commit, not the

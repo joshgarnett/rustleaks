@@ -10,11 +10,12 @@ import time
 import weakref
 from collections.abc import Callable, Iterable
 from ctypes import POINTER, byref, c_int32, c_size_t, c_uint64, c_void_p
-from typing import Literal, NoReturn, TypeAlias
+from typing import Any, Literal, NoReturn, TypeAlias
 
 from . import _native
 from ._errors import (
     BudgetExceededError,
+    BudgetName,
     ClosedError,
     ConfigError,
     Error,
@@ -63,7 +64,7 @@ _BUDGET_FIELDS = (
     ),
 )
 
-_BUDGET_NAMES = {
+_BUDGET_NAMES: dict[int, BudgetName] = {
     _native.BUDGET_DECODED_BYTES: "decoded_bytes",
     _native.BUDGET_WORK_UNITS: "work_units",
     _native.BUDGET_FINDING_RECORDS: "finding_records",
@@ -84,7 +85,7 @@ _LONGEST_WAIT = 0.005
 _LONGEST_TIMEOUT = (2**64 - 1) / 1e9
 
 
-def _no_pickle(value: object, protocol: object = None) -> NoReturn:
+def _no_pickle(value: object) -> NoReturn:
     raise TypeError(f"cannot pickle a rustleaks {type(value).__name__}")
 
 
@@ -109,11 +110,10 @@ def _check_bool(name: str, value: object) -> bool:
 def _check_base64_mode(value: object) -> int:
     if not isinstance(value, str):
         raise TypeError(f"base64_mode must be a str, not {type(value).__name__}")
-    try:
-        return _BASE64_MODES[value]
-    except KeyError:
-        pass
-    raise ValueError('base64_mode must be "compatible" or "extended"')
+    mode = _BASE64_MODES.get(value)
+    if mode is None:
+        raise ValueError('base64_mode must be "compatible" or "extended"')
+    return mode
 
 
 def _check_budget(value: object) -> Budget:
@@ -137,18 +137,19 @@ def _check_timeout(value: object) -> float | None:
     return min(seconds, _LONGEST_TIMEOUT)
 
 
-def _encode_text(name: str, value: str) -> bytes:
-    """Encodes text as strict UTF-8. The error does not chain the
-    UnicodeEncodeError, which holds the text."""
+def _encode_text(field: str, value: str) -> bytes:
+    """Encodes the text of the argument ``field`` as strict UTF-8. The error
+    does not chain the UnicodeEncodeError, which holds the text."""
     position = -1
     try:
         return value.encode("utf-8")
     except UnicodeEncodeError as error:
         position = error.start
     raise TextEncodingError(
-        f"{name} cannot be encoded as UTF-8: the character at index {position} "
+        f"{field} cannot be encoded as UTF-8: the character at index {position} "
         "is a lone surrogate",
         position,
+        field,
     )
 
 
@@ -186,6 +187,12 @@ def _status_error(kind: int, message: str) -> Error:
         return LibraryError(message, "version")
     if kind == _native.ERROR_ENGINE:
         return LibraryError(message, "engine")
+    if kind == _native.ERROR_INVALID_ARGUMENT:
+        # The package checks every argument first, so this is a bug in the
+        # package or the library.
+        return LibraryError(
+            f"the library rejected an argument that this package checked: {message}", "engine"
+        )
     if kind == _native.ERROR_PANIC:
         return LibraryError(message, "panic")
     if kind == _native.ERROR_CLOSED:
@@ -261,8 +268,11 @@ class CancelToken:
             except Exception:
                 pass
 
-    __reduce_ex__ = _no_pickle  # type: ignore[assignment]
-    __copy__ = _no_copy
+    def __reduce_ex__(self, protocol: object) -> NoReturn:
+        _no_pickle(self)
+
+    def __copy__(self) -> NoReturn:
+        _no_copy(self)
 
     def __deepcopy__(self, memo: object) -> NoReturn:
         _no_copy(self)
@@ -299,8 +309,9 @@ class Engine:
         the package reads no files. The default is the built-in rules.
     ``workers``
         How many scans run at once, from 1 to 256. The default is one per
-        CPU, up to 12. Other scans wait for a free worker, and the wait
-        counts against their ``timeout``.
+        CPU that the process may use, up to 12. Other scans wait for a free
+        worker, in no fixed order, and the wait counts against their
+        ``timeout``.
     ``max_input_bytes``
         The longest input in bytes, from 0 to ``UNLIMITED``. The default is
         10,000,000. A longer input raises ``InputTooLargeError``; it is
@@ -332,11 +343,11 @@ class Engine:
     hide a secret with an allow comment, and set a ``timeout`` or a
     ``Budget``, so one input cannot hold a worker for long.
 
-    An engine can scan on many threads at once. Building an engine prepares
-    rule matchers and indexes, so build it once and reuse it. Close it with ``close()`` or
-    a ``with`` block. Wrong argument types raise ``TypeError`` and values
-    out of range raise ``ValueError``. ``LibraryError`` means the native
-    library cannot be loaded or used.
+    An engine can scan on many threads at once. Building an engine
+    prepares rule matchers and indexes, so build it once and reuse it.
+    Close it with ``close()`` or a ``with`` block. Wrong argument types
+    raise ``TypeError`` and values out of range raise ``ValueError``.
+    ``LibraryError`` means the native library cannot be loaded or used.
     """
 
     def __init__(
@@ -425,10 +436,11 @@ class Engine:
         """Whether the engine is closed."""
         return self._closed
 
-    def rules(self) -> list[Rule]:
+    @property
+    def rules(self) -> tuple[Rule, ...]:
         """The rules that can report findings, in report order, after the
         ``rules`` selection."""
-        return list(self._rules)
+        return self._rules
 
     def scan(
         self,
@@ -568,13 +580,14 @@ class Engine:
     def close(self) -> None:
         """Closes the engine and frees it.
 
-        New scans raise ``ClosedError``. Running scans are not cancelled:
-        ``close`` waits until they return. Calling ``close`` again does
-        nothing. Do not call it from a signal handler or from another place
-        that can run in the middle of a scan on the same thread: it would
-        wait for that scan. When that scan is already running in the
-        library, ``close`` raises ``RuntimeError``; when the thread is still
-        starting or ending the scan, ``close`` can wait forever.
+        New scans, and scans that wait for a worker, raise ``ClosedError``.
+        Running scans are not cancelled: ``close`` waits until they return.
+        Calling ``close`` again does nothing. Do not call it from a signal
+        handler or from another place that can run in the middle of a scan
+        on the same thread: it would wait for that scan. When that scan is
+        already running in the library, ``close`` raises ``RuntimeError``;
+        when the thread is still starting or ending the scan, ``close`` can
+        wait forever.
         """
         if getattr(self, "_lock", None) is None:
             return
@@ -621,8 +634,11 @@ class Engine:
             except Exception:
                 pass
 
-    __reduce_ex__ = _no_pickle  # type: ignore[assignment]
-    __copy__ = _no_copy
+    def __reduce_ex__(self, protocol: object) -> NoReturn:
+        _no_pickle(self)
+
+    def __copy__(self) -> NoReturn:
+        _no_copy(self)
 
     def __deepcopy__(self, memo: object) -> NoReturn:
         _no_copy(self)
@@ -743,13 +759,13 @@ class Engine:
             _release(library.rustleaks_result_free, result)
 
 
-def _release(free: object, box: ctypes._Pointer[object]) -> None:
+def _release(free: Callable[[Any], int], box: ctypes._Pointer[Any]) -> None:
     """Frees the handle in ``box``. It clears the box first, so an interrupt
     between the two leaks the handle but never frees it twice."""
     if box:
         handle = ctypes.cast(box, type(box))
         ctypes.memset(ctypes.addressof(box), 0, ctypes.sizeof(box))
-        free(handle)  # type: ignore[operator]
+        free(handle)
 
 
 class _EngineSettings:
@@ -768,12 +784,10 @@ class _EngineSettings:
                 "options_set_config",
             )
         for rule_id in self.rule_ids:
-            status = library.rustleaks_options_add_rule_id(options, rule_id, len(rule_id))
-            # The package checks UTF-8 first, so the library rejects an ID
-            # only when the selection is over its limit.
-            if status == _native.ERROR_INVALID_ARGUMENT:
-                raise ConfigError("too many rule IDs", "rule_selection")
-            _check(status, "options_add_rule_id")
+            _check(
+                library.rustleaks_options_add_rule_id(options, rule_id, len(rule_id)),
+                "options_add_rule_id",
+            )
         for key, value in self.u64:
             _check(library.rustleaks_options_set_u64(options, key, value), "options_set_u64")
         for key, flag in self.bools:
@@ -803,10 +817,10 @@ def _engine_settings(
     if rules is not None:
         if isinstance(rules, (str, bytes)):
             raise TypeError("rules must be a list of rule IDs, not one string")
-        for rule_id in rules:
+        for index, rule_id in enumerate(rules):
             if not isinstance(rule_id, str):
                 raise TypeError(f"each rule ID must be a str, not {type(rule_id).__name__}")
-            settings.rule_ids.append(_encode_text("rule ID", rule_id))
+            settings.rule_ids.append(_encode_text(f"rules[{index}]", rule_id))
         if not settings.rule_ids:
             raise ValueError("rules must name at least one rule; pass None for every rule")
     if workers is not None:
@@ -867,8 +881,11 @@ def _scan_request(
         args.path = path_bytes
         args.path_len = len(path_bytes)
     seconds = _check_timeout(timeout)
-    if cancel is not None and not isinstance(cancel, CancelToken):
-        raise TypeError(f"cancel must be a rustleaks.CancelToken, not {type(cancel).__name__}")
+    token: CancelToken | None = None
+    if cancel is not None:
+        if not isinstance(cancel, CancelToken):
+            raise TypeError(f"cancel must be a rustleaks.CancelToken, not {type(cancel).__name__}")
+        token = cancel
     overrides = 0
     if budget is not None:
         for name, _key, bit in _BUDGET_FIELDS:
@@ -889,7 +906,7 @@ def _scan_request(
         overrides |= _native.SCAN_SET_REDACTION_PERCENT
         args.redaction_percent = _check_int("redaction", redaction, 0, 100)
     args.overrides = overrides
-    return _ScanRequest(args, reported_path, seconds, cancel)  # type: ignore[arg-type]
+    return _ScanRequest(args, reported_path, seconds, token)
 
 
 def _read_rules(library: ctypes.CDLL, handle: ctypes._Pointer[_native.Engine]) -> tuple[Rule, ...]:
@@ -940,7 +957,7 @@ def _incomplete(status: _native.StatusView) -> IncompleteScanError:
             f"asked for {status.requested})",
             termination="budget",
             usage=usage,
-            budget=budget,  # type: ignore[arg-type]
+            budget=budget,
             limit=status.limit,
             consumed=status.consumed,
             requested=status.requested,

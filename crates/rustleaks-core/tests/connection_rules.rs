@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 use rustleaks_core::config::{ConfigLoader, RawConfig};
-use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, Location, ScanOptions};
+use rustleaks_core::model::{Finding, FindingRange, Fragment, Location, ScanOptions};
 use rustleaks_core::native::{
     CONNECTION_RULES_V1, CONNECTION_RULES_V1_SHA256, EXTRA_RULES_V1, NativePolicy,
     PROVIDER_RULES_V1,
@@ -19,6 +19,11 @@ mod connection_cases;
 use connection_cases::{
     DATABASE_URI_SCHEMES, DATABASE_URI_SECRETS, FIVE_FORMS, LIBPQ_FORMS, LIBPQ_SECRETS, PREFIX,
 };
+
+#[allow(dead_code)] // Each test uses part of the shared module.
+#[path = "support/rule_scan.rs"]
+mod rule_scan;
+use rule_scan::{exact as range, scan};
 
 const FORMS: [(&str, &str, &str); 4] = [
     ("unquoted", "", ""),
@@ -71,17 +76,12 @@ fn isolated() -> &'static Engine {
     })
 }
 
-fn scan(engine: &Engine, input: &[u8]) -> Vec<Finding> {
-    let outcome = engine.scan_fragment(
-        &Fragment::builder(input).start_line(0).build(),
-        &ScanOptions::default(),
-    );
-    assert!(outcome.is_complete());
-    outcome.findings().to_vec()
-}
-
-fn range(start: usize, end: usize) -> FindingRange {
-    FindingRange::Exact(ByteRange::new(start, end).unwrap())
+/// Each byte of `raw` as `%XX`.
+fn percent_encode(raw: &str) -> String {
+    raw.bytes().fold(String::new(), |mut output, byte| {
+        write!(output, "%{byte:02X}").unwrap();
+        output
+    })
 }
 
 fn assert_one(input: &str, secret: &str, suffix: &str) {
@@ -116,7 +116,7 @@ fn all_five_forms_preserve_exact_secret_match_ranges_and_byte_locations() {
             range(secret_start, secret_start + secret.len())
         );
         assert_eq!(finding.match_range(), range(match_start, input.len()));
-        // Native locations retain the existing preceding-LF byte-column origin.
+        // Native location columns count from the line feed before the line.
         assert_eq!(
             finding.location(),
             Location::new(1, 1, match_start, input.len() - 1).unwrap()
@@ -599,7 +599,7 @@ fn source_stopwords_are_case_insensitive_substrings_of_the_secret() {
 }
 
 #[test]
-fn custom_global_rule_and_targeted_allowlists_keep_existing_behavior() {
+fn custom_global_rule_and_targeted_allowlists_suppress_connection_findings() {
     let id = format!("{PREFIX}unquoted");
     for global in [false, true] {
         for condition in [
@@ -753,10 +753,7 @@ fn native_policy_adds_only_named_rule_files_and_specific_rules_replace_generic()
 #[test]
 fn existing_decoding_keeps_raw_spelling_and_marks_ranges_unavailable() {
     let raw = "Host=d;Pwd=%52q7!;";
-    let encoded = raw.bytes().fold(String::new(), |mut output, byte| {
-        write!(output, "%{byte:02X}").unwrap();
-        output
-    });
+    let encoded = percent_encode(raw);
     assert!(scan(isolated(), encoded.as_bytes()).is_empty());
     let result = isolated().scan_fragment(
         &Fragment::builder(encoded.as_bytes()).start_line(0).build(),
@@ -1209,10 +1206,7 @@ fn database_uri_allowlists_and_decoding_retain_native_contracts() {
         .is_empty()
     );
     let raw = "postgres://app:%52q7!@db.invalid/";
-    let encoded = raw.bytes().fold(String::new(), |mut output, byte| {
-        write!(output, "%{byte:02X}").unwrap();
-        output
-    });
+    let encoded = percent_encode(raw);
     assert!(scan(isolated(), encoded.as_bytes()).is_empty());
     let result = isolated().scan_fragment(
         &Fragment::builder(encoded.as_bytes()).start_line(0).build(),
@@ -1529,20 +1523,20 @@ fn libpq_full_composition_has_explicit_attribution_and_negative_multisets() {
     let secret = ["Q7v9R2m8K4p6", "T1w3Z5s0N2h4"].concat();
     for (suffix, left, right, start) in [("quoted", "'", "'", 26), ("unquoted", "", "", 25)] {
         let input = format!("host=db.invalid password={left}{secret}{right}");
-        let old = scan(base.engine(), input.as_bytes());
-        assert_eq!(old.len(), 1);
-        assert_eq!(old[0].rule_id().as_bytes(), b"generic-api-key");
-        assert_eq!(old[0].secret().as_bytes(), secret.as_bytes());
-        let new = scan(composed.engine(), input.as_bytes());
-        // Existing generic suppression prefers specific attribution for the
-        // same secret; do not count that old alert as another occurrence.
-        assert_eq!(new.len(), 1);
+        let generic = scan(base.engine(), input.as_bytes());
+        assert_eq!(generic.len(), 1);
+        assert_eq!(generic[0].rule_id().as_bytes(), b"generic-api-key");
+        assert_eq!(generic[0].secret().as_bytes(), secret.as_bytes());
+        let specific = scan(composed.engine(), input.as_bytes());
+        // The generic rule's finding for the same secret is suppressed, so it
+        // is not counted.
+        assert_eq!(specific.len(), 1);
         assert_eq!(
-            new[0].rule_id().as_bytes(),
+            specific[0].rule_id().as_bytes(),
             format!("{PREFIX}libpq-{suffix}").as_bytes()
         );
-        assert_eq!(new[0].secret().as_bytes(), secret.as_bytes());
-        assert_eq!(new[0].secret_range(), range(start, start + 24));
+        assert_eq!(specific[0].secret().as_bytes(), secret.as_bytes());
+        assert_eq!(specific[0].secret_range(), range(start, start + 24));
     }
     // Invalid libpq syntax remains eligible for a generic assignment rule.
     let malformed = format!("host=db.invalid password:'{secret}'");

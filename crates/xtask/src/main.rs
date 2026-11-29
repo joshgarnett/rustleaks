@@ -7,6 +7,7 @@ use std::process::{Command, ExitCode};
 
 mod bindings;
 mod build_system;
+mod cargo_lock;
 mod comparison;
 mod comparison_quality;
 mod comparison_workloads;
@@ -21,18 +22,17 @@ mod release_artifact;
 mod security;
 mod security_deep;
 mod tooling;
+// The workflow policy runs as a unit test of the repository files.
+#[cfg(test)]
 mod workflows;
 
 use tooling::command_output;
 
-/// Gitleaks commit that `NOTICE` names for attribution.
-const REVISION: &str = "b58d3f102cf3a2c84cb7f923d05c25c9b1aed84b";
 /// SHA-256 of the shipped default rules, `crates/rustleaks-core/default/gitleaks.toml`.
 /// It equals `rustleaks_core::config::DEFAULT_CONFIG_SHA256`.
 const DEFAULT_RULES_SHA256: &str =
     "35c17b31383953534b7e5769082564aab30a52606f32a310a217e99b341280b8";
 const RELEASE_VERSION: &str = env!("CARGO_PKG_VERSION");
-const CARGO_FUZZ_VERSION: &str = "cargo-fuzz 0.13.2";
 /// The eight required targets. See `docs/dev/testing.md#platforms`.
 pub(crate) const REQUIRED_TARGETS: &[&str] = &[
     "x86_64-unknown-linux-gnu",
@@ -44,10 +44,10 @@ pub(crate) const REQUIRED_TARGETS: &[&str] = &[
     "x86_64-pc-windows-msvc",
     "aarch64-pc-windows-msvc",
 ];
-const FUZZ_TOOLCHAIN: &str = "nightly-2026-08-21";
+
 fn main() -> ExitCode {
     let args = env::args().skip(1).collect::<Vec<_>>();
-    match run(&args) {
+    match dispatch(COMMANDS, &args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("xtask: {message}");
@@ -56,112 +56,160 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: &[String]) -> Result<(), String> {
-    match args {
-        [command] if command == "qualify" => qualify::qualify(),
-        [command, arguments @ ..] if command == "generate" => {
-            tooling::run_generate(&workspace_root()?, arguments)
-        }
-        [command] if command == "public-api-check" => qualify::public_api_check(),
-        [command] if command == "build-system-check" => build_system::check(&workspace_root()?),
-        [command] if command == "package-check" => package::package_check(),
-        [command] if command == "release-dry-run" => package::release_dry_run(),
-        [command, arguments @ ..] if command == "bindings" => {
-            bindings::run(&workspace_root()?, arguments)
-        }
-        [command, arguments @ ..] if command == "release-artifact" => {
-            release_artifact::run(&workspace_root()?, arguments)
-        }
-        [command] if command == "security-check" => security::security_check(),
-        [command, arguments @ ..] if command == "security-deep" => {
-            security_deep::run(&workspace_root()?, arguments)
-        }
-        [command] if command == "docs-check" => docs_check::run(&workspace_root()?),
-        [command, arguments @ ..] if command == "pins" => pins::run(&workspace_root()?, arguments),
-        [command, arguments @ ..] if command == "compare-quality" => {
-            comparison_quality::run(&workspace_root()?, arguments)
-        }
-        [command, arguments @ ..] if command == "fuzz" => {
-            fuzzing::run(&workspace_root()?, arguments)
-        }
-        [command] if command == "fuzz-build" => fuzz_build(),
-        [command] if command == "fuzz-smoke" => fuzz_smoke(),
-        [command, subcommand, arguments @ ..] if command == "perf" && subcommand == "run" => {
-            performance::run(arguments)
-        }
-        [command, subcommand] if command == "perf" && subcommand == "check" => performance::check(),
-        [command, subcommand, arguments @ ..] if command == "perf" && subcommand == "fixtures" => {
-            performance::fixtures(arguments)
-        }
-        [command, subcommand, arguments @ ..] if command == "perf" && subcommand == "report" => {
-            performance::report(arguments)
-        }
-        [command, subcommand, arguments @ ..] if command == "perf" && subcommand == "profile" => {
-            performance::profile(arguments)
-        }
-        [command, subcommand, arguments @ ..] if command == "perf" && subcommand == "calibrate" => {
-            performance::calibrate(arguments)
-        }
-        [command, subcommand, arguments @ ..]
-            if command == "perf" && subcommand == "representative" =>
-        {
-            performance::representative(arguments)
-        }
-        [command, arguments @ ..] if command == "compare" => {
-            comparison::run(&workspace_root()?, arguments)
-        }
-        [command, arguments @ ..] if command == "compare-workloads" => {
-            comparison_workloads::run(&workspace_root()?, arguments)
-        }
-        _ => Err(usage()),
+/// Runs a command with the arguments after its name.
+type Handler = fn(&[String]) -> Result<(), String>;
+
+/// The top-level commands, in usage order. The usage text and the
+/// documentation command check read this table.
+pub(crate) const COMMANDS: &[(&str, Handler)] = &[
+    ("qualify", |arguments| {
+        no_arguments(arguments, qualify::qualify)
+    }),
+    ("public-api-check", |arguments| {
+        no_arguments(arguments, qualify::public_api_check)
+    }),
+    ("build-system-check", |arguments| {
+        no_arguments(arguments, || build_system::check(&workspace_root()?))
+    }),
+    ("package-check", |arguments| {
+        no_arguments(arguments, package::package_check)
+    }),
+    ("release-dry-run", |arguments| {
+        no_arguments(arguments, package::release_dry_run)
+    }),
+    ("release-artifact", |arguments| {
+        run_subcommand(
+            "release-artifact",
+            release_artifact::COMMANDS,
+            &workspace_root()?,
+            arguments,
+        )
+    }),
+    ("bindings", |arguments| {
+        run_subcommand(
+            "bindings",
+            bindings::COMMANDS,
+            &workspace_root()?,
+            arguments,
+        )
+    }),
+    ("security-check", |arguments| {
+        no_arguments(arguments, security::security_check)
+    }),
+    ("security-deep", |arguments| {
+        security_deep::run(&workspace_root()?, arguments)
+    }),
+    ("docs-check", |arguments| {
+        no_arguments(arguments, || docs_check::run(&workspace_root()?))
+    }),
+    ("pins", |arguments| pins::run(&workspace_root()?, arguments)),
+    ("fuzz-build", |arguments| {
+        no_arguments(arguments, || fuzzing::build_targets(&workspace_root()?))
+    }),
+    ("fuzz-smoke", |arguments| {
+        no_arguments(arguments, || fuzzing::smoke(&workspace_root()?))
+    }),
+    ("fuzz", |arguments| {
+        fuzzing::run(&workspace_root()?, arguments)
+    }),
+    ("generate", |arguments| {
+        tooling::run_generate(&workspace_root()?, arguments)
+    }),
+    ("perf", |arguments| dispatch(PERF_COMMANDS, arguments)),
+    ("compare", |arguments| {
+        comparison::run(&workspace_root()?, arguments)
+    }),
+    ("compare-quality", |arguments| {
+        comparison_quality::run(&workspace_root()?, arguments)
+    }),
+    ("compare-workloads", |arguments| {
+        comparison_workloads::run(&workspace_root()?, arguments)
+    }),
+];
+
+/// The subcommands of `perf`.
+pub(crate) const PERF_COMMANDS: &[(&str, Handler)] = &[
+    ("run", performance::run),
+    ("check", |arguments| {
+        no_arguments(arguments, performance::check)
+    }),
+    ("fixtures", performance::fixtures),
+    ("representative", performance::representative),
+    ("profile", performance::profile),
+    ("calibrate", performance::calibrate),
+    ("report", performance::report),
+];
+
+/// Returns the names of a command table.
+pub(crate) fn command_names(commands: &[(&'static str, Handler)]) -> Vec<&'static str> {
+    commands.iter().map(|(name, _)| *name).collect()
+}
+
+/// Runs the command of `commands` that `arguments` names.
+fn dispatch(commands: &[(&str, Handler)], arguments: &[String]) -> Result<(), String> {
+    let (name, rest) = arguments.split_first().ok_or_else(usage)?;
+    let (_, run) = commands
+        .iter()
+        .find(|(command, _)| command == name)
+        .ok_or_else(usage)?;
+    run(rest)
+}
+
+/// Runs a subcommand of `bindings` or `release-artifact` with the
+/// repository root and its arguments. `None` means the arguments do not fit
+/// the subcommand.
+pub(crate) type Subcommand = fn(&Path, &[String]) -> Option<Result<(), String>>;
+
+/// Runs the entry of `table` that `arguments` names with the arguments after
+/// it, or returns the usage of `command`. Each entry has a name, the usage
+/// of its arguments and its handler.
+pub(crate) fn run_subcommand(
+    command: &str,
+    table: &[(&str, &str, Subcommand)],
+    root: &Path,
+    arguments: &[String],
+) -> Result<(), String> {
+    let usage = || subcommand_usage(command, table);
+    let (name, rest) = arguments.split_first().ok_or_else(usage)?;
+    let (_, _, run) = table
+        .iter()
+        .find(|(entry, _, _)| entry == name)
+        .ok_or_else(usage)?;
+    run(root, rest).unwrap_or_else(|| Err(usage()))
+}
+
+/// The usage of `command`, with a line for each entry of `table`.
+pub(crate) fn subcommand_usage(command: &str, table: &[(&str, &str, Subcommand)]) -> String {
+    let names = table.iter().map(|(name, _, _)| *name).collect::<Vec<_>>();
+    let lines = table
+        .iter()
+        .map(|(name, arguments, _)| format!("       cargo xtask {command} {name} {arguments}"))
+        .collect::<Vec<_>>();
+    format!(
+        "usage: cargo xtask {command} <{}> [ARGS]\n{}",
+        names.join("|"),
+        lines.join("\n")
+    )
+}
+
+/// Runs a command that takes no arguments.
+fn no_arguments(arguments: &[String], run: fn() -> Result<(), String>) -> Result<(), String> {
+    if arguments.is_empty() {
+        run()
+    } else {
+        Err(usage())
     }
 }
 
-/// Top-level subcommands accepted by `run`. The usage text and the
-/// documentation command check read this list, and a unit test keeps it in
-/// step with the dispatch.
-const XTASK_COMMANDS: &[&str] = &[
-    "qualify",
-    "public-api-check",
-    "build-system-check",
-    "package-check",
-    "release-dry-run",
-    "release-artifact",
-    "bindings",
-    "security-check",
-    "security-deep",
-    "docs-check",
-    "pins",
-    "fuzz-build",
-    "fuzz-smoke",
-    "fuzz",
-    "generate",
-    "perf",
-    "compare",
-    "compare-quality",
-    "compare-workloads",
-];
-
-/// Subcommands accepted after `perf`.
-const PERF_SUBCOMMANDS: &[&str] = &[
-    "run",
-    "check",
-    "fixtures",
-    "representative",
-    "profile",
-    "calibrate",
-    "report",
-];
-
 fn usage() -> String {
-    let commands = XTASK_COMMANDS
+    let commands = COMMANDS
         .iter()
-        .map(|command| match *command {
+        .map(|(command, _)| match *command {
             "release-artifact" | "bindings" | "security-deep" | "fuzz" | "generate"
             | "compare-quality" | "compare-workloads" => {
                 format!("{command} [ARGS]")
             }
-            "perf" => format!("perf <{}> [ARGS]", PERF_SUBCOMMANDS.join("|")),
+            "perf" => format!("perf <{}> [ARGS]", command_names(PERF_COMMANDS).join("|")),
             "pins" => format!("pins <{}>", pins::PINS_SUBCOMMANDS.join("|")),
             "compare" => format!(
                 "compare <{}> [ARGS]",
@@ -203,148 +251,15 @@ fn require_exact_tool_version(
     Ok(())
 }
 
-fn fuzz_build() -> Result<(), String> {
-    let root = workspace_root()?;
-    let toolchain = format!("+{FUZZ_TOOLCHAIN}");
-    require_exact_tool_version(
-        Command::new("cargo").args(["fuzz", "--version"]),
-        CARGO_FUZZ_VERSION,
-        "cargo-fuzz",
-    )?;
-    for workspace in fuzzing::workspaces() {
-        let manifest = format!("crates/{workspace}/fuzz/Cargo.toml");
-        command_output(Command::new("cargo").current_dir(&root).args([
-            toolchain.as_str(),
-            "check",
-            "--locked",
-            "--offline",
-            "--all-targets",
-            "--manifest-path",
-            manifest.as_str(),
-        ]))?;
-    }
-    println!(
-        "all {} fuzz targets compile with their locked standalone manifests",
-        fuzzing::TARGETS.len()
-    );
-    Ok(())
-}
-
-fn fuzz_smoke() -> Result<(), String> {
-    fuzzing::smoke(&workspace_root()?)
-}
-
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-    use std::time::Duration;
-
-    use super::{build_system, workspace_root};
-    use crate::tooling::{TimeoutChild, diagnostic_tail, wait_for_child_with_timeout};
-
     #[test]
-    fn subprocess_diagnostics_preserve_bounded_output_tails() {
-        assert_eq!(diagnostic_tail(b"", 4), "<empty>");
-        assert_eq!(diagnostic_tail(b" full output \n", 32), "full output");
-        assert_eq!(
-            diagnostic_tail(b"prefix-failure detail\n", 15),
-            "... 7 bytes omitted ...\nfailure detail"
-        );
-    }
-
-    #[derive(Default)]
-    struct TimeoutLifecycleProbe {
-        killed: bool,
-        reaped: bool,
-        fail_reap: bool,
-    }
-
-    impl TimeoutChild for TimeoutLifecycleProbe {
-        fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
-            Ok(None)
-        }
-
-        fn kill(&mut self) -> std::io::Result<()> {
-            self.killed = true;
-            Ok(())
-        }
-
-        fn reap(&mut self) -> std::io::Result<()> {
-            assert!(self.killed, "child must be killed before it is reaped");
-            self.reaped = true;
-            if self.fail_reap {
-                Err(std::io::Error::other("injected reap failure"))
-            } else {
-                Ok(())
-            }
-        }
-    }
-
-    #[test]
-    fn timeout_lifecycle_requires_kill_and_reap() {
-        let mut child = TimeoutLifecycleProbe::default();
-        let error = wait_for_child_with_timeout(
-            &mut child,
-            Duration::ZERO,
-            "lifecycle probe",
-            "injected child",
-        )
-        .unwrap_err();
-        assert!(error.contains("exceeded its external 0 second deadline"));
-        assert!(child.killed, "timeout did not terminate the child");
-        assert!(child.reaped, "timeout did not reap the terminated child");
-    }
-
-    #[test]
-    fn timeout_lifecycle_fails_closed_when_reap_fails() {
-        let mut child = TimeoutLifecycleProbe {
-            fail_reap: true,
-            ..TimeoutLifecycleProbe::default()
-        };
-        let error = wait_for_child_with_timeout(
-            &mut child,
-            Duration::ZERO,
-            "lifecycle probe",
-            "injected child",
-        )
-        .unwrap_err();
-        assert!(error.contains("failed to reap timed-out lifecycle probe"));
-        assert!(child.killed);
-        assert!(child.reaped);
-    }
-
-    #[test]
-    fn cargo_and_bazel_build_contracts_match() {
-        build_system::check(&workspace_root().unwrap()).unwrap();
-    }
-
-    /// Returns the quoted names compared with `variable` in `source`.
-    fn compared_names<'a>(source: &'a str, variable: &str) -> BTreeSet<&'a str> {
-        let pattern = format!(" {variable} == \"");
-        source
-            .match_indices(&pattern)
-            .filter_map(|(index, _)| source[index + pattern.len()..].split_once('"'))
-            .map(|(name, _)| name)
-            .collect()
-    }
-
-    #[test]
-    fn listed_commands_match_dispatch() {
-        let source = include_str!("main.rs");
-        let start = source.find("fn run(args: &[String])").unwrap();
-        let end = start + source[start..].find("\nfn usage()").unwrap();
-        let dispatch = &source[start..end];
-        assert_eq!(
-            compared_names(dispatch, "command"),
-            super::XTASK_COMMANDS.iter().copied().collect()
-        );
-        assert_eq!(
-            compared_names(dispatch, "subcommand"),
-            super::PERF_SUBCOMMANDS.iter().copied().collect()
-        );
+    fn usage_names_every_command() {
         let usage = super::usage();
-        for command in super::XTASK_COMMANDS.iter().chain(super::PERF_SUBCOMMANDS) {
+        for (command, _) in super::COMMANDS.iter().chain(super::PERF_COMMANDS) {
             assert!(usage.contains(command), "usage omits {command}");
         }
+        assert!(super::dispatch(super::COMMANDS, &["unknown".into()]).is_err());
+        assert!(super::dispatch(super::COMMANDS, &["qualify".into(), "extra".into()]).is_err());
     }
 }

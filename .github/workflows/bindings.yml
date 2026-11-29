@@ -14,7 +14,10 @@ name: Binding Packages
 # 2. One job writes the rustleaks-go layout and a file-based Go module proxy
 #    from the eight libraries, and packs the nine npm packages from the
 #    eight addons and the root package.
-# 3. Each lane builds and runs a Go program from that proxy, and installs
+# 3. The checksums job writes the checksums of these files and, with
+#    `attest`, attests them. It is the only job that can sign, and it runs
+#    no Bazel or Cargo build.
+# 4. Each lane builds and runs a Go program from that proxy, and installs
 #    the wheel into new virtual environments without network access, with
 #    CPython 3.12, 3.13, 3.14 and 3.15, and runs a scan. It installs the npm
 #    packages from a registry on 127.0.0.1 with the npm of Node 24 and 26,
@@ -138,7 +141,7 @@ jobs:
           cargo xtask bindings node-addon-check "${LANE_CONFIG}" "${out}/rustleaks_node.node" \
             "${output_base}/${nm}" "${output_base}/${readobj}"
           ls -l "${out}"
-      - name: Upload the native library and the wheel
+      - name: Upload the native library, the wheel and the Node addon
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rustleaks-bindings-${{ inputs.version }}-${{ matrix.platform }}
@@ -219,7 +222,7 @@ jobs:
           cargo xtask bindings node-addon-check $env:LANE_CONFIG (Join-Path $out 'rustleaks_node.node') @tools
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem $out | Format-Table Name, Length
-      - name: Upload the native library and the wheel
+      - name: Upload the native library, the wheel and the Node addon
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rustleaks-bindings-${{ inputs.version }}-${{ matrix.platform }}
@@ -236,8 +239,8 @@ jobs:
     permissions:
       actions: read
       contents: read
-      id-token: write
-      attestations: write
+    outputs:
+      python: ${{ steps.layout.outputs.python }}
     steps:
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -308,6 +311,41 @@ jobs:
           cat "${work}/out/rustleaks-go/go.sum"
           python_version="$(cargo xtask bindings python-version "${EXPECTED_VERSION}")"
           printf 'python=%s\n' "${python_version}" >> "${GITHUB_OUTPUT}"
+      - name: Upload the layout, the proxy, the wheels and the npm tarballs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rustleaks-bindings-${{ inputs.version }}-files
+          path: ${{ runner.temp }}/bindings/out
+          if-no-files-found: error
+          retention-days: 1
+
+  # The only job that can sign. It runs the pinned attestation actions, the
+  # GitHub CLI and release/python/upload.py, and no Bazel or Cargo build.
+  checksums:
+    name: Write and attest the package checksums
+    needs: layout
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      attestations: write
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate }}
+          path: rustleaks
+          persist-credentials: false
+      - name: Download the layout, the proxy, the wheels and the npm tarballs
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "${GITHUB_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
+            --name "rustleaks-bindings-${EXPECTED_VERSION}-files" --dir "${RUNNER_TEMP}/bindings/out"
       # The release dry run signs each wheel with the PyPI publish predicate,
       # as Publish Python Package does, so that the conversion to a PEP 740
       # attestation can be checked before a release. PyPI accepts only the
@@ -317,7 +355,7 @@ jobs:
         id: pypi-manylinux_2_28_x86_64
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-manylinux_2_28_x86_64.whl
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-manylinux_2_28_x86_64.whl
           predicate-type: https://docs.pypi.org/attestations/publish/v1
           predicate: "{}"
       - name: Attest the manylinux_2_28_aarch64 wheel for PyPI
@@ -325,7 +363,7 @@ jobs:
         id: pypi-manylinux_2_28_aarch64
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-manylinux_2_28_aarch64.whl
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-manylinux_2_28_aarch64.whl
           predicate-type: https://docs.pypi.org/attestations/publish/v1
           predicate: "{}"
       - name: Attest the musllinux_1_2_x86_64 wheel for PyPI
@@ -333,7 +371,7 @@ jobs:
         id: pypi-musllinux_1_2_x86_64
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-musllinux_1_2_x86_64.whl
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-musllinux_1_2_x86_64.whl
           predicate-type: https://docs.pypi.org/attestations/publish/v1
           predicate: "{}"
       - name: Attest the musllinux_1_2_aarch64 wheel for PyPI
@@ -341,7 +379,7 @@ jobs:
         id: pypi-musllinux_1_2_aarch64
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-musllinux_1_2_aarch64.whl
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-musllinux_1_2_aarch64.whl
           predicate-type: https://docs.pypi.org/attestations/publish/v1
           predicate: "{}"
       - name: Attest the macosx_14_0_x86_64 wheel for PyPI
@@ -349,7 +387,7 @@ jobs:
         id: pypi-macosx_14_0_x86_64
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-macosx_14_0_x86_64.whl
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-macosx_14_0_x86_64.whl
           predicate-type: https://docs.pypi.org/attestations/publish/v1
           predicate: "{}"
       - name: Attest the macosx_14_0_arm64 wheel for PyPI
@@ -357,7 +395,7 @@ jobs:
         id: pypi-macosx_14_0_arm64
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-macosx_14_0_arm64.whl
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-macosx_14_0_arm64.whl
           predicate-type: https://docs.pypi.org/attestations/publish/v1
           predicate: "{}"
       - name: Attest the win_amd64 wheel for PyPI
@@ -365,7 +403,7 @@ jobs:
         id: pypi-win_amd64
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-win_amd64.whl
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-win_amd64.whl
           predicate-type: https://docs.pypi.org/attestations/publish/v1
           predicate: "{}"
       - name: Attest the win_arm64 wheel for PyPI
@@ -373,7 +411,7 @@ jobs:
         id: pypi-win_arm64
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-win_arm64.whl
+          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-win_arm64.whl
           predicate-type: https://docs.pypi.org/attestations/publish/v1
           predicate: "{}"
       - name: Attest each wheel, native library and npm tarball
@@ -398,7 +436,7 @@ jobs:
           EXPECTED_VERSION: ${{ inputs.version }}
           FILES_BUNDLE: ${{ steps.attest-files.outputs.bundle-path }}
           GH_TOKEN: ${{ github.token }}
-          PYTHON_VERSION: ${{ steps.layout.outputs.python }}
+          PYTHON_VERSION: ${{ needs.layout.outputs.python }}
         run: |
           set -euo pipefail
           out="${RUNNER_TEMP}/bindings/out"
@@ -468,7 +506,7 @@ jobs:
 
   dry-run-unix:
     name: Binding dry run ${{ matrix.platform }}
-    needs: layout
+    needs: checksums
     strategy:
       fail-fast: false
       matrix:
@@ -535,14 +573,19 @@ jobs:
           work="${RUNNER_TEMP}/bindings"
           gh run download "${GITHUB_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
             --name "rustleaks-bindings-${EXPECTED_VERSION}-packages" --dir "${work}"
-          (cd "${work}" && sha256sum --check --quiet SHA256SUMS 2>/dev/null || shasum -a 256 --check --quiet SHA256SUMS)
           packages="${work}"
+          # macOS has shasum but no sha256sum.
+          if command -v sha256sum >/dev/null; then
+            (cd "${packages}" && sha256sum --check --strict SHA256SUMS)
+          else
+            (cd "${packages}" && shasum -a 256 --check --strict SHA256SUMS)
+          fi
           diff <(cd "${packages}" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\./||' | LC_ALL=C sort) \
             <(awk '{print $2}' "${packages}/SHA256SUMS" | LC_ALL=C sort)
           goroot="$(bazelisk run @rules_go//go -- env GOROOT | tail -n 1)"
           pythons=()
           for version in 3.12 3.13 3.14 3.15; do
-            pythons+=("$(bazelisk run --config="${BAZEL_CONFIG}" --@rules_python//python/config_settings:python_version="${version}" @rules_python//python/bin:python -- -I -c 'import sys; print(sys.executable)' | tail -n 1)")
+            pythons+=("$(bazelisk run --config="${BAZEL_CONFIG}" --@rules_python//python/config_settings:python_version="${version}" //release/python:interpreter | tail -n 1)")
           done
           # The wheel's file name has the PEP 440 form of the version, such
           # as 0.3.0a1 for 0.3.0-alpha.1.
@@ -564,7 +607,7 @@ jobs:
 
   dry-run-windows:
     name: Binding dry run ${{ matrix.platform }}
-    needs: layout
+    needs: checksums
     strategy:
       fail-fast: false
       matrix:

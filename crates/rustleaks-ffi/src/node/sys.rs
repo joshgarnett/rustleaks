@@ -58,8 +58,6 @@ pub type napi_async_work = *mut napi_async_work__;
 pub type napi_status = i32;
 /// `napi_ok`.
 pub const NAPI_OK: napi_status = 0;
-/// `napi_pending_exception`.
-pub const NAPI_PENDING_EXCEPTION: napi_status = 10;
 /// `napi_cancelled`.
 pub const NAPI_CANCELLED: napi_status = 11;
 /// The status the Windows wrappers return when [`resolve`] did not find
@@ -188,12 +186,14 @@ macro_rules! node_api {
         /// executable, or else `node.dll` or `libnode.dll` when the process
         /// loaded one of them already, as a host that embeds Node as a DLL
         /// does. It loads no module. When no module has every function, it
-        /// stores what the first module has and returns the name of the
-        /// first function missing there, which the addon then registers
-        /// as `missingNodeApi`.
+        /// stores what the first module that exports any of them has, or
+        /// else what the first module has, and returns the name of the
+        /// first function missing there, which the addon then registers as
+        /// `missingNodeApi`. An executable that embeds Node as a DLL
+        /// exports none of them, so its missing name would not help.
         #[cfg(windows)]
         pub fn resolve() -> Result<(), &'static str> {
-            let mut first = None;
+            let mut first: Option<(*mut c_void, usize, &'static str)> = None;
             for name in HOST_MODULES {
                 // SAFETY: a null name asks for the executable of the
                 // process, and a name, a NUL-terminated UTF-16 string, asks
@@ -207,37 +207,41 @@ macro_rules! node_api {
                 if module.is_null() {
                     continue;
                 }
-                match missing(module) {
-                    None => {
-                        store(module);
-                        return Ok(());
-                    }
-                    Some(function) => {
-                        first.get_or_insert((module, function));
-                    }
+                let (found, missing) = exported(module);
+                let Some(missing) = missing else {
+                    store(module);
+                    return Ok(());
+                };
+                if first.is_none_or(|(_, kept, _)| kept == 0 && found > 0) {
+                    first = Some((module, found, missing));
                 }
             }
-            let Some((module, function)) = first else {
+            let Some((module, _, missing)) = first else {
                 return Err("GetModuleHandleW");
             };
             store(module);
-            Err(function)
+            Err(missing)
         }
 
-        /// The first Node-API function that `module` does not export.
+        /// How many Node-API functions `module` exports, and the first one
+        /// that it does not export.
         #[cfg(windows)]
-        fn missing(module: *mut c_void) -> Option<&'static str> {
+        fn exported(module: *mut c_void) -> (usize, Option<&'static str>) {
+            let mut found = 0;
+            let mut missing = None;
             $(
                 // SAFETY: `module` is a module handle and the name is a
                 // NUL-terminated ASCII string.
-                let found = unsafe {
+                let address = unsafe {
                     GetProcAddress(module, concat!(stringify!($name), "\0").as_ptr().cast())
                 };
-                if found.is_null() {
-                    return Some(stringify!($name));
+                if address.is_null() {
+                    missing.get_or_insert(stringify!($name));
+                } else {
+                    found += 1;
                 }
             )*
-            None
+            (found, missing)
         }
 
         /// Stores the address of each Node-API function in `module`, or
@@ -245,7 +249,7 @@ macro_rules! node_api {
         #[cfg(windows)]
         fn store(module: *mut c_void) {
             $(
-                // SAFETY: as in `missing`.
+                // SAFETY: as in `exported`.
                 let found = unsafe {
                     GetProcAddress(module, concat!(stringify!($name), "\0").as_ptr().cast())
                 };

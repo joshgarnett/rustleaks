@@ -119,7 +119,7 @@ fn pack_rejects_context_and_boundary_near_misses() {
 }
 
 #[test]
-fn invalid_bytes_and_encoded_envelopes_preserve_existing_mapping_contract() {
+fn invalid_bytes_keep_ranges_and_decoded_findings_have_no_ranges() {
     let engine = engine();
     let uri = b"mongodb://synthetic:m7!@db.example.invalid/";
     let input = [b"\xff\0\"".as_slice(), uri, b"\"\xfe"].concat();

@@ -7,13 +7,12 @@ use std::io::{BufReader, Read, Seek};
 use std::path::Path;
 use std::process::Command;
 
-use flate2::Compression;
 use flate2::bufread::GzDecoder;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::RELEASE_VERSION;
-use crate::tooling::{command_output, hex_lower, sha256_bytes, sha256_file};
+use crate::tooling::{command_output, first_difference, hex_lower, sha256_bytes, sha256_file};
 
 mod corresponding_source;
 mod executable;
@@ -72,25 +71,6 @@ struct ReleaseEvidence<'a> {
     lock_digests: &'a Value,
 }
 
-/// Subcommands accepted by [`run`]. The documentation command check reads this
-/// list, and a unit test keeps it in step with the dispatch.
-pub(crate) const RELEASE_ARTIFACT_SUBCOMMANDS: &[&str] = &[
-    "notices",
-    "prepare-source",
-    "fetch-source",
-    "relink-source",
-    "compare",
-    "compare-bundles",
-    "prepare",
-    "prepare-windows",
-    "package-input",
-    "add-packages",
-    "package-managers",
-    "check-upgrade",
-    "check-executable",
-    "verify",
-];
-
 /// The third-party license texts and notices of the release build for
 /// `target`, as the CLI archives carry them: paths under `licenses/` and
 /// their bytes, checked against the committed notice catalog.
@@ -126,36 +106,86 @@ pub(crate) fn mach_o_dylibs(bytes: &[u8]) -> Result<Vec<String>, String> {
     executable::mach_o_dylibs(bytes)
 }
 
-pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
-    match args {
-        [command] if command == "notices" => notices::generate(root, false),
-        [command, flag] if command == "notices" && flag == "--check" => notices::generate(root, true),
-        [command, cache, commit, output] if command == "prepare-source" => {
-            corresponding_source::prepare(root, Path::new(cache), commit, Path::new(output))?;
-            Ok(())
-        }
-        [command, cache] if command == "fetch-source" => corresponding_source::fetch_inputs(Path::new(cache)),
-        [command, archive, commit, target, work, proof] if command == "relink-source" => {
-            corresponding_source::relink(root, Path::new(archive), commit, target, Path::new(work), Path::new(proof))
-        }
-        [command, left, right, proof] if command == "compare" => {
-            compare(Path::new(left), Path::new(right), Path::new(proof))
-        }
-        [command, target, binary] if command == "check-executable" => {
-            target_config(target)?;
-            let bytes = fs::read(binary)
-                .map_err(|error| format!("cannot read release binary {binary}: {error}"))?;
-            executable::validate(target, &bytes)?;
-            println!("{target} executable {binary} is linked as the release requires");
-            Ok(())
-        }
-        [command, left, right] if command == "compare-bundles" => {
-            compare_bundles(Path::new(left), Path::new(right))
-        }
-        [command, binary, bazel_output_root, target, commit, proof, output, glibc]
-            if command == "prepare" =>
-        {
-            prepare(
+/// The subcommands, with the usage of their arguments.
+/// [`crate::run_subcommand`] dispatches on this table, and the usage text
+/// and the documentation command check read it.
+pub(crate) const COMMANDS: &[(&str, &str, crate::Subcommand)] = &[
+    ("notices", "[--check]", |root, arguments| match arguments {
+        [] => Some(notices::generate(root, false)),
+        [flag] if flag == "--check" => Some(notices::generate(root, true)),
+        _ => None,
+    }),
+    ("fetch-source", "REPOSITORY_CACHE", |_, arguments| {
+        let [cache] = arguments else {
+            return None;
+        };
+        Some(corresponding_source::fetch_inputs(Path::new(cache)))
+    }),
+    (
+        "prepare-source",
+        "REPOSITORY_CACHE COMMIT OUTPUT",
+        |root, arguments| {
+            let [cache, commit, output] = arguments else {
+                return None;
+            };
+            Some(
+                corresponding_source::prepare(root, Path::new(cache), commit, Path::new(output))
+                    .map(|_| ()),
+            )
+        },
+    ),
+    (
+        "relink-source",
+        "ARCHIVE COMMIT TARGET WORK PROOF",
+        |root, arguments| {
+            let [archive, commit, target, work, proof] = arguments else {
+                return None;
+            };
+            Some(corresponding_source::relink(
+                root,
+                Path::new(archive),
+                commit,
+                target,
+                Path::new(work),
+                Path::new(proof),
+            ))
+        },
+    ),
+    ("compare", "LEFT RIGHT PROOF", |_, arguments| {
+        let [left, right, proof] = arguments else {
+            return None;
+        };
+        Some(compare(Path::new(left), Path::new(right), Path::new(proof)))
+    }),
+    ("compare-bundles", "LEFT RIGHT", |_, arguments| {
+        let [left, right] = arguments else {
+            return None;
+        };
+        Some(compare_bundles(Path::new(left), Path::new(right)))
+    }),
+    (
+        "prepare",
+        "BINARY BAZEL_OUTPUT_ROOT TARGET COMMIT PROOF OUTPUT GLIBC_BASELINE [SOURCE_PROOF]",
+        |root, arguments| {
+            let (fixed, source_proof) = match arguments {
+                [fixed @ .., source_proof] if fixed.len() == 7 => {
+                    (fixed, Some(Path::new(source_proof)))
+                }
+                _ => (arguments, None),
+            };
+            let [
+                binary,
+                bazel_output_root,
+                target,
+                commit,
+                proof,
+                output,
+                glibc,
+            ] = fixed
+            else {
+                return None;
+            };
+            Some(prepare(
                 root,
                 Path::new(binary),
                 Path::new(bazel_output_root),
@@ -164,29 +194,104 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
                 Path::new(proof),
                 Path::new(output),
                 glibc,
+                source_proof,
                 None,
+            ))
+        },
+    ),
+    (
+        "prepare-windows",
+        "BINARY BAZEL_OUTPUT_ROOT TARGET COMMIT PROOF OUTPUT MAP TRACE",
+        |root, arguments| {
+            let [
+                binary,
+                bazel_output_root,
+                target,
+                commit,
+                proof,
+                output,
+                map,
+                trace,
+            ] = arguments
+            else {
+                return None;
+            };
+            Some(prepare(
+                root,
+                Path::new(binary),
+                Path::new(bazel_output_root),
+                target,
+                commit,
+                Path::new(proof),
+                Path::new(output),
+                "none",
                 None,
-            )
-        }
-        [command, binary, bazel_output_root, target, commit, proof, output, glibc, source_proof] if command == "prepare" => prepare(root, Path::new(binary), Path::new(bazel_output_root), target, commit, Path::new(proof), Path::new(output), glibc, Some(Path::new(source_proof)), None),
-        [command, binary, bazel_output_root, target, commit, proof, output, map, trace] if command == "prepare-windows" => prepare(root, Path::new(binary), Path::new(bazel_output_root), target, commit, Path::new(proof), Path::new(output), "none", None, Some((Path::new(map), Path::new(trace)))),
-        [command, bundle, output] if command == "package-input" => {
-            package_input(root, Path::new(bundle), Path::new(output))
-        }
-        [command, bundle, deb, rpm] if command == "add-packages" => {
-            add_packages(root, Path::new(bundle), Path::new(deb), Path::new(rpm))
-        }
-        [command, assets, version, output] if command == "package-managers" => {
-            package_managers::write(Path::new(assets), version, Path::new(output))
-        }
-        [command, current, next] if command == "check-upgrade" => {
-            package_managers::check_upgrade(current, next)
-        }
-        [command, output] if command == "verify" => {
-            verify(root, Path::new(output), LinuxPackages::Required).map(|_| ())
-        }
-        _ => Err("usage: cargo xtask release-artifact <notices [--check]|fetch-source REPOSITORY_CACHE|prepare-source REPOSITORY_CACHE COMMIT OUTPUT|relink-source ARCHIVE COMMIT TARGET WORK PROOF|compare LEFT RIGHT PROOF|compare-bundles LEFT RIGHT|prepare BINARY BAZEL_OUTPUT_ROOT TARGET COMMIT PROOF OUTPUT GLIBC_BASELINE [SOURCE_PROOF]|prepare-windows BINARY BAZEL_OUTPUT_ROOT TARGET COMMIT PROOF OUTPUT MAP TRACE|package-input BUNDLE OUTPUT|add-packages BUNDLE DEB RPM|package-managers ASSETS VERSION OUTPUT|check-upgrade CURRENT_VERSION NEW_VERSION|check-executable TARGET BINARY|verify OUTPUT>".into()),
-    }
+                Some((Path::new(map), Path::new(trace))),
+            ))
+        },
+    ),
+    ("package-input", "BUNDLE OUTPUT", |root, arguments| {
+        let [bundle, output] = arguments else {
+            return None;
+        };
+        Some(package_input(root, Path::new(bundle), Path::new(output)))
+    }),
+    ("add-packages", "BUNDLE DEB RPM", |root, arguments| {
+        let [bundle, deb, rpm] = arguments else {
+            return None;
+        };
+        Some(add_packages(
+            root,
+            Path::new(bundle),
+            Path::new(deb),
+            Path::new(rpm),
+        ))
+    }),
+    (
+        "package-managers",
+        "ASSETS VERSION OUTPUT",
+        |_, arguments| {
+            let [assets, version, output] = arguments else {
+                return None;
+            };
+            Some(package_managers::write(
+                Path::new(assets),
+                version,
+                Path::new(output),
+            ))
+        },
+    ),
+    (
+        "check-upgrade",
+        "CURRENT_VERSION NEW_VERSION",
+        |_, arguments| {
+            let [current, next] = arguments else {
+                return None;
+            };
+            Some(package_managers::check_upgrade(current, next))
+        },
+    ),
+    ("check-executable", "TARGET BINARY", |_, arguments| {
+        let [target, binary] = arguments else {
+            return None;
+        };
+        Some(check_executable(target, binary))
+    }),
+    ("verify", "OUTPUT", |root, arguments| {
+        let [output] = arguments else {
+            return None;
+        };
+        Some(verify(root, Path::new(output), LinuxPackages::Required).map(|_| ()))
+    }),
+];
+
+fn check_executable(target: &str, binary: &str) -> Result<(), String> {
+    target_config(target)?;
+    let bytes = fs::read(binary)
+        .map_err(|error| format!("cannot read release binary {binary}: {error}"))?;
+    executable::validate(target, &bytes)?;
+    println!("{target} executable {binary} is linked as the release requires");
+    Ok(())
 }
 
 fn compare_bundles(left: &Path, right: &Path) -> Result<(), String> {
@@ -216,11 +321,7 @@ fn compare_bundle_maps(
             .get(name)
             .ok_or("second bundle lost a path after comparison")?;
         if left_bytes != right_bytes {
-            let offset = left_bytes
-                .iter()
-                .zip(right_bytes)
-                .position(|(left, right)| left != right)
-                .unwrap_or(left_bytes.len().min(right_bytes.len()));
+            let offset = first_difference(left_bytes, right_bytes);
             return Err(format!(
                 "isolated release bundle file {name} differs at byte {offset}: first has {} bytes, second has {} bytes",
                 left_bytes.len(),
@@ -282,11 +383,7 @@ fn compare(left: &Path, right: &Path, proof: &Path) -> Result<(), String> {
         )
     })?;
     if left_bytes != right_bytes {
-        let offset = left_bytes
-            .iter()
-            .zip(&right_bytes)
-            .position(|(left, right)| left != right)
-            .unwrap_or(left_bytes.len().min(right_bytes.len()));
+        let offset = first_difference(&left_bytes, &right_bytes);
         return Err(format!(
             "isolated release binaries differ at byte {offset}: first has {} bytes, second has {} bytes",
             left_bytes.len(),
@@ -1451,11 +1548,7 @@ fn write_archive(
             destination.display()
         )
     })?;
-    let encoder = flate2::GzBuilder::new()
-        .mtime(0)
-        .operating_system(255)
-        .write(file, Compression::best());
-    let mut archive = tar::Builder::new(encoder);
+    let mut archive = tar::Builder::new(crate::tooling::deterministic_gzip(file));
     archive.mode(tar::HeaderMode::Deterministic);
     for (name, (bytes, mode)) in files {
         notices::portable_path(name)?;
@@ -1762,37 +1855,7 @@ fn committed_file_bytes(root: &Path, commit: &str, path: &str) -> Result<Vec<u8>
 }
 
 fn cargo_lock_checksums(root: &Path) -> Result<BTreeMap<(String, String), String>, String> {
-    let source = fs::read_to_string(root.join("Cargo.lock"))
-        .map_err(|error| format!("cannot read Cargo.lock: {error}"))?;
-    let lock: toml::Value =
-        toml::from_str(&source).map_err(|error| format!("cannot decode Cargo.lock: {error}"))?;
-    let mut checksums = BTreeMap::new();
-    for package in lock
-        .get("package")
-        .and_then(toml::Value::as_array)
-        .ok_or("Cargo.lock omits packages")?
-    {
-        let Some(checksum) = package.get("checksum").and_then(toml::Value::as_str) else {
-            continue;
-        };
-        let name = package
-            .get("name")
-            .and_then(toml::Value::as_str)
-            .ok_or("Cargo.lock package omits name")?;
-        let version = package
-            .get("version")
-            .and_then(toml::Value::as_str)
-            .ok_or("Cargo.lock package omits version")?;
-        if checksums
-            .insert((name.to_owned(), version.to_owned()), checksum.to_owned())
-            .is_some()
-        {
-            return Err(format!(
-                "Cargo.lock repeats checksummed package {name} {version}"
-            ));
-        }
-    }
-    Ok(checksums)
+    crate::cargo_lock::LockFile::read(&root.join("Cargo.lock"))?.checksums()
 }
 
 fn validate_workspace_versions(root: &Path) -> Result<(), String> {
@@ -2009,23 +2072,8 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
 }
 
 fn read_json(path: &Path) -> Result<Value, String> {
-    let metadata = fs::symlink_metadata(path)
-        .map_err(|error| format!("cannot inspect JSON file {}: {error}", path.display()))?;
-    if !metadata.file_type().is_file() || metadata.len() > MAX_RELEASE_METADATA_BYTES {
-        return Err(format!(
-            "release JSON file {} is not a regular file or exceeds its metadata size limit",
-            path.display()
-        ));
-    }
-    let file = fs::File::open(path)
-        .map_err(|error| format!("cannot open JSON file {}: {error}", path.display()))?;
-    let mut bytes = Vec::new();
-    file.take(MAX_RELEASE_METADATA_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| format!("cannot read JSON file {}: {error}", path.display()))?;
-    if bytes.len() as u64 > MAX_RELEASE_METADATA_BYTES {
-        return Err("release JSON exceeded its metadata size limit while reading".into());
-    }
+    let bytes = crate::tooling::read_bounded(path, MAX_RELEASE_METADATA_BYTES)
+        .map_err(|error| format!("release JSON file: {error}"))?;
     serde_json::from_slice(&bytes)
         .map_err(|error| format!("cannot decode JSON file {}: {error}", path.display()))
 }
@@ -2060,28 +2108,35 @@ mod tests {
     };
 
     #[test]
-    fn listed_subcommands_match_dispatch() {
-        let source = include_str!("release_artifact.rs");
-        let start = source.find("pub(crate) fn run(").unwrap();
-        let end = start + source[start..].find("\nfn compare_bundles(").unwrap();
-        let dispatch = &source[start..end];
-        let pattern = "command == \"";
-        let dispatched = dispatch
-            .match_indices(pattern)
-            .filter_map(|(index, _)| dispatch[index + pattern.len()..].split_once('"'))
-            .map(|(name, _)| name)
-            .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(
-            dispatched,
-            super::RELEASE_ARTIFACT_SUBCOMMANDS
-                .iter()
-                .copied()
-                .collect()
-        );
+    fn usage_names_every_subcommand_and_rejects_wrong_arguments() {
+        let usage = crate::subcommand_usage("release-artifact", super::COMMANDS);
+        for (name, arguments, _) in super::COMMANDS {
+            assert!(usage.contains(&format!("{name} {arguments}")), "{name}");
+        }
+        let root = std::path::Path::new("/nonexistent-release-artifact-root");
+        for arguments in [
+            vec![],
+            vec!["unknown".to_owned()],
+            vec!["verify".to_owned()],
+            vec!["notices".to_owned(), "--write".to_owned()],
+            vec!["prepare".to_owned(); 7],
+        ] {
+            assert_eq!(
+                crate::run_subcommand("release-artifact", super::COMMANDS, root, &arguments)
+                    .unwrap_err(),
+                usage
+            );
+        }
     }
 
     #[test]
     fn accepts_only_the_release_matrix() {
+        assert!(
+            super::TARGETS
+                .iter()
+                .map(|(target, _)| *target)
+                .eq(crate::REQUIRED_TARGETS.iter().copied())
+        );
         assert_eq!(
             target_config("aarch64-unknown-linux-musl").unwrap(),
             "release-linux-aarch64-musl"
@@ -2194,10 +2249,7 @@ mod tests {
 
     fn write_raw_native_tar(path: &std::path::Path, bytes: &[u8]) {
         let file = fs::File::create(path).unwrap();
-        let mut gzip = flate2::GzBuilder::new()
-            .mtime(0)
-            .operating_system(255)
-            .write(file, flate2::Compression::best());
+        let mut gzip = crate::tooling::deterministic_gzip(file);
         gzip.write_all(bytes).unwrap();
         gzip.finish().unwrap();
     }

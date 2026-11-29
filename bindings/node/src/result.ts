@@ -1,7 +1,8 @@
 // Reads the result buffer that the addon's scan resolves with, and builds
 // the findings. The layout is in crates/rustleaks-ffi/src/node/pack.rs:
-// little-endian doubles for the header, string table, records and tags,
-// then a byte region with the strings, secrets, matches and lines.
+// doubles in the machine's byte order, as a Float64Array reads them, for
+// the header, string table, records and tags, then a byte region with the
+// strings, secrets, matches and lines.
 
 import { inspect } from "node:util";
 import { markAsUncloneable } from "node:worker_threads";

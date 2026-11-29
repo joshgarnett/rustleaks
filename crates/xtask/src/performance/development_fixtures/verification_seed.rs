@@ -51,30 +51,3 @@ pub(super) fn pat(family: &str, ordinal: usize, class: &str) -> Vec<u8> {
     }
     result
 }
-
-pub(super) fn connection_value(form: &str, class: &str) -> Result<Vec<u8>, String> {
-    let form = [
-        "uri-userinfo",
-        "jdbc-query",
-        "odbc-properties",
-        "libpq-keyword",
-    ]
-    .iter()
-    .position(|candidate| *candidate == form)
-    .ok_or("unknown connection seed form")?;
-    let class = [
-        "literal",
-        "percent-encoded",
-        "empty",
-        "omitted",
-        "environment-placeholder",
-        "template-placeholder",
-        "public-url",
-        "prose",
-        "malformed-delimiter",
-    ]
-    .iter()
-    .position(|candidate| *candidate == class)
-    .ok_or("unknown connection seed class")?;
-    Ok(value("connection-password", form * 9 + class, 24))
-}

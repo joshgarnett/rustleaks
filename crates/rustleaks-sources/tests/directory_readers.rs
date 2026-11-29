@@ -12,13 +12,12 @@ mod archive_frame;
 #[path = "../fuzz/support/archive_seeds.rs"]
 #[allow(dead_code, reason = "shared fuzz support; this binary uses part of it")]
 mod archive_seeds;
+mod support;
 
 use std::fmt::Write as _;
 use std::fs;
 use std::num::NonZeroUsize;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use archive_seeds::synthetic_tar as tar;
 use rustleaks_core::Engine;
@@ -30,6 +29,7 @@ use rustleaks_sources::{
     DirectorySource, FileOptions, Source, SourceControl, SourceError, SourceEvent, SourceIssue,
     SourceRunner, SourceTermination,
 };
+use support::TempTree;
 
 /// Reader thread counts compared with the serial walk, which uses 1.
 const THREADS: &[usize] = &[1, 2, 3, 4, 8];
@@ -39,61 +39,6 @@ const CONFIG: &str = "[[rules]]\nid = 'planted'\nregex = '''PLANTED_[A-Z0-9]{20}
 /// Padding line of 60 bytes plus a newline, with no blank lines, so large
 /// files split at the read-ahead limit.
 const FILLER: &str = "filler text that holds no secret and only pads the file 0000";
-
-static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-
-struct TempTree(PathBuf);
-
-impl TempTree {
-    fn new(label: &str) -> Self {
-        let unique = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "rustleaks-readers-{label}-{}-{unique}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path).unwrap();
-        Self(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-
-    fn write(&self, relative: &str, bytes: impl AsRef<[u8]>) {
-        let path = self.0.join(relative);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, bytes).unwrap();
-    }
-}
-
-impl Drop for TempTree {
-    fn drop(&mut self) {
-        #[cfg(unix)]
-        restore_permissions(&self.0);
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-#[cfg(unix)]
-fn restore_permissions(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let Ok(metadata) = fs::symlink_metadata(path) else {
-        return;
-    };
-    if metadata.file_type().is_symlink() {
-        return;
-    }
-    let mode = if metadata.is_dir() { 0o755 } else { 0o644 };
-    let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
-    if metadata.is_dir()
-        && let Ok(entries) = fs::read_dir(path)
-    {
-        for entry in entries.flatten() {
-            restore_permissions(&entry.path());
-        }
-    }
-}
 
 /// A secret that the `planted` rule finds.
 fn secret(number: usize) -> String {

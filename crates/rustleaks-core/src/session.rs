@@ -67,8 +67,6 @@ impl IgnoreSet {
                         fields,
                     }),
                 }
-                // Normalization below needs owned storage. Rebuild directly so
-                // temporary replacement buffers never escape this iteration.
                 let normalized = normalize_ignore_entry(token);
                 self.entries.insert(normalized.into());
             }
@@ -112,6 +110,7 @@ pub struct IgnoreParseOutcome {
 
 /// A nonfatal condition observed while parsing an ignore byte stream.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum IgnoreIssue {
     /// An entry had an arity other than the recognized global or commit form.
     InvalidFieldCount {
@@ -465,14 +464,16 @@ fn finding_key(finding: &Finding) -> BaselineKey<'_> {
 
 /// A structured baseline JSON parse failure.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum BaselineParseError {
     /// The input did not decode as a JSON report.
     #[error("unsupported baseline JSON: {0}")]
-    Json(serde_json::Error),
+    Json(#[source] serde_json::Error),
 }
 
 /// A structured baseline file load failure.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum BaselineLoadError {
     /// Reading the named file failed.
     #[error("could not read baseline {path}: {source}")]
@@ -972,8 +973,7 @@ fn compare_required(left: &RequiredFinding, right: &RequiredFinding) -> Ordering
         .then_with(|| left.secret().cmp(right.secret()))
 }
 
-// The wire visitor intentionally retains signed coordinates separately from
-// the validated public Finding model.
+// Keeps `Deserialize` off the public `BaselineFinding`.
 #[derive(Default)]
 struct BaselineFindingWire(BaselineFinding);
 
@@ -1855,7 +1855,11 @@ mod tests {
     #[test]
     fn malformed_baseline_element_names_the_expected_report_shape() {
         for input in [&b"[1]"[..], b"[\"finding\"]", b"[[]]", b"[true]"] {
-            let error = Baseline::from_go_json(input).unwrap_err().to_string();
+            let error = Baseline::from_go_json(input).unwrap_err();
+            let BaselineParseError::Json(json) = &error;
+            let source = std::error::Error::source(&error).expect("the JSON error is the source");
+            assert_eq!(source.to_string(), json.to_string());
+            let error = error.to_string();
             assert!(error.starts_with("unsupported baseline JSON: "), "{error}");
             assert!(
                 error.contains("expected a finding object from a JSON report, or null"),

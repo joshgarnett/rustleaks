@@ -24,6 +24,9 @@ Pin the version as above. `go get` without a version also gives this
 pre-release, and a later stable release would replace it. The package needs
 Go 1.27 or later.
 
+To check the native library that Go downloads, see [Verifying
+releases](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/verifying-releases.md#python-wheels-and-go-libraries).
+
 ### Requirements
 
 The native library for each system is in its own module under `lib/`. A
@@ -53,9 +56,6 @@ go build -tags musl ./...
 
 For a static musl program, add
 `-ldflags='-linkmode=external -extldflags=-static'`.
-
-The `golang:1.27` Docker image builds the package as it is. The
-`golang:1.27-alpine` image needs `apk add build-base` and `-tags musl`.
 
 Cross-compiling for Linux or macOS needs cgo and a C compiler for the
 target, for example `CC=aarch64-linux-gnu-gcc CGO_ENABLED=1 GOOS=linux
@@ -105,11 +105,11 @@ It prints:
 {RuleID:aws-access-token Path:src/app.go StartLine:1 EndLine:1 StartColumn:20 EndColumn:39}
 ```
 
-Build an `Engine` once and reuse it, because `New` prepares rule matchers and indexes.
-`ScanString` takes a `string` and `ScanBytes` takes a `[]byte`. Both return
-a `Result`: `Findings` holds the findings in report order, or `nil` when
-there are none, and `Usage` says what the scan used, in the units of the
-[budgets](#budgets).
+Build an `Engine` once and reuse it, because `New` prepares rule matchers
+and indexes. `ScanString` takes a `string` and `ScanBytes` takes a
+`[]byte`. Both return a `Result`: `Findings` holds the findings in report
+order, or `nil` when there are none, and `Usage` says what the scan used,
+in the units of the [budgets](#budgets).
 
 The code in this guide comes from the package's
 [examples](https://pkg.go.dev/github.com/joshgarnett/rustleaks-go#pkg-examples),
@@ -263,8 +263,10 @@ case errors.As(err, &configErr):
 	fmt.Println("the configuration failed:", configErr.Kind)
 case errors.As(err, &libraryErr):
 	fmt.Println("the native library failed:", libraryErr.Kind)
-default:
+case errors.Is(err, rustleaks.ErrInvalidOption):
 	fmt.Println("an option is wrong:", err)
+default:
+	fmt.Println("the call failed:", err)
 }
 ```
 
@@ -296,7 +298,7 @@ default, and on a scan they change that scan only.
 | --- | --- | --- | --- |
 | `WithWorkers(n)` | `New` | One per CPU the process can use, up to 12 | How many scans run at once. At most 256. |
 | `WithMaxInputBytes(n)` | `New` | 10,000,000 | The largest input, inclusive. `rustleaks.Unlimited` turns it off. `Engine.MaxInputBytes()` returns it. |
-| `WithPath(path)` | Scan | None | The path of the content, any bytes up to 32,768. Findings report it, and rule path patterns test it. An empty path means no path. |
+| `WithPath(path)` | Scan | None | The path of the content, any bytes up to 32,768. Findings report it, and rule path patterns test it. An empty path means no path. On Windows, rule path patterns test a path with `\` separators both as given and with `/` separators. |
 | `WithDecodeDepth(n)` | Both | 0, no decoding | How many levels of base64, hex, percent-encoded and Unicode-escaped text to decode. |
 | `WithBase64Mode(mode)` | Both | `Base64Compatible` | `Base64Extended` also decodes padded URL-safe and unpadded standard base64. See [Decoding](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/configuration.md#decoding). |
 | `WithAllowComments(honor)` | Both | `true` | Whether a `rustleaks:allow` or `gitleaks:allow` comment hides the findings on its line. |
@@ -329,7 +331,7 @@ runs.
 | `BudgetDecodedBytes` | Bytes that the decoder produces. |
 | `BudgetWorkUnits` | Detection steps. A work unit has no fixed time cost, and the count for one input can change between releases. |
 | `BudgetFindingRecords` | Finding records. The engine counts a record for each candidate finding before its final filters, so a scan can stop with fewer findings than the limit. The default is 100,000. |
-| `BudgetFindingPayloadBytes` | Cumulative finding field lengths, counting each source line in full even when findings share its storage. |
+| `BudgetFindingPayloadBytes` | The total length of the text of every finding record. A line that several findings share counts once for each finding. It is not a memory limit. |
 | `BudgetCollectedSpans` | Candidate matches collected. A finite limit turns off a faster search path for some rules. |
 | `BudgetNormalizationBytes` | Bytes produced when text is normalized for matching. |
 
@@ -350,19 +352,24 @@ A scan that finishes reports what it used in `Result.Usage`, so you can
 choose budgets from real inputs.
 
 A budget applies to one scan; if you split one file into many scans, add
-your own total limits. See
-[Resource limits](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/resource-limits.md)
-for how budgets behave in the engine.
+your own total limits. See [Scan
+budgets](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/resource-limits.md#scan-budgets)
+for what each budget counts and how budgets behave in the engine.
 
 ## Errors
 
 | Error | When |
 | --- | --- |
-| `*ConfigError` | `New` could not load the configuration (`KindConfig`), or a rule ID does not exist or `WithRules` names more than 4,096 IDs (`KindRuleSelection`). `Kind` is a `ConfigErrorKind`. `Message` is the full message from the engine and can quote configuration text. |
+| `*ConfigError` | `New` could not load the configuration (`ConfigLoad`), or a rule ID does not exist or `WithRules` names more than 4,096 IDs (`ConfigRuleSelection`). `Kind` is a `ConfigErrorKind`. `Message` is the full message from the engine and can quote configuration text. |
 | `*IncompleteError` | A scan stopped early. `Termination` says why: `TerminationCancelled`, `TerminationDeadline`, `TerminationBudget` or `TerminationOther`. For a budget, `Budget`, `Limit`, `Consumed` and `Requested` say which budget ran out, its limit, what the scan used and what the next step asked for. `Usage` is what the scan used. |
 | `*InputTooLargeError` | The input is longer than the input limit. `Size` is the input length and `Limit` the limit, both in bytes. It wraps `ErrInputTooLarge`, so `errors.Is(err, rustleaks.ErrInputTooLarge)` is true. |
 | `ErrClosed` | The engine is closed, or the process is a child that a fork made from a process with engines. |
+| `ErrInvalidOption` | An option has a bad value, such as a negative decode depth or a path over 32,768 bytes. `New` or the scan returns it before the library runs. The message names the option and the value. |
 | `*LibraryError` | The native library failed. `Kind`, a `LibraryErrorKind`, says how: `LibraryLoad` (it could not be found, extracted or loaded, or lacks an export), `LibraryVersion` (its version or ABI number differs from the package), `LibraryEngine` (it could not build or use an engine, for example because a thread could not start) or `LibraryPanic` (it caught an internal panic). |
+
+A `*LibraryError` of kind `LibraryLoad` or `LibraryVersion` comes from the
+first call that loads the library, and the next call tries to load it
+again.
 
 A scan stopped by its context gives an error where
 `errors.Is(err, context.Canceled)` or
@@ -428,8 +435,9 @@ break that ends the line before it.
 Use `SecretRange` and `MatchRange`, not lines and columns, if you change the
 scanned bytes. Do not guess a range whose `OK` is false.
 
-Findings of one scan whose lines are equal share one `Line` string, so many
-findings on one long line do not copy it many times.
+Findings of one scan whose lines are equal and shorter than 4,096 bytes
+share one `Line` string, and findings on one longer line usually do too,
+so many findings on one long line do not copy it many times.
 
 ## Safe logging
 
@@ -503,7 +511,7 @@ On Linux and macOS the library is linked into the program, and
 
 ## Rules for correct use
 
-- Build one `Engine` and reuse it. `New` prepares rule matchers and indexes.
+- Build one `Engine` and reuse it.
 - Call `Close` when you are done with an engine.
 - An error means no findings. Do not use the `Result` of a call that
   returned an error.
@@ -524,22 +532,13 @@ lists the changes of each version.
 
 ## Contributing
 
-The package is developed in
-[`bindings/go/`](https://github.com/joshgarnett/rustleaks/tree/main/bindings/go)
-of [joshgarnett/rustleaks](https://github.com/joshgarnett/rustleaks). The
-repository joshgarnett/rustleaks-go is a copy that the Rustleaks release
-workflow writes. Open issues and pull requests in joshgarnett/rustleaks and
+Open issues and pull requests in
+[joshgarnett/rustleaks](https://github.com/joshgarnett/rustleaks) and
 follow its
 [CONTRIBUTING.md](https://github.com/joshgarnett/rustleaks/blob/main/CONTRIBUTING.md).
 Report security problems as its
 [security policy](https://github.com/joshgarnett/rustleaks/blob/main/SECURITY.md)
 describes.
-
-In a checkout of joshgarnett/rustleaks, run the package tests with:
-
-```sh
-just test-go
-```
 
 ## License
 
@@ -547,8 +546,8 @@ The package is under the MIT license; see `LICENSE` and `NOTICE`. Each
 `lib/` module has the same two files and `THIRD_PARTY_NOTICES.txt`. That
 file lists the third-party components of the module's native library, such
 as the Rust crates, the Rust standard library and, on Windows, the
-Microsoft C runtime, with their license and notice texts. Those texts include the
-Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD and Unicode licenses. A
-program that you distribute with the package contains the native library
-of its system, so include that module's notices with it. `go mod vendor`
-copies `THIRD_PARTY_NOTICES.txt` into `vendor/`.
+Microsoft C runtime, with their license and notice texts. Those texts
+include the Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD and Unicode
+licenses. A program that you distribute with the package contains the
+native library of its system, so include that module's notices with it.
+`go mod vendor` copies `THIRD_PARTY_NOTICES.txt` into `vendor/`.

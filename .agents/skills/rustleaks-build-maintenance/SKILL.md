@@ -14,11 +14,13 @@ the metadata, package, and named-tooling interface.
 
 - Keep first-party Cargo members, Bazel packages, feature profiles, tests,
   assets, and dependencies represented in both graphs.
-- Keep `rustleaks-core` free of source, report, CLI, archive, Git, async,
-  parallel, native-library, and C or C++ build requirements in its default
-  graph.
-- Keep all eight declared Rust targets explicit. Cross-build success is not
-  native runtime support.
+- Keep the crate boundaries in [Design
+  rules](../../../docs/dev/architecture.md#design-rules) and
+  [Crates](../../../docs/dev/architecture.md#crates). The default graph of
+  `rustleaks-core` has no C or C++ build step.
+- Keep all eight declared Rust targets explicit.
+  [Platforms](../../../docs/dev/testing.md#platforms) says what a cross build
+  proves.
 - Treat the workspace, four fuzz-workspace, crate-universe and Bazel module
   lockfiles as one reviewed boundary. Never hand-edit generated lock entries.
 - Keep Just recipes small and cross-platform. Put nontrivial logic in tested
@@ -27,45 +29,37 @@ the metadata, package, and named-tooling interface.
 Dependency, toolchain and `rules_rust` changes are listed under [Approval
 boundaries](../../../AGENTS.md#approval-boundaries) and need maintainer
 approval before the edit. The crate-universe dependency input counts as a
-dependency change. Ordinary first-party Bazel target and feature
-maintenance needs no approval, but it must keep and check the graph
-contract.
-Use only this public regeneration command after approval:
+dependency change. Ordinary first-party Bazel target and feature maintenance
+needs no approval, but it must keep and check the graph contract. After
+approval, regenerate the lockfiles only with:
 
 ```sh
 just deps-repin
 ```
 
-Review every changed lockfile, including the four fuzz workspaces, dependency source and license changes, build
-scripts, native links, unsafe inventory, MSRV, and target-specific selection.
-Do not use an unlocked Cargo command to mask a Bazel or lock error.
+Review every changed lockfile, including the four fuzz workspaces. Check
+dependency sources, licenses, build scripts, native links, the unsafe
+inventory, the MSRV and target-specific selection. Do not use an unlocked
+Cargo command to hide a Bazel or lock error.
+
+## Dependabot pull requests
+
+A Dependabot pull request is a dependency update, so it needs approval like
+any other. It changes only `Cargo.lock`, `MODULE.bazel`,
+`rust-toolchain.toml` or a workflow, and its checks fail until the files
+generated from them follow. After approval, on its branch or a new one, run
+`just deps-repin`, `cargo xtask release-artifact notices` and, for a crate
+update, `cargo xtask generate vet-inventory`. Commit the results with the
+update. Dependabot does not cover the four fuzz lockfiles; check whether the
+same update applies to them.
 
 ## Refresh pinned tools and downloads
 
-The pins and the approval rule are in [Pinned tools and
-downloads](../../../docs/dev/dependencies.md#pinned-tools-and-downloads).
+[Refreshing pins](../../../docs/dev/dependencies.md#refreshing-pins) has the
+procedure. Every pin change, including a bump of an existing pin, needs
+maintainer approval first.
 
-1. Run `cargo xtask pins check`. It lists dead URLs, failures and newer
-   releases, and changes nothing.
-2. Ask the maintainer once to approve every pin change, listed together.
-   A bump of an existing pin needs approval too.
-3. Change the pins in one pull request. Take each hash from the upstream
-   checksum source: `SHASUMS256.txt` of the Node release, the go.dev JSON
-   (`https://go.dev/dl/?mode=json`), the npm `dist.integrity` field, the
-   `SHA256SUMS` file of the python-build-standalone release, the `.sha256`
-   files of the Bazelisk release. Alpine publishes no file hash, so hash
-   the `.apk` downloaded over HTTPS from `dl-cdn.alpinelinux.org`.
-4. Change every copy of a version, such as the Bazelisk hashes in
-   `crates/xtask/src/workflows.rs` or the nightly date in the xtask
-   constants. Change the CPython aarch64 musl override with `rules_python`.
-5. Run `just deps-repin` when a Bazel module changed. Run
-   `cargo xtask release-artifact notices` when `MODULE.bazel`, `.bazelrc`
-   or another input that it binds changed.
-6. Run `cargo xtask pins check`, `just ci` and `just security`. A Node or
-   Alpine change also needs the musl lanes, which run every Node test with
-   the pinned Alpine libraries.
-
-## Validate
+## Check
 
 Start with the affected Bazel package and contract checks. Inspect the public
 interface and resolved metadata with:

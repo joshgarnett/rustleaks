@@ -15,6 +15,11 @@
 //!   the pool thread itself, which has an 8 MiB stack.
 //! - No static object has a destructor and nothing registers an exit
 //!   handler, so an exit with scans in flight has nothing to tear down.
+//! - Node calls each native function, such as `engine_new` or `scan`, with
+//!   the `env` and `info` of a call of that function, on the thread of that
+//!   environment. That is the safety contract of each of them. Only the
+//!   callbacks with another contract, such as `finalize`, `execute` and
+//!   `complete`, have a `# Safety` section.
 
 use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
@@ -33,13 +38,11 @@ use super::sys::{
     napi_callback_info, napi_deferred, napi_env, napi_property_descriptor, napi_status,
     napi_type_tag, napi_value, napi_valuetype,
 };
-use crate::abi::{
-    ERROR_CLOSED, ERROR_ENGINE, ERROR_INPUT_TOO_LARGE, ERROR_INVALID_ARGUMENT,
-    ERROR_RULE_SELECTION, UNLIMITED,
-};
+use crate::abi::{ERROR_CLOSED, ERROR_ENGINE, ERROR_INVALID_ARGUMENT, UNLIMITED};
 use crate::cancel::CancelHandle;
-use crate::handles::{EngineHandle, FfiError, Options, PreparedScan, check_path_len};
-use rustleaks_core::config::CompiledConfig;
+use crate::handles::{
+    EngineHandle, FfiError, Options, PreparedScan, check_input_size, check_path_len,
+};
 
 /// The Node-API version that the addon declares.
 const NAPI_VERSION: i32 = 8;
@@ -205,6 +208,8 @@ impl<'a> Env<'a> {
         }
         // SAFETY: Node initialized the first `written` bytes.
         unsafe { bytes.set_len(written) };
+        #[cfg(feature = "node-test-hooks")]
+        hooks::copied(written);
         Ok(bytes)
     }
 
@@ -291,6 +296,8 @@ impl<'a> Env<'a> {
                 bytes.set_len(len);
             }
         }
+        #[cfg(feature = "node-test-hooks")]
+        hooks::copied(len);
         Ok(bytes)
     }
 
@@ -507,9 +514,9 @@ impl<'a> Env<'a> {
         self.clear_exception();
     }
 
-    /// A new external value that owns `value`, tagged with `tag`. Its
-    /// finalizer drops `value`.
-    fn external<T: 'static>(self, tag: &napi_type_tag, value: T) -> Outcome<napi_value> {
+    /// A new external value that owns `value`, tagged with the tag of `T`.
+    /// Its finalizer drops `value`. It is the only place that tags a value.
+    fn external<T: Handle>(self, value: T) -> Outcome<napi_value> {
         let data = Box::into_raw(Box::new(value));
         let mut external = ptr::null_mut();
         // SAFETY: `data` is a box that the finalizer takes back exactly once.
@@ -527,30 +534,28 @@ impl<'a> Env<'a> {
             drop(unsafe { Box::from_raw(data) });
             return Err(Failure::napi("napi_create_external", status));
         }
+        let tag = tag::<T>();
         // SAFETY: `external` is a new value without a tag. `tag` is valid for
         // this call; Node copies it.
-        let status = unsafe { sys::napi_type_tag_object(self.raw, external, ptr::from_ref(tag)) };
+        let status = unsafe { sys::napi_type_tag_object(self.raw, external, &raw const tag) };
         check("napi_type_tag_object", status)?;
         Ok(external)
     }
 
-    /// The object that an external of kind `tag` owns. A value of another
-    /// kind, or one that this addon did not make, is rejected before use.
-    fn handle<T: 'static>(
-        self,
-        value: napi_value,
-        tag: &napi_type_tag,
-        what: &str,
-    ) -> Outcome<&'a T> {
-        let wrong = || Failure::invalid(format!("{what} is not a rustleaks {what} handle"));
+    /// The `T` that a handle argument owns. A value that is not a handle of
+    /// `T` from this image of the addon is rejected before use.
+    fn handle<T: Handle>(self, value: napi_value) -> Outcome<&'a T> {
+        let wrong =
+            || Failure::invalid(format!("{} is not a rustleaks {} handle", T::NAME, T::NAME));
         if self.type_of(value)? != NAPI_EXTERNAL {
             return Err(wrong());
         }
+        let tag = tag::<T>();
         let mut tagged = false;
         // SAFETY: `value` is an external of this callback, and `tag` is
         // valid for this call. Node only reads it during the check.
         let status = unsafe {
-            sys::napi_check_object_type_tag(self.raw, value, ptr::from_ref(tag), &raw mut tagged)
+            sys::napi_check_object_type_tag(self.raw, value, &raw const tag, &raw mut tagged)
         };
         check("napi_check_object_type_tag", status)?;
         if !tagged {
@@ -564,10 +569,14 @@ impl<'a> Env<'a> {
         if data.is_null() {
             return Err(wrong());
         }
-        // SAFETY: only `external::<T>` tags a value with the tag of `T`, so
-        // `data` is the box of a `T`. The value is an argument of this
-        // callback, so it is alive and its finalizer has not run, and the
-        // reference does not outlive the callback.
+        // SAFETY: the value has the tag of `T`. Only `external::<T>` gives a
+        // value that tag in this image: `external` is the only place that
+        // tags a value, and the tags of two handle types of one image differ
+        // in `Handle::KIND`. A value from another image of the addon has a
+        // tag that hashes that image's address instead. So `data` is the box
+        // of a `T` that `external::<T>` made. The value is an argument of
+        // this callback, so it is alive and its finalizer has not run, and
+        // the reference does not outlive the callback.
         Ok(unsafe { &*data })
     }
 }
@@ -582,6 +591,11 @@ fn allocate(len: usize) -> Outcome<Vec<u8>> {
 }
 
 /// The finalizer of an external made by [`Env::external`].
+///
+/// # Safety
+///
+/// Node calls it once, with the data of an external that `Env::external`
+/// made for a `T`, after the external is gone.
 unsafe extern "C" fn finalize<T>(_env: napi_env, data: *mut c_void, _hint: *mut c_void) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: `data` is the box that `Env::external` gave Node, and
@@ -596,12 +610,13 @@ struct Deferred(napi_deferred);
 /// A byte whose address differs between loaded images of the addon.
 static IMAGE: u8 = 0;
 
-/// Type tags of the handle kinds: a hash of the kind, the version, the
-/// native contract and the address of [`IMAGE`]. A handle of another build
-/// of the addon, such as the test addon, or of another copy of the same
-/// file is rejected, since its boxes may have another layout and belong to
-/// another image.
-fn tag(kind: &str) -> napi_type_tag {
+/// The type tag of the handles of `T`: a hash of the version, the native
+/// contract and the address of [`IMAGE`], with `T::KIND` in the high half.
+/// A handle of another build of the addon, such as the test addon, or of
+/// another copy of the same file is rejected, since its boxes may have
+/// another layout and belong to another image. The tags of two handle types
+/// of one image differ exactly, because their kinds differ.
+fn tag<T: Handle>() -> napi_type_tag {
     fn fnv(seed: u64, parts: &[&[u8]]) -> u64 {
         let mut hash = seed;
         for byte in parts.iter().flat_map(|part| part.iter()) {
@@ -612,18 +627,43 @@ fn tag(kind: &str) -> napi_type_tag {
     }
     let abi = NATIVE_ABI.to_le_bytes();
     let image = (&raw const IMAGE).addr().to_le_bytes();
-    let parts: [&[u8]; 5] = [
-        b"rustleaks-node",
-        kind.as_bytes(),
-        VERSION.as_bytes(),
-        &abi,
-        &image,
-    ];
+    let parts: [&[u8]; 4] = [b"rustleaks-node", VERSION.as_bytes(), &abi, &image];
     napi_type_tag {
         lower: fnv(0xcbf2_9ce4_8422_2325, &parts),
-        upper: fnv(0x6c62_272e_07bb_0142, &parts),
+        upper: fnv(0x6c62_272e_07bb_0142, &parts) ^ T::KIND,
     }
 }
+
+/// A type that a handle owns.
+trait Handle: 'static {
+    /// The number that [`tag`] puts in the tag of the handles of this type.
+    /// No two handle types have the same one.
+    const KIND: u64;
+    /// The handle name, for messages.
+    const NAME: &'static str;
+}
+
+impl Handle for EngineSlot {
+    const KIND: u64 = 1;
+    const NAME: &'static str = "engine";
+}
+
+impl Handle for InputSlot {
+    const KIND: u64 = 2;
+    const NAME: &'static str = "input";
+}
+
+impl Handle for CancelHandle {
+    const KIND: u64 = 3;
+    const NAME: &'static str = "cancel";
+}
+
+const _: () = assert!(
+    EngineSlot::KIND != InputSlot::KIND
+        && EngineSlot::KIND != CancelHandle::KIND
+        && InputSlot::KIND != CancelHandle::KIND,
+    "two handle types have the same kind"
+);
 
 /// The object behind an engine handle. It lives on the JavaScript thread;
 /// scans hold their own reference to the engine.
@@ -729,6 +769,11 @@ fn run_on_pool<T: Task>(task: &mut T) {
 }
 
 /// The execute callback, on a pool thread.
+///
+/// # Safety
+///
+/// Node calls it once, on a pool thread, with the job that `queue` made
+/// for this `T`.
 unsafe extern "C" fn execute<T: Task>(_env: napi_env, data: *mut c_void) {
     // SAFETY: `data` is the job that `queue` made for this callback type.
     // Between queueing and `complete` the JavaScript thread does not touch
@@ -741,6 +786,12 @@ unsafe extern "C" fn execute<T: Task>(_env: napi_env, data: *mut c_void) {
 /// The complete callback, on the JavaScript thread. It settles the Promise
 /// and deletes the work, once. When the environment is closing, Node calls
 /// can fail; the job is freed all the same.
+///
+/// # Safety
+///
+/// Node calls it once, on the thread of `env`, with the job that `queue`
+/// made for this `T`, after `execute` returned or when the work was
+/// cancelled.
 unsafe extern "C" fn complete<T: Task>(env: napi_env, status: napi_status, data: *mut c_void) {
     // SAFETY: `data` is the job that `queue` made. `execute` has returned,
     // or never ran when the work was cancelled, and Node calls this
@@ -801,7 +852,7 @@ impl Task for BuildTask {
             max_result_bytes: self.max_result_bytes,
             engine: RefCell::new(Some(Arc::new(engine))),
         };
-        env.external(&tag("engine"), slot)
+        env.external(slot)
     }
 }
 
@@ -942,15 +993,11 @@ unsafe extern "C" fn engine_new(env: napi_env, info: napi_callback_info) -> napi
             }
             for id in ids {
                 let id = env.string(id, "each rule ID")?;
-                options.add_rule_id(&id).map_err(|_| {
-                    Failure::new(
-                        ERROR_RULE_SELECTION,
-                        format!(
-                            "more than {} rule IDs are selected",
-                            CompiledConfig::MAX_SELECTED_RULES
-                        ),
-                    )
-                })?;
+                // Node-API writes a string as UTF-8, so the UTF-8 check of
+                // `add_rule_id` does not fail here.
+                options
+                    .add_rule_id(&id)
+                    .map_err(|status| Failure::new(status, "a rule ID is not UTF-8"))?;
             }
         }
         Ok(Start::Queue(BuildTask {
@@ -964,7 +1011,7 @@ unsafe extern "C" fn engine_new(env: napi_env, info: napi_callback_info) -> napi
 /// `engineInfo(engine)`: workers, limits and rules.
 unsafe extern "C" fn engine_info(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [engine]| {
-        let slot: &EngineSlot = env.handle(engine, &tag("engine"), "engine")?;
+        let slot: &EngineSlot = env.handle(engine)?;
         let engine = slot.engine()?;
         let result = env.object()?;
         #[expect(clippy::cast_precision_loss, reason = "at most 256 workers")]
@@ -1009,7 +1056,7 @@ unsafe extern "C" fn engine_info(env: napi_env, info: napi_callback_info) -> nap
 /// the pool once no scan holds it.
 unsafe extern "C" fn engine_close(env: napi_env, info: napi_callback_info) -> napi_value {
     promise_entry::<1, CloseTask>(env, info, |env, [engine]| {
-        let slot: &EngineSlot = env.handle(engine, &tag("engine"), "engine")?;
+        let slot: &EngineSlot = env.handle(engine)?;
         let taken = slot.engine.borrow_mut().take();
         Ok(match taken {
             Some(engine) => Start::Queue(CloseTask {
@@ -1024,14 +1071,14 @@ unsafe extern "C" fn engine_close(env: napi_env, info: napi_callback_info) -> na
 unsafe extern "C" fn input_new(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [bytes]| {
         let bytes = env.bytes(bytes, "input")?;
-        env.external(&tag("input"), InputSlot(RefCell::new(Some(bytes))))
+        env.external(InputSlot(RefCell::new(Some(bytes))))
     })
 }
 
 /// `inputFree(input)`: drops the copy of an input that no scan took.
 unsafe extern "C" fn input_free(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [input]| {
-        let slot: &InputSlot = env.handle(input, &tag("input"), "input")?;
+        let slot: &InputSlot = env.handle(input)?;
         drop(slot.0.borrow_mut().take());
         env.undefined()
     })
@@ -1039,15 +1086,13 @@ unsafe extern "C" fn input_free(env: napi_env, info: napi_callback_info) -> napi
 
 /// `cancelNew()`: a new cancel handle.
 unsafe extern "C" fn cancel_new(env: napi_env, info: napi_callback_info) -> napi_value {
-    sync_entry::<0>(env, info, |env, []| {
-        env.external(&tag("cancel"), CancelHandle::default())
-    })
+    sync_entry::<0>(env, info, |env, []| env.external(CancelHandle::default()))
 }
 
 /// `cancelSet(cancel)`: sets the flag of a cancel handle.
 unsafe extern "C" fn cancel_set(env: napi_env, info: napi_callback_info) -> napi_value {
     sync_entry::<1>(env, info, |env, [cancel]| {
-        let cancel: &CancelHandle = env.handle(cancel, &tag("cancel"), "cancel")?;
+        let cancel: &CancelHandle = env.handle(cancel)?;
         cancel.set();
         env.undefined()
     })
@@ -1061,7 +1106,7 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
         env,
         info,
         |env, [engine, input, path, overrides, cancel, ms_left]| {
-            let slot: &EngineSlot = env.handle(engine, &tag("engine"), "engine")?;
+            let slot: &EngineSlot = env.handle(engine)?;
             // A path is a string or the bytes of a Uint8Array. Its length
             // is checked before a long path is copied.
             let path = match env.type_of(path)? {
@@ -1082,7 +1127,7 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
             let cancel = if env.is_undefined(cancel)? {
                 None
             } else {
-                let cancel: &CancelHandle = env.handle(cancel, &tag("cancel"), "cancel")?;
+                let cancel: &CancelHandle = env.handle(cancel)?;
                 Some(cancel.flag())
             };
             let ms_left = match env.type_of(ms_left)? {
@@ -1099,7 +1144,7 @@ unsafe extern "C" fn scan(env: napi_env, info: napi_callback_info) -> napi_value
                 check_size(slot, len)?;
                 Input::Text(input, len)
             } else {
-                let input_slot: &InputSlot = env.handle(input, &tag("input"), "input")?;
+                let input_slot: &InputSlot = env.handle(input)?;
                 let len = input_slot
                     .0
                     .borrow()
@@ -1142,14 +1187,7 @@ enum Input<'a> {
 /// The input size check, with the limit that the engine had when it was
 /// built, so it also applies after close.
 fn check_size(slot: &EngineSlot, len: usize) -> Outcome<()> {
-    let max = slot.max_input_bytes;
-    if max != UNLIMITED && u64::try_from(len).unwrap_or(u64::MAX) > max {
-        return Err(Failure::new(
-            ERROR_INPUT_TOO_LARGE,
-            format!("input is {len} bytes, more than the limit of {max} bytes"),
-        ));
-    }
-    Ok(())
+    Ok(check_input_size(len, slot.max_input_bytes)?)
 }
 
 /// A method property.
@@ -1188,6 +1226,8 @@ fn register(env: Env<'_>, exports: napi_value) -> Outcome<napi_value> {
         method("scan\0", Some(scan)),
         #[cfg(feature = "node-test-hooks")]
         method("testPanic\0", Some(hooks::test_panic)),
+        #[cfg(feature = "node-test-hooks")]
+        method("testCopiedBytes\0", Some(hooks::test_copied_bytes)),
         constant("version\0", env.text(VERSION)?),
         constant("nativeAbi\0", env.double(f64::from(NATIVE_ABI))?),
         constant(
@@ -1207,7 +1247,7 @@ fn register(env: Env<'_>, exports: napi_value) -> Outcome<napi_value> {
 
 /// Declares the Node-API version of the addon.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn node_api_module_get_api_version_v1() -> i32 {
+pub extern "C" fn node_api_module_get_api_version_v1() -> i32 {
     NAPI_VERSION
 }
 
@@ -1249,11 +1289,13 @@ pub unsafe extern "C" fn napi_register_module_v1(env: napi_env, exports: napi_va
     .unwrap_or(ptr::null_mut())
 }
 
-/// Test hooks that make a callback panic. They exist only in the test
-/// addon, which the `node-test-hooks` feature builds; the shipped addon
-/// has no `testPanic` function and none of these checks.
+/// Test hooks that make a callback panic, and a count of the bytes copied
+/// out of JavaScript values. They exist only in the test addon, which the
+/// `node-test-hooks` feature builds; the shipped addon has no `testPanic`
+/// or `testCopiedBytes` function and none of these checks.
 #[cfg(feature = "node-test-hooks")]
 mod hooks {
+    use std::cell::Cell;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::{Outcome, sync_entry};
@@ -1281,6 +1323,32 @@ mod hooks {
         {
             panic!("rustleaks test hook panic at point {point}");
         }
+    }
+
+    thread_local! {
+        /// Bytes that this thread copied out of JavaScript strings and
+        /// typed arrays.
+        static COPIED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Counts `len` bytes copied out of a JavaScript value.
+    pub(super) fn copied(len: usize) {
+        COPIED.with(|copied| copied.set(copied.get().saturating_add(len)));
+    }
+
+    /// `testCopiedBytes()`: the bytes that this thread copied out of
+    /// JavaScript strings and typed arrays so far.
+    pub(super) unsafe extern "C" fn test_copied_bytes(
+        env: napi_env,
+        info: napi_callback_info,
+    ) -> napi_value {
+        sync_entry::<0>(env, info, |env, []| -> Outcome<napi_value> {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "tests copy far less than 2^53 bytes"
+            )]
+            env.double(COPIED.with(Cell::get) as f64)
+        })
     }
 
     /// `testPanic(point)`: arms one hook point, or 0 to disarm.

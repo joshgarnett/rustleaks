@@ -117,7 +117,7 @@ class GilTest(unittest.TestCase):
         if slow.error is not None:
             self.assertIsInstance(slow.error, rustleaks.ScanCancelledError)
         else:
-            self.assertIsInstance(slow.value, list)
+            self.assertIsInstance(slow.value, tuple)
 
 
 class CancelAndTimeoutTest(unittest.TestCase):

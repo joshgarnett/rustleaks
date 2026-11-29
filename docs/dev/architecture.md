@@ -8,15 +8,18 @@ between them, and where to make common changes. For using the library, see
 
 - Detection is synchronous and works on bytes in memory. The engine reads no
   files, uses no async runtime, writes no logs and keeps no process-wide
-  state. It can start and join a compiler thread with a 32 MiB stack for
-  complex patterns; see [Regex compilation](engine-internals.md#regex-compilation-and-caches).
-  Other patterns are checked
-  on the thread that loads the configuration and compiled on the thread
-  that runs the first search.
+  state.
+- Detection starts no thread, with one exception. A pattern with more than
+  200 opening parentheses compiles on a new thread with a 32 MiB stack, which
+  the engine joins before the call returns; see [Regex
+  compilation](engine-internals.md#regex-compilation-and-caches). Other
+  patterns are checked on the thread that loads the configuration and
+  compiled on the thread that runs the first search.
 - An `Engine` is immutable, `Send` and `Sync`. Callers decide how to share it
   and how to schedule scans.
-- `rustleaks-core` does not depend on archives, Git, reports, the CLI, async
-  runtimes or native libraries. It works on bytes. Two conveniences read
+- `rustleaks-core` does not depend on the other Rustleaks crates, archives,
+  Git, reports, the CLI, async or parallel runtimes, or native libraries. It
+  works on bytes. Two conveniences read
   files: `Baseline::load_go_json(path)` and `config::FileSystemResolver`,
   which reads configuration files named by `[extend] path`. Callers that
   read their own input, such as the CLI, pass bytes instead.
@@ -42,11 +45,17 @@ between them, and where to make common changes. For using the library, see
 | `xtask` | Repository checks, generators, release, security, fuzz and performance tools | No |
 | `rustleaks-bzip2`, `rustleaks-rar-codec`, `rustleaks-sevenz` | Safe forks of archive decoders, used only by `rustleaks-sources` (and `rustleaks-sevenz` uses `rustleaks-bzip2`) | No |
 
-Dependencies point one way: `rustleaks-sources` and `rustleaks-report` depend
-on `rustleaks-core`, `rustleaks-cli` depends on all three, and `rustleaks-ffi`
-depends only on `rustleaks-core`. Nothing depends on `rustleaks-cli`,
-`rustleaks-ffi`, `rustleaks-eval` or `xtask`, so `rustleaks-core` never
-builds the unsafe code of the C ABI or the addon.
+Dependencies point one way:
+
+- `rustleaks-sources` and `rustleaks-report` depend on `rustleaks-core`.
+- `rustleaks-cli` and `rustleaks-eval` depend on all three.
+- `rustleaks-ffi` depends only on `rustleaks-core`.
+- `xtask` depends on no other Rustleaks crate.
+
+Nothing depends on `rustleaks-cli`, `rustleaks-ffi`, `rustleaks-eval` or
+`xtask`, so `rustleaks-core` never builds the unsafe code of the C ABI or the
+addon. `just security` checks that the normal dependency graph of
+`rustleaks-core` holds no other Rustleaks crate.
 
 The archive decoders sit behind the `archives` feature of
 `rustleaks-sources`. No decoder type crosses the source API, and no decoder
@@ -142,6 +151,25 @@ ABI, and a unit test checks it against the exports. The ABI is private: a
 wrapper ships with a library of the same version and checks the exact ABI
 number.
 
+### Go and Python packages
+
+The Go package in `bindings/go/` and the Python package in
+`bindings/python/` call the C ABI. Each checks the ABI number of the library
+it loads.
+
+- Go: `call_cgo.go` calls the static library through cgo on Linux and
+  macOS, and `call_windows.go` loads the DLL with `syscall` on Windows. The
+  package keeps its own copy of the header in `bindings/go/rustleaks.h`.
+  `abi.go` holds the ABI number, and `library.go` loads the library once and
+  checks it. The public API is in `engine.go`,
+  `options.go`, `finding.go` and `errors.go`.
+- Python: `src/rustleaks/_native.py` declares every export and struct with
+  `ctypes` and holds the ABI number. The public API is in `_engine.py`,
+  `_types.py` and `_errors.py`, and `__init__.py` exports it.
+
+See [Using Rustleaks from Go](../user/go.md) and [Using Rustleaks from
+Python](../user/python.md).
+
 ### Node addon
 
 The Node package has two parts. The TypeScript code in `bindings/node/src/`
@@ -223,10 +251,19 @@ identify the product.
    in `handles.rs`.
 2. Declare it in `crates/rustleaks-ffi/include/rustleaks.h`. The header
    test fails until the names, parameter types, constants and struct layouts
-   match.
-3. Raise `ABI_VERSION` when a function, a layout or the meaning of a value
-   changes.
-4. Add unit tests, extend the fuzz harness in `harness.rs` and, for a
+   match. Copy the header to `bindings/go/rustleaks.h`; a Go test fails
+   while the two differ.
+3. Raise `ABI_VERSION` in `abi.rs` when a function, a layout or the meaning
+   of a value changes. Raise the same number in `abiVersion` in
+   `bindings/go/abi.go` and `ABI_VERSION` in
+   `bindings/python/src/rustleaks/_native.py`.
+4. Use the change in the Go and Python packages. In Go, add a line for each
+   new field or constant to the compile-time checks in
+   `bindings/go/call_cgo.go`, and each new constant to `headerConstants` in
+   `bindings/go/abi_test.go`. Declare a new export or field in `_native.py`.
+   The Node addon is built from the same crate and
+   may export these functions, but the Node package does not call them.
+5. Add unit tests, extend the fuzz harness in `harness.rs` and, for a
    behavior that every binding must share, add a case to
    [`testdata/bindings/`](../../testdata/bindings/README.md).
 
@@ -237,11 +274,12 @@ identify the product.
    the slots, and the slot rules in `src/node/harness.rs` check them for
    the `node_options` fuzz target.
 2. A new native function goes in `register` in `src/node/glue.rs` and in
-   the `Addon` interface in `bindings/node/src/loader.ts`. A new Node-API
-   function goes in the `node_api!` block of `src/node/sys.rs` and in
-   `node_api.bzl`; a unit test checks that both name the same functions,
-   and `node_api_signature_test` checks the signature against the Node
-   headers.
+   the `Addon` interface in `bindings/node/src/loader.ts`. A new or changed
+   native function, or a change to its arguments, raises `NATIVE_ABI` in
+   both files. A new Node-API function goes in the `node_api!` block of
+   `src/node/sys.rs` and in `node_api.bzl`; a unit test checks that both
+   name the same functions, and `node_api_signature_test` checks the
+   signature against the Node headers.
 3. A change to the result buffer changes `src/node/pack.rs`, the layout
    reader in `src/node/harness.rs` and `bindings/node/src/result.ts`
    together and raises `FORMAT_VERSION` and `RESULT_FORMAT`.

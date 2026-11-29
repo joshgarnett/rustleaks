@@ -489,6 +489,12 @@ pub(crate) mod reference {
         b"\xfe\xff",
     ];
 
+    /// The digit and exponent rules of `go_float32`, written with a growing
+    /// `String` instead of fixed buffers. The tests that compare the two check
+    /// that the fixed buffers are large enough and written in full. They do
+    /// not check the Go format, because both use the same rules:
+    /// `float32_format_uses_go_json_cutoffs_and_sign` checks that with
+    /// hand-written values.
     pub(crate) fn allocating_go_float32(value: f32) -> String {
         if value == 0.0 {
             return if value.is_sign_negative() {
@@ -1001,6 +1007,11 @@ mod tests {
         assert_eq!(go_float32(3.5), "3.5");
         assert_eq!(go_float32(1e-6_f32), "0.000001");
         assert_eq!(go_float32(1e21_f32), "1e+21");
+        assert_eq!(go_float32(-1e21_f32), "-1e+21");
+        assert_eq!(go_float32(1e20_f32), "100000000000000000000");
+        assert_eq!(go_float32(0.000_123_f32), "0.000123");
+        assert_eq!(go_float32(-1.5e-7_f32), "-1.5e-7");
+        assert_eq!(go_float32(f32::MIN_POSITIVE), "1.1754944e-38");
         assert_eq!(go_float32(f32::from_bits(1)), "1e-45");
         assert_eq!(go_float32(f32::MAX), "3.4028235e+38");
         assert_eq!(go_float32(16_777_216.0), "16777216");

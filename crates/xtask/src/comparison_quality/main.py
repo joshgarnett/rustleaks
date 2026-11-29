@@ -156,12 +156,20 @@ def self_test_generator(root, source_root):
     else:
         raise QualityError('the generator replaced an existing corpus without --force')
     if source_root is not None:
-        try:
-            resolve_outside(Path(source_root) / 'cache', source_root, 'output folder')
-        except QualityError:
-            pass
-        else:
-            raise QualityError('an output folder inside the source checkout was accepted')
+        checkout = Path(source_root).resolve()
+        link = root / 'checkout-link'
+        os.symlink(checkout, link)
+        # The swapped spelling names the checkout only on a case-insensitive
+        # file system, so it is checked only when it exists.
+        swapped = Path(str(checkout).swapcase())
+        for inside in (checkout, link, swapped):
+            if not inside.exists():
+                continue
+            try:
+                resolve_outside(inside / 'cache', source_root, 'output folder')
+            except QualityError:
+                continue
+            raise QualityError(f'an output folder inside the source checkout was accepted: {inside}')
     # A changed byte must fail the label check.
     path = next((first / 'tree').rglob('*.env'), None) or next(p for p in (first / 'tree').rglob('*') if p.is_file())
     data = bytearray(path.read_bytes())

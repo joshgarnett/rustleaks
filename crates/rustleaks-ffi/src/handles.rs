@@ -13,16 +13,17 @@ use crate::abi::{
     BASE64_COMPATIBLE, BASE64_EXTENDED, BUDGET_COLLECTED_SPANS, BUDGET_DECODED_BYTES,
     BUDGET_FINDING_PAYLOAD_BYTES, BUDGET_FINDING_RECORDS, BUDGET_NONE, BUDGET_NORMALIZATION_BYTES,
     BUDGET_WORK_UNITS, Bytes, ERROR_CONFIG, ERROR_ENGINE, ERROR_INPUT_TOO_LARGE,
-    ERROR_INVALID_ARGUMENT, ERROR_PANIC, ERROR_RULE_SELECTION, FindingView, MAX_WORKERS,
-    OPTION_ALLOW_COMMENTS, OPTION_BASE64_MODE, OPTION_DECODE_DEPTH, OPTION_MAX_COLLECTED_SPANS,
-    OPTION_MAX_DECODED_BYTES, OPTION_MAX_FINDING_PAYLOAD_BYTES, OPTION_MAX_FINDING_RECORDS,
-    OPTION_MAX_INPUT_BYTES, OPTION_MAX_NORMALIZATION_BYTES, OPTION_MAX_WORK_UNITS,
-    OPTION_REDACTION_PERCENT, OPTION_SCAN_ON_CALLER_THREAD, OPTION_WORKERS, RuleView,
-    SCAN_SET_ALLOW_COMMENTS, SCAN_SET_BASE64_MODE, SCAN_SET_DEADLINE, SCAN_SET_DECODE_DEPTH,
-    SCAN_SET_MAX_COLLECTED_SPANS, SCAN_SET_MAX_DECODED_BYTES, SCAN_SET_MAX_FINDING_PAYLOAD_BYTES,
-    SCAN_SET_MAX_FINDING_RECORDS, SCAN_SET_MAX_NORMALIZATION_BYTES, SCAN_SET_MAX_WORK_UNITS,
-    SCAN_SET_REDACTION_PERCENT, StatusView, TERMINATION_BUDGET, TERMINATION_CANCELLED,
-    TERMINATION_COMPLETE, TERMINATION_DEADLINE, TERMINATION_OTHER, UNLIMITED,
+    ERROR_INVALID_ARGUMENT, ERROR_PANIC, ERROR_RULE_SELECTION, FindingView, MAX_PATH_BYTES,
+    MAX_WORKERS, OPTION_ALLOW_COMMENTS, OPTION_BASE64_MODE, OPTION_DECODE_DEPTH,
+    OPTION_MAX_COLLECTED_SPANS, OPTION_MAX_DECODED_BYTES, OPTION_MAX_FINDING_PAYLOAD_BYTES,
+    OPTION_MAX_FINDING_RECORDS, OPTION_MAX_INPUT_BYTES, OPTION_MAX_NORMALIZATION_BYTES,
+    OPTION_MAX_WORK_UNITS, OPTION_REDACTION_PERCENT, OPTION_SCAN_ON_CALLER_THREAD, OPTION_WORKERS,
+    RuleView, SCAN_SET_ALLOW_COMMENTS, SCAN_SET_BASE64_MODE, SCAN_SET_DEADLINE,
+    SCAN_SET_DECODE_DEPTH, SCAN_SET_MAX_COLLECTED_SPANS, SCAN_SET_MAX_DECODED_BYTES,
+    SCAN_SET_MAX_FINDING_PAYLOAD_BYTES, SCAN_SET_MAX_FINDING_RECORDS,
+    SCAN_SET_MAX_NORMALIZATION_BYTES, SCAN_SET_MAX_WORK_UNITS, SCAN_SET_REDACTION_PERCENT,
+    StatusView, TERMINATION_BUDGET, TERMINATION_CANCELLED, TERMINATION_COMPLETE,
+    TERMINATION_DEADLINE, TERMINATION_OTHER, UNLIMITED,
 };
 use crate::cancel::{CancelFlag, ScanSignal};
 use crate::threads::{ScanThreads, on_scan_stack};
@@ -31,8 +32,6 @@ use crate::threads::{ScanThreads, on_scan_stack};
 pub const DEFAULT_MAX_INPUT_BYTES: u64 = 10_000_000;
 /// Default finding record budget.
 pub const DEFAULT_MAX_FINDING_RECORDS: u64 = 100_000;
-/// The longest path a scan takes, in bytes. An empty path means no path.
-pub use crate::abi::MAX_PATH_BYTES;
 /// Most workers that the default count gives, as in the `rustleaks` command.
 const MAX_DEFAULT_WORKERS: usize = 12;
 /// Estimated search cache bytes that all workers of an engine keep together.
@@ -131,7 +130,7 @@ fn base64_mode(value: u64) -> Option<Base64Mode> {
 }
 
 /// Detection settings of one scan.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Detection {
     decode_depth: u64,
     base64_mode: Base64Mode,
@@ -152,7 +151,7 @@ impl Detection {
 }
 
 /// The settings behind a `rustleaks_options` handle.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Options {
     config: Option<Vec<u8>>,
     rule_ids: Option<Vec<String>>,
@@ -197,17 +196,20 @@ impl Options {
     /// Adds one rule ID to the selection. Without a selection, every rule
     /// of the configuration reports findings.
     ///
+    /// Core takes at most [`CompiledConfig::MAX_SELECTED_RULES`] IDs. With
+    /// more, the engine build fails with `ERROR_RULE_SELECTION` and the core
+    /// message. The options keep one ID past the limit, which is enough for
+    /// that, and drop the rest.
+    ///
     /// # Errors
     ///
-    /// Returns `ERROR_INVALID_ARGUMENT` when the ID is not UTF-8 or the
-    /// selection already holds the most IDs that core accepts.
+    /// Returns `ERROR_INVALID_ARGUMENT` when the ID is not UTF-8.
     pub fn add_rule_id(&mut self, bytes: &[u8]) -> Result<(), i32> {
         let id = std::str::from_utf8(bytes).map_err(|_| ERROR_INVALID_ARGUMENT)?;
         let ids = self.rule_ids.get_or_insert_with(Vec::new);
-        if ids.len() >= CompiledConfig::MAX_SELECTED_RULES {
-            return Err(ERROR_INVALID_ARGUMENT);
+        if ids.len() <= CompiledConfig::MAX_SELECTED_RULES {
+            ids.push(id.to_owned());
         }
-        ids.push(id.to_owned());
         Ok(())
     }
 
@@ -362,19 +364,28 @@ impl ScanRequest<'_> {
 ///
 /// The pointers point into strings that the same handle owns and never
 /// changes, and the views themselves are never changed after construction.
-#[derive(Debug, Default)]
+/// [`ViewList::of`] is the only constructor, and its callers promise this.
+#[derive(Debug)]
 struct ViewList(Box<[Bytes]>);
 
-// SAFETY: a `ViewList` only holds pointers into immutable bytes owned by the
-// handle that owns the list, and nothing writes through them. Moving it to
-// another thread moves no access rights that the owning handle lacks.
+// SAFETY: by the contract of `ViewList::of`, a `ViewList` only holds
+// pointers into immutable bytes owned by the handle that owns the list, and
+// nothing writes through them. Moving it to another thread moves no access
+// rights that the owning handle lacks.
 unsafe impl Send for ViewList {}
-// SAFETY: shared access only reads the pointer values; nothing writes the
-// views or the bytes they point to while the handle exists.
+// SAFETY: shared access only reads the pointer values; by the contract of
+// `ViewList::of`, nothing writes the views or the bytes they point to while
+// the handle exists.
 unsafe impl Sync for ViewList {}
 
 impl ViewList {
-    fn of<'a>(values: impl IntoIterator<Item = &'a [u8]>) -> Self {
+    /// Views of `values`. The lifetime of the slices is not kept.
+    ///
+    /// # Safety
+    ///
+    /// Every slice must be owned by the handle that will own the list, and
+    /// must not change, move or be freed while the list lives.
+    unsafe fn of<'a>(values: impl IntoIterator<Item = &'a [u8]>) -> Self {
         Self(values.into_iter().map(Bytes::of).collect())
     }
 
@@ -408,10 +419,15 @@ impl RuleEntry {
     fn new(id: &str, description: &str, tags: &[String], keywords: &[String]) -> Self {
         let tags = tags.to_vec();
         let keywords = keywords.to_vec();
-        // The views point into the heap buffers of these strings, which stay
-        // in place when the vectors and the entry move.
-        let tag_views = ViewList::of(tags.iter().map(String::as_bytes));
-        let keyword_views = ViewList::of(keywords.iter().map(String::as_bytes));
+        // SAFETY: the views point into the heap buffers of these strings,
+        // which the entry owns next to the views and never changes. The
+        // buffers stay in place when the vectors and the entry move.
+        let (tag_views, keyword_views) = unsafe {
+            (
+                ViewList::of(tags.iter().map(String::as_bytes)),
+                ViewList::of(keywords.iter().map(String::as_bytes)),
+            )
+        };
         Self {
             id: id.to_owned(),
             description: description.to_owned(),
@@ -733,7 +749,7 @@ impl EngineHandle {
         self.check_input_size(input.len())?;
         // The arguments are checked before the input is copied.
         let detection = request.apply(self.inner.detection)?;
-        let job = Self::job(input.to_vec(), request.path, detection, cancel, deadline);
+        let job = Self::job(copy_input(input), request.path, detection, cancel, deadline);
         match &self.threads {
             None => Ok(self.inner.run(job)),
             Some(threads) => threads.run(Arc::clone(&self.inner), job),
@@ -798,6 +814,14 @@ impl EngineHandle {
     }
 }
 
+/// The copy of a C caller's input that a scan owns. Unit tests count the
+/// bytes that each thread copies here.
+fn copy_input(input: &[u8]) -> Vec<u8> {
+    #[cfg(test)]
+    crate::tests::count_input_copy(input.len());
+    input.to_vec()
+}
+
 /// Checks a path against [`MAX_PATH_BYTES`].
 ///
 /// # Errors
@@ -823,7 +847,13 @@ pub fn check_path_len(len: usize) -> Result<(), FfiError> {
     Ok(())
 }
 
-fn check_input_size(len: usize, max: u64) -> Result<(), FfiError> {
+/// Checks `len` against the inclusive input limit `max`, which can be
+/// `UNLIMITED`.
+///
+/// # Errors
+///
+/// Returns `ERROR_INPUT_TOO_LARGE` when `len` is over the limit.
+pub(crate) fn check_input_size(len: usize, max: u64) -> Result<(), FfiError> {
     if max != UNLIMITED && u64::try_from(len).unwrap_or(u64::MAX) > max {
         return Err(FfiError::new(
             ERROR_INPUT_TOO_LARGE,
@@ -971,7 +1001,12 @@ impl ResultHandle {
         let tags = self.tags.get_or_init(|| {
             self.findings()
                 .iter()
-                .map(|finding| ViewList::of(finding.tags().iter().map(ByteText::as_bytes)))
+                // SAFETY: the tags belong to the findings that this result
+                // owns and never changes, and the result does not move
+                // again; see `tags`.
+                .map(|finding| unsafe {
+                    ViewList::of(finding.tags().iter().map(ByteText::as_bytes))
+                })
                 .collect()
         });
         let tags = tags.get(index)?;
@@ -1089,10 +1124,32 @@ mod tests {
         );
         assert_eq!(options.set_u64(OPTION_WORKERS, MAX_WORKERS), Ok(()));
         assert_eq!(options.add_rule_id(b"\xff"), Err(ERROR_INVALID_ARGUMENT));
+    }
+
+    #[test]
+    fn a_selection_over_the_core_limit_fails_the_build_with_the_core_message() {
+        let mut options = Options::default();
+        options.set_config(TOKEN_CONFIG);
+        options
+            .set_bool(OPTION_SCAN_ON_CALLER_THREAD, true)
+            .unwrap();
         for _ in 0..CompiledConfig::MAX_SELECTED_RULES {
-            options.add_rule_id(b"rule").unwrap();
+            options.add_rule_id(b"token").unwrap();
         }
-        assert_eq!(options.add_rule_id(b"rule"), Err(ERROR_INVALID_ARGUMENT));
+        let engine = EngineHandle::build_on_current_thread(&options).unwrap();
+        assert_eq!(engine.rule_count(), 1);
+
+        for _ in 0..3 {
+            assert_eq!(options.add_rule_id(b"token"), Ok(()));
+        }
+        // One ID past the limit is kept, and the rest are dropped.
+        assert_eq!(
+            options.rule_ids.as_ref().map(Vec::len),
+            Some(CompiledConfig::MAX_SELECTED_RULES + 1)
+        );
+        let error = EngineHandle::build_on_current_thread(&options).unwrap_err();
+        assert_eq!(error.kind(), ERROR_RULE_SELECTION);
+        assert!(error.message().contains("4096"), "{}", error.message());
     }
 
     const TOKEN_CONFIG: &[u8] = b"[[rules]]\nid = \"token\"\ndescription = \"A synthetic token\"\nregex = 'TOKEN[0-9]'\nkeywords = [\"token\"]\ntags = [\"synthetic\"]\n";

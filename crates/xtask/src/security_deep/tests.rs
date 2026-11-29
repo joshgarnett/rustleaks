@@ -122,17 +122,17 @@ fn optional_capability_skips_are_distinct_from_failed_or_missing_required_work()
 }
 
 #[test]
-fn successful_deep_report_is_retained_while_ordinary_smoke_scratch_cleans() {
-    let ordinary = private::Bundle::new(None).unwrap();
-    let ordinary_path = ordinary.path.clone();
-    ordinary.finish(Ok(())).unwrap();
-    assert!(!ordinary_path.exists());
-    let deep = private::Bundle::new(None).unwrap().retaining_success();
-    let path = deep.path.clone();
-    private::json(&path.join("report.json"), &json!({"complete":true})).unwrap();
-    deep.finish_named(Ok(()), "security-deep").unwrap();
-    assert!(path.join("report.json").is_file());
-    fs::remove_dir_all(path).unwrap();
+fn output_inside_the_checkout_is_refused_before_any_folder_exists() {
+    let checkout = private::Bundle::new(None).unwrap();
+    let output = checkout.path.join("review");
+    let error = run(
+        &checkout.path,
+        &["--output".into(), output.to_string_lossy().into_owned()],
+    )
+    .unwrap_err();
+    assert!(error.contains("outside the source checkout"), "{error}");
+    assert!(!output.exists());
+    fs::remove_dir_all(&checkout.path).unwrap();
 }
 
 #[test]

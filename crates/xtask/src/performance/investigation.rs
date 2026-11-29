@@ -1,9 +1,7 @@
 //! Opt-in native profiling and an informational, held-out calibration protocol.
 
 use std::fs;
-#[cfg(unix)]
-use std::path::Component;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -13,6 +11,7 @@ use super::{
     Prepared, codegen_option, command_output, compiler_arguments, prepare, prepare_with_flags,
     sha256_bytes, sha256_file, string_arguments, workspace_root,
 };
+use crate::tooling::{is_inside, private};
 mod window_matrix;
 
 pub(crate) use window_matrix::WORKLOADS as MATRIX_WORKLOADS;
@@ -24,7 +23,10 @@ const PROFILE_FLAGS: &[&str] = &[
     "--@rules_rust//rust/settings:extra_rustc_flag=-Cforce-frame-pointers=yes",
 ];
 const DEFAULT_WORKLOAD: &str = "core-default-many-keywords-16-kib";
+/// `perf profile` also accepts this workload. It checks every usage counter
+/// after each scan.
 const ORDINARY_PROFILE_WORKLOAD: &str = "core-realistic-multi-language-256-kib";
+/// Workloads that `perf profile` and `perf calibrate` accept.
 const WORKLOADS: &[&str] = &[
     "core-default-many-keywords-16-kib",
     "core-default-one-keyword-16-kib",
@@ -44,6 +46,16 @@ const CALIBRATION_DEADLINE: u64 = 900;
 const SAMPLE_SCOPE: &str = "investigation-v1-steady-scan-only";
 const WINDOW_SCOPE: &str = "investigation-v2-summed-scan-windows";
 const WINDOW_POLICY: &str = "empirical-paired-window-band-v2";
+
+/// Returns the workload called `name` if `mode` (`profile` or `calibrate`)
+/// accepts it. Report import uses the same lists.
+pub(super) fn accepted_workload(mode: &str, name: &str) -> Option<&'static str> {
+    WORKLOADS
+        .iter()
+        .copied()
+        .chain((mode == "profile").then_some(ORDINARY_PROFILE_WORKLOAD))
+        .find(|workload| *workload == name)
+}
 
 struct Request {
     output: PathBuf,
@@ -77,10 +89,7 @@ impl Request {
             }
             match pair[0].as_str() {
                 "--output" => output = Some(PathBuf::from(&pair[1])),
-                "--workload"
-                    if WORKLOADS.contains(&pair[1].as_str())
-                        || mode == "profile" && pair[1] == ORDINARY_PROFILE_WORKLOAD =>
-                {
+                "--workload" if accepted_workload(mode, &pair[1]).is_some() => {
                     request.workload.clone_from(&pair[1]);
                 }
                 "--seconds" if mode == "profile" => request.seconds = bounded(&pair[1], 3, 30)?,
@@ -119,45 +128,29 @@ fn bounded(value: &str, low: u64, high: u64) -> Result<u64, String> {
         .ok_or_else(|| format!("investigation bound must be in {low}..={high}"))
 }
 
+/// Creates a new private output folder. Its parent must be its own canonical
+/// path, so no component is a symbolic link.
 fn directory(path: &Path) -> Result<(), String> {
-    #[cfg(unix)]
+    private::supported()?;
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|part| matches!(part, Component::ParentDir))
     {
-        use std::os::unix::fs::DirBuilderExt as _;
-        if !path.is_absolute()
-            || path
-                .components()
-                .any(|part| matches!(part, Component::ParentDir))
-        {
-            return Err("private output must be an absolute path without traversal".into());
-        }
-        let parent = path.parent().ok_or("missing output parent")?;
-        if fs::canonicalize(parent).map_err(|error| error.to_string())? != parent {
-            return Err("private output parent must exist without symlink components".into());
-        }
-        let mut builder = fs::DirBuilder::new();
-        builder.mode(0o700);
-        builder.create(path).map_err(|error| error.to_string())
+        return Err("private output must be an absolute path without traversal".into());
     }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        Err("private investigation output currently requires Unix permissions".into())
+    let parent = path.parent().ok_or("missing output parent")?;
+    if fs::canonicalize(parent).map_err(|error| error.to_string())? != parent {
+        return Err("private output parent must exist without symlink components".into());
     }
+    private::directory(path)
 }
 
+/// Writes `value` as a new private JSON file that ends with a newline.
 fn write(path: &Path, value: &Value) -> Result<(), String> {
-    use std::io::Write as _;
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path).map_err(|error| error.to_string())?;
     let mut bytes = serde_json::to_vec_pretty(value).map_err(|error| error.to_string())?;
     bytes.push(b'\n');
-    file.write_all(&bytes).map_err(|error| error.to_string())
+    private::write(path, &bytes)
 }
 
 fn evidence(prepared: &Prepared, mode: &str) -> Value {
@@ -236,7 +229,7 @@ fn calibrate_matrix(arguments: &[String]) -> Result<(), String> {
         .filter(|_| matrix)
         .ok_or("observation matrix requires output and protocol")?;
     let root = fs::canonicalize(workspace_root()?).map_err(|error| error.to_string())?;
-    if output.starts_with(&root) {
+    if is_inside(&output, &root)? {
         return Err("private calibration output must be outside source checkout".into());
     }
     directory(&output)?;
@@ -274,7 +267,7 @@ fn collect_supervised(
     output: &Path,
     deadline: Instant,
 ) -> Result<String, String> {
-    use crate::fuzzing::process::{Outcome, run_with_files};
+    use private::{Outcome, run_with_files};
     let remaining = deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
         write(
@@ -286,8 +279,8 @@ fn collect_supervised(
         return Err("observation collector absolute deadline expired before spawn".into());
     }
     let stdout_path = output.join("parent-stdout.json");
-    let stdout = crate::fuzzing::private::file(&stdout_path)?;
-    let stderr = crate::fuzzing::private::file(&output.join("parent-stderr.txt"))?;
+    let stdout = private::file(&stdout_path)?;
+    let stderr = private::file(&output.join("parent-stderr.txt"))?;
     let mut monitor_failure = None;
     let outcome = run_with_files(command, stdout, stderr, remaining, 4 * 1024 * 1024, || {
         if Instant::now() >= deadline {
@@ -398,7 +391,7 @@ pub(crate) fn profile(arguments: &[String]) -> Result<(), String> {
     let request = Request::parse(arguments, "profile")?;
     let root = workspace_root()?;
     let root = fs::canonicalize(root).map_err(|error| error.to_string())?;
-    if request.output.starts_with(&root) {
+    if is_inside(&request.output, &root)? {
         return Err("private profile output must be outside source checkout".into());
     }
     directory(&request.output)?;
@@ -487,7 +480,7 @@ pub(crate) fn calibrate(arguments: &[String]) -> Result<(), String> {
     }
     let request = Request::parse(arguments, "calibrate")?;
     let root = fs::canonicalize(workspace_root()?).map_err(|error| error.to_string())?;
-    if request.output.starts_with(&root) {
+    if is_inside(&request.output, &root)? {
         return Err("private calibration output must be outside source checkout".into());
     }
     directory(&request.output)?;
@@ -539,7 +532,7 @@ fn run_prepared_window_inner(
     let mut rows = Vec::new();
     let mut partial_rows = request
         .window_blocks
-        .map(|_| crate::fuzzing::private::file(&request.output.join("rows.jsonl")))
+        .map(|_| private::file(&request.output.join("rows.jsonl")))
         .transpose()?;
     let mut reference = None;
     for stage in ["training-aa", "validation-aa", "control-ab"] {

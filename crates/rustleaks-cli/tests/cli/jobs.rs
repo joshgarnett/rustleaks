@@ -81,23 +81,12 @@ fn stable_log(stderr: &[u8]) -> String {
 }
 
 fn scan(fixture: &Fixture, arguments: &[&str], stdin: Option<&[u8]>) -> Output {
-    let mut child = command(&fixture.0)
-        .args(arguments)
-        .stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    if let Some(bytes) = stdin {
-        let mut input = child.stdin.take().unwrap();
-        // A failed write shows up in the exit status check.
-        let _ = input.write_all(bytes);
+    let mut command = command(&fixture.0);
+    command.args(arguments);
+    match stdin {
+        Some(bytes) => output_with_stdin(&mut command, bytes),
+        None => command.stdin(Stdio::null()).output().unwrap(),
     }
-    child.wait_with_output().unwrap()
 }
 
 /// Runs the scan with every thread count and report format, checks that

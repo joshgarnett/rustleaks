@@ -36,7 +36,7 @@ class BuiltinRulesTest(unittest.TestCase):
         cls.engine.close()
 
     def test_every_builtin_rule_by_default(self) -> None:
-        rules = self.engine.rules()
+        rules = self.engine.rules
         ids = [rule.id for rule in rules]
         self.assertGreater(len(rules), 200)
         self.assertEqual(len(ids), len(set(ids)))
@@ -48,7 +48,9 @@ class BuiltinRulesTest(unittest.TestCase):
             self.assertIsInstance(rule.description, str)
             self.assertIsInstance(rule.tags, tuple)
             self.assertIsInstance(rule.keywords, tuple)
-        self.assertIsNot(self.engine.rules(), self.engine.rules())
+        # An immutable tuple, so each read returns the same one.
+        self.assertIsInstance(rules, tuple)
+        self.assertIs(self.engine.rules, rules)
 
     def test_builtin_finding(self) -> None:
         data = b'aws = "' + aws_key() + b'"\n'
@@ -79,15 +81,15 @@ class BuiltinRulesTest(unittest.TestCase):
 class OptionsTest(unittest.TestCase):
     def test_rule_selection(self) -> None:
         with rustleaks.Engine(rules=["aws-access-token"]) as engine:
-            self.assertEqual([rule.id for rule in engine.rules()], ["aws-access-token"])
+            self.assertEqual([rule.id for rule in engine.rules], ["aws-access-token"])
         with rustleaks.Engine(rules=iter(["pkcs12-file"])) as engine:
-            self.assertEqual([rule.id for rule in engine.rules()], ["pkcs12-file"])
+            self.assertEqual([rule.id for rule in engine.rules], ["pkcs12-file"])
 
     def test_config_replaces_the_builtin_rules(self) -> None:
         for config in (MARKER_CONFIG, MARKER_CONFIG.encode()):
             with rustleaks.Engine(config=config) as engine:
-                self.assertEqual([rule.id for rule in engine.rules()], ["synthetic-marker"])
-                rule = engine.rules()[0]
+                self.assertEqual([rule.id for rule in engine.rules], ["synthetic-marker"])
+                rule = engine.rules[0]
                 self.assertEqual(rule.tags, ("synthetic",))
                 self.assertEqual(rule.keywords, ("mark-",))
                 self.assertEqual(rule.description, "A synthetic marker")
@@ -95,7 +97,7 @@ class OptionsTest(unittest.TestCase):
     def test_config_extends_the_builtin_rules(self) -> None:
         config = "[extend]\nuseDefault = true\n" + MARKER_CONFIG
         with rustleaks.Engine(config=config) as engine:
-            ids = {rule.id for rule in engine.rules()}
+            ids = {rule.id for rule in engine.rules}
             self.assertIn("synthetic-marker", ids)
             self.assertIn("aws-access-token", ids)
             findings = engine.scan(marker_input() + b"aws = " + aws_key() + b"\n").findings
@@ -103,6 +105,23 @@ class OptionsTest(unittest.TestCase):
                 sorted(finding.rule_id for finding in findings),
                 ["aws-access-token", "synthetic-marker"],
             )
+
+    def test_empty_config_and_required_rules(self) -> None:
+        # An empty configuration has no rules and finds nothing.
+        with rustleaks.Engine(config="") as engine:
+            self.assertEqual(engine.rules, ())
+            self.assertEqual(engine.scan(marker_input()).findings, ())
+        # A rule that a selected rule needs stays, but reports no findings.
+        config = (
+            MARKER_CONFIG
+            + '[[rules.required]]\nid = "synthetic-near"\n\n'
+            + '[[rules]]\nid = "synthetic-near"\nregex = \'\'\'NEAR-[A-Z]{4}\'\'\'\n'
+        )
+        with rustleaks.Engine(config=config, rules=["synthetic-marker"]) as engine:
+            self.assertEqual([rule.id for rule in engine.rules], ["synthetic-marker"])
+            findings = engine.scan(marker_input() + b"NEAR-ABCD\n").findings
+            self.assertEqual([finding.rule_id for finding in findings], ["synthetic-marker"])
+            self.assertEqual(engine.scan(marker_input()).findings, ())
 
     def test_config_errors(self) -> None:
         cases = {
@@ -118,9 +137,15 @@ class OptionsTest(unittest.TestCase):
             self.assertTrue(str(caught.exception))
 
     def test_lone_surrogates_in_engine_text(self) -> None:
-        for options in ({"config": MARKER_CONFIG + "#\ud800\n"}, {"rules": ["\ud800"]}):
+        cases = [
+            ({"config": MARKER_CONFIG + "#\ud800\n"}, "config", len(MARKER_CONFIG) + 1),
+            ({"rules": ["synthetic-marker", "x\ud800"]}, "rules[1]", 1),
+        ]
+        for options, field, position in cases:
             with self.subTest(options), self.assertRaises(rustleaks.TextEncodingError) as caught:
                 rustleaks.Engine(**options)  # type: ignore[arg-type]
+            self.assertEqual((caught.exception.field, caught.exception.position), (field, position))
+            self.assertIn(field, str(caught.exception))
             self.assertIsNone(caught.exception.__context__)
 
     def test_unknown_rule_is_a_selection_error(self) -> None:
@@ -131,11 +156,11 @@ class OptionsTest(unittest.TestCase):
     def test_too_many_rule_ids_is_a_selection_error(self) -> None:
         # The library takes at most 4,096 rule IDs.
         with rustleaks.Engine(config=MARKER_CONFIG, rules=["synthetic-marker"] * 4096) as engine:
-            self.assertEqual([rule.id for rule in engine.rules()], ["synthetic-marker"])
+            self.assertEqual([rule.id for rule in engine.rules], ["synthetic-marker"])
         with self.assertRaises(rustleaks.ConfigError) as caught:
             rustleaks.Engine(config=MARKER_CONFIG, rules=["synthetic-marker"] * 4097)
         self.assertEqual(caught.exception.kind, "rule_selection")
-        self.assertEqual(str(caught.exception), "too many rule IDs")
+        self.assertIn("4096", str(caught.exception))
 
     def test_input_limit_comes_from_the_library(self) -> None:
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
@@ -387,7 +412,7 @@ class InputTest(unittest.TestCase):
         with self.assertRaises(rustleaks.TextEncodingError) as caught:
             self.engine.scan_text(text)
         error = caught.exception
-        self.assertEqual(error.position, 10)
+        self.assertEqual((error.field, error.position), ("text", 10))
         self.assertIsNone(error.__cause__)
         self.assertIsNone(error.__context__)
         self.assertNotIn(MARKER_SECRET, exception_text(error))
@@ -408,8 +433,9 @@ class InputTest(unittest.TestCase):
         self.assertEqual(finding.path, "a/b.env")
         (finding,) = self.engine.scan(marker_input()).findings
         self.assertIsNone(finding.path)
-        with self.assertRaises(rustleaks.TextEncodingError):
+        with self.assertRaises(rustleaks.TextEncodingError) as caught:
             self.engine.scan(marker_input(), path="\udc80.env")
+        self.assertEqual((caught.exception.field, caught.exception.position), ("path", 0))
         # A bytes path is reported as bytes, and b"" means no path.
         (finding,) = self.engine.scan(marker_input(), path=b"config/app.env").findings
         self.assertEqual(finding.path, b"config/app.env")
@@ -498,8 +524,8 @@ class ScanResultTest(unittest.TestCase):
         self.assertIs(copy.deepcopy(result), result)
 
     def test_no_truth_value(self) -> None:
-        # Code written for the list that scan returned before would read a
-        # result as true even with no findings, so it raises instead.
+        # `if result:` would always be true, because a result always has a
+        # usage, so it raises.
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
             for result in (engine.scan(b"nothing"), engine.scan(marker_input())):
                 with self.assertRaises(TypeError) as caught:
@@ -606,7 +632,7 @@ class LifecycleTest(unittest.TestCase):
         with self.assertRaises(rustleaks.ClosedError):
             with engine:
                 pass
-        self.assertEqual([rule.id for rule in engine.rules()], ["synthetic-marker"])
+        self.assertEqual([rule.id for rule in engine.rules], ["synthetic-marker"])
 
     def test_context_manager(self) -> None:
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
@@ -728,6 +754,7 @@ class ErrorTest(unittest.TestCase):
             _native.ERROR_RULE_SELECTION: (rustleaks.ConfigError, "rule_selection"),
             _native.ERROR_ABI_MISMATCH: (rustleaks.LibraryError, "version"),
             _native.ERROR_ENGINE: (rustleaks.LibraryError, "engine"),
+            _native.ERROR_INVALID_ARGUMENT: (rustleaks.LibraryError, "engine"),
             _native.ERROR_PANIC: (rustleaks.LibraryError, "panic"),
         }
         for status, (error_type, kind) in cases.items():
@@ -737,7 +764,10 @@ class ErrorTest(unittest.TestCase):
                 self.assertEqual(error.kind, kind)  # type: ignore[attr-defined]
                 with self.assertRaises(error_type):
                     _engine._check(status, "call")
-        self.assertIs(type(_engine._status_error(_native.ERROR_INVALID_ARGUMENT, "m")), rustleaks.Error)
+        rejected = _engine._status_error(_native.ERROR_INVALID_ARGUMENT, "m")
+        self.assertIn("rejected an argument that this package checked", str(rejected))
+        # A status that this version does not name is the base class.
+        self.assertIs(type(_engine._status_error(99, "m")), rustleaks.Error)
 
     def test_errors_can_be_pickled(self) -> None:
         original = rustleaks.BudgetExceededError(

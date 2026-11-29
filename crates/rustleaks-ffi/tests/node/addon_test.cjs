@@ -44,6 +44,7 @@ test("the shipped addon exports the version constants and no test hook", () => {
   assert.equal(typeof shipped.version, "string");
   assert.equal(shipped.version, addon.version);
   assert.equal(shipped.testPanic, undefined);
+  assert.equal(shipped.testCopiedBytes, undefined);
   assert.equal(typeof addon.testPanic, "function");
 });
 
@@ -132,7 +133,9 @@ test("failures are plain objects with a status", async () => {
   assert.equal((await rejects(addon.engineNew("[", undefined, engineSlots()))).status, 3);
   assert.equal((await rejects(addon.engineNew(undefined, ["no-such-rule"], engineSlots()))).status, 4);
   const tooMany = Array.from({ length: 4097 }, (_, index) => `rule-${index}`);
-  assert.equal((await rejects(addon.engineNew(undefined, tooMany, engineSlots()))).status, 4);
+  const tooManyError = await rejects(addon.engineNew(undefined, tooMany, engineSlots()));
+  assert.equal(tooManyError.status, 4);
+  assert.match(tooManyError.message, /4096/);
   assert.equal((await rejects(addon.engineNew(undefined, [], engineSlots()))).status, 1);
   assert.equal((await rejects(addon.engineNew(undefined, undefined, engineSlots({ 10: 0 })))).status, 1);
   const engine = await addon.engineNew(tokenConfig, undefined, engineSlots({ 11: 8 }));
@@ -155,6 +158,39 @@ test("failures are plain objects with a status", async () => {
   assert.equal((await rejects(addon.scan(engine, "123456789"))).status, 6);
   assert.equal((await rejects(addon.scan(engine, "x"))).status, 7);
   assert.equal(throws(() => addon.engineInfo(engine)).status, 7);
+});
+
+test("invalid scans fail before the path or the input is copied", async () => {
+  const size = 1 << 20;
+  const text = "x".repeat(size);
+  const engine = await addon.engineNew(tokenConfig, undefined, engineSlots({ 11: size }));
+  // The bytes that `call` copied out of JavaScript values.
+  const copiedBy = async (call) => {
+    const before = addon.testCopiedBytes();
+    const failure = await rejects(call());
+    return { status: failure.status, copied: addon.testCopiedBytes() - before };
+  };
+  // Neither the long path nor the input is copied.
+  assert.deepEqual(await copiedBy(() => addon.scan(engine, text, "p".repeat(32_769))), { status: 1, copied: 0 });
+  assert.deepEqual(await copiedBy(() => addon.scan(engine, text, new Uint8Array(32_769))), { status: 1, copied: 0 });
+  // The override slots are copied and checked, the input is not.
+  const badOverrides = await copiedBy(() => addon.scan(engine, text, undefined, scanSlots({ 2: 101 })));
+  assert.equal(badOverrides.status, 1);
+  assert.ok(badOverrides.copied < size, String(badOverrides.copied));
+  assert.deepEqual(await copiedBy(() => addon.scan(engine, text + "x")), { status: 6, copied: 0 });
+  // A rejected scan does not take an input handle, so it still scans.
+  const input = addon.inputNew(new Uint8Array(4));
+  assert.equal((await rejects(addon.scan(engine, input, "p".repeat(32_769)))).status, 1);
+  assert.equal((await rejects(addon.scan(engine, input, undefined, scanSlots({ 2: 101 })))).status, 1);
+  // A scan that passes the checks copies the input once.
+  const before = addon.testCopiedBytes();
+  assert.equal(read(await addon.scan(engine, text)).findings.length, 0);
+  assert.equal(addon.testCopiedBytes() - before, size);
+  await addon.engineClose(engine);
+  assert.deepEqual(await copiedBy(() => addon.scan(engine, text)), { status: 7, copied: 0 });
+  const other = await addon.engineNew(tokenConfig, undefined, engineSlots());
+  assert.equal(read(await addon.scan(other, input)).findings.length, 0);
+  await addon.engineClose(other);
 });
 
 test("a panic in a callback rejects with the panic status and the engine stays usable", async () => {

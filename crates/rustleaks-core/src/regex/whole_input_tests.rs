@@ -57,5 +57,5 @@ fn whole_input_compilation_keeps_source_and_compiled_limits() {
     ));
     assert!(GoRegex::compile_whole(r"\E").is_err());
     assert!(GoRegex::compile_whole("(").is_err());
-    assert!(GoRegex::preflight_mode("a{1000}", 128, true, true).is_err());
+    assert!(GoRegex::preflight("a{1000}", 128, true, true).is_err());
 }

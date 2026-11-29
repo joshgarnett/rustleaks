@@ -7,8 +7,8 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::{command, require_success};
-use crate::fuzzing::{private, profiles::Deadline};
-use crate::tooling::{sha256_bytes, sha256_file};
+use crate::fuzzing::profiles::Deadline;
+use crate::tooling::{private, sha256_bytes, sha256_file};
 
 const LOCKS: &[&str] = &[
     "Cargo.lock",
@@ -39,8 +39,10 @@ pub(super) fn snapshot(
 ) -> Result<Value, String> {
     let locks = hashes(root, LOCKS)?;
     let policy = hashes(root, POLICY)?;
-    let source = fs::read_to_string(root.join("Cargo.lock")).map_err(|error| error.to_string())?;
-    let lock: toml::Value = toml::from_str(&source).map_err(|_| "invalid Cargo lockfile")?;
+    let source = fs::read_to_string(root.join("Cargo.lock"))
+        .map_err(|error| format!("cannot read Cargo.lock: {error}"))?;
+    let lock: toml::Value =
+        toml::from_str(&source).map_err(|error| format!("invalid Cargo lockfile: {error}"))?;
     let packages = lock
         .get("package")
         .and_then(toml::Value::as_array)
@@ -177,7 +179,13 @@ pub(super) fn snapshot(
         .rev()
         .find(|line| line.starts_with("{\"packages\":"))
         .ok_or("unsafe tool omitted its JSON inventory")?;
-    let report: Value = serde_json::from_str(report).map_err(|_| "invalid unsafe inventory")?;
+    let report: Value = serde_json::from_str(report).map_err(|error| {
+        format!(
+            "invalid unsafe inventory at line {} column {}",
+            error.line(),
+            error.column()
+        )
+    })?;
     if report["packages_without_metrics"]
         .as_array()
         .is_none_or(|rows| !rows.is_empty())
@@ -194,7 +202,19 @@ pub(super) fn snapshot(
         let version = id["version"]
             .as_str()
             .ok_or("unsafe package omits version")?;
-        unsafe_packages.insert(format!("{name}@{version}"),json!({"used_unsafe":crate::security::unsafe_count(&row["unsafety"]["used"]),"forbids_unsafe":row["unsafety"]["forbids_unsafe"],"source":if id["source"].is_null() || id["source"].get("Path").is_some() {json!("workspace")} else {id["source"].clone()}}));
+        let source = if id["source"].is_null() || id["source"].get("Path").is_some() {
+            json!("workspace")
+        } else {
+            id["source"].clone()
+        };
+        unsafe_packages.insert(
+            format!("{name}@{version}"),
+            json!({
+                "used_unsafe": crate::security::unsafe_count(&row["unsafety"]["used"]),
+                "forbids_unsafe": row["unsafety"]["forbids_unsafe"],
+                "source": source,
+            }),
+        );
     }
     let cargo_home = std::env::var_os("CARGO_HOME")
         .map(std::path::PathBuf::from)
@@ -225,9 +245,31 @@ pub(super) fn snapshot(
     if revision.len() != 40 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("invalid advisory database revision".into());
     }
-    Ok(
-        json!({"schema_version":1,"kind":"dependency-comparison-evidence","source_identity":identity,"locks":locks,"policy":policy,"locked_packages":locked_packages,"cargo_graph":graph,"cargo_graph_scope":{"features":"all workspace features","filter_platform":host,"runtime_support_claim":false},"metadata_sha256":sha256_file(&directory.join("graph/stdout.log"))?,"declared_compile_targets":crate::REQUIRED_TARGETS,"vet_inventory":vet,"unsafe_packages":unsafe_packages,"unsafe_scope":"selected rustleaks-sources all-features Cargo graph; change signal, not safety proof","advisory_database":{"revision":revision,"observed":"default Cargo advisory database after the existing security gate"},"review_status":"unreviewed-comparison-evidence","evidence_tools":evidence_tools}),
-    )
+    Ok(json!({
+        "schema_version": 1,
+        "kind": "dependency-comparison-evidence",
+        "source_identity": identity,
+        "locks": locks,
+        "policy": policy,
+        "locked_packages": locked_packages,
+        "cargo_graph": graph,
+        "cargo_graph_scope": {
+            "features": "all workspace features",
+            "filter_platform": host,
+            "runtime_support_claim": false,
+        },
+        "metadata_sha256": sha256_file(&directory.join("graph/stdout.log"))?,
+        "declared_compile_targets": crate::REQUIRED_TARGETS,
+        "vet_inventory": vet,
+        "unsafe_packages": unsafe_packages,
+        "unsafe_scope": "selected rustleaks-sources all-features Cargo graph; change signal, not safety proof",
+        "advisory_database": {
+            "revision": revision,
+            "observed": "default Cargo advisory database after the existing security gate",
+        },
+        "review_status": "unreviewed-comparison-evidence",
+        "evidence_tools": evidence_tools,
+    }))
 }
 
 fn geiger_arguments(root: &Path) -> Result<Vec<String>, String> {
@@ -260,9 +302,11 @@ fn hashes(root: &Path, paths: &[&str]) -> Result<BTreeMap<String, String>, Strin
 
 pub(super) fn compare(current: &Value, baseline: Option<&Path>) -> Result<Value, String> {
     let Some(path) = baseline else {
-        return Ok(
-            json!({"review_status":"unreviewed-initial","baseline":null,"reason":"no operator-selected prior snapshot; no delta audit claimed"}),
-        );
+        return Ok(json!({
+            "review_status": "unreviewed-initial",
+            "baseline": null,
+            "reason": "no operator-selected prior snapshot; no delta audit claimed",
+        }));
     };
     let before = private::read_json(path)?;
     validate_snapshot(&before)?;
@@ -291,10 +335,23 @@ pub(super) fn compare(current: &Value, baseline: Option<&Path>) -> Result<Value,
             object_delta(&before[component], &current[component])?,
         );
     }
-    Ok(
-        json!({"review_status":if changed.is_empty(){"unchanged-comparison-only"}else{"unreviewed-delta"},"baseline_sha256":sha256_file(path)?,"baseline_source_identity":before["source_identity"],"changed_components":changed,"package_changes":package_changes,"current_snapshot_sha256":sha256_bytes(&serde_json::to_vec(current).map_err(|error|error.to_string())?),"meaning":"operator-selected comparison; neither a new audit nor approval of changed dependencies"}),
-    )
+    let review_status = if changed.is_empty() {
+        "unchanged-comparison-only"
+    } else {
+        "unreviewed-delta"
+    };
+    let current_bytes = serde_json::to_vec(current).map_err(|error| error.to_string())?;
+    Ok(json!({
+        "review_status": review_status,
+        "baseline_sha256": sha256_file(path)?,
+        "baseline_source_identity": before["source_identity"],
+        "changed_components": changed,
+        "package_changes": package_changes,
+        "current_snapshot_sha256": sha256_bytes(&current_bytes),
+        "meaning": "operator-selected comparison; neither a new audit nor approval of changed dependencies",
+    }))
 }
+
 fn validate_snapshot(value: &Value) -> Result<(), String> {
     if value["schema_version"] != 1 || value["kind"] != "dependency-comparison-evidence" {
         return Err("incompatible dependency snapshot".into());

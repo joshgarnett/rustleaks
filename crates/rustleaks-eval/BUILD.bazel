@@ -1,9 +1,8 @@
 load("@crates//:defs.bzl", "aliases", "all_crate_deps")
 load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
-load("//bazel:rust_crate.bzl", "RUSTLEAKS_VERSION", "rustleaks_build_contract_files", "rustleaks_library")
+load("//bazel:rust_crate.bzl", "GIT_TEST_DATA", "cargo_env", "git_test_env", "rustleaks_build_contract_files", "rustleaks_library")
 
-exports_files(["Cargo.toml"])
 rustleaks_build_contract_files()
 
 _DEPS = [
@@ -30,10 +29,7 @@ rust_binary(
     data = ["//testdata:all"],
     deps = all_crate_deps(normal = True) + _DEPS,
     edition = "2024",
-    rustc_env = {
-        "CARGO_MANIFEST_DIR": "crates/rustleaks-eval",
-        "CARGO_PKG_VERSION": RUSTLEAKS_VERSION,
-    },
+    rustc_env = cargo_env(),
     srcs = ["src/bin/rustleaks-perf.rs"] + glob(["src/perf/*.rs"]),
     visibility = ["//visibility:public"],
 )
@@ -46,10 +42,7 @@ rust_binary(
     data = ["//testdata:all"],
     deps = all_crate_deps(normal = True) + [":rustleaks_eval"],
     edition = "2024",
-    rustc_env = {
-        "CARGO_MANIFEST_DIR": "crates/rustleaks-eval",
-        "CARGO_PKG_VERSION": RUSTLEAKS_VERSION,
-    },
+    rustc_env = cargo_env(),
     srcs = ["src/bin/rustleaks-quality.rs"],
     visibility = ["//visibility:public"],
 )
@@ -63,10 +56,7 @@ rust_binary(
     crate_root = "src/bin/rustleaks-binding-reference.rs",
     deps = all_crate_deps(normal = True) + ["//crates/rustleaks-core:rustleaks_core"],
     edition = "2024",
-    rustc_env = {
-        "CARGO_MANIFEST_DIR": "crates/rustleaks-eval",
-        "CARGO_PKG_VERSION": RUSTLEAKS_VERSION,
-    },
+    rustc_env = cargo_env(),
     srcs = ["src/bin/rustleaks-binding-reference.rs"],
     visibility = ["//visibility:public"],
 )
@@ -119,22 +109,6 @@ rust_binary(
     visibility = ["//visibility:public"],
 )
 
-_PERF_GIT_DATA = select({
-    "@platforms//os:windows": [],
-    "//conditions:default": ["//bazel:git"],
-})
-
-_PERF_TEST_ENV = select({
-    "@platforms//os:windows": {
-        "RUSTLEAKS_PERF_CLI_RUNFILE": "$(rlocationpath //crates/rustleaks-cli:rustleaks)",
-        "RUSTLEAKS_PERF_GIT_RUNFILE": "git",
-    },
-    "//conditions:default": {
-        "RUSTLEAKS_PERF_CLI_RUNFILE": "$(rlocationpath //crates/rustleaks-cli:rustleaks)",
-        "RUSTLEAKS_PERF_GIT_RUNFILE": "$(rlocationpath //bazel:git)",
-    },
-})
-
 rust_test(
     name = "rustleaks_perf_test",
     aliases = aliases(normal = True, normal_dev = True),
@@ -142,14 +116,11 @@ rust_test(
     data = [
         "//testdata:all",
         "//crates/rustleaks-cli:rustleaks",
-    ] + _PERF_GIT_DATA,
-    env = _PERF_TEST_ENV,
+    ] + GIT_TEST_DATA,
+    env = git_test_env("RUSTLEAKS_PERF_GIT_RUNFILE", {"RUSTLEAKS_PERF_CLI_RUNFILE": "$(rlocationpath //crates/rustleaks-cli:rustleaks)"}),
     deps = all_crate_deps(normal = True, normal_dev = True) + _DEPS,
-    rustc_env = {
-        "CARGO_MANIFEST_DIR": "crates/rustleaks-eval",
-        "CARGO_PKG_VERSION": RUSTLEAKS_VERSION,
-    },
-    visibility = ["//visibility:public"],
+    rustc_env = cargo_env(),
+    visibility = ["//:__pkg__"],
 )
 
 test_suite(

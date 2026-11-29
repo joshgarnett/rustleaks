@@ -9,8 +9,8 @@ give it; it does not read files, run Git or write reports. It does not
 install the `rustleaks` command; [Getting started](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/getting-started.md)
 shows how to install that.
 
-The package was first released in 0.3.0-alpha.1, a pre-release, so its API
-can still change.
+The package is a pre-release, so its API can still change. Pin the
+version you install.
 
 ## Requirements
 
@@ -35,10 +35,10 @@ Free-threaded CPython, PyPy and subinterpreters are not tested. The package
 does not refuse them, but nothing checks that it works there.
 
 The package and the native library have the same Rustleaks version. The
-package writes it in the PEP 440 form that pip uses, so the pre-release
-0.3.0-alpha.3 is the package version 0.3.0a3. If the library is missing, is
-built for another architecture or has another version, creating an engine
-raises `LibraryError`.
+package writes it in the PEP 440 form that pip uses, such as 0.3.0a1 for
+the pre-release 0.3.0-alpha.1. If the library is missing, is built for
+another architecture or has another version, creating an engine raises
+`LibraryError`.
 
 ## Install
 
@@ -58,29 +58,32 @@ uv add rustleaks==0.3.0a3
 poetry add rustleaks==0.3.0a3
 ```
 
+To check that a wheel was built by this repository, see [Verifying
+releases](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/verifying-releases.md#python-wheels-and-go-libraries).
+
 ## A first scan
 
 `Engine()` with no arguments loads every [built-in rule](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/built-in-rules.md).
-Building an engine prepares rule matchers and indexes, so build it once and reuse it.
+Building an engine prepares rule matchers and indexes, so build it once and
+reuse it.
 
 ```python
 import rustleaks
 
-data = b'aws_key = "AKIALALEMEL33243OLIB"\n'  # rustleaks:allow
+# A synthetic key, split so that this file holds no complete key.
+key = "AKIA" + "LALEMEL33243OLIB"
+data = f'aws_key = "{key}"\n'.encode()
 with rustleaks.Engine() as engine:
     result = engine.scan(data, path="config/app.env")
 
 finding = result.findings[0]
 assert finding.rule_id == "aws-access-token"
-assert finding.secret == data[11:31]
+assert finding.secret == key.encode()
 assert finding.start_line == 1
 assert finding.path == "config/app.env"
 assert result.usage.work_units > 0
 print(finding)  # The repr leaves out the secret.
 ```
-
-The value in the example is synthetic test data. The `rustleaks:allow`
-comment is outside the scanned bytes and does not change the result.
 
 `scan` returns a `ScanResult`, a frozen dataclass with two fields.
 `findings` is a tuple of `Finding` values in report order; an empty tuple
@@ -139,7 +142,7 @@ def scan_folder(engine: rustleaks.Engine, folder: str) -> dict[str, Result]:
 
 with tempfile.TemporaryDirectory() as folder, rustleaks.Engine() as engine:
     with open(os.path.join(folder, "app.env"), "wb") as file:
-        file.write(b'aws_key = "AKIALALEMEL33243OLIB"\n')  # rustleaks:allow
+        file.write(f'aws_key = "{"AKIA" + "LALEMEL33243OLIB"}"\n'.encode())
     for path, findings in scan_folder(engine, folder).items():
         if isinstance(findings, OSError):
             print(path, "cannot be read:", findings.strerror)
@@ -169,14 +172,15 @@ cannot scan and sets its exit code from the results.
 | Argument | Rules |
 | --- | --- |
 | Nothing | Every built-in rule. |
-| `rules=["aws-access-token", "github-pat"]` | Only the named rules, like `--enable-rule`. An unknown ID, or more than 4,096 IDs, raises `ConfigError` with `kind == "rule_selection"`. |
+| `rules=["aws-access-token", "github-pat"]` | Only the named rules, like `--enable-rule`. A rule that a named rule needs through `[[rules.required]]` stays, but reports no findings. An unknown ID, or more than 4,096 IDs, raises `ConfigError` with `kind == "rule_selection"`. |
 | `config=toml` | The rules in your TOML configuration, in the format described in [Configuration](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/configuration.md). They replace the built-in rules. |
 | `config=toml` with `[extend] useDefault = true` | The built-in rules and your rules. |
 
 `config` takes a `str` or UTF-8 `bytes`. A configuration with
 `[extend] path = "..."` raises `ConfigError`, because the package reads no
 files. Read the base file yourself and pass its text, or use
-`useDefault = true`.
+`useDefault = true`. An empty configuration builds an engine with no rules,
+which finds nothing.
 
 ```python
 import rustleaks
@@ -194,12 +198,12 @@ keywords = ["mark-"]
 """
 
 with rustleaks.Engine(config=config, rules=["example-marker"]) as engine:
-    print([rule.id for rule in engine.rules()])
+    print([rule.id for rule in engine.rules])
     result = engine.scan(b"token: MARK-ABCD\n")
     assert [finding.secret for finding in result.findings] == [b"ABCD"]
 ```
 
-`Engine.rules()` returns the rules that can report findings, in report
+`engine.rules` is a tuple of the rules that can report findings, in report
 order, as `Rule` values with `id`, `description`, `tags` and `keywords`.
 
 ## Options and defaults
@@ -210,7 +214,7 @@ native library.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `workers` | One per CPU, up to 12 | How many scans the engine runs at once, from 1 to 256. |
+| `workers` | One per CPU that the process may use, up to 12 | How many scans the engine runs at once, from 1 to 256. |
 | `max_input_bytes` | 10,000,000 | The largest input, in bytes. A longer input raises `InputTooLargeError`; it is never skipped. `rustleaks.UNLIMITED` turns the limit off. |
 | `budget` | 100,000 finding records | A `Budget` with limits for each scan. See [Budgets, timeouts and cancellation](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/python.md#budgets-timeouts-and-cancellation). |
 | `allow_comments` | `True` | Whether a `rustleaks:allow` or `gitleaks:allow` comment on a line hides its findings. |
@@ -265,8 +269,9 @@ copied once, before the scan, so changing it during the scan does not change
 the result.
 
 `scan_text` takes a `str` and encodes it as strict UTF-8. Text with a lone
-surrogate, such as `"\ud800"`, raises `TextEncodingError`. The error holds
-the index of the character, not the text.
+surrogate, such as `"\ud800"`, raises `TextEncodingError`. The error has
+`field`, the argument that holds the text, and `position`, the index of the
+character, never the text.
 
 Every offset and column counts bytes of the scanned input. For text, that is
 UTF-8 bytes, not characters:
@@ -316,12 +321,13 @@ A `Finding` is a frozen dataclass:
 | `entropy` | The Shannon entropy of the secret. |
 | `path` | The `path` given to the scan, as `str` or `bytes`, or `None`. |
 
-Lines count from 1. Columns count bytes from 1 on the first line of the
-input, and are 1 higher on every later line, as in the command's reports. A
-finding of a rule that has only a `path` pattern, such as `pkcs12-file`, has
-line and column 0 and no ranges. Use the ranges, not the columns, to find
-the secret in the input. On every line after the first, `line` starts with
-the line break that ends the line before it, as in `b"\nsecond = ..."`.
+Lines and columns follow the rules in [Line and column
+numbers](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/reports.md#line-and-column-numbers): lines count from 1, and
+columns count bytes. A finding of a rule that has only a `path` pattern,
+such as `pkcs12-file`, has no ranges. Use the ranges, not the columns, to
+find the secret in the input. On every line after the first, `line` starts
+with the line break that ends the line before it, as in
+`b"\nsecond = ..."`.
 
 Findings with the same long line share one `bytes` object for `line`, so
 many findings on one large line do not copy it many times.
@@ -338,11 +344,13 @@ argument types raise `TypeError` and bad values raise `ValueError`. A
 | `InputTooLargeError` | The input is longer than `max_input_bytes`. It has `size` and `limit`. |
 | `IncompleteScanError` | The scan stopped early. Its subclasses are `ScanCancelledError`, `ScanTimeoutError` and `BudgetExceededError`. |
 | `ClosedError` | The engine is closed, or was created before the process forked. |
-| `LibraryError` | The native library cannot be used, or failed inside. `kind` is `"load"` (missing, cannot load or lacks an export), `"version"` (another ABI number or version), `"engine"` (a failure outside the configuration, such as a thread that cannot start in a restricted process) or `"panic"` (the library caught an internal error). |
-| `TextEncodingError` | Text that UTF-8 cannot encode, such as a lone surrogate: the text given to `scan_text`, a `str` path, a `config` string or a rule ID. A path from `os.listdir` or `os.walk` with a name that is not valid in the file system encoding holds such surrogates; pass `os.fsencode(path)` instead. |
+| `LibraryError` | The native library cannot be used, or failed inside. `kind` is `"load"` (missing, cannot load or lacks an export), `"version"` (another ABI number or version), `"engine"` (a failure outside the configuration, such as a thread that cannot start in a restricted process, or a call that the library rejected) or `"panic"` (the library caught an internal error; the engine stays usable). |
+| `TextEncodingError` | Text that UTF-8 cannot encode, such as a lone surrogate: the text given to `scan_text`, a `str` path, a `config` string or a rule ID. It has `field` (`"text"`, `"path"`, `"config"` or `"rules[N]"`) and `position`. A path from `os.listdir` or `os.walk` with a name that is not valid in the file system encoding holds such surrogates; pass `os.fsencode(path)` instead. |
 
 A status that this version of the package does not name raises
-`rustleaks.Error` itself.
+`rustleaks.Error` itself. A `LibraryError` with `kind == "load"` or
+`"version"` comes from the first engine or token, and the next one tries to
+load the library again.
 
 A scan checks its arguments in this order and raises the first error:
 argument types, values and encoding, then the input size, a closed engine,
@@ -361,27 +369,16 @@ not be a full result.
 
 ## Budgets, timeouts and cancellation
 
-A `Budget` limits one scan. Each field is a number, `rustleaks.UNLIMITED`,
-or `None` to keep the value that applies already:
-
-- `decoded_bytes`: bytes produced by decoding.
-- `work_units`: an internal count of detection steps. It has no fixed time
-  cost, and the count for the same input can change between releases.
-- `finding_records`: finding records, 100,000 by default. The engine counts
-  a record before its last filters, so a scan can stop at this limit with
-  fewer findings than the limit.
-- `finding_payload_bytes`: cumulative finding field lengths, counting each source
-  line in full even when findings share its storage.
-- `collected_spans`: candidate matches. Any limit here, even a large one,
-  turns off the literal-anchored search that the engine uses for some rules
-  with keywords, so those rules search more of the input and scans can take
-  longer.
-- `normalization_bytes`: bytes produced by text normalization.
+A `Budget` limits one scan. Its fields are `decoded_bytes`, `work_units`,
+`finding_records` (100,000 by default), `finding_payload_bytes`,
+`collected_spans` and `normalization_bytes`. Each is a number,
+`rustleaks.UNLIMITED`, or `None` to keep the value that applies already.
+[Scan budgets](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/resource-limits.md#scan-budgets)
+says what each budget counts; the `Budget` docstring says it too.
 
 A budget on the engine applies to every scan, and a budget given to `scan`
-overrides it field by field. See [Budgets and
-cancellation](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/library.md#budgets-and-cancellation) for what the engine
-counts.
+overrides it field by field. A budget covers one scan: if you split one
+file into many scans, add your own limits for the total.
 
 `timeout` is a number of seconds. It covers the wait for a free worker and
 the scan itself. When it passes, the scan raises `ScanTimeoutError`. A scan
@@ -418,8 +415,8 @@ returns. To stop long scans on Ctrl-C, give them a `timeout`, or set their
 
 An `Engine` can be used from many threads at once. Native calls release the
 GIL, so scans on different threads run in parallel. The engine runs at most
-`engine.workers` scans at a time; other scans wait for a free worker, and
-the wait counts against their timeout.
+`engine.workers` scans at a time; other scans wait for a free worker, in no
+fixed order, and the wait counts against their timeout.
 
 Detection is synchronous. To scan from `asyncio` code, run the scan on a
 thread, for example with `asyncio.to_thread`. Cancelling the asyncio task
@@ -462,7 +459,8 @@ executor and `engine.workers`. The default executor, which
 scan that waits for a worker holds its executor thread while it waits.
 
 `close()` stops new scans, waits for the scans that are running, and frees
-the engine. It does not cancel them. Later scans raise `ClosedError`.
+the engine. It does not cancel them. Scans that wait for a worker when
+`close()` starts, and later scans, raise `ClosedError`.
 Calling `close()` again does nothing. A `with` block calls `close()` at the
 end. An engine that is not closed is freed when it is garbage collected.
 
@@ -525,8 +523,8 @@ that use only the standard library. Each one runs in the package's tests.
 
 ## Common mistakes
 
-- Building a new `Engine` for each scan. Building one prepares rule matchers and indexes.
-  Build it once and reuse it, also from many threads.
+- Building a new `Engine` for each scan. Build it once and reuse it, also
+  from many threads.
 - Passing a `str` to `scan`. It raises `TypeError`; use `scan_text`.
   Offsets and columns count bytes, also for `scan_text`.
 - Treating a scan that stopped as clean. Empty `findings` mean the whole

@@ -373,27 +373,10 @@ func TestCheckOrder(t *testing.T) {
 	// One worker, held by a running scan, so a scan that gets past the
 	// context checks would wait.
 	e := markerEngine(t, WithWorkers(1))
-	started := make(chan struct{})
-	release := make(chan struct{})
-	var once sync.Once
-	setHook(t, &testHookBeforeNativeScan, func() {
-		once.Do(func() {
-			close(started)
-			<-release
-		})
-	})
-	done := make(chan error, 1)
-	go func() {
-		_, err := e.ScanString(context.Background(), "MARK-ABCD\n")
-		done <- err
-	}()
-	<-started
+	release := holdWorker(t, e)
 	checkStopped(t, findingsErr(e.ScanString(both, "MARK-ABCD\n")), TerminationCancelled, context.Canceled)
 	checkStopped(t, findingsErr(e.ScanString(expired, "MARK-ABCD\n")), TerminationDeadline, context.DeadlineExceeded)
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	release()
 
 	// With a free worker, a done context still stops the scan before the
 	// native call.
@@ -416,8 +399,11 @@ func TestTooManyRuleIDs(t *testing.T) {
 	}
 	_, err := New(WithConfig([]byte(markerConfig)), WithRules(ids...))
 	var configErr *ConfigError
-	if !errors.As(err, &configErr) || configErr.Kind != KindRuleSelection {
+	if !errors.As(err, &configErr) || configErr.Kind != ConfigRuleSelection {
 		t.Fatalf("4,097 rule IDs: %v", err)
+	}
+	if !strings.Contains(configErr.Message, "4096") {
+		t.Errorf("4,097 rule IDs: message %q", configErr.Message)
 	}
 	if e := newEngine(t, WithConfig([]byte(markerConfig)), WithRules(ids[1:]...)); len(e.Rules()) != 1 {
 		t.Errorf("4,096 rule IDs: rules %v", e.Rules())
@@ -439,9 +425,12 @@ func TestBadArgumentsFailBeforeTheLibrary(t *testing.T) {
 		"WithBudget(-1, 1)":    WithBudget(-1, 1),
 		"WithDecodeDepth(-10)": WithDecodeDepth(-10),
 	} {
-		if e, err := New(opt); err == nil {
+		e, err := New(opt)
+		if err == nil {
 			e.Close()
 			t.Errorf("New(%s) succeeded", name)
+		} else if !errors.Is(err, ErrInvalidOption) {
+			t.Errorf("New(%s): %v, want ErrInvalidOption", name, err)
 		}
 	}
 	e := markerEngine(t)
@@ -452,13 +441,19 @@ func TestBadArgumentsFailBeforeTheLibrary(t *testing.T) {
 		"WithRedaction(200)":  WithRedaction(200),
 		"WithBudget(9, 0)":    WithBudget(9, 0),
 	} {
-		if _, err := e.ScanString(context.Background(), "MARK-ABCD", opt); err == nil {
-			t.Errorf("scan with %s succeeded", name)
+		if _, err := e.ScanString(context.Background(), "MARK-ABCD", opt); !errors.Is(err, ErrInvalidOption) {
+			t.Errorf("scan with %s: %v, want ErrInvalidOption", name, err)
 		}
 	}
+	// The error keeps the message that names the option, and every bad
+	// option is in it.
+	_, err := New(WithDecodeDepth(-1), WithRedaction(101))
+	if want := "rustleaks: WithDecodeDepth: -1 is negative\nrustleaks: WithRedaction: 101 is not between 0 and 100"; err == nil || err.Error() != want {
+		t.Errorf("two bad options: %v, want %q", err, want)
+	}
 	var nilContext context.Context
-	if _, err := e.ScanString(nilContext, "MARK-ABCD"); err == nil {
-		t.Error("scan with a nil context succeeded")
+	if _, err := e.ScanString(nilContext, "MARK-ABCD"); err == nil || errors.Is(err, ErrInvalidOption) {
+		t.Errorf("scan with a nil context: %v", err)
 	}
 	if called {
 		t.Error("a bad argument reached the library")
@@ -483,9 +478,7 @@ func TestConcurrentScans(t *testing.T) {
 	var wg sync.WaitGroup
 	errs := make(chan error, 64)
 	for g := range 16 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range 20 {
 				input := strings.Repeat("x\n", g+i) + "MARK-ABCD\n"
 				findings, err := findingsOf(e.ScanBytes(ctx, []byte(input), WithPath("file")))
@@ -498,7 +491,7 @@ func TestConcurrentScans(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)
@@ -679,13 +672,28 @@ func TestDeadline(t *testing.T) {
 
 func TestWaitForWorkerHonorsTheContext(t *testing.T) {
 	e := markerEngine(t, WithWorkers(1))
+	release := holdWorker(t, e)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, err := e.ScanString(ctx, "MARK-ABCD\n")
+	incomplete := checkStopped(t, err, TerminationDeadline, context.DeadlineExceeded)
+	if incomplete != nil && incomplete.Usage != (Usage{}) {
+		t.Errorf("a scan that never started has usage %+v", incomplete.Usage)
+	}
+	release()
+}
+
+// holdWorker starts a scan that holds a worker of e from its native call
+// until release is called. release then waits for that scan to return.
+func holdWorker(t *testing.T, e *Engine) (release func()) {
+	t.Helper()
 	started := make(chan struct{})
-	release := make(chan struct{})
+	unblock := make(chan struct{})
 	var once sync.Once
 	setHook(t, &testHookBeforeNativeScan, func() {
 		once.Do(func() {
 			close(started)
-			<-release
+			<-unblock
 		})
 	})
 	done := make(chan error, 1)
@@ -694,16 +702,12 @@ func TestWaitForWorkerHonorsTheContext(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	_, err := e.ScanString(ctx, "MARK-ABCD\n")
-	incomplete := checkStopped(t, err, TerminationDeadline, context.DeadlineExceeded)
-	if incomplete != nil && incomplete.Usage != (Usage{}) {
-		t.Errorf("a scan that never started has usage %+v", incomplete.Usage)
-	}
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	return func() {
+		t.Helper()
+		close(unblock)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -740,9 +744,7 @@ func TestGarbageCollectionAroundCalls(t *testing.T) {
 	}()
 	var wg sync.WaitGroup
 	for g := range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range 25 {
 				input := []byte(strings.Repeat("y", g*100+i) + " MARK-ABCD MARK-EFGH\n")
 				path := strings.Repeat("p", i+1)
@@ -753,7 +755,7 @@ func TestGarbageCollectionAroundCalls(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(stop)

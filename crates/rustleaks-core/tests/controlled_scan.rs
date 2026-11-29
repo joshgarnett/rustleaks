@@ -3,6 +3,8 @@
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use rustleaks_core::config::ConfigLoader;
 use rustleaks_core::model::{Fragment, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanBudgetKind, ScanControl, ScanTermination};
@@ -87,7 +89,7 @@ secretGroup = 1
 keywords = ["secret"]
 "#,
     );
-    let fragment = Fragment::new(b"secret=ZGVjb2RlZC1zZWNyZXQ=");
+    let fragment = Fragment::new(format!("secret={}", STANDARD.encode(b"decoded-secret")));
     let options = ScanOptions::builder().max_decode_depth(1).build();
     let probe = engine.scan_fragment_controlled(&fragment, &options, &ScanControl::unlimited());
     let decoded_bytes = probe.usage().decoded_bytes();
@@ -127,7 +129,7 @@ secretGroup = 1
 keywords = ["secret"]
 "#,
     );
-    let fragment = Fragment::new(b"secret=ZGVjb2RlZC1zZWNyZXQ=");
+    let fragment = Fragment::new(format!("secret={}", STANDARD.encode(b"decoded-secret")));
     let raw_only = engine.scan_fragment_controlled(
         &fragment,
         &ScanOptions::default(),
@@ -338,7 +340,8 @@ secretGroup = 1
 keywords = ["secret"]
 "#,
     );
-    let fragment = Fragment::new(b"c2VjcmV0PVpHVmpiMlJsWkMxelpXTnlaWFE9");
+    let nested = STANDARD.encode(format!("secret={}", STANDARD.encode(b"decoded-secret")));
+    let fragment = Fragment::new(nested);
     let options = ScanOptions::builder().max_decode_depth(2).build();
     let complete = engine.scan_fragment(&fragment, &options);
     assert_eq!(complete.findings().len(), 1);

@@ -4,7 +4,7 @@
 /// The ABI number. A wrapper passes it to `rustleaks_options_new`, which
 /// fails unless it is equal. Change it whenever a function, a type layout or
 /// the meaning of a value changes.
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 /// Status of a call that succeeded.
 pub const STATUS_OK: i32 = 0;
@@ -17,7 +17,9 @@ pub const ERROR_ABI_MISMATCH: i32 = 2;
 pub const ERROR_CONFIG: i32 = 3;
 /// A selected rule ID does not exist, or the selection is over a limit.
 pub const ERROR_RULE_SELECTION: i32 = 4;
-/// The engine could not be built from a valid configuration.
+/// The engine could not be built from a valid configuration, or the library
+/// failed inside a call: a thread or an allocation could not be made, or, in
+/// the Node addon, a Node-API call failed.
 pub const ERROR_ENGINE: i32 = 5;
 /// The input is longer than the engine's input limit.
 pub const ERROR_INPUT_TOO_LARGE: i32 = 6;
@@ -71,11 +73,11 @@ pub const MAX_PATH_BYTES: usize = 32_768;
 pub const OPTION_ALLOW_COMMENTS: u32 = 1;
 /// `rustleaks_options_set_bool` key: run scans on the calling thread
 /// instead of the engine's scan threads, default false. A scan can compile a
-/// pattern on the thread that runs it, so set it only
-/// when every calling thread has a large stack, such as 8 MiB.
-/// Core can then also wait on the calling thread, for example when two scans
-/// compile the same pattern at once, and on Apple platforms such a wait can
-/// make a child forked from that thread crash in its first scan there.
+/// pattern on the thread that runs it, so set it only when every calling
+/// thread has a large stack, such as 8 MiB. Core can then also wait on the
+/// calling thread, for example when two scans compile the same pattern at
+/// once, and on Apple platforms such a wait can make a child forked from that
+/// thread crash in its first scan there.
 pub const OPTION_SCAN_ON_CALLER_THREAD: u32 = 2;
 
 /// Base64 mode `compatible`.
@@ -217,6 +219,18 @@ pub struct RuleView {
     pub keywords: *const Bytes,
     /// Number of keywords.
     pub keyword_count: usize,
+}
+
+impl RuleView {
+    /// The view of a rule with no text, tags or keywords.
+    pub const EMPTY: Self = Self {
+        id: Bytes::EMPTY,
+        description: Bytes::EMPTY,
+        tags: std::ptr::null(),
+        tag_count: 0,
+        keywords: std::ptr::null(),
+        keyword_count: 0,
+    };
 }
 
 /// One finding of a result.

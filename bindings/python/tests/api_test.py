@@ -82,7 +82,7 @@ class PublicNamesTest(unittest.TestCase):
         errors = [
             rustleaks.ConfigError("bad", "config"),
             rustleaks.InputTooLargeError("long", 5, 4),
-            rustleaks.TextEncodingError("text", 2),
+            rustleaks.TextEncodingError("text", 2, "path"),
             rustleaks.ClosedError("closed"),
             rustleaks.ScanTimeoutError("late", termination="timeout", usage=rustleaks.Usage()),
         ]

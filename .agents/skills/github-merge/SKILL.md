@@ -35,14 +35,13 @@ reading it from prose. Merge only when:
 - the branch is up to date with `main`, because required checks are strict;
 - every blocking review conversation is resolved;
 - GitHub reports the pull request as mergeable; and
-- `just ci`, `just security` and the checks that CONTRIBUTING.md requires for
-  the changed boundary passed on the reviewed state.
+- `just ci`, `just security` and the checks that [Local
+  workflow](../../../CONTRIBUTING.md#local-workflow) names for the change
+  passed on the reviewed state.
 
-The ruleset requires no approving review, so an empty review list is not a
-blocker unless the maintainer asked for an independent review. Do not ask
-for or create a self-approval. Report each unmet condition and what would
-clear it. Never use the owner's bypass, a force push or a local merge in
-place of a failed requirement.
+Do not ask for or create a self-approval. Report each unmet condition and
+what would clear it. Never use the owner's bypass, a force push or a local
+merge in place of a failed requirement.
 
 ## Merge
 

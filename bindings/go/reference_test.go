@@ -149,9 +149,7 @@ func TestReferenceFindings(t *testing.T) {
 	var wg sync.WaitGroup
 	next := make(chan int)
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for index := range next {
 				input := ref.Inputs[index]
 				content, err := referenceContent(files[input.Path], input.Variant)
@@ -166,7 +164,7 @@ func TestReferenceFindings(t *testing.T) {
 				}
 				differences[index] = compareReference(got, input.Findings, input.Path)
 			}
-		}()
+		})
 	}
 	for index := range ref.Inputs {
 		next <- index

@@ -131,13 +131,17 @@ def tree_digest(root):
 
 
 def resolve_outside(path, source_root, what):
-    """Resolve path and refuse locations inside the source checkout."""
+    """Resolve path and refuse locations inside the source checkout.
+
+    Compare file identities, not path text: on a case-insensitive file system
+    a differently cased path can name the checkout.
+    """
     resolved = Path(path).expanduser().resolve()
     if source_root is not None:
-        root = Path(source_root).resolve()
-        if resolved == root or root in resolved.parents:
-            raise QualityError(f'{what} {resolved} is inside the source checkout; '
-                               'use a cache folder outside the repository')
+        for candidate in (resolved, *resolved.parents):
+            if candidate.exists() and os.path.samefile(candidate, source_root):
+                raise QualityError(f'{what} {resolved} is inside the source checkout; '
+                                   'use a cache folder outside the repository')
     return resolved
 
 

@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 use rustleaks_core::Engine;
-use rustleaks_core::config::ConfigLoader;
+use rustleaks_core::config::{ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_SHA256};
+use rustleaks_core::native::{CONNECTION_RULES_V1, EXTRA_RULES_V1, PROVIDER_RULES_V1};
 
 use super::model::{Case, Positive, Span, fingerprint};
 use super::score::{Counts, Observation, Rates, score};
@@ -237,10 +238,25 @@ fn individual_rule_denominators_exclude_unrelated_positive_families() {
 }
 
 #[test]
-fn changed_loaded_default_bytes_fail_identity_check() {
-    let mut changed = rustleaks_core::config::DEFAULT_CONFIG_BYTES.to_vec();
-    changed[0] ^= 1;
-    assert!(super::verify_config_bytes(&changed).is_err());
+fn committed_baseline_names_the_shipped_rule_texts() {
+    // After a rule edit, this fails until the baseline is regenerated, and
+    // the message names the rule file.
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/quality-corpus");
+    let baseline: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("baseline-v1.json")).unwrap()).unwrap();
+    assert_eq!(baseline["default_config_sha256"], DEFAULT_CONFIG_SHA256);
+    let shipped = [
+        ("gitleaks.toml", DEFAULT_CONFIG),
+        ("rustleaks-extra-v1.toml", EXTRA_RULES_V1),
+        ("rustleaks-providers-v1.toml", PROVIDER_RULES_V1),
+        ("rustleaks-connections-v1.toml", CONNECTION_RULES_V1),
+    ];
+    let recorded = baseline["rule_files"].as_array().unwrap();
+    assert_eq!(recorded.len(), shipped.len());
+    for (record, (name, text)) in recorded.iter().zip(shipped) {
+        assert_eq!(record["name"], name);
+        assert_eq!(record["fnv1a64"], fingerprint(text.as_bytes()), "{name}");
+    }
 }
 
 #[test]
@@ -249,7 +265,7 @@ fn built_in_rules_keep_gitleaks_coverage_and_reviewed_negative_alerts() {
     model::validate(&corpus).unwrap();
     let gitleaks = Engine::builder(
         ConfigLoader::new()
-            .with_default_config(rustleaks_core::config::DEFAULT_CONFIG)
+            .with_default_config(DEFAULT_CONFIG)
             .load_default()
             .unwrap(),
     )

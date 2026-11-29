@@ -8,10 +8,10 @@
 //
 // # Quick start
 //
-// Build an [Engine] once with [New] and reuse it, because New compiles every
-// rule. [Engine.ScanString] and [Engine.ScanBytes] return a [Result] with
-// the findings of one input, nil when there are none, and what the scan
-// used:
+// Build an [Engine] once with [New] and reuse it, because New prepares rule
+// matchers and indexes. [Engine.ScanString] and [Engine.ScanBytes] return a
+// [Result] with the findings of one input, nil when there are none, and
+// what the scan used:
 //
 //	engine, err := rustleaks.New()
 //	if err != nil {
@@ -38,7 +38,8 @@
 // [WithDecodeDepth], [WithBase64Mode], [WithAllowComments], [WithRedaction]
 // and [WithBudget] work in both places: on New they set the engine default,
 // and on a scan they change that scan only. A bad option value makes New or
-// the scan return an error before the library runs.
+// the scan return an error that wraps [ErrInvalidOption] before the library
+// runs.
 //
 // Three defaults differ from the rustleaks command:
 //
@@ -58,12 +59,14 @@
 //
 // New returns a [*ConfigError] when the configuration or the rule selection
 // fails, and a [*LibraryError] when the native library cannot be loaded or
-// cannot build the engine. A scan returns an [*InputTooLargeError] for an
-// input over the limit, [ErrClosed] after [Engine.Close], and an
-// [*IncompleteError] when its context, deadline or a budget stops it, in
-// that order of checks after its options. A nil context is an error. A scan
-// that returns an error returns a zero [Result], because partial findings
-// are not a full result. Error messages never include the scanned input.
+// cannot build the engine. A scan checks its options and context first,
+// then the input size, then whether the engine is closed, and then whether
+// the context is done. It returns an [*InputTooLargeError] for an input over
+// the limit, [ErrClosed] after [Engine.Close], and an [*IncompleteError] when
+// its context, deadline or a budget stops it. A nil context is an error. A
+// scan that returns an error returns a zero [Result], because partial
+// findings are not a full result. Error messages never include the scanned
+// input.
 //
 // # Concurrency
 //

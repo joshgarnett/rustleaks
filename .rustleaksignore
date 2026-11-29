@@ -1,4 +1,4 @@
-# Reviewed synthetic values in the independent accuracy corpus generator.
+# Reviewed synthetic values in the quality corpus generator.
 crates/rustleaks-eval/src/evaluation/generator.rs:github-pat:3
 crates/rustleaks-eval/src/evaluation/generator.rs:aws-access-token:4
 crates/rustleaks-eval/src/evaluation/generator.rs:private-key:167
@@ -8,6 +8,7 @@ crates/rustleaks-compat/src/evaluation/generator.rs:github-pat:3
 crates/rustleaks-compat/src/evaluation/generator.rs:aws-access-token:4
 crates/rustleaks-compat/src/evaluation/generator.rs:private-key:167
 crates/rustleaks-compat/src/evaluation/generator.rs:generic-api-key:217
+# Reviewed synthetic values in core tests.
 crates/rustleaks-core/tests/native_policy.rs:aws-access-token:37
 crates/rustleaks-core/tests/native_policy.rs:aws-access-token:38
 crates/rustleaks-core/tests/native_policy.rs:aws-access-token:47
@@ -31,12 +32,12 @@ crates/rustleaks-eval/src/perf/benchmark_data.rs:private-key:276
 crates/rustleaks-compat/src/perf/benchmark_data.rs:private-key:270
 crates/rustleaks-compat/src/perf/benchmark_data.rs:private-key:276
 
-# Reviewed synthetic native rule pack test values and malformed-table markers.
+# Reviewed synthetic built-in rule test values and malformed-table markers.
 crates/rustleaks-core/tests/native_policy.rs:generic-api-key:948
 crates/rustleaks-core/tests/native_policy.rs:generic-api-key:949
 crates/rustleaks-core/tests/native_policy.rs:generic-api-key:958
-crates/rustleaks-sources/tests/complete_sources.rs:github-pat:392
-crates/rustleaks-sources/tests/complete_sources.rs:github-pat:393
+crates/rustleaks-sources/tests/complete_sources.rs:github-pat:394
+crates/rustleaks-sources/tests/complete_sources.rs:github-pat:395
 
 # Commit-qualified synthetic fixtures from the initial compatibility import.
 4e1cf3fb09e60301d930564467bf2749c071c7ea:README.md:aws-access-token:48
@@ -75,7 +76,8 @@ crates/rustleaks-sources/tests/complete_sources.rs:github-pat:393
 # Commit-qualified synthetic consumer example introduced after the import.
 44695c5ddb786661dcd70841a433ee837b35bae8:crates/xtask/src/main.rs:aws-access-token:748
 
-# Commit-qualified synthetic native rule pack test values from earlier revisions.
+# Commit-qualified synthetic built-in rule test values from earlier revisions
+# of the rule tests.
 bdce80ddb61a647dbae5cd752f0812672d24cf59:crates/rustleaks-core/tests/connection_rules.rs:generic-api-key:563
 bdce80ddb61a647dbae5cd752f0812672d24cf59:crates/rustleaks-core/tests/native_policy.rs:generic-api-key:941
 bdce80ddb61a647dbae5cd752f0812672d24cf59:crates/rustleaks-sources/tests/complete_sources.rs:github-pat:350

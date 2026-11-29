@@ -344,22 +344,7 @@ fn archive_depth_zero_reads_archive_named_files_as_text() {
     for (index, name) in names.iter().enumerate() {
         fixture.write(name, format!("token=AB{index:02}\n"));
     }
-    let result = output(
-        &fixture.0,
-        &[
-            "dir",
-            ".",
-            "--no-banner",
-            "-c",
-            "config.toml",
-            "--report-path",
-            "-",
-            "--report-format",
-            "json",
-            "--log-level",
-            "fatal",
-        ],
-    );
+    let result = json_scan(&fixture.0, &["dir", "."]);
     assert_eq!(
         result.status.code(),
         Some(1),

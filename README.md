@@ -2,7 +2,8 @@
 
 Rustleaks finds secrets, such as API keys and passwords, in files, Git history
 and standard input. It is written in Rust. The detection engine is also
-available as the `rustleaks-core` library.
+available as the `rustleaks-core` Rust library and as Go, Python and Node.js
+packages.
 
 Rustleaks reads configuration files, ignore files, baselines and allow
 comments written for Gitleaks. If you use Gitleaks now, start with
@@ -10,10 +11,9 @@ comments written for Gitleaks. If you use Gitleaks now, start with
 
 ## Status
 
-The current release is 0.3.0-alpha.3, a pre-release of 0.3.0. It adds the
-first Node.js package and changes the Go and Python packages to return a
-result with the findings and what the scan used. The current stable
-release is 0.2.0, which Homebrew and Scoop install. Rustleaks keeps
+The current release is 0.3.0-alpha.3, a pre-release of 0.3.0. The
+[changelog](CHANGELOG.md) lists what each release changes. The current
+stable release is 0.2.0, which Homebrew and Scoop install. Rustleaks keeps
 commands, flags, configuration files, ignore files, baselines, allow
 comments, report fields and exit codes working. A release that removes or
 changes one of them says so in the [changelog](CHANGELOG.md). Before 1.0, a
@@ -109,6 +109,7 @@ For people who use the `rustleaks` command:
 - [Complete scanning](docs/user/complete-scanning.md)
 - [Resource limits](docs/user/resource-limits.md)
 - [Moving from Gitleaks](docs/user/moving-from-gitleaks.md)
+- [Verifying releases](docs/user/verifying-releases.md)
 
 For Rust developers who use the library:
 
@@ -117,7 +118,7 @@ For Rust developers who use the library:
 
 For Go, Python and Node.js developers who scan from their own programs:
 
-- [Using the Go package](docs/user/go.md)
+- [Using the Go package](bindings/go/README.md)
 - [Using Rustleaks from Python](docs/user/python.md)
 - [Using Rustleaks from Node.js](docs/user/node.md)
 
@@ -128,7 +129,8 @@ the [changelog](CHANGELOG.md).
 ## AI-assisted development
 
 Much of Rustleaks was written with AI coding agents under human direction.
-Every change must pass tests and review.
+Every change goes through a pull request and must pass the required checks
+before it merges.
 
 ## Security
 

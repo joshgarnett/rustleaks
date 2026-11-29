@@ -10,7 +10,7 @@ repository root with the committed lockfiles unchanged.
 | Command | What it does |
 | --- | --- |
 | `just security` | Runs cargo-deny, a fresh RustSec audit, locked cargo-vet policy, exact dependency graphs, the first-party unsafe policy, the check that only `crates/rustleaks-ffi/src/node/sys.rs` declares foreign functions, the cargo-geiger inventory, pinned Miri and the `panic=abort` archive check |
-| `just fuzz-build` | Builds all nine cargo-fuzz targets from their locked manifests |
+| `just fuzz-build` | Builds every cargo-fuzz target from its locked manifest |
 | `just fuzz-smoke` | Runs short AddressSanitizer campaigns on copies of the reviewed seeds |
 | `just fuzz` | Runs private local fuzz campaigns and corpus operations (Unix) |
 | `just security-deep` | Runs the optional deep security profile (Unix) |
@@ -67,6 +67,11 @@ reproduced as possible state leakage or nondeterminism.
 
 ### Private local fuzz evidence
 
+Run campaigns only with `just fuzz`, from the repository root. Direct
+`cargo fuzz` commands print raw crash bytes and skip the private output
+below. The output folder of a run must be new and outside the checkout.
+Treat crash inputs and diagnostics as sensitive.
+
 `just fuzz-smoke` runs every target with these defaults: 16 runs, 20
 seconds per target, five seconds per input, 2,048 MiB RSS, and input limits of
 4 to 16 KiB. `RUSTLEAKS_FUZZ_RUNS` (at most 1,000,000) and
@@ -82,7 +87,7 @@ Output privacy:
 - A failure, an output limit, a timeout or a preparation error keeps the
   bundle. Without `--output`, a successful smoke bundle is deleted, and a
   failed bundle stays in the temporary folder as
-  `rustleaks-private-fuzz-IDENTIFIER`.
+  `rustleaks-private-IDENTIFIER`.
 - To keep successful corpus progress, pass a new folder outside the checkout
   whose parent exists.
 - Normal output shows only classifications, target names, counts and bundle
@@ -303,7 +308,7 @@ private runner sets and records it. Unknown profiles fail at startup.
 | Archive expansion and nesting | Zlib member, nested TAR, many entries, total size | Member, depth, entry and total limits with structured issues | No claim for other codecs |
 | Reader scheduling | 8,192 scheduled reads | Exact read, payload and emitted byte counts | Arbitrary chunk equivalence is not assumed |
 | Git parser | 512 added lines beyond 16 KiB | Larger input and a fixed parser result | No per-line counter or source coverage claim |
-| Templates | Large literal source, 16 findings, repeated actions | Exact source, action and output limits with structured errors | Safe template profile only |
+| Templates | Large literal source, 16 findings, repeated actions | Exact source, action and output limits with structured errors | Supported template functions only |
 
 All inputs are fixed synthetic values. Source cases stay below 6 MiB, with at
 most 4 MiB of emitted archive bytes. The deep member limit is 1 MiB, depth 4
@@ -429,9 +434,10 @@ follow the [incident response](incident-response.md) procedure.
 ## Hosted schedule
 
 Hosted workflows turn these local checks into jobs without secrets and with
-the least privilege. The one exception is the `publish` job of
-`packages.yml`, which reads the packaging App key in the protected `release`
-environment and runs only Git, the GitHub CLI and the pinned token action.
+the least privilege. The exceptions are the `publish` jobs of `packages.yml`
+and `publish-go.yml`, which read the packaging App key in the protected
+`release` environment and run only Git, the GitHub CLI and the pinned token
+action.
 Actions are pinned to reviewed full commit SHAs.
 Untrusted pull request code never runs from `pull_request_target`,
 `workflow_run` or a privileged release context.
@@ -440,12 +446,12 @@ Untrusted pull request code never runs from `pull_request_target`,
 | --- | --- |
 | Pull request | `just ci`, the worktree self-scan, `just security` (cargo-deny, RustSec, locked cargo-vet, unsafe policy and inventory, foreign declarations, Miri and panic policy), `just fuzz-smoke` (builds and runs the fuzz targets), `just release-dry-run`, dependency review on graph changes, current stable and MSRV, and the native platform lanes. No pull request job gets secrets |
 | Nightly | Longer fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 120 seconds), newest allowed dependency resolution in a checkout that is not committed, and the worktree and history self-scan |
-| Weekly | The CI workflow on its weekly schedule runs every CI job, including `just security` and all native target lanes. `weekly.yml` runs slower fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 600 seconds), which keep the smoke input limits and do not run the deep profile, a Bazel coverage review, which measures ordinary tests, not fuzz coverage, `cargo xtask pins check` (see [Pinned tools and downloads](dependencies.md#pinned-tools-and-downloads)), and the installed [binding package checks](releasing.md#binding-packages), without attestations. |
+| Weekly | The CI workflow on its weekly schedule runs every CI job, including `just security` and all native target lanes. `weekly.yml` runs slower fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 600 seconds), which keep the smoke input limits and do not run the deep profile, a Bazel coverage review, which measures ordinary tests, not fuzz coverage, `cargo xtask pins check` (see [Pinned tools and downloads](dependencies.md#pinned-tools-and-downloads)), and the installed [binding package checks](release-checks.md#binding-packages), without attestations. |
 | CodeQL and Scorecard | CodeQL runs on every pull request, on each push to `main` and weekly. OpenSSF Scorecard runs on each push to `main` and weekly |
 | Release candidate | A manual dry run without secrets for the exact `main` commit and version. See [Releasing](releasing.md) |
 
-For the publication workflows, see
-[Publishing the crate](releasing.md#publishing-the-crate).
+For the publication workflows, see [Releasing](releasing.md) and
+[Release checks](release-checks.md).
 
 Rustleaks is not in OSS-Fuzz. Applying to OSS-Fuzz is a separately approved
 external action. Scheduled CI runs the fuzz targets.

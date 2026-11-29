@@ -36,23 +36,44 @@ export type LibraryErrorKind = "load" | "version" | "engine" | "panic" | "packag
 export type Termination = "cancelled" | "timeout" | "budget" | "other";
 
 /**
+ * The `code` of a {@link RustleaksError}: one stable code per class,
+ * `"ERR_RUSTLEAKS"` for the base class.
+ */
+export type RustleaksErrorCode =
+  | "ERR_RUSTLEAKS"
+  | "ERR_RUSTLEAKS_BUDGET"
+  | "ERR_RUSTLEAKS_BUSY"
+  | "ERR_RUSTLEAKS_CANCELLED"
+  | "ERR_RUSTLEAKS_CLOSED"
+  | "ERR_RUSTLEAKS_CONFIG"
+  | "ERR_RUSTLEAKS_INCOMPLETE"
+  | "ERR_RUSTLEAKS_INPUT_TOO_LARGE"
+  | "ERR_RUSTLEAKS_LIBRARY"
+  | "ERR_RUSTLEAKS_RESULT_TOO_LARGE"
+  | "ERR_RUSTLEAKS_TEXT_ENCODING"
+  | "ERR_RUSTLEAKS_TIMEOUT";
+
+/**
  * The base class of every error of the package. Wrong argument types reject
  * with `TypeError` and bad values with `RangeError`; those are not
  * `RustleaksError`. Use {@link isRustleaksError} rather than `instanceof`
  * when two copies of the package can be loaded, as under some test runners.
  */
 export class RustleaksError extends Error {
-  /** A stable code that starts with `ERR_RUSTLEAKS_`, one per class. */
-  readonly code: string;
+  /**
+   * The stable code of the error's class; see {@link RustleaksErrorCode}.
+   * A subclass that a program defines has the code of the nearest class of
+   * the package.
+   */
+  readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS";
 
   /**
-   * Builds an error with a message and a code. The package builds every
-   * error it rejects with; the constructors are public so that tests can
-   * build them too.
+   * Builds an error with a message. Its `code` is the code of its class.
+   * The package builds every error it rejects with; the constructors are
+   * public so that tests can build them too.
    */
-  constructor(message: string, code = "ERR_RUSTLEAKS", options?: ErrorOptions) {
+  constructor(message: string, options?: ErrorOptions) {
     super(message, options);
-    this.code = code;
   }
 }
 Object.defineProperty(RustleaksError.prototype, BRAND, { value: true });
@@ -77,12 +98,13 @@ export interface ConfigErrorDetails {
  * text.
  */
 export class ConfigError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_CONFIG";
   /** The kind; see {@link ConfigErrorKind}. */
   readonly kind: ConfigErrorKind;
 
   /** Builds a `ConfigError` with code `ERR_RUSTLEAKS_CONFIG`. */
   constructor(message: string, details: ConfigErrorDetails) {
-    super(message, "ERR_RUSTLEAKS_CONFIG");
+    super(message);
     this.kind = details.kind;
   }
 }
@@ -97,6 +119,7 @@ export interface InputTooLargeErrorDetails {
 
 /** The input is longer than the engine's `maxInputBytes`. */
 export class InputTooLargeError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_INPUT_TOO_LARGE";
   /** The input length in bytes; for text, its UTF-8 length. */
   readonly size: number;
   /** The engine's `maxInputBytes`. */
@@ -104,7 +127,7 @@ export class InputTooLargeError extends RustleaksError {
 
   /** Builds an `InputTooLargeError` with code `ERR_RUSTLEAKS_INPUT_TOO_LARGE`. */
   constructor(message: string, details: InputTooLargeErrorDetails) {
-    super(message, "ERR_RUSTLEAKS_INPUT_TOO_LARGE");
+    super(message);
     this.size = details.size;
     this.limit = details.limit;
   }
@@ -124,6 +147,7 @@ export interface ResultTooLargeErrorDetails {
  * or lower `budget.findingRecords` or `budget.findingPayloadBytes`.
  */
 export class ResultTooLargeError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_RESULT_TOO_LARGE";
   /** The engine's `maxResultBytes`. */
   readonly limit: number;
   /** What the scan used. */
@@ -131,7 +155,7 @@ export class ResultTooLargeError extends RustleaksError {
 
   /** Builds a `ResultTooLargeError` with code `ERR_RUSTLEAKS_RESULT_TOO_LARGE`. */
   constructor(message: string, details: ResultTooLargeErrorDetails) {
-    super(message, "ERR_RUSTLEAKS_RESULT_TOO_LARGE");
+    super(message);
     this.limit = details.limit;
     this.usage = details.usage;
   }
@@ -143,17 +167,21 @@ export class ResultTooLargeError extends RustleaksError {
  * reject with it.
  */
 export class BusyError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_BUSY";
+
   /** Builds a `BusyError` with code `ERR_RUSTLEAKS_BUSY`. */
   constructor(message: string) {
-    super(message, "ERR_RUSTLEAKS_BUSY");
+    super(message);
   }
 }
 
 /** The engine is closed. */
 export class ClosedError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_CLOSED";
+
   /** Builds a `ClosedError` with code `ERR_RUSTLEAKS_CLOSED`. */
   constructor(message: string) {
-    super(message, "ERR_RUSTLEAKS_CLOSED");
+    super(message);
   }
 }
 
@@ -176,6 +204,7 @@ export interface TextEncodingErrorDetails {
  * and the index, never the text.
  */
 export class TextEncodingError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_TEXT_ENCODING";
   /**
    * The argument or option that holds the text: `"input"`, `"path"`,
    * `"config"` or `"rules[N]"` for the rule ID at index N.
@@ -186,7 +215,7 @@ export class TextEncodingError extends RustleaksError {
 
   /** Builds a `TextEncodingError` with code `ERR_RUSTLEAKS_TEXT_ENCODING`. */
   constructor(message: string, details: TextEncodingErrorDetails) {
-    super(message, "ERR_RUSTLEAKS_TEXT_ENCODING");
+    super(message);
     this.field = details.field;
     this.index = details.index;
   }
@@ -207,12 +236,13 @@ export interface LibraryErrorDetails {
  * The message says what to do. See the troubleshooting table of the guide.
  */
 export class LibraryError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_LIBRARY";
   /** The kind; see {@link LibraryErrorKind}. */
   readonly kind: LibraryErrorKind;
 
   /** Builds a `LibraryError` with code `ERR_RUSTLEAKS_LIBRARY`. */
   constructor(message: string, details: LibraryErrorDetails) {
-    super(message, "ERR_RUSTLEAKS_LIBRARY", "cause" in details ? { cause: details.cause } : undefined);
+    super(message, "cause" in details ? { cause: details.cause } : undefined);
     this.kind = details.kind;
   }
 }
@@ -231,18 +261,19 @@ export interface IncompleteScanErrorDetails {
  * subclasses say why. A scan never returns part of its findings.
  */
 export class IncompleteScanError extends RustleaksError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_INCOMPLETE";
   /** Why the scan stopped; see {@link Termination}. */
-  readonly termination: Termination;
+  readonly termination: Termination = "other";
   /** What the scan used before it stopped. All 0 for a scan that never started. */
   readonly usage: Usage;
 
   /**
    * Builds an `IncompleteScanError` with code `ERR_RUSTLEAKS_INCOMPLETE`
-   * and termination `"other"`.
+   * and termination `"other"`. A subclass has its own code and
+   * termination.
    */
-  constructor(message: string, details: IncompleteScanErrorDetails, code = "ERR_RUSTLEAKS_INCOMPLETE", termination: Termination = "other") {
-    super(message, code, "cause" in details ? { cause: details.cause } : undefined);
-    this.termination = termination;
+  constructor(message: string, details: IncompleteScanErrorDetails) {
+    super(message, "cause" in details ? { cause: details.cause } : undefined);
     this.usage = details.usage;
   }
 }
@@ -252,9 +283,15 @@ export class IncompleteScanError extends RustleaksError {
  * Node APIs, and `cause` is `signal.reason`.
  */
 export class ScanCancelledError extends IncompleteScanError {
-  /** Builds a `ScanCancelledError` with code `ERR_RUSTLEAKS_CANCELLED`. */
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_CANCELLED";
+  override readonly termination: Termination = "cancelled";
+
+  /**
+   * Builds a `ScanCancelledError` with code `ERR_RUSTLEAKS_CANCELLED` and
+   * termination `"cancelled"`.
+   */
   constructor(message: string, details: IncompleteScanErrorDetails) {
-    super(message, details, "ERR_RUSTLEAKS_CANCELLED", "cancelled");
+    super(message, details);
   }
 }
 
@@ -263,9 +300,15 @@ export class ScanCancelledError extends IncompleteScanError {
  * `"TimeoutError"`.
  */
 export class ScanTimeoutError extends IncompleteScanError {
-  /** Builds a `ScanTimeoutError` with code `ERR_RUSTLEAKS_TIMEOUT`. */
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_TIMEOUT";
+  override readonly termination: Termination = "timeout";
+
+  /**
+   * Builds a `ScanTimeoutError` with code `ERR_RUSTLEAKS_TIMEOUT` and
+   * termination `"timeout"`.
+   */
   constructor(message: string, details: IncompleteScanErrorDetails) {
-    super(message, details, "ERR_RUSTLEAKS_TIMEOUT", "timeout");
+    super(message, details);
   }
 }
 
@@ -283,6 +326,8 @@ export interface BudgetExceededErrorDetails extends IncompleteScanErrorDetails {
 
 /** A {@link Budget} ran out. */
 export class BudgetExceededError extends IncompleteScanError {
+  override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_BUDGET";
+  override readonly termination: Termination = "budget";
   /** The budget that ran out. */
   readonly budget: BudgetName;
   /** Its limit, inclusive. */
@@ -292,9 +337,12 @@ export class BudgetExceededError extends IncompleteScanError {
   /** The amount that step asked for. */
   readonly requested: number;
 
-  /** Builds a `BudgetExceededError` with code `ERR_RUSTLEAKS_BUDGET`. */
+  /**
+   * Builds a `BudgetExceededError` with code `ERR_RUSTLEAKS_BUDGET` and
+   * termination `"budget"`.
+   */
   constructor(message: string, details: BudgetExceededErrorDetails) {
-    super(message, details, "ERR_RUSTLEAKS_BUDGET", "budget");
+    super(message, details);
     this.budget = details.budget;
     this.limit = details.limit;
     this.consumed = details.consumed;

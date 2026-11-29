@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 //! Replays the `node_options` and `node_pack` fuzz seeds, and short
 //! generated inputs, through the same harness that the fuzz targets run.
 

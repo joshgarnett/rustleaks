@@ -50,6 +50,7 @@ export type {
   LibraryErrorDetails,
   LibraryErrorKind,
   ResultTooLargeErrorDetails,
+  RustleaksErrorCode,
   Termination,
   TextEncodingErrorDetails,
 } from "./errors";

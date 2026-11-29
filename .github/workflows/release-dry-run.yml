@@ -734,7 +734,7 @@ jobs:
   bindings:
     name: Binding packages
     needs: candidate
-    # The layout job attests the checksums of the binding packages, each
+    # The checksums job attests the checksums of the binding packages, each
     # wheel and native library, and each wheel for the PEP 740 check.
     permissions:
       actions: read

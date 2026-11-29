@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 //! Scans the inputs of the core corpora under `testdata/` with
 //! `rustleaks-core` directly and through the C ABI, and requires the same
 //! result from both: the same findings, field by field and in the same
@@ -31,11 +30,9 @@ use rustleaks_ffi::abi::{
     SCAN_SET_DECODE_DEPTH, SCAN_SET_REDACTION_PERCENT, StatusView, TERMINATION_BUDGET,
     TERMINATION_CANCELLED, TERMINATION_COMPLETE, TERMINATION_OTHER, UNLIMITED,
 };
+use rustleaks_ffi::handles::DEFAULT_MAX_FINDING_RECORDS;
 use rustleaks_ffi::harness::{self, Options, scan_args};
 use serde_json::Value;
-
-/// The finding record budget that the library uses by default.
-const DEFAULT_MAX_FINDING_RECORDS: usize = 100_000;
 
 /// The most differences that the failure message shows in full.
 const SHOWN_DIFFERENCES: usize = 10;
@@ -459,8 +456,10 @@ fn compare(pair: &Pair, case: &Case) -> (Vec<String>, usize) {
         .redaction_percent(usize::try_from(case.redaction_percent).unwrap())
         .honor_allow_markers(case.allow_comments)
         .build();
-    let control = ScanControl::unlimited()
-        .with_budget(ScanBudget::unlimited().max_finding_records(DEFAULT_MAX_FINDING_RECORDS));
+    let control =
+        ScanControl::unlimited().with_budget(ScanBudget::unlimited().max_finding_records(
+            usize::try_from(DEFAULT_MAX_FINDING_RECORDS).expect("a small default"),
+        ));
     let fragment = direct_fragment(case);
     let mut args = scan_args(&case.path);
     args.overrides = SCAN_SET_DECODE_DEPTH | SCAN_SET_REDACTION_PERCENT | SCAN_SET_ALLOW_COMMENTS;

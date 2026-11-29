@@ -10,6 +10,8 @@ executable for the target platform.
 - `ts_typecheck_test` type checks a consumer program against declarations
   with TypeScript 5.7.3, 6.0.3 or 7.0.2.
 - `node_binary` runs a script with Node 24 for `bazelisk run`.
+- `tool_locations` writes a JSON map from tool names to runfiles paths,
+  and `typescript_tools` lists the TypeScript compilers for it.
 
 Test executables are the Node executable itself, started on a small launcher
 script that is passed as the first argument. Node runs the same way on every
@@ -50,6 +52,9 @@ _TYPESCRIPT = {
         ],
     ),
 }
+
+# The TypeScript versions that ts_typecheck_test takes, oldest first.
+TYPESCRIPT_VERSIONS = list(_TYPESCRIPT.keys())
 
 _TYPES_NODE = "@npm_types_node_24_19_4//:package"
 _UNDICI_TYPES = "@npm_undici_types_7_24_6//:package"
@@ -460,7 +465,7 @@ def ts_typecheck_test(
     Args:
       name: Name of the test suite and prefix of the tests.
       srcs: Consumer `.ts`, `.cts` or `.mts` files.
-      typescript: "5.7.3", "6.0.3" or "7.0.2". 7.0.2 runs only on Linux
+      typescript: One of TYPESCRIPT_VERSIONS. 7.0.2 runs only on Linux
         x86_64.
       modules: Maps a target with one `index.d.ts`, or with one declaration
         file, to the module name that consumers import, such as
@@ -549,3 +554,64 @@ def node_binary(name, main, data = [], env = {}, **kwargs):
         node = "//bazel/node:node" + NODE_LINES[0],
         **kwargs
     )
+
+def typescript_tools(native_setting):
+    """Returns the `tools` of a tool_locations target for each TypeScript.
+
+    Each compiler is named `typescript-VERSION`, for every version of
+    TYPESCRIPT_VERSIONS. A native compiler, such as TypeScript 7, has one
+    package per platform, and only its Linux x86_64 package is pinned, so it
+    is listed only where native_setting matches.
+
+    Args:
+      native_setting: A config_setting for Linux x86_64.
+    """
+    portable = {}
+    native = {}
+    for version, typescript in _TYPESCRIPT.items():
+        entries = native if typescript.native else portable
+        entries[typescript.compiler] = "typescript-{}={}".format(version, typescript.entry)
+    return portable | select({
+        native_setting: native,
+        "//conditions:default": {},
+    })
+
+def _tool_locations_impl(ctx):
+    entries = {}
+    runfiles = ctx.runfiles()
+    for target, spec in ctx.attr.tools.items():
+        name, separator, suffix = spec.partition("=")
+        if not separator:
+            fail("{}: tools values are NAME=SUFFIX, got {}".format(ctx.label, spec))
+        matches = [
+            file
+            for file in target[DefaultInfo].files.to_list()
+            if file.short_path.endswith("/" + suffix)
+        ]
+        if len(matches) != 1:
+            fail("{} has {} files ending in /{}, expected one".format(target.label, len(matches), suffix))
+        if name in entries:
+            fail("{}: tool {} is listed twice".format(ctx.label, name))
+        entries[name] = _rlocation(ctx, matches[0])
+        runfiles = runfiles.merge(ctx.runfiles(transitive_files = target[DefaultInfo].files))
+        runfiles = runfiles.merge(target[DefaultInfo].default_runfiles)
+    output = ctx.actions.declare_file(ctx.label.name + ".json")
+    ctx.actions.write(output, json.encode_indent(entries, indent = "  ") + "\n")
+    return [DefaultInfo(
+        files = depset([output]),
+        runfiles = runfiles.merge(ctx.runfiles(files = [output])),
+    )]
+
+tool_locations = rule(
+    implementation = _tool_locations_impl,
+    doc = """Writes a JSON file that maps tool names to runfiles paths.
+
+Each key of `tools` is a target, and its value is `NAME=SUFFIX`: the one
+file of the target whose path ends in `/SUFFIX` is listed as NAME. The
+targets' files are in the runfiles of this target, so a test that has it in
+`data` can resolve every path.
+""",
+    attrs = {
+        "tools": attr.label_keyed_string_dict(allow_files = True, mandatory = True),
+    },
+)

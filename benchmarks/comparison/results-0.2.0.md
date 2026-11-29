@@ -192,7 +192,7 @@ comes from a `git` child, and the candidate's scanner process alone uses
 
 Kingfisher scans blobs, while Gitleaks, Betterleaks and Rustleaks scan each
 commit's patch (see the scope differences in the
-[2026-11 protocol](PROTOCOL.md#disclosures)).
+[2026-11 protocol](PROTOCOL-2026-11.md#disclosures)).
 
 ## Synthetic workloads (R4)
 

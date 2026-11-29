@@ -21,6 +21,7 @@ const MAX_EXTEND_DEPTH: usize = 2;
 
 /// Stable identity for diagnostics and relative extension resolution.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum ConfigOrigin {
     /// Filesystem path.
     Path(PathBuf),
@@ -92,6 +93,7 @@ pub struct ResolverError {
     path: String,
     from: String,
     message: String,
+    io_kind: Option<io::ErrorKind>,
 }
 
 impl ResolverError {
@@ -106,13 +108,31 @@ impl ResolverError {
             path: path.into(),
             from: from.into(),
             message: message.into(),
+            io_kind: None,
         }
+    }
+
+    /// Records the kind of the I/O error that caused this error.
+    #[must_use]
+    pub const fn with_io_kind(mut self, kind: io::ErrorKind) -> Self {
+        self.io_kind = Some(kind);
+        self
     }
 
     /// Returns the originally requested path.
     #[must_use]
     pub fn path(&self) -> &str {
         &self.path
+    }
+
+    /// Returns the kind of the I/O error that caused this error, such as
+    /// [`io::ErrorKind::NotFound`], or `None` when no I/O error caused it.
+    ///
+    /// [`FileSystemResolver`] sets it. A file that is too large or is not
+    /// UTF-8 gives [`io::ErrorKind::InvalidData`].
+    #[must_use]
+    pub const fn io_kind(&self) -> Option<io::ErrorKind> {
+        self.io_kind
     }
 }
 
@@ -198,8 +218,10 @@ impl ConfigResolver for FileSystemResolver {
         path: &str,
     ) -> Result<ResolvedConfig, ResolverError> {
         let resolved_path = self.resolve_path(origin, Path::new(path));
-        let contents = read_config_file(&resolved_path)
-            .map_err(|error| ResolverError::new(path, display_origin(origin), error.to_string()))?;
+        let contents = read_config_file(&resolved_path).map_err(|error| {
+            ResolverError::new(path, display_origin(origin), error.to_string())
+                .with_io_kind(error.kind())
+        })?;
         Ok(ResolvedConfig::new(
             contents,
             ConfigOrigin::Path(resolved_path),
@@ -356,67 +378,140 @@ impl ConfigResolver for VirtualResolver {
 }
 
 /// Structured configuration loading and validation failures.
+///
+/// Parse and decode errors can quote the configuration text. The other
+/// messages can include rule IDs, allowlist scopes and patterns.
 #[derive(Debug, Error)]
-#[allow(missing_docs)]
+#[non_exhaustive]
 pub enum ConfigError {
+    /// The text is not valid TOML.
     #[error("failed to parse config{at}: {source}")]
     Parse {
+        /// ` at <origin>` when the configuration has an origin, else empty.
         at: String,
+        /// The TOML parse error.
         #[source]
         source: toml::de::Error,
     },
+    /// The TOML does not decode as a configuration, for example because a
+    /// value has the wrong type.
     #[error("failed to decode config{at}: {source}")]
     Decode {
+        /// ` at <origin>` when the configuration has an origin, else empty.
         at: String,
+        /// The TOML decode error.
         #[source]
         source: toml::de::Error,
     },
+    /// The resolver could not give the text of a path, either an
+    /// `[extend] path` or the path given to [`ConfigLoader::load_resolved`].
     #[error("failed to load extended config, err: {0}")]
     Resolve(#[source] ResolverError),
+    /// A configuration named by `[extend]` failed to load.
     #[error("failed to load extended config, err: {0}")]
     Extended(#[source] Box<ConfigError>),
+    /// `[extend]` sets both `path` and `useDefault`.
     #[error("unable to load config due to extend.path and extend.useDefault being set")]
     ConflictingExtension,
+    /// The configuration has both `[allowlist]` and `[[allowlists]]`.
     #[error("[allowlist] is deprecated, it cannot be used alongside [[allowlists]]")]
     GlobalAllowlistConflict,
+    /// A rule has both `[rules.allowlist]` and `[[rules.allowlists]]`.
     #[error(
         "{rule_id}: [rules.allowlist] is deprecated, it cannot be used alongside [[rules.allowlist]]"
     )]
-    RuleAllowlistConflict { rule_id: String },
+    RuleAllowlistConflict {
+        /// The rule ID.
+        rule_id: String,
+    },
+    /// A rule has no ID, or only white space.
     #[error("rule |id| is missing or empty{context}")]
-    EmptyRuleId { context: String },
+    EmptyRuleId {
+        /// The rule's description, regex and path, when set, each after
+        /// `, <name>: `.
+        context: String,
+    },
+    /// A rule has neither `regex` nor `path`.
     #[error("{rule_id}: both |regex| and |path| are empty, this rule will have no effect")]
-    MissingRulePattern { rule_id: String },
+    MissingRulePattern {
+        /// The rule ID.
+        rule_id: String,
+    },
+    /// A rule's `secretGroup` is larger than the number of groups in its
+    /// regex.
     #[error("{rule_id}: invalid regex secret group {group}, max regex secret group {max}")]
     InvalidSecretGroup {
+        /// The rule ID.
         rule_id: String,
+        /// The configured secret group.
         group: i64,
+        /// The number of groups in the regex.
         max: usize,
     },
+    /// A `[[rules.required]]` entry has an empty `id`.
     #[error("{rule_id}: [[rules.required]] rule ID is empty")]
-    EmptyRequiredRuleId { rule_id: String },
+    EmptyRequiredRuleId {
+        /// The ID of the rule with the entry.
+        rule_id: String,
+    },
+    /// A `[[rules.required]]` entry names a rule that does not exist.
     #[error("{rule_id}: [[rules.required]] rule ID '{required_id}' does not exist")]
     MissingRequiredRuleId {
+        /// The ID of the rule with the entry.
         rule_id: String,
+        /// The missing rule ID.
         required_id: String,
     },
+    /// An allowlist has no commits, paths, regexes or stop words.
     #[error("{scope} must contain at least one check for: commits, paths, regexes, or stopwords")]
-    EmptyAllowlist { scope: String },
+    EmptyAllowlist {
+        /// The allowlist, such as `[[allowlists]]` or
+        /// `<rule ID>: [[rules.allowlists]]`.
+        scope: String,
+    },
+    /// An allowlist `condition` is not `AND`, `OR`, `&&` or `||`.
     #[error("{scope} unknown allowlist |condition| '{value}' (expected 'and', 'or')")]
-    InvalidAllowlistCondition { scope: String, value: String },
+    InvalidAllowlistCondition {
+        /// The allowlist, as in [`ConfigError::EmptyAllowlist`].
+        scope: String,
+        /// The configured condition.
+        value: String,
+    },
+    /// An allowlist `regexTarget` is not `secret`, `match` or `line`.
     #[error("{scope} unknown allowlist |regexTarget| '{value}' (expected 'match', 'line')")]
-    InvalidRegexTarget { scope: String, value: String },
+    InvalidRegexTarget {
+        /// The allowlist, as in [`ConfigError::EmptyAllowlist`].
+        scope: String,
+        /// The configured target.
+        value: String,
+    },
+    /// A rule or allowlist pattern does not compile.
     #[error("{scope} invalid {field} pattern '{pattern}': {message}")]
     InvalidPattern {
+        /// The rule ID, or the allowlist as in
+        /// [`ConfigError::EmptyAllowlist`].
         scope: String,
+        /// The field with the pattern: `regex`, `path` or `stopword`.
         field: &'static str,
+        /// The pattern.
         pattern: String,
+        /// Why the pattern does not compile.
         message: String,
     },
+    /// A global allowlist's `targetRules` names a rule that does not exist.
     #[error("[[allowlists]] target rule ID '{rule_id}' does not exist")]
-    MissingTargetRuleId { rule_id: String },
+    MissingTargetRuleId {
+        /// The missing rule ID.
+        rule_id: String,
+    },
+    /// `minVersion` is not a semantic version.
     #[error("invalid minVersion '{value}': {message}")]
-    InvalidMinVersion { value: String, message: String },
+    InvalidMinVersion {
+        /// The configured value.
+        value: String,
+        /// Why the value is not a version.
+        message: String,
+    },
 }
 
 /// Reentrant configuration loader. It owns no mutable process-global state.
@@ -1796,6 +1891,7 @@ mod tests {
         assert_eq!(at.origin(), &ConfigOrigin::path(directory.join("at.toml")));
         let over = resolver.resolve(None, "over.toml").unwrap_err();
         assert_eq!(over.path(), "over.toml");
+        assert_eq!(over.io_kind(), Some(std::io::ErrorKind::InvalidData));
         assert_eq!(
             over.to_string(),
             "unable to resolve config path 'over.toml' from <memory>: \
@@ -1809,6 +1905,16 @@ mod tests {
             invalid.to_string(),
             "unable to resolve config path 'invalid.toml' from <memory>: \
              stream did not contain valid UTF-8"
+        );
+        assert_eq!(invalid.io_kind(), Some(std::io::ErrorKind::InvalidData));
+        let missing = resolver.resolve(None, "missing.toml").unwrap_err();
+        assert_eq!(missing.io_kind(), Some(std::io::ErrorKind::NotFound));
+        assert_eq!(
+            super::NoIoResolver
+                .resolve(None, "at.toml")
+                .unwrap_err()
+                .io_kind(),
+            None
         );
 
         let loader = ConfigLoader::new().with_resolver(resolver);

@@ -14,6 +14,8 @@
 //
 // RUSTLEAKS_CONSUMER_TOOLS names a JSON file that maps tool names to their
 // runfiles paths, or to absolute paths when the test runs outside Bazel.
+// RUSTLEAKS_EXPORTS names the export list of the package tests, and
+// RUSTLEAKS_TYPESCRIPT_VERSIONS lists the TypeScript versions to check.
 
 const assert = require("node:assert/strict");
 const { spawn, spawnSync } = require("node:child_process");
@@ -38,26 +40,6 @@ const PLATFORMS = {
   "win32-x64-msvc": { os: "win32", cpu: "x64" },
 };
 
-// The exports of the package. The ES module imports each by name; an
-// export that is added later must be added here.
-const EXPORTS = [
-  "BudgetExceededError",
-  "BusyError",
-  "ClosedError",
-  "ConfigError",
-  "IncompleteScanError",
-  "InputTooLargeError",
-  "LibraryError",
-  "ResultTooLargeError",
-  "RustleaksError",
-  "ScanCancelledError",
-  "ScanTimeoutError",
-  "TextEncodingError",
-  "createEngine",
-  "isRustleaksError",
-  "version",
-];
-
 const SOURCES = __dirname;
 
 function locate(entry) {
@@ -71,6 +53,10 @@ function required(name) {
   }
   return value;
 }
+
+// The exports of the package, the list that the package tests check. The
+// ES module imports each by name.
+const EXPORTS = JSON.parse(fs.readFileSync(locate(required("RUSTLEAKS_EXPORTS")), "utf8"));
 
 // The platform package that npm should pick for this process.
 function hostSuffix() {
@@ -314,7 +300,7 @@ test("npm installs rustleaks and only the platform package of this system", asyn
     assert.equal(output, `${EXPORTS.length}\n`);
   });
 
-  for (const compiler of ["5.7.3", "6.0.3", "7.0.2"]) {
+  for (const compiler of required("RUSTLEAKS_TYPESCRIPT_VERSIONS").split(" ")) {
     const entry = tools[`typescript-${compiler}`];
     await t.test(`TypeScript ${compiler} type checks a program`, { skip: entry ? false : "not on this platform" }, () => {
       const checked = path.join(work, `typescript-${compiler}`);

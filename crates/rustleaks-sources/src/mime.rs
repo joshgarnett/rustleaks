@@ -161,11 +161,10 @@ fn document(data: &[u8]) -> bool {
     let legacy_ole = prefix(data, b"\xd0\xcf\x11\xe0")
         && (data.len() <= 513
             || matches!(&data[512..514], b"\xec\xa5" | b"\x09\x08" | b"\xa0\x46"));
+    let contains = |needle: &[u8]| memchr::memmem::find(data, needle).is_some();
     legacy_ole
         || (prefix(data, b"PK\x03\x04")
-            && (data.windows(5).any(|value| value == b"word/")
-                || data.windows(4).any(|value| value == b"ppt/")
-                || data.windows(3).any(|value| value == b"xl/")))
+            && (contains(b"word/") || contains(b"ppt/") || contains(b"xl/")))
 }
 
 fn archive(data: &[u8]) -> bool {

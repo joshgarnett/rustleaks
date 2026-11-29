@@ -47,7 +47,7 @@ stopwords = ["placeholder"]
 | `minVersion` | The Gitleaks version that the configuration was written for. See [minVersion](#minversion). |
 | `[extend]` | Builds this configuration on top of another one. See [Extending a configuration](#extending-a-configuration). |
 | `[[rules]]` | One table for each rule. |
-| `[[allowlists]]` | Global allowlists. They apply to every rule, or to the rules listed in `targetRules`. The older single `[allowlist]` table is also accepted. |
+| `[[allowlists]]` | Global allowlists. They apply to every rule, or to the rules listed in `targetRules`. The older single `[allowlist]` table is also accepted. It cannot be used in the same file as `[[allowlists]]`. |
 
 ### Rule fields
 
@@ -57,11 +57,11 @@ stopwords = ["placeholder"]
 | `description` | Text that appears in reports. |
 | `regex` | The pattern to find. It uses Go regular expression syntax. |
 | `secretGroup` | The capture group in `regex` that holds the secret. |
-| `entropy` | The minimum Shannon entropy of the secret. Matches with lower entropy are dropped. |
+| `entropy` | The secret must have a Shannon entropy above this value. A secret at or below it is dropped. `0`, the default, turns the check off. |
 | `keywords` | The rule runs only when one of these words appears in the input. Case does not matter. |
 | `path` | A Go regular expression for the file path. With `regex`, both must match. Without `regex`, the rule reports the file itself. |
 | `tags` | Labels copied into each finding. |
-| `[[rules.allowlists]]` | Allowlists that apply to this rule only. The older single `[rules.allowlist]` table is also accepted. |
+| `[[rules.allowlists]]` | Allowlists that apply to this rule only. The older single `[rules.allowlist]` table is also accepted. It cannot be used in the same rule as `[[rules.allowlists]]`. |
 | `[[rules.required]]` | Other rules that must also match nearby. Each entry has an `id` and optional `withinLines` and `withinColumns`. |
 | `skipReport` | When `true`, the rule is used only as a required rule and its own findings are not reported. |
 
@@ -283,15 +283,40 @@ text, whatever their name. See [Files that are skipped](cli-reference.md#files-t
 With `--max-archive-depth N` above 0, Rustleaks opens archives and scans the
 files inside them, up to N levels of archives inside archives.
 
-Rustleaks decides whether a file is an archive by its name only, not by its
-content. A name that contains `.tar`, `.zip`, `.7z` or `.rar`, or that ends in
-`.tgz`, is an archive. A name that contains `.gz`, `.xz`, `.zst`, `.zz`,
-`.br`, `.bz2`, `.lz4`, `.sz` or `.s2`, or that ends in `.lz` or `.mz`, is a
-compressed file. For example, `data.tar.gz` is a compressed TAR archive, and
-`backup.zip.old` is also read as a ZIP archive.
+Rustleaks picks the format of a file from its name. A name that contains
+`.tar`, `.zip`, `.7z` or `.rar`, or that ends in `.tgz`, is an archive. A
+name that contains `.gz`, `.xz`, `.zst`, `.zz`, `.br`, `.bz2`, `.lz4`, `.sz`
+or `.s2`, or that ends in `.lz` or `.mz`, is a compressed file. For example,
+`data.tar.gz` is a compressed TAR archive, and `backup.zip.old` is also read
+as a ZIP archive. Inside an archive, the name is the whole path of the
+member, so a folder name counts too.
+
+Rustleaks opens such a file only when its first 512 bytes start like that
+format, for example with the gzip or 7z signature or a valid TAR header.
+Otherwise it scans the file as a plain file, at every archive depth. So a
+text file such as `deploy.target.yml` (`.tar`) or `app.browser.js` (`.br`)
+is scanned for secrets. Binary content is still skipped, as at depth 0.
+
+- Brotli has no signature. A `.br` file is read as Brotli unless decoding
+  its first 512 bytes fails, or a Brotli stream ends in them and other
+  bytes follow it. Some single bytes, such as `;`, are a whole Brotli
+  stream, so a text file that starts with one is still scanned as text.
+  Other bytes after a longer Brotli stream give a decode warning.
+- A ZIP or RAR file whose signature comes after other data, such as a
+  self-extracting program, is still opened. It is scanned as a plain file
+  only when it cannot be opened. At the depth limit, a file that opens is
+  skipped like any other archive.
+- A compressed TAR name, such as `x.tar.gz`, whose decompressed content does
+  not start like a TAR is scanned as one decompressed file, as `x.gz` is.
+- A file that starts like its format and is damaged later, or that ends
+  inside the signature, gives a corrupt archive or decode warning.
+- An empty file gives no warning.
 
 A file inside an archive is reported with `!` between the archive path and the
-path inside it, for example `bundle.zip!config/app.env`.
+path inside it, for example `bundle.zip!config/app.env`. For a TAR member,
+Rustleaks takes the path from the PAX `path` record, then from the GNU long
+name, and otherwise from the TAR header, so long and non-ASCII paths are
+reported in full. A PAX `size` record sets the size of the member.
 
 Rustleaks reads most archives as streams. Some formats keep parts in memory.
 Archive size, entry and temporary storage limits apply. See

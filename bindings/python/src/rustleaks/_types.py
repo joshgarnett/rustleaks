@@ -14,8 +14,8 @@ UNLIMITED: int = 2**64 - 1
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Rule:
-    """A rule of an engine that can report findings, as ``Engine.rules()``
-    returns it.
+    """A rule of an engine that can report findings, as ``Engine.rules``
+    lists it.
 
     ``id`` is the rule ID, the value of ``Finding.rule_id`` and of the
     ``rules`` option of ``Engine``. ``description`` is the rule's
@@ -116,7 +116,9 @@ class Budget:
         Finding records. The engine counts a record before its last
         filters, so a scan can stop at this limit with fewer findings.
     ``finding_payload_bytes``
-        Bytes held by findings.
+        The total length of the text of every finding record, such as its
+        secret, match, line, rule ID and path. A line that several findings
+        share counts once for each finding. It is not a memory limit.
     ``collected_spans``
         Candidate matches. Any limit here, even a large one, turns off the
         literal-anchored search that the engine uses for some rules with

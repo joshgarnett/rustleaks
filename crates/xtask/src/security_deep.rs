@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::fuzzing::profiles::{self, Deadline, Profile};
-use crate::fuzzing::{self, private, process};
-use crate::tooling::sha256_file;
+use crate::fuzzing::{self, process};
+use crate::tooling::{is_inside, private, sha256_file};
 
 const STRESS: &[(&str, &str)] = &[
     ("core", "//crates/rustleaks-core:security_stress_test"),
@@ -33,6 +33,33 @@ const MIRI: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// Whether the deep run collects source coverage of the fuzz corpora.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Coverage {
+    /// Collect it when the tools are present, and skip it otherwise.
+    Auto,
+    /// Do not collect it.
+    Off,
+    /// Collect it, and fail when it cannot be collected.
+    Required,
+}
+
+impl Coverage {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Auto),
+            "off" => Some(Self::Off),
+            "required" => Some(Self::Required),
+            _ => None,
+        }
+    }
+}
+
+const UNKNOWN_OPTION: &str = concat!(
+    "unknown security-deep option; expected --output, --profile, --targets, ",
+    "--seconds, --seed, --deadline-seconds, --coverage or --baseline",
+);
+
 struct Request {
     output: Option<PathBuf>,
     profile: Profile,
@@ -40,7 +67,7 @@ struct Request {
     seconds: Option<u64>,
     seed: u64,
     deadline_seconds: u64,
-    coverage: String,
+    coverage: Coverage,
     baseline: Option<PathBuf>,
 }
 
@@ -56,7 +83,7 @@ impl Request {
             seconds: None,
             seed: 1,
             deadline_seconds: 7200,
-            coverage: "auto".into(),
+            coverage: Coverage::Auto,
             baseline: None,
         };
         if !arguments.len().is_multiple_of(2) {
@@ -67,16 +94,22 @@ impl Request {
             if !seen.insert(&pair[0]) {
                 return Err("duplicate security-deep option".into());
             }
+            let value = &pair[1];
             match pair[0].as_str() {
-                "--output" => request.output = Some(PathBuf::from(&pair[1])),
-                "--profile" => request.profile = Profile::parse(&pair[1])?,
-                "--targets" => request.targets = profiles::targets(&pair[1])?,
-                "--seconds" => request.seconds = Some(profiles::bounded(&pair[1], 600, "seconds")?),
-                "--seed" => request.seed = profiles::bounded(&pair[1], u64::from(u32::MAX), "seed")?,
-                "--deadline-seconds" => request.deadline_seconds = profiles::bounded(&pair[1], 7200, "deadline-seconds")?,
-                "--coverage" if ["auto", "off", "required"].contains(&pair[1].as_str()) => request.coverage.clone_from(&pair[1]),
-                "--baseline" => request.baseline = Some(PathBuf::from(&pair[1])),
-                _ => return Err("unknown security-deep option; expected --output, --profile, --targets, --seconds, --seed, --deadline-seconds, --coverage or --baseline".into()),
+                "--output" => request.output = Some(PathBuf::from(value)),
+                "--profile" => request.profile = Profile::parse(value)?,
+                "--targets" => request.targets = profiles::targets(value)?,
+                "--seconds" => request.seconds = Some(profiles::bounded(value, 600, "seconds")?),
+                "--seed" => request.seed = profiles::bounded(value, u64::from(u32::MAX), "seed")?,
+                "--deadline-seconds" => {
+                    request.deadline_seconds = profiles::bounded(value, 7200, "deadline-seconds")?;
+                }
+                "--coverage" => {
+                    request.coverage = Coverage::parse(value)
+                        .ok_or("security-deep --coverage must be auto, off or required")?;
+                }
+                "--baseline" => request.baseline = Some(PathBuf::from(value)),
+                _ => return Err(UNKNOWN_OPTION.into()),
             }
         }
         Ok(request)
@@ -87,10 +120,16 @@ pub(crate) fn run(root: &Path, arguments: &[String]) -> Result<(), String> {
     private::supported()?;
     let request = Request::parse(arguments)?;
     let deadline = Deadline::new(Some(request.deadline_seconds));
+    let destination = request.output.clone().unwrap_or_else(std::env::temp_dir);
+    if is_inside(&destination, root)? {
+        return Err("security-deep: private output must be outside the source checkout".into());
+    }
     let bundle = private::Bundle::new(request.output.as_deref())
-        .map_err(
-            |_| "security-deep: output must be a new private directory with an existing parent",
-        )?
+        .map_err(|error| {
+            format!(
+                "security-deep: output must be a new private directory with an existing parent: {error}"
+            )
+        })?
         .retaining_success();
     let result = execute(root, &bundle, &request, deadline);
     bundle.finish_named(result, "security-deep")
@@ -159,7 +198,17 @@ impl Run<'_> {
             }
         };
         let passed = step.status == "pass";
-        self.report["stages"].as_array_mut().ok_or("invalid report stage list")?.push(json!({"name": name, "required": required, "status": step.status, "reason": step.reason, "elapsed_ms": started.elapsed().as_millis(), "evidence": step.data}));
+        self.report["stages"]
+            .as_array_mut()
+            .ok_or("invalid report stage list")?
+            .push(json!({
+                "name": name,
+                "required": required,
+                "status": step.status,
+                "reason": step.reason,
+                "elapsed_ms": started.elapsed().as_millis(),
+                "evidence": step.data,
+            }));
         self.save()?;
         println!(
             "security-deep: stage {name}; {}; bundle {}",
@@ -169,6 +218,11 @@ impl Run<'_> {
     }
 }
 
+const MEMORY_SCOPE: &str = concat!(
+    "fuzz children retain 2048 MiB RSS limit; trusted builds, security tools and Miri ",
+    "have time/output limits, not a whole-pass RSS quota",
+);
+
 #[allow(clippy::too_many_lines)] // A serial plan preserves an explicit outcome for every requested stage.
 fn execute(
     root: &Path,
@@ -176,20 +230,36 @@ fn execute(
     request: &Request,
     deadline: Deadline,
 ) -> Result<(), String> {
-    let root = fs::canonicalize(root).map_err(|error| error.to_string())?;
-    if bundle.path.starts_with(&root) {
-        return Err("private review output must be outside the source checkout".into());
-    }
+    let root = fs::canonicalize(root)
+        .map_err(|error| format!("cannot resolve the source checkout: {error}"))?;
     private::json(
         &bundle.path.join("bundle.json"),
-        &json!({"schema_version":1,"id":bundle.id,"state":"running","operation":"security-deep"}),
+        &json!({
+            "schema_version": 1,
+            "id": bundle.id,
+            "state": "running",
+            "operation": "security-deep",
+        }),
     )?;
     let mut run = Run {
         root: &root,
         bundle,
         deadline,
         started: Instant::now(),
-        report: json!({"schema_version":1,"operation":"security-deep","profile":request.profile.record(),"requested_targets":request.targets,"campaign_seconds":request.seconds.unwrap_or(request.profile.seconds()),"seed":request.seed,"whole_run_deadline_seconds":request.deadline_seconds,"release_qualification_changed":false,"stages":[],"complete":false,"cleanup_grace_seconds":5,"memory_scope":"fuzz children retain 2048 MiB RSS limit; trusted builds, security tools and Miri have time/output limits, not a whole-pass RSS quota"}),
+        report: json!({
+            "schema_version": 1,
+            "operation": "security-deep",
+            "profile": request.profile.record(),
+            "requested_targets": request.targets,
+            "campaign_seconds": request.seconds.unwrap_or(request.profile.seconds()),
+            "seed": request.seed,
+            "whole_run_deadline_seconds": request.deadline_seconds,
+            "release_qualification_changed": false,
+            "stages": [],
+            "complete": false,
+            "cleanup_grace_seconds": 5,
+            "memory_scope": MEMORY_SCOPE,
+        }),
     };
     run.save()?;
     let mut identity = Value::Null;
@@ -213,7 +283,7 @@ fn execute(
             1800,
             &[],
         )?;
-        if result != process::Outcome::Success {
+        if result != private::Outcome::Success {
             return Ok(Step::fail(
                 "policy-command-failed",
                 json!({"outcome":result.name()}),
@@ -224,47 +294,151 @@ fn execute(
         ))
     })?;
     run.stage("dependency-evidence", true, |root, directory, deadline| {
-        if !observed { return Ok(Step::skipped("identity-unavailable")); }
+        if !observed {
+            return Ok(Step::skipped("identity-unavailable"));
+        }
         let snapshot = evidence::snapshot(root, directory, &identity, deadline)?;
         let delta = evidence::compare(&snapshot, request.baseline.as_deref())?;
-        private::json(&bundle.path.join("dependency-snapshot.json"), &snapshot)?;
+        let snapshot_path = bundle.path.join("dependency-snapshot.json");
+        private::json(&snapshot_path, &snapshot)?;
         private::json(&bundle.path.join("dependency-delta.json"), &delta)?;
-        Ok(Step::pass(json!({"snapshot_sha256":sha256_file(&bundle.path.join("dependency-snapshot.json"))?, "delta":delta})))
+        Ok(Step::pass(json!({
+            "snapshot_sha256": sha256_file(&snapshot_path)?,
+            "delta": delta,
+        })))
     })?;
     let stress_build = run.stage("stress-build", true, |root, directory, deadline| {
-        if !observed { return Ok(Step::skipped("identity-unavailable")); }
-        let mut arguments = vec!["--batch".into(),"build".into()];
+        if !observed {
+            return Ok(Step::skipped("identity-unavailable"));
+        }
+        let mut arguments = vec!["--batch".into(), "build".into()];
         arguments.extend(STRESS.iter().map(|(_, target)| (*target).into()));
-        let outcome = command(root, directory, "build", "bazelisk", &arguments, deadline, 1200, &[])?;
-        Ok(if outcome == process::Outcome::Success { Step::pass(json!({"scope":"Bazel batch preparation; compiler memory is not bounded by fuzz RSS policy"})) } else { Step::fail("build-failed", json!({"outcome":outcome.name()})) })
+        let outcome = command(
+            root,
+            directory,
+            "build",
+            "bazelisk",
+            &arguments,
+            deadline,
+            1200,
+            &[],
+        )?;
+        Ok(if outcome == private::Outcome::Success {
+            Step::pass(json!({
+                "scope": "Bazel batch preparation; compiler memory is not bounded by fuzz RSS policy",
+            }))
+        } else {
+            Step::fail("build-failed", json!({"outcome": outcome.name()}))
+        })
     })?;
     for (name, label) in STRESS {
-        run.stage(&format!("stress-{name}"), true, |root, directory, deadline| {
-            if !stress_build { return Ok(Step::skipped("stress-build-unavailable")); }
-            let outcome = command(root, directory, "resolve", "bazelisk", &["--batch".into(),"cquery".into(),(*label).into(),"--output=files".into()], deadline, 120, &[])?;
-            require_success(outcome)?;
-            let output = fs::read_to_string(directory.join("resolve/stdout.log")).map_err(|error| error.to_string())?;
-            let candidates = output.lines().filter(|line| line.ends_with("/security_stress_test")).collect::<Vec<_>>();
-            let [relative] = candidates.as_slice() else { return Err("stress target must resolve exactly one executable".into()); };
-            let binary = root.join(relative);
-            let outcome = command(root, directory, "driver", binary.to_str().ok_or("non-UTF-8 stress binary")?, &["--exact".into(),"security_stress_driver".into(),"--ignored".into(),"--nocapture".into()], deadline, 300, &[])?;
-            require_success(outcome)?;
-            let output = fs::read_to_string(directory.join("driver/stdout.log")).map_err(|error| error.to_string())?;
-            let records = stress_records(&output, name)?;
-            Ok(Step::pass(json!({"binary_sha256":sha256_file(&binary)?,"cases":records,"coverage_scope":"deterministic structured boundary tests; not fuzz coverage"})))
-        })?;
+        run.stage(
+            &format!("stress-{name}"),
+            true,
+            |root, directory, deadline| {
+                if !stress_build {
+                    return Ok(Step::skipped("stress-build-unavailable"));
+                }
+                let resolve = [
+                    "--batch".into(),
+                    "cquery".into(),
+                    (*label).into(),
+                    "--output=files".into(),
+                ];
+                let outcome = command(
+                    root,
+                    directory,
+                    "resolve",
+                    "bazelisk",
+                    &resolve,
+                    deadline,
+                    120,
+                    &[],
+                )?;
+                require_success(outcome)?;
+                let output = read_log(&directory.join("resolve/stdout.log"))?;
+                let candidates = output
+                    .lines()
+                    .filter(|line| line.ends_with("/security_stress_test"))
+                    .collect::<Vec<_>>();
+                let [relative] = candidates.as_slice() else {
+                    return Err("stress target must resolve exactly one executable".into());
+                };
+                let binary = root.join(relative);
+                let driver = [
+                    "--exact".into(),
+                    "security_stress_driver".into(),
+                    "--ignored".into(),
+                    "--nocapture".into(),
+                ];
+                let program = binary.to_str().ok_or("non-UTF-8 stress binary")?;
+                let outcome = command(
+                    root,
+                    directory,
+                    "driver",
+                    program,
+                    &driver,
+                    deadline,
+                    300,
+                    &[],
+                )?;
+                require_success(outcome)?;
+                let output = read_log(&directory.join("driver/stdout.log"))?;
+                let records = stress_records(&output, name)?;
+                Ok(Step::pass(json!({
+                    "binary_sha256": sha256_file(&binary)?,
+                    "cases": records,
+                    "coverage_scope": "deterministic structured boundary tests; not fuzz coverage",
+                })))
+            },
+        )?;
     }
     for (name, package, case) in MIRI {
-        run.stage(&format!("miri-{name}"), true, |root, directory, deadline| {
-            if !observed { return Ok(Step::skipped("identity-unavailable")); }
-            let target = root.join("target/private-deep-miri");
-            let arguments = [format!("+{}",crate::security::MIRI_TOOLCHAIN),"miri".into(),"test".into(),"-p".into(),(*package).into(),"--lib".into(),"--locked".into(),"--offline".into(),(*case).into(),"--".into(),"--exact".into()];
-            let outcome = command(root, directory, "miri", "cargo", &arguments, deadline, 600, &[("CARGO_TARGET_DIR",target.to_string_lossy().into_owned())])?;
-            require_success(outcome)?;
-            let stdout = fs::read_to_string(directory.join("miri/stdout.log")).map_err(|error| error.to_string())?;
-            if !stdout.contains("test result: ok. 1 passed;") { return Err("Miri did not execute exactly one selected case".into()); }
-            Ok(Step::pass(json!({"toolchain":crate::security::MIRI_TOOLCHAIN,"package":package,"case":case,"scope":"executed Miri path only"})))
-        })?;
+        run.stage(
+            &format!("miri-{name}"),
+            true,
+            |root, directory, deadline| {
+                if !observed {
+                    return Ok(Step::skipped("identity-unavailable"));
+                }
+                let target = root.join("target/private-deep-miri");
+                let arguments = [
+                    format!("+{}", crate::security::MIRI_TOOLCHAIN),
+                    "miri".into(),
+                    "test".into(),
+                    "-p".into(),
+                    (*package).into(),
+                    "--lib".into(),
+                    "--locked".into(),
+                    "--offline".into(),
+                    (*case).into(),
+                    "--".into(),
+                    "--exact".into(),
+                ];
+                let environment = [("CARGO_TARGET_DIR", target.to_string_lossy().into_owned())];
+                let outcome = command(
+                    root,
+                    directory,
+                    "miri",
+                    "cargo",
+                    &arguments,
+                    deadline,
+                    600,
+                    &environment,
+                )?;
+                require_success(outcome)?;
+                let stdout = read_log(&directory.join("miri/stdout.log"))?;
+                if !stdout.contains("test result: ok. 1 passed;") {
+                    return Err("Miri did not execute exactly one selected case".into());
+                }
+                Ok(Step::pass(json!({
+                    "toolchain": crate::security::MIRI_TOOLCHAIN,
+                    "package": package,
+                    "case": case,
+                    "scope": "executed Miri path only",
+                })))
+            },
+        )?;
     }
     for target in fuzzing::TARGETS.iter().map(|target| target.name) {
         let selected = request.targets.iter().any(|name| name == target);
@@ -303,12 +477,12 @@ fn execute(
         })?;
         run.stage(
             &format!("coverage-{target}"),
-            selected && request.coverage == "required",
+            selected && request.coverage == Coverage::Required,
             |root, directory, deadline| {
                 if !selected {
                     return Ok(Step::skipped("not-selected"));
                 }
-                if request.coverage == "off" {
+                if request.coverage == Coverage::Off {
                     return Ok(Step::skipped("operator-disabled"));
                 }
                 if !passed {
@@ -322,7 +496,7 @@ fn execute(
                     &identity,
                     request.profile,
                     deadline,
-                    request.coverage == "required",
+                    request.coverage == Coverage::Required,
                 )
             },
         )?;
@@ -356,7 +530,13 @@ fn execute(
     run.save()?;
     private::json(
         &bundle.path.join("bundle.json"),
-        &json!({"schema_version":1,"id":bundle.id,"state":if failed {"failure"} else {"success"},"operation":"security-deep","report_sha256":sha256_file(&bundle.path.join("report.json"))?}),
+        &json!({
+            "schema_version": 1,
+            "id": bundle.id,
+            "state": if failed { "failure" } else { "success" },
+            "operation": "security-deep",
+            "report_sha256": sha256_file(&bundle.path.join("report.json"))?,
+        }),
     )?;
     if failed {
         Err("deep profile has failed or incomplete requested stages".into())
@@ -375,13 +555,20 @@ fn command(
     deadline: Deadline,
     seconds: u64,
     environment: &[(&str, String)],
-) -> Result<process::Outcome, String> {
+) -> Result<private::Outcome, String> {
     let directory = directory.join(label);
     private::directory(&directory)?;
     let (timeout, supervisor) = deadline.supervisor(Duration::from_secs(seconds));
     private::json(
         &directory.join("command.json"),
-        &json!({"program":program,"arguments":arguments,"timeout_ms":timeout.as_millis(),"supervisor":supervisor,"environment":environment,"outcome":if timeout.is_zero(){"not-started-deadline"}else{"preparing"}}),
+        &json!({
+            "program": program,
+            "arguments": arguments,
+            "timeout_ms": timeout.as_millis(),
+            "supervisor": supervisor,
+            "environment": environment,
+            "outcome": if timeout.is_zero() { "not-started-deadline" } else { "preparing" },
+        }),
     )?;
     if timeout.is_zero() {
         return Err("whole-run deadline exhausted".into());
@@ -394,17 +581,32 @@ fn command(
     let outcome = process::run(&mut command, &directory, timeout, process::LOG_LIMIT)?;
     private::json(
         &directory.join("command.json"),
-        &json!({"program":program,"arguments":arguments,"timeout_ms":timeout.as_millis(),"supervisor":supervisor,"environment":environment,"outcome":outcome.name()}),
+        &json!({
+            "program": program,
+            "arguments": arguments,
+            "timeout_ms": timeout.as_millis(),
+            "supervisor": supervisor,
+            "environment": environment,
+            "outcome": outcome.name(),
+        }),
     )?;
     Ok(outcome)
 }
-fn require_success(outcome: process::Outcome) -> Result<(), String> {
-    if outcome == process::Outcome::Success {
+
+/// Reads the log of a child command. The log stays private, so the path in
+/// the error stays in the private failure file.
+fn read_log(path: &Path) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|error| format!("cannot read {}: {error}", path.display()))
+}
+
+fn require_success(outcome: private::Outcome) -> Result<(), String> {
+    if outcome == private::Outcome::Success {
         Ok(())
     } else {
         Err(format!("child command: {}", outcome.name()))
     }
 }
+
 fn stress_records(stdout: &str, package: &str) -> Result<Vec<Value>, String> {
     let expected: &[&str] = match package {
         "core" => &[
@@ -438,7 +640,13 @@ fn stress_records(stdout: &str, package: &str) -> Result<Vec<Value>, String> {
     let mut observed = std::collections::BTreeSet::new();
     let mut records = Vec::new();
     for line in stdout.lines().filter(|line| line.starts_with('{')) {
-        let record: Value = serde_json::from_str(line).map_err(|_| "invalid stress report")?;
+        let record: Value = serde_json::from_str(line).map_err(|error| {
+            format!(
+                "invalid stress report at line {} column {}",
+                error.line(),
+                error.column()
+            )
+        })?;
         if record["kind"] != "security-stress" || record["status"] != "pass" {
             return Err("stress driver reported an incomplete case".into());
         }
@@ -455,6 +663,7 @@ fn stress_records(stdout: &str, package: &str) -> Result<Vec<Value>, String> {
     }
     Ok(records)
 }
+
 fn campaign_summary(record: Option<&Value>) -> Value {
     let Some(record) = record else {
         return json!({"classification":"preparation-failed","manifest_available":false});
@@ -469,7 +678,23 @@ fn campaign_summary(record: Option<&Value>) -> Value {
         .ok()
         .zip(i64::try_from(initial).ok())
         .map(|(after, before)| after - before);
-    json!({"classification":record["classification"],"outcome":record["outcome"],"limits":record["limits"],"profile":record["profile"],"feedback":record["feedback"],"initial_files":initial,"final_files":final_count,"corpus_growth_files":growth,"initial_bytes":record["initial_corpus"]["bytes"],"final_bytes":record["final_corpus"]["bytes"],"artifact_count":record["artifacts"]["files"].as_object().map_or(0,serde_json::Map::len),"binary_sha256":record["binary_sha256"]})
+    let artifacts = record["artifacts"]["files"]
+        .as_object()
+        .map_or(0, serde_json::Map::len);
+    json!({
+        "classification": record["classification"],
+        "outcome": record["outcome"],
+        "limits": record["limits"],
+        "profile": record["profile"],
+        "feedback": record["feedback"],
+        "initial_files": initial,
+        "final_files": final_count,
+        "corpus_growth_files": growth,
+        "initial_bytes": record["initial_corpus"]["bytes"],
+        "final_bytes": record["final_corpus"]["bytes"],
+        "artifact_count": artifacts,
+        "binary_sha256": record["binary_sha256"],
+    })
 }
 
 fn completion(stages: &[Value]) -> (bool, usize) {

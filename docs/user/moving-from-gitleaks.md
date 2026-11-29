@@ -25,7 +25,8 @@ output. See [NOTICE](../../NOTICE) for attribution.
   (`b58d3f1`), so baselines made with that version match. See [Line and
   column numbers](reports.md#line-and-column-numbers).
 - **Exit codes.** 0 for no findings, the `--exit-code` value for findings
-  (1 by default), 1 for errors and 126 for an unknown long flag. See [Exit
+  (1 by default), 1 for errors, and 126 for an unknown long flag or a long
+  flag that the command does not accept. See [Exit
   codes](cli-reference.md#exit-codes).
 - **Help and completion.** The `help` command and the `completion` command
   for bash, zsh, fish and PowerShell work. `completion` accepts
@@ -54,6 +55,9 @@ with no warning, but new setups should use the Rustleaks names.
 | `--gitleaks-ignore-path` | `--rustleaks-ignore-path` | Same flag. |
 | `--ignore-gitleaks-allow` | `--ignore-rustleaks-allow` | Same flag. |
 
+`--no-color` and `completion --no-descriptions` are also accepted and have
+no effect.
+
 See [Configuration order](cli-reference.md#configuration-order) for the full
 order of configuration sources.
 
@@ -76,7 +80,7 @@ See [Using Rustleaks in CI and Git hooks](ci.md) for examples.
 - Colored output. The legacy `--no-color` flag is accepted and has no
   effect, because Rustleaks never prints color.
 - Sprig and other helper functions in report templates. Rustleaks supports a
-  small, safe part of the Go template language. See
+  small part of the Go template language. See
   [Templates](reports.md#templates).
 - The optional Gitleaks `gore2regex` build. Rustleaks follows the standard Go
   regular expression behavior.
@@ -182,9 +186,11 @@ reasons for a difference:
   skips, without reading it, any file whose name looks like an archive or
   compressed file by the name rules in [Archives](configuration.md#archives),
   such as `docker-compose.branch.yml` (`.br`), `app.browser.js` and
-  `notes.zipper.txt`. Rustleaks reports the secrets in those files. Like
-  Gitleaks, Rustleaks still skips files whose content starts like a binary
-  format. See [Files that are
+  `notes.zipper.txt`. Rustleaks reports the secrets in those files. With a
+  higher `--max-archive-depth`, Rustleaks opens such a file as an archive,
+  and scans it as a plain file when its content does not start like that
+  format. Like Gitleaks, Rustleaks still skips files whose content starts
+  like a binary format. See [Files that are
   skipped](cli-reference.md#files-that-are-skipped).
 - **Last line without a final newline.** When a
   [piece](reports.md#line-and-column-numbers) of input does not end with a

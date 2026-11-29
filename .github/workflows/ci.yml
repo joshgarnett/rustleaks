@@ -211,8 +211,8 @@ jobs:
         env:
           EXPECTED_ARCHITECTURE: ${{ matrix.architecture }}
         run: test "$(uname -m)" = "${EXPECTED_ARCHITECTURE}"
-      # The Python binding tests on musl run a dynamic musl CPython, which
-      # needs the musl loader that the Ubuntu host lacks.
+      # The Python and Node tests on musl run a dynamic musl CPython or
+      # Node, which needs the musl loader that the Ubuntu host lacks.
       - name: Install the musl loader
         if: endsWith(matrix.target, '-musl')
         run: |

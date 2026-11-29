@@ -3,8 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::tooling::{ScopedTempDir, command_output, hex_lower};
-use crate::{RELEASE_VERSION, REVISION, workspace_root};
+use crate::tooling::{ScopedTempDir, command_output};
+use crate::{RELEASE_VERSION, workspace_root};
+
+/// The Gitleaks commit that Rustleaks started from, which `NOTICE` names for
+/// attribution.
+const REVISION: &str = "b58d3f102cf3a2c84cb7f923d05c25c9b1aed84b";
 
 fn package_attribution_check(root: &Path) -> Result<(), String> {
     for name in ["LICENSE", "NOTICE"] {
@@ -20,9 +24,9 @@ fn package_attribution_check(root: &Path) -> Result<(), String> {
     }
     let notice = std::fs::read_to_string(root.join("NOTICE"))
         .map_err(|error| format!("cannot read workspace NOTICE: {error}"))?;
-    let pinned_commit = format!("pinned commit {REVISION}");
+    let commit = format!("commit {REVISION}");
     for required in [
-        pinned_commit.as_str(),
+        commit.as_str(),
         "MIT License\n\nCopyright (c) 2019 Zachary Rice",
         "Copyright 2009 The Go Authors.",
     ] {
@@ -618,7 +622,7 @@ pub(crate) fn release_dry_run() -> Result<(), String> {
             .arg(&index)
             .arg(&bare_index),
     )?;
-    let index_url = local_file_url(&bare_index)?;
+    let index_url = crate::tooling::file_url(&bare_index)?;
     command_output(
         Command::new("cargo")
             .current_dir(&root)
@@ -635,27 +639,6 @@ pub(crate) fn release_dry_run() -> Result<(), String> {
     )?;
     println!("rustleaks-core locked publish dry run passed against a local no-upload registry");
     Ok(())
-}
-
-fn local_file_url(path: &Path) -> Result<String, String> {
-    let path = path
-        .canonicalize()
-        .map_err(|error| format!("cannot resolve local registry path: {error}"))?;
-    let path = path.to_string_lossy().replace('\\', "/");
-    let mut encoded = String::with_capacity(path.len());
-    for byte in path.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b':' | b'-' | b'.' | b'_' | b'~') {
-            encoded.push(char::from(byte));
-        } else {
-            encoded.push('%');
-            encoded.push_str(&hex_lower(&[byte]));
-        }
-    }
-    if cfg!(windows) {
-        Ok(format!("file:///{encoded}"))
-    } else {
-        Ok(format!("file://{encoded}"))
-    }
 }
 
 #[cfg(test)]

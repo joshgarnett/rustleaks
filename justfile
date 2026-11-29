@@ -12,35 +12,27 @@ doctor:
 format:
     bazelisk test //:format
 
-# Build first-party libraries and binaries for the host platform.
-build:
-    bazelisk build //:build
-
 # Run every first-party test represented in Bazel.
 test:
     bazelisk test //:test
 
-# Run the Go binding tests through Bazel.
+# Run the Go package tests and the static library link tests through Bazel.
 test-go:
-    bazelisk test //bindings/go:all_tests
+    bazelisk test //:go_tests
 
-# Run the Python binding tests through Bazel.
+# Run the Python package tests and the upload script test through Bazel.
 test-python:
-    bazelisk test //bindings/python:all_tests
+    bazelisk test //:python_tests
 
-# Run the Node package and the Node and TypeScript rule tests through Bazel.
+# Run the Node package, Node addon, and Node and TypeScript rule tests through Bazel.
 test-node:
-    bazelisk test //bazel/node:all_tests //bindings/node:all_tests
+    bazelisk test //:node_tests
 
 # Run every first-party test ten uncached times to expose nondeterminism.
 flake-check:
     bazelisk test --nocache_test_results --runs_per_test=10 //:test
 
-# Build warning-denied API documentation through Bazel.
-docs:
-    bazelisk build //:docs
-
-# Check prose, templates, skills, local links, and workflow and automation commands.
+# Check prose, local links and anchors, and documented and automation commands.
 docs-check:
     bazelisk run //crates/xtask:xtask -- docs-check
 
@@ -57,6 +49,7 @@ perf-check:
     bazelisk run //crates/xtask:xtask -- perf check
 
 # Generate or verify independently specified development benchmark fixtures.
+[unix]
 [positional-arguments]
 perf-fixtures *arguments:
     bazelisk run //crates/xtask:xtask -- perf fixtures "$@"
@@ -78,6 +71,7 @@ perf-calibrate *arguments:
     bazelisk run //crates/xtask:xtask -- perf calibrate "$@"
 
 # Collect or check a local performance report.
+[unix]
 [positional-arguments]
 perf-report *arguments:
     bazelisk run //crates/xtask:xtask -- perf report "$@"
@@ -104,9 +98,9 @@ compare-workloads *arguments:
 check: docs-check
     bazelisk test //:check
 
-# Run the complete local Bazel acceptance suite.
+# Build the complete local Bazel acceptance suite in parallel, then run its tests one at a time.
 ci: docs-check
-    bazelisk build --build_tests_only //:test
+    bazelisk build --build_tests_only //:ci
     bazelisk test --jobs=1 //:ci
 
 # Build every fuzz target without running a campaign.

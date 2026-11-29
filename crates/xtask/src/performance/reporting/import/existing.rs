@@ -1,49 +1,19 @@
-//! Adapters for older informational report formats.
+//! Import of saved representative, calibration and window matrix reports.
 
 use std::collections::BTreeMap;
 
 use super::super::super::{investigation, representative_suite};
 use super::{
-    INPUT_LIMIT, INVESTIGATION_WORKLOADS, Path, Projection, REPRESENTATIVE_SCOPE, SAMPLE_SCOPE,
-    Value, WINDOW_SCOPE, digest, identity_summary, json, prepared, read_private, sha256_bytes,
+    INPUT_LIMIT, Path, Projection, REPRESENTATIVE_ROW_LIMIT, REPRESENTATIVE_SCOPE, SAMPLE_SCOPE,
+    Value, WINDOW_SCOPE, digest, identity_summary, json, prepared, read_private,
+    representative_workload, sha256_bytes,
 };
-
-pub(super) const REPRESENTATIVE_WORKLOADS: &[&str] = &[
-    "core-mixed-1-kib",
-    "core-mixed-16-kib",
-    "core-mixed-256-kib",
-    "core-dense-16-kib",
-    "core-minified-16-kib",
-    "core-utf8-invalid-16-kib",
-    "core-multiline-16-kib",
-    "core-many-rules-16-kib",
-    "core-default-no-hit-16-kib",
-    "core-default-one-keyword-16-kib",
-    "core-default-many-keywords-16-kib",
-    "core-default-positive",
-    "core-decode-depth-0",
-    "core-decode-depth-5",
-    "session-merge-10000",
-    "serialize-json-10000",
-    "serialize-sarif-10000",
-    "source-many-small-w1",
-    "source-many-small-w4",
-    "source-few-large-w1",
-    "source-few-large-w4",
-    "source-skipped-input-control",
-    "git-repeated-blobs",
-    "cli-startup",
-    "cli-dir",
-    "cli-stdin",
-    "cli-git",
-    "archives-all-formats",
-];
 
 #[allow(clippy::too_many_lines)] // Keep ordered protocol completeness checks together.
 pub(super) fn representative(value: &Value, verification: &str) -> Result<Value, String> {
     let rows = value["rows"]
         .as_array()
-        .filter(|rows| !rows.is_empty() && rows.len() <= 8192)
+        .filter(|rows| !rows.is_empty() && rows.len() <= REPRESENTATIVE_ROW_LIMIT)
         .ok_or("missing representative rows")?;
     let completion = rows.last().ok_or("missing run-complete marker")?;
     if completion["kind"] != "run-complete"
@@ -79,7 +49,7 @@ pub(super) fn representative(value: &Value, verification: &str) -> Result<Value,
         }
         let workload = row["workload"]
             .as_str()
-            .filter(|workload| REPRESENTATIVE_WORKLOADS.contains(workload))
+            .filter(|workload| representative_workload(workload))
             .ok_or("unknown representative workload")?;
         if row["kind"] == "summary" {
             let phase = row["phase"].as_str().ok_or("missing summary phase")?;
@@ -199,11 +169,11 @@ pub(super) fn representative(value: &Value, verification: &str) -> Result<Value,
 
 #[allow(clippy::too_many_lines)] // Keep ordered protocol completeness checks together.
 pub(super) fn calibration(value: &Value) -> Result<Projection, String> {
-    let workload = INVESTIGATION_WORKLOADS
-        .iter()
-        .find(|workload| value["workload"] == **workload)
-        .copied()
-        .ok_or("unknown calibration workload")?;
+    let workload = investigation::accepted_workload(
+        "calibrate",
+        value["workload"].as_str().unwrap_or_default(),
+    )
+    .ok_or("unknown calibration workload")?;
     if value["release_gate"] != false
         || value["baseline_eligible"] != (value["source"]["dirty"] == false)
     {
@@ -287,9 +257,10 @@ pub(super) fn calibration(value: &Value) -> Result<Projection, String> {
     // Recreate the producer's serialization boundary; exact window decisions
     // and all recorded booleans remain unchanged.
     let persisted: Value = serde_json::from_slice(
-        &serde_json::to_vec(&classification).map_err(|_| "cannot encode recomputed calibration")?,
+        &serde_json::to_vec(&classification)
+            .map_err(|error| format!("cannot encode recomputed calibration: {error}"))?,
     )
-    .map_err(|_| "cannot decode recomputed calibration")?;
+    .map_err(|error| format!("cannot decode recomputed calibration: {error}"))?;
     if classification != value["calibration"] && persisted != value["calibration"] {
         return Err("calibration classification differs from raw rows".into());
     }
@@ -375,8 +346,8 @@ pub(super) fn matrix(
             return Err("matrix schedule is not the fixed protocol".into());
         }
         let bytes = read_private(&directory.join(&role).join("report.json"), INPUT_LIMIT)?;
-        let report: Value =
-            serde_json::from_slice(&bytes).map_err(|_| "invalid matrix companion JSON")?;
+        let report: Value = serde_json::from_slice(&bytes)
+            .map_err(|error| format!("invalid matrix companion JSON: {error}"))?;
         if report["source"] != value["provenance"]["source"]
             || report["build"] != value["provenance"]["build"]
             || report["host"] != value["provenance"]["host"]

@@ -8,7 +8,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use rustleaks_core::Engine;
 use rustleaks_core::config::ConfigLoader;
@@ -21,33 +20,7 @@ use rustleaks_sources::{
     SourceTermination,
 };
 
-use support::collect;
-
-static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-
-struct TempTree(PathBuf);
-
-impl TempTree {
-    fn new(label: &str) -> Self {
-        let unique = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "rustleaks-sources-{label}-{}-{unique}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).expect("create temporary tree");
-        Self(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempTree {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
+use support::{TempTree, collect};
 
 #[derive(Clone)]
 struct ScheduledStep {
@@ -673,10 +646,8 @@ fn git_metadata_is_skipped_by_default_and_selected_by_name_when_enabled() {
     let (default_paths, default_issues) = emitted_paths(base.clone(), tree.path());
     assert_eq!(default_paths, ["keep.txt"]);
     assert!(default_issues.is_empty());
-    assert!(!base.scans_git_metadata());
 
     let enabled = base.scan_git_metadata(true);
-    assert!(enabled.scans_git_metadata());
     let (paths, issues) = emitted_paths(enabled, tree.path());
     assert_eq!(paths, SELECTED_GIT_METADATA);
     assert!(issues.is_empty());
@@ -1293,7 +1264,6 @@ fn source_budget_inclusive_totals_preserve_complete_duplicate_aware_findings() {
         assert_eq!(usage.original_bytes(), 8);
         assert_eq!(usage.fragments(), 8);
         assert_eq!(usage.completed_fragments(), 8);
-        assert_eq!(usage.incomplete_fragments(), 0);
         assert_eq!(
             usage.work_units(),
             24,
@@ -1381,7 +1351,7 @@ fn aggregate_work_and_finding_limits_do_not_multiply_by_workers() {
             assert_eq!(usage.finding_records(), expected_records);
             assert_eq!(usage.completed_fragments(), expected_records);
             assert_eq!(outcome.findings().len(), expected_records);
-            assert!(usage.incomplete_fragments() >= 1);
+            assert!(usage.fragments() > usage.completed_fragments());
             assert!(usage.is_exact());
         }
     }

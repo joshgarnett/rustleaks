@@ -1,9 +1,12 @@
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
-load("//bazel/node:defs.bzl", "node_binary", "node_test", "ts_compile", "ts_typecheck_test")
+load("//bazel/node:defs.bzl", "TYPESCRIPT_VERSIONS", "node_binary", "node_test", "ts_compile", "ts_typecheck_test")
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["package.json"])
+exports_files([
+    "package.json",
+    "tests/exports.json",
+])
 
 # Writes README.md, the npm package page, from docs/user/node.md:
 #
@@ -102,7 +105,7 @@ _TEST_ENV = {
         node_options = node_options,
     )
     for name, size, data, env, node_options in [
-        ("api_test", "small", [], {}, []),
+        ("api_test", "small", ["tests/exports.json"], {}, []),
         ("cancel_test", "medium", [], {}, []),
         (
             "docs_test",
@@ -152,21 +155,19 @@ _TEST_ENV = {
     ]
 ]
 
-# The declarations compile in a consumer with the oldest supported and the
-# newest TypeScript.
+_CONSUMER_TESTS = ["consumer_typescript_{}_test".format(version.replace(".", "_")) for version in TYPESCRIPT_VERSIONS]
+
+# The declarations compile in a consumer with each supported TypeScript
+# version.
 [
     ts_typecheck_test(
-        name = "consumer_typescript_{}_test".format(version.replace(".", "_")),
+        name = name,
         size = "small",
         srcs = ["tests/consumer.ts"],
         modules = {":package_ts": "rustleaks"},
         typescript = version,
     )
-    for version in [
-        "5.7.3",
-        "6.0.3",
-        "7.0.2",
-    ]
+    for name, version in zip(_CONSUMER_TESTS, TYPESCRIPT_VERSIONS)
 ]
 
 test_suite(
@@ -174,9 +175,6 @@ test_suite(
     tests = [
         ":api_test",
         ":cancel_test",
-        ":consumer_typescript_5_7_3_test",
-        ":consumer_typescript_6_0_3_test",
-        ":consumer_typescript_7_0_2_test",
         ":corpus_test",
         ":docs_test",
         ":exit_test",
@@ -185,5 +183,5 @@ test_suite(
         ":output_test",
         ":queue_test",
         ":reference_test",
-    ],
+    ] + [":" + name for name in _CONSUMER_TESTS],
 )

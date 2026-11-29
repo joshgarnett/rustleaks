@@ -1,6 +1,6 @@
 # Scanner comparison results (2026-11)
 
-These are the results of the runs fixed in [PROTOCOL.md](PROTOCOL.md), made
+These are the results of the runs fixed in [PROTOCOL-2026-11.md](PROTOCOL-2026-11.md), made
 on 2026-11-19. They apply only to that host, those tool versions and those
 inputs. Raw samples, reports and logs are private and are not in the
 repository. The default rules changed after these runs (see the

@@ -15,7 +15,7 @@ import { RESULT_FORMAT } from "./result";
 export const NATIVE_ABI = 1;
 
 /**
- * The version of this package, such as `"0.3.0-alpha.2"`. The native addon
+ * The version of this package, such as `"0.3.0-alpha.1"`. The native addon
  * that it loads has the same version.
  */
 export const version: string = (require("./package.json") as { version: string }).version;
@@ -363,25 +363,29 @@ function readExecutable(offset: number, length: number): Uint8Array {
   }
 }
 
-let loaded: Addon | LibraryError | undefined;
+let loaded: Addon | undefined;
 
 /**
- * The addon, loaded once per copy of the package. Throws a LibraryError;
- * a new one each time, from the first outcome.
+ * The addon, loaded once per copy of the package. Throws a LibraryError
+ * when it cannot load, and tries again on the next call, as `require` does
+ * after a failed load.
  *
  * @internal
  */
 export function loadAddon(): Addon {
-  loaded ??= loadFrom({
-    platform: process.platform,
-    arch: process.arch,
-    readExecutable,
-    requirePackage,
-    packageInstalled,
-    version,
-  });
-  if (loaded instanceof LibraryError) {
-    throw new LibraryError(loaded.message, loaded.cause === undefined ? { kind: loaded.kind } : { kind: loaded.kind, cause: loaded.cause });
+  if (loaded === undefined) {
+    const result = loadFrom({
+      platform: process.platform,
+      arch: process.arch,
+      readExecutable,
+      requirePackage,
+      packageInstalled,
+      version,
+    });
+    if (result instanceof LibraryError) {
+      throw result;
+    }
+    loaded = result;
   }
   return loaded;
 }
@@ -394,8 +398,9 @@ export function loadAddon(): Addon {
  * @internal
  */
 export function _useAddonForTests(addon: unknown, name = "the test addon"): void {
-  loaded = checkAddon(addon, name, version);
-  if (loaded instanceof LibraryError) {
-    throw loaded;
+  const checked = checkAddon(addon, name, version);
+  if (checked instanceof LibraryError) {
+    throw checked;
   }
+  loaded = checked;
 }

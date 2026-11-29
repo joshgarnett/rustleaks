@@ -1,9 +1,8 @@
 # The native library files of a binding release, for one target per build.
-# Build them with the lane's release config, and on musl also select the
-# musl C platform:
+# Build them with the lane's binding release config, which on musl also
+# selects the musl C platform:
 #
-#   bazelisk build --config=release-linux-x86_64-musl \
-#     --platforms=//platforms:linux_x86_64_musl_c //release/native:all
+#   bazelisk build --config=release-bindings-linux-x86_64-musl //release/native:all
 #
 # `cargo xtask bindings go-layout` takes the files from one folder per
 # platform.

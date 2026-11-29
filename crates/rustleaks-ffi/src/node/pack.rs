@@ -2,8 +2,9 @@
 //! hands to JavaScript. Safe Rust; it builds without the `node` feature, so
 //! its tests and Miri run in plain test builds.
 //!
-//! The buffer is a sequence of slots, each a little-endian IEEE 754 double,
-//! followed by raw bytes:
+//! The buffer is a sequence of slots, each an IEEE 754 double in the byte
+//! order of the machine, as a `Float64Array` reads it, followed by raw
+//! bytes:
 //!
 //! 1. the header, [`HEADER_SLOTS`] slots;
 //! 2. the string table, two slots for each string: offset and length in
@@ -189,7 +190,7 @@ struct Writer(Vec<u8>);
 
 impl Writer {
     fn slot(&mut self, value: f64) {
-        self.0.extend_from_slice(&value.to_le_bytes());
+        self.0.extend_from_slice(&value.to_ne_bytes());
     }
 
     fn header(&mut self, status: &StatusView, termination: i32, counts: [f64; 6]) {

@@ -413,7 +413,7 @@ pub(super) trait GitChildLifecycle {
     fn reap(&mut self) -> io::Result<()>;
 }
 
-impl GitChildLifecycle for std::process::Child {
+impl GitChildLifecycle for Child {
     fn terminate(&mut self) -> io::Result<()> {
         self.kill()
     }

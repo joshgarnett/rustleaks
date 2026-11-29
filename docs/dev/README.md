@@ -28,9 +28,10 @@ These pages are for contributors and maintainers. User documentation is in
 | --- | --- |
 | [Threat model](threat-model.md) | See what is untrusted, the boundaries in the code and their known limits |
 | [Security checks](security-checks.md) | Run the local security checks, fuzzing and self-scan, and see the hosted schedule |
-| [Dependencies](dependencies.md) | Apply the dependency policy and the archive codec decisions |
+| [Dependencies](dependencies.md) | Apply the dependency policy, refresh pinned tools and downloads, and read the archive codec decisions |
 | [Incident response](incident-response.md) | Handle a vulnerability, exposed credential or compromised input |
 | [Releasing](releasing.md) | Check and publish a release |
+| [Release checks](release-checks.md) | See what the release dry run, the binding packages workflow and the publish workflows check |
 
 Related folders: [`testdata/`](../../testdata/README.md) holds the test
 corpora, copied fixtures and generated test files, and

@@ -34,7 +34,9 @@ export interface Budget {
    */
   readonly findingRecords?: number | undefined;
   /**
-   * Bytes held by findings: secrets, matches and lines. Default:
+   * The total length of the text of every finding record, such as its
+   * secret, match, line, rule ID and path. A line that several findings
+   * share counts once for each finding. It is not a memory limit. Default:
    * `Infinity`.
    */
   readonly findingPayloadBytes?: number | undefined;
@@ -311,6 +313,8 @@ export interface FindingJSON {
    * The `path` option of the scan: the same string, or for a `Uint8Array`
    * path one copy made when the scan was called and shared by every finding
    * of the result. `undefined` when the scan had no path or an empty one.
+   * `JSON.stringify` writes a `Uint8Array` as an object with one key per
+   * byte, so convert a byte path before you write JSON.
    */
   readonly path: string | Uint8Array | undefined;
   /** The line of the start of the match, from 1. 0 for a rule with only a path pattern. */

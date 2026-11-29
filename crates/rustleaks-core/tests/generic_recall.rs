@@ -26,6 +26,11 @@ use rustleaks_core::Engine;
 use rustleaks_core::config::{ConfigLoader, DEFAULT_CONFIG};
 use rustleaks_core::model::{ByteRange, FindingRange, Fragment, ScanOptions};
 
+#[allow(dead_code)] // Each test uses part of the shared module.
+#[path = "support/rule_scan.rs"]
+mod rule_scan;
+use rule_scan::byte_entropy;
+
 struct Filters {
     rule_stopwords: Vec<String>,
     global_stopwords: Vec<String>,
@@ -67,22 +72,6 @@ fn filters(config: &toml::Value) -> Filters {
     }
 }
 
-fn shannon(bytes: &[u8]) -> f64 {
-    let mut counts = [0_u32; 256];
-    for byte in bytes {
-        counts[usize::from(*byte)] += 1;
-    }
-    let length = f64::from(u32::try_from(bytes.len()).unwrap());
-    counts
-        .iter()
-        .filter(|count| **count > 0)
-        .map(|count| {
-            let share = f64::from(*count) / length;
-            -share * share.log2()
-        })
-        .sum()
-}
-
 /// A deterministic key of 40 bytes without vowels, so that no dictionary word
 /// appears by chance, with `word` placed at `offset`.
 fn key(seed: u64, word: &str, offset: usize) -> String {
@@ -102,7 +91,7 @@ fn key(seed: u64, word: &str, offset: usize) -> String {
 
 fn reported(filters: &Filters, matched: &str, secret: &str) -> bool {
     let lower = secret.to_ascii_lowercase();
-    shannon(secret.as_bytes()) > 3.5
+    byte_entropy(secret.as_bytes()) > 3.5
         && !secret
             .bytes()
             .all(|byte| byte.is_ascii_alphabetic() || matches!(byte, b'_' | b'.' | b'-'))

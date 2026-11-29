@@ -2,12 +2,9 @@
 #![allow(missing_docs)]
 
 use std::io::{self, Write};
-use std::path::Path;
 
 use rustleaks_core::model::{Finding, Location};
-use rustleaks_report::{
-    Reporter, SAFE_TEMPLATE_PROFILE, TemplateError, TemplateLimits, TemplateReporter,
-};
+use rustleaks_report::{Reporter, TemplateError, TemplateLimits, TemplateReporter};
 
 fn fixture_finding() -> Finding {
     Finding::builder()
@@ -136,14 +133,21 @@ fn whitespace_trimming_variables_with_if_and_eq_are_exact() {
 }
 
 #[test]
-fn now_and_date_are_parse_recognized_without_acquiring_a_host_clock() {
-    let template = reporter(b"{{ now | date \"2006-01-02\" }}");
-    let mut output = Vec::new();
-    assert!(matches!(
-        template.render(&mut output, &[]),
-        Err(TemplateError::MissingValue { .. })
-    ));
-    assert!(output.is_empty());
+fn now_and_date_fail_during_construction() {
+    // Templates have no clock, so `now` and `date` are not supported.
+    for source in [
+        "{{ now | date \"2006-01-02\" }}",
+        "{{ now }}",
+        "{{ if now }}x{{ end }}",
+        "{{ $time := now }}",
+        "{{ range . }}{{ date \"2006\" .Date }}{{ end }}",
+    ] {
+        let error = TemplateReporter::from_str(source, TemplateLimits::default()).unwrap_err();
+        assert!(
+            matches!(error, TemplateError::UnsupportedFeature { .. }),
+            "{source}: {error:?}"
+        );
+    }
 }
 
 #[test]
@@ -177,7 +181,7 @@ fn forbidden_and_unknown_capabilities_fail_during_construction() {
             assert!(
                 error
                     .to_string()
-                    .contains(&format!("function \"{name}\" not defined"))
+                    .contains(&format!("template does not support \"{name}\" at byte 3"))
             );
         }
     }
@@ -512,21 +516,6 @@ fn templates_whose_work_grows_faster_than_the_findings_still_stop() {
 }
 
 #[test]
-fn path_errors_are_stable_and_do_not_embed_platform_prose() {
-    assert!(matches!(
-        TemplateReporter::from_path(Path::new(""), TemplateLimits::default()),
-        Err(TemplateError::EmptyPath)
-    ));
-    let error = TemplateReporter::from_path(
-        Path::new("this-template-does-not-exist-anywhere.tmpl"),
-        TemplateLimits::default(),
-    )
-    .unwrap_err();
-    assert!(matches!(error, TemplateError::Read { .. }));
-    assert!(error.to_string().starts_with("could not read template ("));
-}
-
-#[test]
 fn destination_errors_are_returned_and_the_destination_is_never_closed() {
     struct FailingWriter {
         bytes: Vec<u8>,
@@ -566,8 +555,7 @@ fn destination_errors_are_returned_and_the_destination_is_never_closed() {
 }
 
 #[test]
-fn public_profile_and_defaults_are_versioned_and_checked() {
-    assert_eq!(SAFE_TEMPLATE_PROFILE, "rustleaks-safe-template-v1");
+fn default_limits_and_the_empty_template() {
     assert_eq!(
         TemplateLimits::default(),
         TemplateLimits::new(1024 * 1024, 1_000_000, TemplateLimits::NO_OUTPUT_LIMIT)
@@ -581,17 +569,19 @@ fn public_profile_and_defaults_are_versioned_and_checked() {
 fn corpus_template_cases_parse_or_fail_as_unsupported() {
     // `report_corpus.rs` lists the 15 template cases of the report corpus.
     // Markdown and JSON-extra are compared against their recorded bytes above;
-    // empty and now/date are checked here.
+    // empty and now/date are checked here. Gitleaks accepts now/date;
+    // Rustleaks templates have no clock and reject them. The CLI reads the
+    // template file, so the empty and missing path cases are CLI tests.
     assert!(render(&reporter(b""), &[]).is_empty());
-    assert!(
+    assert!(matches!(
         TemplateReporter::from_bytes(
             b"{{ now | date \"2006-01-02\" }}",
             TemplateLimits::default()
-        )
-        .is_ok()
-    );
+        ),
+        Err(TemplateError::UnsupportedFeature { .. })
+    ));
 
-    // The recorded Gitleaks cases use helpers outside safe-v1 on purpose.
+    // The recorded Gitleaks cases use helpers that Rustleaks does not support.
     // Direct raw-byte rendering is retained through range/current-dot (proved
     // above); index, upper, hashing, default, random, and out-of-range index
     // execution are explicit construction-time profile boundaries.
@@ -620,22 +610,11 @@ fn corpus_template_cases_parse_or_fail_as_unsupported() {
     ] {
         let error = TemplateReporter::from_bytes(source, TemplateLimits::default()).unwrap_err();
         assert!(matches!(error, TemplateError::UnsupportedFeature { .. }));
-        assert!(error.to_string().contains("not defined"), "{id}");
+        assert!(error.to_string().contains("does not support"), "{id}");
     }
 
     assert!(matches!(
         TemplateReporter::from_bytes(b"{{", TemplateLimits::default()),
         Err(TemplateError::Parse { .. })
-    ));
-    assert!(matches!(
-        TemplateReporter::from_path(Path::new(""), TemplateLimits::default()),
-        Err(TemplateError::EmptyPath)
-    ));
-    assert!(matches!(
-        TemplateReporter::from_path(
-            Path::new("this-template-does-not-exist-anywhere.tmpl"),
-            TemplateLimits::default()
-        ),
-        Err(TemplateError::Read { .. })
     ));
 }

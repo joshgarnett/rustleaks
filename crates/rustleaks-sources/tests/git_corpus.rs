@@ -9,7 +9,6 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine as _;
 use rustleaks_core::Engine;
@@ -23,6 +22,7 @@ use rustleaks_sources::{
     SourceError, SourceEvent, SourceIssueKind, SourceStage,
 };
 use serde::{Deserialize, Serialize};
+use support::{TempTree, copy_tree, fixture_root};
 
 #[derive(Deserialize)]
 #[allow(
@@ -142,11 +142,11 @@ fn isolated_platform_fixtures_use_distinct_private_copies() {
         br"outer.tar!middle/archive.zip!leaf\value"
     );
 
-    let first = Sandbox::new("matrix-n");
-    let second = Sandbox::new("matrix-n");
-    assert_ne!(first.root, second.root);
-    assert!(first.root.starts_with(std::env::temp_dir()));
-    assert!(second.root.starts_with(std::env::temp_dir()));
+    let first = TempTree::new("git-corpus-matrix-n");
+    let second = TempTree::new("git-corpus-matrix-n");
+    assert_ne!(first.path(), second.path());
+    assert!(first.path().starts_with(std::env::temp_dir()));
+    assert!(second.path().starts_with(std::env::temp_dir()));
 }
 
 #[test]
@@ -256,12 +256,12 @@ struct Replay {
     issues: Vec<SourceIssueKind>,
     error: Option<SourceError>,
     repository: PathBuf,
-    _sandbox: Sandbox,
+    _sandbox: TempTree,
 }
 
 fn replay(request: &Request) -> Replay {
-    let sandbox = Sandbox::new(&request.id);
-    let repository = sandbox.root.join("repository");
+    let sandbox = TempTree::new(&format!("git-corpus-{}", request.id));
+    let repository = sandbox.path().join("repository");
     if request.repository == "empty" {
         fs::create_dir(&repository).expect("create private repository");
     } else {
@@ -274,7 +274,7 @@ fn replay(request: &Request) -> Replay {
         fs::rename(repository.join("dotGit"), repository.join(".git"))
             .expect("activate copied Git metadata");
     }
-    let empty_config = sandbox.root.join("empty-gitconfig");
+    let empty_config = sandbox.path().join("empty-gitconfig");
     fs::write(&empty_config, []).expect("write empty Git config");
     let environment = git_environment(&empty_config);
     apply_mutation(&repository, &request.mutation, &environment);
@@ -605,42 +605,6 @@ fn git_environment(config: &Path) -> Vec<(OsString, OsString)> {
     ]
 }
 
-struct Sandbox {
-    root: PathBuf,
-}
-
-impl Sandbox {
-    fn new(label: &str) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "rustleaks-git-corpus-{label}-{}-{unique}",
-            std::process::id()
-        ));
-        fs::create_dir(&root).expect("create Git corpus sandbox");
-        Self { root }
-    }
-}
-
-impl Drop for Sandbox {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.root).expect("remove Git corpus sandbox");
-    }
-}
-
-fn copy_tree(source: &Path, destination: &Path) {
-    fs::create_dir(destination).expect("create copied Git directory");
-    for entry in fs::read_dir(source).expect("read Git fixture") {
-        let entry = entry.expect("Git fixture entry");
-        let target = destination.join(entry.file_name());
-        if entry.file_type().expect("Git fixture type").is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).expect("copy Git fixture file");
-        }
-    }
-}
-
 fn json_lines<T: serde::de::DeserializeOwned>(path: &Path) -> Vec<T> {
     fs::read_to_string(path)
         .expect("read Git corpus JSONL")
@@ -651,11 +615,7 @@ fn json_lines<T: serde::de::DeserializeOwned>(path: &Path) -> Vec<T> {
 }
 
 fn corpus_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/git-corpus")
-}
-
-fn fixture_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/fixtures/upstream")
+    support::workspace_root().join("testdata/git-corpus")
 }
 
 fn encode(value: &[u8]) -> String {

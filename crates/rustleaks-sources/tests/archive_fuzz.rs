@@ -17,17 +17,14 @@ mod fuzz_profile;
 )]
 #[path = "../fuzz/support/sevenz_seeds.rs"]
 mod sevenz_seeds;
+mod support;
 
 use std::fs;
-use std::path::{Path, PathBuf};
 
 use archive_frame::{FORMAT_NAMES, Frame, HEADER_BYTES, MAGIC, MAX_INPUT_BYTES, encode};
 use archive_harness::{MAX_MEMBER_BYTES, MAX_TOTAL_BYTES, exercise};
 use rustleaks_sources::{SourceControl, SourceError, SourceEvent, SourceIssueKind};
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use support::workspace_root as root;
 
 #[test]
 fn every_format_and_callback_mode_are_independently_selectable() {

@@ -23,8 +23,9 @@ mod stream;
 
 use spool::{MEMORY_SPOOL_BYTES, Spool, SpoolError, SpoolGuard, file_reader};
 use stream::{
-    Body, Budget, DecodeErrors, Failure, FillInput, GzipReader, Inflater, LzipReader, MemberReader,
-    Metered, Prefixed, ReadErrors, ReadSeek, Replay, Walker, ZipCheck, ZstdBuffers, ZstdReader,
+    Body, BrotliReader, Budget, DecodeErrors, Failure, FillInput, GzipReader, Inflater, LzipReader,
+    MemberReader, Metered, Prefixed, ReadErrors, ReadSeek, Replay, Walker, ZipCheck, ZstdBuffers,
+    ZstdReader,
 };
 
 const KIB: usize = 1024;
@@ -40,8 +41,16 @@ const DEFAULT_MAX_SPOOL_BYTES: NonZeroUsize = NonZeroUsize::new(GIB).unwrap();
 /// dictionaries of 7z, Zstandard and LZIP. The member limit lowers it.
 pub(crate) const MEMORY_BYTES: usize = 64 * MIB;
 const COPY_BUFFER: usize = 16 * KIB;
+/// Bytes read from the start of a named archive or stream to check its
+/// format. A TAR header is the longest start that is checked.
+const HEAD_BYTES: usize = 512;
 const BROTLI_LARGE_WINDOW_HEADER: u8 = 0x11;
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
+const XZ_MAGIC: &[u8; 6] = b"\xfd7zXZ\0";
+const BZIP2_MAGIC: &[u8; 3] = b"BZh";
+const LZIP_MAGIC: &[u8; 4] = b"LZIP";
+const ZSTD_MAGIC: u32 = 0xFD2F_B528;
+const SEVEN_SIGNATURE: &[u8; 6] = b"7z\xbc\xaf'\x1c";
 
 /// Checked resource ceilings applied across one archive traversal.
 ///
@@ -106,7 +115,8 @@ impl ArchiveLimits {
         self.total_bytes.get()
     }
 
-    /// Maximum bytes kept at once in spools, in memory or temporary files.
+    /// Maximum bytes kept at once in the spools of one traversal, in memory
+    /// or temporary files. A Git archive blob copy is counted separately.
     #[must_use]
     pub const fn maximum_spool_bytes(self) -> usize {
         self.spool_bytes.get()
@@ -203,8 +213,7 @@ impl ArchiveOptions {
     /// ceilings still apply. Complete-target file options always require this
     /// check, and a complete target never publishes the short member. This
     /// does not prove archive authenticity or add CRC validation beyond the
-    /// decoder's checks. The CLI does not set this option. Tests use it to
-    /// cover the length check outside complete mode.
+    /// decoder's checks.
     #[must_use]
     pub const fn strict_7z_member_lengths(mut self, enabled: bool) -> Self {
         self.strict_7z_member_lengths = enabled;
@@ -223,6 +232,8 @@ impl ArchiveOptions {
 ///
 /// Unrecognized names are scanned as ordinary bytes. Recognized names consume
 /// one depth before any decoding, including externally compressed TAR files.
+/// A recognized name whose bytes do not start like its format, such as a
+/// text file named `deploy.target.yml`, is scanned as ordinary bytes too.
 ///
 /// Most archive data is streamed, with bounded buffers for formats that
 /// need them. Complete scans assemble each target in memory up to its limit.
@@ -389,10 +400,6 @@ impl ArchiveSource {
                 }
             };
         }
-        // A `.tgz` name that is not gzip is still scanned as a plain file.
-        if self.options.limits.depth == 0 && !has_tgz_suffix(&name) {
-            return Ok(SourceControl::Continue);
-        }
         let budget = Budget::new(self.options.limits.total_bytes.get());
         let mut state = ArchiveState {
             physical_path: &self.physical_path,
@@ -546,20 +553,18 @@ impl<'a> ArchiveState<'a> {
         let Some(format) = identify(name) else {
             return self.plain(input, logical, cancellation, emit);
         };
-        if has_tgz_suffix(name) {
-            return self.tgz(input, name, logical, depth, cancellation, emit);
-        }
-        self.archive(format, input, logical, depth, cancellation, emit)
+        self.named(format, input, name, logical, depth, cancellation, emit)
     }
 
-    /// Reads a `.tgz` name by its first bytes and its other suffixes; see
-    /// [`tgz_format`].
+    /// Reads a file whose name gives `format`, as its first bytes show it;
+    /// see [`ArchiveState::read_as`].
     #[allow(
         clippy::too_many_arguments,
         reason = "the archive walk passes its position, limits and callbacks explicitly"
     )]
-    fn tgz(
+    fn named(
         &mut self,
+        format: Format,
         input: Input<'_>,
         name: &[u8],
         logical: &LogicalPath,
@@ -567,22 +572,22 @@ impl<'a> ArchiveState<'a> {
         cancellation: &dyn Cancellation,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
-        let complete = self.complete();
-        let mut head = [0_u8; GZIP_MAGIC.len()];
+        let mut head = [0_u8; HEAD_BYTES];
         let (chunked, reader) = match input {
             Input::Memory(bytes) => {
-                let format = tgz_format(name, bytes.starts_with(&GZIP_MAGIC), complete);
+                let start = &bytes[..bytes.len().min(HEAD_BYTES)];
+                let reading = self.read_as(format, name, start, start.len() == bytes.len());
                 let input = Input::Memory(bytes);
-                return self.tgz_as(format, input, logical, depth, cancellation, emit);
+                return self.read_named(reading, input, logical, depth, cancellation, emit);
             }
             Input::File(file) => {
                 let count = match file_head(file, &mut head) {
                     Ok(count) => count,
                     Err(failure) => return self.emit_failure(failure, emit),
                 };
-                let format = tgz_format(name, head[..count] == GZIP_MAGIC, complete);
+                let reading = self.read_as(format, name, &head[..count], count < HEAD_BYTES);
                 let input = Input::File(file);
-                return self.tgz_as(format, input, logical, depth, cancellation, emit);
+                return self.read_named(reading, input, logical, depth, cancellation, emit);
             }
             Input::Stream(reader) => (false, reader),
             Input::Chunked(reader) => (true, reader),
@@ -591,43 +596,86 @@ impl<'a> ArchiveState<'a> {
             Ok(count) => count,
             Err(failure) => return self.emit_failure(failure, emit),
         };
-        let format = tgz_format(name, head[..count] == GZIP_MAGIC, complete);
+        let reading = self.read_as(format, name, &head[..count], count < HEAD_BYTES);
         let mut prefixed = Prefixed::new(&head[..count], reader);
         let input = if chunked {
             Input::Chunked(&mut prefixed)
         } else {
             Input::Stream(&mut prefixed)
         };
-        self.tgz_as(format, input, logical, depth, cancellation, emit)
+        self.read_named(reading, input, logical, depth, cancellation, emit)
     }
 
-    /// Reads a `.tgz` name in the format that its bytes chose.
-    fn tgz_as(
+    /// How to read a named file. `head` holds its first bytes, and `whole`
+    /// says that it holds all of them.
+    ///
+    /// A `.tgz` name takes its format from its first bytes; see
+    /// [`tgz_format`]. Bytes that do not start like their format are a plain
+    /// file; see [`starts`]. A ZIP or RAR whose signature is not in `head`
+    /// is searched for one, unless a depth limit of zero turns archives off.
+    fn read_as(&self, format: Format, name: &[u8], head: &[u8], whole: bool) -> Reading {
+        let format = if has_tgz_suffix(name) {
+            match tgz_format(name, head.starts_with(&GZIP_MAGIC), self.complete()) {
+                Some(format) => format,
+                None => return Reading::Plain,
+            }
+        } else {
+            format
+        };
+        match starts(format, head, whole) {
+            Start::Yes => Reading::Format(format),
+            Start::Unknown if self.options.limits.depth > 0 => Reading::Search(format),
+            Start::Unknown | Start::No => Reading::Plain,
+        }
+    }
+
+    /// Reads a named file as [`ArchiveState::read_as`] chose.
+    fn read_named(
         &mut self,
-        format: Option<Format>,
+        reading: Reading,
         input: Input<'_>,
         logical: &LogicalPath,
         depth: usize,
         cancellation: &dyn Cancellation,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
-        // A plain file or a compressed stream gives fragments under this
-        // path, so an exact exclusion of the path applies to it.
-        if self.complete()
-            && matches!(format, None | Some(Format::Stream(_)))
-            && self.options.leaf_excluded(logical)
-        {
-            return Ok(SourceControl::Continue);
-        }
-        match format {
-            None => self.plain(input, logical, cancellation, emit),
-            // A depth of zero skips every archive without an issue.
-            Some(_) if self.options.limits.depth == 0 => Ok(SourceControl::Continue),
-            Some(format) => self.archive(format, input, logical, depth, cancellation, emit),
+        match reading {
+            Reading::Plain => self.not_archive(input, logical, cancellation, emit),
+            // A `.tgz` name can be read as a compressed stream, which gives
+            // fragments under its own path, so an exact exclusion applies.
+            Reading::Format(Format::Stream(_))
+                if self.complete() && self.options.leaf_excluded(logical) =>
+            {
+                Ok(SourceControl::Continue)
+            }
+            Reading::Format(format) => {
+                self.archive(format, input, logical, depth, cancellation, emit)
+            }
+            // The ZIP and RAR readers check the depth limit once they find
+            // the signature.
+            Reading::Search(format) => self.open(format, input, logical, depth, cancellation, emit),
         }
     }
 
-    /// Reads an archive or compressed stream of a known format.
+    /// Scans a file whose name gives a format, but whose bytes are not in
+    /// that format, as a plain file.
+    fn not_archive(
+        &mut self,
+        input: Input<'_>,
+        logical: &LogicalPath,
+        cancellation: &dyn Cancellation,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        // A plain file gives fragments under its own path, so an exact
+        // exclusion of the path applies to it.
+        if self.complete() && self.options.leaf_excluded(logical) {
+            return Ok(SourceControl::Continue);
+        }
+        self.plain(input, logical, cancellation, emit)
+    }
+
+    /// Reads an archive or compressed stream of a known format, or skips it
+    /// at the depth limit.
     fn archive(
         &mut self,
         format: Format,
@@ -638,18 +686,41 @@ impl<'a> ArchiveState<'a> {
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
         if depth >= self.options.limits.depth {
-            if !self.options.emit_limit_issues {
-                return Ok(SourceControl::Continue);
-            }
-            return emit_issue(
-                limit_issue(
-                    self.physical_path,
-                    "skipping archive: exceeds maximum archive depth",
-                )
-                .excluded(),
-                emit,
-            );
+            return self.skip_at_depth_limit(emit);
         }
+        self.open(format, input, logical, depth, cancellation, emit)
+    }
+
+    /// Skips an archive at the depth limit.
+    fn skip_at_depth_limit(
+        &self,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        // A depth of zero turns archives off, so it skips them without an
+        // issue.
+        if !self.options.emit_limit_issues || self.options.limits.depth == 0 {
+            return Ok(SourceControl::Continue);
+        }
+        emit_issue(
+            limit_issue(
+                self.physical_path,
+                "skipping archive: exceeds maximum archive depth",
+            )
+            .excluded(),
+            emit,
+        )
+    }
+
+    /// Reads an archive or compressed stream of a known format.
+    fn open(
+        &mut self,
+        format: Format,
+        input: Input<'_>,
+        logical: &LogicalPath,
+        depth: usize,
+        cancellation: &dyn Cancellation,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
         match format {
             Format::Tar => match Sequential::open(input) {
                 Ok(mut sequential) => {
@@ -960,7 +1031,7 @@ impl<'a> ArchiveState<'a> {
                 cancellation,
             );
             let control = if tar {
-                self.extract_tar(&mut metered, logical, depth, cancellation, emit)?
+                self.decoded_tar(&mut metered, logical, depth, cancellation, emit)?
             } else {
                 self.plain(Input::Stream(&mut metered), logical, cancellation, emit)?
             };
@@ -981,6 +1052,33 @@ impl<'a> ArchiveState<'a> {
         }
     }
 
+    /// Reads a decompressed TAR, or scans the decompressed bytes as a plain
+    /// file when they do not start like a TAR.
+    fn decoded_tar(
+        &mut self,
+        metered: &mut Metered<'_>,
+        logical: &LogicalPath,
+        depth: usize,
+        cancellation: &dyn Cancellation,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        let mut head = [0_u8; HEAD_BYTES];
+        let count = match stream::read_full(metered, &mut head) {
+            Ok(count) => count,
+            Err(failure) => return self.emit_failure(failure, emit),
+        };
+        if tar_starts(&head[..count]) {
+            let mut prefixed = Prefixed::new(&head[..count], metered);
+            return self.extract_tar(&mut prefixed, logical, depth, cancellation, emit);
+        }
+        // The decompressed bytes are one member, so the member limit
+        // applies to them, as it does to a compressed stream.
+        let limit = self.options.limits.member_bytes.get();
+        metered.limit_member(limit);
+        let mut prefixed = Prefixed::new(&head[..count.min(limit)], metered);
+        self.not_archive(Input::Stream(&mut prefixed), logical, cancellation, emit)
+    }
+
     #[allow(clippy::too_many_lines)] // One TAR header, body and padding loop.
     fn extract_tar(
         &mut self,
@@ -990,7 +1088,7 @@ impl<'a> ArchiveState<'a> {
         cancellation: &dyn Cancellation,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
-        let mut pending_long_name = None;
+        let mut next = NextTarEntry::default();
         let mut saw_header = false;
         let mut header = [0_u8; 512];
         loop {
@@ -1024,33 +1122,43 @@ impl<'a> ArchiveState<'a> {
             if let Err(issue) = self.bump_entry() {
                 return emit_issue(issue, emit);
             }
-            let name = pending_long_name
-                .take()
-                .unwrap_or_else(|| tar_name(&header));
+            // GNU long names (`L`) and long link names (`K`), and PAX
+            // extended (`x`) and global (`g`) headers, describe other
+            // entries. They are read into memory and are not members.
+            let metadata = matches!(typeflag, b'L' | b'K' | b'x' | b'g');
+            let (name, size) = if metadata {
+                (Vec::new(), size)
+            } else {
+                next.take(&header, size)
+            };
             let mut body = Body::new(reader, size as u64);
-            if typeflag == b'L' {
-                if size > self.memory_limit() {
-                    return emit_issue(
-                        limit_issue(self.physical_path, "TAR long name exceeds limit"),
-                        emit,
-                    );
+            if metadata {
+                let limit = if matches!(typeflag, b'L' | b'K') {
+                    "TAR long name exceeds limit"
+                } else {
+                    "TAR extended header exceeds limit"
+                };
+                let mut data = Vec::new();
+                if size > self.memory_limit() || data.try_reserve_exact(size).is_err() {
+                    return emit_issue(limit_issue(self.physical_path, limit), emit);
                 }
-                let mut long_name = Vec::new();
-                if long_name.try_reserve_exact(size).is_err() {
-                    return emit_issue(
-                        limit_issue(self.physical_path, "TAR long name exceeds limit"),
-                        emit,
-                    );
-                }
-                long_name.resize(size, 0);
-                if let Err(failure) = stream::read_full(&mut body, &mut long_name) {
+                data.resize(size, 0);
+                if let Err(failure) = stream::read_full(&mut body, &mut data) {
                     return self.emit_failure(failure, emit);
                 }
-                while long_name.last() == Some(&0) {
-                    long_name.pop();
+                match typeflag {
+                    b'L' => {
+                        while data.last() == Some(&0) {
+                            data.pop();
+                        }
+                        next.long_name = Some(data);
+                    }
+                    b'x' => next.read_pax(&data),
+                    // A long link name names the target of a link, and a
+                    // global header is ignored.
+                    _ => {}
                 }
-                pending_long_name = Some(long_name);
-            } else if !matches!(typeflag, b'5' | b'x' | b'g') {
+            } else if typeflag != b'5' {
                 let name = clean_member_name(&name);
                 // Header, body and padding boundaries still belong to the
                 // container contract. Skip an explicitly excluded payload
@@ -1112,6 +1220,23 @@ impl<'a> ArchiveState<'a> {
         cancellation: &dyn Cancellation,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
+        let start = match rar::read_start(reader, cancellation) {
+            Ok(start) => start,
+            Err(failure) => return self.emit_rar_failure(failure, emit),
+        };
+        if !start.has_signature() {
+            // Bytes that end inside the signature are shorter than it, so
+            // they are the whole input, and it starts like a RAR.
+            if magic_starts(start.bytes(), true, rar::SIGNATURE) {
+                return emit_issue(corrupt(self.physical_path, "truncated RAR signature"), emit);
+            }
+            let mut prefixed = Prefixed::new(start.bytes(), reader);
+            return self.not_archive(Input::Stream(&mut prefixed), logical, cancellation, emit);
+        }
+        // A RAR found by a search; see [`Reading::Search`].
+        if depth >= self.options.limits.depth {
+            return self.skip_at_depth_limit(emit);
+        }
         let remaining_entries = self
             .options
             .limits
@@ -1122,6 +1247,7 @@ impl<'a> ArchiveState<'a> {
         let member_limit = self.memory_limit();
         let mut outcome = None;
         let result = rar::extract(
+            &start,
             reader,
             remaining_entries,
             member_limit,
@@ -1158,11 +1284,22 @@ impl<'a> ArchiveState<'a> {
         }
         match result {
             Ok(()) => Ok(SourceControl::Continue),
-            Err(rar::RarFailure::Cancelled) => Err(SourceError::Cancelled),
-            Err(rar::RarFailure::Limit(message)) => {
+            Err(failure) => self.emit_rar_failure(failure, emit),
+        }
+    }
+
+    /// Reports a RAR failure as an issue, or returns cancellation.
+    fn emit_rar_failure(
+        &self,
+        failure: rar::RarFailure,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        match failure {
+            rar::RarFailure::Cancelled => Err(SourceError::Cancelled),
+            rar::RarFailure::Limit(message) => {
                 emit_issue(limit_issue(self.physical_path, message), emit)
             }
-            Err(rar::RarFailure::Unsupported(message)) => emit_issue(
+            rar::RarFailure::Unsupported(message) => emit_issue(
                 issue(
                     self.physical_path,
                     SourceStage::ArchiveMember,
@@ -1171,10 +1308,10 @@ impl<'a> ArchiveState<'a> {
                 ),
                 emit,
             ),
-            Err(rar::RarFailure::Corrupt(message)) => {
+            rar::RarFailure::Corrupt(message) => {
                 emit_issue(corrupt(self.physical_path, message), emit)
             }
-            Err(rar::RarFailure::Read(error)) => self.emit_failure(Failure::from_io(error), emit),
+            rar::RarFailure::Read(failure) => self.emit_failure(failure, emit),
         }
     }
 
@@ -1198,18 +1335,38 @@ impl<'a> ArchiveState<'a> {
                     cancellation,
                     emit,
                 ),
+                // Bytes that cannot be opened and do not start with a ZIP
+                // signature are not a ZIP.
+                Err(_) if !zip_starts(bytes, true) => {
+                    self.not_archive(Input::Memory(bytes), logical, cancellation, emit)
+                }
                 Err(error) => emit_issue(corrupt(self.physical_path, error.to_string()), emit),
             },
             Input::File(file) => {
-                let file = match file.try_clone() {
-                    Ok(file) => file,
+                let opened = match file.try_clone() {
+                    Ok(clone) => rawzip::ZipArchive::from_file(clone, &mut buffer),
                     Err(error) => return self.emit_failure(Failure::Read(error.to_string()), emit),
                 };
-                match rawzip::ZipArchive::from_file(file, &mut buffer) {
+                let error = match opened {
                     Ok(archive) => {
-                        self.extract_zip(&archive, &mut buffer, logical, depth, cancellation, emit)
+                        return self.extract_zip(
+                            &archive,
+                            &mut buffer,
+                            logical,
+                            depth,
+                            cancellation,
+                            emit,
+                        );
                     }
-                    Err(error) => emit_issue(corrupt(self.physical_path, error.to_string()), emit),
+                    Err(error) => error,
+                };
+                let mut head = [0_u8; 4];
+                match file_head(file, &mut head) {
+                    Ok(count) if !zip_starts(&head[..count], count < head.len()) => {
+                        self.not_archive(Input::File(file), logical, cancellation, emit)
+                    }
+                    Ok(_) => emit_issue(corrupt(self.physical_path, error.to_string()), emit),
+                    Err(failure) => self.emit_failure(failure, emit),
                 }
             }
             Input::Stream(_) | Input::Chunked(_) => self.emit_failure(
@@ -1229,6 +1386,10 @@ impl<'a> ArchiveState<'a> {
         cancellation: &dyn Cancellation,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
+        // A ZIP found by a search; see [`Reading::Search`].
+        if depth >= self.options.limits.depth {
+            return self.skip_at_depth_limit(emit);
+        }
         let mut entries = archive.entries(buffer);
         loop {
             if cancellation.is_cancelled() {
@@ -1348,6 +1509,7 @@ impl<'a> ArchiveState<'a> {
             let issue = match failure {
                 SevenPreflightFailure::Limit(message) => limit_issue(self.physical_path, message),
                 SevenPreflightFailure::Corrupt(message) => corrupt(self.physical_path, message),
+                SevenPreflightFailure::Read(failure) => return self.emit_failure(failure, emit),
             };
             return emit_issue(issue, emit);
         }
@@ -1528,8 +1690,7 @@ fn with_codec<T>(
     if codec.walks_frames() {
         let mut random = Random::open(input)?;
         if matches!(codec, Codec::Lz4) {
-            check_lz4_frames(random.reader())
-                .map_err(|message| Failure::Decode(message.to_owned()))?;
+            check_lz4_frames(random.reader())?;
             let mut reader = DecodeErrors(lz4_flex::frame::FrameDecoder::new(random.reader()));
             return Ok(use_reader(&mut reader));
         }
@@ -1562,10 +1723,7 @@ fn with_codec<T>(
                 ));
             }
             let chained = (&first[..count]).chain(input);
-            use_reader(&mut DecodeErrors(brotli_decompressor::Decompressor::new(
-                chained,
-                COPY_BUFFER,
-            )))
+            use_reader(&mut DecodeErrors(BrotliReader::new(chained, COPY_BUFFER)))
         }
         Codec::Snappy | Codec::MinLz => {
             // These framed decoders work on whole inputs, so both the
@@ -1618,6 +1776,8 @@ fn read_bounded(reader: &mut dyn Read, limit: usize) -> Result<Vec<u8>, Failure>
 enum SevenPreflightFailure {
     Limit(&'static str),
     Corrupt(&'static str),
+    /// The input could not be read, or the scan was cancelled.
+    Read(Failure),
 }
 
 struct SevenOpenFailure {
@@ -1716,17 +1876,15 @@ fn preflight_7z(
     source: &mut dyn ReadSeek,
     memory_limit: usize,
 ) -> Result<(), SevenPreflightFailure> {
-    const SIGNATURE: &[u8; 6] = b"7z\xbc\xaf'\x1c";
     const HEADER_BYTES: usize = 32;
-    const UNREADABLE: SevenPreflightFailure =
-        SevenPreflightFailure::Corrupt("could not read 7z input");
+    let unreadable = |error| SevenPreflightFailure::Read(Failure::from_io(error));
 
-    let length = source.seek(SeekFrom::End(0)).map_err(|_| UNREADABLE)?;
-    source.seek(SeekFrom::Start(0)).map_err(|_| UNREADABLE)?;
+    let length = source.seek(SeekFrom::End(0)).map_err(unreadable)?;
+    source.seek(SeekFrom::Start(0)).map_err(unreadable)?;
     let mut data = [0_u8; HEADER_BYTES];
-    let read = stream::read_full(source, &mut data).map_err(|_| UNREADABLE)?;
-    source.seek(SeekFrom::Start(0)).map_err(|_| UNREADABLE)?;
-    if read < HEADER_BYTES || &data[..SIGNATURE.len()] != SIGNATURE {
+    let read = stream::read_full(source, &mut data).map_err(SevenPreflightFailure::Read)?;
+    source.seek(SeekFrom::Start(0)).map_err(unreadable)?;
+    if read < HEADER_BYTES || &data[..SEVEN_SIGNATURE.len()] != SEVEN_SIGNATURE {
         return Err(SevenPreflightFailure::Corrupt(
             "invalid 7z signature header",
         ));
@@ -1803,11 +1961,15 @@ const LZ4_SKIPPABLE_MAGIC: std::ops::RangeInclusive<u32> = 0x184D_2A50..=0x184D_
 /// length. A legacy frame has no end mark and ends at a block boundary. Empty
 /// input is an empty stream. The decoder still verifies checksums and blocks.
 /// The walk seeks over payloads and leaves the input at its start.
-fn check_lz4_frames(input: &mut dyn ReadSeek) -> Result<(), &'static str> {
-    let mut walker = Walker::new(input).map_err(|_| "could not read LZ4 stream")?;
+fn check_lz4_frames(input: &mut dyn ReadSeek) -> Result<(), Failure> {
+    let mut walker = Walker::new(input).map_err(Failure::from_io)?;
     let result = walk_lz4_frames(&mut walker);
-    walker.rewind().map_err(|_| "could not read LZ4 stream")?;
-    result
+    // A failed read ends the walk as a truncated stream would.
+    if let Some(error) = walker.read_error() {
+        return Err(Failure::from_io(error));
+    }
+    walker.rewind().map_err(Failure::from_io)?;
+    result.map_err(|message| Failure::Decode(message.to_owned()))
 }
 
 fn walk_lz4_frames(walker: &mut Walker<'_>) -> Result<(), &'static str> {
@@ -1950,6 +2112,7 @@ enum Codec {
     Zlib,
 }
 
+#[derive(Clone, Copy)]
 enum Format {
     Tar,
     Zip,
@@ -1957,6 +2120,157 @@ enum Format {
     Rar,
     CompressedTar(Codec),
     Stream(Codec),
+}
+
+/// How a file whose name gives a format is read.
+enum Reading {
+    /// As a plain file: its bytes do not start like the format.
+    Plain,
+    /// In the format, which its first bytes start like.
+    Format(Format),
+    /// As a ZIP or RAR whose first bytes hold no signature. It is opened to
+    /// find one, also at the depth limit, and is a plain file without one.
+    Search(Format),
+}
+
+/// Whether the first bytes of an input start like a format.
+enum Start {
+    Yes,
+    No,
+    /// The format allows other data before its signature, so the first
+    /// bytes do not tell.
+    Unknown,
+}
+
+/// Whether `head`, the first bytes of an input, start like `format`.
+/// `whole` says that `head` holds the whole input. An input that ends inside
+/// a format's signature starts like the format, so it is a damaged archive.
+///
+/// A ZIP can start with other data, such as a program that extracts it, and
+/// a RAR can start with up to 1 MiB of such a program. Without a signature
+/// in `head`, either one is [`Start::Unknown`].
+fn starts(format: Format, head: &[u8], whole: bool) -> Start {
+    let known = |yes: bool| if yes { Start::Yes } else { Start::No };
+    match format {
+        Format::Tar => known(tar_starts(head)),
+        Format::SevenZip => known(magic_starts(head, whole, SEVEN_SIGNATURE)),
+        Format::Zip if zip_starts(head, whole) => Start::Yes,
+        Format::Rar if rar::has_signature(head) || magic_starts(head, whole, rar::SIGNATURE) => {
+            Start::Yes
+        }
+        Format::Rar if whole => Start::No,
+        Format::Zip | Format::Rar => Start::Unknown,
+        Format::CompressedTar(codec) | Format::Stream(codec) => {
+            known(codec_starts(codec, head, whole))
+        }
+    }
+}
+
+/// Whether `head` starts with `magic`, or is a whole input that ends inside
+/// it.
+fn magic_starts(head: &[u8], whole: bool, magic: &[u8]) -> bool {
+    head.starts_with(magic) || (whole && !head.is_empty() && magic.starts_with(head))
+}
+
+/// Whether `head` starts with one of the little-endian `magics` or a
+/// skippable frame, as Zstandard and LZ4 inputs do.
+fn word_starts(head: &[u8], whole: bool, magics: &[u32]) -> bool {
+    match head.get(..4) {
+        Some(bytes) => {
+            let word = u32::from_le_bytes(bytes.try_into().expect("four bytes"));
+            magics.contains(&word) || LZ4_SKIPPABLE_MAGIC.contains(&word)
+        }
+        None => magics
+            .iter()
+            .any(|magic| magic_starts(head, whole, &magic.to_le_bytes())),
+    }
+}
+
+/// Whether `head` starts like a TAR: a header with the USTAR magic or a
+/// valid checksum, or a block of zeros, which ends an empty TAR.
+fn tar_starts(head: &[u8]) -> bool {
+    let block = head.len() == HEAD_BYTES;
+    head.get(257..262) == Some(b"ustar".as_slice())
+        || (block && (head.iter().all(|byte| *byte == 0) || tar_checksum_valid(head)))
+}
+
+/// Whether `head` starts with the signature of a ZIP local file header, an
+/// empty ZIP's end record, or a split ZIP's marker.
+fn zip_starts(head: &[u8], whole: bool) -> bool {
+    [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"]
+        .iter()
+        .any(|signature| magic_starts(head, whole, *signature))
+}
+
+/// Whether `head` starts like a stream that `codec` decodes.
+fn codec_starts(codec: Codec, head: &[u8], whole: bool) -> bool {
+    match codec {
+        Codec::Gzip => magic_starts(head, whole, &GZIP_MAGIC),
+        Codec::Xz => magic_starts(head, whole, XZ_MAGIC),
+        Codec::Bzip2 => magic_starts(head, whole, BZIP2_MAGIC),
+        Codec::Lzip => magic_starts(head, whole, LZIP_MAGIC),
+        Codec::Zstd => word_starts(head, whole, &[ZSTD_MAGIC]),
+        Codec::Lz4 => word_starts(head, whole, &[LZ4_FRAME_MAGIC, LZ4_LEGACY_MAGIC]),
+        // RFC 1950: the deflate method, a window of at most 32 KiB, and a
+        // header check that makes the first two bytes a multiple of 31.
+        Codec::Zlib => {
+            let method = |byte: u8| byte & 0x0f == 8 && byte >> 4 <= 7;
+            match head {
+                [first, second, ..] => {
+                    method(*first) && u16::from_be_bytes([*first, *second]) % 31 == 0
+                }
+                [first] => whole && method(*first),
+                [] => false,
+            }
+        }
+        Codec::Snappy => snappy::starts_framed(head),
+        Codec::MinLz => snappy::starts_minlz_framed(head),
+        Codec::Brotli => brotli_starts(head, whole),
+    }
+}
+
+/// Whether `head` starts a Brotli stream. Brotli has no magic number, so
+/// the decoder reads `head`, and it starts a stream when the decoder does
+/// not fail on it. A stream that ends in `head` must be followed by no other
+/// bytes: some single bytes, such as `;` and odd digits, are a whole empty
+/// stream. `whole` says that `head` holds the whole input.
+fn brotli_starts(head: &[u8], whole: bool) -> bool {
+    /// Most bytes decoded from `head`; more show that it is Brotli.
+    const MAX_OUTPUT: usize = 64 * KIB;
+
+    /// Gives `head`, then fails with [`std::io::ErrorKind::WouldBlock`],
+    /// which the decoder passes on unchanged. That error means that the
+    /// decoder read all of `head` without a failure.
+    struct HeadInput<'a>(&'a [u8]);
+
+    impl Read for HeadInput<'_> {
+        fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+            if self.0.is_empty() && !output.is_empty() {
+                return Err(std::io::ErrorKind::WouldBlock.into());
+            }
+            self.0.read(output)
+        }
+    }
+
+    if head.is_empty() {
+        return !whole;
+    }
+    // A large-window stream is reported as a limit when it is decoded.
+    if head[0] == BROTLI_LARGE_WINDOW_HEADER {
+        return true;
+    }
+    let mut decoder = BrotliReader::new(HeadInput(head), HEAD_BYTES);
+    let mut output = [0_u8; 4 * KIB];
+    let mut decoded = 0_usize;
+    while decoded < MAX_OUTPUT {
+        match decoder.read(&mut output) {
+            // The stream ended.
+            Ok(0) => return true,
+            Ok(count) => decoded += count,
+            Err(error) => return error.kind() == std::io::ErrorKind::WouldBlock,
+        }
+    }
+    true
 }
 
 /// Whether the file at `path` gives fragments under its own path: a plain
@@ -1974,11 +2288,6 @@ fn is_leaf_name(name: &[u8]) -> bool {
 /// as archives.
 fn has_tgz_suffix(name: &[u8]) -> bool {
     name.len() >= 4 && name[name.len() - 4..].eq_ignore_ascii_case(b".tgz")
-}
-
-/// Whether the file name of `path` ends in `.tgz`, in any ASCII case.
-pub(crate) fn path_has_tgz_suffix(path: &Path) -> bool {
-    has_tgz_suffix(&native_file_name_bytes(path))
 }
 
 /// Reads the first bytes of a file into `head`; returns how many were there.
@@ -2139,6 +2448,70 @@ fn normalize_member(name: &[u8]) -> Vec<u8> {
     }
 }
 
+/// What GNU long-name and PAX extended headers say about the next TAR entry.
+#[derive(Default)]
+struct NextTarEntry {
+    /// The name from a GNU `L` header.
+    long_name: Option<Vec<u8>>,
+    /// The `path` record of a PAX `x` header.
+    path: Option<Vec<u8>>,
+    /// The `size` record of a PAX `x` header.
+    size: Option<usize>,
+}
+
+impl NextTarEntry {
+    /// Reads the records of a PAX extended header. Each record is
+    /// `<length> <key>=<value>\n`, and the length counts the whole record.
+    /// An empty value removes the key. Reading stops at a malformed record.
+    fn read_pax(&mut self, mut data: &[u8]) {
+        while let Some(space) = data.iter().position(|byte| *byte == b' ') {
+            let Some(length) = parse_decimal(&data[..space]) else {
+                return;
+            };
+            if length <= space + 1 || length > data.len() || data[length - 1] != b'\n' {
+                return;
+            }
+            let record = &data[space + 1..length - 1];
+            data = &data[length..];
+            let Some(equals) = record.iter().position(|byte| *byte == b'=') else {
+                return;
+            };
+            let value = &record[equals + 1..];
+            match &record[..equals] {
+                b"path" => self.path = (!value.is_empty()).then(|| value.to_vec()),
+                b"size" => self.size = parse_decimal(value),
+                _ => {}
+            }
+        }
+    }
+
+    /// Takes the name and size of the entry whose header is `header` and
+    /// whose header field gives `size`. A PAX record comes before a GNU long
+    /// name, which comes before the header fields.
+    fn take(&mut self, header: &[u8], size: usize) -> (Vec<u8>, usize) {
+        let long_name = self.long_name.take();
+        let name = self
+            .path
+            .take()
+            .or(long_name)
+            .unwrap_or_else(|| tar_name(header));
+        (name, self.size.take().unwrap_or(size))
+    }
+}
+
+/// Parses a nonempty run of ASCII decimal digits.
+fn parse_decimal(bytes: &[u8]) -> Option<usize> {
+    if bytes.is_empty() {
+        return None;
+    }
+    bytes.iter().try_fold(0_usize, |value, byte| {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value.checked_mul(10)?.checked_add(usize::from(byte - b'0'))
+    })
+}
+
 fn tar_name(header: &[u8]) -> Vec<u8> {
     let name = nul_terminated(&header[..100]);
     let prefix = nul_terminated(&header[345..500]);
@@ -2249,9 +2622,13 @@ mod tests {
         }
     }
 
-    /// Slice form of the LZ4 frame walk.
-    fn check_lz4_frames(input: &[u8]) -> Result<(), &'static str> {
-        super::check_lz4_frames(&mut Cursor::new(input))
+    /// Slice form of the LZ4 frame walk, with the message of its decode
+    /// failure.
+    fn check_lz4_frames(input: &[u8]) -> Result<(), String> {
+        super::check_lz4_frames(&mut Cursor::new(input)).map_err(|failure| match failure {
+            Failure::Decode(message) => message,
+            other => panic!("the walk of bytes in memory gave {other:?}"),
+        })
     }
 
     /// Slice form of the Zstandard window walk.
@@ -2285,15 +2662,6 @@ mod tests {
         cancellation: &dyn Cancellation,
     ) -> Result<Vec<u8>, DecodeFailure> {
         decode_codec(Codec::Zstd, input, limit, cancellation)
-    }
-
-    fn allocate_zeroed<T: Clone + Default>(size: usize) -> Result<Vec<T>, DecodeFailure> {
-        let mut value = Vec::new();
-        value
-            .try_reserve_exact(size)
-            .map_err(|_| DecodeFailure::Limit)?;
-        value.resize(size, T::default());
-        Ok(value)
     }
 
     fn extend_bounded(
@@ -2359,7 +2727,7 @@ mod tests {
             for cut in 1..stream.len() {
                 assert_eq!(
                     check_lz4_frames(&stream[..cut]),
-                    Err("truncated LZ4 stream"),
+                    Err("truncated LZ4 stream".to_owned()),
                     "cut {cut}"
                 );
             }
@@ -2396,14 +2764,53 @@ mod tests {
         }
         assert_eq!(
             check_lz4_frames(b"not lz4 at all"),
-            Err("unknown LZ4 frame magic")
+            Err("unknown LZ4 frame magic".to_owned())
         );
         let mut version = 0x184D_2204_u32.to_le_bytes().to_vec();
         version.extend_from_slice(&[0x00, 0x40, 0x00, 0, 0, 0, 0]);
         assert_eq!(
             check_lz4_frames(&version),
-            Err("unsupported LZ4 frame version")
+            Err("unsupported LZ4 frame version".to_owned())
         );
+    }
+
+    #[test]
+    fn brotli_needs_no_bytes_after_the_stream_end() {
+        // A stored block of `body`, then an empty last block.
+        let stream = |body: &[u8]| {
+            let header = (u32::try_from(body.len() - 1).unwrap() << 4) | (1 << 20);
+            [&header.to_le_bytes()[..3], body, b"\x03"].concat()
+        };
+        let short = stream(b"hello");
+        let long = stream(&[b'x'; 600]);
+        let followed = |stream: &[u8]| [stream, b"; more text\n"].concat();
+
+        // Each of these bytes is a whole empty stream.
+        for byte in *b"3579;=?" {
+            assert!(brotli_starts(&[byte], true), "{byte}");
+            let text = [&[byte][..], b" settings\n"].concat();
+            assert!(!brotli_starts(&text, true), "{byte}");
+            assert!(!brotli_starts(&text, false), "{byte}");
+        }
+        assert!(brotli_starts(&short, true));
+        assert!(!brotli_starts(&followed(&short), true));
+        // A stream that ends after the first bytes is decoded, and bytes
+        // after it are a decode failure.
+        assert!(brotli_starts(&followed(&long)[..HEAD_BYTES], false));
+        let cancellation = crate::CancellationToken::new();
+        let decoded = |input: &[u8]| decode_codec(Codec::Brotli, input, 1 << 20, &cancellation);
+        assert!(decoded(&short).is_ok_and(|bytes| bytes == b"hello"));
+        assert!(decoded(&long).is_ok_and(|bytes| bytes == [b'x'; 600]));
+        assert!(matches!(
+            decoded(&followed(&long)),
+            Err(DecodeFailure::Decode(message))
+                if message == "brotli stream is followed by other data"
+        ));
+        assert!(matches!(
+            decoded(&followed(&short)),
+            Err(DecodeFailure::Decode(message))
+                if message == "brotli stream is followed by other data"
+        ));
     }
 
     #[test]
@@ -2417,6 +2824,68 @@ mod tests {
                 &cancellation
             ),
             Err(DecodeFailure::Limit)
+        ));
+    }
+
+    #[test]
+    fn seven_preflight_keeps_read_failures_and_cancellation() {
+        /// Seeks, then fails every read with the error it makes.
+        struct FailingRead(fn() -> std::io::Error);
+
+        impl Read for FailingRead {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err((self.0)())
+            }
+        }
+
+        impl Seek for FailingRead {
+            fn seek(&mut self, _: SeekFrom) -> std::io::Result<u64> {
+                Ok(64)
+            }
+        }
+
+        let failure = |error: fn() -> std::io::Error| match preflight_7z(
+            &mut FailingRead(error),
+            MEMORY_BYTES,
+        ) {
+            Err(SevenPreflightFailure::Read(failure)) => failure,
+            _ => panic!("a failed read is a read failure"),
+        };
+        assert!(matches!(
+            failure(|| std::io::Error::other("device failed")),
+            Failure::Read(message) if message == "device failed"
+        ));
+        assert!(matches!(
+            failure(|| Failure::Cancelled.into_io()),
+            Failure::Cancelled
+        ));
+    }
+
+    #[test]
+    fn lz4_frame_walk_keeps_read_failures_and_cancellation() {
+        /// Seeks, then fails every read with the error it makes.
+        struct FailingRead(fn() -> std::io::Error);
+
+        impl Read for FailingRead {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err((self.0)())
+            }
+        }
+
+        impl Seek for FailingRead {
+            fn seek(&mut self, _: SeekFrom) -> std::io::Result<u64> {
+                Ok(64)
+            }
+        }
+
+        let failure = |error| super::check_lz4_frames(&mut FailingRead(error)).unwrap_err();
+        assert!(matches!(
+            failure(|| std::io::Error::other("device failed")),
+            Failure::Read(message) if message == "device failed"
+        ));
+        assert!(matches!(
+            failure(|| Failure::Cancelled.into_io()),
+            Failure::Cancelled
         ));
     }
 
@@ -2599,12 +3068,12 @@ mod tests {
         limit: usize,
         cancellation: &dyn Cancellation,
     ) -> Result<Vec<u8>, DecodeFailure> {
-        let mut history = allocate_zeroed(limit)?;
-        let mut block = allocate_zeroed(zstd_zero::MAX_BLOCK_SIZE)?;
-        let mut literals = allocate_zeroed(zstd_zero::MAX_BLOCK_SIZE)?;
-        let mut fse = allocate_zeroed(zstd_zero::FSE_ENTRIES)?;
-        let mut huffman = allocate_zeroed(zstd_zero::HUFFMAN_ENTRIES)?;
-        let mut fse_scratch = allocate_zeroed(zstd_zero::FSE_SCRATCH_LEN)?;
+        let mut history = stream::allocate_zeroed(limit)?;
+        let mut block = stream::allocate_zeroed(zstd_zero::MAX_BLOCK_SIZE)?;
+        let mut literals = stream::allocate_zeroed(zstd_zero::MAX_BLOCK_SIZE)?;
+        let mut fse = stream::allocate_zeroed(zstd_zero::FSE_ENTRIES)?;
+        let mut huffman = stream::allocate_zeroed(zstd_zero::HUFFMAN_ENTRIES)?;
+        let mut fse_scratch = stream::allocate_zeroed(zstd_zero::FSE_SCRATCH_LEN)?;
         let mut decoder = zstd_zero::Decoder::new(zstd_zero::DecoderBuffers {
             history: &mut history,
             block: &mut block,

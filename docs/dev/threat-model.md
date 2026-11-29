@@ -43,12 +43,13 @@ and fail when that boundary changes.
 | Archives | `rustleaks-sources/src/archive.rs`, `archive/`, codec forks, selected decoders | Streamed members, no member extraction to disk, no link following, checked coder graphs, depth 8, 1,000,000 entries, 4 GiB member, 16 GiB total, 1 GiB spool, 64 MiB parts in memory, temporary spools unlinked on Unix or held exclusively on Windows | Format fixtures, traversal, link, bomb, nesting, streaming equivalence and spool cleanup tests, panic policy example, `archive` fuzz |
 | Git and links | `rustleaks-sources/src/git.rs`, `git/`, `scm.rs` | No shell, commit names checked before `--stdin`, no network commands, repository textconv, external diff, fsmonitor and signature programs turned off, streamed output with limits for each commit, child killed and reaped | Hostile revision and path tests, command vector properties, temporary repositories, Git corpus, `git_patch` fuzz |
 | Reports and CLI | `rustleaks-report/src/`, `rustleaks-cli/src/args.rs`, `config.rs`, `output.rs`, `report_file.rs`, `run.rs` | JSON and XML escaping, bounded templates, `--redact` before output, escaped terminal control characters, counts instead of values in diagnostics, new report files with mode `0600` on Unix, no symbolic link followed at the report path, 256 MiB baseline file | Report and CLI corpora, invalid byte, terminal control and redaction tests, report file and baseline limit tests, template properties and fuzz |
-| C ABI and bindings | `rustleaks-ffi/src/` except `src/node/`, `rustleaks-ffi/include/rustleaks.h`, and the Go `unsafe`, cgo and `syscall` code and Python ctypes code under `bindings/` | Exact ABI number check, null and alignment checks, null accepted only with length 0, inputs copied before a call returns, out parameters cleared first, `catch_unwind` on every export, scratch dropped after a panic, an inclusive 10,000,000-byte input limit and 100,000 finding records by default, a 32,768-byte scan path limit, engines built and scans run on threads with an 8 MiB stack, no file access so `[extend] path` fails | FFI unit tests, header test, binding contract cases, selected Miri cases, 128 KiB caller stack test, `exports` fuzz |
-| Node addon and package | `rustleaks-ffi/src/node/`, `rustleaks-ffi/node_api.bzl`, and the TypeScript code under `bindings/node/src/` | Untrusted configuration, rule IDs, strings, bytes, paths and option values from JavaScript; Node-API functions declared by hand only in `src/node/sys.rs` and compared with the headers of each pinned Node line; options read and checked in TypeScript, so only numbers, strings, typed arrays and handles reach native code and no user getter or Proxy runs while it holds a pointer; a byte input copied out of its typed array in the call, a string encoded on the JavaScript thread, and the result copied into a new `ArrayBuffer`; type-tagged handles, so a forged object is rejected; each box taken back once, by its finalizer or completion callback; jobs on Node's pool threads that hold no Node handle and call no Node function; `catch_unwind` in every callback; no `Error` object made natively; the image kept loaded with `-z nodelete` on glibc and pinned on macOS and Windows; on Windows the Node-API functions looked up, without loading a module, in the executable or else in a loaded `node.dll` or `libnode.dll`, and only `missingNodeApi`, the name of the first missing function, registered when one is missing; type tags that mix in an address of the image, so a handle of another addon image is rejected; `maxInputBytes` (10,000,000 bytes by default), `maxResultBytes` (64 MiB, checked before the buffer is allocated), `maxQueuedBytes` (64 MiB of waiting byte inputs), `workers` from 1 to the pool size, and a 32,768-byte path limit; `secret`, `match` and `line` left out of `console.log`, `util.inspect` and `JSON.stringify`, and `postMessage` and `structuredClone` refused for engines, results and findings | Packer and option unit tests, the packer tests under Miri, `node_options` and `node_pack` fuzz, addon tests with a panic hook, the Node-API signature test, the Node package tests on Node 24 and 26 with the binding contract cases and the reference test, lifetime, cancel, queue and exit tests |
+| C ABI and bindings | `rustleaks-ffi/src/` except `src/node/`, `rustleaks-ffi/include/rustleaks.h`, and the Go `unsafe`, cgo and `syscall` code and Python ctypes code under `bindings/` | Exact ABI number check, null and alignment checks, null accepted only with length 0, inputs copied before a call returns, out parameters cleared first, `catch_unwind` on every export, scratch dropped after a panic, the default input, finding record and path limits and the scan threads of [C ABI threads and limits](engine-internals.md#c-abi-threads-and-limits), no file access so `[extend] path` fails | FFI unit tests, header test, binding contract cases, selected Miri cases, 128 KiB caller stack test, `exports` fuzz |
+| Node addon and package | `rustleaks-ffi/src/node/`, `rustleaks-ffi/node_api.bzl`, and the TypeScript code under `bindings/node/src/` | Options checked in TypeScript, inputs copied at the boundary, type-tagged handles, no Node call on pool threads, `catch_unwind` in every callback, bounded input, result and queue, finding values kept out of inspection and serialization. See [Node addon and package](#node-addon-and-package) | Packer and option unit tests, the packer tests under Miri, `node_options` and `node_pack` fuzz, addon tests with a panic hook, the Node-API signature test, the Node package tests on Node 24 and 26 with the binding contract cases and the reference test, lifetime, cancel, queue and exit tests |
 | Dependencies | `Cargo.lock`, `deny.toml`, `supply-chain/`, `supply-chain-exceptions.toml` | Locked versions and sources, vet inventory, license, advisory, ban, build script, native code and unsafe policy | `just security`, cargo-deny, RustSec, cargo-vet, cargo-geiger, Miri |
 | Bazel and local tools | `MODULE.bazel`, lockfiles, `BUILD.bazel`, `justfile`, `crates/xtask` | Pinned toolchains and lockfiles, declared inputs, exact tool versions, private bounded output, verified process cleanup | `just ci`, build system checks, package consumers, target compile matrix |
 | Hosted CI | `.github/workflows/`, `.github/actions/setup/` | Read-only default permissions, minimal job grants, actions pinned by full SHA, no secrets in pull request and dry-run jobs | Pull request, nightly, weekly, CodeQL, native and dry-run workflows |
 | Releases | Package metadata, release Bazel configs, `//release/linux-packages`, `release-dry-run.yml`, `publish.yml`, `release.yml`, `release` environment | Release checks on the exact `main` commit, repeat builds with byte comparison, Linux packages checked against the archive, checksums, SBOMs, signed provenance, protected publication | `just release-dry-run`, the hosted dry run, native smoke tests, package installs on glibc 2.28, attestation and bundle checks |
+| Binding packages | `bindings.yml`, `publish-go.yml`, `publish-python.yml`, `publish-node.yml`, `release/go/`, `release/node/`, `release/python/upload.py`, `release` environment | Publish workflows that build nothing and publish the dry run's files, the `SHA256SUMS` attestation checked against `bindings.yml`, the candidate and `main`, release and tag checks repeated in each publish job after its approval, protected publish jobs, PyPI and npm trusted publishing with no stored token, an App token for `rustleaks-go` only, Go tags pushed in one atomic push, public bytes compared with the dry run's | The binding dry run, `upload_test`, `verify_public_test`, the workflow policy checks |
 | Package managers | `packages.yml`, `joshgarnett/homebrew-tap`, `joshgarnett/scoop-bucket`, packaging GitHub App, `release` environment | Formula and manifest written from attested archives and checksums, release tag matched to the release commit, installs and channel versions checked before any push and without a credential, one-hour App token for contents write on the two repositories only, in a protected publish job that runs only Git, the GitHub CLI and the pinned token action, no version moves back and no stable channel moves to a pre-release | Workflow policy check, `release-artifact package-managers` and `check-upgrade` tests, Homebrew and Scoop install jobs |
 
 Exact limits are in [Engine internals](engine-internals.md) and
@@ -285,6 +286,39 @@ See [Using rustleaks-core](../user/library.md#review-records).
 
 ### Node addon and package
 
+The controls of the table row in detail:
+
+- Configuration, rule IDs, strings, bytes, paths and option values from
+  JavaScript are untrusted.
+- Node-API functions are declared by hand only in `src/node/sys.rs`, which
+  a test compares with the headers of each pinned Node line.
+- Options are read and checked in TypeScript, so only numbers, strings,
+  typed arrays and handles reach native code, and no user getter or Proxy
+  runs while native code holds a pointer.
+- A byte input is copied out of its typed array in the call, a string is
+  encoded on the JavaScript thread, and the result is copied into a new
+  `ArrayBuffer`.
+- Handles are type-tagged, with tags that mix in an address of the image,
+  so a forged object or a handle of another addon image is rejected. Each
+  box is taken back once, by its finalizer or its completion callback.
+- Jobs on Node's pool threads hold no Node handle and call no Node
+  function. Every callback runs inside `catch_unwind`, and no `Error`
+  object is made natively.
+- The image stays loaded: `-z nodelete` on glibc, pinned on macOS and
+  Windows. On Windows the Node-API functions are looked up, without loading
+  a module, in the executable or else in a loaded `node.dll` or
+  `libnode.dll`. When one is missing, the addon registers only
+  `missingNodeApi`, the name of the first missing function.
+- `maxInputBytes`, `maxResultBytes` (checked before the buffer is
+  allocated), `maxQueuedBytes`, `workers` and the path limit bound each
+  scan. The defaults are in [C ABI threads and
+  limits](engine-internals.md#c-abi-threads-and-limits).
+- `secret`, `match` and `line` are left out of `console.log`,
+  `util.inspect` and `JSON.stringify`, and `postMessage` and
+  `structuredClone` are refused for engines, results and findings.
+
+Known limits:
+
 - The addon checks the type of each argument, the slot counts and the
   handle tags. For the rest it trusts the TypeScript code of the same
   version: for example, only the TypeScript code compares `workers` with
@@ -323,14 +357,26 @@ See [Using rustleaks-core](../user/library.md#review-records).
   provenance attestation of the wheel, made by `bindings.yml` in the
   release dry run, does. Neither says that the code is safe, and pip does
   not check either one.
-- The packaging App key is the only stored workflow secret. Anyone who can
-  approve a `release` environment job can push to the tap and bucket, which
-  changes what `brew install` and `scoop install` give users. The job that
-  reads the key runs no Rustleaks code, setup action or Cargo build, so no
-  build script runs beside it. It trusts Git and the GitHub CLI of the
-  hosted runner image. The Scoop install check runs the pinned Scoop
-  installer, which downloads Scoop and its main bucket without a pin, in a
-  job with no credential.
+- The trusted publishers of crates.io, PyPI and npm match the repository,
+  the workflow file and the environment, not the branch. So the `release`
+  environment must keep its required reviewer and allow deployments from
+  `main` only: without the branch rule, a workflow changed on another
+  branch could publish. `verify_public.sh` checks after the publish that
+  npm provenance names `refs/heads/main`.
+- The packaging App key is the only stored workflow secret. Two jobs read
+  it: the `publish` jobs of `packages.yml` and `publish-go.yml`, both in the
+  `release` environment. Anyone who can approve a `release` environment job
+  can push to the tap, the bucket and `rustleaks-go`, which changes what
+  `brew install`, `scoop install` and `go get` give users. Neither job runs
+  Rustleaks code, a setup action or a Cargo build, so no build script runs
+  beside the key. They trust Git and the GitHub CLI of the hosted runner
+  image. The Scoop install check runs the pinned Scoop installer, which
+  downloads Scoop and its main bucket without a pin, in a job with no
+  credential.
+- A published Go version, PyPI file name or npm version can never be
+  replaced: the Go checksum database keeps the hashes, and PyPI and npm
+  refuse the same file name or version again. A mistake needs a new
+  version; see [Rollback](releasing.md#rollback).
 - The release dry run installs `rpm` from the Ubuntu archive without a
   version pin, in the glibc jobs that can request attestations. The job log
   records `rpmbuild --version`. The `.rpm` check compares the package with

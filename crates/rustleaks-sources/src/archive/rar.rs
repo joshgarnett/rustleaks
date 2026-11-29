@@ -10,9 +10,11 @@ use rustleaks_rar_codec::crc32::{Crc32, crc32};
 #[cfg(panic = "unwind")]
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use super::stream::Failure;
 use crate::Cancellation;
 
-const RAR_PREFIX: &[u8] = b"Rar!\x1a\x07";
+/// The bytes that start every RAR signature.
+pub(super) const SIGNATURE: &[u8] = b"Rar!\x1a\x07";
 const MAX_SFX_BYTES: usize = 1 << 20;
 const SKIP_BUFFER: usize = 64 * 1024;
 /// Largest PPMd model that a RAR3 member may set, in bytes. The format
@@ -60,8 +62,8 @@ pub(crate) enum RarFailure {
     Limit(&'static str),
     Unsupported(String),
     Corrupt(String),
-    /// The archive input could not be read.
-    Read(std::io::Error),
+    /// The archive input could not be read, or a reader below it failed.
+    Read(Failure),
 }
 
 pub(crate) struct RarEntry {
@@ -70,11 +72,51 @@ pub(crate) struct RarEntry {
     pub(crate) is_directory: bool,
 }
 
-/// Reads RAR members in order and passes each one to `visit`.
+/// Whether `bytes` hold a RAR signature.
+pub(crate) fn has_signature(bytes: &[u8]) -> bool {
+    memchr::memmem::find(bytes, SIGNATURE).is_some()
+}
+
+/// The first bytes of a RAR input, which hold its signature after up to
+/// 1 MiB of a self-extracting program.
+pub(crate) struct RarStart {
+    bytes: Vec<u8>,
+    signature: Option<usize>,
+}
+
+impl RarStart {
+    /// The bytes read from the input.
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub(crate) const fn has_signature(&self) -> bool {
+        self.signature.is_some()
+    }
+}
+
+/// Reads the start of a RAR input and finds its signature.
+pub(crate) fn read_start(
+    input: &mut dyn Read,
+    cancellation: &dyn Cancellation,
+) -> Result<RarStart, RarFailure> {
+    if cancellation.is_cancelled() {
+        return Err(RarFailure::Cancelled);
+    }
+    let mut bytes = vec![0_u8; MAX_SFX_BYTES.saturating_add(SIGNATURE.len() + 2)];
+    let read = read_full(input, &mut bytes)?;
+    bytes.truncate(read);
+    let signature = memchr::memmem::find(&bytes, SIGNATURE);
+    Ok(RarStart { bytes, signature })
+}
+
+/// Reads RAR members in order and passes each one to `visit`. `start` holds
+/// the first bytes of `input`, from [`read_start`].
 ///
 /// `visit` returns false to stop. `member_limit` bounds the packed and the
 /// decoded bytes of one member, which are held in memory, and its dictionary.
 pub(crate) fn extract(
+    start: &RarStart,
     input: &mut dyn Read,
     entry_limit: usize,
     member_limit: usize,
@@ -85,15 +127,13 @@ pub(crate) fn extract(
     if cancellation.is_cancelled() {
         return Err(RarFailure::Cancelled);
     }
-    let mut prefix = vec![0_u8; MAX_SFX_BYTES.saturating_add(RAR_PREFIX.len() + 2)];
-    let read = read_full(input, &mut prefix)?;
-    prefix.truncate(read);
-    let signature = memchr::memmem::find(&prefix, RAR_PREFIX)
+    let signature = start
+        .signature
         .ok_or_else(|| corrupt("RAR signature not found"))?;
     let version_offset = signature
-        .checked_add(RAR_PREFIX.len())
+        .checked_add(SIGNATURE.len())
         .ok_or(RarFailure::Limit("RAR signature offset overflow"))?;
-    let mut stream = (&prefix[version_offset..]).chain(input);
+    let mut stream = (&start.bytes[version_offset..]).chain(input);
     let mut input = RarInput {
         reader: &mut stream,
         peeked: None,
@@ -123,16 +163,7 @@ pub(crate) fn extract(
 }
 
 fn read_full(reader: &mut dyn Read, output: &mut [u8]) -> Result<usize, RarFailure> {
-    let mut filled = 0;
-    while filled < output.len() {
-        match reader.read(&mut output[filled..]) {
-            Ok(0) => break,
-            Ok(count) => filled += count,
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(RarFailure::Read(error)),
-        }
-    }
-    Ok(filled)
+    super::stream::read_full(reader, output).map_err(RarFailure::Read)
 }
 
 /// The RAR stream after its signature, with one byte of look-ahead.
@@ -940,7 +971,9 @@ mod tests {
         cancellation: &dyn Cancellation,
     ) -> Result<Vec<RarEntry>, RarFailure> {
         let mut entries = Vec::new();
+        let start = read_start(&mut input, cancellation)?;
         extract(
+            &start,
             &mut input,
             entry_limit,
             member_limit,
@@ -1143,8 +1176,11 @@ mod tests {
                 },
             ]);
             let mut names = Vec::new();
+            let mut input = archive.as_slice();
+            let start = read_start(&mut input, &cancelled).expect("RAR start");
             let result = extract(
-                &mut archive.as_slice(),
+                &start,
+                &mut input,
                 4,
                 1 << 20,
                 1 << 20,

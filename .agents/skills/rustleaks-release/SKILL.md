@@ -25,7 +25,8 @@ approved the exact unchanged action, do not ask a second time.
   publishing](../../../docs/dev/releasing.md#5-revalidate-just-before-publishing)
   says when to reuse results and when to start again, including when a kept
   dry run artifact expires.
-- A compile-only target result is not support for that target.
+- A compile-only target result is not support for that target; see
+  [Platforms](../../../docs/dev/testing.md#platforms).
 - Do not claim an artifact, checksum, SBOM, attestation or native result that
   the release workflow does not produce.
 - Keep tokens and signing keys out of the repository and logs.
@@ -35,7 +36,7 @@ approved the exact unchanged action, do not ask a second time.
 - For package publication and its approvals, follow [Go and
   Python](../../../docs/dev/releasing.md#publishing-the-go-and-python-packages)
   and [npm](../../../docs/dev/releasing.md#publishing-the-npm-packages).
-  Apply the [npm release gate](../../../docs/dev/releasing.md#npm-release-gate)
-  before the first npm publication.
+  Check the [release settings](../../../docs/dev/releasing.md#release-settings)
+  before a release.
 - Published package bytes and tags must not be replaced. Follow
   [Rollback](../../../docs/dev/releasing.md#rollback) for a bad release.

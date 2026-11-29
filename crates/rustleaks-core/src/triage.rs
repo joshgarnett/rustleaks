@@ -1,4 +1,4 @@
-//! Opt-in review state and occurrence-preserving presentation.
+//! Review records for findings, and grouping of findings for display.
 //!
 //! Acknowledgement is a workflow decision, never a statement that a credential
 //! is safe. This module does not filter findings or change baselines.
@@ -100,8 +100,6 @@ use crate::model::{Finding, FindingRange, Location, ScanOptions};
 use crate::native::{NativePolicyIdentity, NativeScanOutcome};
 use crate::{ScanOutcome, ScanTermination};
 
-/// Review-record schema version, independent of detection-policy versions.
-pub const REVIEW_SCHEMA_VERSION: u32 = 1;
 /// Hard ceiling on records in one review operation or serialized artifact.
 pub const MAX_REVIEW_RECORDS: usize = 4_096;
 /// Hard ceiling on findings projected or grouped in one operation.
@@ -200,7 +198,8 @@ impl ReviewPolicy {
     ///
     /// # Errors
     /// Rejects an exact policy mismatch, exceeded hard ceilings, unsupported rule
-    /// identifiers or duplicate records for the same policy and occurrence.
+    /// identifiers or duplicate records for the same policy, scan options and
+    /// occurrence.
     pub fn review<'a>(
         &self,
         scan: &'a NativeScanOutcome,
@@ -477,10 +476,10 @@ pub enum RecordState {
     UnobservedInPartialScan,
 }
 
-/// Review projections with all original findings still accessible.
+/// The result of a review, with every original finding.
 ///
-/// Debug output omits findings and source metadata. The findings accessor is
-/// sensitive; use classification and numeric occurrence projections for logs.
+/// Debug output omits findings and source metadata. The findings are
+/// sensitive; log only classifications and numeric occurrence data.
 pub struct ReviewResult<'a> {
     findings: &'a [Finding],
     occurrences: Vec<ReviewOccurrence>,
@@ -604,23 +603,15 @@ impl<'a> PresentationGroups<'a> {
     }
 }
 
-/// Validates the hard record ceiling and rejects ambiguous duplicate decisions.
-///
-/// # Errors
-/// Returns `LimitExceeded` or `DuplicateRecord` without partial acceptance.
-pub fn validate_records(records: &[ReviewRecord]) -> Result<(), ReviewError> {
+/// Checks the hard record ceiling and rejects ambiguous duplicate decisions,
+/// returning `LimitExceeded` or `DuplicateRecord` without partial acceptance.
+fn validate_records(records: &[ReviewRecord]) -> Result<(), ReviewError> {
     if records.len() > MAX_REVIEW_RECORDS {
         return Err(ReviewError::LimitExceeded);
     }
     let mut seen = BTreeSet::new();
     for record in records {
-        let options = record.options;
-        let options_key = (
-            options.max_decode_depth(),
-            options.max_target_bytes(),
-            options.redaction_percent(),
-            options.honor_allow_markers(),
-        );
+        let options_key = record.options.ordered_key();
         if !seen.insert((&record.policy_reference, options_key, &record.occurrence)) {
             return Err(ReviewError::DuplicateRecord);
         }
@@ -679,7 +670,8 @@ pub enum ReviewError {
     /// A record or finding hard ceiling was exceeded.
     #[error("review resource limit exceeded")]
     LimitExceeded,
-    /// More than one record addresses the same policy and occurrence.
+    /// More than one record addresses the same policy, scan options and
+    /// occurrence.
     #[error("duplicate review record")]
     DuplicateRecord,
 }

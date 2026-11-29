@@ -14,7 +14,6 @@ use rustleaks_core::{Engine, ScanControl};
 
 fn assert_send_sync<T: Send + Sync>() {}
 
-// RUST-MODEL-001; MODEL-001
 #[test]
 fn byte_text_and_ranges_preserve_arbitrary_bytes() {
     let raw = [b'a', 0x00, 0xff, 0x80, b'z'];
@@ -204,7 +203,7 @@ fn detected_secret_removal_does_not_recreate_known_sequences_at_deletion_boundar
     let cases: &[RemovalCase<'_>] = &[
         (b"aba", b"", b"XaababaY", b"XY"),
         (b"abcd", b"X", b"PabXcdQ", b"PQ"),
-        // Existing longest-first deletion must keep its already clean result.
+        // Deleting the longer `ABCD` first already leaves a clean result.
         (b"ABCD", b"BC", b"xABCDy", b"xy"),
         (
             &[0xff, b'b', 0x80],
@@ -383,7 +382,6 @@ impl From<ByteRange> for RangeLike {
     }
 }
 
-// RUST-MODEL-002; MODEL-002
 #[test]
 fn fragment_builder_preserves_zero_start_lines_paths_and_commit_metadata() {
     let metadata = CommitMetadata::builder()
@@ -460,7 +458,6 @@ fn fragment_source_path_replacement_reuses_content_and_preserves_metadata() {
     assert!(translated.inherited_from_finding());
 }
 
-// RUST-MODEL-003; MODEL-003
 #[test]
 fn findings_preserve_coordinates_entropy_tags_metadata_and_duplicates() {
     let direct_location = Location::new(0, 0, 2, 6).expect("direct location");

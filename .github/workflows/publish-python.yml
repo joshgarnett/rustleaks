@@ -128,7 +128,9 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
           for tag in manylinux_2_28_x86_64 manylinux_2_28_aarch64 musllinux_1_2_x86_64 musllinux_1_2_aarch64 \
             macosx_14_0_x86_64 macosx_14_0_arm64 win_amd64 win_arm64; do
             test -f "${packages}/wheels/rustleaks-${PYTHON_VERSION}-py3-none-${tag}.whl"

@@ -28,7 +28,8 @@ const COMPCOL_EXEMPTION_TARGETS: &[&str] = &[
     "x86_64-unknown-linux-gnu",
     "x86_64-unknown-linux-musl",
 ];
-pub(crate) const MIRI_TOOLCHAIN: &str = "nightly-2026-08-21";
+/// The nightly toolchain that runs Miri: the one of the fuzz commands.
+pub(crate) const MIRI_TOOLCHAIN: &str = crate::fuzzing::FUZZ_TOOLCHAIN;
 
 fn validate_supply_chain_exceptions(source: &str) -> Result<(), String> {
     let active = source
@@ -892,32 +893,19 @@ const RUST_OUTSIDE_CRATES: &[&str] = &["bazel", "bindings", "release"];
 /// Lists the Rust files under `crates/`, except those of [`UNSAFE_CRATE`],
 /// and under [`RUST_OUTSIDE_CRATES`], relative to `root`.
 fn rust_files_outside_unsafe_crate(root: &Path) -> Result<Vec<String>, String> {
-    fn walk(root: &Path, directory: &Path, files: &mut Vec<String>) -> Result<(), String> {
-        let Ok(entries) = std::fs::read_dir(directory) else {
-            return Ok(());
-        };
-        for entry in entries {
-            let entry = entry.map_err(|error| error.to_string())?;
-            let path = entry.path();
-            if path.is_dir() {
-                walk(root, &path, files)?;
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
-                let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
-                files.push(relative.to_string_lossy().replace('\\', "/"));
-            }
-        }
-        Ok(())
-    }
     let mut files = Vec::new();
     for directory in RUST_OUTSIDE_CRATES {
-        walk(root, &root.join(directory), &mut files)?;
+        let directory = root.join(directory);
+        if directory.is_dir() {
+            collect_rust_files(root, &directory, &mut files)?;
+        }
     }
     let crates = std::fs::read_dir(root.join("crates"))
         .map_err(|error| format!("cannot list crates/: {error}"))?;
     for entry in crates {
         let path = entry.map_err(|error| error.to_string())?.path();
         if path.is_dir() && !path.ends_with(UNSAFE_CRATE) {
-            walk(root, &path, &mut files)?;
+            collect_rust_files(root, &path, &mut files)?;
         }
     }
     files.sort();
@@ -1323,6 +1311,9 @@ fn test_folder_rust_files(root: &Path) -> Result<Vec<String>, String> {
     Ok(files)
 }
 
+/// Adds the Rust files below `directory` to `files`, relative to `root` and
+/// with `/` separators. A folder that cannot be read is an error, so no file
+/// is skipped silently.
 fn collect_rust_files(
     root: &Path,
     directory: &Path,
@@ -1336,7 +1327,7 @@ fn collect_rust_files(
             collect_rust_files(root, &path, files)?;
         } else if path.extension().is_some_and(|extension| extension == "rs") {
             let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
-            files.push(relative.to_string_lossy().replace('\\', "/"));
+            files.push(crate::tooling::slash_path(relative));
         }
     }
     Ok(())

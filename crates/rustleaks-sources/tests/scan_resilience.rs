@@ -17,10 +17,11 @@ mod archive_seeds;
 #[allow(dead_code, reason = "shared fuzz support; this binary uses part of it")]
 #[path = "../../rustleaks-core/tests/support/fuzz_profile.rs"]
 mod fuzz_profile;
+mod support;
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(unix)]
+use std::path::Path;
 
 use archive_frame::{FORMAT_NAMES, encode};
 use archive_harness::exercise;
@@ -32,56 +33,7 @@ use rustleaks_sources::{
     ArchiveOptions, CancellationToken, DirectoryOptions, DirectorySource, Source, SourceControl,
     SourceEvent, SourceIssueKind, SourceRunner, SourceTermination,
 };
-
-static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-
-struct TempTree(PathBuf);
-
-impl TempTree {
-    fn new(label: &str) -> Self {
-        let unique = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "rustleaks-resilience-{label}-{}-{unique}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).expect("create temporary tree");
-        Self(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempTree {
-    fn drop(&mut self) {
-        #[cfg(unix)]
-        restore_permissions(&self.0);
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-#[cfg(unix)]
-fn restore_permissions(path: &Path) {
-    use std::os::unix::fs::PermissionsExt as _;
-    if let Ok(metadata) = fs::symlink_metadata(path)
-        && !metadata.file_type().is_symlink()
-    {
-        let mode = if metadata.is_dir() { 0o700 } else { 0o600 };
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
-        if metadata.is_dir()
-            && let Ok(entries) = fs::read_dir(path)
-        {
-            for entry in entries.flatten() {
-                restore_permissions(&entry.path());
-            }
-        }
-    }
-}
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use support::{TempTree, collect, workspace_root as root};
 
 /// Runs one archive input through the shared fuzz harness and returns
 /// whether the visit finished normally and how many issues it reported.
@@ -206,25 +158,6 @@ fn a_directory_of_broken_archives_still_scans_the_files_after_them() {
     let (findings, issues) = run(&mut DirectorySource::with_options(tree.path(), options));
     assert_eq!(found_paths(&findings), ["z.txt"]);
     assert!(issues.len() >= detectable, "{issues:?}");
-}
-
-fn collect(source: &mut dyn Source) -> (Vec<Fragment>, Vec<SourceIssueKind>) {
-    let mut fragments = Vec::new();
-    let mut issues = Vec::new();
-    source
-        .visit(&CancellationToken::new(), &mut |event| {
-            match event {
-                SourceEvent::Fragment { fragment, issue } => {
-                    fragments.push(*fragment);
-                    issues.extend(issue.map(|issue| issue.kind()));
-                }
-                SourceEvent::Issue(issue) => issues.push(issue.kind()),
-                _ => panic!("unexpected source event"),
-            }
-            Ok(SourceControl::Continue)
-        })
-        .expect("the walk finishes");
-    (fragments, issues)
 }
 
 fn file_names(fragments: &[Fragment]) -> Vec<String> {

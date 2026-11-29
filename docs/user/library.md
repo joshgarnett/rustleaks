@@ -17,10 +17,9 @@ cargo add rustleaks-core
 ```
 
 `rustleaks-core` needs Rust 1.95 or later. It has no optional features.
-Before 1.0, a minor release, such as 0.3.0, can change the library API. A
-patch release, such as 0.2.1, does not. Rustleaks keeps configuration files,
-ignore files, baselines, allow comments and report fields working, and a
-release that changes one of them says so in the changelog.
+The [crate README](../../crates/rustleaks-core/README.md) says which
+releases can change the API.
+
 `cargo add` picks the newest stable release and accepts its later patch
 releases. Cargo does not pick a pre-release, such as 0.3.0-alpha.3, unless
 you name it. To use a pre-release, or to pin the exact version, add it with
@@ -30,8 +29,8 @@ you name it. To use a pre-release, or to pin the exact version, add it with
 cargo add rustleaks-core@=0.3.0-alpha.3
 ```
 
-Only `rustleaks-core` is published. The file, archive and Git readers, the
-report writers and the command-line program are not published crates.
+The file, archive and Git readers and the report writers of the
+`rustleaks` command are not published crates.
 
 ## What the library does and does not do
 
@@ -62,6 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = ConfigLoader::new().load_default()?;
     let engine = Engine::builder(config).build()?;
     let input = b"string AWSToken = \"AKIALALEMEL33243OLIB\";"; // rustleaks:allow
+    // Set this flag from another thread to stop the scan.
     let cancelled = AtomicBool::new(false);
     let control = ScanControl::cancellable(&cancelled).with_budget(
         ScanBudget::unlimited()
@@ -96,7 +96,7 @@ built-in rules. A configuration with `[extend] path = "..."` needs file
 access, which the loader does not have by default. If `config/base.toml`
 contains your base configuration, give the loader a resolver:
 
-```rust
+```rust,no_run
 use rustleaks_core::config::{ConfigLoader, FileSystemResolver};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -183,7 +183,8 @@ still applies `ScanOptions`. For untrusted input, use
 - `.with_budget(ScanBudget::unlimited().max_...(n))` adds limits. The
   budgets are `max_decoded_bytes`, `max_work_units`, `max_finding_records`,
   `max_finding_payload_bytes`, `max_collected_spans` and
-  `max_normalization_bytes`.
+  `max_normalization_bytes`. [Scan budgets](resource-limits.md#scan-budgets)
+  says what each one counts.
 
 When a budget runs out or the flag is set, the scan stops early:
 
@@ -205,7 +206,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(!outcome.is_complete());
     match outcome.termination() {
         Some(ScanTermination::BudgetExceeded { kind, limit, consumed, requested }) => {
-            println!("{kind:?}: limit {limit}, used {consumed}, asked for {requested}");
+            println!("{kind}: limit {limit}, used {consumed}, asked for {requested}");
         }
         Some(ScanTermination::Cancelled) => println!("cancelled"),
         _ => {}
@@ -229,8 +230,6 @@ What your program must do:
   between steps, and one pattern search cannot be interrupted. Use the flag
   to build your own time limit.
 - Limit the size of each fragment before you scan it.
-- A work unit is an internal count of detection steps. It has no fixed time
-  cost, and the count for the same input can change between releases.
 - Detection is synchronous. If you call it from an async runtime, run it on a
   blocking thread.
 - Findings hold secret bytes. See [Reading findings](#reading-findings).
@@ -448,7 +447,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   files under their own IDs.
 - `ExplanationOptions::disabled()` records no diagnostic events.
   `ExplanationOptions::bounded(n)` records up to `n` numeric diagnostic
-  events about the scan. They contain no source bytes.
+  events about the scan, at most 65,536 for each fragment. They contain no
+  source bytes.
 - `NativeEngine::engine()` returns the plain `Engine`, which works with
   sessions.
 - `NativePolicy::compile()` returns the `CompiledConfig` and the

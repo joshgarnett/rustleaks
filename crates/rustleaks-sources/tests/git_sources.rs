@@ -5,7 +5,6 @@ mod support;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(feature = "archives")]
 use rustleaks_sources::ArchiveOptions;
@@ -14,52 +13,25 @@ use rustleaks_sources::{
     SourceEvent, SourceIssueKind, SourceStage,
 };
 
-use support::collect;
+use support::{TempTree, collect, copy_tree, fixture_root};
 
-static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
-
-struct TempRepo(PathBuf);
+/// A copy of a fixture repository, with its `dotGit` folder named `.git`.
+struct TempRepo(TempTree);
 
 impl TempRepo {
     fn copy_fixture(name: &str) -> Self {
-        let unique = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-        let destination = std::env::temp_dir().join(format!(
-            "rustleaks-git-source-{name}-{}-{unique}",
-            std::process::id()
-        ));
-        let source = fixture_root().join("testdata/repos").join(name);
-        copy_tree(&source, &destination);
-        fs::rename(destination.join("dotGit"), destination.join(".git"))
+        let tree = TempTree::new(&format!("git-source-{name}"));
+        copy_tree(
+            &fixture_root().join("testdata/repos").join(name),
+            tree.path(),
+        );
+        fs::rename(tree.path().join("dotGit"), tree.path().join(".git"))
             .expect("activate copied Git metadata");
-        Self(destination)
+        Self(tree)
     }
 
     fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempRepo {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn fixture_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/fixtures/upstream")
-}
-
-fn copy_tree(source: &Path, destination: &Path) {
-    fs::create_dir(destination).expect("create fixture directory");
-    for entry in fs::read_dir(source).expect("read fixture directory") {
-        let entry = entry.expect("fixture entry");
-        let file_type = entry.file_type().expect("fixture type");
-        let target = destination.join(entry.file_name());
-        if file_type.is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).expect("copy fixture file");
-        }
+        self.0.path()
     }
 }
 
@@ -108,13 +80,8 @@ fn scripted_patch_source(
     patch: &[u8],
     stderr: bool,
     exit_code: u8,
-) -> (TempRepo, rustleaks_sources::GitSource) {
-    let unique = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-    let repository = TempRepo(std::env::temp_dir().join(format!(
-        "rustleaks-git-patch-{}-{unique}",
-        std::process::id()
-    )));
-    fs::create_dir(repository.path()).expect("create synthetic patch directory");
+) -> (TempTree, rustleaks_sources::GitSource) {
+    let repository = TempTree::new("git-patch");
     fs::write(repository.path().join("git-fixture.patch"), patch)
         .expect("write synthetic Git patch");
     fs::write(
@@ -315,12 +282,7 @@ fn history_larger_than_the_per_commit_limits_scans_completely() {
     // Each commit adds one file. Every commit fits the patch limits below,
     // but the whole history is several times larger. A total limit would
     // stop this scan; a per-commit limit must not.
-    let unique = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-    let repository = TempRepo(std::env::temp_dir().join(format!(
-        "rustleaks-git-per-commit-{}-{unique}",
-        std::process::id()
-    )));
-    fs::create_dir(repository.path()).expect("create synthetic repository");
+    let repository = TempTree::new("git-per-commit");
     let git = |arguments: &[&str]| {
         let output = support::command()
             .arg("-C")
@@ -889,12 +851,7 @@ fn locale_warning_git(directory: &Path) -> PathBuf {
 #[cfg(unix)]
 #[test]
 fn translated_locale_does_not_turn_the_rename_limit_warning_into_an_issue() {
-    let unique = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-    let root = TempRepo(std::env::temp_dir().join(format!(
-        "rustleaks-git-locale-{}-{unique}",
-        std::process::id()
-    )));
-    fs::create_dir_all(root.path()).expect("create script directory");
+    let root = TempTree::new("git-locale");
     let git = locale_warning_git(root.path());
     let translated = [("LANG", "de_DE.UTF-8"), ("LC_MESSAGES", "de_DE.UTF-8")]
         .map(|(key, value)| (key.into(), value.into()));
@@ -925,11 +882,7 @@ fn translated_locale_does_not_turn_the_rename_limit_warning_into_an_issue() {
 #[cfg(unix)]
 #[test]
 fn repository_config_cannot_run_commands_or_replace_patch_content() {
-    let unique = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-    let root = TempRepo(std::env::temp_dir().join(format!(
-        "rustleaks-git-config-commands-{}-{unique}",
-        std::process::id()
-    )));
+    let root = TempTree::new("git-config-commands");
     let repository = root.path().join("repository");
     let tools = root.path().join("tools");
     fs::create_dir_all(&repository).expect("create synthetic repository");
@@ -1020,13 +973,8 @@ fn repository_config_cannot_run_commands_or_replace_patch_content() {
 #[test]
 fn attributes_that_mark_text_as_binary_do_not_hide_history_content() {
     for format in ["sha1", "sha256"] {
-        let unique = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-        let root = TempRepo(std::env::temp_dir().join(format!(
-            "rustleaks-git-binary-attributes-{format}-{}-{unique}",
-            std::process::id()
-        )));
+        let root = TempTree::new(&format!("git-binary-attributes-{format}"));
         let repository = root.path().to_path_buf();
-        fs::create_dir_all(&repository).expect("create synthetic repository");
         let git = |arguments: &[&str]| {
             let output = support::command()
                 .arg("-C")

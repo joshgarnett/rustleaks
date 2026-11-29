@@ -10,7 +10,7 @@ impl serde_core::ser::Serialize for rustleaks_core::config::Condition
 pub fn rustleaks_core::config::Condition::serialize<S>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error> where S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for rustleaks_core::config::Condition
 pub fn rustleaks_core::config::Condition::deserialize<D>(D) -> core::result::Result<Self, <D as serde_core::de::Deserializer>::Error> where D: serde_core::de::Deserializer<'de>
-pub enum rustleaks_core::config::ConfigError
+#[non_exhaustive] pub enum rustleaks_core::config::ConfigError
 pub rustleaks_core::config::ConfigError::ConflictingExtension
 pub rustleaks_core::config::ConfigError::Decode
 pub rustleaks_core::config::ConfigError::Decode::at: alloc::string::String
@@ -54,7 +54,7 @@ pub rustleaks_core::config::ConfigError::Parse::source: toml::de::error::Error
 pub rustleaks_core::config::ConfigError::Resolve(rustleaks_core::config::ResolverError)
 pub rustleaks_core::config::ConfigError::RuleAllowlistConflict
 pub rustleaks_core::config::ConfigError::RuleAllowlistConflict::rule_id: alloc::string::String
-pub enum rustleaks_core::config::ConfigOrigin
+#[non_exhaustive] pub enum rustleaks_core::config::ConfigOrigin
 pub rustleaks_core::config::ConfigOrigin::EmbeddedDefault
 pub rustleaks_core::config::ConfigOrigin::Path(std::path::PathBuf)
 pub rustleaks_core::config::ConfigOrigin::Virtual(alloc::string::String)
@@ -184,17 +184,16 @@ pub fn rustleaks_core::config::ResolvedConfig::new(impl core::convert::Into<allo
 pub fn rustleaks_core::config::ResolvedConfig::origin(&self) -> &rustleaks_core::config::ConfigOrigin
 pub struct rustleaks_core::config::ResolverError
 impl rustleaks_core::config::ResolverError
+pub const fn rustleaks_core::config::ResolverError::io_kind(&self) -> core::option::Option<core::io::error::ErrorKind>
 pub fn rustleaks_core::config::ResolverError::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn rustleaks_core::config::ResolverError::path(&self) -> &str
+pub const fn rustleaks_core::config::ResolverError::with_io_kind(self, core::io::error::ErrorKind) -> Self
 pub struct rustleaks_core::config::RuleSelectionError
 impl rustleaks_core::config::RuleSelectionError
 pub fn rustleaks_core::config::RuleSelectionError::rule_id(&self) -> &str
-impl core::error::Error for rustleaks_core::config::RuleSelectionError
-impl core::fmt::Display for rustleaks_core::config::RuleSelectionError
-pub fn rustleaks_core::config::RuleSelectionError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct rustleaks_core::config::RuleSpec
-pub rustleaks_core::config::RuleSpec::allowlist: core::option::Option<rustleaks_core::config::RawAllowlist>
-pub rustleaks_core::config::RuleSpec::allowlists: alloc::vec::Vec<rustleaks_core::config::RawAllowlist>
+pub rustleaks_core::config::RuleSpec::allowlist: core::option::Option<rustleaks_core::config::AllowlistSpec>
+pub rustleaks_core::config::RuleSpec::allowlists: alloc::vec::Vec<rustleaks_core::config::AllowlistSpec>
 pub rustleaks_core::config::RuleSpec::description: alloc::string::String
 pub rustleaks_core::config::RuleSpec::entropy: f64
 pub rustleaks_core::config::RuleSpec::id: alloc::string::String
@@ -223,8 +222,6 @@ impl rustleaks_core::config::ConfigResolver for rustleaks_core::config::NoIoReso
 pub fn rustleaks_core::config::NoIoResolver::resolve(&self, core::option::Option<&rustleaks_core::config::ConfigOrigin>, &str) -> core::result::Result<rustleaks_core::config::ResolvedConfig, rustleaks_core::config::ResolverError>
 impl rustleaks_core::config::ConfigResolver for rustleaks_core::config::VirtualResolver
 pub fn rustleaks_core::config::VirtualResolver::resolve(&self, core::option::Option<&rustleaks_core::config::ConfigOrigin>, &str) -> core::result::Result<rustleaks_core::config::ResolvedConfig, rustleaks_core::config::ResolverError>
-pub type rustleaks_core::config::AllowlistCondition = rustleaks_core::config::Condition
-pub type rustleaks_core::config::RawAllowlist = rustleaks_core::config::AllowlistSpec
 pub mod rustleaks_core::explanation
 #[non_exhaustive] pub enum rustleaks_core::explanation::ExplanationReason
 pub rustleaks_core::explanation::ExplanationReason::AllowMarkerMatched
@@ -289,7 +286,7 @@ pub const fn rustleaks_core::explanation::ExplanationOptions::bounded(usize) -> 
 pub const fn rustleaks_core::explanation::ExplanationOptions::disabled() -> Self
 pub const fn rustleaks_core::explanation::ExplanationOptions::record_limit(self) -> usize
 pub mod rustleaks_core::model
-pub enum rustleaks_core::model::Base64Mode
+#[non_exhaustive] pub enum rustleaks_core::model::Base64Mode
 pub rustleaks_core::model::Base64Mode::Compatible
 pub rustleaks_core::model::Base64Mode::Extended
 #[non_exhaustive] pub enum rustleaks_core::model::FindingRange
@@ -314,9 +311,6 @@ pub rustleaks_core::model::ModelError::InvalidLineRange::start: usize
 pub rustleaks_core::model::ModelError::MissingField
 pub rustleaks_core::model::ModelError::MissingField::field: &'static str
 pub rustleaks_core::model::ModelError::MissingField::model: &'static str
-impl core::error::Error for rustleaks_core::model::ModelError
-impl core::fmt::Display for rustleaks_core::model::ModelError
-pub fn rustleaks_core::model::ModelError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct rustleaks_core::model::ByteRange
 impl rustleaks_core::model::ByteRange
 pub const fn rustleaks_core::model::ByteRange::as_range(self) -> core::ops::range::Range<usize>
@@ -396,8 +390,6 @@ pub fn rustleaks_core::model::CommitMetadataBuilder::build(self) -> rustleaks_co
 pub fn rustleaks_core::model::CommitMetadataBuilder::date(self, impl core::convert::Into<rustleaks_core::model::ByteText>) -> Self
 pub fn rustleaks_core::model::CommitMetadataBuilder::message(self, impl core::convert::Into<rustleaks_core::model::ByteText>) -> Self
 pub fn rustleaks_core::model::CommitMetadataBuilder::sha(self, impl core::convert::Into<rustleaks_core::model::ByteText>) -> Self
-impl core::fmt::Debug for rustleaks_core::model::CommitMetadataBuilder
-pub fn rustleaks_core::model::CommitMetadataBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct rustleaks_core::model::Finding
 impl rustleaks_core::model::Finding
 pub fn rustleaks_core::model::Finding::add_required_findings(&mut self, impl core::iter::traits::collect::IntoIterator<Item = rustleaks_core::model::RequiredFinding>)
@@ -485,8 +477,6 @@ pub const fn rustleaks_core::model::FragmentBuilder::inherited_from_finding(self
 pub const fn rustleaks_core::model::FragmentBuilder::start_line(self, usize) -> Self
 pub fn rustleaks_core::model::FragmentBuilder::symlink_file(self, impl core::convert::Into<rustleaks_core::model::ByteText>) -> Self
 pub fn rustleaks_core::model::FragmentBuilder::windows_file_path(self, impl core::convert::Into<rustleaks_core::model::ByteText>) -> Self
-impl core::fmt::Debug for rustleaks_core::model::FragmentBuilder
-pub fn rustleaks_core::model::FragmentBuilder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct rustleaks_core::model::Location
 impl rustleaks_core::model::Location
 pub const fn rustleaks_core::model::Location::end_column(self) -> usize
@@ -549,6 +539,7 @@ pub rustleaks_core::native::NativePolicyError::Engine(rustleaks_core::ScanError)
 pub rustleaks_core::native::NativePolicyError::InvalidNativeEntropy
 pub rustleaks_core::native::NativePolicyError::InvalidNativeOverlap
 pub rustleaks_core::native::NativePolicyError::InvalidNativePredicate
+pub rustleaks_core::native::NativePolicyError::InvalidNativePredicate::source: core::option::Option<alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync)>>
 pub rustleaks_core::native::NativePolicyError::InvalidNativeRegex
 pub rustleaks_core::native::NativePolicyError::InvalidNativeRequired
 pub rustleaks_core::native::NativePolicyError::InvalidPackId
@@ -586,7 +577,6 @@ impl rustleaks_core::native::NativeScanOutcome
 pub const fn rustleaks_core::native::NativeScanOutcome::budget(&self) -> rustleaks_core::ScanBudget
 pub const fn rustleaks_core::native::NativeScanOutcome::explanations(&self) -> &rustleaks_core::explanation::ExplanationLog
 pub const fn rustleaks_core::native::NativeScanOutcome::identity(&self) -> &rustleaks_core::native::NativePolicyIdentity
-pub fn rustleaks_core::native::NativeScanOutcome::into_scan(self) -> rustleaks_core::ScanOutcome
 pub const fn rustleaks_core::native::NativeScanOutcome::offline_annotations_enabled(&self) -> bool
 pub const fn rustleaks_core::native::NativeScanOutcome::options(&self) -> rustleaks_core::model::ScanOptions
 pub const fn rustleaks_core::native::NativeScanOutcome::scan(&self) -> &rustleaks_core::ScanOutcome
@@ -610,16 +600,16 @@ pub const fn rustleaks_core::session::AddOutcome::is_accepted(&self) -> bool
 pub const fn rustleaks_core::session::AddOutcome::suppression_reason(&self) -> core::option::Option<rustleaks_core::session::SuppressionReason>
 impl core::fmt::Debug for rustleaks_core::session::AddOutcome
 pub fn rustleaks_core::session::AddOutcome::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-pub enum rustleaks_core::session::BaselineLoadError
+#[non_exhaustive] pub enum rustleaks_core::session::BaselineLoadError
 pub rustleaks_core::session::BaselineLoadError::Io
 pub rustleaks_core::session::BaselineLoadError::Io::path: std::path::PathBuf
 pub rustleaks_core::session::BaselineLoadError::Io::source: core::io::error::Error
 pub rustleaks_core::session::BaselineLoadError::Parse
 pub rustleaks_core::session::BaselineLoadError::Parse::path: std::path::PathBuf
 pub rustleaks_core::session::BaselineLoadError::Parse::source: rustleaks_core::session::BaselineParseError
-pub enum rustleaks_core::session::BaselineParseError
+#[non_exhaustive] pub enum rustleaks_core::session::BaselineParseError
 pub rustleaks_core::session::BaselineParseError::Json(serde_json::error::Error)
-pub enum rustleaks_core::session::IgnoreIssue
+#[non_exhaustive] pub enum rustleaks_core::session::IgnoreIssue
 pub rustleaks_core::session::IgnoreIssue::InvalidFieldCount
 pub rustleaks_core::session::IgnoreIssue::InvalidFieldCount::entry: rustleaks_core::model::ByteText
 pub rustleaks_core::session::IgnoreIssue::InvalidFieldCount::fields: usize
@@ -784,21 +774,10 @@ pub const rustleaks_core::triage::MAX_REVIEW_RECORDS: usize
 pub const rustleaks_core::triage::MAX_REVIEW_RULE_BYTES: usize
 pub const rustleaks_core::triage::MAX_SOURCE_REFERENCE_BYTES: usize
 pub const rustleaks_core::triage::MAX_TRIAGE_FINDINGS: usize
-pub const rustleaks_core::triage::REVIEW_SCHEMA_VERSION: u32
-pub fn rustleaks_core::triage::validate_records(&[rustleaks_core::triage::ReviewRecord]) -> core::result::Result<(), rustleaks_core::triage::ReviewError>
 pub mod rustleaks_core::validation
 #[non_exhaustive] pub enum rustleaks_core::validation::OfflineCheck
 pub rustleaks_core::validation::OfflineCheck::GithubClassicPatChecksumV1
 pub rustleaks_core::validation::OfflineCheck::GithubClassicPatLayoutV1
-pub struct rustleaks_core::validation::OfflineAssessment
-impl rustleaks_core::validation::OfflineAssessment
-pub const fn rustleaks_core::validation::OfflineAssessment::check(self) -> rustleaks_core::validation::OfflineCheck
-pub const fn rustleaks_core::validation::OfflineAssessment::reason(self) -> rustleaks_core::explanation::ValidationReason
-pub const fn rustleaks_core::validation::OfflineAssessment::state(self) -> rustleaks_core::explanation::ValidationState
-pub fn rustleaks_core::validation::github_classic_pat(&[u8]) -> [rustleaks_core::validation::OfflineAssessment; 2]
-pub enum rustleaks_core::Base64Mode
-pub rustleaks_core::Base64Mode::Compatible
-pub rustleaks_core::Base64Mode::Extended
 #[non_exhaustive] pub enum rustleaks_core::ScanBudgetKind
 pub rustleaks_core::ScanBudgetKind::CollectedSpans
 pub rustleaks_core::ScanBudgetKind::DecodedBytes
@@ -806,12 +785,11 @@ pub rustleaks_core::ScanBudgetKind::FindingPayloadBytes
 pub rustleaks_core::ScanBudgetKind::FindingRecords
 pub rustleaks_core::ScanBudgetKind::NormalizationBytes
 pub rustleaks_core::ScanBudgetKind::WorkUnits
+impl core::fmt::Display for rustleaks_core::ScanBudgetKind
+pub fn rustleaks_core::ScanBudgetKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub enum rustleaks_core::ScanError
 pub rustleaks_core::ScanError::Prefilter
 pub rustleaks_core::ScanError::Prefilter::message: alloc::string::String
-impl core::error::Error for rustleaks_core::ScanError
-impl core::fmt::Display for rustleaks_core::ScanError
-pub fn rustleaks_core::ScanError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub enum rustleaks_core::ScanTermination
 pub rustleaks_core::ScanTermination::BudgetExceeded
 pub rustleaks_core::ScanTermination::BudgetExceeded::consumed: usize
@@ -819,9 +797,6 @@ pub rustleaks_core::ScanTermination::BudgetExceeded::kind: rustleaks_core::ScanB
 pub rustleaks_core::ScanTermination::BudgetExceeded::limit: usize
 pub rustleaks_core::ScanTermination::BudgetExceeded::requested: usize
 pub rustleaks_core::ScanTermination::Cancelled
-impl core::error::Error for rustleaks_core::ScanTermination
-impl core::fmt::Display for rustleaks_core::ScanTermination
-pub fn rustleaks_core::ScanTermination::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct rustleaks_core::Engine
 impl rustleaks_core::Engine
 pub fn rustleaks_core::Engine::builder(rustleaks_core::config::CompiledConfig) -> rustleaks_core::EngineBuilder

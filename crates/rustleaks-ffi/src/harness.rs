@@ -417,14 +417,7 @@ impl Engine {
         assert_eq!(status, STATUS_OK);
         (0..count)
             .map(|index| {
-                let mut view = RuleView {
-                    id: Bytes::EMPTY,
-                    description: Bytes::EMPTY,
-                    tags: ptr::null(),
-                    tag_count: 0,
-                    keywords: ptr::null(),
-                    keyword_count: 0,
-                };
+                let mut view = RuleView::EMPTY;
                 // SAFETY: the handle is live and the view is a valid local;
                 // its contents belong to the live engine while copied.
                 unsafe {
@@ -601,6 +594,10 @@ unsafe fn finding(view: &FindingView) -> Finding {
 
 /// Scan arguments in safe Rust: the fields of [`ScanArgs`], with the path as
 /// a borrowed slice. [`Scan::raw`] builds the C struct for one call.
+///
+/// [`crate::handles::ScanRequest`] holds the same fields after the library
+/// checked them. `Scan` keeps the raw `allow_comments` byte, so that tests
+/// and the fuzz target can pass values that the library must reject.
 #[derive(Clone, Copy, Debug)]
 pub struct Scan<'a> {
     /// Path bytes, or empty.

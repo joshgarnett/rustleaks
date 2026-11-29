@@ -39,6 +39,17 @@ jobs:
     permissions:
       actions: read
       contents: write
+    env:
+      # The eight release targets, one bundle each.
+      RELEASE_TARGETS: >-
+        x86_64-unknown-linux-gnu
+        aarch64-unknown-linux-gnu
+        x86_64-unknown-linux-musl
+        aarch64-unknown-linux-musl
+        x86_64-apple-darwin
+        aarch64-apple-darwin
+        x86_64-pc-windows-msvc
+        aarch64-pc-windows-msvc
     steps:
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,18 +98,15 @@ jobs:
           test "$(jq -r '.status' <<<"${run_json}")" = completed
           test "$(jq -r '.conclusion' <<<"${run_json}")" = success
           artifacts="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs/${DRY_RUN_ID}/artifacts" -f per_page=100)"
+          read -ra targets <<<"${RELEASE_TARGETS}"
+          test "${#targets[@]}" = 8
           required=(
             "rustleaks-core-${EXPECTED_VERSION}-package"
-            "rustleaks-${EXPECTED_VERSION}-x86_64-unknown-linux-gnu"
-            "rustleaks-${EXPECTED_VERSION}-aarch64-unknown-linux-gnu"
-            "rustleaks-${EXPECTED_VERSION}-x86_64-unknown-linux-musl"
-            "rustleaks-${EXPECTED_VERSION}-aarch64-unknown-linux-musl"
-            "rustleaks-${EXPECTED_VERSION}-x86_64-apple-darwin"
-            "rustleaks-${EXPECTED_VERSION}-aarch64-apple-darwin"
-            "rustleaks-${EXPECTED_VERSION}-x86_64-pc-windows-msvc"
-            "rustleaks-${EXPECTED_VERSION}-aarch64-pc-windows-msvc"
             "rustleaks-bindings-${EXPECTED_VERSION}-packages"
           )
+          for target in "${targets[@]}"; do
+            required+=("rustleaks-${EXPECTED_VERSION}-${target}")
+          done
           for name in "${required[@]}"; do
             jq -e --arg name "${name}" \
               '.artifacts | any(.name == $name and .expired == false)' <<<"${artifacts}" >/dev/null
@@ -111,16 +119,7 @@ jobs:
         run: |
           set -euo pipefail
           artifacts="${RUNNER_TEMP}/approved-artifacts"
-          targets=(
-            x86_64-unknown-linux-gnu
-            aarch64-unknown-linux-gnu
-            x86_64-unknown-linux-musl
-            aarch64-unknown-linux-musl
-            x86_64-apple-darwin
-            aarch64-apple-darwin
-            x86_64-pc-windows-msvc
-            aarch64-pc-windows-msvc
-          )
+          read -ra targets <<<"${RELEASE_TARGETS}"
           gh run download "${DRY_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
             --name "rustleaks-core-${EXPECTED_VERSION}-package" \
             --dir "${artifacts}/rustleaks-core-${EXPECTED_VERSION}-package"
@@ -152,16 +151,7 @@ jobs:
             --source-digest "${CANDIDATE}" \
             --source-ref refs/heads/main \
             --deny-self-hosted-runners
-          targets=(
-            x86_64-unknown-linux-gnu
-            aarch64-unknown-linux-gnu
-            x86_64-unknown-linux-musl
-            aarch64-unknown-linux-musl
-            x86_64-apple-darwin
-            aarch64-apple-darwin
-            x86_64-pc-windows-msvc
-            aarch64-pc-windows-msvc
-          )
+          read -ra targets <<<"${RELEASE_TARGETS}"
           for target in "${targets[@]}"; do
             stem="rustleaks-${EXPECTED_VERSION}-${target}"
             bundle="${artifacts}/${stem}"
@@ -185,7 +175,7 @@ jobs:
           # attestation, so users can check a file that pip, Go or npm gave
           # them.
           packages="${artifacts}/rustleaks-bindings-${EXPECTED_VERSION}-packages"
-          (cd "${packages}" && sha256sum --check --strict --quiet SHA256SUMS)
+          (cd "${packages}" && sha256sum --check --strict SHA256SUMS)
           diff <(cd "${packages}" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\./||' | LC_ALL=C sort) \
             <(awk '{print $2}' "${packages}/SHA256SUMS" | LC_ALL=C sort)
           gh attestation verify "${packages}/SHA256SUMS" \
@@ -196,6 +186,7 @@ jobs:
             --source-ref refs/heads/main \
             --deny-self-hosted-runners
           files="${packages}/files/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS"
+          # 8 wheels, 8 native libraries and 9 npm tarballs.
           test "$(wc -l < "${files}")" = 25
           while read -r _ name; do
             if [[ "${name}" = *.whl ]]; then
@@ -229,16 +220,7 @@ jobs:
           bindings="${artifacts}/rustleaks-bindings-${EXPECTED_VERSION}-packages/files"
           install -m 0644 "${bindings}/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS" "${assets}/"
           install -m 0644 "${bindings}/rustleaks-bindings-${EXPECTED_VERSION}.attestation.jsonl" "${assets}/"
-          targets=(
-            x86_64-unknown-linux-gnu
-            aarch64-unknown-linux-gnu
-            x86_64-unknown-linux-musl
-            aarch64-unknown-linux-musl
-            x86_64-apple-darwin
-            aarch64-apple-darwin
-            x86_64-pc-windows-msvc
-            aarch64-pc-windows-msvc
-          )
+          read -ra targets <<<"${RELEASE_TARGETS}"
           for target in "${targets[@]}"; do
             stem="rustleaks-${EXPECTED_VERSION}-${target}"
             bundle="${artifacts}/${stem}"
@@ -290,6 +272,10 @@ jobs:
             exit 1
           fi
           assets="${RUNNER_TEMP}/release-assets"
+          # 4 source package files, 2 binding package files, 7 files for
+          # each of the 8 targets, the corresponding source, and the relink
+          # proof, .deb and .rpm of each of the 2 GNU targets:
+          # 4 + 2 + 56 + 1 + 6.
           test "$(find "${assets}" -maxdepth 1 -type f | wc -l | tr -d ' ')" = 69
           # Without --prerelease, GitHub decides from version and date which release is the latest.
           if [[ "${EXPECTED_VERSION}" = *-* ]]; then

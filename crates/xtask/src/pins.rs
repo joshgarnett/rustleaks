@@ -25,7 +25,6 @@ pub(crate) const PINS_SUBCOMMANDS: &[&str] = &["list", "check"];
 
 const MODULE: &str = "MODULE.bazel";
 const SETUP_ACTION: &str = ".github/actions/setup/action.yml";
-const WORKFLOWS: &str = ".github/workflows";
 const RELEASE_SOURCE: &str = "crates/xtask/src/release_artifact/corresponding_source.rs";
 
 /// URL prefixes, without the scheme, that `MODULE.bazel` may download from.
@@ -156,22 +155,9 @@ fn inventory(root: &Path) -> Result<Vec<Pin>, String> {
     pins.extend(alpine_pins(&tokens)?);
     pins.push(bazelisk_pin(&setup)?);
     let mut workflows = vec![(SETUP_ACTION.to_owned(), setup)];
-    let mut names = fs::read_dir(root.join(WORKFLOWS))
-        .map_err(|error| format!("cannot read {WORKFLOWS}: {error}"))?
-        .map(|entry| {
-            entry
-                .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .map_err(|error| error.to_string())
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    names.retain(|name| {
-        Path::new(name)
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("yml"))
-    });
-    names.sort();
-    for name in names {
-        let path = format!("{WORKFLOWS}/{name}");
+    for file in crate::tooling::workflow_files(root)? {
+        let relative = file.strip_prefix(root).map_err(|error| error.to_string())?;
+        let path = crate::tooling::slash_path(relative);
         let source = read(root, &path)?;
         workflows.push((path, source));
     }
@@ -1734,7 +1720,12 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 
     #[test]
     fn index_parsers_find_the_newest_release() {
-        let sums = "aa  cpython-3.12.16+20261124-aarch64-unknown-linux-musl-install_only.tar.gz\nbb  cpython-3.12.17+20261124-aarch64-unknown-linux-musl-install_only.tar.gz\ncc  cpython-3.12.18+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz\ndd  cpython-3.13.18+20261124-aarch64-unknown-linux-musl-install_only.tar.gz\n";
+        let sums = concat!(
+            "aa  cpython-3.12.16+20261124-aarch64-unknown-linux-musl-install_only.tar.gz\n",
+            "bb  cpython-3.12.17+20261124-aarch64-unknown-linux-musl-install_only.tar.gz\n",
+            "cc  cpython-3.12.18+20261124-x86_64-unknown-linux-gnu-install_only.tar.gz\n",
+            "dd  cpython-3.13.18+20261124-aarch64-unknown-linux-musl-install_only.tar.gz\n",
+        );
         assert_eq!(cpython_newest(sums, "3.12.16").as_deref(), Some("3.12.17"));
         assert_eq!(cpython_newest(sums, "3.15.2"), None);
 

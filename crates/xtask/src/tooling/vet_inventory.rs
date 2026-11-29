@@ -7,7 +7,9 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
+use super::support::first_difference;
 use super::{command_output, read_toml, sha256_file};
+use crate::cargo_lock::LockFile;
 
 const CORE_PACKAGE: &str = "rustleaks-core";
 type PackageStringSets = BTreeMap<String, BTreeSet<String>>;
@@ -46,11 +48,7 @@ pub(crate) fn check_vet_inventory(root: &Path, candidate: &Path) -> Result<(), S
     let actual = fs::read(candidate)
         .map_err(|error| format!("cannot read {}: {error}", candidate.display()))?;
     if actual != generated {
-        let offset = actual
-            .iter()
-            .zip(&generated)
-            .position(|(left, right)| left != right)
-            .unwrap_or(actual.len().min(generated.len()));
+        let offset = first_difference(&generated, &actual);
         return Err(format!(
             "cargo-vet inventory {} differs at byte {offset}: expected {} bytes, got {}",
             candidate.display(),
@@ -90,10 +88,7 @@ fn generate_vet_inventory(root: &Path) -> Result<Vec<u8>, String> {
     ]))?;
     let metadata: Value = serde_json::from_str(&metadata)
         .map_err(|error| format!("cannot decode cargo metadata: {error}"))?;
-    let lock_source = fs::read_to_string(root.join("Cargo.lock"))
-        .map_err(|error| format!("cannot read Cargo.lock: {error}"))?;
-    let lock: toml::Value = toml::from_str(&lock_source)
-        .map_err(|error| format!("cannot parse Cargo.lock: {error}"))?;
+    let lock = LockFile::read(&root.join("Cargo.lock"))?;
     let consumers = cargo_tree_consumers(root, &metadata)?;
     let core_graph = cargo_tree_identities(root, CORE_PACKAGE, "normal,build")?;
     let inventory = build_inventory(
@@ -112,7 +107,7 @@ fn generate_vet_inventory(root: &Path) -> Result<Vec<u8>, String> {
 
 fn build_inventory(
     metadata: &Value,
-    lock: &toml::Value,
+    lock: &LockFile,
     coverage: &VetCoverage,
     consumers: &BTreeMap<(String, String), BTreeSet<String>>,
     core_graph: &BTreeSet<(String, String)>,
@@ -299,33 +294,20 @@ fn package_record(
     }))
 }
 
-fn lock_checksums(
-    lock: &toml::Value,
-) -> Result<BTreeMap<(String, String, String), String>, String> {
-    let packages = lock
-        .get("package")
-        .and_then(toml::Value::as_array)
-        .ok_or("Cargo.lock omits package records")?;
+fn lock_checksums(lock: &LockFile) -> Result<BTreeMap<(String, String, String), String>, String> {
     let mut checksums = BTreeMap::new();
-    for package in packages {
-        let Some(source) = package.get("source").and_then(toml::Value::as_str) else {
+    for package in &lock.packages {
+        let Some(source) = &package.source else {
             continue;
         };
-        let name = package
-            .get("name")
-            .and_then(toml::Value::as_str)
-            .ok_or("Cargo.lock package omits name")?;
-        let version = package
-            .get("version")
-            .and_then(toml::Value::as_str)
-            .ok_or_else(|| format!("Cargo.lock package {name} omits version"))?;
+        let (name, version) = (&package.name, &package.version);
         let checksum = package
-            .get("checksum")
-            .and_then(toml::Value::as_str)
+            .checksum
+            .as_ref()
             .ok_or_else(|| format!("Cargo.lock package {name}@{version} omits checksum"))?;
         checksums.insert(
-            (name.to_owned(), version.to_owned(), source.to_owned()),
-            checksum.to_owned(),
+            (name.clone(), version.clone(), source.clone()),
+            checksum.clone(),
         );
     }
     Ok(checksums)

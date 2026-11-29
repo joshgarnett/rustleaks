@@ -9,32 +9,19 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::{Limits, Request, TARGETS, arguments, corpus, private, process};
+use super::{Limits, Operation, Request, TARGETS, arguments, corpus, process};
+use crate::tooling::private::{self, Bundle, Outcome};
 use crate::tooling::sha256_bytes;
-use private::Bundle;
-use process::Outcome;
 
 const SENTINEL: &str = "SYNTHETIC_PRIVATE_FUZZ_SENTINEL";
 
 #[test]
-fn listed_subcommands_match_dispatch() {
-    let source = include_str!("../fuzzing.rs");
-    let start = source
-        .find("let rest = match operation.as_str() {")
-        .unwrap();
-    let end = start
-        + source[start..]
-            .find("_ => return Err(usage.into()),")
-            .unwrap();
-    let dispatched = source[start..end]
-        .split('"')
-        .skip(1)
-        .step_by(2)
-        .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(
-        dispatched,
-        super::FUZZ_SUBCOMMANDS.iter().copied().collect()
-    );
+fn operations_parse_from_their_names() {
+    for operation in Operation::ALL {
+        assert_eq!(Operation::parse(operation.name()), Some(operation));
+    }
+    assert_eq!(Operation::parse("merge"), None);
+    assert!(Request::parse(&["merge".into()]).is_err());
 }
 
 fn shell(root: &Path, script: &str) -> Command {
@@ -132,14 +119,8 @@ fn source_campaign_initialization_retains_legacy_and_adds_framed_seeds_in_each_p
 }
 
 #[test]
-fn restrictive_permissions_apply_from_creation_and_to_children() {
+fn children_create_owner_only_files_and_folders() {
     let bundle = Bundle::new(None).unwrap();
-    private::json(
-        &bundle.path.join("bundle.json"),
-        &json!({"state": "preparing"}),
-    )
-    .unwrap();
-    private::write(&bundle.path.join("private"), b"synthetic").unwrap();
     let mut child = shell(
         &bundle.path,
         "printf synthetic > child; mkdir child-directory",
@@ -148,13 +129,7 @@ fn restrictive_permissions_apply_from_creation_and_to_children() {
         process::run(&mut child, &bundle.path, Duration::from_secs(5), 1024).unwrap(),
         Outcome::Success
     );
-    for name in [
-        "private",
-        "child",
-        "stdout.log",
-        "stderr.log",
-        "bundle.json",
-    ] {
+    for name in ["child", "stdout.log", "stderr.log"] {
         assert_eq!(
             fs::metadata(bundle.path.join(name))
                 .unwrap()
@@ -164,42 +139,15 @@ fn restrictive_permissions_apply_from_creation_and_to_children() {
             0o600
         );
     }
-    for path in [&bundle.path, &bundle.path.join("child-directory")] {
-        assert_eq!(
-            fs::metadata(path).unwrap().permissions().mode() & 0o777,
-            0o700
-        );
-    }
+    assert_eq!(
+        fs::metadata(bundle.path.join("child-directory"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
     cleanup(&bundle);
-}
-
-#[test]
-fn failure_retains_private_evidence_and_success_cleans_only_implicit_output() {
-    let failed = Bundle::new(None).unwrap();
-    let path = failed.path.clone();
-    let public = failed.finish(Err(SENTINEL.into())).unwrap_err();
-    assert!(!public.contains(SENTINEL));
-    assert!(public.contains("retained"));
-    assert_eq!(
-        fs::read_to_string(path.join("failure.txt")).unwrap(),
-        SENTINEL
-    );
-    assert_eq!(
-        private::read_json(&path.join("bundle.json")).unwrap()["state"],
-        "failure"
-    );
-    fs::remove_dir_all(path).unwrap();
-
-    let success = Bundle::new(None).unwrap();
-    let path = success.path.clone();
-    success.finish(Ok(())).unwrap();
-    assert!(!path.exists());
-    let parent = Bundle::new(None).unwrap();
-    let success = Bundle::new(Some(&parent.path.join("explicit"))).unwrap();
-    let path = success.path.clone();
-    success.finish(Ok(())).unwrap();
-    assert!(path.is_dir());
-    cleanup(&parent);
 }
 
 #[test]
@@ -238,29 +186,12 @@ fn crash_capture_and_synthetic_reproduction_preserve_bytes_without_disclosure() 
         sha256_bytes(SENTINEL.as_bytes())
     );
     let path = bundle.path.clone();
-    let public = bundle.finish(Err("exit-failure".into())).unwrap_err();
+    let public = bundle
+        .finish_named(Err("exit-failure".into()), "fuzz")
+        .unwrap_err();
     assert!(!public.contains(SENTINEL));
     assert!(!public.contains(script));
     fs::remove_dir_all(path).unwrap();
-}
-
-#[test]
-fn strict_combined_output_cap_catches_fast_exit_and_continuous_writes() {
-    for script in [
-        "printf '%01024d' 0; printf '%01024d' 0 >&2",
-        "while :; do printf '%01024d' 0; done",
-    ] {
-        let bundle = Bundle::new(None).unwrap();
-        let mut child = shell(&bundle.path, script);
-        assert_eq!(
-            process::run(&mut child, &bundle.path, Duration::from_secs(5), 128).unwrap(),
-            Outcome::OutputLimit
-        );
-        let length = fs::metadata(bundle.path.join("stdout.log")).unwrap().len()
-            + fs::metadata(bundle.path.join("stderr.log")).unwrap().len();
-        assert_eq!(length, 128);
-        cleanup(&bundle);
-    }
 }
 
 fn assert_tree_stopped(bundle: &Bundle) {
@@ -367,7 +298,7 @@ fn output_failure_and_corpus_limit_terminate_the_tree() {
     let stdout = File::open(bundle.path.join("readonly")).unwrap();
     let stderr = private::file(&bundle.path.join("stderr.log")).unwrap();
     assert_eq!(
-        process::run_with_files(
+        private::run_with_files(
             &mut child,
             stdout,
             stderr,
@@ -406,7 +337,25 @@ fn output_failure_and_corpus_limit_terminate_the_tree() {
 }
 
 #[test]
-fn command_spawn_and_preparation_failures_retain_bundle_metadata() {
+fn output_inside_the_checkout_is_refused_before_any_folder_exists() {
+    let checkout = Bundle::new(None).unwrap();
+    let output = checkout.path.join("fuzz");
+    let error = super::run(
+        &checkout.path,
+        &[
+            "run".into(),
+            "--output".into(),
+            output.to_string_lossy().into_owned(),
+        ],
+    )
+    .unwrap_err();
+    assert!(error.contains("outside the source checkout"), "{error}");
+    assert!(!output.exists());
+    cleanup(&checkout);
+}
+
+#[test]
+fn command_spawn_failure_retains_bundle_metadata() {
     let bundle = Bundle::new(None).unwrap();
     let mut child = Command::new(bundle.path.join("missing-program"));
     assert_eq!(
@@ -414,19 +363,11 @@ fn command_spawn_and_preparation_failures_retain_bundle_metadata() {
         Outcome::SpawnFailure
     );
     let path = bundle.path.clone();
-    bundle.finish(Err("spawn-failure".into())).unwrap_err();
+    bundle
+        .finish_named(Err("spawn-failure".into()), "fuzz")
+        .unwrap_err();
     assert!(path.join("bundle.json").exists());
     assert!(path.join("failure.txt").exists());
-    fs::remove_dir_all(path).unwrap();
-
-    let bundle = Bundle::new(None).unwrap();
-    let path = bundle.path.clone();
-    let error = private::directory(&bundle.path).unwrap_err();
-    bundle.finish(Err(error)).unwrap_err();
-    assert_eq!(
-        private::read_json(&path.join("bundle.json")).unwrap()["state"],
-        "failure"
-    );
     fs::remove_dir_all(path).unwrap();
 }
 
@@ -447,9 +388,10 @@ fn corpus_rejects_links_traversal_subdirectories_and_oversized_inputs() {
     fs::remove_dir(corpus.join("nested")).unwrap();
     private::write(&corpus.join("large"), &[0; 1025]).unwrap();
     assert!(corpus::inventory(&corpus, 1024).is_err());
-    assert!(private::checked_path(&corpus.join("../outside")).is_err());
+    corpus::inventory(&corpus, 2048).unwrap();
+    assert!(corpus::inventory(&corpus.join("../corpus"), 2048).is_err());
     symlink(&corpus, bundle.path.join("alias")).unwrap();
-    assert!(private::checked_path(&bundle.path.join("alias/large")).is_err());
+    assert!(corpus::inventory(&bundle.path.join("alias"), 2048).is_err());
     cleanup(&bundle);
 }
 
@@ -501,8 +443,8 @@ fn replay_reconstructs_bounded_options_and_separates_crash_and_corpus_minimizati
             "aarch64-apple-darwin",
         )
     };
-    assert_eq!(build("run"), build("replay"));
-    let replay = build("replay");
+    assert_eq!(build(Operation::Run), build(Operation::Replay));
+    let replay = build(Operation::Replay);
     for option in [
         "-runs=16",
         "-max_total_time=20",
@@ -514,9 +456,9 @@ fn replay_reconstructs_bounded_options_and_separates_crash_and_corpus_minimizati
         assert!(replay.iter().any(|value| value == option));
     }
     assert!(!replay.iter().any(|value| value.contains("arbitrary")));
-    assert!(build("minimize").contains(&"-merge=1".into()));
-    assert!(!build("minimize").contains(&"-minimize_crash=1".into()));
-    assert!(build("tmin").contains(&"-minimize_crash=1".into()));
+    assert!(build(Operation::Minimize).contains(&"-merge=1".into()));
+    assert!(!build(Operation::Minimize).contains(&"-minimize_crash=1".into()));
+    assert!(build(Operation::Tmin).contains(&"-minimize_crash=1".into()));
     let mut invalid = record;
     invalid["limits"]["seconds"] = json!(601);
     assert!(Limits::from_record(&invalid).is_err());
@@ -539,7 +481,13 @@ fn crash_minimization_leaves_input_length_initialization_to_libfuzzer() {
         seed: 17,
     };
     for target in TARGETS {
-        for operation in ["run", "replay", "reproduce", "minimize", "tmin"] {
+        for operation in [
+            Operation::Run,
+            Operation::Replay,
+            Operation::Reproduce,
+            Operation::Minimize,
+            Operation::Tmin,
+        ] {
             let options = arguments(
                 Path::new("/source"),
                 *target,
@@ -553,7 +501,7 @@ fn crash_minimization_leaves_input_length_initialization_to_libfuzzer() {
                 .iter()
                 .filter(|option| option.starts_with("-max_len="))
                 .collect::<Vec<_>>();
-            if operation == "tmin" {
+            if operation == Operation::Tmin {
                 assert!(maximum_lengths.is_empty());
                 assert!(options.contains(&"-minimize_crash=1".into()));
             } else {

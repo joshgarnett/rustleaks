@@ -1,8 +1,7 @@
 load("@crates//:defs.bzl", "aliases", "all_crate_deps")
 load("@rules_rust//rust:defs.bzl", "rust_binary")
-load("//bazel:rust_crate.bzl", "RUSTLEAKS_VERSION", "rustleaks_build_contract_files", "rustleaks_integration_test", "rustleaks_library")
+load("//bazel:rust_crate.bzl", "GIT_TEST_DATA", "cargo_env", "git_test_env", "rustleaks_build_contract_files", "rustleaks_integration_test", "rustleaks_library")
 
-exports_files(["Cargo.toml"])
 rustleaks_build_contract_files()
 
 _DEPS = [
@@ -10,22 +9,6 @@ _DEPS = [
     "//crates/rustleaks-report:rustleaks_report",
     "//crates/rustleaks-sources:rustleaks_sources_archives",
 ]
-
-_GIT_TEST_DATA = select({
-    "@platforms//os:windows": [],
-    "//conditions:default": ["//bazel:git"],
-})
-
-_GIT_TEST_ENV = select({
-    "@platforms//os:windows": {
-        "CARGO_BIN_EXE_rustleaks": "$(rlocationpath :rustleaks)",
-        "RUSTLEAKS_TEST_GIT_RUNFILE": "git",
-    },
-    "//conditions:default": {
-        "CARGO_BIN_EXE_rustleaks": "$(rlocationpath :rustleaks)",
-        "RUSTLEAKS_TEST_GIT_RUNFILE": "$(rlocationpath //bazel:git)",
-    },
-})
 
 rustleaks_library(
     name = "rustleaks_cli",
@@ -41,10 +24,7 @@ rust_binary(
     crate_root = "src/main.rs",
     deps = all_crate_deps(normal = True) + _DEPS + [":rustleaks_cli"],
     edition = "2024",
-    rustc_env = {
-        "CARGO_MANIFEST_DIR": "crates/rustleaks-cli",
-        "CARGO_PKG_VERSION": RUSTLEAKS_VERSION,
-    },
+    rustc_env = cargo_env(),
     srcs = glob(["src/**/*.rs"]),
     visibility = ["//visibility:public"],
 )
@@ -53,12 +33,12 @@ rustleaks_integration_test(
     name = "cli_test",
     src = "tests/cli.rs",
     srcs = glob(["tests/cli/*.rs"]),
-    data = [":rustleaks"] + _GIT_TEST_DATA,
+    data = [":rustleaks"] + GIT_TEST_DATA,
     deps = [
         "//crates/rustleaks-core:rustleaks_core",
         ":rustleaks_cli",
     ],
-    env = _GIT_TEST_ENV,
+    env = git_test_env("RUSTLEAKS_TEST_GIT_RUNFILE", {"CARGO_BIN_EXE_rustleaks": "$(rlocationpath :rustleaks)"}),
 )
 
 test_suite(

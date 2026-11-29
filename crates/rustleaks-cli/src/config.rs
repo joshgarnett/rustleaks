@@ -72,6 +72,7 @@ impl ConfigResolver for CwdResolver {
         let path = resolve(&self.cwd, Path::new(requested));
         let contents = read_config_file(&path).map_err(|error| {
             ResolverError::new(requested, self.cwd.display().to_string(), error.to_string())
+                .with_io_kind(error.kind())
         })?;
         Ok(ResolvedConfig::new(contents, ConfigOrigin::Path(path)))
     }
@@ -95,7 +96,7 @@ fn read_config_file(path: &Path) -> io::Result<String> {
 /// Reads at most one byte beyond `limit` to detect an oversized file, which
 /// fails with `InvalidData`. A regular file whose size is already over the limit is
 /// not read at all. `kind` names the file in the error.
-fn read_limited(path: &Path, limit: u64, kind: &str) -> io::Result<Vec<u8>> {
+pub(crate) fn read_limited(path: &Path, limit: u64, kind: &str) -> io::Result<Vec<u8>> {
     let too_large = || {
         io::Error::new(
             io::ErrorKind::InvalidData,
@@ -485,6 +486,7 @@ impl IgnoreLoader<'_> {
                             IGNORE_LINE_LIMIT / 1024
                         )
                     }
+                    _ => format!("ignore file entry is not valid file={file} line={line_number}"),
                 };
                 self.warnings
                     .try_reserve(1)
@@ -685,19 +687,7 @@ pub(crate) fn resolve(cwd: &Path, path: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::args::Options;
-
-    fn temporary_directory(name: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "rustleaks-cli-config-{name}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&path).unwrap();
-        path
-    }
+    use crate::test_support::temporary_directory;
 
     fn assemble_inline(root: &Path, inline: Option<&str>) -> ConfigAssembly {
         let inline = inline.map(OsString::from);

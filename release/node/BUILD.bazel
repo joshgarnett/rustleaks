@@ -5,8 +5,7 @@
 # section of docs/dev/releasing.md.
 
 load("@rules_python//python:py_test.bzl", "py_test")
-load("//bazel/node:defs.bzl", "node_test")
-load(":defs.bzl", "tool_locations")
+load("//bazel/node:defs.bzl", "TYPESCRIPT_VERSIONS", "node_test", "tool_locations", "typescript_tools")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -76,13 +75,8 @@ tool_locations(
         "//bazel/node:npm24": "npm24=npm/bin/npm-cli.js",
         "//bazel/node:npm26": "npm26=npm/bin/npm-cli.js",
         "@npm_types_node_24_19_4//:package": "types-node=node/index.d.ts",
-        "@npm_typescript_5_7_3//:package": "typescript-5.7.3=lib/tsc.js",
-        "@npm_typescript_6_0_3//:package": "typescript-6.0.3=lib/tsc.js",
         "@npm_undici_types_7_24_6//:package": "undici-types=index.d.ts",
-    } | select({
-        ":linux_x86_64": {"@npm_typescript_linux_x64_7_0_2//:package": "typescript-7.0.2=lib/tsc"},
-        "//conditions:default": {},
-    }),
+    } | typescript_tools(":linux_x86_64"),
 )
 
 # Installs the nine tarballs in the folder that RUSTLEAKS_NPM_PACKAGES
@@ -101,8 +95,13 @@ node_test(
         "consumer/program.ts",
         "consumer/registry.cjs",
         ":consumer_tools",
+        "//bindings/node:tests/exports.json",
     ],
-    env = {"RUSTLEAKS_CONSUMER_TOOLS": "$(rlocationpath :consumer_tools)"},
+    env = {
+        "RUSTLEAKS_CONSUMER_TOOLS": "$(rlocationpath :consumer_tools)",
+        "RUSTLEAKS_EXPORTS": "$(rlocationpath //bindings/node:tests/exports.json)",
+        "RUSTLEAKS_TYPESCRIPT_VERSIONS": " ".join(TYPESCRIPT_VERSIONS),
+    },
     tags = [
         "external",
         "manual",

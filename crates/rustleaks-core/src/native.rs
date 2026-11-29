@@ -1,4 +1,4 @@
-//! Native rule-pack composition and scan explanations.
+//! Engines composed from rule files, and scans that record explanations.
 //!
 //! An [`Engine`] scans with only the configuration it is built from. Native
 //! composition starts from the rules in [`DEFAULT_CONFIG`] only and appends
@@ -118,8 +118,8 @@ impl fmt::Debug for NativePolicyIdentity {
 }
 
 impl NativePolicyIdentity {
-    /// Returns an immutable, source-omitting reference for a supported builtin
-    /// composition, including checked content hashes and enabled extensions.
+    /// Returns a reference to a built-in composition, with the SHA-256 of each
+    /// rule file and the enabled extensions. It holds no rule text.
     ///
     /// Present for the default rules alone, and for any subset and order of
     /// the unchanged built-in rule files `rustleaks-extra-v1`,
@@ -131,8 +131,8 @@ impl NativePolicyIdentity {
         self.builtin_review_reference.as_deref()
     }
 
-    /// Returns the exact framed identity for deliberate access-controlled
-    /// persistence or hashing by the caller's established cryptographic stack.
+    /// Returns the identity as bytes, for the caller to store or hash.
+    /// Keep them under access control.
     ///
     /// This contains complete pack configuration, potentially sensitive
     /// literals. Never publish it as a supposedly secret-free diagnostic.
@@ -400,7 +400,7 @@ impl NativePolicy {
             let rule = config
                 .rules
                 .get_mut(&id)
-                .ok_or(NativePolicyError::InvalidNativePredicate)?;
+                .ok_or(NativePolicyError::invalid_predicate())?;
             rule.native_predicate = Some(predicate);
         }
         attach_native_overlaps(&mut config, overlaps)?;
@@ -696,15 +696,46 @@ fn parse_native_regex(value: &toml::Value) -> Result<&str, NativePolicyError> {
         .ok_or(NativePolicyError::InvalidNativeRegex)
 }
 
+/// Calls `rule` on each rule table of a pack, in order: each entry of a
+/// `rules` array, or a single `rules` table. A pack without `rules`, or with
+/// an empty `rules` table, has no rules.
+///
+/// Returns `InvalidPackStructure` when the pack or a rule is not a table,
+/// or the first error from `rule`.
+fn map_pack_rules<T>(
+    value: &mut toml::Value,
+    mut rule: impl FnMut(&mut toml::Table) -> Result<T, NativePolicyError>,
+) -> Result<Vec<T>, NativePolicyError> {
+    let mut apply = |value: &mut toml::Value| {
+        rule(
+            value
+                .as_table_mut()
+                .ok_or(NativePolicyError::InvalidPackStructure)?,
+        )
+    };
+    let table = value
+        .as_table_mut()
+        .ok_or(NativePolicyError::InvalidPackStructure)?;
+    match field_mut(table, "rules") {
+        None => Ok(Vec::new()),
+        Some(toml::Value::Array(rules)) => rules.iter_mut().map(apply).collect(),
+        Some(toml::Value::Table(rule)) if rule.is_empty() => Ok(Vec::new()),
+        Some(rule) => Ok(vec![apply(rule)?]),
+    }
+}
+
+/// Returns the value of the first key that equals `name`, ignoring ASCII
+/// case.
+fn field_mut<'a>(table: &'a mut toml::Table, name: &str) -> Option<&'a mut toml::Value> {
+    table
+        .iter_mut()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value)
+}
+
 fn extract_native_regexes(value: &mut toml::Value) -> Result<Vec<bool>, NativePolicyError> {
-    fn extract(rule: &mut toml::Value) -> Result<bool, NativePolicyError> {
-        let table = rule
-            .as_table_mut()
-            .ok_or(NativePolicyError::InvalidPackStructure)?;
-        let Some((_, regex)) = table
-            .iter_mut()
-            .find(|(key, _)| key.eq_ignore_ascii_case("regex"))
-        else {
+    map_pack_rules(value, |table| {
+        let Some(regex) = field_mut(table, "regex") else {
             return Ok(false);
         };
         if !regex.is_table() {
@@ -713,21 +744,7 @@ fn extract_native_regexes(value: &mut toml::Value) -> Result<Vec<bool>, NativePo
         let source = parse_native_regex(regex)?.to_owned();
         *regex = toml::Value::String(source);
         Ok(true)
-    }
-    let table = value
-        .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
-    let Some((_, rules)) = table
-        .iter_mut()
-        .find(|(key, _)| key.eq_ignore_ascii_case("rules"))
-    else {
-        return Ok(Vec::new());
-    };
-    match rules {
-        toml::Value::Array(rules) => rules.iter_mut().map(extract).collect(),
-        toml::Value::Table(rule) if rule.is_empty() => Ok(Vec::new()),
-        rule => Ok(vec![extract(rule)?]),
-    }
+    })
 }
 
 // The enclosing contract opts the primary and its helper evaluations into
@@ -844,32 +861,13 @@ fn parse_native_required(value: &toml::Value) -> Result<NativeRequired, NativePo
 fn extract_native_required(
     value: &mut toml::Value,
 ) -> Result<Vec<Option<NativeRequired>>, NativePolicyError> {
-    let table = value
-        .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
-    let Some((_, rules)) = table
-        .iter_mut()
-        .find(|(key, _)| key.eq_ignore_ascii_case("rules"))
-    else {
-        return Ok(Vec::new());
-    };
-    match rules {
-        toml::Value::Array(rules) => rules.iter_mut().map(extract_rule_required).collect(),
-        toml::Value::Table(rule) if rule.is_empty() => Ok(Vec::new()),
-        rule => Ok(vec![extract_rule_required(rule)?]),
-    }
+    map_pack_rules(value, extract_rule_required)
 }
 
 fn extract_rule_required(
-    value: &mut toml::Value,
+    table: &mut toml::Table,
 ) -> Result<Option<NativeRequired>, NativePolicyError> {
-    let table = value
-        .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
-    let Some((_, required)) = table
-        .iter_mut()
-        .find(|(key, _)| key.eq_ignore_ascii_case("required"))
-    else {
+    let Some(required) = field_mut(table, "required") else {
         return Ok(None);
     };
     if !native_required_table(required) {
@@ -1098,32 +1096,13 @@ fn parse_native_entropy(value: &toml::Value) -> Result<NativeEntropy, NativePoli
 fn extract_native_entropy(
     value: &mut toml::Value,
 ) -> Result<Vec<Option<NativeEntropy>>, NativePolicyError> {
-    let table = value
-        .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
-    let Some((_, rules)) = table
-        .iter_mut()
-        .find(|(key, _)| key.eq_ignore_ascii_case("rules"))
-    else {
-        return Ok(Vec::new());
-    };
-    match rules {
-        toml::Value::Array(rules) => rules.iter_mut().map(extract_rule_entropy).collect(),
-        toml::Value::Table(rule) if rule.is_empty() => Ok(Vec::new()),
-        rule => Ok(vec![extract_rule_entropy(rule)?]),
-    }
+    map_pack_rules(value, extract_rule_entropy)
 }
 
 fn extract_rule_entropy(
-    value: &mut toml::Value,
+    table: &mut toml::Table,
 ) -> Result<Option<NativeEntropy>, NativePolicyError> {
-    let table = value
-        .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
-    let Some((_, entropy)) = table
-        .iter_mut()
-        .find(|(key, _)| key.eq_ignore_ascii_case("entropy"))
-    else {
+    let Some(entropy) = field_mut(table, "entropy") else {
         return Ok(None);
     };
     if !entropy.is_table() {
@@ -1134,7 +1113,7 @@ fn extract_rule_entropy(
     Ok(Some(predicate))
 }
 
-/// Immutable composed engine plus exact native policy identity.
+/// A composed engine and the identity of its rules and extensions.
 #[derive(Clone, Debug)]
 pub struct NativeEngine {
     engine: Engine,
@@ -1143,8 +1122,8 @@ pub struct NativeEngine {
 }
 
 impl NativeEngine {
-    /// Returns the immutable effective engine for sessions or rule projections.
-    /// Scans through it omit the native envelope and explanation channel.
+    /// Returns the engine. Its scans record no explanations and give a plain
+    /// [`ScanOutcome`].
     #[must_use]
     pub const fn engine(&self) -> &Engine {
         &self.engine
@@ -1232,16 +1211,10 @@ impl NativeScanOutcome {
         &self.identity
     }
 
-    /// Returns the bounded source-omitting diagnostic projection.
+    /// Returns the explanation log.
     #[must_use]
     pub const fn explanations(&self) -> &ExplanationLog {
         &self.explanations
-    }
-
-    /// Consumes the envelope and returns the scan outcome.
-    #[must_use]
-    pub fn into_scan(self) -> ScanOutcome {
-        self.scan
     }
 }
 
@@ -1287,7 +1260,12 @@ pub enum NativePolicyError {
     /// A bounded native predicate has malformed or unsupported parameters,
     /// or lacks the required nonempty typed byte regex.
     #[error("invalid native predicate")]
-    InvalidNativePredicate,
+    InvalidNativePredicate {
+        /// The regex error when the predicate's own regex did not compile,
+        /// or `None`. Its message gives a byte offset and a reason, not the
+        /// pattern.
+        source: Option<Box<dyn std::error::Error + Send + Sync>>,
+    },
     /// An `[[overlaps]]` entry is malformed, repeated, names no rule of its
     /// pack, names a rule with `generic` in its ID, names a missing or
     /// non-reporting rule, or chains with another entry.
@@ -1303,6 +1281,13 @@ pub enum NativePolicyError {
     /// The engine could not build its keyword prefilter.
     #[error(transparent)]
     Engine(#[from] ScanError),
+}
+
+impl NativePolicyError {
+    /// An invalid predicate without a regex error.
+    pub(crate) const fn invalid_predicate() -> Self {
+        Self::InvalidNativePredicate { source: None }
+    }
 }
 
 #[cfg(test)]

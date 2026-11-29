@@ -323,7 +323,10 @@ fn gzip_zero_stream(zeros: usize) -> Vec<u8> {
     let mut output = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
     output.extend_from_slice(&miniz_oxide::deflate::compress_to_vec(&data, 6));
     output.extend_from_slice(&crc32(&data).to_le_bytes());
-    output.extend_from_slice(&u32::try_from(zeros).expect("bounded size").to_le_bytes());
+    // RFC 1952: ISIZE is the input size modulo 2^32, so a stream of 4 GiB
+    // or more keeps the low 32 bits.
+    let size = u64::try_from(zeros).expect("a size fits 64 bits") & u64::from(u32::MAX);
+    output.extend_from_slice(&u32::try_from(size).expect("32 bits").to_le_bytes());
     output
 }
 

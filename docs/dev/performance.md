@@ -27,22 +27,17 @@ share results. No result on this page is a portable speed guarantee.
 - Normal Bazel tests check the outcome of every workload, including report
   bytes. Timing is never part of `just test`.
 
-Library users who decide whether to move synchronous scans off an async
-executor must measure their own target, runtime, configuration and request
-mix. The costs of the engine's fast paths are in [Engine
-internals](engine-internals.md).
-
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `just perf-run` | Runs the 24 standard workloads with an optimized build and prints JSON Lines |
 | `just perf-check` | Runs every standard workload and checks its exact outcome and the build identity |
-| `just perf-fixtures` | Builds or verifies synthetic fixtures with independent answers |
+| `just perf-fixtures` | Builds or verifies synthetic fixtures with independent answers (Unix) |
 | `just perf-representative` | Runs the representative phase measurements |
 | `just perf-profile` | Captures a native CPU and memory profile (Unix) |
 | `just perf-calibrate` | Measures local noise and a deliberate slowdown control (Unix) |
-| `just perf-report` | Collects or checks a private performance report |
+| `just perf-report` | Collects or checks a private performance report (Unix) |
 
 To run one standard workload with a warmup and a fixed number of
 iterations, call xtask directly, because `just perf-run` takes no arguments:
@@ -109,9 +104,9 @@ their timings are not cold-disk results.
 
 ## Development fixtures
 
-`just perf-fixtures` builds synthetic inputs and their answers. It has five
-families: source and encoding boundaries, density, many decoded secrets in one
-carrier, connection strings, and reader partitions. Generation and `--verify`
+`just perf-fixtures` builds synthetic inputs and their answers. It has three
+families: source and encoding boundaries, density, and many decoded secrets in
+one carrier. Generation and `--verify`
 do not run a scanner. Only `--check` does. The dense and decoded-carrier
 cases adapt ideas from Kingfisher revision
 `01e7b817376fbf2272be8f162bd32309bf97ee1f`. No upstream code or fixture bytes
@@ -127,13 +122,11 @@ just perf-fixtures --verify /private/tmp/rustleaks-development-density
 Each bundle keeps `inputs/<case>/` apart from `answers/` and has a hashed
 inventory. Scan one case's input folder, never the bundle root or the
 answers. Verification checks the full family, the seeded literals, byte
-positions, geometry, reader schedules and policy fields.
+positions, geometry and policy fields.
 
 - Timing eligibility is decided before any scan. Large single-line and
   decoded-carrier cases are for quality only, because full line context in
   reports can grow quadratically.
-- Connection cases need a review of credential extraction and policy before
-  scoring.
 - Negative controls for GitHub tokens apply only to that credential family.
 - A fixture that generates and verifies is correct as a fixture. It says
   nothing about scanner coverage or speed.
@@ -159,8 +152,8 @@ last build, and `just perf-fixtures` builds xtask without `-c opt`, so pass
 path and its SHA-256, and the summary line repeats the SHA-256.
 
 `--profile PATH` picks another profile. The default is the example profile in
-[Complete scanning](../user/complete-scanning.md#the-profile-file), kept byte
-for byte in `ORIGINAL_LIMITS`. It is for diagnosis, not a default.
+[Complete scanning](../user/complete-scanning.md#the-profile-file), which the
+check reads from that page. It is for diagnosis, not a default.
 
 | Family | Scan unit | Units |
 | --- | --- | ---: |
@@ -168,16 +161,13 @@ for byte in `ORIGINAL_LIMITS`. It is for diagnosis, not a default.
 | `density` | Each 524,288 or 2,097,152 byte case, as `inputs/<id>/` | 24 |
 | `decoded-carrier` | Each 4,096 record case, as `inputs/<id>/` | 8 |
 
-Other families fail with "no check subset for this family". Each unit runs
-one CLI process with a cleared environment and no rule options, so it uses
+Each unit runs one CLI process with a cleared environment and no rule options, so it uses
 every built-in rule, with `--max-decode-depth 5`, `--max-archive-depth 0`, `--base64-mode compatible`,
 an empty ignore file and `--timeout 600`. Each case's answers must expect
 `github-pat`.
 
 Reports and logs stay in a private scratch folder named
-`rustleaks-private-fuzz-<id>` in the system temporary folder (`TMPDIR`). The
-name has `fuzz` in it because the check uses the same private output helper
-as the fuzz runner. The
+`rustleaks-private-<id>` in the system temporary folder (`TMPDIR`). The
 check refuses a scratch folder inside the checkout. The folder is removed when
 no unit fails. Otherwise it is kept, and the check prints the error and the
 folder path to standard error. Each unit has a `unit-<n>` folder with its
@@ -324,6 +314,42 @@ Notes for running them:
   detection. The reader runs `git log`, so its phase covers the history walk
   and patch parsing together.
 
+## Node package script
+
+`bindings/node/perf.cjs` measures the Node package with its default
+options. Bazel runs it as `//bindings/node:perf`, with the package and the
+addon that Bazel built. Build it with a release configuration, because the
+default build of the addon is not optimized:
+
+```sh
+bazelisk run --config=release-macos-aarch64 //bindings/node:perf
+```
+
+On another host, use its `release-bindings-` configuration from
+`.bazelrc`, such as `release-bindings-linux-x86_64-gnu`. The script runs
+each case in its own Node process, with 1 warmup and 3 measured runs, and
+prints a Markdown table:
+
+- the median and each run time of the case;
+- the largest event-loop delay during the measured runs; and
+- the peak resident memory of the process.
+
+The cases are:
+
+- 1,000 scans of 1 KiB of clean text, one after another;
+- 4,000 such scans, with four times the worker count in flight;
+- 10 MB of clean bytes, and 10 MB of non-ASCII text; and
+- 50,000 findings of a one-rule configuration, on short lines and on one
+  10 MB line. A case fails when its finding count is wrong.
+
+The script then measures reads of a 4 KiB file while every worker of an
+engine scans 10 MB, and the same reads with the thread pool idle, because
+scans share Node's thread pool with file reads. Set `UV_THREADPOOL_SIZE` to
+measure another pool size.
+
+No test or CI job builds or runs the script, and it checks no time. Its
+numbers describe the host that ran it.
+
 ## Profiling and calibration
 
 These commands need a new absolute output folder outside the checkout, whose
@@ -379,8 +405,8 @@ Defaults are nine pairs per stage and five iterations per process (pairs 5 to
 31, iterations 1 to 100). Collection has a 900-second deadline and 120
 seconds per child. Repeat the whole command into a new folder before judging
 stability. Supported workloads are the default many-keyword, one-keyword and
-no-hit 16 KiB cases, the mixed and dense 16 KiB cases, and the depth-five
-decode case.
+no-hit 16 KiB cases, the mixed and dense 16 KiB cases, the depth-five decode
+case, four 256 KiB edge cases and three invalid-normalization cases.
 
 `--window-blocks N` (1 to 16) selects the observation-window protocol, scope
 `investigation-v2-summed-scan-windows` and policy
@@ -421,10 +447,12 @@ just perf-report --input /private/tmp/rustleaks-representative/rows.jsonl --outp
 
 Accepted inputs are this command's `collection.json`, schema 1 profile and
 calibration reports, schema 2 window calibration and matrix reports, and
-complete schema 3 representative JSON Lines. Inputs must be regular files
-readable only by the owner, without symbolic links or hard links, and at most
-16 MiB each. Representative input is limited to 8,192 rows and must include
-every sample and the `run-complete` marker. Imports recompute classifications
+complete schema 3 representative JSON Lines from one workload, a group or
+every workload. Inputs must be regular files readable only by the owner,
+without symbolic links or hard links. The `--input` file is at most 256 MiB
+and each companion file at most 16 MiB. Representative input is limited to
+16,384 rows, which holds a run of every workload with the default seven
+samples, and must include every sample and the `run-complete` marker. Imports recompute classifications
 and check hashes and identities. They cannot prove that a report was not
 fabricated.
 

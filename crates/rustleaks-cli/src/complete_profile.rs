@@ -104,7 +104,12 @@ pub(crate) struct CompleteProfile {
 
 impl CompleteProfile {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let file = File::open(path).map_err(|_| "could not open complete profile".to_owned())?;
+        let file = File::open(path).map_err(|error| {
+            format!(
+                "could not open complete profile {}: {error}",
+                path.display()
+            )
+        })?;
         Self::read(file)
     }
 
@@ -688,6 +693,18 @@ mod tests {
                 assert_eq!(probe.consumed, length.min(MAX_PROFILE_BYTES + 1));
             }
         }
+    }
+
+    #[test]
+    fn open_error_names_the_path_and_the_reason() {
+        let path = std::env::temp_dir().join(format!(
+            "rustleaks-missing-profile-{}.limits",
+            std::process::id()
+        ));
+        let error = CompleteProfile::load(&path).unwrap_err();
+        let prefix = format!("could not open complete profile {}: ", path.display());
+        assert!(error.starts_with(&prefix), "{error}");
+        assert!(error.len() > prefix.len(), "{error}");
     }
 
     #[test]

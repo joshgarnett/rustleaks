@@ -2,6 +2,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 use super::{MAX_DECODED_BYTES, NativePredicate, parse};
+use crate::native::NativePolicyError;
+use crate::regex::GoRegex;
 
 fn make_predicate(decoded_max: usize) -> super::Base64UrlSegment {
     let value: toml::Value = toml::from_str(&format!(
@@ -21,6 +23,32 @@ regex = ".*"
         unreachable!()
     };
     predicate
+}
+
+#[test]
+fn a_predicate_regex_that_does_not_compile_is_the_error_source() {
+    let value: toml::Value = toml::from_str(
+        r#"
+algorithm = "base64url-segment-go-regex-v1"
+parts = 3
+separator = "."
+segment = 1
+encodedMin = 1
+encodedMax = 308
+decodedMax = 231
+regex = "("
+"#,
+    )
+    .unwrap();
+    let error = parse(&value).expect_err("the regex does not compile");
+    assert!(matches!(
+        error,
+        NativePolicyError::InvalidNativePredicate { source: Some(_) }
+    ));
+    assert_eq!(error.to_string(), "invalid native predicate");
+    let expected = GoRegex::compile_whole("(").err().unwrap().to_string();
+    let source = std::error::Error::source(&error).expect("the regex error is the source");
+    assert_eq!(source.to_string(), expected);
 }
 
 #[test]

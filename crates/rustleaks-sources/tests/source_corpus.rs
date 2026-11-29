@@ -2,11 +2,12 @@
 #![cfg(feature = "archives")]
 #![forbid(unsafe_code)]
 
+mod support;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine as _;
 use rustleaks_core::Engine;
@@ -20,6 +21,7 @@ use rustleaks_sources::{
     SourceReader,
 };
 use serde::{Deserialize, Serialize};
+use support::TempTree;
 
 #[derive(Deserialize)]
 #[allow(
@@ -318,6 +320,8 @@ fn replay(request: &Request, expected: &Outcome) {
         // fragments. Every finding, error and issue is compared below. The
         // focused file source tests cover the fragments.
         assert!(expected.fragments.is_empty(), "{}", request.id);
+    } else if holds_text_under_archive_names(request) {
+        assert_fragments(request, &actual_fragments, &plain_text_fragments(request));
     } else {
         assert_fragments(request, &actual_fragments, &expected.fragments);
     }
@@ -384,7 +388,7 @@ fn issue_fragment(issue: &SourceIssue, mapping: Option<&PathMapping>) -> Fragmen
 struct BuiltSource {
     source: Box<dyn Source>,
     mapping: Option<PathMapping>,
-    _sandbox: Option<Sandbox>,
+    _sandbox: Option<TempTree>,
 }
 
 struct PathMapping {
@@ -457,8 +461,8 @@ fn build_source(request: &Request, config: Option<&CompiledConfig>) -> BuiltSour
 }
 
 fn build_directory_source(request: &Request, config: Option<&CompiledConfig>) -> BuiltSource {
-    let sandbox = Sandbox::new(&request.id);
-    let physical_base = sandbox.root.join("materialized");
+    let sandbox = TempTree::new(&format!("source-corpus-{}", request.id));
+    let physical_base = sandbox.path().join("materialized");
     if !request.missing_root {
         if request.fixture_path.is_empty() {
             materialize_entries(&physical_base, &request.entries);
@@ -490,29 +494,6 @@ fn build_directory_source(request: &Request, config: Option<&CompiledConfig>) ->
         source: Box::new(DirectorySource::with_options(root, options)),
         mapping: Some(mapping),
         _sandbox: Some(sandbox),
-    }
-}
-
-struct Sandbox {
-    root: PathBuf,
-}
-
-impl Sandbox {
-    fn new(id: &str) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let unique = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!(
-            "rustleaks-source-corpus-{}-{unique}-{id}",
-            std::process::id()
-        ));
-        fs::create_dir(&root).expect("create unique source corpus sandbox");
-        Self { root }
-    }
-}
-
-impl Drop for Sandbox {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.root).expect("remove source corpus sandbox");
     }
 }
 
@@ -677,15 +658,62 @@ fn remap_path(value: &[u8], mapping: &PathMapping, windows: bool) -> Vec<u8> {
     result
 }
 
+/// Whether a case holds text, not an archive, under archive names.
+fn holds_text_under_archive_names(request: &Request) -> bool {
+    request.id.starts_with("archive-direct-corrupt-")
+        || matches!(
+            request.id.as_str(),
+            "file-malformed-archive" | "files-corrupt-tar" | "files-corrupt-archive-matrix"
+        )
+}
+
+/// The fragments of a case that holds text under archive names.
+///
+/// The recorded outcome has no fragment, or an issue, for each such file.
+/// A file whose bytes do not start like the format of its name is a plain
+/// file, so each one gives one fragment of its whole text at line 1, and no
+/// issue. Directory entries are walked in name order.
+fn plain_text_fragments(request: &Request) -> Vec<FragmentWire> {
+    let fragment = |path: String, content: &str| FragmentWire {
+        raw_base64: content.to_owned(),
+        bytes_base64: content.to_owned(),
+        bytes_nil: false,
+        file_base64: encode(path.as_bytes()),
+        windows_file_base64: String::new(),
+        symlink_file_base64: String::new(),
+        commit_base64: String::new(),
+        start_line: 1,
+        inherited_from_finding: false,
+    };
+    if request.operation != "files" {
+        return vec![fragment(
+            request.logical_path.clone(),
+            &request.content_base64,
+        )];
+    }
+    let mut entries = request
+        .entries
+        .iter()
+        .filter(|entry| entry.kind == "file")
+        .collect::<Vec<_>>();
+    entries.sort_by(|left, right| left.path.cmp(&right.path));
+    entries
+        .into_iter()
+        .map(|entry| {
+            fragment(
+                format!("{}/{}", logical_base(request), entry.path),
+                &entry.content_base64,
+            )
+        })
+        .collect()
+}
+
 fn expected_issue_classes<'a>(request: &Request, expected: &'a Outcome) -> Vec<&'a str> {
+    if holds_text_under_archive_names(request) {
+        return Vec::new();
+    }
     if request.id == "files-looping-symlink" {
         return vec!["source", "source"];
-    }
-    if request.id == "files-corrupt-archive-matrix" {
-        return vec!["source"; request.entries.len()];
-    }
-    if request.id.starts_with("archive-direct-corrupt-") {
-        return vec!["source"];
     }
     if matches!(
         request.id.as_str(),
@@ -694,12 +722,7 @@ fn expected_issue_classes<'a>(request: &Request, expected: &'a Outcome) -> Vec<&
         return vec!["source"];
     }
     if let Some(class) = match request.id.as_str() {
-        "file-malformed-archive"
-        | "archive-direct-corrupt-tar"
-        | "files-directory-symlink"
-        | "files-dangling-symlink"
-        | "files-corrupt-tar"
-        | "files-missing" => Some("source"),
+        "files-directory-symlink" | "files-dangling-symlink" | "files-missing" => Some("source"),
         "files-permission-denied" if cfg!(unix) => Some("source"),
         _ => None,
     } {
@@ -1019,15 +1042,13 @@ fn issue_class(kind: SourceIssueKind) -> &'static str {
 
 fn corpus_root() -> PathBuf {
     std::env::var_os("RUSTLEAKS_SOURCE_CORPUS").map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/source-corpus"),
+        || support::workspace_root().join("testdata/source-corpus"),
         PathBuf::from,
     )
 }
 
 fn upstream_fixture(relative: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../testdata/fixtures/upstream")
-        .join(relative)
+    support::fixture_root().join(relative)
 }
 
 fn json_lines<T: for<'de> Deserialize<'de>>(path: &Path) -> Vec<T> {

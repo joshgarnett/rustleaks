@@ -2,10 +2,6 @@ name: Set up Rustleaks tools
 description: Configure the native Bazel platform and install the pinned tools.
 
 inputs:
-  rust-toolchain:
-    description: Rust toolchain to make active.
-    required: false
-    default: "1.95.0"
   rust-components:
     description: Comma-separated rustup components.
     required: false
@@ -18,6 +14,8 @@ inputs:
     description: Install the pinned Bazelisk version.
     required: false
     default: "true"
+  # No workflow sets this input: `cargo xtask pins check` reads its default,
+  # and the workflow policy compares it with the nightly of xtask.
   nightly-toolchain:
     description: Pinned nightly Rust toolchain for fuzzing, Miri and the public API check.
     required: false
@@ -61,19 +59,22 @@ runs:
         printf 'build --platforms=%s\nbuild --host_platform=%s\n' \
           "${native_platform}" "${native_platform}" > "${HOME}/.bazelrc"
 
+    # The channel of the rust-toolchain.toml beside this action.
     - name: Install Rust toolchain
       shell: bash
+      working-directory: ${{ github.action_path }}/../../..
       env:
-        RUST_TOOLCHAIN: ${{ inputs.rust-toolchain }}
         RUST_COMPONENTS: ${{ inputs.rust-components }}
       run: |
         set -euo pipefail
-        arguments=(toolchain install "${RUST_TOOLCHAIN}" --profile minimal)
+        channel="$(tr -d '\r' < rust-toolchain.toml | sed -n 's/^channel = "\([0-9.]*\)"$/\1/p')"
+        [[ "${channel}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        arguments=(toolchain install "${channel}" --profile minimal)
         if [[ -n "${RUST_COMPONENTS}" ]]; then
           arguments+=(--component "${RUST_COMPONENTS}")
         fi
         rustup "${arguments[@]}"
-        rustup default "${RUST_TOOLCHAIN}"
+        rustup default "${channel}"
         rustc -vV
         cargo -vV
 
@@ -96,7 +97,7 @@ runs:
         set -euo pipefail
         rustup toolchain install "${NIGHTLY}" --profile minimal --component llvm-tools-preview
         cargo +"${NIGHTLY}" install cargo-fuzz --locked --version 0.13.2
-        for package in rustleaks-core rustleaks-sources rustleaks-report; do
+        for package in rustleaks-core rustleaks-sources rustleaks-report rustleaks-ffi; do
           cargo +"${NIGHTLY}" fetch --locked --manifest-path "crates/${package}/fuzz/Cargo.toml"
         done
 

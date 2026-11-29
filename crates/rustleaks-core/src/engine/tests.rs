@@ -7,7 +7,6 @@ use serde_json::Value;
 
 use super::*;
 use crate::config::ConfigLoader;
-use crate::go_unicode::lowercase_bytes_keeping_ascii;
 
 fn engine(config: &str) -> Engine {
     Engine::builder(ConfigLoader::new().load_toml(config).unwrap())
@@ -454,7 +453,7 @@ keywords = ["gamma"]
 
 #[test]
 fn extended_base64_options_preserve_defaults_and_decoded_byte_admission() {
-    use crate::Base64Mode;
+    use crate::model::Base64Mode;
 
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Base64Mode>();
@@ -2306,11 +2305,10 @@ fn cancelled_overlap_filter_keeps_a_replaced_finding_whose_keeper_is_cut_off() {
 /// automaton.
 fn prefilter_native_words(engine: &Engine, raw: &[u8]) -> Option<Box<[u64]>> {
     let mut words = engine.empty_native_words()?;
-    let lowered = lowercase_bytes_keeping_ascii(raw);
-    if !lowered.kept_ascii {
+    let mut lowered = Vec::new();
+    if !lowercase_into(raw, &mut lowered).kept_ascii {
         return None;
     }
-    let lowered = lowered.bytes;
     for found in engine
         .prefilter
         .as_ref()

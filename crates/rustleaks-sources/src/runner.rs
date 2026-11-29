@@ -1059,14 +1059,9 @@ fn finish_run(
     batches.sort_unstable_by_key(|fragment| fragment.sequence);
     let mut session = ScanSession::new(policy.clone());
     for FragmentBatch { batch, .. } in batches {
-        if let Err(error) = session.merge(batch) {
-            issues.push(SourceIssue::new(
-                SourceStage::Worker,
-                SourceIssueKind::Limit,
-                None,
-                error.to_string(),
-            ));
-        }
+        session
+            .merge(batch)
+            .expect("every batch comes from the session policy");
     }
     if worker_panicked {
         issues.push(SourceIssue::new(
@@ -1124,10 +1119,6 @@ impl Default for SourceRunner {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Condvar};
-    use std::time::Duration;
-
     use rustleaks_core::config::ConfigLoader;
     use rustleaks_core::session::Baseline;
 

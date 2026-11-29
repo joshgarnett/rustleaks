@@ -1,4 +1,4 @@
-use super::boundaries::{Layout, Mutation, boundary, partition};
+use super::boundaries::{Layout, Mutation, boundary};
 use super::density::{Density, decoded, dense};
 use super::*;
 
@@ -93,7 +93,6 @@ fn serialized_manifest_verification_reads_literal_bytes_and_detects_tampering() 
         dense(32768, Density::Alternating, false, true),
         decoded(16, 2, false, true),
         decoded(16, 1, true, false),
-        connections::connection("libpq-keyword", "literal", 27),
     ] {
         let manifest = fixture.manifest();
         verification::verify_bytes(&fixture.input, &manifest).unwrap();
@@ -213,53 +212,17 @@ fn verifier_rejects_split_identity_geometry_and_timing_metadata_forgery() {
     assert!(verification::verify_bytes(&fixture.input, &manifest).is_err());
 }
 
-#[test]
-fn verifier_rejects_overlapping_truncated_wrong_size_and_false_complete_read_schedules() {
-    boundaries::generate_partitions(&mut |fixture| {
-        let manifest = fixture.manifest();
-        verification::verify_bytes(&fixture.input, &manifest)?;
-        let mut overlap = manifest.clone();
-        overlap["details"]["reader_schedules"][0]["partitions"][1]["start"] = json!(0);
-        assert!(verification::verify_bytes(&fixture.input, &overlap).is_err());
-        let mut truncated = manifest.clone();
-        assert!(
-            truncated["details"]["reader_schedules"][0]["partitions"]
-                .as_array_mut()
-                .unwrap()
-                .pop()
-                .is_some()
-        );
-        assert!(verification::verify_bytes(&fixture.input, &truncated).is_err());
-        let mut wrong_size = manifest.clone();
-        wrong_size["details"]["reader_schedules"][2]["partitions"][0]["end"] = json!(6);
-        assert!(verification::verify_bytes(&fixture.input, &wrong_size).is_err());
-        let mut zero_read = manifest.clone();
-        zero_read["details"]["reader_schedules"][0]["cyclic_successful_read_sizes"][0] = json!(0);
-        assert!(verification::verify_bytes(&fixture.input, &zero_read).is_err());
-        let mut false_complete = manifest.clone();
-        false_complete["details"]["error_schedules"][2]["expected_status"] = json!("complete");
-        assert!(verification::verify_bytes(&fixture.input, &false_complete).is_err());
-        Ok(())
-    })
-    .unwrap();
-}
-
 fn density_inventory_control() -> Value {
     inventory_control("density")
 }
 
 fn inventory_control(family: &str) -> Value {
-    let (logical, distinct, schedules) = verification_domain::counts(family).unwrap();
+    let (logical, distinct) = verification_domain::counts(family).unwrap();
     let cases = verification_domain::required_cases(family)
         .unwrap()
         .iter()
         .map(|(id, spec)| {
             let identity = match spec {
-                verification_domain::Spec::Connection {
-                    class: "public-url",
-                    ..
-                } => "public-url".to_owned(),
-                verification_domain::Spec::Connection { class: "prose", .. } => "prose".to_owned(),
                 verification_domain::Spec::Decoded { count: 1, .. } => {
                     id.replace("repeated", "unique")
                 }
@@ -279,7 +242,7 @@ fn inventory_control(family: &str) -> Value {
         "development_seed": DEVELOPMENT_SEED,
         "alphabet": String::from_utf8_lossy(ALPHABET),
         "seed_recipe": "SHA256(seed || NUL || family || NUL || development || NUL || decimal-ordinal || NUL || decimal-counter); reject bytes >= 248; map accepted bytes modulo 62",
-        "logical_case_count": logical, "distinct_input_count": distinct, "reader_schedule_expectations": schedules,
+        "logical_case_count": logical, "distinct_input_count": distinct,
         "scanners_invoked": false, "measurements_run": false, "construction_only": true,
         "input_scope": "each inputs/<case>/ directory independently; never scan the bundle root or answers",
         "cases": cases,
@@ -287,10 +250,10 @@ fn inventory_control(family: &str) -> Value {
 }
 
 #[test]
-fn verifier_rejects_absent_nullable_oracle_fields_and_changed_policy_contracts() {
-    let connection = connections::connection("uri-userinfo", "literal", 0);
-    let manifest = connection.manifest();
-    verification::verify_bytes(&connection.input, &manifest).unwrap();
+fn verifier_rejects_absent_oracle_fields_and_changed_policy_contracts() {
+    let fixture = boundary(4096, 20, false, Mutation::Positive, Layout::NoLf);
+    let manifest = fixture.manifest();
+    verification::verify_bytes(&fixture.input, &manifest).unwrap();
     for key in [
         "expected_canonical_family",
         "expected_occurrences",
@@ -300,13 +263,13 @@ fn verifier_rejects_absent_nullable_oracle_fields_and_changed_policy_contracts()
         let mut missing = manifest.clone();
         assert!(missing.as_object_mut().unwrap().remove(key).is_some());
         assert!(
-            verification::verify_bytes(&connection.input, &missing).is_err(),
+            verification::verify_bytes(&fixture.input, &missing).is_err(),
             "{key}"
         );
     }
     let mut changed_identity = manifest.clone();
     changed_identity["rule_identity_contract"] = json!("ignore-native-rule-identifiers");
-    assert!(verification::verify_bytes(&connection.input, &changed_identity).is_err());
+    assert!(verification::verify_bytes(&fixture.input, &changed_identity).is_err());
     let mut missing_identity = manifest;
     assert!(
         missing_identity
@@ -315,7 +278,7 @@ fn verifier_rejects_absent_nullable_oracle_fields_and_changed_policy_contracts()
             .remove("rule_identity_contract")
             .is_some()
     );
-    assert!(verification::verify_bytes(&connection.input, &missing_identity).is_err());
+    assert!(verification::verify_bytes(&fixture.input, &missing_identity).is_err());
 
     let fixture = decoded(16, 1, false, true);
     let mut missing_span = fixture.manifest();
@@ -337,7 +300,7 @@ fn verifier_rejects_absent_nullable_oracle_fields_and_changed_policy_contracts()
     );
     assert!(verification::verify_bytes(&fixture.input, &missing_reason).is_err());
 
-    let inventory = inventory_control("connections");
+    let inventory = inventory_control("decoded-carrier");
     verification::verify_inventory(&inventory).unwrap();
     let mut missing_count = inventory.clone();
     assert!(
@@ -415,7 +378,6 @@ fn independent_seed_stream_matches_declared_domains_and_pair_gate_rejects_nonsep
         ("boundary", 409_620, 36),
         ("density", 15, 36),
         ("single-carrier", 16, 36),
-        ("connection-password", 27, 24),
     ] {
         assert_eq!(
             verification_seed::value(family, ordinal, length),
@@ -472,13 +434,11 @@ fn verifier_rejects_self_consistent_missing_empty_unknown_and_subset_family_inve
 }
 
 #[test]
-fn independent_domain_counts_logical_cases_distinct_inputs_and_schedule_expectations_separately() {
-    for (family, logical, distinct, schedules) in [
-        ("boundaries", 1908, 1908, 0),
-        ("density", 48, 48, 0),
-        ("decoded-carrier", 32, 28, 0),
-        ("connections", 36, 30, 0),
-        ("partitions", 2, 2, 16),
+fn independent_domain_counts_logical_cases_and_distinct_inputs_separately() {
+    for (family, logical, distinct) in [
+        ("boundaries", 1908, 1908),
+        ("density", 48, 48),
+        ("decoded-carrier", 32, 28),
     ] {
         assert_eq!(
             verification_domain::required_cases(family).unwrap().len(),
@@ -486,7 +446,7 @@ fn independent_domain_counts_logical_cases_distinct_inputs_and_schedule_expectat
         );
         assert_eq!(
             verification_domain::counts(family).unwrap(),
-            (logical, distinct, schedules)
+            (logical, distinct)
         );
     }
     let boundaries = verification_domain::required_cases("boundaries").unwrap();
@@ -593,197 +553,6 @@ fn report_growth_caps_are_construction_only_and_keep_large_cases_visible() {
     assert!(dense(131_072, Density::Positive, false, true).timing_eligible);
     assert!(decoded(256, 2, false, true).timing_eligible);
     assert!(!decoded(4096, 2, false, true).timing_eligible);
-}
-
-#[test]
-fn reader_partitions_cover_each_byte_once_and_preserve_boundary_tokens() {
-    for encoded in [false, true] {
-        let fixture = boundary(
-            4096,
-            if encoded { 55 } else { 20 },
-            encoded,
-            Mutation::Positive,
-            Layout::NoLf,
-        );
-        for schedule in [&[1][..], &[2], &[7], &[4096], &[1, 3, 2, 7, 31, 64, 5]] {
-            let ranges = partition(fixture.input.len(), schedule);
-            assert_eq!(ranges.first().unwrap().start, 0);
-            assert_eq!(ranges.last().unwrap().end, fixture.input.len());
-            assert!(ranges.windows(2).all(|pair| pair[0].end == pair[1].start));
-            let reconstructed = ranges
-                .into_iter()
-                .flat_map(|range| fixture.input[range].to_vec())
-                .collect::<Vec<_>>();
-            assert_eq!(reconstructed, fixture.input);
-        }
-    }
-    assert!(partition(0, &[1, 7]).is_empty());
-}
-
-#[test]
-fn connection_spans_are_literal_and_policy_decisions_are_not_fabricated() {
-    let mut count = 0;
-    connections::generate(&mut |fixture| {
-        fixture.validate_construction()?;
-        let manifest = fixture.manifest();
-        assert_eq!(
-            manifest["result_requirement"],
-            "policy-review-required-before-scoring"
-        );
-        assert!(!fixture.timing_eligible);
-        assert!(manifest["expected_occurrences"].is_null());
-        for plant in &fixture.plants {
-            assert_eq!(&fixture.input[plant.span.clone()], plant.value);
-            assert_eq!(plant.carrier.start, 0);
-            assert_eq!(plant.carrier.end + 1, fixture.input.len());
-        }
-        count += 1;
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(count, 36);
-}
-
-#[test]
-fn connection_percent_semantics_distinguish_uri_encoding_from_literal_property_bytes() {
-    for (form, ordinal, syntax, differs) in [
-        ("uri-userinfo", 1, "uri-percent-encoded", true),
-        ("jdbc-query", 10, "uri-percent-encoded", true),
-        ("odbc-properties", 19, "literal-percent-containing", false),
-        ("libpq-keyword", 28, "literal-percent-containing", false),
-    ] {
-        let fixture = connections::connection(form, "percent-encoded", ordinal);
-        let manifest = fixture.manifest();
-        verification::verify_bytes(&fixture.input, &manifest).unwrap();
-        let source = &fixture.plants[0].value;
-        let recipe = verification_seed::connection_value(form, "percent-encoded").unwrap();
-        assert_eq!(source.len(), 26);
-        assert_eq!(source[0], b'%');
-        assert_eq!(manifest["details"]["value_syntax"], syntax);
-        assert_eq!(
-            manifest["details"]["wire_value_differs_from_semantic_password"],
-            differs
-        );
-        assert_eq!(
-            manifest["details"]["generated_password_sha256"],
-            sha256_bytes(&recipe)
-        );
-        assert_eq!(
-            manifest["details"]["source_password_sha256"],
-            sha256_bytes(source)
-        );
-        let semantic = if differs {
-            recipe.as_slice()
-        } else {
-            source.as_slice()
-        };
-        assert_eq!(
-            manifest["details"]["semantic_password_sha256"],
-            sha256_bytes(semantic)
-        );
-        assert_eq!(
-            manifest["details"]["source_password_sha256"]
-                != manifest["details"]["semantic_password_sha256"],
-            differs
-        );
-        assert_eq!(
-            &fixture.input[fixture.plants[0].span.clone()],
-            source.as_slice()
-        );
-
-        let mut wrong_flag = manifest.clone();
-        wrong_flag["details"]["wire_value_differs_from_semantic_password"] = json!(!differs);
-        assert!(verification::verify_bytes(&fixture.input, &wrong_flag).is_err());
-        let mut wrong_semantics = manifest.clone();
-        wrong_semantics["details"]["semantic_password_sha256"] = json!(sha256_bytes(if differs {
-            source.as_slice()
-        } else {
-            recipe.as_slice()
-        }));
-        assert!(verification::verify_bytes(&fixture.input, &wrong_semantics).is_err());
-        let mut wrong_syntax = manifest.clone();
-        wrong_syntax["details"]["value_syntax"] = json!(if differs {
-            "literal-percent-containing"
-        } else {
-            "uri-percent-encoded"
-        });
-        assert!(verification::verify_bytes(&fixture.input, &wrong_syntax).is_err());
-    }
-}
-
-#[test]
-fn connection_negatives_have_no_password_semantics_and_preserve_malformed_literal_evidence() {
-    connections::generate(&mut |fixture| {
-        let manifest = fixture.manifest();
-        verification::verify_bytes(&fixture.input, &manifest)?;
-        let details = &manifest["details"];
-        let form = details["form"].as_str().unwrap();
-        let class = details["class"].as_str().unwrap();
-        let recipe = verification_seed::connection_value(form, class)?;
-        assert_eq!(details["generated_password_bytes"], 24);
-        assert_eq!(details["generated_password_sha256"], sha256_bytes(&recipe));
-        assert!(details.get("password_sha256").is_none());
-        assert!(details.get("literal_password_bytes").is_none());
-        if class == "literal" {
-            assert_eq!(details["value_syntax"], "literal");
-            assert_eq!(details["wire_value_differs_from_semantic_password"], false);
-            assert_eq!(
-                details["source_password_sha256"],
-                details["semantic_password_sha256"]
-            );
-            assert_eq!(
-                details["semantic_password_sha256"],
-                details["generated_password_sha256"]
-            );
-        } else if class != "percent-encoded" {
-            assert!(fixture.plants.is_empty());
-            for name in [
-                "value_syntax",
-                "wire_value_differs_from_semantic_password",
-                "source_password_sha256",
-                "semantic_password_sha256",
-            ] {
-                assert_eq!(details.get(name), Some(&Value::Null));
-                let mut missing = manifest.clone();
-                assert!(
-                    missing["details"]
-                        .as_object_mut()
-                        .unwrap()
-                        .remove(name)
-                        .is_some()
-                );
-                assert!(
-                    verification::verify_bytes(&fixture.input, &missing).is_err(),
-                    "{form}/{class}/{name}"
-                );
-            }
-            for name in ["source_password_sha256", "semantic_password_sha256"] {
-                let mut false_value = manifest.clone();
-                false_value["details"][name] = json!(sha256_bytes(&recipe));
-                assert!(verification::verify_bytes(&fixture.input, &false_value).is_err());
-            }
-        }
-        if class == "malformed-delimiter" {
-            let retained = &details["retained_literal"];
-            let span = verification::range(&retained["source_bytes"], fixture.input.len())?;
-            assert_eq!(&fixture.input[span], recipe.as_slice());
-            assert_eq!(retained["value_sha256"], sha256_bytes(&recipe));
-            assert_eq!(
-                retained["role"],
-                "generated-literal-outside-declared-password-slot"
-            );
-            let mut false_slot = manifest.clone();
-            false_slot["details"]["retained_literal"]["role"] = json!("structural-password");
-            assert!(verification::verify_bytes(&fixture.input, &false_slot).is_err());
-        } else {
-            assert_eq!(details.get("retained_literal"), Some(&Value::Null));
-        }
-        let mut obsolete = manifest.clone();
-        obsolete["details"]["password_sha256"] = json!(sha256_bytes(&recipe));
-        assert!(verification::verify_bytes(&fixture.input, &obsolete).is_err());
-        Ok(())
-    })
-    .unwrap();
 }
 
 #[test]

@@ -14,8 +14,10 @@ name: Publish npm Packages
 #
 # Both publish jobs run in the protected release environment, so each
 # waits for its own approval there. A pre-release is published with the
-# dist-tag next, so that latest never names an alpha. A published npm
-# version is never replaced. A publish job skips a tarball that the
+# dist-tag next, so that latest never names an alpha, and a stable
+# back-port with latest-MAJOR.MINOR, so that latest never moves back. A
+# published npm version is never replaced. A publish job checks all its
+# packages before it publishes the first one, and skips a tarball that the
 # registry already lists with the tested integrity, so "Re-run failed
 # jobs" is safe after a partial publish.
 
@@ -57,7 +59,7 @@ jobs:
       actions: read
       contents: read
     outputs:
-      tag: ${{ steps.version.outputs.tag }}
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,7 +68,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Require the current protected branch version
-        id: version
         env:
           CANDIDATE: ${{ inputs.candidate }}
           EXPECTED_VERSION: ${{ inputs.version }}
@@ -85,14 +86,6 @@ jobs:
           test -z "${status}"
           cargo_version="$(python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["workspace"]["package"]["version"])' Cargo.toml)"
           test "${cargo_version}" = "${EXPECTED_VERSION}"
-          # A pre-release goes to the dist-tag next, so that npm install
-          # rustleaks never gives an alpha.
-          if [[ "${EXPECTED_VERSION}" = *-* ]]; then
-            tag=next
-          else
-            tag=latest
-          fi
-          printf 'tag=%s\n' "${tag}" >> "${GITHUB_OUTPUT}"
       - name: Require the GitHub release of this commit
         env:
           CANDIDATE: ${{ inputs.candidate }}
@@ -144,13 +137,50 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
           test "$(find "${packages}/npm" -type f | wc -l)" = 9
           test -f "${packages}/npm/rustleaks-${EXPECTED_VERSION}.tgz"
           for suffix in darwin-arm64 darwin-x64 linux-arm64-gnu linux-arm64-musl linux-x64-gnu linux-x64-musl \
             win32-arm64-msvc win32-x64-msvc; do
             test -f "${packages}/npm/rustleaks-binding-${suffix}-${EXPECTED_VERSION}.tgz"
           done
+      # The dist-tag from the document of the root package. Each publish
+      # job derives it again from the document of each package and stops
+      # when the two differ.
+      - name: Choose the dist-tag
+        id: tag
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          name=rustleaks
+          document="${RUNNER_TEMP}/document.json"
+          rm -f "${document}"
+          curl --fail --silent --show-error --globoff --connect-timeout 20 --max-time 120 \
+            --header 'Accept: application/json' --output "${document}" \
+            "https://registry.npmjs.org/${name/\//%2f}"
+          # The dist-tag: next for a pre-release. A stable version gets latest
+          # only when it is not older than the version that latest names, so a
+          # back-port never moves latest back: it gets latest-MAJOR.MINOR.
+          if [[ "${EXPECTED_VERSION}" = *-* ]]; then
+            tag=next
+          else
+            latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
+            if ! [[ "${latest}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              printf '%s: dist-tag latest names %s, not a stable version\n' "${name}" \
+                "$(printf '%s' "${latest}" | LC_ALL=C tr -c '[:print:]' '?')" >&2
+              exit 1
+            fi
+            newest="$(printf '%s\n' "${latest}" "${EXPECTED_VERSION}" | sort -V | tail -n 1)"
+            if [[ "${newest}" = "${EXPECTED_VERSION}" ]]; then
+              tag=latest
+            else
+              tag="latest-${EXPECTED_VERSION%.*}"
+            fi
+          fi
+          printf 'tag=%s\n' "${tag}" >> "${GITHUB_OUTPUT}"
 
   publish-platforms:
     name: Publish the eight platform packages
@@ -169,6 +199,20 @@ jobs:
     # this job. It checks out no Rustleaks code and runs no setup action, so
     # no build code shares the runner with the identity token.
     steps:
+      # The release checks of the check job again, after the approval and on
+      # a rerun.
+      - name: Require the GitHub release of this commit again
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.draft' <<<"${release_json}")" = false
+          ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.object.type' <<<"${ref_json}")" = commit
+          test "$(jq -r '.object.sha' <<<"${ref_json}")" = "${CANDIDATE}"
       - name: Download and check the dry run tarballs
         env:
           CANDIDATE: ${{ inputs.candidate }}
@@ -187,7 +231,9 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
       - name: Install the pinned Node
         run: |
           set -euo pipefail
@@ -215,6 +261,9 @@ jobs:
           done
           node="${RUNNER_TEMP}/node/bin/node"
           npm_cli="${RUNNER_TEMP}/node/lib/node_modules/npm/bin/npm-cli.js"
+          # Every package is checked before the first one is published, so
+          # a package that fails a check leaves all of them unpublished.
+          publish=()
           for name in "${names[@]}"; do
             file="${name#@}"
             tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
@@ -225,9 +274,33 @@ jobs:
             # version that a run before this one published with the tested
             # bytes is skipped; one with other bytes stops the run.
             document="${RUNNER_TEMP}/document.json"
+            rm -f "${document}"
             curl --fail --silent --show-error --globoff --connect-timeout 20 --max-time 120 \
               --header 'Accept: application/json' --output "${document}" \
               "https://registry.npmjs.org/${name/\//%2f}"
+            # The dist-tag: next for a pre-release. A stable version gets latest
+            # only when it is not older than the version that latest names, so a
+            # back-port never moves latest back: it gets latest-MAJOR.MINOR.
+            if [[ "${EXPECTED_VERSION}" = *-* ]]; then
+              tag=next
+            else
+              latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
+              if ! [[ "${latest}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                printf '%s: dist-tag latest names %s, not a stable version\n' "${name}" \
+                  "$(printf '%s' "${latest}" | LC_ALL=C tr -c '[:print:]' '?')" >&2
+                exit 1
+              fi
+              newest="$(printf '%s\n' "${latest}" "${EXPECTED_VERSION}" | sort -V | tail -n 1)"
+              if [[ "${newest}" = "${EXPECTED_VERSION}" ]]; then
+                tag=latest
+              else
+                tag="latest-${EXPECTED_VERSION%.*}"
+              fi
+            fi
+            if [[ "${tag}" != "${TAG}" ]]; then
+              printf '%s: the registry gives the dist-tag %s, the check job gave %s\n' "${name}" "${tag}" "${TAG}" >&2
+              exit 1
+            fi
             published="$(jq -r --arg version "${EXPECTED_VERSION}" '.versions[$version].dist.integrity // ""' "${document}")"
             if [[ "${published}" = "${integrity}" ]]; then
               printf '%s@%s was published already, with the tested integrity %s\n' \
@@ -239,6 +312,12 @@ jobs:
                 "$(printf '%s' "${published}" | LC_ALL=C tr -c '[:print:]' '?')" "${integrity}" >&2
               exit 1
             fi
+            publish+=("${name}")
+          done
+          for name in "${publish[@]}"; do
+            file="${name#@}"
+            tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
+            integrity="sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 -w 0)"
             "${node}" "${npm_cli}" publish --tag "${TAG}" --access public --provenance \
               --registry https://registry.npmjs.org/ "${tarball}"
             printf 'npm publish %s@%s with the dist-tag %s: integrity %s\n' \
@@ -283,7 +362,9 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
           tarballs=("${packages}"/npm/rustleaks-binding-*-"${EXPECTED_VERSION}".tgz)
           test "${#tarballs[@]}" = 8
           bash release/node/verify_public.sh "${EXPECTED_VERSION}" "${TAG}" "${tarballs[@]}"
@@ -308,6 +389,20 @@ jobs:
     # this job. It checks out no Rustleaks code and runs no setup action, so
     # no build code shares the runner with the identity token.
     steps:
+      # The release checks of the check job again, after the approval and on
+      # a rerun.
+      - name: Require the GitHub release of this commit again
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.draft' <<<"${release_json}")" = false
+          ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.object.type' <<<"${ref_json}")" = commit
+          test "$(jq -r '.object.sha' <<<"${ref_json}")" = "${CANDIDATE}"
       - name: Download and check the dry run tarballs
         env:
           CANDIDATE: ${{ inputs.candidate }}
@@ -326,7 +421,9 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
       - name: Install the pinned Node
         run: |
           set -euo pipefail
@@ -350,6 +447,9 @@ jobs:
           names=(rustleaks)
           node="${RUNNER_TEMP}/node/bin/node"
           npm_cli="${RUNNER_TEMP}/node/lib/node_modules/npm/bin/npm-cli.js"
+          # Every package is checked before the first one is published, so
+          # a package that fails a check leaves all of them unpublished.
+          publish=()
           for name in "${names[@]}"; do
             file="${name#@}"
             tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
@@ -360,9 +460,33 @@ jobs:
             # version that a run before this one published with the tested
             # bytes is skipped; one with other bytes stops the run.
             document="${RUNNER_TEMP}/document.json"
+            rm -f "${document}"
             curl --fail --silent --show-error --globoff --connect-timeout 20 --max-time 120 \
               --header 'Accept: application/json' --output "${document}" \
               "https://registry.npmjs.org/${name/\//%2f}"
+            # The dist-tag: next for a pre-release. A stable version gets latest
+            # only when it is not older than the version that latest names, so a
+            # back-port never moves latest back: it gets latest-MAJOR.MINOR.
+            if [[ "${EXPECTED_VERSION}" = *-* ]]; then
+              tag=next
+            else
+              latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
+              if ! [[ "${latest}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                printf '%s: dist-tag latest names %s, not a stable version\n' "${name}" \
+                  "$(printf '%s' "${latest}" | LC_ALL=C tr -c '[:print:]' '?')" >&2
+                exit 1
+              fi
+              newest="$(printf '%s\n' "${latest}" "${EXPECTED_VERSION}" | sort -V | tail -n 1)"
+              if [[ "${newest}" = "${EXPECTED_VERSION}" ]]; then
+                tag=latest
+              else
+                tag="latest-${EXPECTED_VERSION%.*}"
+              fi
+            fi
+            if [[ "${tag}" != "${TAG}" ]]; then
+              printf '%s: the registry gives the dist-tag %s, the check job gave %s\n' "${name}" "${tag}" "${TAG}" >&2
+              exit 1
+            fi
             published="$(jq -r --arg version "${EXPECTED_VERSION}" '.versions[$version].dist.integrity // ""' "${document}")"
             if [[ "${published}" = "${integrity}" ]]; then
               printf '%s@%s was published already, with the tested integrity %s\n' \
@@ -374,6 +498,12 @@ jobs:
                 "$(printf '%s' "${published}" | LC_ALL=C tr -c '[:print:]' '?')" "${integrity}" >&2
               exit 1
             fi
+            publish+=("${name}")
+          done
+          for name in "${publish[@]}"; do
+            file="${name#@}"
+            tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
+            integrity="sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 -w 0)"
             "${node}" "${npm_cli}" publish --tag "${TAG}" --access public --provenance \
               --registry https://registry.npmjs.org/ "${tarball}"
             printf 'npm publish %s@%s with the dist-tag %s: integrity %s\n' \
@@ -417,7 +547,9 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}"
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
           tarballs=("${packages}"/npm/rustleaks-binding-*-"${EXPECTED_VERSION}".tgz)
           test "${#tarballs[@]}" = 8
           tarballs+=("${packages}/npm/rustleaks-${EXPECTED_VERSION}.tgz")

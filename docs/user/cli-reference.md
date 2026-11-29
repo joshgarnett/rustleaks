@@ -135,8 +135,9 @@ Images, audio and video files are scanned. The check looks only at the
 first bytes, so a text file that happens to start like one of these formats,
 for example with `%!` or `MZ`, is skipped too. The same check applies to
 each file inside an archive and to standard input. With
-`--max-archive-depth` above 0, a file whose name marks it as an archive is
-opened instead. See [Archives](configuration.md#archives).
+`--max-archive-depth` above 0, a file whose name marks it as an archive, and
+whose content starts like that format, is opened instead. See
+[Archives](configuration.md#archives).
 
 #### Git metadata
 
@@ -361,7 +362,7 @@ the exact rules.
 | 0 | The scan finished and found nothing. `help`, `version` and `completion` also exit with 0. |
 | 1 | The scan found secrets (change this value with `--exit-code`), or an error happened without `--complete-profile`. |
 | 2 | A scan with `--complete-profile` was not complete. With a profile, errors during the scan exit with 2. See [Complete scanning](complete-scanning.md). |
-| 126 | The command line has an unknown long flag, such as `--nope`. |
+| 126 | The command line has an unknown long flag, such as `--nope`, or a long flag that the command does not accept, such as `--staged` with `dir` or before `git`. |
 
 Errors that exit with 1 include a bad configuration, a Git error, `--timeout`,
 an unknown command, an unknown short flag, a missing or bad flag value, and

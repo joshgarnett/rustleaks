@@ -5,14 +5,13 @@
 //! explicit UTF-8 and lossy-display conversions.
 
 use std::borrow::{Borrow, Cow};
-use std::error::Error;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::str::Utf8Error;
 use std::sync::Arc;
 
-use serde::ser::{SerializeSeq, SerializeStruct};
+use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
 /// Owned, byte-preserving text.
@@ -217,21 +216,6 @@ impl Serialize for ByteText {
         S: Serializer,
     {
         serializer.serialize_str(&crate::go_unicode::utf8_lossy(self.as_bytes()))
-    }
-}
-
-struct ByteTextSlice<'a>(&'a [ByteText]);
-
-impl Serialize for ByteTextSlice<'_> {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut sequence = serializer.serialize_seq(Some(self.0.len()))?;
-        for value in self.0 {
-            sequence.serialize_element(value)?;
-        }
-        sequence.end()
     }
 }
 
@@ -512,18 +496,9 @@ impl Serialize for CommitMetadata {
 }
 
 /// Builder for [`CommitMetadata`].
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct CommitMetadataBuilder {
     metadata: CommitMetadata,
-}
-
-impl fmt::Debug for CommitMetadataBuilder {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("CommitMetadataBuilder")
-            .field("metadata", &self.metadata)
-            .finish()
-    }
 }
 
 impl CommitMetadataBuilder {
@@ -722,18 +697,9 @@ impl Serialize for Fragment {
 }
 
 /// Builder for [`Fragment`].
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct FragmentBuilder {
     fragment: Fragment,
-}
-
-impl fmt::Debug for FragmentBuilder {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("FragmentBuilder")
-            .field("fragment", &self.fragment)
-            .finish()
-    }
 }
 
 impl FragmentBuilder {
@@ -1180,8 +1146,7 @@ impl Finding {
         &self.link
     }
 
-    /// Returns a copy carrying a source-control link without exposing mutable
-    /// finding internals to orchestration layers.
+    /// Returns the finding with its source-control link set.
     #[must_use]
     pub fn with_link(mut self, value: impl Into<ByteText>) -> Self {
         self.link = value.into();
@@ -1554,7 +1519,7 @@ impl Serialize for Finding {
         state.serialize_field("Email", &self.email)?;
         state.serialize_field("Date", &self.date)?;
         state.serialize_field("Message", &self.message)?;
-        state.serialize_field("Tags", &ByteTextSlice(&self.tags))?;
+        state.serialize_field("Tags", &self.tags)?;
         state.serialize_field("Fingerprint", &self.fingerprint)?;
         if let Some(fragment) = &self.fragment {
             state.serialize_field("Fragment", fragment)?;
@@ -1811,6 +1776,7 @@ impl FindingBuilder {
 /// digit or special-character heuristic. Candidate discovery may decode a
 /// substring of a malformed carrier; this is not whole-carrier validation.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Base64Mode {
     /// Uses the Gitleaks base64 alphabets, padding rules and printable-byte
     /// filter.
@@ -1879,6 +1845,26 @@ impl ScanOptions {
     #[must_use]
     pub const fn honor_allow_markers(self) -> bool {
         self.honor_allow_markers
+    }
+
+    /// Returns every option as one ordered value. Two options are equal
+    /// exactly when their keys are equal.
+    pub(crate) const fn ordered_key(self) -> (u8, usize, Option<usize>, usize, bool) {
+        // Naming every field makes a new option a compile error here.
+        let Self {
+            base64_mode,
+            max_decode_depth,
+            max_target_bytes,
+            redaction_percent,
+            honor_allow_markers,
+        } = self;
+        (
+            base64_mode as u8,
+            max_decode_depth,
+            max_target_bytes,
+            redaction_percent,
+            honor_allow_markers,
+        )
     }
 }
 
@@ -1950,10 +1936,11 @@ impl ScanOptionsBuilder {
 }
 
 /// Structured errors produced while constructing core model values.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ModelError {
     /// A byte range's end precedes its start.
+    #[error("byte range end {end} precedes start {start}")]
     InvalidByteRange {
         /// Inclusive start offset.
         start: usize,
@@ -1961,6 +1948,7 @@ pub enum ModelError {
         end: usize,
     },
     /// Adding a range's start and length overflowed `usize`.
+    #[error("byte range start {start} plus length {len} overflows")]
     ByteRangeOverflow {
         /// Inclusive start offset.
         start: usize,
@@ -1968,6 +1956,7 @@ pub enum ModelError {
         len: usize,
     },
     /// A location's end line precedes its start line.
+    #[error("location end line {end} precedes start line {start}")]
     InvalidLineRange {
         /// Start line.
         start: usize,
@@ -1975,6 +1964,7 @@ pub enum ModelError {
         end: usize,
     },
     /// A single-line location's end column precedes its start column.
+    #[error("location end column {end} precedes start column {start}")]
     InvalidColumnRange {
         /// Start byte column.
         start: usize,
@@ -1982,6 +1972,7 @@ pub enum ModelError {
         end: usize,
     },
     /// A required builder field was not supplied.
+    #[error("{model} builder is missing required field `{field}`")]
     MissingField {
         /// Model being constructed.
         model: &'static str,
@@ -1989,40 +1980,6 @@ pub enum ModelError {
         field: &'static str,
     },
 }
-
-impl fmt::Display for ModelError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match *self {
-            Self::InvalidByteRange { start, end } => {
-                write!(formatter, "byte range end {end} precedes start {start}")
-            }
-            Self::ByteRangeOverflow { start, len } => {
-                write!(
-                    formatter,
-                    "byte range start {start} plus length {len} overflows"
-                )
-            }
-            Self::InvalidLineRange { start, end } => {
-                write!(
-                    formatter,
-                    "location end line {end} precedes start line {start}"
-                )
-            }
-            Self::InvalidColumnRange { start, end } => write!(
-                formatter,
-                "location end column {end} precedes start column {start}"
-            ),
-            Self::MissingField { model, field } => {
-                write!(
-                    formatter,
-                    "{model} builder is missing required field `{field}`"
-                )
-            }
-        }
-    }
-}
-
-impl Error for ModelError {}
 
 #[cfg(test)]
 mod shared_text_tests {

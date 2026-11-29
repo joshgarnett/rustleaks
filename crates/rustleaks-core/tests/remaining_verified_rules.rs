@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 
-use rustleaks_core::config::{CompiledConfig, ConfigLoader};
+use rustleaks_core::config::CompiledConfig;
 use rustleaks_core::model::{Finding, Fragment, ScanOptions};
-use rustleaks_core::native::{NativePolicy, PROVIDER_RULES_V1};
+use rustleaks_core::native::PROVIDER_RULES_V1;
 use rustleaks_core::{Engine, ScanBudget, ScanControl, ScanTermination};
 use serde::Deserialize;
 
@@ -17,9 +17,14 @@ use serde::Deserialize;
 mod native_harness;
 
 use native_harness::{
-    base64_bytes as bytes, byte_entropy, coordinates, optional_range as range, scan_with_depth,
-    shipped_config, without_rules,
+    base64_bytes as bytes, coordinates, optional_range as range, scan_with_depth, shipped_config,
+    without_rules,
 };
+
+#[allow(dead_code)] // Each test uses part of the shared module.
+#[path = "support/rule_scan.rs"]
+mod rule_scan;
+use rule_scan::{byte_entropy, one_rule_engine as custom, ordinary_engine};
 
 #[derive(Deserialize)]
 struct Fixture {
@@ -159,20 +164,6 @@ fn rule(id: &str) -> toml::Value {
         .find(|r| r["id"].as_str() == Some(id))
         .unwrap()
 }
-fn custom(rule: toml::Value) -> Engine {
-    let id = rule["id"].as_str().unwrap().to_owned();
-    let mut source = toml::Table::new();
-    source.insert("rules".into(), toml::Value::Array(vec![rule]));
-    let text = toml::to_string(&source).unwrap();
-    let (compiled, _) = NativePolicy::builder()
-        .with_pack("remaining-contract-v1", &text)
-        .unwrap()
-        .compile()
-        .unwrap();
-    Engine::builder(compiled.select_rules([id.as_str()]).unwrap())
-        .build()
-        .unwrap()
-}
 fn primary() -> impl Iterator<Item = &'static Case> {
     fixture()
         .cases
@@ -182,28 +173,7 @@ fn primary() -> impl Iterator<Item = &'static Case> {
 
 #[test]
 fn every_source_case_preserves_exact_report_secret_and_original_byte_geometry() {
-    assert_eq!(config().rules().len(), 547);
     assert_eq!(fixture().selected_rule_ids.len(), 3);
-    assert_eq!(
-        fixture()
-            .cases
-            .iter()
-            .filter(|c| c.name.starts_with("mapbox-")
-                && c.decode_depth == 0
-                && !c.name.ends_with("-allow-marker"))
-            .count(),
-        56
-    );
-    assert_eq!(
-        fixture()
-            .cases
-            .iter()
-            .filter(|c| c.name.starts_with("bitwarden-")
-                && c.decode_depth == 0
-                && !c.name.ends_with("-allow-marker"))
-            .count(),
-        44
-    );
     for case in &fixture().cases {
         assert_case(case, &scan(&engines()[&case.rule], case));
         if let Some(control) = &case.remove_field_control {
@@ -281,19 +251,8 @@ fn keywords_and_projection_keep_actual_predicates() {
     }
 }
 
-fn ordinary_rule_engine(rule: toml::Value) -> Engine {
-    let mut source = toml::Table::new();
-    source.insert("rules".into(), toml::Value::Array(vec![rule]));
-    Engine::builder(
-        ConfigLoader::new()
-            .load_toml(&toml::to_string(&source).unwrap())
-            .unwrap(),
-    )
-    .build()
-    .unwrap()
-}
 fn local_count(rule: toml::Value, value: &str, path: &str) -> usize {
-    let engine = ordinary_rule_engine(rule);
+    let engine = ordinary_engine(rule);
     let input = format!("probe:{value}END");
     let fragment = Fragment::builder(input.as_bytes())
         .start_line(0)

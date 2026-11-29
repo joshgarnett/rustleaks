@@ -389,11 +389,9 @@ them.
 
 - Do not change pinned commits or the generator to suit one tool. A change
   starts a new comparison and needs a new held-out set.
-- To change synthetic workloads, edit the generator, run
-  `just compare-workloads generate --cache DIR --write-manifest` at
-  full scale, and commit the new `synthetic.json`.
-- To update a fixture source, change its pin in `fixtures-matrix.json`, run
-  `matrix`, and update the expected counts.
+- To change a manifest, follow [Committed
+  inputs](comparison.md#committed-inputs): edit the pins or the generator,
+  rebuild the inputs in a cache, write the manifest and verify it.
 - `just compare-workloads self-test` checks the tools offline with tiny
   synthetic data, including a fetch from a local Git repository. Bazel runs it
   through the xtask unit tests.

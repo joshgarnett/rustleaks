@@ -91,8 +91,9 @@ interface Job {
 let warnedUnclosed = false;
 
 // A fallback for engines that are collected without close(): free the
-// native engine at once, and warn once per package instance. The native handle also
-// frees the engine when it is collected, so the warning is the main effect.
+// native engine at once, and warn once per package instance. The native
+// handle also frees the engine when it is collected, so the warning is the
+// main effect.
 const unclosed = new FinalizationRegistry<{ addon: Addon; handle: EngineHandle }>((held) => {
   try {
     held.addon.engineClose(held.handle).catch(() => undefined);
@@ -169,40 +170,35 @@ class RustleaksEngine implements Engine {
     return this.#rules;
   }
 
-  scanText(input: string, options?: ScanOptions): Promise<ScanResult> {
-    try {
-      if (!RustleaksEngine.#is(this)) {
-        throw new TypeError("scanText must be called on an engine");
-      }
-      if (typeof input !== "string") {
-        throw new TypeError(`scanText takes a string, not ${describe(input)}; use scanBytes for bytes`);
-      }
-      checkText("input", input);
-      const request = readScanOptions(options);
-      const size = Buffer.byteLength(input, "utf8");
-      return this.#submit(input, size, false, request);
-    } catch (error) {
-      return Promise.reject(error);
+  // The scan methods and createEngine are async, so they reject and never
+  // throw. Their bodies run synchronously up to the first await, so the
+  // options are read and the scan is submitted during the call.
+  async scanText(input: string, options?: ScanOptions): Promise<ScanResult> {
+    if (!RustleaksEngine.#is(this)) {
+      throw new TypeError("scanText must be called on an engine");
     }
+    if (typeof input !== "string") {
+      throw new TypeError(`scanText takes a string, not ${describe(input)}; use scanBytes for bytes`);
+    }
+    checkText("input", input);
+    const request = readScanOptions(options);
+    const size = Buffer.byteLength(input, "utf8");
+    return this.#submit(input, size, false, request);
   }
 
-  scanBytes(input: Uint8Array, options?: ScanOptions): Promise<ScanResult> {
-    try {
-      if (!RustleaksEngine.#is(this)) {
-        throw new TypeError("scanBytes must be called on an engine");
-      }
-      if (typeof input === "string") {
-        throw new TypeError("scanBytes takes a Uint8Array, not a string; use scanText for text");
-      }
-      checkBytes("input", input);
-      const request = readScanOptions(options);
-      // An option getter can detach the buffer, so check it again after the
-      // options and take the size from this check.
-      const size = checkBytes("input", input);
-      return this.#submit(input, size, true, request);
-    } catch (error) {
-      return Promise.reject(error);
+  async scanBytes(input: Uint8Array, options?: ScanOptions): Promise<ScanResult> {
+    if (!RustleaksEngine.#is(this)) {
+      throw new TypeError("scanBytes must be called on an engine");
     }
+    if (typeof input === "string") {
+      throw new TypeError("scanBytes takes a Uint8Array, not a string; use scanText for text");
+    }
+    checkBytes("input", input);
+    const request = readScanOptions(options);
+    // An option getter can detach the buffer, so check it again after the
+    // options and take the size from this check.
+    const size = checkBytes("input", input);
+    return this.#submit(input, size, true, request);
   }
 
   close(): Promise<void> {
@@ -326,8 +322,14 @@ class RustleaksEngine implements Engine {
     return new ScanTimeoutError(`the scan did not start within ${job.request.timeoutMs} ms`, { usage: ZERO_USAGE });
   }
 
-  #cancelledWaiting(job: Job): ScanCancelledError {
-    return new ScanCancelledError("the scan was cancelled while it waited for a worker", { usage: ZERO_USAGE, cause: job.request.signal?.reason });
+  // The error of a scan whose signal was aborted while it waited, or the
+  // value that the signal's reason getter threw.
+  #cancelledWaiting(job: Job): unknown {
+    try {
+      return new ScanCancelledError("the scan was cancelled while it waited for a worker", { usage: ZERO_USAGE, cause: job.request.signal?.reason });
+    } catch (error) {
+      return error;
+    }
   }
 
   #abort(job: Job): void {
@@ -369,8 +371,8 @@ class RustleaksEngine implements Engine {
   }
 
   // Starts a job on a worker, unless its signal was aborted while it
-  // waited. A signal whose aborted getter throws rejects its job with the
-  // thrown value, and the other jobs go on.
+  // waited. A signal whose aborted or reason getter throws rejects its job
+  // with the thrown value, and the other jobs go on.
   #run(job: Job): void {
     if (job.state === "waiting") {
       let aborted: boolean;
@@ -470,9 +472,10 @@ class RustleaksEngine implements Engine {
 Object.defineProperty(RustleaksEngine.prototype, Symbol.toStringTag, { value: "Engine" });
 
 /**
- * Builds an engine. Building prepares rule matchers and indexes, so build one engine and
- * reuse it. The build runs on Node's thread pool. The first call loads the
- * native addon; importing the package never does.
+ * Builds an engine. Building prepares rule matchers and indexes, so build
+ * one engine and reuse it. The build runs on Node's thread pool. The first
+ * call loads the native addon, and a call after a failed load tries again;
+ * importing the package never loads it.
  *
  * Rejects, and never throws, with: `TypeError` or `RangeError` for a bad
  * option; {@link TextEncodingError} for a `config` or rule ID with a lone
@@ -483,34 +486,23 @@ Object.defineProperty(RustleaksEngine.prototype, Symbol.toStringTag, { value: "E
  * @param options See {@link EngineOptions}. Default: every built-in rule
  *   and the defaults of each option.
  */
-export function createEngine(options?: EngineOptions): Promise<Engine> {
+export async function createEngine(options?: EngineOptions): Promise<Engine> {
+  const oldNode = unsupportedNode(process.versions.node);
+  if (oldNode !== undefined) {
+    throw oldNode;
+  }
+  const request = readEngineOptions(options);
+  const addon = loadAddon();
+  let handle: EngineHandle;
   try {
-    const oldNode = unsupportedNode(process.versions.node);
-    if (oldNode !== undefined) {
-      throw oldNode;
-    }
-    const request = readEngineOptions(options);
-    const addon = loadAddon();
-    let build: Promise<EngineHandle>;
-    try {
-      build = addon.engineNew(request.config, request.rules, request.slots);
-    } catch (failure) {
-      throw nativeError(failure);
-    }
-    return build.then(
-      (handle) => {
-        try {
-          return new RustleaksEngine(addon, handle, request.workers, request.maxQueuedBytes);
-        } catch (failure) {
-          addon.engineClose(handle).catch(() => undefined);
-          throw nativeError(failure);
-        }
-      },
-      (failure: unknown) => {
-        throw nativeError(failure);
-      },
-    );
-  } catch (error) {
-    return Promise.reject(error);
+    handle = await addon.engineNew(request.config, request.rules, request.slots);
+  } catch (failure) {
+    throw nativeError(failure);
+  }
+  try {
+    return new RustleaksEngine(addon, handle, request.workers, request.maxQueuedBytes);
+  } catch (failure) {
+    addon.engineClose(handle).catch(() => undefined);
+    throw nativeError(failure);
   }
 }

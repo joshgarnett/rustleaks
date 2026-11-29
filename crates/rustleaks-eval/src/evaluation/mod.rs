@@ -13,9 +13,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use rustleaks_core::config::{
-    ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_BYTES, DEFAULT_CONFIG_SHA256,
-};
+use rustleaks_core::config::{ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_SHA256};
 use rustleaks_core::model::{Fragment, ScanOptions};
 use rustleaks_core::native::{CONNECTION_RULES_V1, EXTRA_RULES_V1, PROVIDER_RULES_V1};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
@@ -82,7 +80,6 @@ struct Report {
 /// # Errors
 /// Returns an error if generated labels violate the schema or JSON cannot be encoded.
 pub fn generated_corpus() -> Result<Vec<u8>, String> {
-    verify_config_bytes(DEFAULT_CONFIG_BYTES)?;
     let corpus = generator::corpus();
     model::validate(&corpus)?;
     json(&corpus)
@@ -110,15 +107,15 @@ pub fn check_generated_corpus(bytes: &[u8]) -> Result<(), String> {
 /// # Errors
 /// Returns an error for invalid corpus/configuration or report serialization.
 pub fn evaluate_corpus(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    verify_config_bytes(DEFAULT_CONFIG_BYTES)?;
     let corpus = model::parse(bytes)?;
     // Every built-in rule, as a `rustleaks` scan uses by default.
-    let config = ConfigLoader::new()
-        .load_default()
-        .map_err(|_| "cannot compile default quality-evaluation configuration")?;
+    // The built-in rules hold no corpus bytes, so their errors are shown.
+    let config = ConfigLoader::new().load_default().map_err(|error| {
+        format!("cannot compile default quality-evaluation configuration: {error}")
+    })?;
     let engine = Engine::builder(config.clone())
         .build()
-        .map_err(|_| "cannot build default quality-evaluation engine")?;
+        .map_err(|error| format!("cannot build default quality-evaluation engine: {error}"))?;
     let mut assessments = vec![assess(
         "all-default-rules",
         &engine,
@@ -128,10 +125,12 @@ pub fn evaluate_corpus(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let gitleaks = ConfigLoader::new()
         .with_default_config(DEFAULT_CONFIG)
         .load_default()
-        .map_err(|_| "cannot compile gitleaks.toml quality-evaluation configuration")?;
-    let gitleaks = Engine::builder(gitleaks)
-        .build()
-        .map_err(|_| "cannot build gitleaks.toml quality-evaluation engine")?;
+        .map_err(|error| {
+            format!("cannot compile gitleaks.toml quality-evaluation configuration: {error}")
+        })?;
+    let gitleaks = Engine::builder(gitleaks).build().map_err(|error| {
+        format!("cannot build gitleaks.toml quality-evaluation engine: {error}")
+    })?;
     assessments.push(assess(
         "gitleaks-toml-rules",
         &gitleaks,
@@ -147,10 +146,10 @@ pub fn evaluate_corpus(bytes: &[u8]) -> Result<Vec<u8>, String> {
     for (rule, cases) in selections {
         let selected = config
             .select_rules([rule])
-            .map_err(|_| "quality corpus selects an unknown rule")?;
-        let engine = Engine::builder(selected)
-            .build()
-            .map_err(|_| "cannot build selected quality-evaluation engine")?;
+            .map_err(|_| format!("quality corpus selects an unknown rule {rule:?}"))?;
+        let engine = Engine::builder(selected).build().map_err(|error| {
+            format!("cannot build quality-evaluation engine for rule {rule:?}: {error}")
+        })?;
         assessments.push(assess(rule, &engine, cases.into_iter(), Some(rule)));
     }
     let source = [
@@ -186,7 +185,8 @@ pub fn evaluate_corpus(bytes: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn json(value: &impl Serialize) -> Result<Vec<u8>, String> {
-    let mut bytes = serde_json::to_vec_pretty(value).map_err(|_| "cannot encode quality JSON")?;
+    let mut bytes = serde_json::to_vec_pretty(value)
+        .map_err(|error| format!("cannot encode quality JSON: {error}"))?;
     bytes.push(b'\n');
     Ok(bytes)
 }
@@ -294,15 +294,4 @@ fn project(case: &Case, selected_rule: Option<&str>) -> (Case, Vec<usize>) {
         }
     }
     (projected, indices)
-}
-
-// The loaded default must be the shipped default, which records its own
-// SHA-256.
-fn verify_config_bytes(actual: &[u8]) -> Result<(), String> {
-    if actual != DEFAULT_CONFIG_BYTES {
-        return Err(
-            "quality evaluation default configuration differs from the shipped default".into(),
-        );
-    }
-    Ok(())
 }

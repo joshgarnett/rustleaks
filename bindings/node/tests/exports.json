@@ -1,0 +1,17 @@
+[
+  "BudgetExceededError",
+  "BusyError",
+  "ClosedError",
+  "ConfigError",
+  "IncompleteScanError",
+  "InputTooLargeError",
+  "LibraryError",
+  "ResultTooLargeError",
+  "RustleaksError",
+  "ScanCancelledError",
+  "ScanTimeoutError",
+  "TextEncodingError",
+  "createEngine",
+  "isRustleaksError",
+  "version"
+]

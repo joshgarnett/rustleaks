@@ -395,13 +395,8 @@ fn map_binary_identity(header: &[u8], map: &str, target: &str) -> Result<Value, 
         );
     }
     let entry_rva = u32_at(header, optional + 16)?;
-    let image_base = u64::from_le_bytes(
-        header
-            .get(optional + 24..optional + 32)
-            .ok_or("truncated PE image base")?
-            .try_into()
-            .map_err(|_| "truncated PE image base")?,
-    );
+    let image_base =
+        crate::tooling::le_u64(header, optional + 24).ok_or("truncated PE image base")?;
     let map_timestamp = u32::from_str_radix(map_value(map, "Timestamp is ")?, 16)
         .map_err(|_| "native map has an invalid reproducible image hash")?;
     let map_base = u64::from_str_radix(map_value(map, "Preferred load address is ")?, 16)
@@ -453,22 +448,11 @@ fn map_value<'a>(map: &'a str, prefix: &str) -> Result<&'a str, String> {
 }
 
 fn u16_at(bytes: &[u8], offset: usize) -> Result<u16, String> {
-    Ok(u16::from_le_bytes(
-        bytes
-            .get(offset..offset + 2)
-            .ok_or("truncated PE field")?
-            .try_into()
-            .map_err(|_| "truncated PE field")?,
-    ))
+    crate::tooling::le_u16(bytes, offset).ok_or_else(|| "truncated PE field".to_owned())
 }
+
 fn u32_at(bytes: &[u8], offset: usize) -> Result<u32, String> {
-    Ok(u32::from_le_bytes(
-        bytes
-            .get(offset..offset + 4)
-            .ok_or("truncated PE field")?
-            .try_into()
-            .map_err(|_| "truncated PE field")?,
-    ))
+    crate::tooling::le_u32(bytes, offset).ok_or_else(|| "truncated PE field".to_owned())
 }
 
 fn library_id(path: &str) -> Result<String, String> {
@@ -738,7 +722,18 @@ pub(super) fn validate(
     {
         return Err("native runtime evidence has an invalid binary/map identity".into());
     }
-    let expected = json!({"schema_version":1,"target":target,"candidate":commit,"binary_sha256":binary_sha256,"component_id":component["id"],"selection":"configured-cli-action-and-native-map-search-trace","toolset_version":toolset,"map_identity":expected_identity,"linker":expected_linker,"inputs":canonical.into_values().collect::<Vec<_>>()});
+    let expected = json!({
+        "schema_version": 1,
+        "target": target,
+        "candidate": commit,
+        "binary_sha256": binary_sha256,
+        "component_id": component["id"],
+        "selection": "configured-cli-action-and-native-map-search-trace",
+        "toolset_version": toolset,
+        "map_identity": expected_identity,
+        "linker": expected_linker,
+        "inputs": canonical.into_values().collect::<Vec<_>>(),
+    });
     if evidence != &expected || evidence["linker"].is_null() {
         return Err("native runtime evidence does not match the reviewed linker, target, candidate, binary, and provider scope".into());
     }
@@ -780,19 +775,21 @@ fn strings(value: &Value) -> Result<Vec<&str>, String> {
 }
 
 fn read_text(path: &Path, limit: u64) -> Result<String, String> {
-    let file = fs::File::open(path).map_err(|error| error.to_string())?;
-    if !file
+    let file =
+        fs::File::open(path).map_err(|error| format!("cannot open {}: {error}", path.display()))?;
+    let metadata = file
         .metadata()
-        .map_err(|error| error.to_string())?
-        .is_file()
-        || file.metadata().map_err(|error| error.to_string())?.len() > limit
-    {
-        return Err("native linker evidence is not a bounded regular file".into());
+        .map_err(|error| format!("cannot inspect {}: {error}", path.display()))?;
+    if !metadata.is_file() || metadata.len() > limit {
+        return Err(format!(
+            "native linker evidence {} is not a bounded regular file",
+            path.display()
+        ));
     }
     let mut text = String::new();
     file.take(limit + 1)
         .read_to_string(&mut text)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
     if text.len() as u64 > limit {
         return Err("native linker evidence exceeded its byte limit".into());
     }
@@ -806,7 +803,25 @@ mod tests {
     const TARGET: &str = "x86_64-pc-windows-msvc";
 
     fn action_fixture() -> Value {
-        json!({"targets":[{"id":7,"label":"//crates/rustleaks-cli:rustleaks"}],"actions":[{"targetId":7,"mnemonic":"Rustc","arguments":["rustc.exe","--crate-name=rustleaks","--crate-type=bin",format!("--target={TARGET}"),"--emit=link=bazel-out/test/bin/crates/rustleaks-cli/rustleaks.exe","--codegen=linker=C:/Visual Studio/VC/Tools/MSVC/14.51.36231/bin/HostX64/x64/link.exe","-Wlinker-messages","-Clink-arg=/VERBOSE:LIB","-C","link-arg=/MAP:rustleaks-runtime.map"]}]})
+        json!({
+            "targets": [{"id": 7, "label": "//crates/rustleaks-cli:rustleaks"}],
+            "actions": [{
+                "targetId": 7,
+                "mnemonic": "Rustc",
+                "arguments": [
+                    "rustc.exe",
+                    "--crate-name=rustleaks",
+                    "--crate-type=bin",
+                    format!("--target={TARGET}"),
+                    "--emit=link=bazel-out/test/bin/crates/rustleaks-cli/rustleaks.exe",
+                    "--codegen=linker=C:/Visual Studio/VC/Tools/MSVC/14.51.36231/bin/HostX64/x64/link.exe",
+                    "-Wlinker-messages",
+                    "-Clink-arg=/VERBOSE:LIB",
+                    "-C",
+                    "link-arg=/MAP:rustleaks-runtime.map",
+                ],
+            }],
+        })
     }
 
     #[test]
@@ -942,7 +957,23 @@ mod tests {
         };
         let mut observed = input;
         observed["members"] = json!(["exe_main.obj"]);
-        let evidence = json!({"schema_version":1,"target":TARGET,"candidate":"c".repeat(40),"binary_sha256":"d".repeat(64),"component_id":"runtime:synthetic-msvc","selection":"configured-cli-action-and-native-map-search-trace","toolset_version":"14.51.36231","map_identity":{"machine":0x8664,"timestamp":0x1234_5678,"image_base":0x1_4000_0000_u64,"entry_rva":0x1234},"linker":linker,"inputs":[observed]});
+        let evidence = json!({
+            "schema_version": 1,
+            "target": TARGET,
+            "candidate": "c".repeat(40),
+            "binary_sha256": "d".repeat(64),
+            "component_id": "runtime:synthetic-msvc",
+            "selection": "configured-cli-action-and-native-map-search-trace",
+            "toolset_version": "14.51.36231",
+            "map_identity": {
+                "machine": 0x8664,
+                "timestamp": 0x1234_5678,
+                "image_base": 0x1_4000_0000_u64,
+                "entry_rva": 0x1234,
+            },
+            "linker": linker,
+            "inputs": [observed],
+        });
         (bundle, evidence)
     }
 

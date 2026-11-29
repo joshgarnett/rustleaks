@@ -56,8 +56,10 @@ fn derive(source: &[u8]) -> Result<Vec<u8>, String> {
         let (token, rank) = line.split_once(' ').ok_or("invalid tokenizer record")?;
         let token = STANDARD
             .decode(token)
-            .map_err(|_| "invalid tokenizer token")?;
-        let parsed = rank.parse::<u32>().map_err(|_| "invalid tokenizer rank")?;
+            .map_err(|error| format!("invalid tokenizer token: {error}"))?;
+        let parsed = rank
+            .parse::<u32>()
+            .map_err(|error| format!("invalid tokenizer rank: {error}"))?;
         if token.is_empty()
             || parsed.to_string() != rank
             || !ranks.insert(parsed)

@@ -1,4 +1,10 @@
 //! Executable check for the dependency boundary selected by `panic=abort`.
+//!
+//! It checks that a `panic=abort` build reports a 7z archive as unsupported
+//! before it enters the 7z decoder. It is an example, not a test, because
+//! test binaries cannot be built with `panic=abort` on stable Rust.
+//! `just security` runs it with `-C panic=abort`. In other builds, `main`
+//! does nothing.
 #![forbid(unsafe_code)]
 
 #[cfg(panic = "abort")]

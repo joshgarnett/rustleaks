@@ -8,6 +8,7 @@ mod archive_frame;
 #[path = "../fuzz/support/archive_seeds.rs"]
 #[allow(dead_code, reason = "shared fuzz support; this binary uses part of it")]
 mod archive_seeds;
+mod support;
 
 use std::fs;
 use std::io::{self, Cursor, Read};
@@ -23,6 +24,7 @@ use rustleaks_sources::{
     DirectoryOptions, DirectorySource, FileOptions, LogicalPath, Source, SourceControl,
     SourceError, SourceEvent, SourceIssueKind, SourceStage,
 };
+use support::TempTree;
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -279,16 +281,20 @@ fn first_level_allowlist_is_not_propagated_to_nested_members() {
 
 #[test]
 fn corrupt_and_limit_failures_are_structured() {
-    let mut corrupt = ArchiveSource::new(Cursor::new(b"short tar".to_vec()), "broken.tar");
+    // The header ends after its USTAR magic.
+    let short = tar(&[("value.txt", b"value")])[..300].to_vec();
+    let mut corrupt = ArchiveSource::new(Cursor::new(short), "broken.tar");
     let (fragments, issues) = collect(&mut corrupt).expect("corrupt is recoverable");
     assert!(fragments.is_empty());
     assert_eq!(issues, [SourceIssueKind::CorruptArchive]);
 
-    let mut malformed_rar = ArchiveSource::new(Cursor::new(b"payload".to_vec()), "data.rar");
+    let rar = b"Rar!\x1a\x07\x00payload".to_vec();
+    let mut malformed_rar = ArchiveSource::new(Cursor::new(rar), "data.rar");
     let (_, issues) = collect(&mut malformed_rar).expect("malformed RAR is recoverable");
     assert_eq!(issues, [SourceIssueKind::CorruptArchive]);
 
-    let mut malformed_lzip = ArchiveSource::new(Cursor::new(b"payload".to_vec()), "data.lz");
+    let lzip = b"LZIPpayload".to_vec();
+    let mut malformed_lzip = ArchiveSource::new(Cursor::new(lzip), "data.lz");
     assert_eq!(
         collect_issues(&mut malformed_lzip).expect("malformed LZIP is recoverable"),
         [(SourceStage::Decode, SourceIssueKind::Decode)]
@@ -340,6 +346,320 @@ fn corrupt_and_limit_failures_are_structured() {
     );
     let (_, issues) = collect(&mut total_limited).expect("cumulative limit is recoverable");
     assert!(issues.contains(&SourceIssueKind::Limit));
+}
+
+/// Each archive and stream format, a name that gives it, and bytes that
+/// start like the format and are damaged later.
+fn formats() -> [(&'static str, &'static str, Vec<u8>); 16] {
+    let mut bad_checksum = tar(&[("value.txt", b"value")]);
+    bad_checksum[148] ^= 1;
+    let mut seven = b"7z\xbc\xaf'\x1c\x00\x04".to_vec();
+    seven.resize(32, 0);
+    let gzip = b"\x1f\x8b damaged".to_vec();
+    [
+        ("TAR", "x.target.yml", bad_checksum),
+        ("ZIP", "x.zip.txt", b"PK\x03\x04 damaged".to_vec()),
+        ("7z", "x.7z.txt", seven),
+        (
+            "RAR",
+            "notes.rare.txt",
+            b"Rar!\x1a\x07\x01\x00 damaged".to_vec(),
+        ),
+        // A block of five stored bytes, and no last block.
+        ("Brotli", "x.branch.yml", b"\x40\x00\x10hello".to_vec()),
+        ("bzip2", "x.bz2.txt", b"BZh damaged".to_vec()),
+        ("gzip", "x.gz.txt", gzip.clone()),
+        ("LZIP", "x.lz", b"LZIP damaged".to_vec()),
+        ("LZ4", "x.lz4.txt", b"\x04\x22\x4d\x18 damaged".to_vec()),
+        (
+            "MinLZ",
+            "x.mz",
+            b"\xff\x06\x00\x00MinLz\x00 damaged".to_vec(),
+        ),
+        (
+            "Snappy",
+            "x.sz.txt",
+            b"\xff\x06\x00\x00sNaPpY damaged".to_vec(),
+        ),
+        ("XZ", "x.xz.txt", b"\xfd7zXZ\x00 damaged".to_vec()),
+        (
+            "Zstandard",
+            "x.zst.txt",
+            b"\x28\xb5\x2f\xfd damaged".to_vec(),
+        ),
+        ("zlib", "x.zz.txt", b"\x78\x9c damaged".to_vec()),
+        ("gzip TAR", "x.target.gz.txt", gzip.clone()),
+        ("gzip TAR, by its last suffix", "x.tgz", gzip),
+    ]
+}
+
+/// The content and path of each fragment.
+fn contents(fragments: &[Fragment]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    fragments
+        .iter()
+        .map(|fragment| {
+            (
+                fragment.content().as_bytes().to_vec(),
+                fragment.file_path().as_bytes().to_vec(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn text_named_like_an_archive_is_scanned_as_a_plain_file() {
+    let limits = ArchiveLimits::new(1, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits");
+    let options = ArchiveOptions::new(limits).emit_limit_issues(true);
+    for (_, name, _) in formats() {
+        // `;` and odd digits are each a whole empty Brotli stream, so text
+        // that starts with one is checked for other bytes after the stream.
+        for start in ["plain text, not an archive", "; settings", "7 days"] {
+            let line = format!("{start}, in {name}\n");
+            // A short file, and one longer than the first bytes read to
+            // check its format.
+            for text in [line.clone(), line.repeat(40)] {
+                let text = text.into_bytes();
+                // Below the depth limit, where an archive is read.
+                let mut source = ArchiveSource::with_options(
+                    Cursor::new(text.clone()),
+                    name,
+                    FileOptions::default(),
+                    options.clone(),
+                );
+                let (fragments, issues) = collect(&mut source).expect(name);
+                assert!(issues.is_empty(), "{name}: {issues:?}");
+                assert_eq!(
+                    contents(&fragments),
+                    [(text.clone(), name.as_bytes().to_vec())],
+                    "{name}"
+                );
+
+                // At the depth limit, where an archive is skipped.
+                let outer = tar(&[(name, &text)]);
+                let mut source = ArchiveSource::with_options(
+                    Cursor::new(outer),
+                    "outer.tar",
+                    FileOptions::default(),
+                    options.clone(),
+                );
+                let (fragments, issues) = collect(&mut source).expect(name);
+                assert!(issues.is_empty(), "{name} at the limit: {issues:?}");
+                let path = format!("outer.tar!{name}").into_bytes();
+                assert_eq!(contents(&fragments), [(text, path)], "{name} at the limit");
+            }
+        }
+    }
+}
+
+#[test]
+fn text_named_like_an_archive_is_scanned_with_archives_off() {
+    let limits = ArchiveLimits::new(0, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits");
+    let options = ArchiveOptions::new(limits).emit_limit_issues(true);
+    for (_, name, damaged) in formats() {
+        let text = format!("plain text, not an archive, in {name}\n").into_bytes();
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(text.clone()),
+            name,
+            FileOptions::default(),
+            options.clone(),
+        );
+        let (fragments, issues) = collect(&mut source).expect(name);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        assert_eq!(contents(&fragments), [(text, name.as_bytes().to_vec())]);
+
+        // Bytes that start like the format are skipped without an issue.
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(damaged),
+            name,
+            FileOptions::default(),
+            options.clone(),
+        );
+        let (fragments, issues) = collect(&mut source).expect(name);
+        assert!(fragments.is_empty(), "{name}");
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+    }
+}
+
+#[test]
+fn compressed_text_named_like_a_tar_is_scanned_as_one_stream() {
+    let text = b"plain text, not a TAR\n".to_vec();
+    let mut source = ArchiveSource::new(
+        Cursor::new(archive_seeds::gzip_stored(&text)),
+        "x.target.gz",
+    );
+    let (fragments, issues) = collect(&mut source).expect("gzip stream");
+    assert!(issues.is_empty(), "{issues:?}");
+    assert_eq!(contents(&fragments), [(text, b"x.target.gz".to_vec())]);
+}
+
+#[test]
+fn an_archive_that_starts_like_its_format_reports_later_damage() {
+    // Each name gives the format that its bytes start like. A name that
+    // gives another format, or none, is scanned as a plain file without an
+    // issue, and fails here.
+    let ends_inside_the_signature = [
+        ("ZIP", "x.zip", b"PK\x03".to_vec()),
+        ("RAR", "x.rar", b"Rar!\x1a".to_vec()),
+        ("gzip", "x.gz", b"\x1f".to_vec()),
+    ];
+    for (format, name, bytes) in formats().into_iter().chain(ends_inside_the_signature) {
+        let mut source = ArchiveSource::new(Cursor::new(bytes), name);
+        let (fragments, issues) = collect(&mut source).expect(name);
+        // The bytes decoded before the damage are scanned.
+        let decoded: &[u8] = if format == "Brotli" { b"hello" } else { b"" };
+        assert_eq!(
+            fragments
+                .iter()
+                .flat_map(|fragment| fragment.content().as_bytes().to_vec())
+                .collect::<Vec<_>>(),
+            decoded,
+            "{format} in {name}"
+        );
+        assert_eq!(issues.len(), 1, "{format} in {name}: {issues:?}");
+    }
+}
+
+#[test]
+fn a_zip_or_rar_after_a_program_is_skipped_at_the_depth_limit() {
+    // Text longer than the first bytes that are checked, in place of the
+    // program that extracts the archive.
+    let program = b"a program that extracts the archive\n".repeat(20);
+    let rar = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/fixtures/archives/rar-test-files-16b785c/testfile.rar5.rar");
+    let options =
+        ArchiveOptions::new(ArchiveLimits::new(1, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits"))
+            .emit_limit_issues(true);
+    for (name, archive) in [("x.zip", fixture("files.zip")), ("x.rar", rar)] {
+        let bytes = [program.clone(), fs::read(archive).expect(name)].concat();
+        // Below the depth limit, the members are scanned.
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(bytes.clone()),
+            name,
+            FileOptions::default(),
+            options.clone(),
+        );
+        let (fragments, issues) = collect(&mut source).expect(name);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        assert!(!fragments.is_empty(), "{name}");
+        let member = format!("{name}!");
+        for (_, path) in contents(&fragments) {
+            assert!(path.starts_with(member.as_bytes()), "{name}");
+        }
+
+        // At the depth limit, it is skipped like any other archive.
+        let outer = tar(&[(name, &bytes)]);
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(outer),
+            "outer.tar",
+            FileOptions::default(),
+            options.clone(),
+        );
+        let (fragments, issues) = collect(&mut source).expect(name);
+        assert!(fragments.is_empty(), "{name}");
+        assert_eq!(issues, [SourceIssueKind::Limit], "{name}");
+    }
+}
+
+/// One TAR entry: a USTAR header with the first 100 bytes of `name`,
+/// `typeflag` and the size field `size`, then `body` padded to a block.
+fn tar_entry(name: &[u8], typeflag: u8, size: usize, body: &[u8]) -> Vec<u8> {
+    let mut header = [0_u8; 512];
+    let name = &name[..name.len().min(100)];
+    header[..name.len()].copy_from_slice(name);
+    header[100..108].copy_from_slice(b"0000644\0");
+    header[108..116].copy_from_slice(b"0000000\0");
+    header[116..124].copy_from_slice(b"0000000\0");
+    header[124..136].copy_from_slice(format!("{size:011o}\0").as_bytes());
+    header[136..148].copy_from_slice(b"00000000000\0");
+    header[148..156].fill(b' ');
+    header[156] = typeflag;
+    header[257..263].copy_from_slice(b"ustar\0");
+    header[263..265].copy_from_slice(b"00");
+    let checksum: usize = header.iter().map(|&byte| usize::from(byte)).sum();
+    header[148..156].copy_from_slice(format!("{checksum:06o}\0 ").as_bytes());
+    let mut entry = header.to_vec();
+    entry.extend_from_slice(body);
+    entry.resize(entry.len().div_ceil(512) * 512, 0);
+    entry
+}
+
+/// A PAX header entry of type `typeflag` that holds `records`, written as
+/// Python's `tarfile` writes them: each record is `<length> <key>=<value>\n`,
+/// and the length counts its own digits.
+fn pax_entry(typeflag: u8, records: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut data = Vec::new();
+    for (key, value) in records {
+        let rest = key.len() + value.len() + 3;
+        let mut length = 0;
+        while rest + length.to_string().len() != length {
+            length = rest + length.to_string().len();
+        }
+        data.extend_from_slice(format!("{length} {key}=").as_bytes());
+        data.extend_from_slice(value);
+        data.push(b'\n');
+    }
+    tar_entry(b"././@PaxHeader", typeflag, data.len(), &data)
+}
+
+/// The content and path of each fragment of a TAR named `outer.tar`.
+fn tar_members(entries: &[Vec<u8>]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut bytes = entries.concat();
+    bytes.resize(bytes.len() + 1024, 0);
+    let mut source = ArchiveSource::new(Cursor::new(bytes), "outer.tar");
+    let (fragments, issues) = collect(&mut source).expect("TAR scan");
+    assert!(issues.is_empty(), "{issues:?}");
+    contents(&fragments)
+}
+
+#[test]
+fn pax_headers_give_the_path_and_size_of_the_next_member() {
+    let long = format!("{}/value.txt", "folder".repeat(25)).into_bytes();
+    assert!(long.len() > 100);
+    let accented = "dir/caf\u{e9}.txt".as_bytes();
+    let members = tar_members(&[
+        pax_entry(b'g', &[("comment", b"global records name no member")]),
+        // Python writes the first 100 bytes of a long path in the header.
+        pax_entry(b'x', &[("mtime", b"0"), ("path", &long)]),
+        tar_entry(&long, b'0', 4, b"long"),
+        // Python writes `?` for each character that is not ASCII.
+        pax_entry(b'x', &[("path", accented)]),
+        tar_entry(b"dir/caf?.txt", b'0', 6, b"accent"),
+        // A size too large for the header field is only in the record.
+        pax_entry(b'x', &[("size", b"5")]),
+        tar_entry(b"sized.txt", b'0', 0, b"sized"),
+        tar_entry(b"plain.txt", b'0', 5, b"plain"),
+    ]);
+    let path = |name: &[u8]| [b"outer.tar!".as_slice(), name].concat();
+    assert_eq!(
+        members,
+        [
+            (b"long".to_vec(), path(&long)),
+            (b"accent".to_vec(), path(accented)),
+            (b"sized".to_vec(), path(b"sized.txt")),
+            (b"plain".to_vec(), path(b"plain.txt")),
+        ]
+    );
+}
+
+#[test]
+fn gnu_long_names_name_the_next_member_and_long_link_names_name_none() {
+    let long = format!("{}/value.txt", "gnu".repeat(40)).into_bytes();
+    let mut long_field = long.clone();
+    long_field.push(0);
+    let members = tar_members(&[
+        tar_entry(b"././@LongLink", b'L', long_field.len(), &long_field),
+        tar_entry(&long, b'0', 4, b"long"),
+        tar_entry(b"././@LongLink", b'K', 18, b"linked/target.txt\0"),
+        tar_entry(b"link", b'2', 0, b""),
+        tar_entry(b"after.txt", b'0', 5, b"after"),
+    ]);
+    assert_eq!(
+        members,
+        [
+            (b"long".to_vec(), [b"outer.tar!".as_slice(), &long].concat()),
+            (b"after".to_vec(), b"outer.tar!after.txt".to_vec()),
+        ]
+    );
 }
 
 /// The recorded RAR3 fixture, whose one member is a PPMd block, with the
@@ -494,30 +814,24 @@ fn cancellation_is_observed_during_deflate_decoding() {
 
 #[test]
 fn directory_source_can_opt_into_archive_decoration() {
-    let unique = format!("rustleaks-archive-test-{}", std::process::id());
-    let root = std::env::temp_dir().join(unique);
-    fs::create_dir(&root).expect("create temporary directory");
-    fs::copy(fixture("files.zip"), root.join("files.zip")).expect("copy fixture");
+    let tree = TempTree::new("archive");
+    tree.write(
+        "files.zip",
+        fs::read(fixture("files.zip")).expect("read fixture"),
+    );
     let options = DirectoryOptions::default().archives(ArchiveOptions::default());
-    let mut source = DirectorySource::with_options(&root, options);
-    let result = collect(&mut source);
-    let _ = fs::remove_dir_all(&root);
-    let (fragments, issues) = result.expect("directory archive scan");
+    let mut source = DirectorySource::with_options(tree.path(), options);
+    let (fragments, issues) = collect(&mut source).expect("directory archive scan");
     assert_eq!(fragments.len(), 4);
     assert!(issues.is_empty());
 }
 
 #[test]
 fn directory_archive_paths_preserve_identity_and_remapped_roots() {
-    let unique = format!("rustleaks-archive-path-test-{}", std::process::id());
-    let root = std::env::temp_dir().join(unique);
-    fs::create_dir(&root).expect("create temporary directory");
-    fs::write(
-        root.join("files.tar"),
-        tar(&[("nested/item", b"value\n\n")]),
-    )
-    .expect("write synthetic archive");
-    let physical_root = LogicalPath::from_native(&root);
+    let tree = TempTree::new("archive-path");
+    let root = tree.path();
+    tree.write("files.tar", tar(&[("nested/item", b"value\n\n")]));
+    let physical_root = LogicalPath::from_native(root);
     let root_bytes = physical_root.normalized().as_bytes();
     #[cfg(windows)]
     // The completed outer path uses slashes, but the current TAR member keeps
@@ -526,7 +840,7 @@ fn directory_archive_paths_preserve_identity_and_remapped_roots() {
     let expected_windows_path = [root_bytes, br"/files.tar!nested\item"].concat();
     for (logical_root, expected_path) in [
         (
-            root.clone(),
+            root.to_path_buf(),
             [root_bytes, b"/files.tar!nested/item"].concat(),
         ),
         (
@@ -542,7 +856,7 @@ fn directory_archive_paths_preserve_identity_and_remapped_roots() {
         let options = DirectoryOptions::default()
             .archives(ArchiveOptions::default())
             .logical_root(&logical_root);
-        let mut source = DirectorySource::with_options(&root, options);
+        let mut source = DirectorySource::with_options(root, options);
         let (fragments, issues) = collect(&mut source).expect("directory archive scan");
         assert_eq!(fragments.len(), 1);
         assert!(issues.is_empty());
@@ -565,5 +879,4 @@ fn directory_archive_paths_preserve_identity_and_remapped_roots() {
         #[cfg(not(windows))]
         assert!(fragments[0].windows_file_path().is_empty());
     }
-    fs::remove_dir_all(root).expect("remove temporary directory");
 }

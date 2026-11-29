@@ -226,6 +226,9 @@ fn serve(receiver: &Mutex<Receiver<Task>>) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -260,9 +263,6 @@ mod tests {
         assert_eq!(error.kind(), ERROR_PANIC);
         assert_eq!(error.message(), "a rustleaks scan thread stopped");
     }
-
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::time::Duration;
 
     #[test]
     fn scan_threads_start_at_least_one() {

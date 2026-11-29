@@ -123,8 +123,8 @@ jobs:
   bindings:
     name: Binding packages
     needs: binding-version
-    # The called layout job declares the attestation permissions; the weekly
-    # run leaves its attest input unset and attests nothing.
+    # The called checksums job declares the attestation permissions; the
+    # weekly run leaves its attest input unset and attests nothing.
     permissions:
       actions: read
       attestations: write

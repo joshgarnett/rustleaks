@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+use super::support::first_difference;
+
 #[derive(Default)]
 pub(crate) struct GeneratedTree {
     files: BTreeMap<PathBuf, Vec<u8>>,
@@ -65,11 +67,7 @@ impl GeneratedTree {
                 format!("cannot read generated artifact {}: {error}", path.display())
             })?;
             if actual != *expected {
-                let offset = expected
-                    .iter()
-                    .zip(&actual)
-                    .position(|(left, right)| left != right)
-                    .unwrap_or(expected.len().min(actual.len()));
+                let offset = first_difference(expected, &actual);
                 return Err(format!(
                     "generated artifact {} differs at byte {offset}: expected {} bytes, got {}",
                     path.display(),

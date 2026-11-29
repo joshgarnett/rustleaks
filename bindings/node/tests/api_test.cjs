@@ -12,23 +12,8 @@ const { awsKey, load, markerConfig, packageVersion, rejection } = require("./sup
 const rustleaks = load();
 const { createEngine } = rustleaks;
 
-const EXPORTS = [
-  "BudgetExceededError",
-  "BusyError",
-  "ClosedError",
-  "ConfigError",
-  "IncompleteScanError",
-  "InputTooLargeError",
-  "LibraryError",
-  "ResultTooLargeError",
-  "RustleaksError",
-  "ScanCancelledError",
-  "ScanTimeoutError",
-  "TextEncodingError",
-  "createEngine",
-  "isRustleaksError",
-  "version",
-];
+// The exports of the package, also read by the npm consumer test.
+const EXPORTS = require("./exports.json");
 
 let marker;
 test.before(async () => {
@@ -75,6 +60,26 @@ test("a rule config lists its rules", () => {
     marker.rules.map((rule) => ({ ...rule })),
     [{ id: "example-marker", description: "A synthetic marker", tags: ["synthetic"], keywords: ["mark-"] }],
   );
+});
+
+test("an empty config finds nothing, and a required rule stays without findings", async () => {
+  const empty = await createEngine({ config: "" });
+  assert.deepEqual(empty.rules, []);
+  assert.deepEqual((await empty.scanText("MARK-ABCD")).findings, []);
+  await empty.close();
+  const config = `${markerConfig}[[rules.required]]\nid = "example-near"\n\n[[rules]]\nid = "example-near"\nregex = '''NEAR-[A-Z]{4}'''\n`;
+  const engine = await createEngine({ config, rules: ["example-marker"] });
+  assert.deepEqual(
+    engine.rules.map((rule) => rule.id),
+    ["example-marker"],
+  );
+  const { findings } = await engine.scanText("MARK-ABCD\nNEAR-EFGH\n");
+  assert.deepEqual(
+    findings.map((finding) => finding.ruleId),
+    ["example-marker"],
+  );
+  assert.deepEqual((await engine.scanText("MARK-ABCD\n")).findings, []);
+  await engine.close();
 });
 
 test("every Promise method rejects and never throws", async () => {
@@ -482,6 +487,17 @@ test("errors have their classes, codes and names, and public constructors", () =
   for (const [error] of errors.slice(8)) {
     assert.ok(error instanceof rustleaks.IncompleteScanError);
   }
+  // The code and termination come from the class, never from arguments.
+  const base = new rustleaks.RustleaksError("m", { cause: "why" });
+  assert.deepEqual([base.code, base.name, base.cause], ["ERR_RUSTLEAKS", "RustleaksError", "why"]);
+  assert.equal(new rustleaks.RustleaksError("m", "ERR_RUSTLEAKS_BUSY").code, "ERR_RUSTLEAKS");
+  const other = new rustleaks.IncompleteScanError("m", { usage }, "ERR_RUSTLEAKS_BUDGET", "budget");
+  assert.deepEqual([other.code, other.termination], ["ERR_RUSTLEAKS_INCOMPLETE", "other"]);
+  // A subclass of a program gets the values of the nearest class of the package.
+  class Late extends rustleaks.ScanTimeoutError {}
+  const late = new Late("m", { usage });
+  assert.deepEqual([late.code, late.termination, late.name], ["ERR_RUSTLEAKS_TIMEOUT", "timeout", "TimeoutError"]);
+  assert.ok(Object.hasOwn(late, "code"));
   assert.ok(!rustleaks.isRustleaksError(new Error("m")));
   assert.ok(!rustleaks.isRustleaksError({ code: "ERR_RUSTLEAKS_BUSY" }));
   assert.ok(!rustleaks.isRustleaksError(null));
@@ -538,9 +554,11 @@ test("a result over maxResultBytes rejects with its limit and usage", async () =
 });
 
 test("await using closes the engine", async () => {
-  // eslint-disable-next-line no-eval
-  const run = eval("(async (create) => { let kept; { await using engine = await create(); kept = engine; } return kept; })");
-  const engine = await run(() => createEngine({ config: markerConfig }));
-  assert.equal(engine.closed, true);
-  assert.ok((await rejection(engine.scanText("x"))) instanceof rustleaks.ClosedError);
+  let kept;
+  {
+    await using engine = await createEngine({ config: markerConfig });
+    kept = engine;
+  }
+  assert.equal(kept.closed, true);
+  assert.ok((await rejection(kept.scanText("x"))) instanceof rustleaks.ClosedError);
 });

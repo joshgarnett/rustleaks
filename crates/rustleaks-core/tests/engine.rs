@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use rustleaks_core::config::{ConfigLoader, ConfigOrigin, VirtualResolver};
 use rustleaks_core::model::{ByteRange, ByteText, FindingRange, Fragment, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl, ScanScratch};
@@ -444,7 +446,7 @@ keywords = ["secret"]
 tags = ["credential"]
 "#,
     );
-    let encoded = base64(b"decoded-secret");
+    let encoded = STANDARD.encode(b"decoded-secret");
     let raw = format!("prefix\nsecret={encoded}\nsuffix");
     let fragment = Fragment::builder(raw.as_bytes())
         .file_path("encoded.txt")
@@ -506,7 +508,7 @@ secretGroup = 1
 keywords = ["secret"]
 "#,
     );
-    let nested = base64(format!("secret={}", base64(b"decoded-secret")).as_bytes());
+    let nested = STANDARD.encode(format!("secret={}", STANDARD.encode(b"decoded-secret")));
     let nested = Fragment::new(nested.as_bytes());
     let one_pass = ScanOptions::builder().max_decode_depth(1).build();
     assert!(
@@ -774,29 +776,6 @@ secretGroup = 1
     }));
 }
 
-/// Standard padded base64, so that the test needs no encoder crate.
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut encoded = String::new();
-    for chunk in bytes.chunks(3) {
-        let value = chunk
-            .iter()
-            .enumerate()
-            .fold(0_u32, |value, (index, byte)| {
-                value | (u32::from(*byte) << (16 - 8 * index))
-            });
-        for index in 0..4 {
-            if index <= chunk.len() {
-                let sextet = (value >> (18 - 6 * index)) & 0x3f;
-                encoded.push(char::from(ALPHABET[sextet as usize]));
-            } else {
-                encoded.push('=');
-            }
-        }
-    }
-    encoded
-}
-
 /// Synthetic fragments that reach many built-in rules, the decoder, captures
 /// and the non-ASCII paths. Values are built at run time so that no literal
 /// in this file looks like a credential.
@@ -840,7 +819,7 @@ fn varied_fragments() -> Vec<Vec<u8>> {
     fragments.push(invalid);
     // A base64 layer that the decoder opens.
     let inner = format!("client_{} = \"{}\"", "secret", body(9, 32));
-    fragments.push(format!("data: {}\n", base64(inner.as_bytes())).into_bytes());
+    fragments.push(format!("data: {}\n", STANDARD.encode(inner.as_bytes())).into_bytes());
     // A large fragment, so that the kept buffers are trimmed.
     let mut large = Vec::new();
     while large.len() < 600 << 10 {

@@ -6,11 +6,9 @@ what each lane means, what the harness measures, and the limits of the
 results. No result from this harness is a portable speed or quality
 guarantee.
 
-The latest recorded comparison, of the 0.2.0 candidate, followed
-[benchmarks/comparison/PROTOCOL-0.2.0.md](../../benchmarks/comparison/PROTOCOL-0.2.0.md).
-Its results are in
-[benchmarks/comparison/results-0.2.0.md](../../benchmarks/comparison/results-0.2.0.md).
-Older protocols and results are in the same folder.
+Each recorded comparison has a protocol file and a results file in
+[`benchmarks/comparison/`](../../benchmarks/comparison/), named for the
+comparison, such as `PROTOCOL-0.2.0.md` and `results-0.2.0.md`.
 
 Related pages: [Comparison workloads](comparison-workloads.md) explains how
 the workloads are fetched and generated, and [Comparison quality
@@ -74,6 +72,26 @@ shows every field:
   count from its report.
 - For a local Rustleaks build, record the commit and build command in
   `build` or `notes`.
+
+### Committed inputs
+
+Each JSON file under `benchmarks/comparison/` changes the same way. Change
+its source (the pins, the generator, or the example itself), build or fetch
+the inputs into a cache folder outside the repository, write the committed
+file, and run the check in the table below. The verify commands compare the
+inputs with the committed file.
+
+| File | Source | Write it with | Check it with |
+| --- | --- | --- | --- |
+| `tools.example.json` | Hand-written example | An editor | The xtask test `example_tools_manifest_names_every_family`, which checks its structure only |
+| `workloads/public-repos.json` | Hand-written pins | An editor, then `just compare-workloads fetch --cache DIR` | `just compare-workloads verify --cache DIR --set public-repos` |
+| `workloads/fixtures-matrix.json` | Hand-written pins and expected counts | An editor, then `just compare-workloads matrix --cache DIR` | `just compare-workloads verify --cache DIR --set fixtures-matrix` |
+| `workloads/synthetic.json` | The synthetic generators | `just compare-workloads generate --cache DIR --write-manifest`, at full scale | `just compare-workloads verify --cache DIR --set synthetic` |
+| `quality/labeled.json`, `quality/constructed-v1.expected.json` | The quality generator | `just compare-quality generate --out CACHE` into an empty cache, then copy `CACHE/quality/constructed-v1/workload.json` to `labeled.json` and `summary.json` to `constructed-v1.expected.json` | `just compare-quality verify` |
+
+[Changing the workloads](comparison-workloads.md#changing-the-workloads)
+and the [quality corpus limits](comparison-quality.md#purpose-and-limits)
+give the rules for changing these inputs.
 
 ### Workload manifests
 
@@ -281,7 +299,7 @@ lists the first 1,000 rows of each list; `score.json` has every row.
 | `threads` | Defaults | 1, 4 and all cores | Each tool's own thread setting |
 | `features` | Defaults | 4 | Decode depth 0 and 5 with archives off, then decode depth 5 with archive depth 8; Kingfisher with dedup on and off |
 | `shared-rules` | 5 synthetic rules loaded into every tool | 1 and 4 | Decode and archive depth 0; Kingfisher dedup off |
-| `rustleaks-2x2` | Rustleaks only: built-in rule files on and off. Only 0.1.x alpha builds that had `--native-pack` can turn them off. | 1 and 4 | `--complete-profile` on and off. On 0.2.0 and later builds the rule-files-off cells are unsupported. The [0.2.0 protocol](../../benchmarks/comparison/PROTOCOL-0.2.0.md) does not use this lane. |
+| `rustleaks-2x2` | Rustleaks only, with every built-in rule. Its cells without the Rustleaks rule files are reported as unsupported, because current builds cannot turn them off. | 1 and 4 | `--complete-profile` on and off |
 
 Only the `defaults` lane gets cold cells unless `--cold-lanes` adds more.
 
