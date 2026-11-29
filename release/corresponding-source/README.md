@@ -1,20 +1,28 @@
 # GNU corresponding source and relinking
 
-This page is for people who rebuild or relink the GNU Linux executables or
-the GNU Linux library of the Python package. The last section, Maintainer
-generation and proof, is for Rustleaks maintainers.
+This page is for people who rebuild or relink the GNU Linux executables,
+the GNU Linux library of the Python package or the GNU Linux addon of the
+Node.js package. The last section, Maintainer generation and proof, is for
+Rustleaks maintainers.
 
 The `rustleaks-VERSION-corresponding-source.tar.gz` release asset is the
-source archive for the two GNU Linux executables and for
-`librustleaks_ffi.so` in the two `manylinux_2_28` wheels of the same
-version. It holds the application source, and the glibc source and build
-inputs that they use.
+source archive for these files of the same version:
+
+- the two GNU Linux executables;
+- `librustleaks_ffi.so` in the two `manylinux_2_28` wheels; and
+- `rustleaks.node` in the two GNU Linux npm platform packages,
+  `@rustleaks/binding-linux-x64-gnu` and
+  `@rustleaks/binding-linux-arm64-gnu`.
+
+It holds the application source, and the glibc source and build inputs that
+they use.
 
 The signed native archive records the SHA-256 digest of the source archive
 in `corresponding_source` in `licenses/index.json`. Before you extract the
 source archive, verify the GitHub attestation of the native archive and
 check that digest. The release also keeps the relink proof for each GNU
-target.
+target. The proof covers the executables only, not the Python library or
+the Node.js addon.
 
 ## Contents and provenance
 
@@ -139,6 +147,28 @@ For AArch64, use `release-bindings-linux-aarch64-gnu` and
 `rustleaks/_native/librustleaks_ffi.so` in the installed package with
 `bazel-bin/crates/rustleaks-ffi/librustleaks_ffi.so`. Without a source
 change, the build gives the library of the wheel.
+
+## Relink the Node.js addon
+
+The GNU Linux npm platform packages hold `rustleaks.node`, built from the
+same candidate with the same GNU link configuration. It links the glibc
+nonshared `stat64` and `fstat64` wrappers and no glibc startup object.
+Prepare the sources and change `io/stat64.c` as for the Python library.
+Then build the addon with the binding configuration and the same overrides,
+on a native host of the package's architecture:
+
+```sh
+cd /tmp/rustleaks-relink/application
+bazelisk --output_user_root=/tmp/rustleaks-relink/bazel build --config=release-bindings-linux-x86_64-gnu --host_platform=//platforms:linux_x86_64_gnu --distdir=/tmp/rustleaks-corresponding-source/inputs --override_repository=llvm+=/tmp/rustleaks-relink/hermetic-llvm-0.8.27 --override_repository=llvm++glibc+glibc_2.28=/tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a //release/node:addon
+```
+
+For AArch64, use `release-bindings-linux-aarch64-gnu` and
+`//platforms:linux_aarch64_gnu`. Replace
+`node_modules/@rustleaks/binding-linux-x64-gnu/rustleaks.node`, or
+`binding-linux-arm64-gnu` on AArch64, with
+`bazel-bin/crates/rustleaks-ffi/rustleaks_node.node`.
+
+## Go modules
 
 The Go modules for GNU Linux hold `native/librustleaks_ffi.a`, a static
 archive. It holds no glibc object code: the Go program's own link adds the
