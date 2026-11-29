@@ -1159,7 +1159,7 @@
             "path": "crates/rustleaks-core/NOTICE"
           },
           "original_path": "crates/rustleaks-core/NOTICE",
-          "sha256": "b21f8ab0dbda74c26f488d217b744da0029ae774a81d6094fcdfa9178bc0e2b1"
+          "sha256": "f210e3b858ff78b5fc2c2d7b8674f68ee86e61b3acab1fd1c07e4e0c3e3c73de"
         },
         {
           "archive_path": "licenses/packages/rustleaks-core-0.3.0-alpha.3/crates/rustleaks-core/data/LICENSE.tiktoken",
@@ -6019,7 +6019,7 @@
     "crates/rustleaks-cli/Cargo.toml": "e85c6a157e4c17e26994cc3526fa624b24ab03ddfd3f4da3bfebb27ccf6f34b7",
     "crates/rustleaks-core/Cargo.toml": "bb50be48787e198691bf368e0eb2cff34e39dd2aa1d25dc719e14151a48c332c",
     "crates/rustleaks-core/LICENSE": "2b5010fc2eb2c6fce349552b161bc4e57c140aeb668c3f297c0185ce5c04ae21",
-    "crates/rustleaks-core/NOTICE": "b21f8ab0dbda74c26f488d217b744da0029ae774a81d6094fcdfa9178bc0e2b1",
+    "crates/rustleaks-core/NOTICE": "f210e3b858ff78b5fc2c2d7b8674f68ee86e61b3acab1fd1c07e4e0c3e3c73de",
     "crates/rustleaks-core/data/LICENSE.tiktoken": "418cb499b436128d653d79941333a5437b7be2ea9213dcc2f04d15d5d2c51d86",
     "crates/rustleaks-core/data/LICENSE.tiktoken-rs": "f7c6ddf9d84fd7b8ad5917e4074d4c05e4c1dfb752a28a0058f06bd0f5e2edcc",
     "crates/rustleaks-core/default/LICENSE.betterleaks": "caea114592a8f8e5e05a116d63a99e0ccd79a3ff74f4ddf270bcf4c929eb021e",
