@@ -43,6 +43,8 @@ with these rules:
   exit code 1. Rustleaks does not follow the link and does not change the
   file it points to. A link that is put at the path during the scan is also
   refused.
+- If a folder is at the path, the scan fails before it starts, with exit
+  code 1.
 - If a device or a named pipe is at the path, such as `/dev/null`,
   Rustleaks writes to it.
 - On Unix, `/dev/stdout`, `/dev/stderr` and `/dev/fd/N` (N is a number)

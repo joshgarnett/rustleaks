@@ -291,15 +291,28 @@ or `.s2`, or that ends in `.lz` or `.mz`, is a compressed file. For example,
 as a ZIP archive. Inside an archive, the name is the whole path of the
 member, so a folder name counts too.
 
-If the content of such a file does not start like that format, Rustleaks
-scans it as a plain file instead. So a text file such as `deploy.target.yml`
-(`.tar`) or `app.browser.js` (`.br`) is scanned at every archive depth.
-Binary content is still skipped, as at depth 0.
+Rustleaks opens such a file only when its first 512 bytes start like that
+format, for example with the gzip or 7z signature or a valid TAR header.
+Otherwise it scans the file as a plain file, at every archive depth. So a
+text file such as `deploy.target.yml` (`.tar`) or `app.browser.js` (`.br`)
+is scanned for secrets. Binary content is still skipped, as at depth 0.
+
+- Brotli has no signature. A `.br` file is read as Brotli unless decoding
+  its first 512 bytes fails.
+- Below the depth limit, a ZIP or RAR file whose signature comes after
+  other data, such as a self-extracting program, is still opened. It is
+  scanned as a plain file only when it cannot be opened.
+- A compressed TAR name, such as `x.tar.gz`, whose decompressed content does
+  not start like a TAR is scanned as one decompressed file, as `x.gz` is.
+- A file that starts like its format and is damaged later, or that ends
+  inside the signature, gives a corrupt archive or decode warning.
+- An empty file gives no warning.
 
 A file inside an archive is reported with `!` between the archive path and the
 path inside it, for example `bundle.zip!config/app.env`. For a TAR member,
-Rustleaks takes the path from the PAX `path` record or the GNU long name
-when the archive has one, so long and non-ASCII paths are reported in full.
+Rustleaks takes the path from the PAX `path` record, then from the GNU long
+name, and otherwise from the TAR header, so long and non-ASCII paths are
+reported in full. A PAX `size` record sets the size of the member.
 
 Rustleaks reads most archives as streams. Some formats keep parts in memory.
 Archive size, entry and temporary storage limits apply. See

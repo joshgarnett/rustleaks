@@ -36,7 +36,8 @@ start:
 The release also has:
 
 - one `rustleaks-VERSION-corresponding-source.tar.gz` archive with source
-  material for the Linux glibc builds;
+  material for the Linux glibc executables, Python wheel libraries and
+  Node.js addons;
 - `rustleaks-core-VERSION.crate`, the `rustleaks-core` package that
   crates.io serves, with `.files.txt` (the files in it),
   `.reproducibility.txt` (its SHA-256 and the commit it was built from) and

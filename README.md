@@ -109,6 +109,7 @@ For people who use the `rustleaks` command:
 - [Complete scanning](docs/user/complete-scanning.md)
 - [Resource limits](docs/user/resource-limits.md)
 - [Moving from Gitleaks](docs/user/moving-from-gitleaks.md)
+- [Verifying releases](docs/user/verifying-releases.md)
 
 For Rust developers who use the library:
 

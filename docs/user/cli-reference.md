@@ -135,8 +135,9 @@ Images, audio and video files are scanned. The check looks only at the
 first bytes, so a text file that happens to start like one of these formats,
 for example with `%!` or `MZ`, is skipped too. The same check applies to
 each file inside an archive and to standard input. With
-`--max-archive-depth` above 0, a file whose name marks it as an archive is
-opened instead. See [Archives](configuration.md#archives).
+`--max-archive-depth` above 0, a file whose name marks it as an archive, and
+whose content starts like that format, is opened instead. See
+[Archives](configuration.md#archives).
 
 #### Git metadata
 
