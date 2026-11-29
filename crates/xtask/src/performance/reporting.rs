@@ -17,6 +17,7 @@ use super::{
     validate_records, workspace_root,
 };
 use crate::fuzzing::private;
+use crate::tooling::is_inside;
 mod import;
 #[cfg(test)]
 mod tests;
@@ -86,8 +87,7 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
         return Ok(());
     }
     let request = Request::parse(arguments)?;
-    let root = fs::canonicalize(workspace_root()?).map_err(|_| "cannot locate source checkout")?;
-    if request.output.starts_with(&root) {
+    if is_inside(&request.output, &workspace_root()?)? {
         return Err("private performance output must be outside the source checkout".into());
     }
     if request.worker {

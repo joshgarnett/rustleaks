@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::{private, sha256_bytes, verification};
+use crate::tooling::is_inside;
 
 #[cfg(test)]
 mod tests;
@@ -476,7 +477,7 @@ fn line(unit: &Unit, evaluation: &Evaluation, exit: Option<i32>, seconds: f64) -
 pub(super) fn run(arguments: &[String]) -> Result<(), String> {
     let request = Request::parse(arguments)?;
     let root = fs::canonicalize(crate::workspace_root()?).map_err(|error| error.to_string())?;
-    if request.directory.starts_with(&root) {
+    if is_inside(&request.directory, &root)? {
         return Err("checked fixtures must be outside the checkout".into());
     }
     verification::run(&request.directory)?;
@@ -504,7 +505,7 @@ pub(super) fn run(arguments: &[String]) -> Result<(), String> {
         selection.add(&manifest)?;
     }
     let bundle = private::Bundle::new(None)?;
-    if bundle.path.starts_with(&root) {
+    if is_inside(&bundle.path, &root)? {
         let _ = fs::remove_dir(&bundle.path);
         return Err("the scratch folder must be outside the checkout; set TMPDIR".into());
     }

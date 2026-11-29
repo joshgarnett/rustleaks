@@ -7,7 +7,6 @@
 //! are incorporated.
 
 use std::collections::BTreeSet;
-use std::fs;
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -17,7 +16,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::fuzzing::private;
-use crate::tooling::sha256_bytes;
+use crate::tooling::{is_inside, sha256_bytes};
 mod boundaries;
 mod check;
 mod connections;
@@ -283,8 +282,7 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
     let request = Request::parse(arguments)?;
     let parent = request.output.parent().ok_or("missing output parent")?;
     private::checked_path(parent)?;
-    let root = fs::canonicalize(crate::workspace_root()?).map_err(|error| error.to_string())?;
-    if request.output.starts_with(root) {
+    if is_inside(&request.output, &crate::workspace_root()?)? {
         return Err("generated benchmark inputs and answers must be outside the checkout".into());
     }
     private::directory(&request.output)?;

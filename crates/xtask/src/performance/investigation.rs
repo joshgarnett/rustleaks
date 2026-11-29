@@ -13,6 +13,7 @@ use super::{
     Prepared, codegen_option, command_output, compiler_arguments, prepare, prepare_with_flags,
     sha256_bytes, sha256_file, string_arguments, workspace_root,
 };
+use crate::tooling::is_inside;
 mod window_matrix;
 
 pub(crate) use window_matrix::WORKLOADS as MATRIX_WORKLOADS;
@@ -236,7 +237,7 @@ fn calibrate_matrix(arguments: &[String]) -> Result<(), String> {
         .filter(|_| matrix)
         .ok_or("observation matrix requires output and protocol")?;
     let root = fs::canonicalize(workspace_root()?).map_err(|error| error.to_string())?;
-    if output.starts_with(&root) {
+    if is_inside(&output, &root)? {
         return Err("private calibration output must be outside source checkout".into());
     }
     directory(&output)?;
@@ -398,7 +399,7 @@ pub(crate) fn profile(arguments: &[String]) -> Result<(), String> {
     let request = Request::parse(arguments, "profile")?;
     let root = workspace_root()?;
     let root = fs::canonicalize(root).map_err(|error| error.to_string())?;
-    if request.output.starts_with(&root) {
+    if is_inside(&request.output, &root)? {
         return Err("private profile output must be outside source checkout".into());
     }
     directory(&request.output)?;
@@ -487,7 +488,7 @@ pub(crate) fn calibrate(arguments: &[String]) -> Result<(), String> {
     }
     let request = Request::parse(arguments, "calibrate")?;
     let root = fs::canonicalize(workspace_root()?).map_err(|error| error.to_string())?;
-    if request.output.starts_with(&root) {
+    if is_inside(&request.output, &root)? {
         return Err("private calibration output must be outside source checkout".into());
     }
     directory(&request.output)?;

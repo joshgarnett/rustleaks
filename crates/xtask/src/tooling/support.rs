@@ -2,7 +2,8 @@
 
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::{Component, Path, PathBuf};
 #[cfg(windows)]
 use std::process::Stdio;
 use std::process::{Child, Command, ExitStatus};
@@ -268,4 +269,93 @@ pub(crate) fn read_toml(path: &Path) -> Result<toml::Value, String> {
     let source = fs::read_to_string(path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
     toml::from_str(&source).map_err(|error| format!("cannot parse {}: {error}", path.display()))
+}
+
+/// Reports whether `path` is `root` or a place below it. `path` need not
+/// exist. Its nearest existing ancestor is resolved with
+/// [`fs::canonicalize`] and compared with the resolved `root`, so a symbolic
+/// link into `root`, or a differently cased spelling on a case-insensitive
+/// file system, counts as inside.
+///
+/// # Errors
+///
+/// Fails when `path` has a `..` component, or when `root` or an existing
+/// ancestor of `path` cannot be resolved, for example a dangling symbolic
+/// link.
+pub(crate) fn is_inside(path: &Path, root: &Path) -> Result<bool, String> {
+    let root = fs::canonicalize(root)
+        .map_err(|error| format!("cannot resolve {}: {error}", root.display()))?;
+    let path = std::path::absolute(path)
+        .map_err(|error| format!("cannot resolve {}: {error}", path.display()))?;
+    if path
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+    {
+        return Err(format!("{} must not contain `..`", path.display()));
+    }
+    let mut existing = path.as_path();
+    let mut missing = Vec::new();
+    while let Err(error) = fs::symlink_metadata(existing) {
+        if error.kind() != io::ErrorKind::NotFound {
+            return Err(format!("cannot inspect {}: {error}", existing.display()));
+        }
+        let (Some(name), Some(parent)) = (existing.file_name(), existing.parent()) else {
+            return Err(format!("{} has no existing ancestor", path.display()));
+        };
+        missing.push(name);
+        existing = parent;
+    }
+    let mut resolved = fs::canonicalize(existing)
+        .map_err(|error| format!("cannot resolve {}: {error}", existing.display()))?;
+    resolved.extend(missing.iter().rev());
+    Ok(resolved.starts_with(root))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inside_check_resolves_the_nearest_existing_ancestor() {
+        let scratch = ScopedTempDir::new("inside-check").unwrap();
+        let root = scratch.path.join("checkout");
+        fs::create_dir_all(root.join("existing")).unwrap();
+        fs::create_dir(scratch.path.join("outside")).unwrap();
+        assert!(is_inside(&root, &root).unwrap());
+        assert!(is_inside(&root.join("existing"), &root).unwrap());
+        assert!(is_inside(&root.join("new/deeper"), &root).unwrap());
+        assert!(!is_inside(&scratch.path.join("outside/new"), &root).unwrap());
+        assert!(!is_inside(&scratch.path.join("checkout-sibling"), &root).unwrap());
+        assert!(is_inside(&root.join("existing/../new"), &root).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inside_check_follows_symbolic_links_into_the_root() {
+        let scratch = ScopedTempDir::new("inside-check-link").unwrap();
+        let root = scratch.path.join("checkout");
+        fs::create_dir(&root).unwrap();
+        let link = scratch.path.join("link");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        assert!(is_inside(&link, &root).unwrap());
+        assert!(is_inside(&link.join("new"), &root).unwrap());
+        let dangling = scratch.path.join("dangling");
+        std::os::unix::fs::symlink(root.join("missing"), &dangling).unwrap();
+        assert!(is_inside(&dangling, &root).is_err());
+    }
+
+    #[test]
+    fn inside_check_matches_a_differently_cased_root() {
+        let scratch = ScopedTempDir::new("inside-check-case").unwrap();
+        let root = scratch.path.join("Checkout");
+        fs::create_dir(&root).unwrap();
+        let swapped = scratch.path.join("cHECKOUT");
+        if fs::symlink_metadata(&swapped).is_err() {
+            // A case-sensitive file system: the swapped name is another path.
+            assert!(!is_inside(&swapped.join("new"), &root).unwrap());
+            return;
+        }
+        assert!(is_inside(&swapped, &root).unwrap());
+        assert!(is_inside(&swapped.join("new"), &root).unwrap());
+    }
 }
