@@ -95,7 +95,7 @@ values under the names shown in their sections below.
 | --- | --- |
 | `RuleID` | The ID of the rule that matched. |
 | `Description` | The rule description. |
-| `StartLine`, `EndLine` | The first and last line of the match. Lines start at 1. |
+| `StartLine`, `EndLine` | The first and last line of the match. Lines start at 1. A finding of a rule that has only a `path` pattern has line 0. See [Line and column numbers](#line-and-column-numbers). |
 | `StartColumn`, `EndColumn` | The byte columns of the first and last byte of the match. See [Line and column numbers](#line-and-column-numbers). |
 | `Match` | The text that the rule matched. |
 | `Secret` | The part of the match that is the secret. |
@@ -118,6 +118,9 @@ more than one column. `EndColumn` is the column of the last byte of the match.
 For a finding in decoded text (tag `decoded:...`), the columns cover the
 encoded text in the input.
 
+A finding from a rule that has only a `path` pattern, such as the built-in
+`pkcs12-file` rule, has line and column 0. Its fingerprint ends in `:0`.
+
 Rustleaks scans its input in pieces. A piece is the added lines of one Git
 diff hunk, or one part of a file or of standard input. Rustleaks reads Git
 history with `git log -p -U0`, so a hunk is one block of changed lines. Files
@@ -125,7 +128,9 @@ and standard input are read in parts of about 100,000 bytes (see
 [Resource limits](resource-limits.md)), so a smaller input is one piece.
 Rustleaks tries to end a part at a blank line. If it finds none in the next
 25,000 bytes, the next part starts in the middle of a line, and columns on
-that line count from the start of the part.
+that line count from the start of the part. The `rustleaks-core` library
+scans each `Fragment` as one piece, and the Go, Python and Node.js packages
+scan the input of each scan call as one piece.
 
 On the first line of a piece, the column is the position of the byte in its
 line, counting from 1. On every later line, the column is the position plus
@@ -169,8 +174,10 @@ Rustleaks keeps this rule for these reasons:
 Ignore files do not use columns. A fingerprint holds only the file, rule ID,
 start line and, for Git history, the commit.
 
-Library users: see [Reading findings](library.md#reading-findings) for exact
-byte offsets.
+The library and the packages also give the exact byte range of each match
+and secret in the input, except for findings in decoded text and findings of
+`path`-only rules. Use the ranges, not lines and columns, to find or change
+the bytes. See [Reading findings](library.md#reading-findings) for Rust.
 
 ## JSON
 
@@ -216,8 +223,9 @@ reports](moving-from-gitleaks.md#sarif-and-junit-reports).
 ## Templates
 
 `--report-format template --report-template FILE` renders your own text
-format. Templates use a small, safe part of the Go `text/template` language.
-The data is the list of findings.
+format. Templates use the small part of the Go `text/template` language
+listed below, with limits on size and work. The data is the list of
+findings.
 
 ```text
 {{range .}}{{.RuleID}} {{.File}}:{{.StartLine}}

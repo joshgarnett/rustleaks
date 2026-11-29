@@ -60,7 +60,9 @@ files](library.md#choosing-rule-files) for how `NativePolicy` builds it.
 - `ReviewPolicy::for_builtin` works for engines built only from the built-in
   rule files. Its reference includes the package version, the hashes of the
   rule files and the optional checks that are turned on, such as
-  `github-classic-pat-v1`.
+  `github-classic-pat-v1`, which
+  `NativePolicy::with_extension(NativeExtension::GithubClassicPatV1)` turns
+  on.
 - For your own rule files, use `ReviewPolicy::caller_bound` with a reference
   from your own store that is tied to the exact bytes of the rule file. A rule
   file name and version alone are not enough. Before each review, the
