@@ -35,7 +35,8 @@ Exit status:
   1    Leaks were found, the scan stopped early, or an error occurred.
        Use --exit-code to change the status for leaks.
   2    The scan was not complete. Only with --complete-profile.
-  126  An unknown long flag, such as --nope, was given.
+  126  An unknown long flag, such as --nope, or a long flag that the
+       command does not accept was given.
 ";
 
 const DESCRIPTION_INDENT: &str = "          ";

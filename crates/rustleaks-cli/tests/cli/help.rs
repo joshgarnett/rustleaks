@@ -151,7 +151,8 @@ fn root_help_forms_agree_and_describe_commands_order_and_exit_status() {
   1    Leaks were found, the scan stopped early, or an error occurred.
        Use --exit-code to change the status for leaks.
   2    The scan was not complete. Only with --complete-profile.
-  126  An unknown long flag, such as --nope, was given.
+  126  An unknown long flag, such as --nope, or a long flag that the
+       command does not accept was given.
 
 Run 'rustleaks help <command>' for details.
 "
@@ -393,6 +394,7 @@ fn completion_scripts_cover_commands_flags_and_values() {
         "rustleaks completion bash > ~/.local/share/bash-completion/completions/rustleaks",
         "eval \"$(rustleaks completion bash)\"",
         "rustleaks completion zsh > ~/.zfunc/_rustleaks",
+        "mkdir -p ~/.config/fish/completions",
         "rustleaks completion fish > ~/.config/fish/completions/rustleaks.fish",
         "rustleaks completion powershell | Out-String | Invoke-Expression",
     ] {

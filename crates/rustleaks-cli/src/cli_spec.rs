@@ -624,6 +624,7 @@ pub(crate) const COMMANDS: &[Command] = &[
             "  autoload -Uz compinit && compinit",
             "",
             "Fish: save the script in your completions folder.",
+            "  mkdir -p ~/.config/fish/completions",
             "  rustleaks completion fish > ~/.config/fish/completions/rustleaks.fish",
             "",
             "PowerShell: load the script in the current session.",
