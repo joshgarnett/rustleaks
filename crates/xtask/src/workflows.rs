@@ -104,10 +104,8 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
     validate_dependabot(root)?;
     let setup = fs::read_to_string(root.join(".github/actions/setup/action.yml"))
         .map_err(|error| format!("cannot read setup action: {error}"))?;
-    let rust_toolchain = fs::read_to_string(root.join("rust-toolchain.toml"))
-        .map_err(|error| format!("cannot read rust-toolchain.toml: {error}"))?;
     validate_tool_setup(&setup)?;
-    validate_setup_toolchains(&setup, &rust_toolchain)?;
+    validate_setup_nightly(&setup)?;
     println!(
         "checked {} least-privilege workflows with immutable action pins and exact runners",
         files.len()
@@ -2164,27 +2162,11 @@ fn validate_tool_setup(source: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Requires the setup action to install the stable toolchain of
-/// `rust-toolchain.toml` and the nightly toolchain of the xtask fuzz and
-/// Miri commands.
-fn validate_setup_toolchains(setup: &str, rust_toolchain: &str) -> Result<(), String> {
-    let channel = toml::from_str::<toml::Value>(rust_toolchain)
-        .map_err(|error| format!("cannot parse rust-toolchain.toml: {error}"))?
-        .get("toolchain")
-        .and_then(|toolchain| toolchain.get("channel"))
-        .and_then(toml::Value::as_str)
-        .ok_or("rust-toolchain.toml omits toolchain.channel")?
-        .to_owned();
-    let stable = format!("        RUST_TOOLCHAIN: \"{channel}\"\n");
-    if setup.matches(&stable).count() != 1 {
-        return Err(format!(
-            "setup action must install the toolchain of rust-toolchain.toml with {stable:?}"
-        ));
-    }
+/// Requires the setup action to install the nightly toolchain of the xtask
+/// fuzz, Miri and public API commands.
+fn validate_setup_nightly(setup: &str) -> Result<(), String> {
     let nightly = format!("    default: {}\n", crate::fuzzing::FUZZ_TOOLCHAIN);
-    if crate::fuzzing::FUZZ_TOOLCHAIN != crate::security::MIRI_TOOLCHAIN
-        || setup.matches(&nightly).count() != 1
-    {
+    if setup.matches(&nightly).count() != 1 {
         return Err(format!(
             "setup action and xtask must name one nightly toolchain, {}",
             crate::fuzzing::FUZZ_TOOLCHAIN
@@ -2500,17 +2482,13 @@ mod tests {
         assert!(super::validate_tool_setup(&changed).is_err());
         let unchecked = source.replace("test \"${actual_sha256}\" = \"${sha256}\"", "true");
         assert!(super::validate_tool_setup(&unchecked).is_err());
-        // The setup action installs the toolchains that rust-toolchain.toml
-        // and xtask name.
-        let rust_toolchain = "[toolchain]\nchannel = \"1.95.0\"\n";
-        super::validate_setup_toolchains(&source, rust_toolchain).unwrap();
-        let newer = rust_toolchain.replace("1.95.0", "1.96.0");
-        assert!(super::validate_setup_toolchains(&source, &newer).is_err());
+        // The setup action installs the nightly toolchain that xtask names.
+        super::validate_setup_nightly(&source).unwrap();
         let nightly = source.replace(
             &format!("default: {}", crate::fuzzing::FUZZ_TOOLCHAIN),
             "default: nightly-2026-01-01",
         );
-        assert!(super::validate_setup_toolchains(&nightly, rust_toolchain).is_err());
+        assert!(super::validate_setup_nightly(&nightly).is_err());
         // Every fuzz workspace builds offline from the fetched dependencies.
         let fetch = "rustleaks-report rustleaks-ffi; do";
         assert!(source.contains(fetch), "setup action omits {fetch:?}");

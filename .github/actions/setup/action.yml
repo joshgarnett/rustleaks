@@ -59,21 +59,22 @@ runs:
         printf 'build --platforms=%s\nbuild --host_platform=%s\n' \
           "${native_platform}" "${native_platform}" > "${HOME}/.bazelrc"
 
-    # The toolchain of rust-toolchain.toml. The workflow policy compares the
-    # two.
+    # The channel of the rust-toolchain.toml beside this action.
     - name: Install Rust toolchain
       shell: bash
+      working-directory: ${{ github.action_path }}/../../..
       env:
-        RUST_TOOLCHAIN: "1.95.0"
         RUST_COMPONENTS: ${{ inputs.rust-components }}
       run: |
         set -euo pipefail
-        arguments=(toolchain install "${RUST_TOOLCHAIN}" --profile minimal)
+        channel="$(tr -d '\r' < rust-toolchain.toml | sed -n 's/^channel = "\([0-9.]*\)"$/\1/p')"
+        [[ "${channel}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        arguments=(toolchain install "${channel}" --profile minimal)
         if [[ -n "${RUST_COMPONENTS}" ]]; then
           arguments+=(--component "${RUST_COMPONENTS}")
         fi
         rustup "${arguments[@]}"
-        rustup default "${RUST_TOOLCHAIN}"
+        rustup default "${channel}"
         rustc -vV
         cargo -vV
 

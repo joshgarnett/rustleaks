@@ -25,7 +25,8 @@ use crate::tooling::private::{self, Bundle, Outcome};
 use crate::tooling::{command_output, is_inside, sha256_bytes, sha256_file};
 use profiles::{Deadline, Profile};
 
-/// The nightly toolchain that builds and runs the fuzz targets.
+/// The one pinned nightly toolchain. It builds and runs the fuzz targets,
+/// and Miri and the public API check use it too.
 pub(crate) const FUZZ_TOOLCHAIN: &str = "nightly-2026-08-21";
 /// The exact `cargo fuzz --version` output that the fuzz commands require.
 const CARGO_FUZZ_VERSION: &str = "cargo-fuzz 0.13.2";

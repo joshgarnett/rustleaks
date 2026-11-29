@@ -122,9 +122,9 @@ the runner image, from the Ubuntu `musl` package.
 
    | Pin | Copies |
    | --- | --- |
-   | Rust nightly | The `nightly-toolchain` default in `.github/actions/setup/action.yml`, `FUZZ_TOOLCHAIN` in `crates/xtask/src/main.rs`, `MIRI_TOOLCHAIN` in `crates/xtask/src/security.rs`, `PUBLIC_API_TOOLCHAIN` in `crates/xtask/src/qualify.rs`, `testdata/public-api/README.md` and the tool list in [Security checks](security-checks.md) |
+   | Rust nightly | The `nightly-toolchain` default in `.github/actions/setup/action.yml`, `FUZZ_TOOLCHAIN` in `crates/xtask/src/fuzzing.rs` (the Miri and public API commands use it too), `testdata/public-api/README.md` and the tool list in [Security checks](security-checks.md) |
    | Bazelisk | The version and asset hashes in `.github/actions/setup/action.yml` and in the setup action check of `crates/xtask/src/workflows.rs` |
-   | cargo-fuzz | `.github/actions/setup/action.yml`, `crates/xtask/src/main.rs`, `crates/xtask/src/workflows.rs` and [Security checks](security-checks.md) |
+   | cargo-fuzz | `.github/actions/setup/action.yml`, `CARGO_FUZZ_VERSION` in `crates/xtask/src/fuzzing.rs`, `crates/xtask/src/workflows.rs` and [Security checks](security-checks.md) |
    | cargo-public-api | `.github/workflows/release-dry-run.yml`, `crates/xtask/src/qualify.rs`, `crates/xtask/src/workflows.rs` and `testdata/public-api/README.md` |
    | Bazel | `.bazelversion`, `crates/xtask/src/build_system.rs` and `crates/xtask/src/release_artifact.rs` |
    | Rust toolchain | `rust-toolchain.toml`, `MODULE.bazel`, `rust-version` in the root `Cargo.toml` (the MSRV), and `build_system.rs`, `package.rs`, `qualify.rs`, `release_artifact.rs` and `release_artifact/notices/library.rs` in `crates/xtask/src/` |

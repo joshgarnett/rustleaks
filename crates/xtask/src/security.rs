@@ -28,7 +28,8 @@ const COMPCOL_EXEMPTION_TARGETS: &[&str] = &[
     "x86_64-unknown-linux-gnu",
     "x86_64-unknown-linux-musl",
 ];
-pub(crate) const MIRI_TOOLCHAIN: &str = "nightly-2026-08-21";
+/// The nightly toolchain that runs Miri: the one of the fuzz commands.
+pub(crate) const MIRI_TOOLCHAIN: &str = crate::fuzzing::FUZZ_TOOLCHAIN;
 
 fn validate_supply_chain_exceptions(source: &str) -> Result<(), String> {
     let active = source
