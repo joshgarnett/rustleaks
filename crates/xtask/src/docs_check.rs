@@ -1,15 +1,16 @@
 //! Maintained documentation checks.
 //!
-//! The check covers prose style, local Markdown links, Rust documentation
-//! comments, package descriptions, documented commands, and planning or
-//! tracker files that belong outside the repository. It also checks the
-//! commands that workflows and the justfile run, and that automation does not
-//! install or run host Go tooling. Bazel supplies the binding test SDK.
-//! Every documentation problem is reported before
-//! the check fails. Long sentences are reported as warnings and do not fail
-//! the check. Workflow and I/O errors stop the check early.
+//! The check covers prose style, local Markdown links and their anchors,
+//! Rust documentation comments, package descriptions, documented commands,
+//! and planning or tracker files that belong outside the repository. It also
+//! runs the GitHub workflow policy of the `workflows` module, checks the
+//! commands that workflows and the justfile run, and checks that automation
+//! does not install or run host Go tooling. Bazel supplies the binding test
+//! SDK. Every documentation problem is reported before the check fails. Long
+//! sentences are reported as warnings and do not fail the check. Workflow
+//! and I/O errors stop the check early.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::slice;
@@ -854,31 +855,144 @@ fn markdown_local_links(contents: &str) -> impl Iterator<Item = &str> {
         .filter_map(|tail| tail.split_once(')').map(|(target, _)| target.trim()))
 }
 
+/// Returns the targets of the link reference definitions, such as
+/// `[name]: target "title"`, outside fenced code blocks.
+fn link_definition_targets(contents: &str) -> Vec<&str> {
+    let mut targets = Vec::new();
+    let mut fence: Option<(char, usize)> = None;
+    for line in contents.lines() {
+        let trimmed = line.trim_start();
+        if let Some((marker, length)) = fence {
+            if is_fence_close(trimmed, marker, length) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some((marker, length, _)) = fence_open(trimmed) {
+            fence = Some((marker, length));
+            continue;
+        }
+        if line.len() - trimmed.len() > 3 || !is_link_definition(trimmed) {
+            continue;
+        }
+        if let Some(target) = trimmed
+            .split_once("]:")
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+        {
+            targets.push(target);
+        }
+    }
+    targets
+}
+
+/// Returns the anchors that GitHub gives the headings of a Markdown file.
+///
+/// GitHub lowercases the heading text, drops punctuation and symbols, and
+/// turns each space into `-`. The second heading with the same anchor gets
+/// `-1`, the third `-2`, and so on. Headings inside fenced code blocks are
+/// not headings.
+fn markdown_anchors(contents: &str) -> BTreeSet<String> {
+    let mut anchors = BTreeSet::new();
+    let mut seen = BTreeMap::<String, usize>::new();
+    let mut fence: Option<(char, usize)> = None;
+    for line in contents.lines() {
+        let trimmed = line.trim_start();
+        if let Some((marker, length)) = fence {
+            if is_fence_close(trimmed, marker, length) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some((marker, length, _)) = fence_open(trimmed) {
+            fence = Some((marker, length));
+            continue;
+        }
+        if line.len() - trimmed.len() > 3 || line_kind(trimmed) != LineKind::Heading {
+            continue;
+        }
+        let anchor = heading_anchor(trimmed);
+        let count = seen.entry(anchor.clone()).or_default();
+        anchors.insert(if *count == 0 {
+            anchor
+        } else {
+            format!("{anchor}-{count}")
+        });
+        *count += 1;
+    }
+    anchors
+}
+
+/// Returns the GitHub anchor of one ATX heading line, before any number is
+/// added for a repeated heading.
+fn heading_anchor(heading: &str) -> String {
+    let text = heading.trim_end().trim_start_matches('#').trim();
+    // An optional closing sequence of `#` follows a space.
+    let text = match text.trim_end_matches('#') {
+        rest if rest.len() < text.len() && (rest.is_empty() || rest.ends_with(' ')) => {
+            rest.trim_end()
+        }
+        _ => text,
+    };
+    // Keep only the text that GitHub shows: link text, not link targets.
+    let text = mask_links(text);
+    text.chars()
+        .filter(|character| character.is_alphanumeric() || matches!(character, ' ' | '-' | '_'))
+        .flat_map(char::to_lowercase)
+        .map(|character| if character == ' ' { '-' } else { character })
+        .collect()
+}
+
 fn link_problems(root: &Path, relative: &Path, contents: &str) -> Vec<String> {
     let parent = relative.parent().unwrap_or(Path::new(""));
     let mut problems = Vec::new();
-    for target in markdown_local_links(contents) {
+    let own_anchors = markdown_anchors(contents);
+    let mut anchors = BTreeMap::<PathBuf, Option<BTreeSet<String>>>::new();
+    let targets = markdown_local_links(contents)
+        .chain(link_definition_targets(contents))
+        .collect::<Vec<_>>();
+    for target in targets {
         let target = target.trim_matches(['<', '>']);
         if target.is_empty()
-            || target.starts_with('#')
             || target.starts_with("http://")
             || target.starts_with("https://")
             || target.starts_with("mailto:")
         {
             continue;
         }
-        let target = target.split('#').next().unwrap_or(target);
-        if target.starts_with(".tmp/")
-            || normalize(&parent.join(target))
-                .is_some_and(|path| path.starts_with(SCRATCH_DIRECTORY))
+        let (path, fragment) = target.split_once('#').unwrap_or((target, ""));
+        if path.is_empty() {
+            if !fragment.is_empty() && !own_anchors.contains(fragment) {
+                problems.push(format!("links to missing anchor \"#{fragment}\""));
+            }
+            continue;
+        }
+        if path.starts_with(".tmp/")
+            || normalize(&parent.join(path)).is_some_and(|path| path.starts_with(SCRATCH_DIRECTORY))
         {
             problems.push(format!(
-                "links to local scratch path {target:?}; keep plans and notes out of committed documentation"
+                "links to local scratch path {path:?}; keep plans and notes out of committed documentation"
             ));
             continue;
         }
-        if !root.join(parent).join(target).exists() {
-            problems.push(format!("broken local documentation link {target:?}"));
+        let file = root.join(parent).join(path);
+        if !file.exists() {
+            problems.push(format!("broken local documentation link {path:?}"));
+            continue;
+        }
+        if fragment.is_empty() || !path.ends_with(".md") {
+            continue;
+        }
+        let found = anchors.entry(file.clone()).or_insert_with(|| {
+            fs::read_to_string(&file)
+                .ok()
+                .map(|text| markdown_anchors(&text))
+        });
+        match found {
+            Some(found) if found.contains(fragment) => {}
+            Some(_) => problems.push(format!(
+                "links to missing anchor \"#{fragment}\" in {path:?}"
+            )),
+            None => problems.push(format!("cannot read linked file {path:?}")),
         }
     }
     problems
@@ -1628,15 +1742,51 @@ mod tests {
     }
 
     #[test]
-    fn reports_broken_link_and_accepts_link_with_fragment() {
+    fn reports_broken_links_and_missing_anchors() {
         let root = ScopedTempDir::new("docs-check-links").unwrap();
         fs::create_dir(root.path.join("docs")).unwrap();
-        fs::write(root.path.join("docs/B.md"), "# B\n").unwrap();
-        let contents =
-            "[ok](B.md#section) [self](#top) [web](https://example.com) [gone](C.md#x)\n";
+        fs::write(
+            root.path.join("docs/B.md"),
+            "# B\n\n## The `run` command (Unix)\n\n## Notes\n\n## Notes\n\n```md\n# Not a heading\n```\n",
+        )
+        .unwrap();
+        fs::write(root.path.join("docs/data.json"), "{}\n").unwrap();
+        let contents = "# Top\n\n[ok](B.md#the-run-command-unix) [twice](B.md#notes-1) \
+                        [self](#top) [web](https://example.com/#x) [data](data.json#key) \
+                        [gone](C.md#x) [lost](B.md#not-a-heading) [missing](#nowhere)\n\n\
+                        [defined]: B.md#notes\n[undefined]: B.md#other \"Title\"\n\
+                        [absent]: D.md\n\n```md\n[fenced]: E.md\n```\n";
         assert_eq!(
             problems_in(&root.path, "docs/A.md", contents),
-            ["docs/A.md: broken local documentation link \"C.md\""]
+            [
+                "docs/A.md: broken local documentation link \"C.md\"",
+                "docs/A.md: links to missing anchor \"#not-a-heading\" in \"B.md\"",
+                "docs/A.md: links to missing anchor \"#nowhere\"",
+                "docs/A.md: links to missing anchor \"#other\" in \"B.md\"",
+                "docs/A.md: broken local documentation link \"D.md\"",
+            ]
+        );
+    }
+
+    #[test]
+    fn heading_anchors_follow_the_github_rules() {
+        let anchors = super::markdown_anchors(
+            "# Moving from Gitleaks\n## Names to use ##\n### `just ci` and `just security`\n\
+             ## Go, Python & Node.js\n## [Linked](other.md) text\n## Notes\n## Notes\n\
+             #NoSpace\n    # Indented code\n## Caf\u{e9} 1.2\n",
+        );
+        assert_eq!(
+            anchors.into_iter().collect::<Vec<_>>(),
+            [
+                "caf\u{e9}-12",
+                "go-python--nodejs",
+                "just-ci-and-just-security",
+                "linked-text",
+                "moving-from-gitleaks",
+                "names-to-use",
+                "notes",
+                "notes-1",
+            ]
         );
     }
 
