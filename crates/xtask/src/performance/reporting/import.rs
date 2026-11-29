@@ -1,9 +1,11 @@
 //! Bounded report schema checks and one-way public projection.
 
+use super::super::investigation::accepted_workload;
+use super::super::representative_suite::required_phases;
 use super::{
     INPUT_LIMIT, KIND, MEASUREMENT_SCOPE, PROFILE_SCOPE, Path, PathBuf, Prepared,
-    REPRESENTATIVE_SCOPE, SAMPLE_SCOPE, StandardRequest, Value, WINDOW_SCOPE, digest, exact_keys,
-    json, read_private, sha256_bytes,
+    REPRESENTATIVE_ROW_LIMIT, REPRESENTATIVE_SCOPE, SAMPLE_SCOPE, StandardRequest, Value,
+    WINDOW_SCOPE, digest, exact_keys, json, read_private, sha256_bytes,
 };
 
 pub(super) const PROFILE_ARTIFACTS: &[&str] = &[
@@ -12,14 +14,6 @@ pub(super) const PROFILE_ARTIFACTS: &[&str] = &[
     "vm-before.txt",
     "heap-after.txt",
     "vm-after.txt",
-];
-const INVESTIGATION_WORKLOADS: &[&str] = &[
-    "core-default-many-keywords-16-kib",
-    "core-default-one-keyword-16-kib",
-    "core-default-no-hit-16-kib",
-    "core-mixed-16-kib",
-    "core-dense-16-kib",
-    "core-decode-depth-5",
 ];
 mod existing;
 
@@ -30,7 +24,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Value, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| "invalid performance report encoding")?;
     let mut rows = Vec::new();
     for line in text.lines() {
-        if rows.len() >= 8192 {
+        if rows.len() >= REPRESENTATIVE_ROW_LIMIT {
             return Err("representative row bound exceeded".into());
         }
         rows.push(
@@ -43,17 +37,30 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Value, String> {
     Ok(json!({"kind":"representative-jsonl","rows":rows}))
 }
 
+/// Whether the representative collector can write `workload`: an identifier
+/// of lowercase words joined by `-` whose phases the collector checks.
+pub(super) fn representative_workload(workload: &str) -> bool {
+    workload.len() <= 128
+        && workload.split('-').all(|word| {
+            !word.is_empty()
+                && word
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        })
+        && required_phases(workload).is_ok()
+}
+
 pub(super) fn public_workload(workload: &str) -> bool {
     super::super::PERF_WORKLOADS.contains(&workload)
-        || existing::REPRESENTATIVE_WORKLOADS.contains(&workload)
+        || representative_workload(workload)
+        || accepted_workload("calibrate", workload).is_some()
 }
 
 pub(super) fn public_phase(workload: &str, phase: &str) -> bool {
     phase == "legacy-operation" && super::super::PERF_WORKLOADS.contains(&workload)
-        || phase == "calibration-summed-scan" && INVESTIGATION_WORKLOADS.contains(&workload)
-        || existing::REPRESENTATIVE_WORKLOADS.contains(&workload)
-            && super::super::representative_suite::required_phases(workload)
-                .is_ok_and(|phases| phases.contains(&phase))
+        || phase == "calibration-summed-scan" && accepted_workload("calibrate", workload).is_some()
+        || representative_workload(workload)
+            && required_phases(workload).is_ok_and(|phases| phases.contains(&phase))
 }
 
 pub(super) fn summarize(
@@ -157,7 +164,7 @@ pub(super) fn validate_identity_summary(value: &Value) -> Result<(), String> {
         return Err("unknown public target or measurement scope".into());
     }
     if !value["workload"].is_null() {
-        if !INVESTIGATION_WORKLOADS.contains(&value["workload"].as_str().unwrap_or_default()) {
+        if accepted_workload("profile", value["workload"].as_str().unwrap_or_default()).is_none() {
             return Err("unknown public profile workload".into());
         }
         digest(&value["fixture_sha256"], 64)?;
@@ -265,10 +272,7 @@ fn profile(value: &Value, directory: Option<&Path>) -> Result<Projection, String
     }
     digest(&provenance["executable_fnv1a64"], 16)?;
 
-    let workload = INVESTIGATION_WORKLOADS
-        .iter()
-        .find(|workload| identity["workload"] == **workload)
-        .copied()
+    let workload = accepted_workload("profile", identity["workload"].as_str().unwrap_or_default())
         .ok_or("unknown profile workload")?;
     if identity["complete"] != true || identity["errors"] != 0 || result["ready"]["kind"] != "ready"
     {

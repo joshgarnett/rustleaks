@@ -25,7 +25,10 @@ const PROFILE_FLAGS: &[&str] = &[
     "--@rules_rust//rust/settings:extra_rustc_flag=-Cforce-frame-pointers=yes",
 ];
 const DEFAULT_WORKLOAD: &str = "core-default-many-keywords-16-kib";
+/// `perf profile` also accepts this workload. It checks every usage counter
+/// after each scan.
 const ORDINARY_PROFILE_WORKLOAD: &str = "core-realistic-multi-language-256-kib";
+/// Workloads that `perf profile` and `perf calibrate` accept.
 const WORKLOADS: &[&str] = &[
     "core-default-many-keywords-16-kib",
     "core-default-one-keyword-16-kib",
@@ -45,6 +48,16 @@ const CALIBRATION_DEADLINE: u64 = 900;
 const SAMPLE_SCOPE: &str = "investigation-v1-steady-scan-only";
 const WINDOW_SCOPE: &str = "investigation-v2-summed-scan-windows";
 const WINDOW_POLICY: &str = "empirical-paired-window-band-v2";
+
+/// Returns the workload called `name` if `mode` (`profile` or `calibrate`)
+/// accepts it. Report import uses the same lists.
+pub(super) fn accepted_workload(mode: &str, name: &str) -> Option<&'static str> {
+    WORKLOADS
+        .iter()
+        .copied()
+        .chain((mode == "profile").then_some(ORDINARY_PROFILE_WORKLOAD))
+        .find(|workload| *workload == name)
+}
 
 struct Request {
     output: PathBuf,
@@ -78,10 +91,7 @@ impl Request {
             }
             match pair[0].as_str() {
                 "--output" => output = Some(PathBuf::from(&pair[1])),
-                "--workload"
-                    if WORKLOADS.contains(&pair[1].as_str())
-                        || mode == "profile" && pair[1] == ORDINARY_PROFILE_WORKLOAD =>
-                {
+                "--workload" if accepted_workload(mode, &pair[1]).is_some() => {
                     request.workload.clone_from(&pair[1]);
                 }
                 "--seconds" if mode == "profile" => request.seconds = bounded(&pair[1], 3, 30)?,

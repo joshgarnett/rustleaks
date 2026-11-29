@@ -349,31 +349,138 @@ fn historical_calibration_adapters_recompute_rows_but_remain_informational() {
     }
 }
 
-fn representative_fixture() -> Value {
+/// Rows in the order the collector writes them: for each workload, the
+/// samples and then the summaries, and one completion marker at the end.
+fn representative_run(workloads: &[&str]) -> Value {
     let base = fixture();
     let mut provenance = base["rows"][0]["provenance"].clone();
     provenance["build"]["timing_scope"] = json!(REPRESENTATIVE_SCOPE);
-    let workload = "core-mixed-1-kib";
-    let phases = super::super::representative_suite::required_phases(workload).unwrap();
-    let mut rows = Vec::new();
-    for sample in 0..3 {
-        for phase in &phases {
-            rows.push(json!({"schema_version":3,"suite":"representative-v1","workload":workload,"measurement_scope":REPRESENTATIVE_SCOPE,
-                "threshold_evaluation":"none-uncalibrated","sample_index":sample,"sample_count":3,"ns_per_iteration":100+sample,
-                "provenance":provenance,"phase":{"phase":phase,"scope":REPRESENTATIVE_SCOPE,"iterations":1,"complete":true,"errors":0,
-                    "findings":1,"elapsed_ns":100+sample,"logical_units_per_iteration":1024,"logical_unit":"input-bytes","counts":{"workers":1},
-                    "input_fnv1a64":"0123456789abcdef","config_fnv1a64":"0123456789abcdef","outcome_fnv1a64":"0123456789abcdef"}}));
-        }
-    }
     let stats = super::super::representative_suite::statistics(vec![100, 101, 102]).unwrap();
-    for phase in phases {
-        rows.push(json!({"schema_version":3,"suite":"representative-v1","kind":"summary","workload":workload,"phase":phase,
-        "measurement_scope":REPRESENTATIVE_SCOPE,"statistics":stats,"p95":null,"threshold_evaluation":"none-uncalibrated",
-        "source":provenance["source"],"build":provenance["build"],"host":provenance["host"]}));
+    let mut rows = Vec::new();
+    for workload in workloads {
+        let phases = super::super::representative_suite::required_phases(workload).unwrap();
+        for sample in 0..3 {
+            for phase in &phases {
+                rows.push(json!({"schema_version":3,"suite":"representative-v1","workload":workload,"measurement_scope":REPRESENTATIVE_SCOPE,
+                    "threshold_evaluation":"none-uncalibrated","sample_index":sample,"sample_count":3,"ns_per_iteration":100+sample,
+                    "provenance":provenance,"phase":{"phase":phase,"scope":REPRESENTATIVE_SCOPE,"iterations":1,"complete":true,"errors":0,
+                        "findings":1,"elapsed_ns":100+sample,"logical_units_per_iteration":1024,"logical_unit":"input-bytes","counts":{"workers":1},
+                        "input_fnv1a64":"0123456789abcdef","config_fnv1a64":"0123456789abcdef","outcome_fnv1a64":"0123456789abcdef"}}));
+            }
+        }
+        for phase in phases {
+            rows.push(json!({"schema_version":3,"suite":"representative-v1","kind":"summary","workload":workload,"phase":phase,
+            "measurement_scope":REPRESENTATIVE_SCOPE,"statistics":stats,"p95":null,"threshold_evaluation":"none-uncalibrated",
+            "source":provenance["source"],"build":provenance["build"],"host":provenance["host"]}));
+        }
     }
     rows.push(json!({"schema_version":3,"suite":"representative-v1","kind":"run-complete","source":provenance["source"],
         "executable_sha256":provenance["build"]["executable_sha256"],"baseline_eligible":true}));
     json!({"kind":"representative-jsonl","rows":rows})
+}
+
+fn representative_fixture() -> Value {
+    representative_run(&["core-mixed-1-kib"])
+}
+
+#[test]
+fn representative_import_accepts_group_and_full_selections() {
+    // One member of each kind of group the collector runs.
+    let workloads = [
+        "core-mixed-1-kib",
+        "core-edge-marker-256-kib",
+        "core-normalization-ascii-256-kib",
+        "core-workers-gitleaks-shared-4",
+        "packs-mixed-all",
+        "cli-matrix-dir-report",
+        "dense-long-line-sparse",
+        "git-merges",
+        "filters-match",
+        "source-deep-tree",
+        "archive-nested-depth-8",
+        "serialize-csv-10000",
+        "archives-all-formats",
+    ];
+    let result = summary(&representative_run(&workloads)).unwrap();
+    assert_eq!(result["status"], "informational-timing");
+    validate_public_summary(&result).unwrap();
+    let measured = result["measurements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|measurement| measurement["workload"].as_str().unwrap())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(measured, workloads.into_iter().collect());
+
+    // A run of every workload has more rows than one run of each group.
+    let many = (0..600)
+        .map(|index| format!("core-synthetic-{index}"))
+        .collect::<Vec<_>>();
+    let value = representative_run(&many.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(value["rows"].as_array().unwrap().len() > 8192);
+    validate_public_summary(&summary(&value).unwrap()).unwrap();
+    let lines = "{}\n".repeat(REPRESENTATIVE_ROW_LIMIT);
+    assert!(import::parse(lines.as_bytes()).is_ok());
+    let lines = "{}\n".repeat(REPRESENTATIVE_ROW_LIMIT + 1);
+    assert!(import::parse(lines.as_bytes()).is_err());
+}
+
+#[test]
+fn representative_import_rejects_workloads_the_collector_cannot_write() {
+    for workload in [
+        "unknown-workload",
+        "core-Mixed-1-kib",
+        "core--mixed",
+        "core-mixed/x",
+    ] {
+        let mut value = representative_fixture();
+        for row in value["rows"].as_array_mut().unwrap() {
+            if row.get("workload").is_some() {
+                row["workload"] = json!(workload);
+            }
+        }
+        assert!(summary(&value).is_err(), "accepted {workload}");
+    }
+}
+
+#[test]
+fn calibration_and_profile_import_accept_every_investigation_workload() {
+    for (workload, accepted) in [
+        ("core-dense-16-kib", true),
+        ("core-edge-marker-256-kib", true),
+        (
+            "core-normalization-percent-invalid-prefix-4-mib-depth-1",
+            true,
+        ),
+        ("core-realistic-multi-language-256-kib", false),
+        ("core-mixed-1-kib", false),
+    ] {
+        let mut report = calibration_fixture(false, 1, 5, "a");
+        report["workload"] = json!(workload);
+        report["identity"]["workload"] = json!(workload);
+        for row in report["rows"].as_array_mut().unwrap() {
+            row["identity"]["workload"] = json!(workload);
+        }
+        let result = summary(&report);
+        assert_eq!(result.is_ok(), accepted, "calibration of {workload}");
+        if let Ok(result) = result {
+            validate_public_summary(&result).unwrap();
+        }
+    }
+    for (workload, accepted) in [
+        ("core-edge-marker-256-kib", true),
+        ("core-realistic-multi-language-256-kib", true),
+        ("core-mixed-1-kib", false),
+    ] {
+        let mut profile = profile_fixture();
+        profile["result"]["ready"]["identity"]["workload"] = json!(workload);
+        let result = summary(&profile);
+        assert_eq!(result.is_ok(), accepted, "profile of {workload}");
+        if let Ok(result) = result {
+            assert_eq!(result["status"], "unavailable-profile-tool");
+            validate_public_summary(&result).unwrap();
+        }
+    }
 }
 
 #[test]

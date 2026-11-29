@@ -23,6 +23,12 @@ mod import;
 mod tests;
 
 const INPUT_LIMIT: u64 = 16 * 1024 * 1024;
+/// Limit for the `--input` file. A representative run of every workload with
+/// the default seven samples is about 130 MiB.
+const IMPORT_LIMIT: u64 = 256 * 1024 * 1024;
+/// Limit for representative JSON Lines. A run of every workload with the
+/// default seven samples is about 6,500 rows.
+const REPRESENTATIVE_ROW_LIMIT: usize = 16_384;
 const DEADLINE_SECONDS: u64 = 900;
 const KIND: &str = "periodic-performance-v1";
 const REPRESENTATIVE_SCOPE: &str = "representative-v1-operation-only";
@@ -102,7 +108,7 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
         .map_err(|_| "cannot create new private report directory")?;
     let result = (|| {
         if let Some(input) = request.input {
-            let bytes = read_private(&input, INPUT_LIMIT)?;
+            let bytes = read_private(&input, IMPORT_LIMIT)?;
             private::write(&request.output.join("input.json"), &bytes)?;
             let value = import::parse(&bytes)?;
             let summary = import::summarize(&value, input.parent(), "report-consistency-only")?;
