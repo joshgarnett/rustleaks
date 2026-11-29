@@ -1,6 +1,6 @@
 load("@crates//:defs.bzl", "aliases", "all_crate_deps")
 load("@rules_rust//rust:defs.bzl", "rust_binary")
-load("//bazel:rust_crate.bzl", "rustleaks_build_contract_files", "rustleaks_integration_test", "rustleaks_library")
+load("//bazel:rust_crate.bzl", "GIT_TEST_DATA", "git_test_env", "rustleaks_build_contract_files", "rustleaks_integration_test", "rustleaks_library")
 
 rustleaks_build_contract_files()
 
@@ -49,18 +49,6 @@ filegroup(
     ],
     visibility = ["//visibility:public"],
 )
-
-_GIT_TEST_DATA = select({
-    "@platforms//os:windows": [],
-    "//conditions:default": ["//bazel:git"],
-})
-
-_GIT_TEST_ENV = select({
-    "@platforms//os:windows": {"RUSTLEAKS_TEST_GIT_RUNFILE": "git"},
-    "//conditions:default": {
-        "RUSTLEAKS_TEST_GIT_RUNFILE": "$(rlocationpath //bazel:git)",
-    },
-})
 
 rust_binary(
     name = "panic_abort_policy",
@@ -188,9 +176,9 @@ rustleaks_integration_test(
         crate_features = _ARCHIVE_FEATURES,
         data = [
             "//testdata:all",
-        ] + _GIT_TEST_DATA + (["tests/support/git-fixture.sh"] if test == "git_sources" else []),
+        ] + GIT_TEST_DATA + (["tests/support/git-fixture.sh"] if test == "git_sources" else []),
         deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
-        env = _GIT_TEST_ENV,
+        env = git_test_env("RUSTLEAKS_TEST_GIT_RUNFILE"),
         srcs = ["tests/support/mod.rs"] + ([":archive_fuzz_support"] if test in ["archive_sources", "git_history"] else []),
     )
     for test in [
