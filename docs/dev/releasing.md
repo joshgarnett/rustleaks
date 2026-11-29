@@ -17,17 +17,16 @@ Each of these actions needs its own maintainer approval: selecting a
 version, creating a GitHub release or tag, publishing a crate, pushing to the
 tap and bucket, changing a release or trusted publishing setting, and using a
 credential. Pushing a commit or tag to `joshgarnett/rustleaks-go`,
-uploading to PyPI, and approving staged npm versions need their own
-approval too. A successful local or hosted dry run is not approval. The release
+uploading to PyPI, and publishing to npm need their own approval too. A
+successful local or hosted dry run is not approval. The release
 checks need no approval, because they cannot publish, tag or use a registry
 token.
 
 Ask with the [approval packet](#approval-packet). Name the exact version,
 candidate, dry run ID and external action in the request. Crates.io
 publication, the GitHub tag or release, the package manager push, the
-`rustleaks-go` push and the PyPI upload are separate actions. So are the
-approval of the eight staged npm platform packages and the approval of the
-staged npm root package. Each approval must name the action it covers. An
+`rustleaks-go` push, the PyPI upload and the npm publication are separate
+actions. Each approval must name the action it covers. An
 approval stays valid for that unchanged action while its checks run; do not
 ask again. A changed value, a wider scope or a different retry needs new
 approval.
@@ -84,8 +83,7 @@ approval.
       in `xtask` agree.
 - [ ] For the first release that includes the npm packages, the
       placeholders of the [npm release gate](#npm-release-gate) are
-      published and its pull request that removes `--dry-run` is merged.
-      If not, hold the release.
+      published. If not, hold the release.
 - [ ] The candidate is merged to `main`.
 
 ### 2. Run the local checks
@@ -142,8 +140,8 @@ finding counts that changed.
 - [ ] Prepare the [approval packet](#approval-packet).
 - [ ] Get a separate [approval](#approvals) for the crates.io publication,
       for the GitHub release, for the package manager push, for the
-      `rustleaks-go` push, for the PyPI upload and for each of the two npm
-      approvals.
+      `rustleaks-go` push, for the PyPI upload and for the npm
+      publication.
 
 ### 5. Revalidate just before publishing
 
@@ -189,10 +187,9 @@ crates.io credential.
       ID. Both refuse a version without that release. See
       [Publishing the Go and Python packages](#publishing-the-go-and-python-packages).
 - [ ] Under the same conditions, dispatch `Publish npm Packages` from
-      `publish-node.yml` three times, as [Publishing the npm
-      packages](#publishing-the-npm-packages) describes: `platforms`,
-      then, after the approval of the eight, `root`, then, after the
-      approval of the root, `verify`.
+      `publish-node.yml` once with the same values, and approve its two
+      publish jobs in the `release` environment, as [Publishing the npm
+      packages](#publishing-the-npm-packages) describes.
 
 ### 7. Verify
 
@@ -213,7 +210,7 @@ crates.io credential.
 - [ ] `Publish Python Package` found all eight wheels on PyPI with the dry
       run's SHA-256, each with PEP 740 provenance from
       `publish-python.yml`.
-- [ ] The `verify` step of `Publish npm Packages` passes: the registry
+- [ ] The `verify` job of `Publish npm Packages` passes: the registry
       serves all nine tarballs with the dry run's bytes, the dist-tag and
       provenance from `publish-node.yml`.
 - [ ] On a clean machine, `go get github.com/joshgarnett/rustleaks-go@vVERSION`
@@ -954,33 +951,42 @@ separate approval.
 
 ### Publishing the npm packages
 
-`Publish npm Packages` (`publish-node.yml`) stages the nine tarballs of the
-dry run's `rustleaks-bindings-<version>-packages` artifact on npm. It builds
-nothing. It has the same gates as `Publish Python Package`. It runs only
-by dispatch from `main`, and the candidate must be the clean current `main`
-and name the version. The GitHub release `vVERSION` must exist with its
-corresponding source and name the candidate, and the dry run must have
-passed for that commit. It checks the artifact's checksums, file set and attestation. Its
-`step` input picks one of three runs.
+`Publish npm Packages` (`publish-node.yml`) publishes the nine tarballs of
+the dry run's `rustleaks-bindings-<version>-packages` artifact to npm. It
+builds nothing. It has the same gates as `Publish Python Package`. It runs
+only by dispatch from `main`, and the candidate must be the clean current
+`main` and name the version. The GitHub release `vVERSION` must exist with
+its corresponding source and name the candidate, and the dry run must have
+passed for that commit. Every job checks the artifact's checksums, file set
+and attestation. One dispatch runs these jobs in order:
 
-1. `platforms`: the `publish` job, in the protected `release` environment
-   and the only job with `id-token: write`, runs `npm stage publish` for
-   the eight platform tarballs, with the npm of the Node 24 Linux x86_64
-   build that `MODULE.bazel` pins, downloaded by its SHA-256. It checks
-   out no Rustleaks code. npm trusted publishing exchanges the job's
-   identity token for a token that can only stage, and npm adds
-   provenance. A version with a pre-release suffix is staged with the
-   dist-tag `next`, any other with `latest`, so that `latest` never names
-   an alpha. The job summary lists each tarball's integrity.
-2. The maintainer compares each staged version with the summary
-   (`npm stage list` and `npm stage view`, or the npm website) and
-   approves the eight with 2FA. This is one approval.
-3. `root`: the `public` job, which has no credential, checks the eight
-   platform packages on the public registry with
-   `release/node/verify_public.sh`, and only then the `publish` job stages
-   the root tarball. The maintainer compares and approves it with 2FA, a
-   second approval.
-4. `verify`: the `public` job checks all nine.
+1. `publish-platforms` publishes the eight platform tarballs with
+   `npm publish`.
+2. `check-platforms` checks the eight on the public registry with
+   `release/node/verify_public.sh`.
+3. `publish-root` publishes the root tarball, which depends on the eight.
+4. `verify` checks all nine with `verify_public.sh`.
+
+The two publish jobs run in the protected `release` environment, so each
+waits for its own approval there, and they are the only jobs with
+`id-token: write`. They use the npm of the Node 24 Linux x86_64 build that
+`MODULE.bazel` pins, downloaded by its SHA-256, and check out no Rustleaks
+code. npm trusted publishing exchanges the job's identity token for a
+short-lived publish token; no npm token is stored and npm asks for no 2FA.
+`--provenance` makes npm sign provenance for the workflow, or stop before
+the upload. A version with a pre-release suffix is published with the
+dist-tag `next`, any other with `latest`, so that `latest` never names an
+alpha. The two check jobs hold no credential.
+
+Before it publishes a tarball, a publish job reads the package's document
+from `https://registry.npmjs.org/`. If the document lists the version with
+the tarball's integrity, the job skips it. If it lists the version with
+another integrity, the job fails. The job summary lists the integrity of
+each tarball that it published or skipped. So after a partial publish, or
+a check that timed out, use "Re-run failed jobs"; never start a new run
+for the same version. A document that the registry has not updated yet
+can make `npm publish` refuse a version that is published already; rerun
+the failed job a few minutes later.
 
 `verify_public.sh` reads each package's document from
 `https://registry.npmjs.org/`, never the URL of a version, so that a cache
@@ -997,38 +1003,27 @@ whichever is less. No request starts after the deadline and no pause runs
 past it: the script then fails and lists every tarball that it has not
 confirmed. It logs the status and the start of the body of each failed
 request, with each line prefixed so that it cannot act as a workflow
-command. A value that differs fails at once. It only reads, so use "Re-run
-failed jobs" when it times out. Never dispatch `root` or `verify` before
-the versions they check are approved.
+command. A value that differs fails at once. It only reads.
 
-npm refuses to stage a version that is already staged or published. If the
-`platforms` run stops part way, find what was staged with
-`npm stage list`, reject what should not stay with `npm stage reject`, and
-dispatch again. A published npm version is never replaced: a mistake is
-fixed with a new version, and a bad version is deprecated with
-`npm deprecate`.
+A published npm version is never replaced: a mistake is fixed with a new
+version, and a bad version is deprecated with `npm deprecate`.
 
-The workflow runs `npm stage publish` with `--dry-run` for now, so a run
-stages nothing. Before the first real release, confirm two behaviors that
-npm does not document, with the placeholder of the root package. The first
-is that `npm stage publish` accepts a tarball path. The second is that a
-staged publish counts as the first publish that a new trusted publisher
-configuration must see within about 2 days. Then remove `--dry-run` in a reviewed pull request.
+A new trusted publisher configuration must see its first publish within 2
+days, or it expires. So set up the trusted publishers on release day, as
+[Before the first npm release](#before-the-first-npm-release) says, and
+dispatch `Publish npm Packages` the same day.
 
 #### npm release gate
 
 Do not tag the first release that includes the npm packages until all of
 these are done:
 
-- the approved `0.0.0` placeholder publishes of the eight platform
-  packages, as [Before the first npm release](#before-the-first-npm-release)
-  describes;
-- the trusted publisher setup of all nine packages, on release day before
-  the tag; and
-- a reviewed pull request that removes `--dry-run` from `publish-node.yml`,
-  merged to `main` before the candidate.
+- the `0.0.0` placeholders of all nine packages, as [Before the first npm
+  release](#before-the-first-npm-release) describes; and
+- the trusted publisher setup of all nine packages, with direct
+  `npm publish` allowed, on release day before the tag.
 
-Until then the `verify` step of `Publish npm Packages` cannot pass,
+Until then the `verify` job of `Publish npm Packages` cannot pass,
 `docs/user/node.md` names a version that npm does not have, and
 `rustleaks-bindings-VERSION.SHA256SUMS` lists npm tarballs that the
 registry does not serve. That checksum file and its attestation cover the
@@ -1041,17 +1036,20 @@ the missing items, then make a new candidate and run the dry run again.
 
 These steps happen once, and each needs its own approval:
 
-- Publish a `0.0.0` placeholder of each of the eight
-  `@rustleaks/binding-<suffix>` packages by hand, because npm can set a
-  trusted publisher only on a package that exists. The placeholder of
-  `rustleaks` exists already.
+- A `0.0.0` placeholder of `rustleaks` and of each of the eight
+  `@rustleaks/binding-<suffix>` packages is published by hand, because
+  npm can set a trusted publisher only on a package that exists. All nine
+  placeholders are published.
 - On release day, configure the trusted publisher of each of the nine
   packages: repository `joshgarnett/rustleaks`, workflow
-  `publish-node.yml`, environment `release`, staged publishing allowed and
-  direct `npm publish` not allowed. A new configuration must see its first
-  publish within about 2 days. One that expires cannot be edited: delete it
-  and create it again.
-- Set each package to require 2FA and disallow tokens.
+  `publish-node.yml`, environment `release`, with `npm publish` allowed
+  (`npm trust github --allow-publish`). npm allows one configuration per
+  package: revoke an older one with `npm trust revoke` first. A new
+  configuration must see its first publish within 2 days. One that
+  expires cannot be edited: delete it and create it again.
+- Set each package to require 2FA and disallow tokens
+  (`npm access set mfa=publish`). This blocks npm tokens only; trusted
+  publishing still works.
 
 #### npm demo
 
@@ -1086,7 +1084,7 @@ tests or the public API differ from the approval packet:
    a new version whose `go.mod` retracts the bad one. A PyPI release can be
    yanked; a file name can never be uploaded again. An npm version cannot
    be replaced: deprecate it with `npm deprecate` and publish a new
-   version; reject a version that is still staged with `npm stage reject`.
+   version.
 3. Follow the [incident response](incident-response.md) procedure.
 4. Yank the crates.io version when new installs would create risk. Yanking
    does not delete the package and does not replace a fixed release, an

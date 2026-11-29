@@ -878,16 +878,8 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
             "{context} must set persist-credentials: false on every checkout"
         ));
     }
-    // The npm workflow also names the step to run.
-    let inputs = if let BindingPublish::Node = kind {
-        4
-    } else {
-        3
-    };
-    if source.matches("        required: true\n").count() != inputs {
-        return Err(format!(
-            "{context} must require exactly its {inputs} inputs"
-        ));
+    if source.matches("        required: true\n").count() != 3 {
+        return Err(format!("{context} must require exactly its 3 inputs"));
     }
     let (required, counts): (&[&str], &[(&str, usize)]) = match kind {
         BindingPublish::Go => (
@@ -998,32 +990,30 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 "test \"${cargo_version}\" = \"${EXPECTED_VERSION}\"",
                 // A pre-release goes to next, so latest never moves to it.
                 "          if [[ \"${EXPECTED_VERSION}\" = *-* ]]; then\n            tag=next\n          else\n            tag=latest\n          fi\n",
-                "      step:\n        description:",
-                "        type: choice\n        options:\n          - platforms\n          - root\n          - verify\n",
                 "test \"$(find \"${packages}/npm\" -type f | wc -l)\" = 9",
-                // The registry check never runs in the platforms step,
-                // which is the only one before any version is public, and
-                // the root package is staged only after it passed.
-                "    if: inputs.step != 'platforms'\n",
-                "    if: needs.check.result == 'success' && !cancelled() && (inputs.step == 'platforms' || (inputs.step == 'root' && needs.public.result == 'success'))\n",
-                "bash release/node/verify_public.sh \"${EXPECTED_VERSION}\" \"${TAG}\" \"${tarballs[@]}\"",
                 "printf '%s  %s\\n' \"${NODE_SHA256}\" \"${archive}\" | sha256sum --check --strict",
                 "\"https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz\"",
-                "\"${node}\" \"${npm_cli}\" stage publish --dry-run --tag \"${TAG}\" --access public \\\n              --registry https://registry.npmjs.org/ \"${tarball}\"",
-                "# DRY RUN ONLY:",
             ],
             &[
-                ("environment: release", 1),
-                ("sha256sum --check --strict SHA256SUMS", 3),
-                (FILE_SET_CHECK, 3),
-                ("gh attestation verify", 3),
-                ("id-token: write", 1),
-                ("id-token:", 1),
+                ("environment: release", 2),
+                ("sha256sum --check --strict SHA256SUMS", 5),
+                (FILE_SET_CHECK, 5),
+                ("gh attestation verify", 5),
+                ("id-token: write", 2),
+                ("id-token:", 2),
                 ("attestations:", 0),
-                ("\"${npm_cli}\" stage publish", 1),
-                ("\"${npm_cli}\" publish", 0),
-                ("verify_public.sh", 1),
-                ("curl --fail", 1),
+                (NPM_PUBLISH, 2),
+                ("\"${npm_cli}\" ", 2),
+                ("stage", 0),
+                // Each run publishes real versions, not a dry run.
+                ("--dry-run", 0),
+                ("bash release/node/verify_public.sh", 2),
+                // The names of the packages that each job publishes.
+                ("names=", 2),
+                ("names+=", 1),
+                ("curl --fail", 4),
+                ("needs:", 4),
+                ("    if: ", 2),
             ],
         ),
     };
@@ -1056,9 +1046,13 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
             ));
         }
     }
-    // Only the protected job holds the credential: the App key, or the
-    // identity token that PyPI exchanges.
-    let protected = workflow_job(source, "publish")?;
+    // Only the protected jobs hold the credential: the App key, or the
+    // identity token that PyPI or npm exchanges.
+    let protected_jobs: &[&str] = match kind {
+        BindingPublish::Go | BindingPublish::Python => &["publish"],
+        BindingPublish::Node => &NPM_PUBLISH_JOBS,
+    };
+    let protected = workflow_job(source, protected_jobs[0])?;
     if let BindingPublish::Go = kind {
         let check = workflow_job(source, "check")?;
         for needle in GO_REMOTE_HEAD {
@@ -1082,42 +1076,177 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
             ));
         }
     }
-    if !protected.contains("environment: release") {
-        return Err(format!(
-            "{context} must run its publish job in the release environment"
-        ));
-    }
     let credential = match kind {
         BindingPublish::Go => PACKAGING_SECRET,
         BindingPublish::Python | BindingPublish::Node => "id-token: write",
     };
-    if !protected.contains(credential) {
-        return Err(format!(
-            "{context} must keep {credential:?} in its protected job"
-        ));
+    for name in protected_jobs {
+        let protected = workflow_job(source, name)?;
+        if !protected.contains("\n    environment: release\n") {
+            return Err(format!(
+                "{context} must run its {name} job in the release environment"
+            ));
+        }
+        if !protected.contains(credential) {
+            return Err(format!(
+                "{context} must keep {credential:?} in its {name} job"
+            ));
+        }
     }
     Ok(())
 }
 
+/// The npm command of both publish jobs of `publish-node.yml`.
+const NPM_PUBLISH: &str = "\"${node}\" \"${npm_cli}\" publish --tag \"${TAG}\" --access public --provenance \\\n              --registry https://registry.npmjs.org/ \"${tarball}\"";
+
+/// The two jobs of `publish-node.yml` that hold an identity token.
+const NPM_PUBLISH_JOBS: [&str; 2] = ["publish-platforms", "publish-root"];
+
+/// The jobs of `publish-node.yml` in order, each with its `needs` and its
+/// `if`. A publish job runs only after the jobs before it passed and never
+/// in a cancelled run; a registry check job keeps the default, which runs
+/// it only after the jobs that it needs passed.
+const NPM_JOBS: [(&str, &str, Option<&str>); 5] = [
+    ("check", "", None),
+    (
+        "publish-platforms",
+        "    needs:\n      - check\n",
+        Some("needs.check.result == 'success' && !cancelled()"),
+    ),
+    (
+        "check-platforms",
+        "    needs:\n      - check\n      - publish-platforms\n",
+        None,
+    ),
+    (
+        "publish-root",
+        "    needs:\n      - check\n      - check-platforms\n",
+        Some(
+            "needs.check.result == 'success' && needs.check-platforms.result == 'success' && !cancelled()",
+        ),
+    ),
+    (
+        "verify",
+        "    needs:\n      - check\n      - publish-root\n",
+        None,
+    ),
+];
+
+/// What each publish job of `publish-node.yml` runs for each tarball: it
+/// checks the tarball's name and version, reads the package document, skips
+/// a version published with the tested integrity, stops on one published
+/// with another, and writes each integrity to the job summary.
+const NPM_PUBLISH_STEPS: &[&str] = &[
+    "test \"$(tar -xOzf \"${tarball}\" package/package.json | jq -r '.name + \"@\" + .version')\" = \"${name}@${EXPECTED_VERSION}\"",
+    "integrity=\"sha512-$(openssl dgst -sha512 -binary \"${tarball}\" | base64 -w 0)\"",
+    "curl --fail --silent --show-error --globoff --connect-timeout 20 --max-time 120 \\\n              --header 'Accept: application/json' --output \"${document}\" \\\n              \"https://registry.npmjs.org/${name/\\//%2f}\"\n",
+    "published=\"$(jq -r --arg version \"${EXPECTED_VERSION}\" '.versions[$version].dist.integrity // \"\"' \"${document}\")\"",
+    "            if [[ \"${published}\" = \"${integrity}\" ]]; then\n              printf '%s@%s was published already, with the tested integrity %s\\n' \\\n                \"${name}\" \"${EXPECTED_VERSION}\" \"${integrity}\" >> \"${GITHUB_STEP_SUMMARY}\"\n              continue\n            fi\n            if [[ -n \"${published}\" ]]; then\n",
+    "\"$(printf '%s' \"${published}\" | LC_ALL=C tr -c '[:print:]' '?')\" \"${integrity}\" >&2\n              exit 1\n            fi\n",
+    NPM_PUBLISH,
+    "\n            printf 'npm publish %s@%s with the dist-tag %s: integrity %s\\n' \\\n              \"${name}\" \"${EXPECTED_VERSION}\" \"${TAG}\" \"${integrity}\" >> \"${GITHUB_STEP_SUMMARY}\"\n          done\n",
+    "          EXPECTED_VERSION: ${{ inputs.version }}\n          TAG: ${{ needs.check.outputs.tag }}\n",
+];
+
 /// Checks `publish-node.yml` beyond the gates of every binding publication:
-/// the staging job checks out no code and holds the only identity token, the
-/// registry check holds none, and the job stages with the npm of the Node 24
-/// build that `MODULE.bazel` pins for Linux x86_64.
+/// the five jobs run in order, each publish job checks out no code, holds an
+/// identity token and publishes only what the registry does not list yet,
+/// the registry check jobs hold no credential, and npm is the one of the
+/// Node 24 build that `MODULE.bazel` pins for Linux x86_64.
 fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), String> {
     let context = "npm publication workflow";
     validate_binding_publish_workflow(source, BindingPublish::Node)?;
-    let protected = workflow_job(source, "publish")?;
-    for forbidden in ["actions/checkout@", "uses: ./"] {
-        if protected.contains(forbidden) {
-            return Err(format!("{context} publish job must not run {forbidden:?}"));
+    let mut previous = 0;
+    for (name, needs, condition) in NPM_JOBS {
+        let marker = format!("\n  {name}:\n");
+        let position = source
+            .find(&marker)
+            .ok_or_else(|| format!("{context} omits the {name} job"))?;
+        if position < previous {
+            return Err(format!(
+                "{context} must list the {name} job after the jobs it needs"
+            ));
+        }
+        previous = position;
+        let job = workflow_job(source, name)?;
+        if !job.contains(needs)
+            || job.matches("    needs:").count() != usize::from(!needs.is_empty())
+        {
+            return Err(format!("{context} {name} job must have exactly {needs:?}"));
+        }
+        let expected = condition.map(|condition| format!("\n    if: {condition}\n"));
+        let conditions = job.matches("\n    if: ").count();
+        if conditions != usize::from(expected.is_some())
+            || expected.is_some_and(|expected| !job.contains(&expected))
+        {
+            return Err(format!(
+                "{context} {name} job must have the if {condition:?}"
+            ));
         }
     }
-    let public = workflow_job(source, "public")?;
-    for forbidden in ["id-token:", "environment:", "secrets."] {
-        if public.contains(forbidden) {
-            return Err(format!(
-                "{context} registry check must hold no credential, but has {forbidden:?}"
-            ));
+    let jobs = source
+        .split_once("\njobs:\n")
+        .map(|(_, jobs)| jobs)
+        .ok_or_else(|| format!("{context} has no jobs"))?;
+    let names = jobs
+        .lines()
+        .filter_map(|line| line.strip_prefix("  ")?.strip_suffix(':'))
+        .filter(|name| !name.starts_with(' ') && !name.starts_with('#'))
+        .collect::<Vec<_>>();
+    if names != NPM_JOBS.map(|(name, _, _)| name) {
+        return Err(format!(
+            "{context} must have exactly the jobs {:?}, not {names:?}",
+            NPM_JOBS.map(|(name, _, _)| name)
+        ));
+    }
+    for (name, names_line) in [
+        (
+            "publish-platforms",
+            "          set -euo pipefail\n          names=()\n          for suffix in darwin-arm64 darwin-x64 linux-arm64-gnu linux-arm64-musl linux-x64-gnu linux-x64-musl \\\n            win32-arm64-msvc win32-x64-msvc; do\n            names+=(\"@rustleaks/binding-${suffix}\")\n          done\n          node=",
+        ),
+        (
+            "publish-root",
+            "          set -euo pipefail\n          names=(rustleaks)\n          node=",
+        ),
+    ] {
+        let protected = workflow_job(source, name)?;
+        for forbidden in ["actions/checkout@", "uses: ./"] {
+            if protected.contains(forbidden) {
+                return Err(format!("{context} {name} job must not run {forbidden:?}"));
+            }
+        }
+        for needle in NPM_PUBLISH_STEPS.iter().copied().chain([names_line]) {
+            if !protected.contains(needle) {
+                return Err(format!("{context} {name} job omits {needle:?}"));
+            }
+        }
+    }
+    for (name, tarballs) in [
+        (
+            "check-platforms",
+            "          test \"${#tarballs[@]}\" = 8\n          bash release/node/verify_public.sh",
+        ),
+        (
+            "verify",
+            "          test \"${#tarballs[@]}\" = 8\n          tarballs+=(\"${packages}/npm/rustleaks-${EXPECTED_VERSION}.tgz\")\n          bash release/node/verify_public.sh",
+        ),
+    ] {
+        let public = workflow_job(source, name)?;
+        for forbidden in ["id-token:", "environment:", "secrets."] {
+            if public.contains(forbidden) {
+                return Err(format!(
+                    "{context} {name} job must hold no credential, but has {forbidden:?}"
+                ));
+            }
+        }
+        for needle in [
+            "tarballs=(\"${packages}\"/npm/rustleaks-binding-*-\"${EXPECTED_VERSION}\".tgz)\n",
+            tarballs,
+            "bash release/node/verify_public.sh \"${EXPECTED_VERSION}\" \"${TAG}\" \"${tarballs[@]}\"",
+        ] {
+            if !public.contains(needle) {
+                return Err(format!("{context} {name} job omits {needle:?}"));
+            }
         }
     }
     let pinned = |key: &str| {
@@ -1131,7 +1260,7 @@ fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), Stri
     let pin = format!("(\"24\", \"{version}\", \"linux-x64\", \"{sha256}\")");
     if !module.contains(&pin) {
         return Err(format!(
-            "{context} must stage with the Node 24 Linux x86_64 build that MODULE.bazel pins, not {version} {sha256}"
+            "{context} must publish with the Node 24 Linux x86_64 build that MODULE.bazel pins, not {version} {sha256}"
         ));
     }
     Ok(())
@@ -2725,27 +2854,104 @@ mod tests {
     }
 
     #[test]
-    fn npm_publication_stages_only_after_the_checks() {
+    fn npm_publication_publishes_only_after_the_checks() {
         use super::{validate_node_publish_workflow, validate_npm_registry_check};
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let source = std::fs::read_to_string(root.join(".github/workflows/publish-node.yml"))
             .expect("read npm publication workflow");
         let module = std::fs::read_to_string(root.join("MODULE.bazel")).expect("read MODULE.bazel");
         validate_node_publish_workflow(&source, &module).unwrap();
+        let root_job = source
+            .find("\n  publish-root:\n")
+            .expect("publish-root job");
         for (before, after) in [
             ("            tag=next\n", "            tag=latest\n"),
-            ("stage publish --dry-run", "publish --dry-run"),
-            ("stage publish --dry-run", "stage publish"),
             (
-                "(inputs.step == 'root' && needs.public.result == 'success')",
-                "inputs.step == 'root'",
+                "\"${npm_cli}\" publish --tag",
+                "\"${npm_cli}\" stage publish --tag",
             ),
-            // A cancelled run stages nothing.
-            ("&& !cancelled() &&", "&& always() &&"),
-            ("    if: inputs.step != 'platforms'\n", ""),
             (
-                "    permissions:\n      actions: read\n      contents: read\n    steps:\n      - name: Check out the candidate\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ inputs.candidate }}\n          persist-credentials: false\n      - name: Compare",
-                "    permissions:\n      actions: read\n      contents: read\n      id-token: write\n    steps:\n      - name: Check out the candidate\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ inputs.candidate }}\n          persist-credentials: false\n      - name: Compare",
+                "publish --tag \"${TAG}\"",
+                "publish --dry-run --tag \"${TAG}\"",
+            ),
+            ("--access public --provenance \\\n", "--access public \\\n"),
+            (
+                "--access public --provenance \\\n",
+                "--access public --provenance --dry-run \\\n",
+            ),
+            // A rerun skips only a version with the tested integrity and
+            // stops on one with other bytes.
+            (
+                "if [[ \"${published}\" = \"${integrity}\" ]]; then",
+                "if [[ -n \"${published}\" ]]; then",
+            ),
+            (
+                "            if [[ -n \"${published}\" ]]; then\n",
+                "            if false; then\n",
+            ),
+            (
+                "              exit 1\n            fi\n            \"${node}\"",
+                "            fi\n            \"${node}\"",
+            ),
+            (
+                "'.versions[$version].dist.integrity // \"\"'",
+                "'.versions[$version].dist.shasum // \"\"'",
+            ),
+            (
+                "\"https://registry.npmjs.org/${name/\\//%2f}\"\n",
+                "\"https://registry.npmjs.org/${name/\\//%2f}/${EXPECTED_VERSION}\"\n",
+            ),
+            (
+                "\"${name}\" \"${EXPECTED_VERSION}\" \"${TAG}\" \"${integrity}\" >> \"${GITHUB_STEP_SUMMARY}\"",
+                "\"${name}\" \"${EXPECTED_VERSION}\" \"${TAG}\" \"${integrity}\"",
+            ),
+            (
+                "            names+=(\"@rustleaks/binding-${suffix}\")\n",
+                "            names+=(\"@rustleaks/binding-${suffix}\")\n            names+=(rustleaks)\n",
+            ),
+            (
+                "          names=(rustleaks)\n",
+                "          names=(rustleaks @rustleaks/binding-linux-x64-gnu)\n",
+            ),
+            // The root package waits for the public platform packages.
+            (
+                "needs.check.result == 'success' && needs.check-platforms.result == 'success' && !cancelled()",
+                "needs.check.result == 'success' && !cancelled()",
+            ),
+            (
+                "    needs:\n      - check\n      - check-platforms\n",
+                "    needs:\n      - check\n      - publish-platforms\n",
+            ),
+            (
+                "    needs:\n      - check\n      - publish-platforms\n",
+                "    needs:\n      - check\n",
+            ),
+            (
+                "    needs:\n      - check\n      - publish-root\n",
+                "    needs:\n      - check\n      - check-platforms\n",
+            ),
+            (
+                "    # No credential. It only reads from the registry, so \"Re-run failed\n    # jobs\" is safe when it times out.\n",
+                "    if: always()\n",
+            ),
+            // A cancelled run publishes nothing.
+            ("&& !cancelled()\n", "&& always()\n"),
+            ("&& !cancelled()\n", "\n"),
+            (
+                "          test \"${#tarballs[@]}\" = 8\n          bash release/node/verify_public.sh",
+                "          tarballs+=(\"${packages}/npm/rustleaks-${EXPECTED_VERSION}.tgz\")\n          bash release/node/verify_public.sh",
+            ),
+            (
+                "          tarballs+=(\"${packages}/npm/rustleaks-${EXPECTED_VERSION}.tgz\")\n",
+                "",
+            ),
+            (
+                "    permissions:\n      actions: read\n      contents: read\n    steps:\n      - name: Check out the candidate\n",
+                "    permissions:\n      actions: read\n      contents: read\n      id-token: write\n    steps:\n      - name: Check out the candidate\n",
+            ),
+            (
+                "      id-token: write\n",
+                "      id-token: write\n      attestations: write\n",
             ),
             ("  NODE_SHA256: 4f2b", "  NODE_SHA256: 0f2b"),
             (
@@ -2759,7 +2965,27 @@ mod tests {
                 validate_node_publish_workflow(&changed, &module).is_err(),
                 "publish-node.yml accepted {after:?} in place of {before:?}"
             );
+            // The same change in the root job only.
+            if let Some(offset) = source[root_job..].find(before) {
+                let at = root_job + offset;
+                let changed = format!("{}{after}{}", &source[..at], &source[at + before.len()..]);
+                assert!(
+                    validate_node_publish_workflow(&changed, &module).is_err(),
+                    "publish-node.yml accepted {after:?} in place of {before:?} from publish-root on"
+                );
+            }
         }
+        // The jobs run in order.
+        let platforms = source.find("\n  publish-platforms:\n").unwrap();
+        let checks = source.find("\n  check-platforms:\n").unwrap();
+        let swapped = format!(
+            "{}{}{}{}",
+            &source[..platforms],
+            &source[checks..root_job],
+            &source[platforms..checks],
+            &source[root_job..]
+        );
+        assert!(validate_node_publish_workflow(&swapped, &module).is_err());
         let script = std::fs::read_to_string(root.join("release/node/verify_public.sh"))
             .expect("read the npm registry check");
         validate_npm_registry_check(&script).unwrap();

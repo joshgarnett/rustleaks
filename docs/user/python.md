@@ -34,7 +34,7 @@ does not refuse them, but nothing checks that it works there.
 
 The package and the native library have the same Rustleaks version. The
 package writes it in the PEP 440 form that pip uses, so the pre-release
-0.3.0-alpha.2 is the package version 0.3.0a2. If the library is missing, is
+0.3.0-alpha.3 is the package version 0.3.0a3. If the library is missing, is
 built for another architecture or has another version, creating an engine
 raises `LibraryError`.
 
@@ -45,15 +45,15 @@ there is no stable release yet and pip's choice of a pre-release depends on
 what else PyPI holds:
 
 ```sh
-python -m pip install rustleaks==0.3.0a2
+python -m pip install rustleaks==0.3.0a3
 ```
 
 pip, uv and Poetry prefer a stable release and choose a pre-release only
 when no stable release fits the requirement. Pin the version with them too:
 
 ```sh
-uv add rustleaks==0.3.0a2
-poetry add rustleaks==0.3.0a2
+uv add rustleaks==0.3.0a3
+poetry add rustleaks==0.3.0a3
 ```
 
 <!-- pypi-readme: skip -->
@@ -574,5 +574,5 @@ wheel tags that your interpreter accepts. Compare them with the tags in
 | An old pip | `manylinux_2_28` tags need pip 20.3 or later, and `musllinux_1_2` tags need pip 21.2 or later. The pip that comes with CPython 3.12 reads both. Run `python -m pip install --upgrade pip`. |
 | pip, uv or Poetry does not choose the pre-release | They choose a pre-release only when no stable release fits the requirement. Pin the version, as in [Install](#install). |
 | PyPy or free-threaded CPython | The wheel tags name no interpreter, so pip can install the wheel on such a build of Python 3.12 or later, but these builds are not tested. |
-| `LibraryError` with `kind == "load"` | The library in the package is missing or cannot load, for example in an environment copied from another machine, or shared by an x86_64 and an arm64 Python on a Mac with Apple silicon. The message names the library path, the interpreter and the platform. Reinstall the package with the interpreter that runs your program: `python -m pip install --force-reinstall rustleaks==0.3.0a2`. |
+| `LibraryError` with `kind == "load"` | The library in the package is missing or cannot load, for example in an environment copied from another machine, or shared by an x86_64 and an arm64 Python on a Mac with Apple silicon. The message names the library path, the interpreter and the platform. Reinstall the package with the interpreter that runs your program: `python -m pip install --force-reinstall rustleaks==0.3.0a3`. |
 | `LibraryError` with `kind == "version"` | The Python files and the library come from different versions, as after a partly failed upgrade. Reinstall the package as above. |

@@ -94,9 +94,9 @@ Never send vulnerability details to a public issue.
   which `go-layout` writes with that directive. Never move, delete or reuse
   a tag in `joshgarnett/rustleaks-go`; Go users would get a checksum error,
   not the fix.
-- For npm packages, reject an affected staged publication. Deprecate an
-  affected published version and publish a fixed version; do not replace
-  its bytes. Follow [Rollback](releasing.md#rollback).
+- For npm packages, deprecate an affected published version with
+  `npm deprecate` and publish a fixed version; do not replace its bytes.
+  Follow [Rollback](releasing.md#rollback).
 - Tell known downstream users through the least public channel available,
   without credentials or unneeded exploit detail.
 - Restore CI, caches, release permissions and publication only after the

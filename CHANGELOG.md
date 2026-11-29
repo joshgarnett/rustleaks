@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0-alpha.3] - 2026-11-29
+
 - A Node.js package, `rustleaks` on npm, scans text and bytes for secrets
   inside your program, with the built-in rules, a rule selection or your
   own TOML configuration. It needs Node 24 or later and installs a prebuilt
@@ -945,7 +947,7 @@ Hosted native workflows cover the declared Linux, Windows, macOS, and musl
 target matrix. The crates.io package and GitHub release identify the published
 version and exact source commit.
 
-[Unreleased]: https://github.com/joshgarnett/rustleaks/compare/v0.3.0-alpha.2...HEAD
+[Unreleased]: https://github.com/joshgarnett/rustleaks/compare/v0.3.0-alpha.3...HEAD
 [0.1.0-alpha.1]: https://crates.io/crates/rustleaks-core/0.1.0-alpha.1
 [0.1.0-alpha.2]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.1.0-alpha.2
 [0.1.0-alpha.3]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.1.0-alpha.3
@@ -961,3 +963,4 @@ version and exact source commit.
 [0.2.0]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.2.0
 [0.3.0-alpha.1]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.0-alpha.1
 [0.3.0-alpha.2]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.0-alpha.2
+[0.3.0-alpha.3]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.0-alpha.3

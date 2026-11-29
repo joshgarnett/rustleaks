@@ -1,5 +1,5 @@
 {
-  "cargo_lock_sha256": "7e44195223a33c39659b8492a391940ce04672669895d8ddd4b2b4347e9f4098",
+  "cargo_lock_sha256": "79310466c9edb6105a234449a4a13876eee60d46408de69b1ffb16b0ffffed97",
   "feature_resolution": "locked default workspace metadata across declared target edges",
   "format_version": 1,
   "generated_by": "cargo xtask generate vet-inventory",
