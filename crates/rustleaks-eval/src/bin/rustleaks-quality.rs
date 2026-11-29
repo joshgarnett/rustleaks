@@ -15,19 +15,21 @@ fn maintained_path(name: &str) -> PathBuf {
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     use io::Read as _;
-    let file = fs::File::open(path).map_err(|_| "cannot open quality input")?;
+    let file = fs::File::open(path)
+        .map_err(|error| format!("cannot open quality input {}: {error}", path.display()))?;
     let mut bytes = Vec::new();
     file.take(1024 * 1024 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| "cannot read quality input")?;
+        .map_err(|error| format!("cannot read quality input {}: {error}", path.display()))?;
     if bytes.len() > 1024 * 1024 {
-        return Err("quality input exceeds 1 MiB".into());
+        return Err(format!("quality input {} exceeds 1 MiB", path.display()));
     }
     Ok(bytes)
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    fs::write(path, bytes).map_err(|_| "cannot write quality output".into())
+    fs::write(path, bytes)
+        .map_err(|error| format!("cannot write quality output {}: {error}", path.display()))
 }
 
 fn run() -> Result<(), String> {
@@ -68,7 +70,7 @@ fn evaluate(path: &Path, maintained: bool) -> Result<(), String> {
     io::stdout()
         .lock()
         .write_all(&evaluate_corpus(&bytes)?)
-        .map_err(|_| "cannot write quality report".into())
+        .map_err(|error| format!("cannot write quality report: {error}"))
 }
 
 fn main() {
