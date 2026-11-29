@@ -121,10 +121,7 @@ impl ReportPlan {
                 .ok_or_else(|| format!("unknown report format {value:?}"))?,
             _ => infer(path)?,
         };
-        // This check uses the format exactly as typed, before trimming and
-        // lowercasing, so `--report-format Template` is rejected here.
-        if options.report_template.is_some() && options.report_format.as_deref() != Some("template")
-        {
+        if options.report_template.is_some() && format != ReportFormat::Template {
             return Err(
                 "report format must be template when --report-template is specified".to_owned(),
             );

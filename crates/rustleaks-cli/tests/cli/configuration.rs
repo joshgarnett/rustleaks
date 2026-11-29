@@ -3,30 +3,41 @@
 use super::*;
 
 #[test]
-fn config_equals_shorthand_and_raw_template_case_quirk_are_preserved() {
+fn config_equals_shorthand_and_report_format_letter_case_work() {
     let fixture = Fixture::new();
     fixture.write("config.toml", no_match_config());
     let shorthand = output(&fixture.0, &["stdin", "--no-banner", "-c=config.toml"]);
     assert_eq!(shorthand.status.code(), Some(0));
 
-    fixture.write("template.tmpl", "{{ range . }}{{ .RuleID }}{{ end }}");
-    let uppercase = output(
-        &fixture.0,
-        &[
-            "stdin",
-            "--no-banner",
-            "-c=config.toml",
-            "-r",
-            "-",
-            "-f",
-            "TEMPLATE",
-            "--report-template",
-            "template.tmpl",
-        ],
+    // `--report-format` ignores letter case and surrounding spaces, also
+    // together with `--report-template`.
+    fixture.write(
+        "template.tmpl",
+        "report{{ range . }} {{ .RuleID }}{{ end }}\n",
     );
-    assert_eq!(uppercase.status.code(), Some(1));
-    assert!(uppercase.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&uppercase.stderr).contains("report format must be template"));
+    for format in ["TEMPLATE", " Template "] {
+        let result = output(
+            &fixture.0,
+            &[
+                "stdin",
+                "--no-banner",
+                "-c=config.toml",
+                "-r",
+                "-",
+                "-f",
+                format,
+                "--report-template",
+                "template.tmpl",
+            ],
+        );
+        assert_eq!(
+            result.status.code(),
+            Some(0),
+            "{format}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"report\n", "{format}");
+    }
 }
 
 #[test]
@@ -382,20 +393,20 @@ fn setup_diagnostic_cases_are_fatal_without_report_side_effects() {
             Some("report.tmpl"),
         ),
         (
-            "raw uppercase template mismatch",
+            "template with another format",
             &[
                 "stdin",
                 "--no-banner",
                 "-c",
                 "never.toml",
                 "-r",
-                "uppercase.tmpl",
+                "report.json",
                 "-f",
-                "TEMPLATE",
+                "json",
                 "--report-template",
                 "template.tmpl",
             ],
-            Some("uppercase.tmpl"),
+            Some("report.json"),
         ),
     ];
 
