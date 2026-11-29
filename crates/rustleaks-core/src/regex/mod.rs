@@ -228,6 +228,24 @@ pub(crate) struct CaptureScratch {
     spans: Vec<Option<ByteSpan>>,
 }
 
+impl CaptureScratch {
+    /// Copies the spans of the first `groups` groups of the last search,
+    /// each passed through `map`, and returns them.
+    fn fill_spans(
+        &mut self,
+        groups: usize,
+        map: impl Fn(ByteSpan) -> ByteSpan,
+    ) -> &[Option<ByteSpan>] {
+        self.spans.clear();
+        self.spans.extend((0..groups).map(|index| {
+            self.captures
+                .get_group(index)
+                .map(|span| map(ByteSpan::from_span(span)))
+        }));
+        &self.spans
+    }
+}
+
 /// A fallible Go-regexp-compatible compiler error.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum GoRegexError {
@@ -365,7 +383,7 @@ impl LazyBackend {
                 .expect("a deferred matcher keeps its pattern until it is built");
             let hir = GoRegex::parse_hir(&pending.pattern, pending.utf8, pending.whole_input)
                 .expect("an expression that passed preflight parses again");
-            GoRegex::build_meta_backend_dialect(&hir, COMPILED_SIZE_LIMIT, pending.utf8)
+            GoRegex::build_meta_backend(&hir, COMPILED_SIZE_LIMIT, pending.utf8)
                 .expect("an expression that passed preflight builds its meta matcher")
         })
     }
@@ -462,7 +480,7 @@ impl NativeByteRegex {
             // stack; a later build could run on a smaller worker stack.
             let build: fn(&str) -> Result<_, GoRegexError> = match check {
                 PatternCheck::Full => |pattern| {
-                    let hir = GoRegex::preflight_dialect(pattern, COMPILED_SIZE_LIMIT, false)?;
+                    let hir = GoRegex::preflight(pattern, COMPILED_SIZE_LIMIT, false, false)?;
                     Self::build(&hir)
                 },
                 PatternCheck::BuiltIn => {
@@ -473,7 +491,7 @@ impl NativeByteRegex {
         } else {
             let hir = match check {
                 PatternCheck::Full => {
-                    GoRegex::preflight_dialect(source, COMPILED_SIZE_LIMIT, false)?
+                    GoRegex::preflight(source, COMPILED_SIZE_LIMIT, false, false)?
                 }
                 PatternCheck::BuiltIn => GoRegex::parse_hir(source, false, false)?,
             };
@@ -492,7 +510,7 @@ impl NativeByteRegex {
     }
 
     fn build(hir: &regex_syntax::hir::Hir) -> Result<ByteBackend, GoRegexError> {
-        let backend = GoRegex::build_meta_backend_dialect(hir, COMPILED_SIZE_LIMIT, false)?;
+        let backend = GoRegex::build_meta_backend(hir, COMPILED_SIZE_LIMIT, false)?;
         let captures = backend
             .group_info()
             .group_len(regex_automata::PatternID::ZERO)
@@ -577,12 +595,7 @@ impl NativeByteRegex {
         if ByteSpan::from_span(scratch.captures.get_group(0)?) != whole {
             return None;
         }
-        scratch.spans.clear();
-        scratch.spans.extend(
-            (0..=self.capture_count())
-                .map(|index| scratch.captures.get_group(index).map(ByteSpan::from_span)),
-        );
-        Some(&scratch.spans)
+        Some(scratch.fill_spans(self.capture_count() + 1, |span| span))
     }
 }
 
@@ -618,21 +631,18 @@ impl GoRegex {
         {
             // Deeply nested expressions build at once on the large compile
             // stack; a later build could run on a smaller worker stack.
-            let build = if whole_input {
-                Self::build_whole_backend
+            let build: fn(&str) -> Result<_, GoRegexError> = if whole_input {
+                |pattern| Self::build_backend(pattern, true)
             } else {
-                Self::build_backend
+                |pattern| Self::build_backend(pattern, false)
             };
             let (regex, literal_anchor) = Self::on_compile_stack(&translated.pattern, build)?;
             (LazyBackend::built(regex), literal_anchor, None)
         } else {
             let hir = match check {
-                PatternCheck::Full => Self::preflight_mode(
-                    &translated.pattern,
-                    COMPILED_SIZE_LIMIT,
-                    true,
-                    whole_input,
-                )?,
+                PatternCheck::Full => {
+                    Self::preflight(&translated.pattern, COMPILED_SIZE_LIMIT, true, whole_input)?
+                }
                 PatternCheck::BuiltIn => Self::parse_hir(&translated.pattern, true, whole_input)?,
             };
             let literal_anchor = LiteralAnchorShape::analyze(&hir);
@@ -664,7 +674,7 @@ impl GoRegex {
     pub(crate) fn validate(source: &str) -> Result<usize, GoRegexError> {
         let translated = Self::translate(source)?;
         Self::on_compile_stack(&translated.pattern, |pattern| {
-            Self::preflight(pattern, COMPILED_SIZE_LIMIT).map(drop)
+            Self::preflight(pattern, COMPILED_SIZE_LIMIT, true, false).map(drop)
         })?;
         // HIR simplification can erase captures, but Go retains their metadata.
         Ok(translated.capture_names.len() - 1)
@@ -707,18 +717,13 @@ impl GoRegex {
         }
     }
 
-    fn build_backend(pattern: &str) -> Result<(Regex, Option<LiteralAnchorShape>), GoRegexError> {
-        let hir = Self::preflight(pattern, COMPILED_SIZE_LIMIT)?;
-        let backend = Self::build_meta_backend(&hir, COMPILED_SIZE_LIMIT)?;
-        // Analysis runs only after every acceptance decision has been made.
-        Ok((backend, LiteralAnchorShape::analyze(&hir)))
-    }
-
-    fn build_whole_backend(
+    fn build_backend(
         pattern: &str,
+        whole_input: bool,
     ) -> Result<(Regex, Option<LiteralAnchorShape>), GoRegexError> {
-        let hir = Self::preflight_mode(pattern, COMPILED_SIZE_LIMIT, true, true)?;
-        let backend = Self::build_meta_backend(&hir, COMPILED_SIZE_LIMIT)?;
+        let hir = Self::preflight(pattern, COMPILED_SIZE_LIMIT, true, whole_input)?;
+        let backend = Self::build_meta_backend(&hir, COMPILED_SIZE_LIMIT, true)?;
+        // Analysis runs only after every acceptance decision has been made.
         Ok((backend, LiteralAnchorShape::analyze(&hir)))
     }
 
@@ -731,21 +736,6 @@ impl GoRegex {
     // assumptions when dependency versions, features or settings change, and
     // retain exact validator/full-compile error tests plus independent limits.
     fn preflight(
-        pattern: &str,
-        nfa_size_limit: usize,
-    ) -> Result<regex_syntax::hir::Hir, GoRegexError> {
-        Self::preflight_dialect(pattern, nfa_size_limit, true)
-    }
-
-    fn preflight_dialect(
-        pattern: &str,
-        nfa_size_limit: usize,
-        utf8: bool,
-    ) -> Result<regex_syntax::hir::Hir, GoRegexError> {
-        Self::preflight_mode(pattern, nfa_size_limit, utf8, false)
-    }
-
-    fn preflight_mode(
         pattern: &str,
         nfa_size_limit: usize,
         utf8: bool,
@@ -812,13 +802,6 @@ impl GoRegex {
     }
 
     fn build_meta_backend(
-        hir: &regex_syntax::hir::Hir,
-        nfa_size_limit: usize,
-    ) -> Result<Regex, GoRegexError> {
-        Self::build_meta_backend_dialect(hir, nfa_size_limit, true)
-    }
-
-    fn build_meta_backend_dialect(
         hir: &regex_syntax::hir::Hir,
         nfa_size_limit: usize,
         utf8: bool,
@@ -1011,16 +994,9 @@ impl GoRegex {
             &mut scratch.captures,
         );
         scratch.captures.get_group(0)?;
-        scratch.spans.clear();
-        scratch
-            .spans
-            .extend((0..self.capture_names.len()).map(|index| {
-                scratch
-                    .captures
-                    .get_group(index)
-                    .map(|span| normalized.original_span(ByteSpan::from_span(span)))
-            }));
-        Some(&scratch.spans)
+        Some(scratch.fill_spans(self.capture_names.len(), |span| {
+            normalized.original_span(span)
+        }))
     }
 
     /// Recovers captures for an already admitted whole match without slicing
@@ -1053,16 +1029,9 @@ impl GoRegex {
         if found != whole {
             return None;
         }
-        scratch.spans.clear();
-        scratch
-            .spans
-            .extend((0..self.capture_names.len()).map(|index| {
-                scratch
-                    .captures
-                    .get_group(index)
-                    .map(|span| normalized.original_span(ByteSpan::from_span(span)))
-            }));
-        Some(&scratch.spans)
+        Some(scratch.fill_spans(self.capture_names.len(), |span| {
+            normalized.original_span(span)
+        }))
     }
 
     /// Returns every non-overlapping match and all of its capture spans.
@@ -2733,7 +2702,7 @@ mod tests {
         use regex_automata::{Input, meta::Regex, nfa::thompson};
 
         const LIMIT: usize = 20 << 10;
-        GoRegex::preflight(r"\pL", LIMIT)
+        GoRegex::preflight(r"\pL", LIMIT, true, false)
             .expect("validation accepts the forward NFA before reverse fallback");
         let hir = regex_automata::util::syntax::parse(r"\pL").unwrap();
         thompson::NFA::compiler()
@@ -2746,7 +2715,7 @@ mod tests {
             .expect_err("the reverse Unicode-letter NFA exceeds the limit");
         assert_eq!(error.size_limit(), Some(LIMIT));
 
-        let backend = GoRegex::build_meta_backend(&hir, LIMIT).unwrap();
+        let backend = GoRegex::build_meta_backend(&hir, LIMIT, true).unwrap();
         let mut captures = backend.create_captures();
         backend.search_captures(&Input::new("1Ωx"), &mut captures);
         assert_eq!(
@@ -3762,7 +3731,7 @@ mod native_byte_tests {
             ")".repeat(NEST_LIMIT as usize + 1)
         );
         assert!(NativeByteRegex::compile(&nested).is_err());
-        assert!(GoRegex::preflight_dialect(r"[a-z]{10000}", 128, false).is_err());
+        assert!(GoRegex::preflight(r"[a-z]{10000}", 128, false, false).is_err());
         assert!(matches!(
             NativeByteRegex::compile(&"()".repeat(4096)),
             Err(GoRegexError::WorkingSetTooLarge { .. })
