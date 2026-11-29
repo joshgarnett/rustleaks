@@ -13,9 +13,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use rustleaks_core::config::{
-    ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_BYTES, DEFAULT_CONFIG_SHA256,
-};
+use rustleaks_core::config::{ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_SHA256};
 use rustleaks_core::model::{Fragment, ScanOptions};
 use rustleaks_core::native::{CONNECTION_RULES_V1, EXTRA_RULES_V1, PROVIDER_RULES_V1};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
@@ -82,7 +80,6 @@ struct Report {
 /// # Errors
 /// Returns an error if generated labels violate the schema or JSON cannot be encoded.
 pub fn generated_corpus() -> Result<Vec<u8>, String> {
-    verify_config_bytes(DEFAULT_CONFIG_BYTES)?;
     let corpus = generator::corpus();
     model::validate(&corpus)?;
     json(&corpus)
@@ -110,7 +107,6 @@ pub fn check_generated_corpus(bytes: &[u8]) -> Result<(), String> {
 /// # Errors
 /// Returns an error for invalid corpus/configuration or report serialization.
 pub fn evaluate_corpus(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    verify_config_bytes(DEFAULT_CONFIG_BYTES)?;
     let corpus = model::parse(bytes)?;
     // Every built-in rule, as a `rustleaks` scan uses by default.
     let config = ConfigLoader::new()
@@ -294,15 +290,4 @@ fn project(case: &Case, selected_rule: Option<&str>) -> (Case, Vec<usize>) {
         }
     }
     (projected, indices)
-}
-
-// The loaded default must be the shipped default, which records its own
-// SHA-256.
-fn verify_config_bytes(actual: &[u8]) -> Result<(), String> {
-    if actual != DEFAULT_CONFIG_BYTES {
-        return Err(
-            "quality evaluation default configuration differs from the shipped default".into(),
-        );
-    }
-    Ok(())
 }
