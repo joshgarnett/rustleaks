@@ -8,9 +8,12 @@ exports_files([
     "LICENSE",
     "NOTICE",
     "cargo-bazel-lock.json",
-    # The Node and Python binding tests run the examples in their guides.
+    # The core guide doc tests and the Node and Python binding tests run the
+    # examples in their guides.
+    "docs/user/library.md",
     "docs/user/node.md",
     "docs/user/python.md",
+    "docs/user/review-records.md",
 ])
 
 filegroup(
@@ -190,6 +193,7 @@ _RUST_TARGETS = [
     "//crates/rustleaks-core:engine_test",
     "//crates/rustleaks-core:format_coverage_test",
     "//crates/rustleaks-core:generic_recall_test",
+    "//crates/rustleaks-core:guides",
     "//crates/rustleaks-core:language_fixtures_test",
     "//crates/rustleaks-core:location_lookup_test",
     "//crates/rustleaks-core:model_test",

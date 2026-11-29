@@ -72,10 +72,16 @@ def rustleaks_library(
         data = [],
         srcs = None,
         unit_test = True,
+        unit_test_compile_data = [],
+        unit_test_data = [],
         unit_test_tags = [],
         docs = True,
         visibility = ["//visibility:public"]):
-    """Defines a first-party library and its Cargo-equivalent unit/doc targets."""
+    """Defines a first-party library and its Cargo-equivalent unit/doc targets.
+
+    `unit_test_compile_data` and `unit_test_data` reach only the unit test,
+    for test inputs that the library itself does not read.
+    """
     if srcs == None:
         srcs = native.glob(["src/**/*.rs"])
 
@@ -103,9 +109,10 @@ def rustleaks_library(
         rust_test(
             name = name + "_unit_test",
             aliases = aliases(normal = True, normal_dev = True),
+            compile_data = unit_test_compile_data,
             crate = ":" + name,
             crate_features = crate_features,
-            data = data,
+            data = data + unit_test_data,
             deps = all_crate_deps(normal = True, normal_dev = True) + deps,
             rustc_env = rustc_env,
             tags = unit_test_tags,
