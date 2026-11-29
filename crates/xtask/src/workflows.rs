@@ -1224,27 +1224,148 @@ const NPM_JOBS: [(&str, &str, Option<&str>); 5] = [
     ),
 ];
 
-/// What each publish job of `publish-node.yml` runs for each tarball: it
-/// checks the tarball's name and version, reads the package document, skips
-/// a version published with the tested integrity, stops on one published
-/// with another, and writes each integrity to the job summary.
-const NPM_PUBLISH_STEPS: &[&str] = &[
-    "test \"$(tar -xOzf \"${tarball}\" package/package.json | jq -r '.name + \"@\" + .version')\" = \"${name}@${EXPECTED_VERSION}\"",
-    "integrity=\"sha512-$(openssl dgst -sha512 -binary \"${tarball}\" | base64 -w 0)\"",
-    "            if [[ \"${tag}\" != \"${TAG}\" ]]; then\n",
-    "published=\"$(jq -r --arg version \"${EXPECTED_VERSION}\" '.versions[$version].dist.integrity // \"\"' \"${document}\")\"",
-    "            if [[ \"${published}\" = \"${integrity}\" ]]; then\n              printf '%s@%s was published already, with the tested integrity %s\\n' \\\n                \"${name}\" \"${EXPECTED_VERSION}\" \"${integrity}\" >> \"${GITHUB_STEP_SUMMARY}\"\n              continue\n            fi\n            if [[ -n \"${published}\" ]]; then\n",
-    "\"$(printf '%s' \"${published}\" | LC_ALL=C tr -c '[:print:]' '?')\" \"${integrity}\" >&2\n              exit 1\n            fi\n",
-    NPM_PUBLISH,
-    "\n            printf 'npm publish %s@%s with the dist-tag %s: integrity %s\\n' \\\n              \"${name}\" \"${EXPECTED_VERSION}\" \"${tag}\" \"${integrity}\" >> \"${GITHUB_STEP_SUMMARY}\"\n          done\n",
-    "          EXPECTED_VERSION: ${{ inputs.version }}\n          TAG: ${{ needs.check.outputs.tag }}\n",
-];
+/// Each publish job of `publish-node.yml`, exactly, after its `name:` key.
+/// It checks the release again, checks the dry run tarballs, installs the
+/// pinned Node, and for each tarball checks its name and version, reads the
+/// package document, derives the dist-tag again, skips a version published
+/// with the tested integrity, stops on one published with another, and
+/// writes each integrity to the job summary. The `@...@` markers are filled
+/// by [`npm_publish_job`].
+const NPM_PUBLISH_JOB: &str = r#"    name: @TITLE@
+    needs:
+      - check
+@CONDITION@    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    # Only the GitHub CLI, curl, jq and the npm of the pinned Node run in
+    # this job. It checks out no Rustleaks code and runs no setup action, so
+    # no build code shares the runner with the identity token.
+    steps:
+      # The release checks of the check job again, after the approval and on
+      # a rerun.
+      - name: Require the GitHub release of this commit again
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.draft' <<<"${release_json}")" = false
+          ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.object.type' <<<"${ref_json}")" = commit
+          test "$(jq -r '.object.sha' <<<"${ref_json}")" = "${CANDIDATE}"
+      - name: Download and check the dry run tarballs
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          DRY_RUN_ID: ${{ inputs.dry_run_id }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          packages="${RUNNER_TEMP}/packages"
+          gh run download "${DRY_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
+            --name "rustleaks-bindings-${EXPECTED_VERSION}-packages" --dir "${packages}"
+          (cd "${packages}" && sha256sum --check --strict SHA256SUMS)
+          @FILE_SET_CHECK@
+          @PACKAGES_ATTESTATION@      - name: Install the pinned Node
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/node.tar.xz"
+          curl --fail --silent --show-error --location --output "${archive}" \
+            "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"
+          printf '%s  %s\n' "${NODE_SHA256}" "${archive}" | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/node"
+          tar -xJf "${archive}" -C "${RUNNER_TEMP}/node" --strip-components=1
+          "${RUNNER_TEMP}/node/bin/node" --version
+      # npm trusted publishing: npm exchanges this job's GitHub identity
+      # token for a short-lived publish token, and --provenance makes npm
+      # stop before the upload if it cannot sign provenance for this
+      # workflow. No credential is stored in the repository.
+      - name: @STEP@
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+@NAMES@          node="${RUNNER_TEMP}/node/bin/node"
+          npm_cli="${RUNNER_TEMP}/node/lib/node_modules/npm/bin/npm-cli.js"
+          for name in "${names[@]}"; do
+            file="${name#@}"
+            tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
+            test "$(tar -xOzf "${tarball}" package/package.json | jq -r '.name + "@" + .version')" = "${name}@${EXPECTED_VERSION}"
+            integrity="sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 -w 0)"
+            # The package document, as verify_public.sh reads it. Each
+            # package exists before any release, so it must answer. A
+            # version that a run before this one published with the tested
+            # bytes is skipped; one with other bytes stops the run.
+            document="${RUNNER_TEMP}/document.json"
+@TAG_RULE@            if [[ "${tag}" != "${TAG}" ]]; then
+              printf '%s: the registry gives the dist-tag %s, the check job gave %s\n' "${name}" "${tag}" "${TAG}" >&2
+              exit 1
+            fi
+            published="$(jq -r --arg version "${EXPECTED_VERSION}" '.versions[$version].dist.integrity // ""' "${document}")"
+            if [[ "${published}" = "${integrity}" ]]; then
+              printf '%s@%s was published already, with the tested integrity %s\n' \
+                "${name}" "${EXPECTED_VERSION}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+              continue
+            fi
+            if [[ -n "${published}" ]]; then
+              printf '%s@%s is published with integrity %s, not the tested %s\n' "${name}" "${EXPECTED_VERSION}" \
+                "$(printf '%s' "${published}" | LC_ALL=C tr -c '[:print:]' '?')" "${integrity}" >&2
+              exit 1
+            fi
+            @NPM_PUBLISH@
+            printf 'npm publish %s@%s with the dist-tag %s: integrity %s\n' \
+              "${name}" "${EXPECTED_VERSION}" "${tag}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+          done
+"#;
+
+/// The text of the publish job `name` of `publish-node.yml`, after the line
+/// `  name:` that opens it.
+fn npm_publish_job(name: &str) -> Result<String, String> {
+    let (title, condition, step, names) = match name {
+        "publish-platforms" => (
+            "Publish the eight platform packages",
+            "    # A cancelled run publishes nothing.\n    if: needs.check.result == 'success' && !cancelled()\n",
+            "Publish the platform tarballs",
+            "          names=()\n          for suffix in darwin-arm64 darwin-x64 linux-arm64-gnu linux-arm64-musl linux-x64-gnu linux-x64-musl \\\n            win32-arm64-msvc win32-x64-msvc; do\n            names+=(\"@rustleaks/binding-${suffix}\")\n          done\n",
+        ),
+        "publish-root" => (
+            "Publish the root package",
+            "      - check-platforms\n    # The root package goes out only after the registry serves the eight\n    # platform packages that it depends on with the tested bytes.\n    if: needs.check.result == 'success' && needs.check-platforms.result == 'success' && !cancelled()\n",
+            "Publish the root tarball",
+            "          names=(rustleaks)\n",
+        ),
+        _ => return Err(format!("publish-node.yml has no publish job {name}")),
+    };
+    Ok(NPM_PUBLISH_JOB
+        .replace("@TITLE@", title)
+        .replace("@CONDITION@", condition)
+        .replace("@STEP@", step)
+        .replace("@NAMES@", names)
+        .replace("@FILE_SET_CHECK@", FILE_SET_CHECK)
+        .replace("@PACKAGES_ATTESTATION@", PACKAGES_ATTESTATION)
+        .replace(
+            "@TAG_RULE@",
+            &format!(
+                "{}{}",
+                indented(NPM_DOCUMENT_FETCH, 12),
+                indented(NPM_TAG_RULE, 12)
+            ),
+        )
+        .replace("@NPM_PUBLISH@", NPM_PUBLISH))
+}
 
 /// Checks `publish-node.yml` beyond the gates of every binding publication:
-/// the five jobs run in order, each publish job checks out no code, holds an
-/// identity token and publishes only what the registry does not list yet,
-/// the registry check jobs hold no credential, and npm is the one of the
-/// Node 24 build that `MODULE.bazel` pins for Linux x86_64.
+/// the five jobs run in order, each publish job is exactly
+/// [`NPM_PUBLISH_JOB`], the check job derives the dist-tag with
+/// [`NPM_TAG_RULE`], the registry check jobs hold no credential, and npm is
+/// the one of the Node 24 build that `MODULE.bazel` pins for Linux x86_64.
 fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), String> {
     let context = "npm publication workflow";
     validate_binding_publish_workflow(source, BindingPublish::Node)?;
@@ -1302,35 +1423,22 @@ fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), Stri
             "{context} check job must derive the dist-tag with the reviewed rule"
         ));
     }
-    let tag_rule = format!(
-        "{}{}",
-        indented(NPM_DOCUMENT_FETCH, 12),
-        indented(NPM_TAG_RULE, 12)
-    );
-    for (name, names_line) in [
-        (
-            "publish-platforms",
-            "          set -euo pipefail\n          names=()\n          for suffix in darwin-arm64 darwin-x64 linux-arm64-gnu linux-arm64-musl linux-x64-gnu linux-x64-musl \\\n            win32-arm64-msvc win32-x64-msvc; do\n            names+=(\"@rustleaks/binding-${suffix}\")\n          done\n          node=",
-        ),
-        (
-            "publish-root",
-            "          set -euo pipefail\n          names=(rustleaks)\n          node=",
-        ),
-    ] {
-        let protected = workflow_job(source, name)?;
-        for forbidden in ["actions/checkout@", "uses: ./"] {
-            if protected.contains(forbidden) {
-                return Err(format!("{context} {name} job must not run {forbidden:?}"));
-            }
+    // The jobs that hold an identity token are exactly the reviewed text, so
+    // no step, flag, permission or fallback can be added to them.
+    for name in NPM_PUBLISH_JOBS {
+        if workflow_job(source, name)? != npm_publish_job(name)? {
+            return Err(format!(
+                "{context} {name} job must be exactly the reviewed publish job; see NPM_PUBLISH_JOB in crates/xtask/src/workflows.rs"
+            ));
         }
-        for needle in NPM_PUBLISH_STEPS
-            .iter()
-            .copied()
-            .chain([names_line, tag_rule.as_str()])
-        {
-            if !protected.contains(needle) {
-                return Err(format!("{context} {name} job omits {needle:?}"));
-            }
+    }
+    // Nothing in the workflow can hide a failure or pass another dist-tag.
+    for (needle, expected) in [("--tag", 2), ("|| true", 0), ("continue-on-error", 0)] {
+        let actual = source.matches(needle).count();
+        if actual != expected {
+            return Err(format!(
+                "{context} contains {actual} instances of {needle:?}; expected {expected}"
+            ));
         }
     }
     for (name, tarballs) in [
@@ -3168,6 +3276,98 @@ mod tests {
                     "publish-node.yml accepted {after:?} in place of {before:?} from publish-root on"
                 );
             }
+        }
+        // Each publish job is exactly the reviewed text: a flag after the
+        // publish command, a hidden failure, a weaker attestation or Node
+        // check, or another step, action, permission or runner fails, in
+        // either job.
+        let publish = "--registry https://registry.npmjs.org/ \"${tarball}\"\n";
+        let node = "      - name: Install the pinned Node\n";
+        for (before, after) in [
+            (
+                publish,
+                "--registry https://registry.npmjs.org/ \"${tarball}\" --tag latest\n",
+            ),
+            (
+                publish,
+                "--registry https://registry.npmjs.org/ \"${tarball}\" --no-provenance\n",
+            ),
+            (
+                publish,
+                "--registry https://registry.npmjs.org/ \"${tarball}\" || true\n",
+            ),
+            (
+                "    timeout-minutes: 20\n",
+                "    timeout-minutes: 20\n    continue-on-error: true\n",
+            ),
+            (
+                "          test \"$(jq -r '.draft' <<<\"${release_json}\")\" = false\n",
+                "          test \"$(jq -r '.draft' <<<\"${release_json}\")\" = false || true\n",
+            ),
+            (
+                "with the dist-tag %s: integrity %s\\n' \\\n              \"${name}\" \"${EXPECTED_VERSION}\" \"${tag}\"",
+                "with the dist-tag %s: integrity %s\\n' \\\n              \"${name}\" \"${EXPECTED_VERSION}\" \"${TAG}\"",
+            ),
+            (" \\\n            --source-ref refs/heads/main", ""),
+            (" \\\n            --deny-self-hosted-runners", ""),
+            (
+                "| sha256sum --check --strict\n",
+                "| sha256sum --check --strict || true\n",
+            ),
+            (
+                "printf '%s  %s\\n' \"${NODE_SHA256}\" \"${archive}\"",
+                "printf '%s  %s\\n' \"$(sha256sum \"${archive}\" | cut -d ' ' -f 1)\" \"${archive}\"",
+            ),
+            (
+                node,
+                "      - uses: actions/setup-node@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.0.0\n      - name: Install the pinned Node\n",
+            ),
+            (node, "      - run: env\n      - name: Install the pinned Node\n"),
+            (
+                "      id-token: write\n",
+                "      id-token: write\n      packages: write\n",
+            ),
+            ("    runs-on: ubuntu-24.04\n", "    runs-on: self-hosted\n"),
+            (
+                "            if [[ \"${tag}\" != \"${TAG}\" ]]; then\n",
+                "            tag=\"${TAG}\"\n            if [[ \"${tag}\" != \"${TAG}\" ]]; then\n",
+            ),
+        ] {
+            for job in super::NPM_PUBLISH_JOBS {
+                let protected = super::workflow_job(&source, job).unwrap();
+                assert!(protected.contains(before), "{job} omits {before:?}");
+                let changed = source.replacen(protected, &protected.replacen(before, after, 1), 1);
+                assert!(
+                    validate_node_publish_workflow(&changed, &module).is_err(),
+                    "{job} accepted {after:?} in place of {before:?}"
+                );
+            }
+        }
+        // A hidden failure or another dist-tag anywhere else fails too.
+        for (job, before, after) in [
+            (
+                "check-platforms",
+                "    timeout-minutes: 45\n",
+                "    timeout-minutes: 45\n    continue-on-error: true\n",
+            ),
+            (
+                "verify",
+                "          bash release/node/verify_public.sh \"${EXPECTED_VERSION}\" \"${TAG}\" \"${tarballs[@]}\"\n",
+                "          bash release/node/verify_public.sh \"${EXPECTED_VERSION}\" \"${TAG}\" \"${tarballs[@]}\" || true\n",
+            ),
+            (
+                "check",
+                "          printf 'tag=%s\\n' \"${tag}\" >> \"${GITHUB_OUTPUT}\"\n",
+                "          printf 'tag=%s\\n' \"${tag}\" >> \"${GITHUB_OUTPUT}\"\n          npm dist-tag add rustleaks@0.0.0 latest --tag latest\n",
+            ),
+        ] {
+            let slice = super::workflow_job(&source, job).unwrap();
+            assert!(slice.contains(before), "{job} omits {before:?}");
+            let changed = source.replacen(slice, &slice.replacen(before, after, 1), 1);
+            assert!(
+                validate_node_publish_workflow(&changed, &module).is_err(),
+                "{job} accepted {after:?} in place of {before:?}"
+            );
         }
         // The jobs run in order.
         let platforms = source.find("\n  publish-platforms:\n").unwrap();
