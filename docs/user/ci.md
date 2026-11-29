@@ -26,6 +26,8 @@ on:
 permissions:
   contents: read
   security-events: write
+  # Needed by the upload step in private repositories.
+  actions: read
 
 jobs:
   rustleaks:
@@ -72,7 +74,8 @@ Notes:
   found secrets.
 - The install step checks the archive's SHA-256 checksum. To also check its
   signed attestation, add the `gh attestation verify` step from [From a
-  GitHub release](getting-started.md#from-a-github-release).
+  GitHub release](getting-started.md#from-a-github-release). See [Verifying
+  releases](verifying-releases.md) for what each check shows.
 - For stronger supply-chain safety, pin each action to a full commit SHA.
 
 ### Scan only the commits in a pull request

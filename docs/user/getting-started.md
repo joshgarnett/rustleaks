@@ -15,9 +15,9 @@ See [Moving from Gitleaks](moving-from-gitleaks.md).
 
 ## Install
 
-Every install method below installs the same program as the
-[release archives](#from-a-github-release). Homebrew and Scoop check its
-SHA-256 checksum.
+Homebrew, Scoop and the `.deb` and `.rpm` packages install the same program
+as the [release archives](#from-a-github-release). Homebrew and Scoop check
+its SHA-256 checksum.
 
 ### With Homebrew
 
@@ -98,10 +98,8 @@ The folder holds the `rustleaks` program (`rustleaks.exe` on Windows),
 
 Next to each archive, the release has a `.SHA256SUMS` file with the
 checksums and an `.attestation.jsonl` file with the GitHub attestation
-bundle. The other release files are listed in [Other release
-files](#other-release-files).
-
-This example installs the Linux x86_64 build with the GitHub CLI:
+bundle. This example installs the Linux x86_64 build with the GitHub CLI and
+checks both:
 
 ```sh
 VERSION=0.3.0-alpha.3
@@ -126,87 +124,9 @@ compare the hash with the line for the archive in the `.SHA256SUMS` file.
 Move the program to a folder on your `PATH` if you want to run it as
 `rustleaks`.
 
-The `rustleaks` command is not published on crates.io. Only the
-`rustleaks-core` library is published there.
-
-#### Other release files
-
-Next to each archive, the release also has these files with the same name
-start:
-
-- `.cdx.json`, a CycloneDX SBOM;
-- `.provenance.json`, `.manifest.json` and `.reproducibility.json`, which
-  describe how the archive was built; and
-- `.source-relink.json`, `.deb` and `.rpm`, for the Linux glibc targets
-  only.
-
-The release also has one `rustleaks-VERSION-corresponding-source.tar.gz`
-archive with source material for the Linux glibc builds, and the two files
-of the next section.
-
-#### Checking the Go, Python and Node.js package files
-
-Releases after 0.3.0-alpha.1 also have
-`rustleaks-bindings-VERSION.SHA256SUMS`, with the checksums of the eight
-Python wheels and of the eight native libraries in the Go modules, and
-`rustleaks-bindings-VERSION.attestation.jsonl`, the GitHub attestation
-bundle that names each of those files. From the first release with the npm
-packages, both also cover the nine npm tarballs. The attestation says which workflow
-and commit of this repository built the file.
-
-To check a wheel or a library that pip or Go downloaded, run
-`gh attestation verify` on the file. This example checks a Linux x86_64
-wheel and the Go library of the same platform from the Go module cache:
-
-```sh
-# The release version and its Python form, for example:
-VERSION=1.2.3-beta.1
-PYTHON_VERSION=1.2.3b1
-gh attestation verify "rustleaks-${PYTHON_VERSION}-py3-none-manylinux_2_28_x86_64.whl" \
-  --repo joshgarnett/rustleaks \
-  --signer-workflow joshgarnett/rustleaks/.github/workflows/bindings.yml
-gh attestation verify \
-  "$(go env GOMODCACHE)/github.com/joshgarnett/rustleaks-go/lib/linux-amd64@v${VERSION}/native/librustleaks_ffi.a" \
-  --repo joshgarnett/rustleaks \
-  --signer-workflow joshgarnett/rustleaks/.github/workflows/bindings.yml
-```
-
-`gh attestation verify` finds the attestation online by the file's SHA-256.
-A wheel's digest can have several GitHub attestations, such as the PyPI
-publish attestation; `--signer-workflow` with `bindings.yml` selects the
-build provenance attestation.
-To check without that lookup, download the bundle from the release and add
-`--bundle rustleaks-bindings-VERSION.attestation.jsonl`. On Windows, the Go
-module holds the library as `rustleaks_ffi.dll.gz`; check that file.
-
-Wheels on PyPI also carry a PEP 740 attestation, which says that the
-`publish-python.yml` workflow of this repository uploaded them. To check it,
-install [`pypi-attestations`](https://pypi.org/project/pypi-attestations/)
-and run:
-
-```sh
-pypi-attestations verify pypi --repository https://github.com/joshgarnett/rustleaks \
-  "pypi:rustleaks-${PYTHON_VERSION}-py3-none-manylinux_2_28_x86_64.whl"
-```
-
-pip does not check either attestation when it installs a wheel.
-
-Releases with the npm packages also list the nine npm tarballs in
-`rustleaks-bindings-VERSION.SHA256SUMS`, by the file names that `npm pack`
-gives them, such as `rustleaks-binding-linux-x64-gnu-VERSION.tgz`. The
-registry serves the same bytes, so you can check a tarball that you
-download with `npm pack`:
-
-```sh
-npm pack "@rustleaks/binding-linux-x64-gnu@${VERSION}"
-gh attestation verify "rustleaks-binding-linux-x64-gnu-${VERSION}.tgz" \
-  --repo joshgarnett/rustleaks \
-  --signer-workflow joshgarnett/rustleaks/.github/workflows/bindings.yml
-```
-
-npm also shows the provenance of each package, which says that
-`publish-node.yml` of this repository published it. npm does not check the
-GitHub attestation when it installs a package.
+[Verifying releases](verifying-releases.md) says what these checks show,
+lists the other release files, and shows how to check the Go, Python and
+Node.js package files.
 
 ### Build from source
 
@@ -340,4 +260,6 @@ the [command reference](cli-reference.md) for every command and flag.
   a scan reaches one.
 - [Moving from Gitleaks](moving-from-gitleaks.md): what keeps working and
   which names to use if you move from Gitleaks.
+- [Verifying releases](verifying-releases.md): checksums, attestations and
+  the other release files.
 - [Using rustleaks-core](library.md): the Rust library.
