@@ -10,11 +10,12 @@ import time
 import weakref
 from collections.abc import Callable, Iterable
 from ctypes import POINTER, byref, c_int32, c_size_t, c_uint64, c_void_p
-from typing import Literal, NoReturn, TypeAlias
+from typing import Any, Literal, NoReturn, TypeAlias
 
 from . import _native
 from ._errors import (
     BudgetExceededError,
+    BudgetName,
     ClosedError,
     ConfigError,
     Error,
@@ -63,7 +64,7 @@ _BUDGET_FIELDS = (
     ),
 )
 
-_BUDGET_NAMES = {
+_BUDGET_NAMES: dict[int, BudgetName] = {
     _native.BUDGET_DECODED_BYTES: "decoded_bytes",
     _native.BUDGET_WORK_UNITS: "work_units",
     _native.BUDGET_FINDING_RECORDS: "finding_records",
@@ -84,7 +85,7 @@ _LONGEST_WAIT = 0.005
 _LONGEST_TIMEOUT = (2**64 - 1) / 1e9
 
 
-def _no_pickle(value: object, protocol: object = None) -> NoReturn:
+def _no_pickle(value: object) -> NoReturn:
     raise TypeError(f"cannot pickle a rustleaks {type(value).__name__}")
 
 
@@ -109,11 +110,10 @@ def _check_bool(name: str, value: object) -> bool:
 def _check_base64_mode(value: object) -> int:
     if not isinstance(value, str):
         raise TypeError(f"base64_mode must be a str, not {type(value).__name__}")
-    try:
-        return _BASE64_MODES[value]
-    except KeyError:
-        pass
-    raise ValueError('base64_mode must be "compatible" or "extended"')
+    mode = _BASE64_MODES.get(value)
+    if mode is None:
+        raise ValueError('base64_mode must be "compatible" or "extended"')
+    return mode
 
 
 def _check_budget(value: object) -> Budget:
@@ -268,8 +268,11 @@ class CancelToken:
             except Exception:
                 pass
 
-    __reduce_ex__ = _no_pickle  # type: ignore[assignment]
-    __copy__ = _no_copy
+    def __reduce_ex__(self, protocol: object) -> NoReturn:
+        _no_pickle(self)
+
+    def __copy__(self) -> NoReturn:
+        _no_copy(self)
 
     def __deepcopy__(self, memo: object) -> NoReturn:
         _no_copy(self)
@@ -629,8 +632,11 @@ class Engine:
             except Exception:
                 pass
 
-    __reduce_ex__ = _no_pickle  # type: ignore[assignment]
-    __copy__ = _no_copy
+    def __reduce_ex__(self, protocol: object) -> NoReturn:
+        _no_pickle(self)
+
+    def __copy__(self) -> NoReturn:
+        _no_copy(self)
 
     def __deepcopy__(self, memo: object) -> NoReturn:
         _no_copy(self)
@@ -751,13 +757,13 @@ class Engine:
             _release(library.rustleaks_result_free, result)
 
 
-def _release(free: object, box: ctypes._Pointer[object]) -> None:
+def _release(free: Callable[[Any], int], box: ctypes._Pointer[Any]) -> None:
     """Frees the handle in ``box``. It clears the box first, so an interrupt
     between the two leaks the handle but never frees it twice."""
     if box:
         handle = ctypes.cast(box, type(box))
         ctypes.memset(ctypes.addressof(box), 0, ctypes.sizeof(box))
-        free(handle)  # type: ignore[operator]
+        free(handle)
 
 
 class _EngineSettings:
@@ -873,8 +879,11 @@ def _scan_request(
         args.path = path_bytes
         args.path_len = len(path_bytes)
     seconds = _check_timeout(timeout)
-    if cancel is not None and not isinstance(cancel, CancelToken):
-        raise TypeError(f"cancel must be a rustleaks.CancelToken, not {type(cancel).__name__}")
+    token: CancelToken | None = None
+    if cancel is not None:
+        if not isinstance(cancel, CancelToken):
+            raise TypeError(f"cancel must be a rustleaks.CancelToken, not {type(cancel).__name__}")
+        token = cancel
     overrides = 0
     if budget is not None:
         for name, _key, bit in _BUDGET_FIELDS:
@@ -895,7 +904,7 @@ def _scan_request(
         overrides |= _native.SCAN_SET_REDACTION_PERCENT
         args.redaction_percent = _check_int("redaction", redaction, 0, 100)
     args.overrides = overrides
-    return _ScanRequest(args, reported_path, seconds, cancel)  # type: ignore[arg-type]
+    return _ScanRequest(args, reported_path, seconds, token)
 
 
 def _read_rules(library: ctypes.CDLL, handle: ctypes._Pointer[_native.Engine]) -> tuple[Rule, ...]:
@@ -946,7 +955,7 @@ def _incomplete(status: _native.StatusView) -> IncompleteScanError:
             f"asked for {status.requested})",
             termination="budget",
             usage=usage,
-            budget=budget,  # type: ignore[arg-type]
+            budget=budget,
             limit=status.limit,
             consumed=status.consumed,
             requested=status.requested,
