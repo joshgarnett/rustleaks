@@ -14,11 +14,9 @@ that enforce this policy are in [Security checks](security-checks.md).
   crate-universe and Bazel module lockfiles. It keeps existing resolutions
   unless changed requirements need updates. Review every lockfile diff,
   including the separate fuzz workspaces.
-- `rustleaks-core` must not depend on the CLI, sources, reports, archives,
-  Git, async runtimes or parallel runtimes. Its public API must not expose a
-  regex type.
-- `rustleaks-sources` and `rustleaks-report` depend only on the core. The CLI
-  may use all three. `rustleaks-eval` and `xtask` are unpublished leaves.
+- The crate graph, and what `rustleaks-core` may depend on and expose, are
+  in the [design rules](architecture.md#design-rules) and
+  [crates](architecture.md#crates) of the architecture.
 - Owned crates forbid unsafe code, except `rustleaks-ffi`, the C ABI of the
   bindings. See [Unsafe code in
   rustleaks-ffi](#unsafe-code-in-rustleaks-ffi). A dependency with necessary
@@ -45,9 +43,7 @@ maintainer approval, like any other dependency. The release workflows use
 `actions/attest-build-provenance` for build provenance and `actions/attest`
 for the PyPI publish attestations of the wheels (PEP 740), in
 `publish-python.yml` and in the release dry run. `actions/attest` is the
-action that `actions/attest-build-provenance` wraps; the pinned
-`actions/attest-build-provenance` v4.2.2 runs `actions/attest` v4.2.1, and
-the workflows pin `actions/attest` v4.2.2. `release/python/upload.py`
+action that `actions/attest-build-provenance` wraps. `release/python/upload.py`
 turns its Sigstore bundles into PyPI's attestation format with the Python
 standard library, without `pypi-attestations` or `sigstore`.
 
@@ -96,13 +92,54 @@ Alpine 3.21 has reached end of life, so it is not expected to rebuild these
 packages. It also includes a new pin, a new line, a new source host, and
 crate, Bazel module, action, Rust toolchain and `rules_rust` changes. The
 weekly check only reports; each bump is a reviewed pull request that the
-maintainer approves. The [build maintenance
-skill](../../.agents/skills/rustleaks-build-maintenance/SKILL.md) has the
-refresh procedure.
+maintainer approves. [Refreshing pins](#refreshing-pins) has the procedure.
 
 The Alpine libraries are test-only runtime libraries for the musl Node
-tests. They are not shipped. The musl lanes run them on the Ubuntu musl
-1.2.4 loader.
+tests. They are not shipped. The musl lanes run them on the musl loader of
+the runner image, from the Ubuntu `musl` package.
+
+## Refreshing pins
+
+1. Run `cargo xtask pins check`. It prints the status of every pin, lists
+   dead URLs, and fails on the problems described above. It changes no
+   file.
+2. Ask the maintainer to approve every pin change at once, in one list. A
+   bump of an existing pin needs approval too.
+3. Change the pins in one pull request. Take each hash from the upstream
+   checksum source:
+
+   | Family | Hash source |
+   | --- | --- |
+   | Node and its Node-API headers | `SHASUMS256.txt` of the Node release, on nodejs.org or, for the ARM64 musl build, unofficial-builds.nodejs.org |
+   | Go SDK | The go.dev JSON index, `https://go.dev/dl/?mode=json` |
+   | npm packages | The `dist.integrity` field of the version in the npm registry |
+   | CPython | The `SHA256SUMS` file of the python-build-standalone release |
+   | Bazelisk | The `.sha256` file of each asset of the Bazelisk release |
+   | Alpine packages | Alpine publishes no file hash, so hash the `.apk` file downloaded over HTTPS from `dl-cdn.alpinelinux.org` |
+
+4. Change every copy of the version in the same pull request. Some pins
+   are copied outside the file that `pins list` names:
+
+   | Pin | Copies |
+   | --- | --- |
+   | Rust nightly | The `nightly-toolchain` default in `.github/actions/setup/action.yml`, `FUZZ_TOOLCHAIN` in `crates/xtask/src/main.rs`, `MIRI_TOOLCHAIN` in `crates/xtask/src/security.rs`, `PUBLIC_API_TOOLCHAIN` in `crates/xtask/src/qualify.rs`, `testdata/public-api/README.md` and the tool list in [Security checks](security-checks.md) |
+   | Bazelisk | The version and asset hashes in `.github/actions/setup/action.yml` and in the setup action check of `crates/xtask/src/workflows.rs` |
+   | cargo-fuzz | `.github/actions/setup/action.yml`, `crates/xtask/src/main.rs`, `crates/xtask/src/workflows.rs` and [Security checks](security-checks.md) |
+   | cargo-public-api | `.github/workflows/release-dry-run.yml`, `crates/xtask/src/qualify.rs`, `crates/xtask/src/workflows.rs` and `testdata/public-api/README.md` |
+   | Bazel | `.bazelversion`, `crates/xtask/src/build_system.rs` and `crates/xtask/src/release_artifact.rs` |
+   | Rust toolchain | `rust-toolchain.toml`, `MODULE.bazel`, `rust-version` in the root `Cargo.toml` (the MSRV), and `build_system.rs`, `package.rs`, `qualify.rs`, `release_artifact.rs` and `release_artifact/notices/library.rs` in `crates/xtask/src/` |
+   | `rules_rust` | `MODULE.bazel`, `crates/xtask/src/build_system.rs`, `crates/xtask/src/release_artifact.rs` and `crates/xtask/src/package.rs` |
+   | `git` and `llvm` Bazel modules | `MODULE.bazel` and `crates/xtask/src/build_system.rs`. The `llvm` version is also in `crates/xtask/src/release_artifact/corresponding_source.rs` and `release/corresponding-source/README.md` |
+   | TypeScript | `MODULE.bazel`, the `_TYPESCRIPT` table in `bazel/node/defs.bzl`, the type check versions in `bindings/node/BUILD.bazel` and `bazel/node/testdata/BUILD.bazel`, and `consumer_tools` in `release/node/BUILD.bazel` |
+   | CPython | The aarch64 musl override in `MODULE.bazel`, which changes with `rules_python` |
+   | GitHub actions | The workflow checks in `crates/xtask/src/workflows.rs` repeat some action SHAs and tags, such as the CodeQL and `actions/attest` pins |
+
+5. Run `just deps-repin` when a Bazel module changed. Run
+   `cargo xtask release-artifact notices` when `MODULE.bazel`, `.bazelrc`
+   or another input that it binds changed.
+6. Run `cargo xtask pins check`, `just ci` and `just security`. A Node or
+   Alpine change also needs the musl CI lanes, which run every Node test
+   with the pinned Alpine libraries.
 
 ## Core dependencies
 
@@ -473,10 +510,9 @@ A replacement is a separate dependency change that needs approval. Name the
 exact crate, version, source, checksum, features, graph, licenses, unsafe and
 native inventory, MSRV and compatibility result. After approval:
 
-1. Follow the [build maintenance
-   procedure](../../.agents/skills/rustleaks-build-maintenance/SKILL.md) and
-   run `just deps-repin`.
-2. Review all Cargo and Bazel lockfile changes.
+1. Run `just deps-repin`.
+2. Review all Cargo and Bazel lockfile changes, including the four fuzz
+   workspaces.
 3. Remove the old crate and its targets. Keep licenses and notices.
 4. Run the dependency, archive, corpus, fuzz, panic-abort, native,
    [clean-clone](../../CONTRIBUTING.md#clean-clone-checks), package and
