@@ -313,6 +313,12 @@ impl DirectorySource {
         if complete_pruned || git_entry.is_some_and(|entry| !entry.file) {
             return Ok(SourceControl::Continue);
         }
+        // A FIFO, socket or device is skipped without an issue, so a scan
+        // never blocks on it or reads it without end.
+        let symlink = metadata.file_type().is_symlink();
+        if !symlink && !metadata.is_file() {
+            return Ok(SourceControl::Continue);
+        }
 
         // These checks use the symlink's own metadata, before it is resolved.
         if metadata.len() == 0 {
@@ -337,7 +343,7 @@ impl DirectorySource {
             );
         }
 
-        let (target, alias) = if metadata.file_type().is_symlink() {
+        let (target, alias) = if symlink {
             if !self.options.follow_symlinks {
                 return Ok(SourceControl::Continue);
             }
