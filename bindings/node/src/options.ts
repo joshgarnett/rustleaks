@@ -321,29 +321,43 @@ let poolSize: number | undefined;
  */
 export function threadPoolSize(): number {
   if (poolSize === undefined) {
-    poolSize = parsePoolSize(process.env.UV_THREADPOOL_SIZE);
+    poolSize = parsePoolSize(process.env.UV_THREADPOOL_SIZE, process.versions.uv);
   }
   return poolSize;
 }
 
-/** libuv's reading of UV_THREADPOOL_SIZE, with C atoi and an unsigned int. @internal */
-export function parsePoolSize(value: string | undefined): number {
+/**
+ * libuv's reading of UV_THREADPOOL_SIZE: C atoi into an unsigned int, 0 as
+ * 1 and at most 1,024. From libuv 1.52, libuv reads the value into a
+ * 16-byte buffer that holds the NUL too, so a value of 16 or more UTF-8
+ * bytes does not fit and the pool keeps its default of 4. A number above
+ * 2147483647 overflows atoi, whose result then depends on the platform, so
+ * it gives 1, the smallest pool.
+ *
+ * @internal
+ */
+export function parsePoolSize(value: string | undefined, uv: string): number {
   if (value === undefined) {
+    return 4;
+  }
+  const [major = 0, minor = 0] = uv.split(".").map(Number);
+  if ((major > 1 || (major === 1 && minor >= 52)) && Buffer.byteLength(value, "utf8") >= 16) {
     return 4;
   }
   const match = /^[\t\n\v\f\r ]*([+-]?)(\d*)/.exec(value);
   // Leading zeros do not change the value, so drop them before taking the
-  // first 20 digits.
+  // first 11 digits, enough to tell an overflow.
   const digits = (match?.[2] ?? "").replace(/^0+/, "");
-  let size = digits === "" ? 0 : Number(digits.slice(0, 20));
-  if (match?.[1] === "-" && size !== 0) {
-    // A negative int read as an unsigned int is above the maximum.
-    size = Infinity;
-  }
-  if (size === 0) {
+  const number = digits === "" ? 0 : Number(digits.slice(0, 11));
+  const negative = match?.[1] === "-";
+  if (number > (negative ? 2147483648 : 2147483647)) {
     return 1;
   }
-  return Math.min(size, 1024);
+  if (number === 0) {
+    return 1;
+  }
+  // A negative int read as an unsigned int is above the maximum.
+  return negative ? 1024 : Math.min(number, 1024);
 }
 
 /** The engine options, checked, with the values that the addon takes. @internal */

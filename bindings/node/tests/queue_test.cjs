@@ -148,6 +148,10 @@ const os = require("node:os");
 `;
 
 test("the worker count follows UV_THREADPOOL_SIZE as libuv reads it", async () => {
+  // From libuv 1.52, a value of 16 bytes or more does not fit libuv's
+  // buffer, and the pool keeps its default of 4.
+  const [major, minor] = process.versions.uv.split(".").map(Number);
+  const boundedRead = major > 1 || (major === 1 && minor >= 52);
   for (const [value, size] of [
     ["1", 1],
     ["2", 2],
@@ -156,7 +160,11 @@ test("the worker count follows UV_THREADPOOL_SIZE as libuv reads it", async () =
     ["0", 1],
     ["x", 1],
     [" 3 threads", 3],
-    [`${"0".repeat(20)}2`, 2],
+    [`${"0".repeat(14)}2`, 2],
+    [`${"0".repeat(15)}2`, boundedRead ? 4 : 2],
+    // Above what atoi can return: the smallest pool, never more than libuv
+    // gives.
+    ["2147483648", 1],
   ]) {
     const child = await runNode(["-e", poolScript, packageDir, markerConfig, String(size)], { env: { UV_THREADPOOL_SIZE: value } });
     assert.equal(child.stderr, "", value);
