@@ -4,7 +4,8 @@
 //! comments, package descriptions, documented commands, and planning or
 //! tracker files that belong outside the repository. It also checks the
 //! commands that workflows and the justfile run, and that automation does not
-//! install or run Go tooling. Every documentation problem is reported before
+//! install or run host Go tooling. Bazel supplies the binding test SDK.
+//! Every documentation problem is reported before
 //! the check fails. Long sentences are reported as warnings and do not fail
 //! the check. Workflow and I/O errors stop the check early.
 
@@ -1183,6 +1184,8 @@ fn xtask_problems(prefix: &str, arguments: &[&str]) -> Vec<String> {
         return Vec::new();
     };
     let accepted = match command {
+        "bindings" => crate::bindings::SUBCOMMANDS,
+        "pins" => crate::pins::PINS_SUBCOMMANDS,
         "generate" => crate::tooling::GENERATE_TARGETS,
         "perf" => crate::PERF_SUBCOMMANDS,
         "compare" => crate::comparison::COMPARE_SUBCOMMANDS,
@@ -1202,8 +1205,8 @@ fn xtask_problems(prefix: &str, arguments: &[&str]) -> Vec<String> {
 }
 
 /// Text that automation must not contain. Automation must not install or run
-/// Go or check out the Gitleaks repository; expected values never come from a
-/// Go run.
+/// host Go tools or check out the Gitleaks repository. Binding tests use the
+/// Bazel-pinned Go SDK; expected values never come from a Go run.
 const FORBIDDEN_GO_TEXT: &[&str] = &[
     "actions/setup-go@",
     "repository: gitleaks/gitleaks",
@@ -1844,6 +1847,19 @@ mod tests {
                 .iter()
                 .all(|path| !path.starts_with(".tmp") && !path.starts_with("target"))
         );
+    }
+
+    #[test]
+    fn binding_and_pin_subcommands_are_checked() {
+        for (command, valid) in [("bindings", "python-version"), ("pins", "check")] {
+            assert!(super::xtask_problems("cargo xtask", &[command, valid]).is_empty());
+            assert_eq!(
+                super::xtask_problems("cargo xtask", &[command, "not-a-command"]),
+                [format!(
+                    "names unknown xtask {command} target `cargo xtask {command} not-a-command`"
+                )]
+            );
+        }
     }
 
     #[test]

@@ -22,6 +22,8 @@ mod notices;
 mod package_managers;
 mod runtime_inputs;
 
+pub(crate) use corresponding_source::input_urls as source_input_urls;
+
 const REPOSITORY: &str = "https://github.com/joshgarnett/rustleaks";
 const BAZEL_VERSION: &str = "9.2.0";
 const RULES_RUST_VERSION: &str = "0.72.0";
@@ -116,6 +118,12 @@ pub(crate) fn library_notice_text(
 /// with the `LC_UUID` load command that dyld needs to load it.
 pub(crate) fn check_mach_o_library(target: &str, bytes: &[u8]) -> Result<(), String> {
     executable::validate_mach_o(target, executable::MH_DYLIB, bytes)
+}
+
+/// Returns the libraries that a 64-bit Mach-O file loads, one entry per
+/// load command, in file order.
+pub(crate) fn mach_o_dylibs(bytes: &[u8]) -> Result<Vec<String>, String> {
+    executable::mach_o_dylibs(bytes)
 }
 
 pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
@@ -2435,14 +2443,8 @@ mod tests {
 
     #[test]
     fn committed_lock_digests_ignore_worktree_line_endings() {
-        let root = std::env::temp_dir().join(format!(
-            "rustleaks-release-lock-digests-{}",
-            std::process::id()
-        ));
-        if root.exists() {
-            fs::remove_dir_all(&root).unwrap();
-        }
-        fs::create_dir(&root).unwrap();
+        let directory = crate::tooling::ScopedTempDir::new("release-lock-digests").unwrap();
+        let root = directory.path.clone();
         let git = |arguments: &[&str]| {
             let output = Command::new("git")
                 .current_dir(&root)
@@ -2498,7 +2500,6 @@ mod tests {
             assert_eq!(digests[path].as_str(), Some(expected.as_str()));
             assert_ne!(sha256_file(&root.join(path)).unwrap(), expected);
         }
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

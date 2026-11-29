@@ -9,6 +9,7 @@ Start with these names:
 
 - ``Engine``: build one with the rules you want, reuse it from any thread,
   and call ``scan`` for bytes or ``scan_text`` for ``str``.
+- ``ScanResult``: what a scan returns, with ``findings`` and ``usage``.
 - ``Finding``: one result, with the rule, the position and the secret.
 - ``Budget``, ``CancelToken`` and the ``timeout`` argument of ``scan``:
   limits for input that other people control.
@@ -16,7 +17,7 @@ Start with these names:
 
 Three rules of use:
 
-- Build one engine and reuse it. Building one compiles every rule.
+- Build one engine and reuse it. Building one prepares rule matchers and indexes.
 - Bytes go in, and byte offsets come out. Columns and ranges count bytes,
   also for ``scan_text``.
 - Findings hold secrets. Log the finding, whose ``repr`` leaves out the
@@ -31,8 +32,8 @@ Three rules of use:
 ... keywords = ["mark-"]
 ... '''
 >>> with rustleaks.Engine(config=config) as engine:
-...     findings = engine.scan(b"name = MARK-ABCD\\n", path="config/app.env")
->>> [(f.rule_id, f.secret, f.start_line, f.secret_range) for f in findings]
+...     result = engine.scan(b"name = MARK-ABCD\\n", path="config/app.env")
+>>> [(f.rule_id, f.secret, f.start_line, f.secret_range) for f in result.findings]
 [('example-marker', b'ABCD', 1, range(12, 16))]
 
 ``UNLIMITED`` turns a limit off. ``__version__`` is the package version in
@@ -64,7 +65,7 @@ from ._errors import (
     Termination,
     TextEncodingError,
 )
-from ._types import UNLIMITED, Budget, Finding, Rule, Usage
+from ._types import UNLIMITED, Budget, Finding, Rule, ScanResult, Usage
 from ._version import __version__
 
 __all__ = [
@@ -86,6 +87,7 @@ __all__ = [
     "LibraryKind",
     "Rule",
     "ScanCancelledError",
+    "ScanResult",
     "ScanTimeoutError",
     "Termination",
     "TextEncodingError",

@@ -144,13 +144,14 @@ The release also has one `rustleaks-VERSION-corresponding-source.tar.gz`
 archive with source material for the Linux glibc builds, and the two files
 of the next section.
 
-#### Checking the Go and Python package files
+#### Checking the Go, Python and Node.js package files
 
 Releases after 0.3.0-alpha.1 also have
 `rustleaks-bindings-VERSION.SHA256SUMS`, with the checksums of the eight
 Python wheels and of the eight native libraries in the Go modules, and
 `rustleaks-bindings-VERSION.attestation.jsonl`, the GitHub attestation
-bundle that names each of those files. The attestation says which workflow
+bundle that names each of those files. From the first release with the npm
+packages, both also cover the nine npm tarballs. The attestation says which workflow
 and commit of this repository built the file.
 
 To check a wheel or a library that pip or Go downloaded, run
@@ -189,6 +190,23 @@ pypi-attestations verify pypi --repository https://github.com/joshgarnett/rustle
 ```
 
 pip does not check either attestation when it installs a wheel.
+
+Releases with the npm packages also list the nine npm tarballs in
+`rustleaks-bindings-VERSION.SHA256SUMS`, by the file names that `npm pack`
+gives them, such as `rustleaks-binding-linux-x64-gnu-VERSION.tgz`. The
+registry serves the same bytes, so you can check a tarball that you
+download with `npm pack`:
+
+```sh
+npm pack "@rustleaks/binding-linux-x64-gnu@${VERSION}"
+gh attestation verify "rustleaks-binding-linux-x64-gnu-${VERSION}.tgz" \
+  --repo joshgarnett/rustleaks \
+  --signer-workflow joshgarnett/rustleaks/.github/workflows/bindings.yml
+```
+
+npm also shows the provenance of each package, which says that
+`publish-node.yml` of this repository published it. npm does not check the
+GitHub attestation when it installs a package.
 
 ### Build from source
 
@@ -316,7 +334,7 @@ the [command reference](cli-reference.md) for every command and flag.
 - [Reports](reports.md): JSON, CSV, JUnit, SARIF and template reports.
 - [Using Rustleaks in CI](ci.md): GitHub Actions and pre-commit hooks.
 - [Built-in rules](built-in-rules.md): which rules a scan uses.
-- [Complete scanning](complete-scanning.md): scans that must cover every byte
+- [Complete scanning](complete-scanning.md): scans that must cover their selected inputs
   or fail.
 - [Resource limits](resource-limits.md): built-in limits and what happens when
   a scan reaches one.

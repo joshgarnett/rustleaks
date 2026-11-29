@@ -27,25 +27,23 @@ date.
 - Scans can be stopped and given limits. A stop happens between steps, not
   at once, and running out of memory can still end the process. See
   [Resource limits](docs/user/resource-limits.md).
-- Rustleaks code uses no unsafe Rust, except the C ABI crate
-  `rustleaks-ffi` that the Go and Python bindings call, with its tests and
-  test harness. Its exported functions check that each pointer that a
-  caller passes is aligned, and not null where a value is required, read
-  and write only through those pointers, and free only handles that the
-  library made. It marks its
-  pointer views, and the harness marks its engine and cancel wrappers, as
-  safe to share between threads. Detection stays in safe code. The Go
-  package calls the library through cgo, Go's `unsafe` package and, on
-  Windows, `syscall`; the Python package calls it through `ctypes`. Some
-  dependencies use unsafe Rust; see [Dependencies](docs/dev/dependencies.md).
+- Detection runs in safe Rust. The native interface crate, `rustleaks-ffi`,
+  is the only owned crate that allows unsafe Rust. It serves the Go and
+  Python bindings and the Node addon. Its code and all three bindings are
+  reviewed as one boundary. Some dependencies also use unsafe Rust; see
+  [Dependencies](docs/dev/dependencies.md#unsafe-code-in-rustleaks-ffi).
 
 Findings and reports hold secrets:
 
-- Reports and serialized findings keep the `Secret`, `Match` and `Line`
-  fields unless you use `--redact`. See [Report
-  files](docs/user/reports.md#report-files) for how Rustleaks creates report
-  files.
+- Unredacted reports and serialized core findings can expose matched
+  secrets and source text. CLI `--redact` masks the matched secret in
+  output; it does not remove the fields or scrub every possible secret.
+  See [Redaction](docs/user/reports.md#redaction) and
+  [Report files](docs/user/reports.md#report-files).
 - `Debug` output of findings, baselines and fragments leaves out their bytes.
+  In the Node package, `console.log`, `util.inspect` and `JSON.stringify` of
+  a finding leave out `secret`, `match` and `line`; see [Logging findings
+  safely](docs/user/node.md#logging-findings-safely).
 - Rustleaks does not clear secret bytes from memory after use.
 - A redacted report can still hold other text from the scanned files, such as
   file names and commit messages.

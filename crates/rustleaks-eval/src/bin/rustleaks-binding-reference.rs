@@ -1,6 +1,6 @@
 //! Writes the findings that `rustleaks-core` reports for a list of files,
-//! for the Go and Python binding tests, which scan the same files through
-//! their packages and require the same findings.
+//! for the Go, Python and Node binding tests, which scan the same files
+//! through their packages and require the same findings.
 //!
 //! Usage: `rustleaks-binding-reference OUTPUT SAMPLES SAMPLES_OUTPUT
 //! SAMPLES_PATH FILE...`

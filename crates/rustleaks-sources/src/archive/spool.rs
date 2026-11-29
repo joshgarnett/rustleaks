@@ -4,9 +4,11 @@
 //! through that file. Any other archive input, such as an archive inside
 //! another archive, standard input or a Git blob, is copied to a spool first.
 //! Small spools stay in memory. Larger ones use an anonymous temporary file
-//! with owner-only permissions in the system temporary folder. The file has no
-//! name after creation on Unix and is deleted on close on Windows, so it is
-//! removed on every path, including errors, cancellation and a killed process.
+//! in the system temporary folder. Unix files have owner-only permissions and
+//! are unlinked after opening; Windows handles deny sharing and request
+//! deletion on close. Once unlinked or opened for deletion on close, handle
+//! cleanup reclaims the storage on errors, cancellation and process exit.
+//! A process killed before the Unix unlink can leave the named file behind.
 
 use std::fs::{File, OpenOptions};
 use std::hash::{BuildHasher, Hasher};
@@ -21,7 +23,7 @@ pub(crate) const MEMORY_SPOOL_BYTES: usize = 1024 * 1024;
 
 const CREATE_ATTEMPTS: usize = 16;
 
-/// An anonymous temporary file that only the owner can read or write.
+/// A temporary file unlinked on Unix or held exclusively until deletion on Windows.
 pub(crate) struct TempFile {
     file: File,
 }
@@ -95,7 +97,7 @@ fn open_new(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-#[cfg(unix)]
+#[cfg(not(windows))]
 fn finish_create(file: File, path: &Path) -> io::Result<TempFile> {
     // Remove the name at once. The open handle keeps the data until it closes.
     if let Err(error) = std::fs::remove_file(path) {
@@ -112,7 +114,7 @@ fn open_new(path: &Path) -> io::Result<File> {
     const FILE_ATTRIBUTE_TEMPORARY: u32 = 0x0000_0100;
     const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
     // No sharing: no other handle can open the file while it exists. The
-    // per-user temporary folder gives owner-only access.
+    // temporary folder supplies the file's inherited access permissions.
     OpenOptions::new()
         .read(true)
         .write(true)
@@ -128,11 +130,10 @@ fn finish_create(file: File, _path: &Path) -> io::Result<TempFile> {
     Ok(TempFile { file })
 }
 
-// No supported target compiles this branch or the `finish_create` below:
-// every supported target is Unix or Windows. They stay so the crate still
-// builds on other targets. This file has a name until `finish_create`
-// removes it, so it does not keep the no-name rule of the Unix and Windows
-// versions, and no test covers it.
+// No supported target compiles this branch: every supported target is Unix
+// or Windows. It keeps the crate buildable elsewhere, without promising
+// owner-only creation permissions. The shared non-Windows finish_create
+// unlinks the file after opening. No test covers this creation path.
 #[cfg(not(any(unix, windows)))]
 fn open_new(path: &Path) -> io::Result<File> {
     OpenOptions::new()
@@ -140,16 +141,6 @@ fn open_new(path: &Path) -> io::Result<File> {
         .write(true)
         .create_new(true)
         .open(path)
-}
-
-#[cfg(not(any(unix, windows)))]
-fn finish_create(file: File, path: &Path) -> io::Result<TempFile> {
-    if let Err(error) = std::fs::remove_file(path) {
-        drop(file);
-        let _ = std::fs::remove_file(path);
-        return Err(error);
-    }
-    Ok(TempFile { file })
 }
 
 /// Bytes copied from a stream, in memory or in a temporary file.

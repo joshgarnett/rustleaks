@@ -37,10 +37,10 @@ fn profiles_keep_smoke_caps_and_reject_unknown_names() {
     assert_eq!(Profile::from_name(Some("extended")), Ok(Profile::Smoke));
     assert_eq!(Profile::from_name(Some("deep")), Ok(Profile::Deep));
     assert!(Profile::from_name(Some("arbitrary")).is_err());
-    for (target, smoke) in TARGETS
-        .iter()
-        .zip([4096, 8192, 8192, 16384, 8192, 4096, 16384, 8192])
-    {
+    assert_eq!(TARGETS.len(), 11);
+    for (target, smoke) in TARGETS.iter().zip([
+        4096, 8192, 8192, 16384, 8192, 4096, 16384, 8192, 8192, 4096, 8192,
+    ]) {
         assert_eq!(Profile::Smoke.input_limit(target), Some(smoke));
         assert_eq!(Profile::Deep.input_limit(target), Some(DEEP_INPUT_BYTES));
         let seed = deep_seed(target).expect("every target has a large seed");

@@ -129,22 +129,50 @@ Each lane checks the host architecture, builds `//:build` for the target
 (including the feature-profile library targets), and runs `//:test`, which
 contains every first-party test. The musl lanes run musl binaries on the
 Ubuntu host. Bazel doc tests are marked incompatible on Windows and musl;
-the Linux GNU and macOS lanes run them. The workflow's `Required` job fails
-unless every lane passes.
+the Linux GNU and macOS lanes run them. `//release/node:verify_public_test`
+is marked incompatible on Windows, where its script never runs, and needs
+`bash`, `jq`, `openssl` and `tar` on Bazel's default `PATH` (`/bin`,
+`/usr/bin` and `/usr/local/bin`). The workflow's `Required` job fails unless
+every lane passes.
 
-`//:test` includes the Go and Python binding tests, so every lane runs them
-natively:
+`//:test` includes the Go, Python and Node binding tests, so every lane runs
+them natively:
 
 - Go uses the Go SDK that `MODULE.bazel` pins. On Linux and macOS the tests
   link the FFI static library through cgo. On Windows they build without cgo
   and load the FFI DLL.
 - Python uses the CPython builds that `MODULE.bazel` pins: 3.12 and 3.15 on
-  every lane. The release dry run also installs the wheels on 3.13 and 3.14. The tests load the FFI shared library with `ctypes`.
+  every lane. The release dry run and weekly workflow also install the wheels
+  on 3.13 and 3.14. The tests load the FFI shared library with `ctypes`.
+- Node uses the Node 24 and 26 builds that `MODULE.bazel` pins, on all
+  eight lanes. `//bindings/node:all_tests` runs the package tests on both
+  lines, through the compiled package and the addon that Bazel built.
+  `//crates/rustleaks-ffi:node_addon_test` calls the addon directly, also
+  with a test addon that can make a callback panic, and
+  `//crates/rustleaks-ffi:node_api_signature_test` compares `src/node/sys.rs`
+  with the Node-API headers of both lines. The consumer type check of the
+  package declarations runs TypeScript 5.7.3 and 6.0.3 on every lane, and
+  7.0.2 only on Linux x86_64.
 - On musl, the binding tests build for `//platforms:linux_<cpu>_musl_c`,
   which selects the LLVM toolchain's musl C library (see
   `bazel/musl_c.bzl`). The Go test programs are static musl executables.
-  The Python tests run a dynamic musl CPython, so the musl lanes install the
-  Ubuntu `musl` package, which provides the musl loader.
+  The Python and Node tests run a dynamic musl CPython or Node, so the musl
+  lanes install the Ubuntu `musl` package, which provides the musl loader.
+  The Node tests also get the pinned Alpine 3.21 runtime libraries, as the
+  next item says.
+- `//bazel/node:all_tests` checks the Node rules in `bazel/node/defs.bzl`
+  with the Node 24 and 26 builds that `MODULE.bazel` pins. It compiles a
+  small TypeScript package with TypeScript 6.0.3 and runs the output with
+  `node --test`. It type checks a consumer with TypeScript 5.7.3 and 6.0.3,
+  and with 7.0.2 on Linux x86_64. The tests run the pinned Node, not a host
+  Node. The musl Node builds need musl builds of `libgcc_s`, and the x86_64
+  builds also `libstdc++` and `libatomic`, which the Ubuntu hosts lack.
+  `MODULE.bazel` pins the Alpine 3.21 packages of these libraries, and the
+  musl configs in `.bazelrc` set `--//bazel/node:musl_runtime=pinned`, which
+  puts them on `LD_LIBRARY_PATH` of every Node test. The tests run on the
+  host's musl loader, which on Ubuntu 24.04 is musl 1.2.4.
+  `--//bazel/node:musl_runtime=host` uses the host library path instead, and
+  `none` skips the Node tests on musl.
 - `//crates/rustleaks-ffi:linktest_test` links the FFI static library and a
   second Rust static library into one cgo program, on every lane but
   Windows.
@@ -157,14 +185,31 @@ natively:
   test-only tool that scans the fixture files, a few other `testdata` files
   and a file of all generator samples with every built-in rule through core.
   It also scans each text file with CRLF line breaks and without its final
-  line break, and writes the findings as JSON. The Go `TestReferenceFindings` and the Python
-  `reference_test` scan the same inputs and require the same findings in
-  the same order.
+  line break, and writes the findings as JSON. The Go `TestReferenceFindings`, the Python
+  `reference_test` and `//bindings/node:reference_test` scan the same
+  inputs and require the same findings in the same order.
 
-The release dry run also runs `Binding Packages` on all eight lanes: it builds
+Every lane tests Node 24.22.3 and 26.13.1. The package installation checks
+use their bundled npm versions, 11.19.1 and 11.20.0 respectively.
+
+The ARM64 musl builds come from Node's unofficial-builds site; every other
+build is a nodejs.org release. Type checking does not depend on the
+platform, so TypeScript 7, which ships one native compiler per platform,
+runs only on Linux x86_64.
+
+The release dry run and the weekly workflow run `Binding Packages` on all
+eight lanes. They build
 a Go program from the packed `rustleaks-go` modules with the host C compiler
-and installs each wheel into a new virtual environment without network
-access. See [Binding packages](releasing.md#binding-packages).
+and install each wheel into a new virtual environment without network
+access. They install the nine npm tarballs with the npm of each Node line
+from a registry on 127.0.0.1 (`//release/node:consumer_test`). The consumer test
+is not in `//:test`: it needs the tarballs of all eight targets, which exist
+together only after the eight lanes, and npm's choice among them is what it
+tests. npm decides the C library from the host, not from the Node that runs
+it, and the musl lanes run a musl Node on a glibc Ubuntu host. So on musl
+the consumer test installs with `--libc=musl`, and these lanes do not test
+npm's own detection of musl. The [npm demo](releasing.md#npm-demo) in
+Alpine does. See [Binding packages](releasing.md#binding-packages).
 
 Other CI jobs, such as `just ci` and the Cargo stable and MSRV checks, run
 on `ubuntu-24.04` (`x86_64`) only.

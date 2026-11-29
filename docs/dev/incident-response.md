@@ -67,8 +67,9 @@ Never send vulnerability details to a public issue.
   the advisory when the issue needs one. List every affected package in it:
   the crate `rustleaks-core` (crates.io), the pip package `rustleaks`
   (PyPI), and the Go module `github.com/joshgarnett/rustleaks-go` with its
-  `lib/<platform>` modules when the native library is affected. Give the
-  versions in each ecosystem's form, such as `0.3.0a1` for pip.
+  `lib/<platform>` modules when the native library is affected. Include any
+  affected published npm `rustleaks` or `@rustleaks/binding-*` packages. Give
+  the versions in each ecosystem's form, such as `0.3.0a1` for pip.
 - Give each advisory database factual affected ranges, patched versions,
   severity reasoning, mitigations, and credits agreed with the reporter:
   - Rust: coordinate with RustSec when a Rust package is affected.
@@ -93,6 +94,9 @@ Never send vulnerability details to a public issue.
   which `go-layout` writes with that directive. Never move, delete or reuse
   a tag in `joshgarnett/rustleaks-go`; Go users would get a checksum error,
   not the fix.
+- For npm packages, reject an affected staged publication. Deprecate an
+  affected published version and publish a fixed version; do not replace
+  its bytes. Follow [Rollback](releasing.md#rollback).
 - Tell known downstream users through the least public channel available,
   without credentials or unneeded exploit detail.
 - Restore CI, caches, release permissions and publication only after the

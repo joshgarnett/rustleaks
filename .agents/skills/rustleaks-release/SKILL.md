@@ -29,19 +29,13 @@ approved the exact unchanged action, do not ask a second time.
 - Do not claim an artifact, checksum, SBOM, attestation or native result that
   the release workflow does not produce.
 - Keep tokens and signing keys out of the repository and logs.
-- The Go module uses the release version. The Python package uses its PEP
-  440 form: `0.3.0-alpha.1` is `0.3.0a1` (see
-  [Python version](../../../docs/dev/releasing.md#python-version)). The
-  version check covers `bindings/go/library.go`, `RUSTLEAKS_PYTHON_VERSION`
-  in `bazel/rust_crate.bzl`, `bindings/python/pyproject.toml` and
-  `bindings/python/src/rustleaks/_version.py`.
-- A pre-release is not pushed to the Homebrew tap or Scoop bucket while
-  they hold a stable release; its Go module and Python package are
-  published as usual.
-- `Publish Go Module` and `Publish Python Package` publish the files of the
-  dry run's `rustleaks-bindings-<version>-packages` artifact; they build
-  nothing. Each push to `joshgarnett/rustleaks-go` and each PyPI upload is a
-  separate approval.
-- A Go version or tag in `rustleaks-go` and a PyPI file name can never be
-  replaced. Fix a bad one with a new version (and a Go `retract`), never by
-  moving a tag.
+- Use the version inventory in [Prepare the
+  candidate](../../../docs/dev/releasing.md#1-prepare-the-candidate). Do not
+  maintain a second list of version files here.
+- For package publication and its approvals, follow [Go and
+  Python](../../../docs/dev/releasing.md#publishing-the-go-and-python-packages)
+  and [npm](../../../docs/dev/releasing.md#publishing-the-npm-packages).
+  Apply the [npm release gate](../../../docs/dev/releasing.md#npm-release-gate)
+  before the first npm publication.
+- Published package bytes and tags must not be replaced. Follow
+  [Rollback](../../../docs/dev/releasing.md#rollback) for a bad release.

@@ -91,6 +91,18 @@ pub(crate) const TARGETS: &[Target] = &[
         max_len: 8192,
         features: &["default"],
     },
+    Target {
+        workspace: "rustleaks-ffi",
+        name: "node_options",
+        max_len: 4096,
+        features: &["default"],
+    },
+    Target {
+        workspace: "rustleaks-ffi",
+        name: "node_pack",
+        max_len: 8192,
+        features: &["default"],
+    },
 ];
 
 /// The crates that own a standalone fuzz workspace, in [`TARGETS`] order.
@@ -147,7 +159,7 @@ impl Limits {
     }
 }
 
-/// The ordinary gate keeps its existing budgets and all eight targets.
+/// The ordinary gate keeps its existing budgets and every target.
 pub(crate) fn smoke(root: &Path) -> Result<(), String> {
     run(root, &["run".into()])
 }

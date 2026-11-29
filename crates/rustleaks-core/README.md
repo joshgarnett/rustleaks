@@ -9,7 +9,7 @@ Gitleaks](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/moving-fr
 
 The engine is synchronous. It does not read files, run Git, read environment
 variables, write logs or need an async runtime. It starts a thread only to
-compile a pattern with more than 200 groups. Only `Baseline::load_go_json`
+compile a complex regular expression, then waits for it. Only `Baseline::load_go_json`
 and `FileSystemResolver` read files, when you call them. An `Engine` can be
 shared between threads.
 
@@ -67,7 +67,8 @@ files](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/library.md#c
 
 ## Limits
 
-`Engine::scan_fragment` has no limits. For untrusted input, use
+`Engine::scan_fragment` has no aggregate scan budget or cancellation; it
+still applies `ScanOptions`. For untrusted input, use
 `Engine::scan_fragment_controlled` with a `ScanBudget`, and check
 `ScanOutcome::is_complete()` before you treat a result as clean. Budgets apply
 to one fragment. Findings keep secret bytes in memory. See [Budgets and

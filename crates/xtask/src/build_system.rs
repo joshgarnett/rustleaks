@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use toml::Value;
 
 use crate::REQUIRED_TARGETS;
+use crate::tooling::read_toml as parse_toml;
 
 pub(crate) fn check(root: &Path) -> Result<(), String> {
     crate::tooling::generate_rule_file_identity(root, true)?;
@@ -63,12 +64,6 @@ fn check_bazel_ignore(source: &str) -> Result<(), String> {
         );
     }
     Ok(())
-}
-
-fn parse_toml(path: &Path) -> Result<Value, String> {
-    let source = fs::read_to_string(path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    toml::from_str(&source).map_err(|error| format!("cannot parse {}: {error}", path.display()))
 }
 
 fn string_array(value: &Value, path: &[&str]) -> Result<BTreeSet<String>, String> {
@@ -389,8 +384,8 @@ fn check_version_text(cargo: &str, rules: &str, module: &str) -> Result<(), Stri
     Ok(())
 }
 
-/// Requires the Go package to name the Cargo version and the Python package
-/// to name its PEP 440 form.
+/// Requires the Go and Node packages to name the Cargo version and the
+/// Python package to name its PEP 440 form.
 fn check_binding_versions(
     cargo: &str,
     versions: &BTreeMap<&'static str, String>,
@@ -658,7 +653,7 @@ fn check_module(root: &Path) -> Result<(), String> {
     if module.contains("git_override") || module.contains("git_repository") {
         return Err("MODULE.bazel contains a forbidden Git dependency".into());
     }
-    Ok(())
+    crate::pins::check_module_downloads(&module)
 }
 
 fn check_interface(root: &Path) -> Result<(), String> {
@@ -762,6 +757,7 @@ fn check_just_interface(root: &Path) -> Result<(), String> {
         "security-deep",
         "test",
         "test-go",
+        "test-node",
         "test-python",
     ]
     .into_iter()
@@ -777,6 +773,10 @@ fn check_just_interface(root: &Path) -> Result<(), String> {
         ("test", "bazelisk test //:test"),
         ("test-go", "bazelisk test //bindings/go:all_tests"),
         ("test-python", "bazelisk test //bindings/python:all_tests"),
+        (
+            "test-node",
+            "bazelisk test //bazel/node:all_tests //bindings/node:all_tests",
+        ),
         (
             "flake-check",
             "bazelisk test --nocache_test_results --runs_per_test=10 //:test",
@@ -1014,10 +1014,12 @@ mod tests {
     }
 
     #[test]
-    fn binding_versions_use_the_go_and_python_forms() {
+    fn binding_versions_use_the_go_node_and_python_forms() {
         let versions = |go: &str, python: &str| {
             std::collections::BTreeMap::from([
                 ("bindings/go/library.go", go.to_owned()),
+                ("bindings/node/package.json", go.to_owned()),
+                ("docs/user/node.md", go.to_owned()),
                 ("bindings/python/pyproject.toml", python.to_owned()),
                 (
                     "bindings/python/src/rustleaks/_version.py",
@@ -1040,6 +1042,13 @@ mod tests {
                 "{go} {python}"
             );
         }
+        let mut npm = versions(cargo, "1.2.3a1");
+        npm.insert("bindings/node/package.json", "1.2.3a1".to_owned());
+        assert!(
+            check_binding_versions(cargo, &npm)
+                .unwrap_err()
+                .contains("package.json")
+        );
         let mut mixed = versions(cargo, "1.2.3a1");
         mixed.insert(
             "bindings/python/src/rustleaks/_version.py",
@@ -1054,8 +1063,8 @@ mod tests {
 
     #[test]
     fn test_membership_requires_the_suite_and_root_lists() {
-        let crate_root =
-            std::env::temp_dir().join(format!("rustleaks-build-system-{}", std::process::id()));
+        let directory = crate::tooling::ScopedTempDir::new("build-system").unwrap();
+        let crate_root = directory.path.clone();
         std::fs::create_dir_all(crate_root.join("tests")).unwrap();
         std::fs::write(crate_root.join("tests/sample.rs"), "").unwrap();
         let declared = "[\n    rustleaks_integration_test(\n        name = test + \"_test\",\n    )\n    for test in [\"sample\"]\n]\n";
@@ -1073,7 +1082,6 @@ mod tests {
         let other_group = grouped.replace("\"sample\",", "\"other\",");
         assert!(check(&format!("{declared}{other_group}"), root).is_err());
         assert!(check(suite, root).is_err());
-        std::fs::remove_dir_all(&crate_root).unwrap();
     }
 
     #[test]

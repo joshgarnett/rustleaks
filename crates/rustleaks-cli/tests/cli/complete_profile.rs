@@ -1,7 +1,6 @@
+use super::support::{COMPLETE_PROFILE as PROFILE, complete_profile as profile};
 use super::*;
 use std::io::{self, Cursor, Read};
-
-const PROFILE: &str = "version=1\ntarget_bytes=65536\noperation_original_bytes=1048576\noperation_fragments=100\noperation_issues=10\nworkers=1\nqueue_capacity=1\nfragment_decoded_bytes=1048576\noperation_decoded_bytes=1048576\nfragment_work_units=1000000\noperation_work_units=1000000\nfragment_finding_records=100\noperation_finding_records=100\nfragment_finding_payload_bytes=1048576\noperation_finding_payload_bytes=1048576\nfragment_collected_spans=1000\noperation_collected_spans=1000\nfragment_normalization_bytes=1048576\noperation_normalization_bytes=1048576\narchive_entries=100\narchive_member_bytes=65536\narchive_total_bytes=1048576\narchive_spool_bytes=65536\ngit_patch_bytes=1048576\ngit_patch_lines=10000\ngit_stderr_bytes=65536\ngit_blob_bytes=65536\ngit_metadata_bytes=65536\ngit_path_bytes=4096\ngit_files=100\ngit_hunks=100\nscm_link_bytes=4096\noperation_scm_link_bytes=8192\n";
 
 #[test]
 fn builtin_rules_are_independent_of_complete_target_selection() {
@@ -62,23 +61,6 @@ fn builtin_rules_are_independent_of_complete_target_selection() {
             b"rustleaks.dockerhub-personal-access-token"
         );
     }
-}
-
-fn profile(fixture: &Fixture, replacements: &[(&str, usize)]) {
-    let text = PROFILE
-        .lines()
-        .map(|line| {
-            let (key, _) = line.split_once('=').unwrap();
-            replacements
-                .iter()
-                .find(|(name, _)| *name == key)
-                .map_or_else(
-                    || format!("{line}\n"),
-                    |(_, value)| format!("{key}={value}\n"),
-                )
-        })
-        .collect::<String>();
-    fixture.write("scan.limits", text);
 }
 
 fn arguments<'a>(command: &'a [&'a str]) -> Vec<&'a str> {

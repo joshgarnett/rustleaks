@@ -8,7 +8,8 @@ exports_files([
     "LICENSE",
     "NOTICE",
     "cargo-bazel-lock.json",
-    # The Python binding tests run the examples in its guide.
+    # The Node and Python binding tests run the examples in their guides.
+    "docs/user/node.md",
     "docs/user/python.md",
 ])
 
@@ -26,6 +27,7 @@ filegroup(
         "LICENSE",
         "NOTICE",
         "cargo-bazel-lock.json",
+        "//release/node:package_files",
     ],
     visibility = ["//visibility:public"],
 )
@@ -45,8 +47,10 @@ filegroup(
         "justfile",
         "rust-toolchain.toml",
         "//bazel:build_contract_files",
+        "//bazel/node:build_contract_files",
         "//bindings/go:README.md",
         "//bindings/go:library.go",
+        "//bindings/node:package.json",
         "//bindings/python:pyproject.toml",
         "//bindings/python:src/rustleaks/_version.py",
         "//crates/rustleaks-bzip2:build_contract_files",
@@ -91,6 +95,7 @@ filegroup(
         "//crates/rustleaks-eval:rustleaks_quality",
         "//crates/rustleaks-ffi:rustleaks_ffi_shared",
         "//crates/rustleaks-ffi:rustleaks_ffi_static",
+        "//crates/rustleaks-ffi:rustleaks_node_addon",
         "//crates/rustleaks-sources:panic_abort_policy",
         "//crates/xtask:xtask",
     ],
@@ -101,6 +106,7 @@ filegroup(
     name = "platform_compile_inputs",
     srcs = [
         ":libraries",
+        "//crates/rustleaks-ffi:rustleaks_node_compile_check",
         "//crates/xtask:xtask_compile_check",
     ],
 )
@@ -206,8 +212,11 @@ _RUST_TARGETS = [
     "//crates/rustleaks-ffi:differential_test",
     "//crates/rustleaks-ffi:exports_fuzz_test",
     "//crates/rustleaks-ffi:linktest_other_static",
+    "//crates/rustleaks-ffi:node_fuzz_test",
     "//crates/rustleaks-ffi:rustleaks_ffi",
     "//crates/rustleaks-ffi:rustleaks_ffi_unit_test",
+    "//crates/rustleaks-ffi:rustleaks_node",
+    "//crates/rustleaks-ffi:rustleaks_node_test",
     "//crates/rustleaks-rar-codec:rustleaks_rar_codec",
     "//crates/rustleaks-rar-codec:rustleaks_rar_codec_unit_test",
     "//crates/rustleaks-report:report_corpus_test",
@@ -258,14 +267,17 @@ rust_clippy_test(
     transitive = True,
 )
 
-# The Go and Python binding tests run natively on every lane. They are not in
-# the cross-compile check above, which cannot link a program or shared library
-# for another system.
+# The Go, Python and Node binding tests and the Node rule tests run
+# natively on every lane. They are not in the cross-compile check above,
+# which cannot link a program or shared library for another system.
 test_suite(
     name = "test",
     tests = [
+        "//bazel/node:all_tests",
         "//bindings/go:all_tests",
+        "//bindings/node:all_tests",
         "//bindings/python:all_tests",
+        "//release/node:verify_public_test",
         "//release/python:upload_test",
         "//crates/rustleaks-bzip2:rustleaks_bzip2_doc_test",
         "//crates/rustleaks-bzip2:rustleaks_bzip2_unit_test",

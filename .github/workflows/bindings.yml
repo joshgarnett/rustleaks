@@ -1,20 +1,24 @@
 name: Binding Packages
 
-# Builds the Go and Python binding packages of one commit and checks them as
-# a user would, on each of the eight native lanes. It publishes nothing and
-# uses no credential. The release dry run calls it with `attest` set, so the
-# checksums of its packages carry a build provenance attestation that the
-# publish workflows check, each wheel and native library carries one that
-# users can check, and each wheel also gets a PyPI publish attestation for
-# the PEP 740 conversion check. The weekly workflow and a run by hand do not
-# attest.
+# Builds the Go, Python and npm binding packages of one commit and checks
+# them as a user would, on each of the eight native lanes. It publishes
+# nothing and uses no credential. The release dry run calls it with `attest`
+# set, so the checksums of its packages carry a build provenance attestation
+# that the publish workflows check, each wheel, native library and npm
+# tarball carries one that users can check, and each wheel also gets a PyPI
+# publish attestation for the PEP 740 conversion check. The weekly workflow
+# and a run by hand do not attest.
 #
-# 1. Each lane builds its optimized native library and its wheel.
+# 1. Each lane builds its optimized native library, its wheel and its Node
+#    addon, and checks what the addon exports, imports and links.
 # 2. One job writes the rustleaks-go layout and a file-based Go module proxy
-#    from the eight libraries.
+#    from the eight libraries, and packs the nine npm packages from the
+#    eight addons and the root package.
 # 3. Each lane builds and runs a Go program from that proxy, and installs
 #    the wheel into new virtual environments without network access, with
-#    CPython 3.12, 3.13, 3.14 and 3.15, and runs a scan.
+#    CPython 3.12, 3.13, 3.14 and 3.15, and runs a scan. It installs the npm
+#    packages from a registry on 127.0.0.1 with the npm of Node 24 and 26,
+#    with scripts off, and runs and type checks programs against them.
 
 on:
   workflow_call:
@@ -104,7 +108,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends musl
           ls -l /lib/ld-musl-*.so.1
-      - name: Build the native library and the wheel
+      - name: Build the native library, the wheel and the Node addon
         working-directory: rustleaks
         env:
           BAZEL_CONFIG: release-bindings-${{ matrix.config }}
@@ -114,7 +118,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = "${EXPECTED_ARCHITECTURE}"
-          bazelisk build --config="${BAZEL_CONFIG}" //release/native:all //release/python:wheel
+          bazelisk build --config="${BAZEL_CONFIG}" //release/native:all //release/python:wheel \
+            //release/node:addon //release/node:llvm_nm //release/node:llvm_readobj
           bin="$(bazelisk info --config="${BAZEL_CONFIG}" bazel-bin)"
           out="${RUNNER_TEMP}/bindings/${GO_PLATFORM}"
           mkdir -p "${out}"
@@ -124,6 +129,14 @@ jobs:
           # Adds the linked library's third-party notices and the license
           # expression to the wheel's metadata.
           cargo xtask bindings finish-wheel "${LANE_CONFIG}" "${wheels[0]}" "${out}"
+          # The addon of this lane's npm platform package. The check reads
+          # its exports, imports and runtime symbols with the LLVM tools.
+          install -m 0644 "${bin}/crates/rustleaks-ffi/rustleaks_node.node" "${out}/"
+          output_base="$(bazelisk info --config="${BAZEL_CONFIG}" output_base)"
+          nm="$(bazelisk cquery --config="${BAZEL_CONFIG}" --output=files //release/node:llvm_nm)"
+          readobj="$(bazelisk cquery --config="${BAZEL_CONFIG}" --output=files //release/node:llvm_readobj)"
+          cargo xtask bindings node-addon-check "${LANE_CONFIG}" "${out}/rustleaks_node.node" \
+            "${output_base}/${nm}" "${output_base}/${readobj}"
           ls -l "${out}"
       - name: Upload the native library and the wheel
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -166,7 +179,7 @@ jobs:
         with:
           rust-components: ""
           install-just: "false"
-      - name: Build the native library and the wheel
+      - name: Build the native library, the wheel and the Node addon
         shell: pwsh
         working-directory: rustleaks
         env:
@@ -179,7 +192,7 @@ jobs:
           $actual = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
           if ($actual -ne $env:EXPECTED_ARCHITECTURE) { throw "expected $env:EXPECTED_ARCHITECTURE runner, got $actual" }
           $flags = @("--config=$env:BAZEL_CONFIG", '--repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0', '--extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all')
-          bazelisk --output_user_root=C:/b --windows_enable_symlinks build @flags //release/native:all //release/python:wheel
+          bazelisk --output_user_root=C:/b --windows_enable_symlinks build @flags //release/native:all //release/python:wheel //release/node:addon //release/node:llvm_nm //release/node:llvm_readobj
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = bazelisk --output_user_root=C:/b --windows_enable_symlinks info @flags bazel-bin
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -191,6 +204,19 @@ jobs:
           # Adds the linked library's third-party notices and the license
           # expression to the wheel's metadata.
           cargo xtask bindings finish-wheel $env:LANE_CONFIG $wheels[0].FullName $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The addon of this lane's npm platform package. The check reads
+          # its exports and imports with the LLVM tools.
+          Copy-Item (Join-Path $bin 'crates/rustleaks-ffi/rustleaks_node.node') $out
+          $outputBase = bazelisk --output_user_root=C:/b --windows_enable_symlinks info @flags output_base
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tools = @()
+          foreach ($tool in @('llvm_nm', 'llvm_readobj')) {
+            $file = bazelisk --output_user_root=C:/b --windows_enable_symlinks cquery @flags --output=files "//release/node:$tool"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $tools += (Join-Path $outputBase $file)
+          }
+          cargo xtask bindings node-addon-check $env:LANE_CONFIG (Join-Path $out 'rustleaks_node.node') @tools
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem $out | Format-Table Name, Length
       - name: Upload the native library and the wheel
@@ -219,13 +245,12 @@ jobs:
           ref: ${{ inputs.candidate }}
           path: rustleaks
           persist-credentials: false
-      - name: Set up the Rust toolchain
+      - name: Set up tools
         uses: ./rustleaks/.github/actions/setup
         with:
           rust-components: ""
           install-just: "false"
-          install-bazelisk: "false"
-      - name: Write the layout, the proxy and the file checksums
+      - name: Write the layout, the proxy, the npm packages and the file checksums
         id: layout
         working-directory: rustleaks
         env:
@@ -244,9 +269,30 @@ jobs:
           cargo xtask bindings go-proxy "${work}/out/rustleaks-go" "${work}/out/proxy"
           test "$(find "${work}/wheels" -name '*.whl' | wc -l)" = 8
           mv "${work}/wheels" "${work}/out/wheels"
-          # The checksums of the files that users get: each wheel by its
-          # file name, and each native library by its path in the Go
-          # module. The release publishes this list and its attestation.
+          # The nine npm packages: one per lane's addon and the root package,
+          # packed offline by the npm of the pinned Node 24.
+          bazelisk build //release/node:root_package //bazel/node:node24 //bazel/node:npm24
+          output_base="$(bazelisk info output_base)"
+          exec_root="$(bazelisk info execution_root)"
+          resolve() {
+            while read -r file; do
+              case "${file}" in
+                external/*) printf '%s\n' "${output_base}/${file}" ;;
+                *) printf '%s\n' "${exec_root}/${file}" ;;
+              esac
+            done
+          }
+          node="$(bazelisk cquery --output=files //bazel/node:node24 | resolve)"
+          npm_cli="$(bazelisk cquery --output=files //bazel/node:npm24 | grep '/npm/bin/npm-cli\.js$' | resolve)"
+          root_package="$(bazelisk cquery --output=files //release/node:root_package | resolve)"
+          mapfile -t root_files <<<"${root_package}"
+          cargo xtask bindings npm-packages "${EXPECTED_VERSION}" "${work}/libraries" "${node}" "${npm_cli}" \
+            "${work}/out/npm" "${root_files[@]}"
+          test "$(find "${work}/out/npm" -name '*.tgz' | wc -l)" = 9
+          # The checksums of the files that users get: each wheel and npm
+          # tarball by its file name, and each native library by its path in
+          # the Go module. The release publishes this list and its
+          # attestation.
           files="${work}/out/files/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS"
           mkdir -p "${work}/out/files"
           (cd "${work}/out/wheels" && sha256sum -- *.whl) > "${files}"
@@ -256,7 +302,8 @@ jobs:
           done
           libraries+=(lib/windows-amd64/rustleaks_ffi.dll.gz lib/windows-arm64/rustleaks_ffi.dll.gz)
           (cd "${work}/out/rustleaks-go" && sha256sum -- "${libraries[@]}") >> "${files}"
-          test "$(wc -l < "${files}")" = 16
+          (cd "${work}/out/npm" && sha256sum -- *.tgz) >> "${files}"
+          test "$(wc -l < "${files}")" = 25
           cat "${files}"
           cat "${work}/out/rustleaks-go/go.sum"
           python_version="$(cargo xtask bindings python-version "${EXPECTED_VERSION}")"
@@ -329,7 +376,7 @@ jobs:
           subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ steps.layout.outputs.python }}-py3-none-win_arm64.whl
           predicate-type: https://docs.pypi.org/attestations/publish/v1
           predicate: "{}"
-      - name: Attest each wheel and native library
+      - name: Attest each wheel, native library and npm tarball
         if: inputs.attest
         id: attest-files
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -360,6 +407,8 @@ jobs:
           while read -r _ name; do
             if [[ "${name}" = *.whl ]]; then
               file="${out}/wheels/${name}"
+            elif [[ "${name}" = *.tgz ]]; then
+              file="${out}/npm/${name}"
             else
               file="${out}/rustleaks-go/${name}"
             fi
@@ -382,8 +431,8 @@ jobs:
               "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/bindings.yml@refs/heads/main" >/dev/null
           done
       # SHA256SUMS lists every file of the artifact: the rustleaks-go layout,
-      # the module proxy, the wheels, the file checksums and, when attested,
-      # the attestation bundles of the files and wheels.
+      # the module proxy, the wheels, the npm tarballs, the file checksums
+      # and, when attested, the attestation bundles of the files and wheels.
       - name: Write the checksums
         run: |
           set -euo pipefail
@@ -410,7 +459,7 @@ jobs:
             --bundle "${out}/SHA256SUMS.attestation.jsonl" \
             --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
             --source-digest "${CANDIDATE}"
-      - name: Upload the layout, the proxy, the wheels and the attestations
+      - name: Upload the layout, the proxy, the wheels, the npm tarballs and the attestations
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rustleaks-bindings-${{ inputs.version }}-packages
@@ -500,6 +549,18 @@ jobs:
           python_version="$(cargo xtask bindings python-version "${EXPECTED_VERSION}")"
           wheel="${work}/wheels/rustleaks-${python_version}-py3-none-${WHEEL_TAG}.whl"
           cargo xtask bindings dry-run "${BAZEL_CONFIG}" "${goroot}" "${work}/proxy" "${wheel}" "${work}/run" "${pythons[@]}"
+      # The consumer test installs the nine npm tarballs from a registry on
+      # 127.0.0.1 with the npm of Node 24 and of Node 26, with scripts off,
+      # and runs CommonJS, ES module and TypeScript programs against them.
+      # The tarballs are outside Bazel, so the results are never cached.
+      - name: Install and run the npm packages
+        working-directory: rustleaks
+        env:
+          BAZEL_CONFIG: ${{ matrix.config }}
+        run: |
+          set -euo pipefail
+          bazelisk test --config="${BAZEL_CONFIG}" --nocache_test_results --test_output=errors \
+            --test_env=RUSTLEAKS_NPM_PACKAGES="${RUNNER_TEMP}/bindings/npm" //release/node:consumer_test
 
   dry-run-windows:
     name: Binding dry run ${{ matrix.platform }}
@@ -576,4 +637,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $wheel = Join-Path $work "wheels/rustleaks-$pythonVersion-py3-none-$env:WHEEL_TAG.whl"
           cargo xtask bindings dry-run $env:BAZEL_CONFIG $goroot (Join-Path $work proxy) $wheel (Join-Path $work run) @pythons
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # As on the Unix lanes. The tarballs are outside Bazel, so the results
+      # are never cached.
+      - name: Install and run the npm packages
+        shell: pwsh
+        working-directory: rustleaks
+        env:
+          BAZEL_CONFIG: ${{ matrix.config }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $packages = Join-Path $env:RUNNER_TEMP 'bindings/npm'
+          $flags = @("--config=$env:BAZEL_CONFIG", '--repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0', '--extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all', '--enable_runfiles')
+          bazelisk --output_user_root=C:/b --windows_enable_symlinks test @flags --nocache_test_results --test_output=errors "--test_env=RUSTLEAKS_NPM_PACKAGES=$packages" //release/node:consumer_test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

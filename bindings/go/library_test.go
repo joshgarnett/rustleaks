@@ -83,10 +83,6 @@ func TestClosedStatusIsErrClosed(t *testing.T) {
 	if err := scanError(errorClosed, "the engine was made in another process"); !errors.Is(err, ErrClosed) {
 		t.Errorf("scanError: %v, want ErrClosed", err)
 	}
-	var sizeErr *inputSizeError
-	if err := scanError(errorInputTooLarge, "too large"); !errors.As(err, &sizeErr) {
-		t.Errorf("scanError input size: %v", err)
-	}
 	var libErr *LibraryError
 	if err := scanError(errorPanic, "panic"); !errors.As(err, &libErr) || libErr.Kind != LibraryPanic {
 		t.Errorf("scanError panic: %v", err)

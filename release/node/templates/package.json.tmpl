@@ -1,0 +1,29 @@
+{
+  "name": "@rustleaks/binding-{{suffix}}",
+  "version": "{{version}}",
+  "description": "The Rustleaks Node-API addon for {{description}}. Install rustleaks, which depends on this package.",
+  "keywords": [
+    "rustleaks",
+    "secret-detection"
+  ],
+  "homepage": "https://github.com/joshgarnett/rustleaks/blob/main/docs/user/node.md",
+  "bugs": "https://github.com/joshgarnett/rustleaks/issues",
+  "license": "{{license}}",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joshgarnett/rustleaks.git",
+    "directory": "release/node"
+  },
+  "os": [
+    "{{os}}"
+  ],
+  "cpu": [
+    "{{cpu}}"
+  ],{{libc}}
+  "main": "rustleaks.node",
+  "files": [
+    "rustleaks.node",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.txt"
+  ]
+}

@@ -28,11 +28,11 @@ func Example() {
 	defer engine.Close()
 
 	input := "string AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";\n"
-	findings, err := engine.ScanString(context.Background(), input, rustleaks.WithPath("src/app.go"))
+	result, err := engine.ScanString(context.Background(), input, rustleaks.WithPath("src/app.go"))
 	if err != nil {
 		log.Fatal(err)
 	}
-	for _, f := range findings {
+	for _, f := range result.Findings {
 		// Printing a finding shows the rule and position, not the secret.
 		fmt.Println(f)
 	}
@@ -70,17 +70,20 @@ func ExampleEngine_ScanString() {
 	defer engine.Close()
 
 	input := "// settings\nstring AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";\n"
-	findings, err := engine.ScanString(context.Background(), input)
+	result, err := engine.ScanString(context.Background(), input)
 	if err != nil {
 		log.Fatal(err)
 	}
-	for _, f := range findings {
+	for _, f := range result.Findings {
 		// Lines count from 1. Columns count bytes, from 1 on the first
 		// line and from 2 on later lines.
 		fmt.Println(f.RuleID, f.StartLine, f.StartColumn, f.EndColumn)
 	}
+	// Usage counts the work of the scan in the units of the budgets.
+	fmt.Println(result.Usage.WorkUnits > 0)
 	// Output:
 	// aws-access-token 2 21 40
+	// true
 }
 
 func ExampleEngine_ScanBytes() {
@@ -90,13 +93,13 @@ func ExampleEngine_ScanBytes() {
 	}
 	defer engine.Close()
 
-	findings, err := engine.ScanBytes(context.Background(), []byte("name = \"example\"\n"),
+	result, err := engine.ScanBytes(context.Background(), []byte("name = \"example\"\n"),
 		rustleaks.WithPath("config/app.toml"))
 	if err != nil {
 		log.Fatal(err)
 	}
-	// A scan that finds nothing returns nil.
-	fmt.Println(len(findings), findings == nil)
+	// A scan that finds nothing returns nil findings.
+	fmt.Println(len(result.Findings), result.Findings == nil)
 	// Output:
 	// 0 true
 }
@@ -111,7 +114,7 @@ func ExampleEngine_ScanBytes_deadline() {
 	// Set a deadline for untrusted input.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	findings, err := engine.ScanBytes(ctx, []byte("nothing to find here\n"))
+	result, err := engine.ScanBytes(ctx, []byte("nothing to find here\n"))
 	if errors.Is(err, context.DeadlineExceeded) {
 		fmt.Println("the scan ran out of time")
 		return
@@ -119,7 +122,7 @@ func ExampleEngine_ScanBytes_deadline() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(len(findings), "findings")
+	fmt.Println(len(result.Findings), "findings")
 	// Output:
 	// 0 findings
 }
@@ -181,11 +184,11 @@ keywords = ["ticket-"]
 	}
 	defer engine.Close()
 
-	findings, err := engine.ScanString(context.Background(), "first line\nnext TICKET-123456 here\n")
+	result, err := engine.ScanString(context.Background(), "first line\nnext TICKET-123456 here\n")
 	if err != nil {
 		log.Fatal(err)
 	}
-	for _, f := range findings {
+	for _, f := range result.Findings {
 		fmt.Println(f.RuleID, f.StartLine, f.SecretRange.Start, f.SecretRange.End)
 	}
 	// Output:
@@ -228,11 +231,11 @@ keywords = ["ticket-"]
 	}
 	defer engine.Close()
 
-	findings, err := engine.ScanString(context.Background(), "TICKET-123456 # rustleaks:allow\n")
+	result, err := engine.ScanString(context.Background(), "TICKET-123456 # rustleaks:allow\n")
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(len(findings))
+	fmt.Println(len(result.Findings))
 	// Output:
 	// 1
 }
@@ -247,12 +250,12 @@ func ExampleWithDecodeDepth() {
 	key := "string AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";"
 	input := "data = \"" + base64.StdEncoding.EncodeToString([]byte(key)) + "\"\n"
 	for _, depth := range []int{0, 1} {
-		findings, err := engine.ScanString(context.Background(), input, rustleaks.WithDecodeDepth(depth))
+		result, err := engine.ScanString(context.Background(), input, rustleaks.WithDecodeDepth(depth))
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Println("depth", depth, "findings", len(findings))
-		for _, f := range findings {
+		fmt.Println("depth", depth, "findings", len(result.Findings))
+		for _, f := range result.Findings {
 			// The secret is in decoded text, so it has no exact range in
 			// the input.
 			fmt.Println(f.RuleID, slices.Contains(f.Tags, "decoded:base64"), f.SecretRange.OK)
@@ -272,11 +275,11 @@ func ExampleWithRedaction() {
 	defer engine.Close()
 
 	input := "string AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";\n"
-	findings, err := engine.ScanString(context.Background(), input)
+	result, err := engine.ScanString(context.Background(), input)
 	if err != nil {
 		log.Fatal(err)
 	}
-	for _, f := range findings {
+	for _, f := range result.Findings {
 		fmt.Println(f.Secret)
 		fmt.Println(strings.TrimSpace(f.Line))
 	}
@@ -293,14 +296,21 @@ func ExampleWithMaxInputBytes() {
 	defer engine.Close()
 
 	// An input of exactly the limit is scanned; a longer one is an error.
+	fmt.Println(engine.MaxInputBytes())
 	_, err = engine.ScanString(context.Background(), strings.Repeat("a", 16))
 	fmt.Println(err)
 	_, err = engine.ScanString(context.Background(), strings.Repeat("a", 17))
 	fmt.Println(errors.Is(err, rustleaks.ErrInputTooLarge))
+	var tooLarge *rustleaks.InputTooLargeError
+	if errors.As(err, &tooLarge) {
+		fmt.Println(tooLarge.Size, tooLarge.Limit)
+	}
 	fmt.Println(err)
 	// Output:
+	// 16
 	// <nil>
 	// true
+	// 17 16
 	// rustleaks: input is larger than the input limit: input is 17 bytes, more than the limit of 16 bytes
 }
 
@@ -313,11 +323,11 @@ func ExampleIncompleteError() {
 	defer engine.Close()
 
 	input := "string AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";\n"
-	findings, err := engine.ScanString(context.Background(), input)
+	result, err := engine.ScanString(context.Background(), input)
 	var incomplete *rustleaks.IncompleteError
 	if errors.As(err, &incomplete) {
 		// A stopped scan returns no findings.
-		fmt.Println(len(findings), incomplete.Termination, incomplete.Budget, incomplete.Limit)
+		fmt.Println(len(result.Findings), incomplete.Termination, incomplete.Budget, incomplete.Limit)
 	}
 	// Output:
 	// 0 budget exceeded finding records 0
@@ -366,14 +376,14 @@ func ExampleFinding() {
 	defer engine.Close()
 
 	input := "// settings\nstring AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";\n"
-	findings, err := engine.ScanString(context.Background(), input)
+	result, err := engine.ScanString(context.Background(), input)
 	if err != nil {
 		log.Fatal(err)
 	}
 	// Remove each secret from the input with its byte range. Work from the
 	// end, so earlier ranges stay valid.
 	cleaned := input
-	for _, f := range slices.Backward(findings) {
+	for _, f := range slices.Backward(result.Findings) {
 		if r := f.SecretRange; r.OK {
 			cleaned = cleaned[:r.Start] + "<removed>" + cleaned[r.End:]
 		}
@@ -393,7 +403,7 @@ func ExampleFinding_LogValue() {
 
 	secret := "AKIA" + "LALEMEL33243OLIB"
 	input := "string AWSToken = \"" + secret + "\";\n"
-	findings, err := engine.ScanString(context.Background(), input, rustleaks.WithPath("src/app.go"))
+	result, err := engine.ScanString(context.Background(), input, rustleaks.WithPath("src/app.go"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -408,7 +418,7 @@ func ExampleFinding_LogValue() {
 			return a
 		},
 	}))
-	for _, f := range findings {
+	for _, f := range result.Findings {
 		logger.Warn("secret found", "finding", f)
 		// json.Marshal writes every field except Secret, Match and Line.
 		data, err := json.Marshal(f)
@@ -420,16 +430,6 @@ func ExampleFinding_LogValue() {
 	// Output:
 	// {"level":"WARN","msg":"secret found","finding":{"rule_id":"aws-access-token","path":"src/app.go","start_line":1,"end_line":1,"start_column":20,"end_column":39}}
 	// false
-}
-
-func ExampleFinding_Redacted() {
-	f := rustleaks.Finding{RuleID: "example", Secret: "abcdefgh", Match: "key=abcdefgh", Line: "key=abcdefgh"}
-	masked := f.Redacted(50)
-	fmt.Println(masked.Secret, masked.Match)
-	fmt.Println(f.Redacted(100).Line)
-	// Output:
-	// abcd... key=abcd...
-	// key=REDACTED
 }
 
 func Example_concurrent() {
@@ -447,11 +447,11 @@ func Example_concurrent() {
 	var wg sync.WaitGroup
 	for i, input := range inputs {
 		wg.Go(func() {
-			findings, err := engine.ScanString(context.Background(), input)
+			result, err := engine.ScanString(context.Background(), input)
 			if err != nil {
 				log.Fatal(err)
 			}
-			counts[i] = len(findings)
+			counts[i] = len(result.Findings)
 		})
 	}
 	wg.Wait()

@@ -107,9 +107,9 @@ class GilTest(unittest.TestCase):
         self.addCleanup(engine.close)
         token = rustleaks.CancelToken()
         data = slow_input(engine)
-        thread, slow = start(lambda: engine.scan(data, cancel=token))
+        thread, slow = start(lambda: engine.scan(data, cancel=token).findings)
         wait_until(lambda: engine._in_flight == 1)
-        self.assertEqual(engine.scan(small_input()), [])
+        self.assertEqual(engine.scan(small_input()).findings, ())
         self.assertFalse(slow.done.is_set(), "the slow scan ended before the small one")
         token.cancel()
         join(thread)
@@ -155,7 +155,7 @@ class CancelAndTimeoutTest(unittest.TestCase):
         gate = Gate(self.engine)
         with before_native(gate):
             started = [
-                start(lambda: self.engine.scan(marker_input(), cancel=token)) for _ in range(4)
+                start(lambda: self.engine.scan(marker_input(), cancel=token).findings) for _ in range(4)
             ]
             wait_until(lambda: self.engine._in_flight == 2)
             token.cancel()
@@ -165,24 +165,46 @@ class CancelAndTimeoutTest(unittest.TestCase):
                 self.assertIsInstance(outcome.error, rustleaks.ScanCancelledError)
 
     def test_timeout_reaches_the_native_scan(self) -> None:
-        # A worker is free, so the scan starts with a deadline that has
-        # already passed, and the library stops it at its first check.
-        with self.assertRaises(rustleaks.ScanTimeoutError) as caught:
-            self.engine.scan(marker_input(), timeout=0)
+        # The timeout passes after the scan took a free worker, so the scan
+        # starts with a deadline that has already passed, and the library
+        # stops it at its first check. The hook waits on the clock that the
+        # deadline uses, not for a fixed time, because that clock can tick
+        # in steps of about 16 ms on Windows. The deadline was set before
+        # the hook ran, so once the clock has moved past the hook's start
+        # plus the timeout, the deadline has passed too.
+        timeout = 0.05
+
+        def wait_past_the_deadline(engine: rustleaks.Engine) -> None:
+            end = time.monotonic() + timeout
+            while time.monotonic() <= end:
+                time.sleep(0.005)
+
+        with before_native(wait_past_the_deadline):
+            with self.assertRaises(rustleaks.ScanTimeoutError) as caught:
+                self.engine.scan(marker_input(), timeout=timeout)
         self.assertEqual(caught.exception.termination, "timeout")
         self.assertIn("before the scan finished", str(caught.exception))
+
+    def test_a_passed_timeout_stops_the_scan_before_it_takes_a_worker(self) -> None:
+        called = []
+        with before_native(lambda engine: called.append(engine)):
+            with self.assertRaises(rustleaks.ScanTimeoutError) as caught:
+                self.engine.scan(marker_input(), timeout=0)
+        self.assertIn("before the scan started", str(caught.exception))
+        self.assertEqual(caught.exception.usage, rustleaks.Usage())
+        self.assertEqual(called, [])
 
     def test_timeout_and_cancel_while_waiting_for_a_worker(self) -> None:
         gate = Gate(self.engine)
         with before_native(gate):
-            busy = [start(lambda: self.engine.scan(small_input())) for _ in range(2)]
+            busy = [start(lambda: self.engine.scan(small_input()).findings) for _ in range(2)]
             wait_until(lambda: self.engine._in_flight == 2)
             with self.assertRaises(rustleaks.ScanTimeoutError) as caught:
-                self.engine.scan(small_input(), timeout=0)
-            self.assertIn("waited for a worker", str(caught.exception))
+                self.engine.scan(small_input(), timeout=0.01)
+            self.assertIn("before the scan started", str(caught.exception))
             waiting_token = rustleaks.CancelToken()
             thread, outcome = start(
-                lambda: self.engine.scan(small_input(), cancel=waiting_token)
+                lambda: self.engine.scan(small_input(), cancel=waiting_token).findings
             )
             waiting_token.cancel()
             join(thread)
@@ -190,10 +212,10 @@ class CancelAndTimeoutTest(unittest.TestCase):
             gate.open()
             for thread, outcome in busy:
                 join(thread)
-                self.assertEqual(outcome.value, [])
+                self.assertEqual(outcome.value, ())
 
     def test_a_scan_that_finishes_in_time_returns_findings(self) -> None:
-        findings = self.engine.scan(marker_input(), timeout=60)
+        findings = self.engine.scan(marker_input(), timeout=60).findings
         self.assertEqual(len(findings), 1)
 
 
@@ -202,10 +224,10 @@ class CloseTest(unittest.TestCase):
         engine = rustleaks.Engine(config=MARKER_CONFIG, workers=1)
         gate = Gate(engine)
         with before_native(gate):
-            scanner, scanned = start(lambda: engine.scan(marker_input() * 3))
+            scanner, scanned = start(lambda: engine.scan(marker_input() * 3).findings)
             wait_until(lambda: engine._in_flight == 1)
             # This scan waits for the only worker and sees the engine close.
-            waiter, waited = start(lambda: engine.scan(b"x"))
+            waiter, waited = start(lambda: engine.scan(b"x").findings)
             closer, closed = start(engine.close)
             wait_until(lambda: engine.closed)
             join(waiter)
@@ -237,7 +259,7 @@ class CloseTest(unittest.TestCase):
                 errors.append(error)
 
         with before_native(close_here):
-            findings = engine.scan(marker_input())
+            findings = engine.scan(marker_input()).findings
         self.assertEqual(len(findings), 1)
         self.assertEqual(len(errors), 1)
         self.assertIn("inside a scan", str(errors[0]))
@@ -248,7 +270,7 @@ class CloseTest(unittest.TestCase):
     def test_many_threads_share_an_engine(self) -> None:
         with rustleaks.Engine(config=MARKER_CONFIG, workers=2) as engine:
             started = [
-                start(lambda: [engine.scan(marker_input() * 50) for _ in range(20)])
+                start(lambda: [engine.scan(marker_input() * 50).findings for _ in range(20)])
                 for _ in range(8)
             ]
             for thread, outcome in started:
@@ -270,7 +292,7 @@ class InterruptTest(unittest.TestCase):
         engine = rustleaks.Engine(config=MARKER_CONFIG, workers=1)
         gate = Gate(engine)
         with before_native(gate):
-            scanner, scanned = start(lambda: engine.scan(marker_input()))
+            scanner, scanned = start(lambda: engine.scan(marker_input()).findings)
             wait_until(lambda: engine._in_flight == 1)
             # The scan is held, so close waits until the interrupt.
             timer = threading.Timer(0.05, _thread.interrupt_main)
@@ -315,7 +337,7 @@ class InterruptTest(unittest.TestCase):
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, previous)
-        self.assertEqual(len(engine.scan(marker_input(), timeout=60)), 1)
+        self.assertEqual(len(engine.scan(marker_input(), timeout=60).findings), 1)
         engine.close()
         self.assertFalse(engine._handle)
 
@@ -338,7 +360,7 @@ class InterruptTest(unittest.TestCase):
                 finally:
                     timer.join()
                 self.assertEqual(engine._in_flight, 0)
-                self.assertEqual(len(engine.scan(data, timeout=60)), 100)
+                self.assertEqual(len(engine.scan(data, timeout=60).findings), 100)
         closer, closed = start(engine.close)
         join(closer)
         self.assertIsNone(closed.error)
@@ -392,7 +414,7 @@ class InterruptTest(unittest.TestCase):
             library.rustleaks_engine_new = new
             library.rustleaks_engine_free = free
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
-            self.assertEqual(len(engine.scan(marker_input())), 1)
+            self.assertEqual(len(engine.scan(marker_input()).findings), 1)
 
 
 def fork_child_checks(engine: rustleaks.Engine, token: rustleaks.CancelToken) -> dict[str, Any]:
@@ -405,7 +427,7 @@ def fork_child_checks(engine: rustleaks.Engine, token: rustleaks.CancelToken) ->
     engine.close()
     report["old_close"] = "returned"
     with rustleaks.Engine(config=MARKER_CONFIG) as fresh:
-        report["new_findings"] = len(fresh.scan(marker_input()))
+        report["new_findings"] = len(fresh.scan(marker_input()).findings)
         try:
             fresh.scan(marker_input(), cancel=token)
             report["parent_token"] = "not cancelled"
@@ -420,11 +442,11 @@ class ForkTest(unittest.TestCase):
         # This thread waits for a scan before the fork, as a server that
         # scans and then forks workers would.
         with rustleaks.Engine(config=MARKER_CONFIG) as warm:
-            self.assertEqual(len(warm.scan(marker_input())), 1)
+            self.assertEqual(len(warm.scan(marker_input()).findings), 1)
         engine = rustleaks.Engine(config=MARKER_CONFIG, workers=2)
         gate = Gate(engine)
         with before_native(gate):
-            scanner, scanned = start(lambda: engine.scan(marker_input()))
+            scanner, scanned = start(lambda: engine.scan(marker_input()).findings)
             # Fork while a scan holds a worker, so the child inherits a busy
             # engine. The gate lets the child's own engine through.
             wait_until(lambda: engine._in_flight == 1)
@@ -528,7 +550,7 @@ class ForkTest(unittest.TestCase):
 
     def child_builds_a_new_engine(self) -> dict[str, Any]:
         with rustleaks.Engine(config=MARKER_CONFIG) as fresh:
-            return {"new_findings": len(fresh.scan(marker_input()))}
+            return {"new_findings": len(fresh.scan(marker_input()).findings)}
 
     def test_a_fork_after_a_scan_read_the_handle_closes_that_scan(self) -> None:
         # A signal handler can fork after the scan read the native handle and
@@ -544,7 +566,7 @@ class ForkTest(unittest.TestCase):
             def parent_work() -> None:
                 _engine._test_hook_before_native = raise_once
                 try:
-                    self.assertEqual(len(engine.scan(marker_input())), 1)
+                    self.assertEqual(len(engine.scan(marker_input()).findings), 1)
                 finally:
                     _engine._test_hook_before_native = None
 
@@ -583,7 +605,7 @@ class ForkTest(unittest.TestCase):
 
         report = self.fork_from_signal_handler(child_work, parent_work)
         with built[0] as engine:
-            self.assertEqual(len(engine.scan(marker_input())), 1)
+            self.assertEqual(len(engine.scan(marker_input()).findings), 1)
         self.assertTrue(report.pop("interrupted_call").startswith("ClosedError: "))
         self.assertEqual(report, {"new_findings": 1})
 

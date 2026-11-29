@@ -29,7 +29,7 @@ use crate::abi::{
     FindingView, RuleView, SCAN_SET_ALL, STATUS_OK, ScanArgs, StatusView,
 };
 use crate::cancel::CancelHandle;
-use crate::handles::{EngineHandle, FfiError, Options, ResultHandle, ScanRequest};
+use crate::handles::{EngineHandle, FfiError, Options, ResultHandle, ScanRequest, check_path};
 
 /// The library version, the same as the `rustleaks-core` version.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -621,6 +621,7 @@ unsafe fn scan_request<'a>(args: *const ScanArgs) -> Result<ScanRequest<'a>, Ffi
     // SAFETY: the caller guarantees the path pointer rule.
     let path = unsafe { borrow_bytes(args.path, args.path_len) }
         .map_err(|_| invalid("the scan path pointer is null"))?;
+    check_path(path)?;
     if args.overrides & !SCAN_SET_ALL != 0 {
         return Err(invalid("unknown bits in the scan argument overrides"));
     }
@@ -656,8 +657,9 @@ unsafe fn scan_request<'a>(args: *const ScanArgs) -> Result<ScanRequest<'a>, Ffi
 /// the engine's scan threads while the caller waits, or on the calling
 /// thread when `OPTION_SCAN_ON_CALLER_THREAD` is set.
 ///
-/// A scan that stops early still returns `STATUS_OK` and a result; read its
-/// status with `rustleaks_result_status`.
+/// A path longer than `MAX_PATH_BYTES` fails with `ERROR_INVALID_ARGUMENT`
+/// before the input size is checked. A scan that stops early still returns
+/// `STATUS_OK` and a result; read its status with `rustleaks_result_status`.
 ///
 /// # Safety
 ///

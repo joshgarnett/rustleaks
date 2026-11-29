@@ -5,7 +5,6 @@ import (
 	"errors"
 	"runtime"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 	"unsafe"
@@ -14,7 +13,7 @@ import (
 // Engine scans bytes for secrets with a fixed set of rules.
 //
 // An Engine is safe for concurrent use. Build it once with [New] and reuse
-// it, because building it compiles every rule. Up to [Engine.Workers] scans
+// it, because building it prepares rule matchers and indexes. Up to [Engine.Workers] scans
 // run at once; other callers wait for a free worker, and the wait honors
 // their context. Call [Engine.Close] when you are done with it.
 type Engine struct {
@@ -42,7 +41,7 @@ type Engine struct {
 // depth 0, allow comments honored, an input limit of 10,000,000 bytes and a
 // limit of 100,000 finding records.
 //
-// New compiles every rule, so call it once and share the engine. Options
+// New prepares rule matchers and indexes, so call it once and share the engine. Options
 // apply in order: a later option of the same kind replaces an earlier one,
 // except that [WithRules] options add up. A bad option value, such as a
 // negative decode depth, makes New return an error before the library is
@@ -241,12 +240,31 @@ func (e *Engine) Rules() []Rule {
 }
 
 // Workers returns how many scans of the engine can run at once. See
-// [WithWorkers].
+// [WithWorkers]. A nil engine returns 0.
 func (e *Engine) Workers() int {
 	if e == nil {
 		return 0
 	}
 	return e.workers
+}
+
+// MaxInputBytes returns the largest input the engine scans, in bytes, or
+// [Unlimited]. See [WithMaxInputBytes]. It keeps working after
+// [Engine.Close]. A nil engine returns 0.
+func (e *Engine) MaxInputBytes() uint64 {
+	if e == nil {
+		return 0
+	}
+	return e.maxInput
+}
+
+// Result is what a scan that finished returns.
+type Result struct {
+	// Findings are the findings in report order, or nil when there are
+	// none.
+	Findings []Finding
+	// Usage is what the scan used.
+	Usage Usage
 }
 
 // Close stops new scans and frees the engine after the scans that are
@@ -281,44 +299,42 @@ func (e *Engine) Close() error {
 	return e.closeErr
 }
 
-// ScanString scans s and returns its findings in report order, or nil when
-// there are none.
+// ScanString scans s and returns its findings in report order and what the
+// scan used.
 //
-// The scan waits for a free worker first. It stops early when ctx is
-// cancelled or its deadline passes, and then returns an [*IncompleteError]
-// that wraps the context error. A scan that a budget stops also returns an
-// *IncompleteError. An input longer than the engine's input limit returns
-// an error that wraps [ErrInputTooLarge], and a closed engine returns
-// [ErrClosed]. A nil ctx is an error. A scan that returns an error returns
-// no findings. ScanString never returns while the library still reads s.
-func (e *Engine) ScanString(ctx context.Context, s string, opts ...ScanOption) ([]Finding, error) {
+// The scan checks, in this order, the options and ctx, the input size,
+// whether the engine is closed, and whether ctx is done. Then it waits for
+// a free worker.
+//
+// A bad option value or a nil ctx returns an error. An input longer than
+// the engine's input limit returns an [*InputTooLargeError], which wraps
+// [ErrInputTooLarge], and a closed engine returns [ErrClosed]. The scan
+// stops early when ctx is cancelled or its deadline passes, and then
+// returns an [*IncompleteError] that wraps the context error. A scan that a
+// budget stops also returns an *IncompleteError. A scan that returns an
+// error returns a zero Result, because partial findings are not a full
+// result. ScanString never returns while the library still reads s.
+func (e *Engine) ScanString(ctx context.Context, s string, opts ...ScanOption) (Result, error) {
 	return e.scan(ctx, stringPointer(s), len(s), opts)
 }
 
-// ScanBytes scans b and returns its findings in report order, or nil when
-// there are none.
-//
-// The scan waits for a free worker first. It stops early when ctx is
-// cancelled or its deadline passes, and then returns an [*IncompleteError]
-// that wraps the context error. A scan that a budget stops also returns an
-// *IncompleteError. An input longer than the engine's input limit returns
-// an error that wraps [ErrInputTooLarge], and a closed engine returns
-// [ErrClosed]. A nil ctx is an error. A scan that returns an error returns
-// no findings.
+// ScanBytes scans b and returns its findings in report order and what the
+// scan used. It checks its arguments and returns errors as
+// [Engine.ScanString] does.
 //
 // The library copies b when the scan starts; do not change b until
 // ScanBytes returns. ScanBytes never returns while the library still reads
 // b.
-func (e *Engine) ScanBytes(ctx context.Context, b []byte, opts ...ScanOption) ([]Finding, error) {
+func (e *Engine) ScanBytes(ctx context.Context, b []byte, opts ...ScanOption) (Result, error) {
 	return e.scan(ctx, bytesPointer(b), len(b), opts)
 }
 
 var errNilContext = errors.New("rustleaks: nil context")
 
-func (e *Engine) scan(ctx context.Context, input unsafe.Pointer, n int, opts []ScanOption) ([]Finding, error) {
+func (e *Engine) scan(ctx context.Context, input unsafe.Pointer, n int, opts []ScanOption) (Result, error) {
 	defer runtime.KeepAlive(input)
 	if ctx == nil {
-		return nil, errNilContext
+		return Result{}, errNilContext
 	}
 	var settings scanSettings
 	for _, opt := range opts {
@@ -327,61 +343,50 @@ func (e *Engine) scan(ctx context.Context, input unsafe.Pointer, n int, opts []S
 		}
 	}
 	if err := settings.err(); err != nil {
-		return nil, err
+		return Result{}, err
 	}
 	if e == nil {
-		return nil, ErrClosed
+		return Result{}, ErrClosed
 	}
 	// The library checks the size too. Checking here first skips the wait
 	// for a worker.
 	if e.maxInput != Unlimited && uint64(n) > e.maxInput {
-		return nil, inputTooLarge(n, e.maxInput)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, contextError(err)
+		return Result{}, &InputTooLargeError{Size: uint64(n), Limit: e.maxInput}
 	}
 
 	e.mu.Lock()
 	if e.closed || e.slots == nil {
 		e.mu.Unlock()
-		return nil, ErrClosed
+		return Result{}, ErrClosed
 	}
 	e.active.Add(1)
 	e.mu.Unlock()
 	defer e.active.Done()
 
+	if err := ctx.Err(); err != nil {
+		return Result{}, contextError(err)
+	}
 	if hook := testHookBeforeSlotWait; hook != nil {
 		hook()
 	}
 	select {
 	case e.slots <- struct{}{}:
 	case <-e.closing:
-		return nil, ErrClosed
+		return Result{}, ErrClosed
 	case <-ctx.Done():
-		return nil, contextError(ctx.Err())
+		return Result{}, contextError(ctx.Err())
 	}
 	defer func() { <-e.slots }()
 	select {
 	case <-e.closing:
-		return nil, ErrClosed
+		return Result{}, ErrClosed
 	default:
 	}
 	return e.scanNative(ctx, input, n, &settings)
 }
 
-func inputTooLarge(n int, limit uint64) error {
-	return &inputSizeError{message: "input is " + strconv.Itoa(n) + " bytes, more than the limit of " +
-		strconv.FormatUint(limit, 10) + " bytes"}
-}
-
-// inputSizeError wraps ErrInputTooLarge with the sizes.
-type inputSizeError struct{ message string }
-
-func (e *inputSizeError) Error() string { return ErrInputTooLarge.Error() + ": " + e.message }
-func (e *inputSizeError) Unwrap() error { return ErrInputTooLarge }
-
 // scanNative runs one scan while the caller holds a worker slot.
-func (e *Engine) scanNative(ctx context.Context, input unsafe.Pointer, n int, settings *scanSettings) ([]Finding, error) {
+func (e *Engine) scanNative(ctx context.Context, input unsafe.Pointer, n int, settings *scanSettings) (Result, error) {
 	args := scanArgs{allowComments: 1}
 	applyScanDetection(&args, &settings.detection)
 
@@ -399,7 +404,7 @@ func (e *Engine) scanNative(ctx context.Context, input unsafe.Pointer, n int, se
 	if deadline, ok := ctx.Deadline(); ok {
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return nil, contextError(context.DeadlineExceeded)
+			return Result{}, contextError(context.DeadlineExceeded)
 		}
 		args.overrides |= scanSetDeadline
 		args.deadlineNS = uint64(remaining)
@@ -410,7 +415,7 @@ func (e *Engine) scanNative(ctx context.Context, input unsafe.Pointer, n int, se
 	var cancel unsafe.Pointer
 	if ctx.Done() != nil {
 		if status := callCancelNew(&cancel); status != statusOK {
-			return nil, statusError("create a cancel handle", status)
+			return Result{}, statusError("create a cancel handle", status)
 		}
 		done := make(chan struct{})
 		stop := context.AfterFunc(ctx, func() {
@@ -438,7 +443,10 @@ func (e *Engine) scanNative(ctx context.Context, input unsafe.Pointer, n int, se
 	runtime.KeepAlive(settings)
 	if status != statusOK {
 		kind, message := takeError(failure, status)
-		return nil, scanError(kind, message)
+		if kind == errorInputTooLarge {
+			return Result{}, &InputTooLargeError{Size: uint64(n), Limit: e.maxInput}
+		}
+		return Result{}, scanError(kind, message)
 	}
 	defer func() {
 		handle := result
@@ -448,12 +456,28 @@ func (e *Engine) scanNative(ctx context.Context, input unsafe.Pointer, n int, se
 
 	var scanStatus statusView
 	if status := callResultStatus(result, &scanStatus); status != statusOK {
-		return nil, statusError("read the scan status", status)
+		return Result{}, statusError("read the scan status", status)
 	}
 	if scanStatus.termination != terminationComplete {
-		return nil, incompleteError(ctx, &scanStatus)
+		return Result{}, incompleteError(ctx, &scanStatus)
 	}
-	return e.readFindings(result, settings.path)
+	findings, err := e.readFindings(result, settings.path)
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{Findings: findings, Usage: scanUsage(&scanStatus)}, nil
+}
+
+// scanUsage is the usage in a scan status.
+func scanUsage(s *statusView) Usage {
+	return Usage{
+		DecodedBytes:        s.decodedBytes,
+		WorkUnits:           s.workUnits,
+		FindingRecords:      s.findingRecords,
+		FindingPayloadBytes: s.findingPayloadBytes,
+		CollectedSpans:      s.collectedSpans,
+		NormalizationBytes:  s.normalizationBytes,
+	}
 }
 
 func applyScanDetection(args *scanArgs, d *detectionSettings) {
@@ -493,16 +517,7 @@ func applyScanDetection(args *scanArgs, d *detectionSettings) {
 }
 
 func incompleteError(ctx context.Context, s *statusView) *IncompleteError {
-	err := &IncompleteError{
-		Usage: Usage{
-			DecodedBytes:        s.decodedBytes,
-			WorkUnits:           s.workUnits,
-			FindingRecords:      s.findingRecords,
-			FindingPayloadBytes: s.findingPayloadBytes,
-			CollectedSpans:      s.collectedSpans,
-			NormalizationBytes:  s.normalizationBytes,
-		},
-	}
+	err := &IncompleteError{Usage: scanUsage(s)}
 	switch s.termination {
 	case terminationCancelled:
 		// Only the context sets the flag. It may have been cancelled by its

@@ -1,13 +1,13 @@
 # Binding contract cases
 
 This folder holds the cases that every language binding must pass: the Rust
-test of the C ABI, and the Go and Python package tests. Each binding builds
+test of the C ABI, and the Go, Python and Node package tests. Each binding builds
 an engine and scans as a case says, and compares the result with the
 expected error or findings.
 
 | File | Contents | Read by |
 | --- | --- | --- |
-| `cases.json` | The cases | `//crates/rustleaks-ffi:contract_test`, the Go and Python binding tests |
+| `cases.json` | The cases | `//crates/rustleaks-ffi:contract_test`, `bindings/go/corpus_test.go`, `bindings/python/tests/corpus_test.py` and `bindings/node/tests/corpus_test.cjs` (`//bindings/node:corpus_test`) |
 | `configs/*.toml` | Synthetic configurations that cases name | The same tests |
 
 The expected values are written by hand from the documented behavior in
@@ -58,5 +58,12 @@ value that a rule finds as one literal. Split it across segments, as the
 cases with `AKIA` do, so that the file holds no complete key.
 
 A new or changed case follows [Rules for
-tests](../../docs/dev/testing.md#rules-for-tests). The three binding tests
+tests](../../docs/dev/testing.md#rules-for-tests). The binding tests
 read the same file, so a change runs in all of them.
+
+The corpus does not hold tags, descriptions, match ranges or entropy. The
+reference tests cover those: the Go `TestReferenceFindings`, the Python
+`reference_test` and `//bindings/node:reference_test` scan the same inputs
+and require the findings that `//crates/rustleaks-eval:binding_reference`
+writes from core, in the same order. See
+[Platforms](../../docs/dev/testing.md#platforms).

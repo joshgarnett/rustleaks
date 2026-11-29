@@ -76,6 +76,116 @@ python.toolchain(python_version = "3.15")
     ]
 ]
 
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+# The Node binding tests run on Node 24 and 26. Each archive is a nodejs.org
+# release build, except the ARM64 musl build, which Node publishes only on its
+# unofficial-builds site. The hashes are from each release's SHASUMS256.txt.
+# //bazel/node selects the archive for the target platform. Each archive
+# also holds the npm that ships with that Node release, which the npm
+# package consumer tests run.
+[
+    http_archive(
+        name = "node{}_{}".format(line, platform.replace("-", "_")),
+        build_file_content = 'alias(name = "node", actual = "{}", visibility = ["//visibility:public"])\nfilegroup(name = "npm", srcs = glob(["{}"]), visibility = ["//visibility:public"])\n'.format(
+            "node.exe" if platform.startswith("win-") else "bin/node",
+            "node_modules/npm/**" if platform.startswith("win-") else "lib/node_modules/npm/**",
+        ),
+        sha256 = sha256,
+        strip_prefix = "node-v{}-{}".format(version, platform),
+        urls = ["https://{}/v{}/node-v{}-{}.{}".format(
+            "unofficial-builds.nodejs.org/download/release" if platform == "linux-arm64-musl" else "nodejs.org/dist",
+            version,
+            version,
+            platform,
+            "zip" if platform.startswith("win-") else "tar.xz",
+        )],
+    )
+    for line, version, platform, sha256 in [
+        ("24", "24.22.3", "darwin-arm64", "1d64136c8a43d648d1b3bad10797a4c995b1ca032d2bde8799de43b37f058fe5"),
+        ("24", "24.22.3", "darwin-x64", "4daeec962855c1a6e66cda398a25037319dc1bbd4a0939188b3547afbbfb6490"),
+        ("24", "24.22.3", "linux-arm64", "6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c"),
+        ("24", "24.22.3", "linux-arm64-musl", "8f4a3003252ea38c48465ebffd61432f7e4f34e4574c4edd6d07fe4293ae00b0"),
+        ("24", "24.22.3", "linux-x64", "4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb"),
+        ("24", "24.22.3", "linux-x64-musl", "601b3e1930a593f3d44af2d0dca978dad4bd8b4594c4f8268b67a33553b04c30"),
+        ("24", "24.22.3", "win-arm64", "b3cc74a295b39d4f273271e96f58c06dd2b35757ca12abec64c7d0598b434f14"),
+        ("24", "24.22.3", "win-x64", "e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f"),
+        ("26", "26.13.1", "darwin-arm64", "af6202f5370a3a5209e85dc543758dfd9f44c8726626a236730cd603a67a8559"),
+        ("26", "26.13.1", "darwin-x64", "2693310b2820f9350d29524f21344e1c623875bab773457d55b2aceb9670716f"),
+        ("26", "26.13.1", "linux-arm64", "89e1853138db51e8b82d3e98ba9c0d3f2956a28e5e55ea1b7e12d25aae92d5dd"),
+        ("26", "26.13.1", "linux-arm64-musl", "8cc9e687c32c40d6d849a4058fdf4ab8a1248a95b5758fa22eaf1b7069869b76"),
+        ("26", "26.13.1", "linux-x64", "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864"),
+        ("26", "26.13.1", "linux-x64-musl", "c2ade3fc8a670f0b110eb68c020026daf1ac57b4fceed1ca471106fc144d8720"),
+        ("26", "26.13.1", "win-arm64", "181ebe431b90787113a9e4fc80d38ce86d37888a353a0386de44d2872e48cb97"),
+        ("26", "26.13.1", "win-x64", "e2edda75bfb089654705cf65a13b58933bfd5f57148e8ebda916f58a2474f1f7"),
+    ]
+]
+
+# The Node-API headers of each Node line, for the test that compares the
+# hand-declared Node-API functions with them.
+[
+    http_archive(
+        name = "node{}_headers".format(line),
+        build_file_content = 'filegroup(name = "node_api_headers", srcs = glob(["include/node/js_native_api*.h", "include/node/node_api*.h"]), visibility = ["//visibility:public"])\n',
+        sha256 = sha256,
+        strip_prefix = "node-v{}".format(version),
+        urls = ["https://nodejs.org/dist/v{}/node-v{}-headers.tar.gz".format(version, version)],
+    )
+    for line, version, sha256 in [
+        ("24", "24.22.3", "bc93bde109befc916a62348caae708a48f9550150d786398fea2d773607c18da"),
+        ("26", "26.13.1", "f4466bc8df8b13aff09762f70631f415e790d8b021eadc6e54affa20bc52d547"),
+    ]
+]
+
+# npm packages for the TypeScript build and the type checks, fetched by their
+# registry integrity. No package manager runs: //bazel/node uses the files
+# directly. TypeScript 6.0.3 builds the Node binding. @types/node and the
+# undici-types version it accepts provide the Node types. TypeScript 5.7.3,
+# and 7.0.2 with its Linux x86_64 compiler package, check that consumer code
+# compiles with the oldest supported and the newest release.
+[
+    http_archive(
+        name = name,
+        add_prefix = add_prefix,
+        build_file_content = 'filegroup(name = "package", srcs = glob(["**"], exclude = ["BUILD.bazel", "WORKSPACE"]), visibility = ["//visibility:public"])\n',
+        integrity = integrity,
+        strip_prefix = strip_prefix,
+        urls = ["https://registry.npmjs.org/{}/-/{}".format(package, tarball)],
+    )
+    for name, package, tarball, strip_prefix, add_prefix, integrity in [
+        ("npm_types_node_24_19_4", "@types/node", "node-24.19.4.tgz", "node v24.19", "node", "sha512-s04odlR3ksJrLu7QLi+pddkWLD0RmSbcP9KuWn2/ozQKAp/YgwBC/6x9kJj8yAzZnGPfxePm7zm7nysVPCRagw=="),
+        ("npm_typescript_5_7_3", "typescript", "typescript-5.7.3.tgz", "package", "", "sha512-84MVSjMEHP+FQRPy3pX9sTVV/INIex71s9TL2Gm5FG/WG1SqXeKyZ0k7/blY/4FdOzI12CBy1vGc4og/eus0fw=="),
+        ("npm_typescript_6_0_3", "typescript", "typescript-6.0.3.tgz", "package", "", "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="),
+        ("npm_typescript_7_0_2", "typescript", "typescript-7.0.2.tgz", "package", "", "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="),
+        ("npm_typescript_linux_x64_7_0_2", "@typescript/typescript-linux-x64", "typescript-linux-x64-7.0.2.tgz", "package", "", "sha512-EYdf2cNg7rgCWJnxCdJ+F3V39O8ihb37eHAu1LK8oAFizgTQbPOK7zHHXbPt8rX24COqODXeI3sIf0fCXG7H/A=="),
+        ("npm_undici_types_7_24_6", "undici-types", "undici-types-7.24.6.tgz", "package", "", "sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg=="),
+    ]
+]
+
+# The musl Node builds load musl builds of libgcc_s, libstdc++ and
+# libatomic, which the Ubuntu CI hosts lack. These are the Alpine 3.21
+# packages of GCC 14.2.0, test-only runtime libraries that //bazel/node puts
+# on LD_LIBRARY_PATH for the musl Node tests. Alpine 3.21 has reached end of
+# life, so its packages are no longer rebuilt, and a rebuild is what removes
+# a pinned revision. Bazel extracts an .apk as a gzip tar archive.
+[
+    http_archive(
+        name = "alpine_{}_{}".format(package.replace("+", "x"), arch),
+        build_file_content = 'filegroup(name = "libs", srcs = glob(["usr/lib/*.so*"]), visibility = ["//visibility:public"])\n',
+        sha256 = sha256,
+        type = "tar.gz",
+        urls = ["https://dl-cdn.alpinelinux.org/alpine/v3.21/main/{}/{}-14.2.0-r4.apk".format(arch, package)],
+    )
+    for arch, package, sha256 in [
+        ("aarch64", "libatomic", "8afbb130d4b3499cbf07540ee20f5f0f163951c8fffa04e9a0e495d775c77aa0"),
+        ("aarch64", "libgcc", "7cfdc00f102d3b98fe563b31e7a59a7b7ab61850c1751915f34e419e83ef2653"),
+        ("aarch64", "libstdc++", "93dded5af4e42ca59a2e981ffc5acc59c5d7110cec4adaeb15b84dc224526b63"),
+        ("x86_64", "libatomic", "888fc0cd460a584258cbec9a9d5cdea31060a23f18cdc9c75ff0fb9d35ff7fc5"),
+        ("x86_64", "libgcc", "8675867db77b5af11b88fd19186450333202d94cccd84a76a066dccd5b6e8cf1"),
+        ("x86_64", "libstdc++", "5899f66390aba2ac908f0912fc62a49775830f523fa38fab406c1761821dfb07"),
+    ]
+]
+
 # The .rpm release package is built with the host rpmbuild. Only the
 # GNU release lanes build //release/linux-packages, and they install rpm
 # first; other builds never resolve this toolchain.

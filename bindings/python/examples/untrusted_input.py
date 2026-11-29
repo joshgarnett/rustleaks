@@ -54,7 +54,7 @@ def main(argv: list[str]) -> int:
         max_input_bytes=MAX_INPUT_BYTES,
     ) as engine:
         try:
-            findings = engine.scan(data, timeout=TIMEOUT)
+            result = engine.scan(data, timeout=TIMEOUT)
         except rustleaks.InputTooLargeError as error:
             print(f"rejected: the input is longer than {error.limit} bytes", file=sys.stderr)
             return 2
@@ -65,9 +65,11 @@ def main(argv: list[str]) -> int:
             # ScanTimeoutError, or ScanCancelledError with a CancelToken.
             print(f"incomplete: {error.termination}", file=sys.stderr)
             return 3
-    for finding in findings:
+    for finding in result.findings:
         print(f"line {finding.start_line}: {finding.rule_id}")
-    return 1 if findings else 0
+    # What the scan used, in the units of the budget, to tune the limits.
+    print(f"finding records used: {result.usage.finding_records}", file=sys.stderr)
+    return 1 if result.findings else 0
 
 
 if __name__ == "__main__":

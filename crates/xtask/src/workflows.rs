@@ -67,6 +67,12 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
         .map_err(|error| format!("cannot read Go publication workflow: {error}"))?;
     let publish_python = fs::read_to_string(directory.join("publish-python.yml"))
         .map_err(|error| format!("cannot read Python publication workflow: {error}"))?;
+    let publish_node = fs::read_to_string(directory.join("publish-node.yml"))
+        .map_err(|error| format!("cannot read npm publication workflow: {error}"))?;
+    let verify_npm = fs::read_to_string(root.join("release/node/verify_public.sh"))
+        .map_err(|error| format!("cannot read the npm registry check: {error}"))?;
+    let module = fs::read_to_string(root.join("MODULE.bazel"))
+        .map_err(|error| format!("cannot read MODULE.bazel: {error}"))?;
     let bindings = fs::read_to_string(directory.join("bindings.yml"))
         .map_err(|error| format!("cannot read binding packages workflow: {error}"))?;
     let scorecard = fs::read_to_string(directory.join("scorecard.yml"))
@@ -83,11 +89,14 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
     validate_packages_workflow(&packages)?;
     validate_binding_publish_workflow(&publish_go, BindingPublish::Go)?;
     validate_binding_publish_workflow(&publish_python, BindingPublish::Python)?;
+    validate_node_publish_workflow(&publish_node, &module)?;
+    validate_npm_registry_check(&verify_npm)?;
     validate_bindings_workflow(&bindings)?;
     validate_scorecard_workflow(&scorecard)?;
     validate_codeql_workflow(&codeql)?;
     validate_secret_scanning_config(&secret_scanning)?;
     validate_workflow_efficiency(&ci, &weekly)?;
+    validate_pinned_inputs_job(&weekly)?;
     validate_dependabot(root)?;
     let setup = fs::read_to_string(root.join(".github/actions/setup/action.yml"))
         .map_err(|error| format!("cannot read setup action: {error}"))?;
@@ -425,6 +434,8 @@ fn validate_github_release_workflow(source: &str) -> Result<(), String> {
         "--signer-workflow \"${GITHUB_REPOSITORY}/.github/workflows/bindings.yml\"",
         "--bundle \"${packages}/files/rustleaks-bindings-${EXPECTED_VERSION}.attestation.jsonl\"",
         "done < \"${files}\"",
+        "test \"$(wc -l < \"${files}\")\" = 25",
+        "            elif [[ \"${name}\" = *.tgz ]]; then\n              file=\"${packages}/npm/${name}\"\n",
         "install -m 0644 \"${bindings}/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS\" \"${assets}/\"",
         "install -m 0644 \"${bindings}/rustleaks-bindings-${EXPECTED_VERSION}.attestation.jsonl\" \"${assets}/\"",
         "test \"$(jq -r '.prerelease' <<<\"${release_json}\")\" = \"${prerelease}\"",
@@ -781,6 +792,7 @@ const GO_PUBLISH_CHECKOUT: &[&str] = &[
 enum BindingPublish {
     Go,
     Python,
+    Node,
 }
 
 /// Checks a binding publication workflow: dispatch only, the candidate and
@@ -791,6 +803,7 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
     let context = match kind {
         BindingPublish::Go => "Go publication workflow",
         BindingPublish::Python => "Python publication workflow",
+        BindingPublish::Node => "npm publication workflow",
     };
     let on = source
         .split_once("\non:\n")
@@ -865,8 +878,16 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
             "{context} must set persist-credentials: false on every checkout"
         ));
     }
-    if source.matches("        required: true\n").count() != 3 {
-        return Err(format!("{context} must require exactly its three inputs"));
+    // The npm workflow also names the step to run.
+    let inputs = if let BindingPublish::Node = kind {
+        4
+    } else {
+        3
+    };
+    if source.matches("        required: true\n").count() != inputs {
+        return Err(format!(
+            "{context} must require exactly its {inputs} inputs"
+        ));
     }
     let (required, counts): (&[&str], &[(&str, usize)]) = match kind {
         BindingPublish::Go => (
@@ -971,6 +992,40 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
                 ),
             ],
         ),
+        BindingPublish::Node => (
+            &[
+                "[[ \"${EXPECTED_VERSION}\" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9a-z.-]+)?$ ]]",
+                "test \"${cargo_version}\" = \"${EXPECTED_VERSION}\"",
+                // A pre-release goes to next, so latest never moves to it.
+                "          if [[ \"${EXPECTED_VERSION}\" = *-* ]]; then\n            tag=next\n          else\n            tag=latest\n          fi\n",
+                "      step:\n        description:",
+                "        type: choice\n        options:\n          - platforms\n          - root\n          - verify\n",
+                "test \"$(find \"${packages}/npm\" -type f | wc -l)\" = 9",
+                // The registry check never runs in the platforms step,
+                // which is the only one before any version is public, and
+                // the root package is staged only after it passed.
+                "    if: inputs.step != 'platforms'\n",
+                "    if: needs.check.result == 'success' && !cancelled() && (inputs.step == 'platforms' || (inputs.step == 'root' && needs.public.result == 'success'))\n",
+                "bash release/node/verify_public.sh \"${EXPECTED_VERSION}\" \"${TAG}\" \"${tarballs[@]}\"",
+                "printf '%s  %s\\n' \"${NODE_SHA256}\" \"${archive}\" | sha256sum --check --strict",
+                "\"https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz\"",
+                "\"${node}\" \"${npm_cli}\" stage publish --dry-run --tag \"${TAG}\" --access public \\\n              --registry https://registry.npmjs.org/ \"${tarball}\"",
+                "# DRY RUN ONLY:",
+            ],
+            &[
+                ("environment: release", 1),
+                ("sha256sum --check --strict SHA256SUMS", 3),
+                (FILE_SET_CHECK, 3),
+                ("gh attestation verify", 3),
+                ("id-token: write", 1),
+                ("id-token:", 1),
+                ("attestations:", 0),
+                ("\"${npm_cli}\" stage publish", 1),
+                ("\"${npm_cli}\" publish", 0),
+                ("verify_public.sh", 1),
+                ("curl --fail", 1),
+            ],
+        ),
     };
     if let BindingPublish::Python = kind {
         for tag in WHEEL_TAGS {
@@ -1034,12 +1089,106 @@ fn validate_binding_publish_workflow(source: &str, kind: BindingPublish) -> Resu
     }
     let credential = match kind {
         BindingPublish::Go => PACKAGING_SECRET,
-        BindingPublish::Python => "id-token: write",
+        BindingPublish::Python | BindingPublish::Node => "id-token: write",
     };
     if !protected.contains(credential) {
         return Err(format!(
             "{context} must keep {credential:?} in its protected job"
         ));
+    }
+    Ok(())
+}
+
+/// Checks `publish-node.yml` beyond the gates of every binding publication:
+/// the staging job checks out no code and holds the only identity token, the
+/// registry check holds none, and the job stages with the npm of the Node 24
+/// build that `MODULE.bazel` pins for Linux x86_64.
+fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), String> {
+    let context = "npm publication workflow";
+    validate_binding_publish_workflow(source, BindingPublish::Node)?;
+    let protected = workflow_job(source, "publish")?;
+    for forbidden in ["actions/checkout@", "uses: ./"] {
+        if protected.contains(forbidden) {
+            return Err(format!("{context} publish job must not run {forbidden:?}"));
+        }
+    }
+    let public = workflow_job(source, "public")?;
+    for forbidden in ["id-token:", "environment:", "secrets."] {
+        if public.contains(forbidden) {
+            return Err(format!(
+                "{context} registry check must hold no credential, but has {forbidden:?}"
+            ));
+        }
+    }
+    let pinned = |key: &str| {
+        source
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("  {key}: ")))
+            .ok_or_else(|| format!("{context} has no {key}"))
+    };
+    let version = pinned("NODE_VERSION")?;
+    let sha256 = pinned("NODE_SHA256")?;
+    let pin = format!("(\"24\", \"{version}\", \"linux-x64\", \"{sha256}\")");
+    if !module.contains(&pin) {
+        return Err(format!(
+            "{context} must stage with the Node 24 Linux x86_64 build that MODULE.bazel pins, not {version} {sha256}"
+        ));
+    }
+    Ok(())
+}
+
+/// Checks `release/node/verify_public.sh`: it reads each package document,
+/// never a version URL, compares integrity, install fields and the public
+/// tarball with the tested one, requires provenance from `publish-node.yml`
+/// on `main`, and retries under one deadline, which also limits each
+/// request, with logs that cannot act as workflow commands.
+fn validate_npm_registry_check(source: &str) -> Result<(), String> {
+    for required in [
+        "trap 'if [[ -n \"${work}\" ]]; then rm -rf \"${work}\"; fi' EXIT\nwork=\"$(mktemp -d)\"",
+        "curl_flags=(--globoff",
+        "echo \"::stop-commands::${resume}\"",
+        "trap 'rm -rf \"${work}\"; echo \"::${resume}::\"' EXIT",
+        "printf '%s' \"$1\" | LC_ALL=C tr -c '[:print:]' '?'",
+        "expected_workflow='[{\"repository\":\"https://github.com/joshgarnett/rustleaks\",\"path\":\".github/workflows/publish-node.yml\",\"ref\":\"refs/heads/main\"}]'",
+        "if [[ \"${attestations_url}\" != \"${registry}/-/npm/v1/attestations/\"* ]]; then",
+        "select(.predicateType == \"https://slsa.dev/provenance/v1\")",
+        "| .predicate.buildDefinition.externalParameters.workflow\n      | {repository, path, ref}]'",
+        "if [[ \"${workflow}\" != \"${expected_workflow}\" ]]; then",
+        "set -euo pipefail",
+        "request \"${document}\" --header 'Accept: application/json' \"${registry}/${name/\\//%2f}\"\n",
+        "|| status=\"${status:-000} (curl exit $?)\"",
+        "'.versions[$version] != null'",
+        "if [[ \"${integrity}\" != \"${expected}\" ]]; then",
+        "if [[ \"$(install_fields <<<\"${published}\")\" != \"$(install_fields <<<\"${manifest}\")\" ]]; then",
+        "if [[ \"${latest}\" == *-* ]]; then",
+        "'.dist.attestations.provenance.predicateType // \"\"'",
+        "cmp -s \"${download}\" \"${tarball}\"",
+        "head -c 2000 \"${body}\" | sed 's/^/| /'",
+        "deadline=$(($(now) + 30 * 60))",
+        "left=$((deadline - $(now)))\n  if ((left <= 0)); then\n    status='000 (the deadline passed)'\n    return 0\n  fi\n",
+        "--max-time \"$((left < 120 ? left : 120))\"",
+        "  for tarball in \"${pending[@]}\"; do\n    # After the deadline, the tarballs left are not checked.\n    if (($(now) >= deadline)); then\n      missing+=(\"${tarball}\")\n      continue\n    fi\n",
+        "if (($(now) + 30 >= deadline)); then",
+        "pending=(\"${missing[@]}\")",
+        "--connect-timeout 20)",
+    ] {
+        if !source.contains(required) {
+            return Err(format!("the npm registry check omits {required:?}"));
+        }
+    }
+    // Every request goes through `request`, which limits its time.
+    if source.matches("status=\"$(curl ").count() != 1 || source.contains("SECONDS") {
+        return Err(
+            "the npm registry check runs curl outside request or reads the shell's SECONDS"
+                .to_string(),
+        );
+    }
+    // A request for a version that is not published yet can leave a
+    // cached "not found" in front of the registry.
+    for forbidden in ["%2f}/${version}", "${name}/${version}", "curl --fail"] {
+        if source.contains(forbidden) {
+            return Err(format!("the npm registry check contains {forbidden:?}"));
+        }
     }
     Ok(())
 }
@@ -1056,7 +1205,11 @@ fn validate_bindings_workflow(source: &str) -> Result<(), String> {
         "files=\"${work}/out/files/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS\"",
         "(cd \"${work}/out/wheels\" && sha256sum -- *.whl) > \"${files}\"",
         "(cd \"${work}/out/rustleaks-go\" && sha256sum -- \"${libraries[@]}\") >> \"${files}\"",
-        "test \"$(wc -l < \"${files}\")\" = 16",
+        "(cd \"${work}/out/npm\" && sha256sum -- *.tgz) >> \"${files}\"",
+        "test \"$(wc -l < \"${files}\")\" = 25",
+        "cargo xtask bindings npm-packages \"${EXPECTED_VERSION}\" \"${work}/libraries\"",
+        "test \"$(find \"${work}/out/npm\" -name '*.tgz' | wc -l)\" = 9",
+        "            elif [[ \"${name}\" = *.tgz ]]; then\n              file=\"${out}/npm/${name}\"\n",
         "subject-checksums: ${{ runner.temp }}/bindings/out/files/rustleaks-bindings-${{ inputs.version }}.SHA256SUMS",
         "install -m 0644 \"${FILES_BUNDLE}\" \"${bundle}\"",
         "done < \"${out}/files/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS\"",
@@ -1097,6 +1250,11 @@ fn validate_bindings_workflow(source: &str) -> Result<(), String> {
         ),
         ("if: inputs.attest\n", 12),
         ("gh attestation verify", 2),
+        // Each native lane checks its Node addon, and each dry run lane
+        // installs the npm tarballs, which Bazel does not track.
+        ("cargo xtask bindings node-addon-check", 2),
+        ("//release/node:consumer_test", 2),
+        ("--nocache_test_results", 2),
     ] {
         let actual = source.matches(needle).count();
         if actual != expected {
@@ -1752,6 +1910,31 @@ fn validate_workflow_efficiency(ci: &str, weekly: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The weekly pinned input check reads public indexes and writes only the
+/// job summary, so it keeps read-only permissions and opens no issues.
+fn validate_pinned_inputs_job(weekly: &str) -> Result<(), String> {
+    let job = workflow_job(weekly, "pinned-inputs")?;
+    for required in [
+        "name: Pinned inputs",
+        "    permissions:\n      contents: read\n    steps:",
+        "set -euo pipefail\n          cargo xtask pins check | tee -a \"${GITHUB_STEP_SUMMARY}\"",
+    ] {
+        if !job.contains(required) {
+            return Err(format!("weekly pinned inputs job omits {required:?}"));
+        }
+    }
+    if job.contains(": write")
+        || job.contains("gh issue")
+        || job.contains("secrets.")
+        || job.contains("continue-on-error")
+    {
+        return Err(
+            "weekly pinned inputs job must stay read-only, open no issues and fail closed".into(),
+        );
+    }
+    Ok(())
+}
+
 fn validate_dependabot(root: &Path) -> Result<(), String> {
     let source = fs::read_to_string(root.join(".github/dependabot.yml"))
         .map_err(|error| format!("cannot read Dependabot configuration: {error}"))?;
@@ -1778,7 +1961,7 @@ mod tests {
 
     use super::{
         CODEQL_ACTION_PIN, SECRET_SCANNING_CONFIG, validate_codeql_workflow,
-        validate_github_release_workflow, validate_publish_workflow,
+        validate_github_release_workflow, validate_pinned_inputs_job, validate_publish_workflow,
         validate_release_qualification_setup, validate_scorecard_workflow,
         validate_secret_scanning_config, validate_target_execution_platform, validate_workflow,
         validate_workflow_efficiency,
@@ -1964,6 +2147,32 @@ mod tests {
         let error = validate_workflow_efficiency("run: just security\n", "run: just security\n")
             .unwrap_err();
         assert!(error.contains("duplicates the scheduled CI security boundary"));
+    }
+
+    #[test]
+    fn weekly_pinned_inputs_job_stays_read_only() {
+        let weekly = "jobs:\n  pinned-inputs:\n    name: Pinned inputs\n    runs-on: ubuntu-24.04\n    permissions:\n      contents: read\n    steps:\n      - name: Check\n        run: |\n          set -euo pipefail\n          cargo xtask pins check | tee -a \"${GITHUB_STEP_SUMMARY}\"\n\n  next:\n    permissions:\n      issues: write\n";
+        validate_pinned_inputs_job(weekly).unwrap();
+        let writes = weekly.replacen(
+            "      contents: read\n",
+            "      contents: read\n      issues: write\n",
+            1,
+        );
+        assert!(validate_pinned_inputs_job(&writes).is_err());
+        let issue = weekly.replacen(
+            "    steps:\n",
+            "    steps:\n      - run: gh issue create\n",
+            1,
+        );
+        assert!(
+            validate_pinned_inputs_job(&issue)
+                .unwrap_err()
+                .contains("read-only")
+        );
+        let unchecked = weekly.replacen("set -euo pipefail\n", "", 1);
+        assert!(validate_pinned_inputs_job(&unchecked).is_err());
+        let missing = weekly.replacen("  pinned-inputs:\n", "  other-inputs:\n", 1);
+        assert!(validate_pinned_inputs_job(&missing).is_err());
     }
 
     #[test]
@@ -2298,6 +2507,7 @@ mod tests {
         for (file, kind) in [
             ("publish-go.yml", BindingPublish::Go),
             ("publish-python.yml", BindingPublish::Python),
+            ("publish-node.yml", BindingPublish::Node),
         ] {
             let source = std::fs::read_to_string(root.join(".github/workflows").join(file))
                 .expect("read binding publication workflow");
@@ -2515,6 +2725,94 @@ mod tests {
     }
 
     #[test]
+    fn npm_publication_stages_only_after_the_checks() {
+        use super::{validate_node_publish_workflow, validate_npm_registry_check};
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = std::fs::read_to_string(root.join(".github/workflows/publish-node.yml"))
+            .expect("read npm publication workflow");
+        let module = std::fs::read_to_string(root.join("MODULE.bazel")).expect("read MODULE.bazel");
+        validate_node_publish_workflow(&source, &module).unwrap();
+        for (before, after) in [
+            ("            tag=next\n", "            tag=latest\n"),
+            ("stage publish --dry-run", "publish --dry-run"),
+            ("stage publish --dry-run", "stage publish"),
+            (
+                "(inputs.step == 'root' && needs.public.result == 'success')",
+                "inputs.step == 'root'",
+            ),
+            // A cancelled run stages nothing.
+            ("&& !cancelled() &&", "&& always() &&"),
+            ("    if: inputs.step != 'platforms'\n", ""),
+            (
+                "    permissions:\n      actions: read\n      contents: read\n    steps:\n      - name: Check out the candidate\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ inputs.candidate }}\n          persist-credentials: false\n      - name: Compare",
+                "    permissions:\n      actions: read\n      contents: read\n      id-token: write\n    steps:\n      - name: Check out the candidate\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          ref: ${{ inputs.candidate }}\n          persist-credentials: false\n      - name: Compare",
+            ),
+            ("  NODE_SHA256: 4f2b", "  NODE_SHA256: 0f2b"),
+            (
+                "    steps:\n      - name: Download and check the dry run tarballs",
+                "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n      - name: Download and check the dry run tarballs",
+            ),
+        ] {
+            assert!(source.contains(before), "publish-node.yml omits {before:?}");
+            let changed = source.replacen(before, after, 1);
+            assert!(
+                validate_node_publish_workflow(&changed, &module).is_err(),
+                "publish-node.yml accepted {after:?} in place of {before:?}"
+            );
+        }
+        let script = std::fs::read_to_string(root.join("release/node/verify_public.sh"))
+            .expect("read the npm registry check");
+        validate_npm_registry_check(&script).unwrap();
+        for (before, after) in [
+            ("curl_flags=(--globoff", "curl_flags=("),
+            (
+                "trap 'if [[ -n \"${work}\" ]]; then rm -rf \"${work}\"; fi' EXIT\nwork=\"$(mktemp -d)\"",
+                "work=\"$(mktemp -d)\"",
+            ),
+            ("cmp -s \"${download}\" \"${tarball}\"", "true"),
+            ("sed 's/^/| /'", "cat"),
+            (
+                "\"${registry}/${name/\\//%2f}\"\n",
+                "\"${registry}/${name/\\//%2f}/${version}\"\n",
+            ),
+            (
+                "deadline=$(($(now) + 30 * 60))",
+                "deadline=$(($(now) + 30))",
+            ),
+            (
+                "--max-time \"$((left < 120 ? left : 120))\"",
+                "--max-time 120",
+            ),
+            ("if ((left <= 0)); then", "if false; then"),
+            ("if ((left <= 0)); then", "if ((left < 0)); then"),
+            ("    status='000 (the deadline passed)'\n", ""),
+            (
+                "    return 0\n  fi\n  status=\"$(curl ",
+                "  fi\n  status=\"$(curl ",
+            ),
+            ("if (($(now) >= deadline)); then", "if false; then"),
+            (
+                "if (($(now) + 30 >= deadline)); then",
+                "if (($(now) > deadline)); then",
+            ),
+            (
+                "    request \"${download}\" --location \"${url}\"\n",
+                "    status=\"$(curl \"${curl_flags[@]}\" --location --output \"${download}\" --write-out '%{http_code}' \"${url}\")\" || status=000\n",
+            ),
+            (
+                "if [[ \"${workflow}\" != \"${expected_workflow}\" ]]; then",
+                "if false; then",
+            ),
+            ("\"ref\":\"refs/heads/main\"", "\"ref\":\"refs/heads/next\""),
+            ("echo \"::stop-commands::${resume}\"", "true"),
+            ("LC_ALL=C tr -c '[:print:]' '?'", "cat"),
+        ] {
+            assert!(script.contains(before), "verify_public.sh omits {before:?}");
+            assert!(validate_npm_registry_check(&script.replacen(before, after, 1)).is_err());
+        }
+    }
+
+    #[test]
     fn binding_packages_attest_each_user_file_and_wheel() {
         use super::validate_bindings_workflow;
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -2527,7 +2825,7 @@ mod tests {
             let step = &source[start..end];
             let without = source.replacen(step, "", 1);
             let files = without
-                .find("      - name: Attest each wheel and native library\n")
+                .find("      - name: Attest each wheel, native library and npm tarball\n")
                 .unwrap();
             format!("{}{step}{}", &without[..files], &without[files..])
         };
@@ -2537,7 +2835,9 @@ mod tests {
                 "subject-checksums: ${{ runner.temp }}/bindings/out/files/",
                 "subject-path: ${{ runner.temp }}/bindings/out/files/",
             ),
-            ("test \"$(wc -l < \"${files}\")\" = 16", "true"),
+            ("test \"$(wc -l < \"${files}\")\" = 25", "true"),
+            ("cargo xtask bindings node-addon-check", "true"),
+            ("--nocache_test_results", "--test_output=errors"),
             (
                 "-py3-none-win_amd64.whl\n          predicate-type: https://docs.pypi.org/attestations/publish/v1",
                 "-py3-none-win_amd64.whl\n          predicate-type: https://slsa.dev/provenance/v1",

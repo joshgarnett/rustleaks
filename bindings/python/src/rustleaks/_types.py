@@ -1,12 +1,12 @@
-"""Values that the rustleaks package returns or takes: findings, rules,
-budgets and usage."""
+"""Values that the rustleaks package returns or takes: scan results,
+findings, rules, budgets and usage."""
 
 from __future__ import annotations
 
 import dataclasses
 from typing import NoReturn
 
-__all__ = ["UNLIMITED", "Budget", "Finding", "Rule", "Usage"]
+__all__ = ["UNLIMITED", "Budget", "Finding", "Rule", "ScanResult", "Usage"]
 
 #: A budget or input limit with this value is off. It is 2**64 - 1.
 UNLIMITED: int = 2**64 - 1
@@ -55,7 +55,9 @@ class Finding:
     them, not the columns, to find the secret in the input.
 
     ``entropy`` is the Shannon entropy of the secret.
-    ``path`` is the path given to the scan, or ``None``.
+    ``path`` is the path given to the scan, or ``None``: a ``str`` for a
+    ``str`` or ``os.PathLike[str]`` path, and ``bytes`` for a ``bytes`` or
+    ``os.PathLike[bytes]`` path.
 
     Findings cannot be pickled, because they hold secrets.
     """
@@ -73,7 +75,7 @@ class Finding:
     secret_range: range | None
     match_range: range | None
     entropy: float
-    path: str | None
+    path: str | bytes | None
 
     def __reduce_ex__(self, protocol: object) -> NoReturn:
         raise TypeError("cannot pickle a rustleaks Finding, because it holds a secret")
@@ -143,7 +145,8 @@ class Budget:
 class Usage:
     """What a scan used, in the units of the matching ``Budget`` fields.
 
-    ``IncompleteScanError.usage`` holds it for a scan that stopped early.
+    ``ScanResult.usage`` holds it for a scan that finished, and
+    ``IncompleteScanError.usage`` for a scan that stopped early.
     """
 
     decoded_bytes: int = 0
@@ -152,3 +155,38 @@ class Usage:
     finding_payload_bytes: int = 0
     collected_spans: int = 0
     normalization_bytes: int = 0
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ScanResult:
+    """What ``Engine.scan`` and ``Engine.scan_text`` return for a scan that
+    finished.
+
+    ``findings`` is a tuple of the findings in report order, empty when the
+    scan found nothing. ``usage`` is what the scan used. A scan that stops
+    early raises an ``IncompleteScanError`` instead, so a ``ScanResult``
+    never holds partial findings.
+
+    A result cannot be pickled, because its findings hold secrets. A result
+    has no truth value: ``bool(result)`` and ``if result:`` raise
+    ``TypeError``, because a result is never empty. Test
+    ``result.findings``.
+    """
+
+    findings: tuple[Finding, ...]
+    usage: Usage
+
+    def __bool__(self) -> NoReturn:
+        raise TypeError(
+            "a rustleaks ScanResult has no truth value; test result.findings, "
+            "which is empty when the scan found nothing"
+        )
+
+    def __reduce_ex__(self, protocol: object) -> NoReturn:
+        raise TypeError("cannot pickle a rustleaks ScanResult, because its findings hold secrets")
+
+    def __copy__(self) -> ScanResult:
+        return self
+
+    def __deepcopy__(self, memo: object) -> ScanResult:
+        return self

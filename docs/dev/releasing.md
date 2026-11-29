@@ -5,24 +5,29 @@ release. It does not authorize a release. Only `rustleaks-core` is
 published to crates.io. The CLI ships as release archives, as `.deb` and
 `.rpm` packages for the Linux glibc targets, and through the Homebrew tap
 `joshgarnett/homebrew-tap` and the Scoop bucket `joshgarnett/scoop-bucket`.
-The Go package is published to `joshgarnett/rustleaks-go`, and the Python
-package to PyPI as `rustleaks`. All of them use the release version. The
-Python package uses its [PEP 440 form](#python-version).
+The Go package is published to `joshgarnett/rustleaks-go`, the Python
+package to PyPI as `rustleaks`, and the Node package to npm as `rustleaks`
+with eight platform packages `@rustleaks/binding-<suffix>`. All of them use
+the release version. The Python package uses its [PEP 440
+form](#python-version).
 
 ## Approvals
 
 Each of these actions needs its own maintainer approval: selecting a
 version, creating a GitHub release or tag, publishing a crate, pushing to the
 tap and bucket, changing a release or trusted publishing setting, and using a
-credential. Pushing a commit or tag to `joshgarnett/rustleaks-go` and
-uploading to PyPI need their own approval too. A successful local or hosted dry run is not approval. The release
+credential. Pushing a commit or tag to `joshgarnett/rustleaks-go`,
+uploading to PyPI, and approving staged npm versions need their own
+approval too. A successful local or hosted dry run is not approval. The release
 checks need no approval, because they cannot publish, tag or use a registry
 token.
 
 Ask with the [approval packet](#approval-packet). Name the exact version,
 candidate, dry run ID and external action in the request. Crates.io
 publication, the GitHub tag or release, the package manager push, the
-`rustleaks-go` push and the PyPI upload are separate actions, and each approval must name the action it covers. An
+`rustleaks-go` push and the PyPI upload are separate actions. So are the
+approval of the eight staged npm platform packages and the approval of the
+staged npm root package. Each approval must name the action it covers. An
 approval stays valid for that unchanged action while its checks run; do not
 ask again. A changed value, a wider scope or a different retry needs new
 approval.
@@ -45,7 +50,10 @@ approval.
         `docs/user/ci.md`, `docs/user/library.md` and
         `docs/user/python.md`;
       - `packageVersion` in `bindings/go/library.go` and the `go get`
-        lines of `bindings/go/README.md`; and
+        lines of `bindings/go/README.md`;
+      - `version` and the eight `optionalDependencies` in
+        `bindings/node/package.json`, and the `rustleaks@VERSION` installs
+        of `docs/user/node.md`; and
       - in the [PEP 440 form](#python-version), `RUSTLEAKS_PYTHON_VERSION`
         in `bazel/rust_crate.bzl`, `version` in
         `bindings/python/pyproject.toml` and `__version__` in
@@ -53,9 +61,15 @@ approval.
 
       `cargo xtask build-system-check`, which `just test` runs, fails when
       `MODULE.bazel`, `RUSTLEAKS_VERSION`, `bindings/go/library.go` or the
-      `go get` lines of `bindings/go/README.md` differ from the Cargo
-      version, or when one of the three Python
-      versions differs from its PEP 440 form.
+      `go get` lines of `bindings/go/README.md`, `bindings/node/package.json`
+      or the installs of `docs/user/node.md` differ from the Cargo version,
+      or when one of the three Python versions differs from its PEP 440
+      form. The platform package manifests come from
+      `release/node/templates/` and name no version of their own.
+- [ ] `cargo xtask pins check` reports no dead URL and no failure. Other
+      newer releases are updated in an approved pull request, or left with
+      the reason in the approval packet. See [Pinned tools and
+      downloads](dependencies.md#pinned-tools-and-downloads).
 - [ ] The generated files that name the version are regenerated:
       `just deps-repin` (`Cargo.lock` and `cargo-bazel-lock.json`),
       `cargo xtask generate vet-inventory`,
@@ -63,9 +77,15 @@ approval.
       `bazelisk run //crates/rustleaks-eval:rustleaks_quality -- baseline`
       (`testdata/quality-corpus/baseline-v1.json`) and
       `bazelisk run //bindings/python:readme` (`bindings/python/README.md`,
-      the PyPI page, from `docs/user/python.md`).
+      the PyPI page, from `docs/user/python.md`) and
+      `bazelisk run //bindings/node:readme` (`bindings/node/README.md`, the
+      npm page, from `docs/user/node.md`).
 - [ ] `DEFAULT_CONFIG_SHA256` in `rustleaks-core` and `DEFAULT_RULES_SHA256`
       in `xtask` agree.
+- [ ] For the first release that includes the npm packages, the
+      placeholders of the [npm release gate](#npm-release-gate) are
+      published and its pull request that removes `--dry-run` is merged.
+      If not, hold the release.
 - [ ] The candidate is merged to `main`.
 
 ### 2. Run the local checks
@@ -122,7 +142,8 @@ finding counts that changed.
 - [ ] Prepare the [approval packet](#approval-packet).
 - [ ] Get a separate [approval](#approvals) for the crates.io publication,
       for the GitHub release, for the package manager push, for the
-      `rustleaks-go` push and for the PyPI upload.
+      `rustleaks-go` push, for the PyPI upload and for each of the two npm
+      approvals.
 
 ### 5. Revalidate just before publishing
 
@@ -134,6 +155,10 @@ finding counts that changed.
       run.
 - [ ] Evidence that can change without a source edit, such as the advisory
       database result, is still fresh.
+- [ ] For the first release that includes the npm packages, every item of
+      the [npm release gate](#npm-release-gate) is done, with the trusted
+      publishers set up today. If one is not, hold the release: do not
+      tag it.
 
 The release checks are bound to the candidate commit and tree. Reuse a
 successful result while the commit, version, lockfiles, workflow definitions,
@@ -163,6 +188,11 @@ crates.io credential.
       `publish-python.yml` with the candidate commit, version and dry run
       ID. Both refuse a version without that release. See
       [Publishing the Go and Python packages](#publishing-the-go-and-python-packages).
+- [ ] Under the same conditions, dispatch `Publish npm Packages` from
+      `publish-node.yml` three times, as [Publishing the npm
+      packages](#publishing-the-npm-packages) describes: `platforms`,
+      then, after the approval of the eight, `root`, then, after the
+      approval of the root, `verify`.
 
 ### 7. Verify
 
@@ -183,10 +213,15 @@ crates.io credential.
 - [ ] `Publish Python Package` found all eight wheels on PyPI with the dry
       run's SHA-256, each with PEP 740 provenance from
       `publish-python.yml`.
+- [ ] The `verify` step of `Publish npm Packages` passes: the registry
+      serves all nine tarballs with the dry run's bytes, the dist-tag and
+      provenance from `publish-node.yml`.
 - [ ] On a clean machine, `go get github.com/joshgarnett/rustleaks-go@vVERSION`
       and `python -m pip install rustleaks==PYTHON_VERSION`, with the
       [Python version](#python-version), install the release, and a scan
       finds a synthetic key.
+- [ ] The [npm demo](#npm-demo) passes on macOS, Debian glibc, and Alpine
+      musl on amd64 and arm64.
 - [ ] On a clean machine for each channel, the release installs and
       `rustleaks --version` prints it: Homebrew on macOS and Linux, Scoop on
       Windows, the `.deb` on Debian or Ubuntu and the `.rpm` on Fedora or
@@ -431,7 +466,9 @@ Before any external action, present:
 - native target evidence and command results;
 - the public API comparison;
 - compatibility and security risks;
-- checksums, SBOM reconciliation and provenance; and
+- checksums, SBOM reconciliation and provenance;
+- the npm dist-tag that the version gets: `next` for a version with a
+  pre-release suffix, `latest` otherwise; and
 - the requested external actions, and the rollback or yank plan.
 
 Stop if a required check is missing, failing, pending, stale or unexplained.
@@ -548,8 +585,8 @@ module and the Python package of a pre-release are published as usual.
 
 ### Binding packages
 
-`Binding Packages` builds and checks the Go and Python packages of one
-commit. The release dry run and the weekly workflow call it, and it can run
+`Binding Packages` builds and checks the Go, Python and npm packages of
+one commit. The release dry run and the weekly workflow call it, and it can run
 by hand. It publishes nothing and uses no credential. Only the release dry
 run sets its `attest` input, which adds the attestations described in step
 4.
@@ -566,7 +603,26 @@ run sets its `attest` input, which adds the attestations described in step
    built with `--@llvm//config:nostdlibxx` (`bazel/no_cxx_library.bzl`), so
    on Linux it holds the LLVM unwinder but not libc++ and libc++abi, which
    rules_rust would otherwise copy into every Rust static library and which
-   the Rust code does not use.
+   the Rust code does not use. The lane also builds the Node addon
+   (`//release/node:addon`, `rustleaks_node.node`) with the same config,
+   and `cargo xtask bindings node-addon-check` reads it with the toolchain's
+   `llvm-nm` and `llvm-readobj`. It must export only the two Node-API
+   registration functions and the 25 functions of `rustleaks.h`. It may
+   import only the Node-API functions that `src/node/sys.rs` declares, from
+   the Node process, and system libraries. These are glibc symbols with a
+   version on GNU and only `libc.so` on musl. On macOS the only library is
+   `/usr/lib/libSystem.B.dylib`, loaded once. On Windows only system DLLs
+   may be imported, and no C runtime DLL. A Windows addon imports no
+   `napi_` or `node_api_` function. Linux addons must bind at load, and GNU
+   addons must never be unloaded (`-z nodelete`). A macOS addon must have
+   one `LC_UUID`. No Linux or macOS addon may define a C++ library symbol,
+   and each runtime component that its `THIRD_PARTY_NOTICES.txt` lists must
+   match the symbols it defines: the LLVM unwinder and compiler-rt CRT
+   objects on Linux, and the glibc nonshared `stat64` wrappers on GNU. A
+   Windows DLL has no symbol table, because the linker writes the symbols
+   to the PDB, so the C++ symbol and runtime notice checks run only on
+   Linux and macOS. On Windows the MSVC runtime notice rests on the static
+   runtime (`+crt-static`) and on the import check.
 2. `cargo xtask bindings finish-wheel` turns the Bazel wheel into the
    release wheel. It adds the target's third-party license texts and
    notices from the native notice catalog (the same files the CLI archive
@@ -600,13 +656,29 @@ run sets its `attest` input, which adds the attestations described in step
    when the C library does not match the `musl` tag.
    `cargo xtask bindings go-proxy` writes a file-based Go module proxy of
    the nine modules and their `go.sum` lines in `hashes.txt`.
+   `cargo xtask bindings npm-packages` writes the eight platform packages
+   from `release/node/templates/` and the eight addons, with `LICENSE`,
+   `NOTICE` and a `THIRD_PARTY_NOTICES.txt` that lists only what that addon
+   links, and takes the root package from `//release/node:root_package`
+   (`//bindings/node:package`). It packs all nine with the npm of the pinned
+   Node 24, offline and with scripts off, twice, and requires identical
+   bytes. Each tarball must hold exactly its allowed files, as
+   `npm pack --dry-run --json` lists them: a platform package holds
+   `package.json`, `README.md`, `LICENSE`, `NOTICE`,
+   `THIRD_PARTY_NOTICES.txt` and `rustleaks.node`, and the root package
+   exactly the files of the Bazel target. Every file has mode 0644 and the
+   bytes that were packed. The version must be the Cargo workspace version,
+   and the root package must pin the eight platform packages at exactly
+   that version. No package may have an install script. A platform package
+   has no `engines` field, so that a newer Node never makes npm leave the
+   addon out.
 4. The job keeps the layout (`rustleaks-go/`), the proxy (`proxy/`), the
-   eight wheels (`wheels/`), `files/` and `SHA256SUMS` as the artifact
-   `rustleaks-bindings-<version>-packages`.
-   `files/rustleaks-bindings-<version>.SHA256SUMS` lists the 16 files that
-   users get: each wheel by its file name, and each Go module's static
-   library or compressed DLL by its path in the module, such as
-   `lib/linux-amd64/native/librustleaks_ffi.a`. When `attest` is set, the
+   eight wheels (`wheels/`), the nine npm tarballs (`npm/`), `files/` and
+   `SHA256SUMS` as the artifact `rustleaks-bindings-<version>-packages`.
+   `files/rustleaks-bindings-<version>.SHA256SUMS` lists the 25 files that
+   users get: each wheel and npm tarball by its file name, and each Go
+   module's static library or compressed DLL by its path in the module,
+   such as `lib/linux-amd64/native/librustleaks_ffi.a`. When `attest` is set, the
    job:
    - attests every file of that list as its own subject with
      `actions/attest-build-provenance` (`subject-checksums`), checks each
@@ -655,6 +727,29 @@ run sets its `attest` input, which adds the attestations described in step
    loading it under the host's musl 1.2 resolves every symbol. On macOS it
    may need only system libraries, and its deployment target must not be
    newer than the `macosx` version.
+6. On each native lane, `//release/node:consumer_test` runs on Node 24 and
+   26, with the lane's plain config. A registry on 127.0.0.1 serves the
+   nine tarballs, and the npm that ships with that Node line installs
+   `rustleaks@VERSION` from it into a new project with `--ignore-scripts`;
+   a proxy on a closed port stops any other request. npm must download only
+   the root package and this system's platform package. A CommonJS program
+   and an ES module that imports every export by name scan a synthetic
+   key, and TypeScript 5.7.3 and 6.0.3, and 7.0.2 on Linux x86_64, type
+   check a program against the installed declarations. Two installs must
+   make `createEngine` reject with a `LibraryError` of kind
+   `packageMissing`: one with `--omit=optional`, and one with the `--os`,
+   `--cpu` and `--libc` of another system, and on Linux of the other C
+   library. The message must name the expected package, the one found and
+   the fix. The tarballs are
+   outside Bazel, so the step runs with `--nocache_test_results`. The test
+   is not in `//:test`, because it needs the tarballs of all eight lanes.
+
+To run steps 1, 3 and 6 on one host, with this host's addon and
+placeholder addons for the targets that it cannot build, run
+`cargo xtask bindings npm-local WORK [LIBRARIES]` with a new absolute
+folder `WORK`. `LIBRARIES` may hold more addons, one folder per Go
+platform name with `rustleaks_node.node`, for example cross-compiled Linux
+addons. The placeholders are never published.
 
 The wheel platform tags are `manylinux_2_28` on glibc (the hermetic
 toolchain's glibc floor), `musllinux_1_2` on musl, `macosx_14_0` on macOS
@@ -678,6 +773,10 @@ SPDX expression keep their terms in the wheel's `licenses/` tree, which
 Microsoft C runtime on Windows, and the standard library's bundled
 attributions. The GNU wheels' glibc code also has the corresponding source
 above.
+
+The platform packages use the same license expression in `package.json`,
+for the same reasons. The root package holds only JavaScript and
+declarations and is `MIT`.
 
 #### Python version
 
@@ -853,6 +952,128 @@ repository, the workflow file `publish-python.yml` and the environment
 `release` as a trusted publisher of the PyPI project `rustleaks`; that is a
 separate approval.
 
+### Publishing the npm packages
+
+`Publish npm Packages` (`publish-node.yml`) stages the nine tarballs of the
+dry run's `rustleaks-bindings-<version>-packages` artifact on npm. It builds
+nothing. It has the same gates as `Publish Python Package`. It runs only
+by dispatch from `main`, and the candidate must be the clean current `main`
+and name the version. The GitHub release `vVERSION` must exist with its
+corresponding source and name the candidate, and the dry run must have
+passed for that commit. It checks the artifact's checksums, file set and attestation. Its
+`step` input picks one of three runs.
+
+1. `platforms`: the `publish` job, in the protected `release` environment
+   and the only job with `id-token: write`, runs `npm stage publish` for
+   the eight platform tarballs, with the npm of the Node 24 Linux x86_64
+   build that `MODULE.bazel` pins, downloaded by its SHA-256. It checks
+   out no Rustleaks code. npm trusted publishing exchanges the job's
+   identity token for a token that can only stage, and npm adds
+   provenance. A version with a pre-release suffix is staged with the
+   dist-tag `next`, any other with `latest`, so that `latest` never names
+   an alpha. The job summary lists each tarball's integrity.
+2. The maintainer compares each staged version with the summary
+   (`npm stage list` and `npm stage view`, or the npm website) and
+   approves the eight with 2FA. This is one approval.
+3. `root`: the `public` job, which has no credential, checks the eight
+   platform packages on the public registry with
+   `release/node/verify_public.sh`, and only then the `publish` job stages
+   the root tarball. The maintainer compares and approves it with 2FA, a
+   second approval.
+4. `verify`: the `public` job checks all nine.
+
+`verify_public.sh` reads each package's document from
+`https://registry.npmjs.org/`, never the URL of a version, so that a cache
+cannot keep "not found" for a version that is published later. It requires
+the dry run's integrity and the install fields of each tarball's own
+`package.json`: `os`, `cpu`, `libc`, `main`, `engines`, the dependencies and
+the license. It also requires the dist-tag, that `latest` names no
+pre-release, npm provenance that names
+`.github/workflows/publish-node.yml` of `joshgarnett/rustleaks` on
+`refs/heads/main`, and that the public tarball URL serves the tested
+bytes. It asks again every 30 seconds for what is not public yet, under one
+30 minute deadline. Each request may take 120 seconds or the time left,
+whichever is less. No request starts after the deadline and no pause runs
+past it: the script then fails and lists every tarball that it has not
+confirmed. It logs the status and the start of the body of each failed
+request, with each line prefixed so that it cannot act as a workflow
+command. A value that differs fails at once. It only reads, so use "Re-run
+failed jobs" when it times out. Never dispatch `root` or `verify` before
+the versions they check are approved.
+
+npm refuses to stage a version that is already staged or published. If the
+`platforms` run stops part way, find what was staged with
+`npm stage list`, reject what should not stay with `npm stage reject`, and
+dispatch again. A published npm version is never replaced: a mistake is
+fixed with a new version, and a bad version is deprecated with
+`npm deprecate`.
+
+The workflow runs `npm stage publish` with `--dry-run` for now, so a run
+stages nothing. Before the first real release, confirm two behaviors that
+npm does not document, with the placeholder of the root package. The first
+is that `npm stage publish` accepts a tarball path. The second is that a
+staged publish counts as the first publish that a new trusted publisher
+configuration must see within about 2 days. Then remove `--dry-run` in a reviewed pull request.
+
+#### npm release gate
+
+Do not tag the first release that includes the npm packages until all of
+these are done:
+
+- the approved `0.0.0` placeholder publishes of the eight platform
+  packages, as [Before the first npm release](#before-the-first-npm-release)
+  describes;
+- the trusted publisher setup of all nine packages, on release day before
+  the tag; and
+- a reviewed pull request that removes `--dry-run` from `publish-node.yml`,
+  merged to `main` before the candidate.
+
+Until then the `verify` step of `Publish npm Packages` cannot pass,
+`docs/user/node.md` names a version that npm does not have, and
+`rustleaks-bindings-VERSION.SHA256SUMS` lists npm tarballs that the
+registry does not serve. That checksum file and its attestation cover the
+Go, Python and npm files together, so the Go and Python packages of the
+version cannot go out without the npm ones. If any item is not done, hold
+the release: do not tag it and do not publish any of its packages. Finish
+the missing items, then make a new candidate and run the dry run again.
+
+#### Before the first npm release
+
+These steps happen once, and each needs its own approval:
+
+- Publish a `0.0.0` placeholder of each of the eight
+  `@rustleaks/binding-<suffix>` packages by hand, because npm can set a
+  trusted publisher only on a package that exists. The placeholder of
+  `rustleaks` exists already.
+- On release day, configure the trusted publisher of each of the nine
+  packages: repository `joshgarnett/rustleaks`, workflow
+  `publish-node.yml`, environment `release`, staged publishing allowed and
+  direct `npm publish` not allowed. A new configuration must see its first
+  publish within about 2 days. One that expires cannot be edited: delete it
+  and create it again.
+- Set each package to require 2FA and disallow tokens.
+
+#### npm demo
+
+After `verify` passes, install the release from the public registry with
+scripts off and scan a synthetic key, on macOS and in containers:
+
+```sh
+mkdir demo && cd demo && npm init --yes >/dev/null
+npm install --ignore-scripts "rustleaks@${VERSION}"
+node -e 'require("rustleaks").createEngine().then(async (engine) => {
+  const result = await engine.scanText("AWSToken = \"AKIA" + "LALEMEL33243OLIB\"\n");
+  console.log(result.findings.map((finding) => finding.ruleId));
+  await engine.close();
+})'
+```
+
+Run the same in `docker run --rm -it node:24-bookworm-slim bash` (Debian
+glibc) and in `node:24-alpine` (Alpine musl), each with
+`--platform linux/amd64` and `--platform linux/arm64`, and with Node 26
+images. Keep the demo files with the other demos of the release, outside
+the repository.
+
 ### Rollback
 
 If registry metadata, package contents, checksums, attestations, native smoke
@@ -863,7 +1084,9 @@ tests or the public API differ from the approval packet:
    managers were updated, revert the commit in `joshgarnett/homebrew-tap`
    and `joshgarnett/scoop-bucket`. A Go version cannot be removed: publish
    a new version whose `go.mod` retracts the bad one. A PyPI release can be
-   yanked; a file name can never be uploaded again.
+   yanked; a file name can never be uploaded again. An npm version cannot
+   be replaced: deprecate it with `npm deprecate` and publish a new
+   version; reject a version that is still staged with `npm stage reject`.
 3. Follow the [incident response](incident-response.md) procedure.
 4. Yank the crates.io version when new installs would create risk. Yanking
    does not delete the package and does not replace a fixed release, an

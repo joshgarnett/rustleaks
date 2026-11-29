@@ -1,4 +1,5 @@
-//! Dependency policy, vetting, unsafe inventory, Miri and panic policy checks.
+//! Dependency policy, vetting, unsafe inventory, foreign declarations, Miri
+//! and panic policy checks.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -648,7 +649,8 @@ fn owned_crate_roots(root: &Path) -> Result<Vec<String>, String> {
 }
 
 /// The only owned crate that may use unsafe Rust: the C ABI of the Go and
-/// Python bindings. See `docs/dev/dependencies.md`.
+/// Python bindings and the Node-API addon of the Node package. See
+/// `docs/dev/dependencies.md`.
 const UNSAFE_CRATE: &str = "rustleaks-ffi";
 /// The crate root of [`UNSAFE_CRATE`]. Its other roots, such as fuzz
 /// targets, still forbid unsafe code.
@@ -776,6 +778,111 @@ fn owned_safety_check() -> Result<(), String> {
         RUST_OUTSIDE_CRATES.join(", ")
     );
     Ok(())
+}
+
+/// The one Rust file that may declare foreign functions: the Node-API
+/// functions of the Node module and the few system functions that its
+/// image pin and Windows lookup need. See `docs/dev/dependencies.md`.
+const FOREIGN_DECLARATIONS: &str = "crates/rustleaks-ffi/src/node/sys.rs";
+
+/// Checks that no owned Rust file but [`FOREIGN_DECLARATIONS`] declares
+/// foreign functions. It reads every Rust file under `crates/`, the FFI
+/// crate included, and under [`RUST_OUTSIDE_CRATES`], and fails for an
+/// include of a file that it does not read.
+fn foreign_declaration_check() -> Result<(), String> {
+    let root = workspace_root()?;
+    let mut files = rust_files_outside_unsafe_crate(&root)?;
+    collect_rust_files(&root, &root.join("crates").join(UNSAFE_CRATE), &mut files)?;
+    files.sort();
+    let sources = files
+        .iter()
+        .map(|relative| {
+            std::fs::read_to_string(root.join(relative))
+                .map(|source| (relative.as_str(), source))
+                .map_err(|error| format!("cannot read {relative}: {error}"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    validate_foreign_declarations(
+        sources
+            .iter()
+            .map(|(relative, source)| (*relative, source.as_str())),
+    )?;
+    println!(
+        "foreign functions are declared only in {FOREIGN_DECLARATIONS}; {} owned Rust files searched",
+        files.len()
+    );
+    Ok(())
+}
+
+/// Fails for the first file, given as a relative path and its source, that
+/// declares foreign functions outside [`FOREIGN_DECLARATIONS`] or includes
+/// a file other than a `.rs` file, and when [`FOREIGN_DECLARATIONS`] is not
+/// among them. The search reads every `.rs` file, so an `include!` or
+/// `#[path]` of another file could hide a foreign block from it, also in
+/// the FFI crate.
+fn validate_foreign_declarations<'a>(
+    files: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<(), String> {
+    let mut found = false;
+    for (relative, source) in files {
+        if let Some(include) = non_rust_include(source) {
+            return Err(format!(
+                "{relative} includes {include:?}, which the foreign declaration search does not read; include only .rs files"
+            ));
+        }
+        if relative == FOREIGN_DECLARATIONS {
+            found = true;
+        } else if declares_foreign_items(source) {
+            return Err(format!(
+                "{relative} declares foreign functions; only {FOREIGN_DECLARATIONS} may"
+            ));
+        }
+    }
+    if found {
+        Ok(())
+    } else {
+        Err(format!(
+            "{FOREIGN_DECLARATIONS} is missing; update the foreign declaration check"
+        ))
+    }
+}
+
+/// Reports whether Rust source has a foreign block, such as
+/// `extern "C" { ... }` or `unsafe extern "system" { ... }`. In code, the
+/// `extern` keyword may only start `extern crate`, or give the ABI of a
+/// function definition or a function pointer type, as in
+/// `pub unsafe extern "C" fn`, which import nothing. Any other `extern`
+/// counts as a foreign block, also one that a macro builds from its
+/// arguments.
+fn declares_foreign_items(source: &str) -> bool {
+    let code = code_only(source).chars().collect::<Vec<_>>();
+    let word_at = |index: usize| {
+        let end = identifier_end(&code, index);
+        (code[index..end].iter().collect::<String>(), end)
+    };
+    let mut index = 0;
+    while index < code.len() {
+        if !is_identifier(code[index]) {
+            index += 1;
+            continue;
+        }
+        let (word, end) = word_at(index);
+        if let Some(raw_end) = raw_identifier_end(&code, &word, end) {
+            index = raw_end;
+            continue;
+        }
+        if word == "extern" {
+            // `code_only` blanks the ABI string, so the next word follows it.
+            let next = next_code(&code, end)
+                .filter(|&next| is_identifier(code[next]))
+                .map(|next| word_at(next).0);
+            if !matches!(next.as_deref(), Some("fn" | "crate")) {
+                return true;
+            }
+        }
+        index = end;
+    }
+    false
 }
 
 /// Folders outside `crates/` that Bazel builds Rust from. Rust there is
@@ -1241,10 +1348,13 @@ pub(crate) fn security_check() -> Result<(), String> {
     vet_check()?;
     dependency_safety_check()?;
     owned_safety_check()?;
+    foreign_declaration_check()?;
     unsafe_inventory_check()?;
     miri_check()?;
     panic_abort_check()?;
-    println!("dependency policy, vetting, Miri, panic policy, and owned-code safety checks passed");
+    println!(
+        "dependency policy, vetting, Miri, panic policy, owned-code safety and foreign declaration checks passed"
+    );
     Ok(())
 }
 
@@ -1307,6 +1417,20 @@ fn miri_check() -> Result<(), String> {
         (
             "rustleaks-ffi",
             "tests::an_engine_from_another_process_is_closed_and_free_releases_nothing",
+        ),
+        // The Node result buffer: string table, shared lines, ranges, the
+        // result limit and incomplete scans.
+        (
+            "rustleaks-ffi",
+            "node::pack::tests::findings_carry_their_text_positions_and_tags",
+        ),
+        (
+            "rustleaks-ffi",
+            "node::pack::tests::a_result_over_the_limit_is_the_header_with_the_size_it_needed",
+        ),
+        (
+            "rustleaks-ffi",
+            "node::pack::tests::an_incomplete_scan_gives_no_findings_and_its_budget_details",
         ),
     ];
     for (package, case) in cases {
@@ -1508,6 +1632,101 @@ mod tests {
         assert!(mentions_unsafe(
             "let url = \"https://example.com/\"; unsafe { f() }\n"
         ));
+    }
+
+    #[test]
+    fn foreign_blocks_are_found_but_not_function_definitions_or_types() {
+        use super::declares_foreign_items as declares;
+        // Foreign blocks, with any ABI, safety or spacing.
+        assert!(declares("unsafe extern \"C\" {\n    fn f();\n}\n"));
+        assert!(declares(
+            "#[link(name = \"kernel32\")]\nunsafe extern \"system\" { fn f(); }\n"
+        ));
+        assert!(declares("extern \"C\" { fn f(); }\n"));
+        assert!(declares("extern { fn f(); }\n"));
+        assert!(declares("unsafe extern \"C\" { pub safe fn f(); }\n"));
+        assert!(declares("unsafe extern /* ABI */ \"C\"\n{ fn f(); }\n"));
+        assert!(declares(
+            "mod m { unsafe extern \"C-unwind\" { static X: u8; } }\n"
+        ));
+        // A block that a macro builds from its arguments.
+        assert!(declares(
+            "macro_rules! m { ($abi:literal) => { unsafe extern $abi { fn f(); } } }\n"
+        ));
+        // Exports, callbacks and function pointer types import nothing.
+        assert!(!declares(
+            "#[unsafe(no_mangle)]\npub unsafe extern \"C\" fn f(p: *const u8) -> u32 { 0 }\n"
+        ));
+        assert!(!declares(
+            "pub type Callback = Option<unsafe extern \"C\" fn(*mut c_void)>;\n"
+        ));
+        assert!(!declares(
+            "extern fn f() {}\nlet g: extern \"system\" fn() = f;\n"
+        ));
+        assert!(!declares("extern crate proc_macro;\n"));
+        // Comments, strings and other identifiers are not code.
+        assert!(!declares("// unsafe extern \"C\" { fn f(); }\nfn g() {}\n"));
+        assert!(!declares(
+            "const S: &str = \"unsafe extern \\\"C\\\" { fn f(); }\";\n"
+        ));
+        assert!(!declares("let my_extern = 1; let r#extern = 2;\n"));
+    }
+
+    #[test]
+    fn only_the_node_sys_file_declares_foreign_functions() {
+        use super::{FOREIGN_DECLARATIONS, validate_foreign_declarations as validate};
+        let block = "unsafe extern \"C\" { fn napi_f(); }\n";
+        let export = "#[unsafe(no_mangle)]\npub unsafe extern \"C\" fn f() {}\n";
+        validate([
+            (FOREIGN_DECLARATIONS, block),
+            ("crates/rustleaks-ffi/src/exports.rs", export),
+        ])
+        .unwrap();
+        for other in [
+            "crates/rustleaks-ffi/src/node/glue.rs",
+            "crates/rustleaks-ffi/src/exports.rs",
+            "crates/rustleaks-ffi/tests/linktest/other.rs",
+            "crates/rustleaks-core/src/lib.rs",
+            "bindings/node/build.rs",
+        ] {
+            let error = validate([(FOREIGN_DECLARATIONS, block), (other, block)]).unwrap_err();
+            assert!(error.starts_with(other), "{error}");
+        }
+        // A rename of the file fails instead of passing an empty search.
+        assert!(validate([("crates/rustleaks-ffi/src/exports.rs", export)]).is_err());
+        // An include that the search does not read fails in every file, the
+        // FFI crate and the declaration file included.
+        for other in [
+            "crates/rustleaks-ffi/src/node/glue.rs",
+            FOREIGN_DECLARATIONS,
+            "crates/rustleaks-core/src/lib.rs",
+        ] {
+            for include in [
+                "include!(\"sys.inc\");\n",
+                "#[path = \"sys.txt\"]\nmod sys;\n",
+            ] {
+                let error =
+                    validate([(FOREIGN_DECLARATIONS, block), (other, include)]).unwrap_err();
+                assert!(error.starts_with(other), "{error}");
+                assert!(error.contains("include only .rs files"), "{error}");
+            }
+        }
+        validate([
+            (FOREIGN_DECLARATIONS, block),
+            (
+                "crates/rustleaks-ffi/src/node/mod.rs",
+                "include!(\"sys.rs\");\n",
+            ),
+        ])
+        .unwrap();
+    }
+
+    #[test]
+    fn foreign_declarations_in_the_tree_are_only_in_the_node_sys_file() {
+        let root = crate::workspace_root().unwrap();
+        let sys = std::fs::read_to_string(root.join(super::FOREIGN_DECLARATIONS)).unwrap();
+        assert!(super::declares_foreign_items(&sys));
+        super::foreign_declaration_check().unwrap();
     }
 
     #[test]

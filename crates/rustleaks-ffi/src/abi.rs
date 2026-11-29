@@ -4,7 +4,7 @@
 /// The ABI number. A wrapper passes it to `rustleaks_options_new`, which
 /// fails unless it is equal. Change it whenever a function, a type layout or
 /// the meaning of a value changes.
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 /// Status of a call that succeeded.
 pub const STATUS_OK: i32 = 0;
@@ -63,11 +63,15 @@ pub const OPTION_WORKERS: u32 = 11;
 /// The largest value of `OPTION_WORKERS`.
 pub const MAX_WORKERS: u64 = 256;
 
+/// The longest scan path in bytes. A scan with a longer path fails with
+/// `ERROR_INVALID_ARGUMENT` before the library copies its input.
+pub const MAX_PATH_BYTES: usize = 32_768;
+
 /// `rustleaks_options_set_bool` key: honor allow comments, default true.
 pub const OPTION_ALLOW_COMMENTS: u32 = 1;
 /// `rustleaks_options_set_bool` key: run scans on the calling thread
 /// instead of the engine's scan threads, default false. A scan can compile a
-/// pattern with up to 200 groups on the thread that runs it, so set it only
+/// pattern on the thread that runs it, so set it only
 /// when every calling thread has a large stack, such as 8 MiB.
 /// Core can then also wait on the calling thread, for example when two scans
 /// compile the same pattern at once, and on Apple platforms such a wait can
@@ -163,7 +167,7 @@ impl Bytes {
 
 /// Per-scan arguments. A field is used only when its `SCAN_SET_*` bit is set
 /// in `overrides`; otherwise the engine option applies. `path` applies when
-/// `path_len` is not 0.
+/// `path_len` is not 0, and `path_len` is at most `MAX_PATH_BYTES`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ScanArgs {

@@ -6,7 +6,7 @@ import "unsafe"
 // checks at compile time that these structs have the C sizes and offsets.
 
 // abiVersion is the ABI number this package was written for.
-const abiVersion = 1
+const abiVersion = 2
 
 // Status and error kinds.
 const (
@@ -36,6 +36,9 @@ const (
 	optionWorkers                = 11
 	maxWorkers                   = 256
 )
+
+// maxPathBytes is the longest scan path in bytes.
+const maxPathBytes = 32768
 
 // Keys for rustleaks_options_set_bool.
 const optionAllowComments = 1

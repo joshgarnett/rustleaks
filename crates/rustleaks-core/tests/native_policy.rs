@@ -7,10 +7,19 @@ use rustleaks_core::config::ConfigLoader;
 use rustleaks_core::explanation::{
     ExplanationOptions, ExplanationReason, ValidationReason, ValidationState,
 };
-use rustleaks_core::model::{Fragment, ScanOptions};
+use rustleaks_core::model::{Finding, Fragment, ScanOptions};
 use rustleaks_core::native::{NativeExtension, NativePolicy, NativePolicyError};
 use rustleaks_core::validation::{OfflineCheck, github_classic_pat};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
+
+fn scan(engine: &Engine, bytes: &[u8], depth: usize) -> Vec<Finding> {
+    let outcome = engine.scan_fragment(
+        &Fragment::new(bytes),
+        &ScanOptions::builder().max_decode_depth(depth).build(),
+    );
+    assert!(outcome.is_complete());
+    outcome.findings().to_vec()
+}
 
 /// One budget dimension: its kind, observed complete usage, and builder setter.
 type BudgetDimension = (
@@ -1105,15 +1114,6 @@ regexes = ['''^BAD$''']
         result
     }
 
-    fn scan(engine: &Engine, bytes: &[u8], depth: usize) -> Vec<Finding> {
-        let outcome = engine.scan_fragment(
-            &Fragment::new(bytes),
-            &ScanOptions::builder().max_decode_depth(depth).build(),
-        );
-        assert!(outcome.is_complete());
-        outcome.findings().to_vec()
-    }
-
     fn window_pack(parent: &str, helper: &str, window: &str) -> String {
         format!(
             r#"
@@ -1903,7 +1903,7 @@ skipReport = true
 mod native_bytes {
     use super::*;
     use rustleaks_core::config::{ConfigError, VirtualResolver};
-    use rustleaks_core::model::{ByteRange, Finding, FindingRange};
+    use rustleaks_core::model::{ByteRange, FindingRange};
     use rustleaks_core::{ScanBudgetKind, ScanTermination};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1933,15 +1933,6 @@ mod native_bytes {
         Engine::builder(config.clone().select_rules(ids).unwrap())
             .build()
             .unwrap()
-    }
-
-    fn scan(engine: &Engine, bytes: &[u8], depth: usize) -> Vec<Finding> {
-        let outcome = engine.scan_fragment(
-            &Fragment::new(bytes),
-            &ScanOptions::builder().max_decode_depth(depth).build(),
-        );
-        assert!(outcome.is_complete());
-        outcome.findings().to_vec()
     }
 
     #[test]

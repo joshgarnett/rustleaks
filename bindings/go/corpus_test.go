@@ -175,8 +175,8 @@ func TestCorpus(t *testing.T) {
 				return
 			}
 			input := []byte(tc.Scan.Input)
-			fromBytes, errBytes := b.engine.ScanBytes(context.Background(), input, opts...)
-			fromString, errString := b.engine.ScanString(context.Background(), string(input), opts...)
+			fromBytes, errBytes := findingsOf(b.engine.ScanBytes(context.Background(), input, opts...))
+			fromString, errString := findingsOf(b.engine.ScanString(context.Background(), string(input), opts...))
 			for _, result := range []struct {
 				method   string
 				findings []Finding

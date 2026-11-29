@@ -51,6 +51,59 @@ the workflows pin `actions/attest` v4.2.2. `release/python/upload.py`
 turns its Sigstore bundles into PyPI's attestation format with the Python
 standard library, without `pypi-attestations` or `sigstore`.
 
+## Pinned tools and downloads
+
+Apart from crates and actions, the build downloads tools and files that are
+pinned by version and by hash, commit or digest. `cargo xtask pins list`
+prints each one with its family, version, source hosts and the file that
+holds the pin. It reads only repository files.
+
+| Family | Pinned in | Update signal |
+| --- | --- | --- |
+| Bazel modules, Rust toolchain | `MODULE.bazel`, `rust-toolchain.toml` | Dependabot and `pins check`. Rust 1.95.0 is also the MSRV, so it stays on purpose |
+| Bazel, Bazelisk, Cargo tools | `.bazelversion`, the setup action, workflows | `pins check` |
+| Node 24 and 26, with their Node-API headers | `MODULE.bazel` | `pins check`, which fails on a newer security release of a pinned line |
+| Go SDK | `MODULE.bazel` | `pins check`, which fails on a newer patch of the pinned line or when the line is no longer supported |
+| CPython 3.12 to 3.15 | `rules_python`, and the aarch64 musl override in `MODULE.bazel` | Follows `rules_python`. Change the override in the same pull request |
+| TypeScript, `@types/node`, `undici-types` | `MODULE.bazel` | `pins check`. `undici-types` stays in the range that the pinned `@types/node` accepts |
+| Alpine 3.21 `libgcc`, `libstdc++`, `libatomic` | `MODULE.bazel` | URLs only |
+| Nightly Rust, container images, Scoop installer, corresponding source inputs | The setup action, workflows, `corresponding_source.rs` | URLs only. They are fixed on purpose |
+| apt packages `musl`, `musl-tools`, `rpm`; runner images | Workflows | Not pinned. They move with the runner image, like the MSVC toolset |
+
+`cargo xtask pins check` sends a HEAD request to every pinned URL and reads
+the public release index of each family. It fails when a URL no longer
+resolves, when nodejs.org marks a newer release of a pinned Node line as a
+security release, or when the pinned Go line has a newer patch or is no
+longer supported. It also fails when an index lists no release of a pinned
+input. Go patch releases carry security fixes as a rule. Other
+newer releases are listed and do not fail the check. The command changes no
+file. The weekly workflow runs it in the "Pinned inputs" job, with read-only
+permissions, and writes the table to the job summary. When that job fails,
+open a `dependencies` issue.
+
+`cargo xtask build-system-check` requires every `http_archive`, `http_file`
+and interpreter override in `MODULE.bazel` to download from a host that a
+family in `crates/xtask/src/pins.rs` covers. A new download source therefore
+also needs a change to the inventory.
+
+Every change to a pin needs maintainer approval first, as [Approval
+boundaries](../../AGENTS.md#approval-boundaries) says for dependencies and
+toolchains. That includes a bump of an existing pin to a newer release of
+the same line, with hashes from the upstream checksum source. It includes a
+new Alpine hash for the current revision of the same package and branch.
+Alpine publishes one when it rebuilds a package and removes the old one;
+Alpine 3.21 has reached end of life, so it is not expected to rebuild these
+packages. It also includes a new pin, a new line, a new source host, and
+crate, Bazel module, action, Rust toolchain and `rules_rust` changes. The
+weekly check only reports; each bump is a reviewed pull request that the
+maintainer approves. The [build maintenance
+skill](../../.agents/skills/rustleaks-build-maintenance/SKILL.md) has the
+refresh procedure.
+
+The Alpine libraries are test-only runtime libraries for the musl Node
+tests. They are not shipped. The musl lanes run them on the Ubuntu musl
+1.2.4 loader.
+
 ## Core dependencies
 
 ### Regex
@@ -212,11 +265,13 @@ does not test its architecture-specific unsafe paths.
 
 ## Unsafe code in rustleaks-ffi
 
-`crates/rustleaks-ffi` is the C ABI that the Go and Python bindings call. A
-C ABI must read caller memory through raw pointers, so this crate is the one
-owned crate that allows unsafe Rust. Detection stays in safe
-`rustleaks-core` code. Allowing unsafe Rust in any other crate needs
-maintainer approval.
+`crates/rustleaks-ffi` is the C ABI that the Go and Python bindings call.
+With its `node` feature, the same crate is the Node-API addon of the Node
+package. A C ABI must read caller memory through raw pointers, and an addon
+must call Node-API functions and be called back by Node, so this crate is
+the one owned crate that allows unsafe Rust. Detection stays in safe
+`rustleaks-core` code. Allowing unsafe Rust in any other crate, or adding a
+dependency for the addon, such as napi-rs, needs maintainer approval.
 
 Rules for the crate:
 
@@ -224,18 +279,38 @@ Rules for the crate:
   relaxed. Its own lint table and its crate root deny
   `unsafe_op_in_unsafe_fn`, `clippy::undocumented_unsafe_blocks` and
   `clippy::missing_safety_doc`. Every unsafe block has a `SAFETY:` comment,
-  and every exported function documents its pointer rules.
-- Exports use edition 2024 `#[unsafe(no_mangle)]`. Every body runs inside
+  and every exported function documents its pointer rules. Every unsafe
+  `Send` or `Sync` implementation explains why its pointer views or handles
+  can be shared between threads.
+- C ABI exports are `unsafe extern "C"` functions marked with edition 2024
+  `#[unsafe(no_mangle)]`. Every body runs inside
   `catch_unwind`, which keeps a panic from aborting the host process, and the
   crate does not compile without `panic = "unwind"`.
-- Unsafe code only checks and reads caller pointers, writes out parameters,
-  turns handles into boxes and back, and marks the lists of views that a
-  handle owns as safe to share between threads. `src/harness.rs` is a safe
+- Outside the `node` module, unsafe code only checks and reads caller
+  pointers, writes out parameters, turns handles into boxes and back, and
+  marks the lists of views that a handle owns as safe to share between
+  threads. It frees only handles that the library made. `src/harness.rs` is a safe
   Rust client of the ABI for the tests and the fuzz target; it marks its
   engine and cancel handle wrappers as safe to share between threads, as the
   ABI allows.
-- It has `publish = false` and adds no dependency: no `libc` and no
-  cbindgen. `include/rustleaks.h` is written by hand, and a unit test checks
+- The `node` module, the addon, uses unsafe code for these things only.
+  It calls the Node-API functions on the thread that Node called it on,
+  and copies bytes out of a typed array and into a new `ArrayBuffer`. It
+  turns job and handle pointers into boxes and back in the callbacks that
+  Node invokes: the native functions, the work and completion callbacks
+  and the finalizers. It pins its own image on macOS and Windows, and on
+  Windows it looks up the Node-API functions in the host process. The work
+  callback on a pool thread calls no Node function, and the part of a job
+  that it gets holds no Node handle and is `Send`. `src/node/pack.rs`,
+  `src/node/options.rs` and the fuzz harness in `src/node/harness.rs` are
+  safe Rust and build without the feature.
+- Only `src/node/sys.rs` declares foreign functions: the Node-API
+  functions, written by hand from `node_api.h` and `js_native_api.h`, and
+  the few system functions of the image pin and the Windows lookup. A
+  Bazel test compares the Node-API declarations with the headers of each
+  pinned Node line.
+- It has `publish = false` and adds no dependency: no `libc`, no cbindgen
+  and no napi-rs. `include/rustleaks.h` is written by hand, and a unit test checks
   its function names, parameter types, constants and struct layouts against
   the Rust code.
 - Its fuzz target and test roots forbid unsafe code, with one exception:
@@ -254,15 +329,25 @@ Rules for the crate:
   `forbid(unsafe_code)` lint and review are the controls; the search
   catches unsafe code added by mistake.
 
-The Go `unsafe`, cgo and `syscall` code and the Python ctypes code under
-`bindings/` are part of the same reviewed boundary. Review them with the
-crate when the ABI changes.
+The Go `unsafe`, cgo and `syscall` code, the Python ctypes code and the
+TypeScript code of the Node package under `bindings/` are part of the same
+reviewed boundary. The TypeScript code checks every option and passes the
+addon only numbers, strings, typed arrays and handles, so no user getter
+or Proxy runs while native code holds a pointer. Review them with the
+crate when the ABI or the addon changes.
 
 The checks: `just security` requires every other owned crate root to forbid
-unsafe code, checks the lints of this crate's root and manifest, and runs
-selected tests of the crate under Miri. The `exports` fuzz target drives
-every export with valid pointers and arbitrary bytes, lengths, keys and
-values. See [Security checks](security-checks.md).
+unsafe code, and checks the lints of this crate's root and manifest. It
+fails when a Rust file other than `src/node/sys.rs` has a foreign block,
+and runs selected tests of the crate under Miri, the Node result packer
+tests among them. The search for foreign blocks reads source text. Every
+`extern` in code counts as one, except `extern crate` and the ABI of a
+function definition, such as `pub unsafe extern "C" fn`, or of a function
+pointer type. The `exports` fuzz target drives every export with valid
+pointers and arbitrary bytes, lengths, keys and values. The `node_options`
+and `node_pack` fuzz targets drive the option slot reader and the result
+packer of the Node module without Node. See [Security
+checks](security-checks.md).
 
 ## Archive codec decision
 

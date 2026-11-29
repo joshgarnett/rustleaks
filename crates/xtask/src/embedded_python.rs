@@ -32,6 +32,24 @@ pub(crate) struct Program {
 }
 
 impl Program {
+    /// Checks that Rust dispatch names match the embedded argument parser.
+    #[cfg(test)]
+    pub(crate) fn assert_subcommands(&self, expected: &[&str]) {
+        let main = self
+            .modules
+            .iter()
+            .find(|(name, _)| name.ends_with("/main.py"))
+            .map(|(_, source)| *source)
+            .unwrap();
+        let pattern = "add_parser('";
+        let parsed = main
+            .match_indices(pattern)
+            .filter_map(|(index, _)| main[index + pattern.len()..].split_once('\''))
+            .map(|(name, _)| name)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(parsed, expected.iter().copied().collect());
+    }
+
     /// Every module of the program, starting with [`SUPPORT`].
     pub(crate) fn sources(&self) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
         std::iter::once(SUPPORT).chain(self.modules.iter().copied())

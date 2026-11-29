@@ -21,7 +21,8 @@ use serde::{Serialize, Serializer};
 /// metadata. Use [`ByteText::as_str`] when valid UTF-8 is required, or
 /// [`ByteText::to_string_lossy`] for presentation only. Use
 /// [`ByteText::from_shared`] when many values hold the same bytes, such as
-/// the commit metadata of every fragment of one commit.
+/// the commit metadata of every fragment of one commit. The findings of a
+/// fragment whose path was built this way share the path bytes too.
 pub struct ByteText(ByteStorage);
 
 enum ByteStorage {
@@ -136,9 +137,10 @@ impl ByteText {
         Self(ByteStorage::Shared(bytes))
     }
 
-    // Internal projections may share immutable context; public Clone remains
+    // Internal projections, and findings that hold the path of their
+    // fragment, may share immutable context; public Clone remains
     // independently owned, including ScanSession snapshots.
-    fn clone_shared(&self) -> Self {
+    pub(crate) fn clone_shared(&self) -> Self {
         match &self.0 {
             ByteStorage::Owned(_) => self.clone(),
             ByteStorage::Shared(bytes) => Self::from_shared(Arc::clone(bytes)),

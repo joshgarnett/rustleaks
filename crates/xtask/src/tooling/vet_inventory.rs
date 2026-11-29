@@ -7,7 +7,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use super::{command_output, sha256_file};
+use super::{command_output, read_toml, sha256_file};
 
 const CORE_PACKAGE: &str = "rustleaks-core";
 type PackageStringSets = BTreeMap<String, BTreeSet<String>>;
@@ -490,12 +490,6 @@ fn parse_audit_delta(
         ));
     }
     Ok((from.to_owned(), to.to_owned()))
-}
-
-fn read_toml(path: &Path) -> Result<toml::Value, String> {
-    let source = fs::read_to_string(path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    toml::from_str(&source).map_err(|error| format!("cannot parse {}: {error}", path.display()))
 }
 
 fn vet_coverage(config: &toml::Value, audits: &toml::Value) -> Result<VetCoverage, String> {

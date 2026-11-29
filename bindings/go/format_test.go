@@ -27,7 +27,7 @@ keywords = ["synth-"]
 func formatFindings(t *testing.T) []Finding {
 	t.Helper()
 	e := newEngine(t, WithConfig([]byte(formatConfig)))
-	findings, err := e.ScanString(context.Background(), "token SYNTH-"+formatMarker+" end\n", WithPath("app.env"))
+	findings, err := findingsOf(e.ScanString(context.Background(), "token SYNTH-"+formatMarker+" end\n", WithPath("app.env")))
 	if err != nil {
 		t.Fatal(err)
 	}

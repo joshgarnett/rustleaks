@@ -9,7 +9,7 @@ repository root with the committed lockfiles unchanged.
 
 | Command | What it does |
 | --- | --- |
-| `just security` | Runs cargo-deny, a fresh RustSec audit, locked cargo-vet policy, exact dependency graphs, the first-party unsafe policy, the cargo-geiger inventory, pinned Miri and the `panic=abort` archive check |
+| `just security` | Runs cargo-deny, a fresh RustSec audit, locked cargo-vet policy, exact dependency graphs, the first-party unsafe policy, the check that only `crates/rustleaks-ffi/src/node/sys.rs` declares foreign functions, the cargo-geiger inventory, pinned Miri and the `panic=abort` archive check |
 | `just fuzz-build` | Builds all nine cargo-fuzz targets from their locked manifests |
 | `just fuzz-smoke` | Runs short AddressSanitizer campaigns on copies of the reviewed seeds |
 | `just fuzz` | Runs private local fuzz campaigns and corpus operations (Unix) |
@@ -46,6 +46,8 @@ All other dependency decisions are bound to `Cargo.lock`.
 | `rustleaks-sources/fuzz` | `git_patch` | Patch parsing, quoting, renames, copies, binary changes, submodules, numbers and line endings |
 | `rustleaks-report/fuzz` | `template` | Template parsing, evaluation, escaping, output limits and repeat rendering |
 | `rustleaks-ffi/fuzz` | `exports` | The C ABI: pointer and length pairs, option keys and values, rule IDs, scan arguments, statuses and views |
+| `rustleaks-ffi/fuzz` | `node_options` | The Node option slots: `NaN`, infinities, negative, fractional and huge values, slot counts, path lengths and the time left |
+| `rustleaks-ffi/fuzz` | `node_pack` | The Node result buffer: its size before writing, the result limit before allocation, and every field read back |
 
 The default cargo-fuzz Clang setup provides AddressSanitizer. Campaigns run
 on Apple Silicon macOS locally and on `ubuntu-24.04` x86-64 in CI. Other
@@ -65,7 +67,7 @@ reproduced as possible state leakage or nondeterminism.
 
 ### Private local fuzz evidence
 
-`just fuzz-smoke` runs all eight targets with these defaults: 16 runs, 20
+`just fuzz-smoke` runs every target with these defaults: 16 runs, 20
 seconds per target, five seconds per input, 2,048 MiB RSS, and input limits of
 4 to 16 KiB. `RUSTLEAKS_FUZZ_RUNS` (at most 1,000,000) and
 `RUSTLEAKS_FUZZ_MAX_TOTAL_TIME` (at most 600) raise the run count and time.
@@ -315,6 +317,7 @@ and 256 entries.
 | Readers and Git | `reader_schedule`, `git_patch`, larger schedules and patches | Bounded reads, parser results, byte accounting |
 | Templates | `template`, report stress driver | Source, action and output limits, complete or structured failure |
 | C ABI | `exports`, seed replay test | Known status for every call, ranges inside the input, views copied before free |
+| Node addon | `node_options`, `node_pack`, seed replay test | Slot rules with the first invalid slot named, result size and limit, every packed field read back |
 
 ## Dependency review
 
@@ -405,7 +408,7 @@ requests run the worktree scan, and the nightly workflow runs both scans.
   and keep the old one, because the Git history scan still finds the value
   at the old line in older commits. Before you remove an entry as stale, run
   both the `git` history scan and the `dir` scan without it.
-- GitHub secret scanning skips only the generated corpora, copied fixtures and
+- GitHub secret scanning skips only the recorded Gitleaks corpora, copied fixtures and
   the default configuration files listed in `.github/secret_scanning.yml`.
   Repository checks require that exact list. Generator source, examples and
   documentation are scanned.
@@ -435,9 +438,9 @@ Untrusted pull request code never runs from `pull_request_target`,
 
 | When | Work |
 | --- | --- |
-| Pull request | `just ci`, the worktree self-scan, `just security` (cargo-deny, RustSec, locked cargo-vet, unsafe inventory, Miri and panic policy), `just fuzz-smoke` (builds and runs the fuzz targets), `just release-dry-run`, dependency review on graph changes, current stable and MSRV, and the native platform lanes. No pull request job gets secrets |
+| Pull request | `just ci`, the worktree self-scan, `just security` (cargo-deny, RustSec, locked cargo-vet, unsafe policy and inventory, foreign declarations, Miri and panic policy), `just fuzz-smoke` (builds and runs the fuzz targets), `just release-dry-run`, dependency review on graph changes, current stable and MSRV, and the native platform lanes. No pull request job gets secrets |
 | Nightly | Longer fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 120 seconds), newest allowed dependency resolution in a checkout that is not committed, and the worktree and history self-scan |
-| Weekly | The CI workflow on its weekly schedule runs every CI job, including `just security` and all native target lanes. `weekly.yml` runs slower fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 600 seconds), which keep the smoke input limits and do not run the deep profile, and a Bazel coverage review, which measures ordinary tests, not fuzz coverage. |
+| Weekly | The CI workflow on its weekly schedule runs every CI job, including `just security` and all native target lanes. `weekly.yml` runs slower fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 600 seconds), which keep the smoke input limits and do not run the deep profile, a Bazel coverage review, which measures ordinary tests, not fuzz coverage, `cargo xtask pins check` (see [Pinned tools and downloads](dependencies.md#pinned-tools-and-downloads)), and the installed [binding package checks](releasing.md#binding-packages), without attestations. |
 | CodeQL and Scorecard | CodeQL runs on every pull request, on each push to `main` and weekly. OpenSSF Scorecard runs on each push to `main` and weekly |
 | Release candidate | A manual dry run without secrets for the exact `main` commit and version. See [Releasing](releasing.md) |
 

@@ -68,19 +68,7 @@ mod tests {
 
     #[test]
     fn listed_subcommands_match_the_argument_parser() {
-        let main = PROGRAM
-            .modules
-            .iter()
-            .find(|(name, _)| name.ends_with("/main.py"))
-            .map(|(_, source)| *source)
-            .unwrap();
-        let pattern = "add_parser('";
-        let parsed = main
-            .match_indices(pattern)
-            .filter_map(|(index, _)| main[index + pattern.len()..].split_once('\''))
-            .map(|(name, _)| name)
-            .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(parsed, SUBCOMMANDS.iter().copied().collect());
+        PROGRAM.assert_subcommands(SUBCOMMANDS);
     }
 
     #[test]

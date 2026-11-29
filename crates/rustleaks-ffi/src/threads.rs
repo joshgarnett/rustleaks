@@ -1,7 +1,7 @@
 //! Threads with a known stack size for engine construction and scans.
 //!
-//! Core compiles a pattern with more than 200 groups on its own thread with
-//! a 32 MiB stack, and every other pattern on the thread that builds the
+//! Core compiles complex patterns on a joined helper thread with a 32 MiB
+//! stack, and other patterns on the thread that builds the
 //! engine or runs the first search. A Go program on musl calls C on threads
 //! with a 128 KiB stack, and other hosts can be as small. A pattern with 200
 //! nested groups needs more than that in an unoptimized build. So the

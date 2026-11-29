@@ -25,6 +25,7 @@ body:
         - Source adapter
         - Report formatting
         - CLI
+        - Go, Python or Node binding and native interface
         - Test data and regression tooling
         - Build or maintenance tooling
         - Documentation

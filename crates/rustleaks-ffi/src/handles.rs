@@ -31,6 +31,8 @@ use crate::threads::{ScanThreads, on_scan_stack};
 pub const DEFAULT_MAX_INPUT_BYTES: u64 = 10_000_000;
 /// Default finding record budget.
 pub const DEFAULT_MAX_FINDING_RECORDS: u64 = 100_000;
+/// The longest path a scan takes, in bytes. An empty path means no path.
+pub use crate::abi::MAX_PATH_BYTES;
 /// Most workers that the default count gives, as in the `rustleaks` command.
 const MAX_DEFAULT_WORKERS: usize = 12;
 /// Estimated search cache bytes that all workers of an engine keep together.
@@ -347,9 +349,12 @@ impl ScanRequest<'_> {
         Ok(detection)
     }
 
-    fn deadline(&self) -> Option<Duration> {
+    /// The deadline, counted from `now`. One too far away to represent is
+    /// no deadline.
+    fn deadline_from(&self, now: Instant) -> Option<Instant> {
         self.has(SCAN_SET_DEADLINE)
             .then(|| Duration::from_nanos(self.deadline_ns))
+            .and_then(|after| now.checked_add(after))
     }
 }
 
@@ -391,9 +396,9 @@ impl ViewList {
 struct RuleEntry {
     id: String,
     description: String,
-    #[expect(dead_code, reason = "owns the bytes that `tag_views` points to")]
+    /// Also owns the bytes that `tag_views` points to.
     tags: Vec<String>,
-    #[expect(dead_code, reason = "owns the bytes that `keyword_views` points to")]
+    /// Also owns the bytes that `keyword_views` points to.
     keywords: Vec<String>,
     tag_views: ViewList,
     keyword_views: ViewList,
@@ -417,6 +422,15 @@ impl RuleEntry {
         }
     }
 
+    fn info(&self) -> RuleInfo<'_> {
+        RuleInfo {
+            id: &self.id,
+            description: &self.description,
+            tags: &self.tags,
+            keywords: &self.keywords,
+        }
+    }
+
     fn view(&self) -> RuleView {
         RuleView {
             id: Bytes::of(self.id.as_bytes()),
@@ -427,6 +441,19 @@ impl RuleEntry {
             keyword_count: self.keyword_views.len(),
         }
     }
+}
+
+/// One rule of an engine, borrowed from the engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RuleInfo<'a> {
+    /// Rule ID.
+    pub id: &'a str,
+    /// Rule description.
+    pub description: &'a str,
+    /// Tags.
+    pub tags: &'a [String],
+    /// Keywords.
+    pub keywords: &'a [String],
 }
 
 /// Search cache bytes for each worker: an equal share of
@@ -457,7 +484,7 @@ pub(crate) struct EngineInner {
 #[derive(Debug)]
 pub(crate) struct ScanJob {
     fragment: Fragment,
-    path: Vec<u8>,
+    path: Arc<Vec<u8>>,
     detection: Detection,
     deadline: Option<Instant>,
     cancel: Option<Arc<CancelFlag>>,
@@ -611,7 +638,25 @@ impl EngineHandle {
     /// `ERROR_PANIC` when the build panics.
     pub fn build(options: &Options) -> Result<Self, FfiError> {
         let copy = options.clone();
-        let inner = Arc::new(on_scan_stack(move || EngineInner::build(&copy))??);
+        let inner = on_scan_stack(move || EngineInner::build(&copy))??;
+        Self::start(inner, options)
+    }
+
+    /// Like [`EngineHandle::build`], but builds the engine on the calling
+    /// thread, which needs a stack as large as the build threads have, 8
+    /// MiB. It does not catch a panic.
+    ///
+    /// # Errors
+    ///
+    /// As for [`EngineHandle::build`], without the panic error.
+    pub fn build_on_current_thread(options: &Options) -> Result<Self, FfiError> {
+        Self::start(EngineInner::build(options)?, options)
+    }
+
+    /// Starts the scan threads unless the options ask for scans on the
+    /// calling thread.
+    fn start(inner: EngineInner, options: &Options) -> Result<Self, FfiError> {
+        let inner = Arc::new(inner);
         let threads = if options.scan_on_caller_thread {
             None
         } else {
@@ -648,6 +693,11 @@ impl EngineHandle {
         self.inner.rules.get(index).map(RuleEntry::view)
     }
 
+    /// The rules that can report findings, in report order.
+    pub fn rules(&self) -> impl ExactSizeIterator<Item = RuleInfo<'_>> {
+        self.inner.rules.iter().map(RuleEntry::info)
+    }
+
     #[cfg(test)]
     pub(crate) fn pooled_scratch(&self) -> usize {
         self.inner
@@ -663,12 +713,14 @@ impl EngineHandle {
     }
 
     /// Scans one input. The input and path are copied once, before the scan
-    /// starts, and the deadline counts from this call.
+    /// starts, and the deadline counts from this call. The findings share
+    /// the one copy of the path.
     ///
     /// # Errors
     ///
-    /// Returns `ERROR_INPUT_TOO_LARGE` when the input is over the limit,
-    /// `ERROR_INVALID_ARGUMENT` for a bad scan argument value, and
+    /// Returns `ERROR_INVALID_ARGUMENT` when the path is longer than
+    /// `MAX_PATH_BYTES`, `ERROR_INPUT_TOO_LARGE` when the input is over the
+    /// limit, `ERROR_INVALID_ARGUMENT` for a bad scan argument value, and
     /// `ERROR_PANIC` when the scan panics.
     pub fn scan(
         &self,
@@ -676,27 +728,63 @@ impl EngineHandle {
         request: &ScanRequest<'_>,
         cancel: Option<Arc<CancelFlag>>,
     ) -> Result<ResultHandle, FfiError> {
-        let deadline = request
-            .deadline()
-            .and_then(|after| Instant::now().checked_add(after));
+        let deadline = request.deadline_from(Instant::now());
+        check_path(request.path)?;
         self.check_input_size(input.len())?;
+        // The arguments are checked before the input is copied.
         let detection = request.apply(self.inner.detection)?;
-        let (file_path, windows_path) = source_paths(request.path, cfg!(windows));
-        let fragment = Fragment::new(input.to_vec()).with_source_paths(
-            file_path,
-            ByteText::default(),
-            windows_path,
-        );
-        let job = ScanJob {
-            fragment,
-            path: request.path.to_vec(),
-            detection,
-            deadline,
-            cancel,
-        };
+        let job = Self::job(input.to_vec(), request.path, detection, cancel, deadline);
         match &self.threads {
             None => Ok(self.inner.run(job)),
             Some(threads) => threads.run(Arc::clone(&self.inner), job),
+        }
+    }
+
+    /// The first step of a scan in two steps, for a caller that runs scans
+    /// on threads of its own. It takes the input without copying it, checks
+    /// its size, applies the scan arguments and fixes the deadline as a
+    /// point in time, so that time spent before [`PreparedScan::run`] counts.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ERROR_INVALID_ARGUMENT` for a path over [`MAX_PATH_BYTES`]
+    /// or a bad scan argument value, and `ERROR_INPUT_TOO_LARGE` when the
+    /// input is over the limit.
+    pub fn prepare_scan(
+        &self,
+        input: Vec<u8>,
+        request: &ScanRequest<'_>,
+        cancel: Option<Arc<CancelFlag>>,
+    ) -> Result<PreparedScan, FfiError> {
+        let deadline = request.deadline_from(Instant::now());
+        check_path(request.path)?;
+        self.check_input_size(input.len())?;
+        let detection = request.apply(self.inner.detection)?;
+        let job = Self::job(input, request.path, detection, cancel, deadline);
+        Ok(PreparedScan {
+            engine: Arc::clone(&self.inner),
+            job,
+        })
+    }
+
+    /// The job of one scan, after the size and argument checks.
+    fn job(
+        input: Vec<u8>,
+        path: &[u8],
+        detection: Detection,
+        cancel: Option<Arc<CancelFlag>>,
+        deadline: Option<Instant>,
+    ) -> ScanJob {
+        let path = Arc::new(path.to_vec());
+        let (file_path, windows_path) = source_paths(&path, cfg!(windows));
+        let fragment =
+            Fragment::new(input).with_source_paths(file_path, ByteText::default(), windows_path);
+        ScanJob {
+            fragment,
+            path,
+            detection,
+            deadline,
+            cancel,
         }
     }
 
@@ -708,6 +796,31 @@ impl EngineHandle {
     pub fn check_input_size(&self, len: usize) -> Result<(), FfiError> {
         check_input_size(len, self.inner.max_input_bytes)
     }
+}
+
+/// Checks a path against [`MAX_PATH_BYTES`].
+///
+/// # Errors
+///
+/// Returns `ERROR_INVALID_ARGUMENT` for a longer path.
+pub fn check_path(path: &[u8]) -> Result<(), FfiError> {
+    check_path_len(path.len())
+}
+
+/// Checks the length of a path against [`MAX_PATH_BYTES`], for a caller
+/// that knows the length before it has the bytes.
+///
+/// # Errors
+///
+/// Returns `ERROR_INVALID_ARGUMENT` for a longer path.
+pub fn check_path_len(len: usize) -> Result<(), FfiError> {
+    if len > MAX_PATH_BYTES {
+        return Err(FfiError::new(
+            ERROR_INVALID_ARGUMENT,
+            format!("the path is {len} bytes, more than the limit of {MAX_PATH_BYTES} bytes"),
+        ));
+    }
+    Ok(())
 }
 
 fn check_input_size(len: usize, max: u64) -> Result<(), FfiError> {
@@ -722,23 +835,60 @@ fn check_input_size(len: usize, max: u64) -> Result<(), FfiError> {
 
 /// Returns the `/`-separated path and, on Windows when the path holds a
 /// `\`, the original path, as `Fragment::with_source_paths` takes them.
-fn source_paths(path: &[u8], windows: bool) -> (ByteText, ByteText) {
+/// Both share `path` when it needs no change.
+fn source_paths(path: &Arc<Vec<u8>>, windows: bool) -> (ByteText, ByteText) {
     if windows && path.contains(&b'\\') {
         let normalized = path
             .iter()
             .map(|byte| if *byte == b'\\' { b'/' } else { *byte })
             .collect::<Vec<_>>();
-        (ByteText::new(normalized), ByteText::new(path.to_vec()))
+        (
+            ByteText::new(normalized),
+            ByteText::from_shared(Arc::clone(path)),
+        )
     } else {
-        (ByteText::new(path.to_vec()), ByteText::default())
+        (ByteText::from_shared(Arc::clone(path)), ByteText::default())
+    }
+}
+
+/// A scan that [`EngineHandle::prepare_scan`] made ready. It owns its input
+/// and a reference to the engine, so it can run on another thread after the
+/// engine handle is gone.
+#[derive(Debug)]
+pub struct PreparedScan {
+    engine: Arc<EngineInner>,
+    job: ScanJob,
+}
+
+impl PreparedScan {
+    /// Runs the scan on the calling thread, which needs an 8 MiB stack, as
+    /// the scan threads have. It does not catch a panic.
+    ///
+    /// When the cancel flag is already set or the deadline has passed, it
+    /// returns a cancelled or deadline result with zero usage and does not
+    /// start the scan.
+    #[must_use]
+    pub fn run(self) -> ResultHandle {
+        if self.job.cancel.as_deref().is_some_and(CancelFlag::is_set) {
+            return ResultHandle::stopped(self.job.path, TERMINATION_CANCELLED);
+        }
+        if self
+            .job
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            return ResultHandle::stopped(self.job.path, TERMINATION_DEADLINE);
+        }
+        self.engine.run(self.job)
     }
 }
 
 /// The outcome behind a `rustleaks_result` handle.
 #[derive(Debug)]
 pub struct ResultHandle {
-    outcome: ScanOutcome,
-    path: Vec<u8>,
+    /// The scan outcome, or `None` for a scan that stopped before it started.
+    outcome: Option<ScanOutcome>,
+    path: Arc<Vec<u8>>,
     termination: i32,
     /// Tag views of every finding, built at the first `finding` call. A C
     /// caller only reaches a result through the pointer of its box, so by
@@ -748,9 +898,20 @@ pub struct ResultHandle {
 }
 
 impl ResultHandle {
-    fn new(outcome: ScanOutcome, path: Vec<u8>, termination: i32) -> Self {
+    fn new(outcome: ScanOutcome, path: Arc<Vec<u8>>, termination: i32) -> Self {
         Self {
-            outcome,
+            outcome: Some(outcome),
+            path,
+            termination,
+            tags: OnceLock::new(),
+        }
+    }
+
+    /// The result of a scan that stopped before it started: no findings
+    /// and zero usage.
+    fn stopped(path: Arc<Vec<u8>>, termination: i32) -> Self {
+        Self {
+            outcome: None,
             path,
             termination,
             tags: OnceLock::new(),
@@ -760,24 +921,27 @@ impl ResultHandle {
     /// How the scan ended and what it used.
     #[must_use]
     pub fn status(&self) -> StatusView {
-        let usage = self.outcome.usage();
         let mut status = StatusView {
             termination: self.termination,
             budget: BUDGET_NONE,
-            decoded_bytes: as_u64(usage.decoded_bytes()),
-            work_units: as_u64(usage.work_units()),
-            finding_records: as_u64(usage.finding_records()),
-            finding_payload_bytes: as_u64(usage.finding_payload_bytes()),
-            collected_spans: as_u64(usage.collected_spans()),
-            normalization_bytes: as_u64(usage.normalization_bytes()),
             ..StatusView::default()
         };
+        let Some(outcome) = &self.outcome else {
+            return status;
+        };
+        let usage = outcome.usage();
+        status.decoded_bytes = as_u64(usage.decoded_bytes());
+        status.work_units = as_u64(usage.work_units());
+        status.finding_records = as_u64(usage.finding_records());
+        status.finding_payload_bytes = as_u64(usage.finding_payload_bytes());
+        status.collected_spans = as_u64(usage.collected_spans());
+        status.normalization_bytes = as_u64(usage.normalization_bytes());
         if let Some(ScanTermination::BudgetExceeded {
             kind,
             limit,
             consumed,
             requested,
-        }) = self.outcome.termination()
+        }) = outcome.termination()
         {
             status.budget = budget_code(*kind);
             status.limit = as_u64(*limit);
@@ -787,20 +951,25 @@ impl ResultHandle {
         status
     }
 
+    /// The findings, in report order. An incomplete scan can have some.
+    #[must_use]
+    pub fn findings(&self) -> &[Finding] {
+        self.outcome.as_ref().map_or(&[], ScanOutcome::findings)
+    }
+
     /// The number of findings.
     #[must_use]
     pub fn count(&self) -> usize {
-        self.outcome.findings().len()
+        self.findings().len()
     }
 
     /// The view of finding `index`. Its pointers are valid while the result
     /// stays at this address, as it does behind a C handle.
     #[must_use]
     pub fn finding(&self, index: usize) -> Option<FindingView> {
-        let finding = self.outcome.findings().get(index)?;
+        let finding = self.findings().get(index)?;
         let tags = self.tags.get_or_init(|| {
-            self.outcome
-                .findings()
+            self.findings()
                 .iter()
                 .map(|finding| ViewList::of(finding.tags().iter().map(ByteText::as_bytes)))
                 .collect()
@@ -859,17 +1028,39 @@ mod tests {
 
     #[test]
     fn windows_paths_keep_the_original_beside_the_slash_form() {
-        let (file, windows) = source_paths(br"config\app.env", true);
+        let backslash = Arc::new(br"config\app.env".to_vec());
+        let (file, windows) = source_paths(&backslash, true);
         assert_eq!(file.as_bytes(), b"config/app.env");
         assert_eq!(windows.as_bytes(), br"config\app.env");
+        assert_eq!(windows.as_bytes().as_ptr(), backslash.as_ptr());
 
-        let (file, windows) = source_paths(b"config/app.env", true);
+        let slash = Arc::new(b"config/app.env".to_vec());
+        let (file, windows) = source_paths(&slash, true);
         assert_eq!(file.as_bytes(), b"config/app.env");
+        assert_eq!(file.as_bytes().as_ptr(), slash.as_ptr());
         assert!(windows.is_empty());
 
-        let (file, windows) = source_paths(br"config\app.env", false);
+        let (file, windows) = source_paths(&backslash, false);
         assert_eq!(file.as_bytes(), br"config\app.env");
+        assert_eq!(file.as_bytes().as_ptr(), backslash.as_ptr());
         assert!(windows.is_empty());
+    }
+
+    #[test]
+    fn path_limit_includes_its_value() {
+        assert_eq!(MAX_PATH_BYTES, 32_768);
+        assert!(check_path(&[]).is_ok());
+        assert!(check_path(&[b'a'; MAX_PATH_BYTES]).is_ok());
+        let error = check_path(&[b'a'; MAX_PATH_BYTES + 1]).unwrap_err();
+        assert_eq!(error.kind(), ERROR_INVALID_ARGUMENT);
+        assert_eq!(
+            error.message(),
+            "the path is 32769 bytes, more than the limit of 32768 bytes"
+        );
+        assert_eq!(
+            check_path_len(MAX_PATH_BYTES + 1).unwrap_err().kind(),
+            ERROR_INVALID_ARGUMENT
+        );
     }
 
     #[test]
@@ -902,6 +1093,146 @@ mod tests {
             options.add_rule_id(b"rule").unwrap();
         }
         assert_eq!(options.add_rule_id(b"rule"), Err(ERROR_INVALID_ARGUMENT));
+    }
+
+    const TOKEN_CONFIG: &[u8] = b"[[rules]]\nid = \"token\"\ndescription = \"A synthetic token\"\nregex = 'TOKEN[0-9]'\nkeywords = [\"token\"]\ntags = [\"synthetic\"]\n";
+
+    fn caller_thread_engine() -> EngineHandle {
+        let mut options = Options::default();
+        options.set_config(TOKEN_CONFIG);
+        options.set_u64(OPTION_MAX_INPUT_BYTES, 64).unwrap();
+        options
+            .set_bool(OPTION_SCAN_ON_CALLER_THREAD, true)
+            .unwrap();
+        EngineHandle::build_on_current_thread(&options).unwrap()
+    }
+
+    fn request(path: &[u8]) -> ScanRequest<'_> {
+        ScanRequest {
+            path,
+            ..ScanRequest::default()
+        }
+    }
+
+    #[test]
+    fn a_prepared_scan_runs_on_another_thread_with_its_own_input() {
+        fn send<T: Send>(value: T) -> T {
+            value
+        }
+        let engine = caller_thread_engine();
+        assert!(engine.threads.is_none());
+        let scan = engine
+            .prepare_scan(b"a TOKEN1 b TOKEN2\n".to_vec(), &request(b"a/b.env"), None)
+            .unwrap();
+        // The scan owns the engine, so it runs after the handle is gone.
+        drop(engine);
+        let scan = send(scan);
+        let result = std::thread::spawn(move || scan.run()).join().unwrap();
+        assert_eq!(result.status().termination, TERMINATION_COMPLETE);
+        let secrets: Vec<&[u8]> = result
+            .findings()
+            .iter()
+            .map(|finding| finding.secret().as_bytes())
+            .collect();
+        assert_eq!(secrets, [b"TOKEN1", b"TOKEN2"]);
+        assert_eq!(result.count(), 2);
+        assert_eq!(result.finding(1).unwrap().path.len, b"a/b.env".len());
+    }
+
+    #[test]
+    fn prepare_checks_the_size_and_the_arguments() {
+        let engine = caller_thread_engine();
+        assert!(
+            engine
+                .prepare_scan(vec![b'x'; 64], &request(b""), None)
+                .is_ok()
+        );
+        let error = engine
+            .prepare_scan(vec![b'x'; 65], &request(b""), None)
+            .unwrap_err();
+        assert_eq!(error.kind(), ERROR_INPUT_TOO_LARGE);
+        let bad = ScanRequest {
+            overrides: SCAN_SET_BASE64_MODE,
+            base64_mode: 7,
+            ..ScanRequest::default()
+        };
+        let error = engine.prepare_scan(Vec::new(), &bad, None).unwrap_err();
+        assert_eq!(error.kind(), ERROR_INVALID_ARGUMENT);
+        let path = vec![b'p'; MAX_PATH_BYTES];
+        assert!(
+            engine
+                .prepare_scan(Vec::new(), &request(&path), None)
+                .is_ok()
+        );
+        let path = vec![b'p'; MAX_PATH_BYTES + 1];
+        let error = engine
+            .prepare_scan(vec![b'x'; 65], &request(&path), None)
+            .unwrap_err();
+        // The path is checked before the size.
+        assert_eq!(error.kind(), ERROR_INVALID_ARGUMENT);
+        assert_eq!(
+            error.message(),
+            "the path is 32769 bytes, more than the limit of 32768 bytes"
+        );
+    }
+
+    #[test]
+    fn a_set_flag_or_a_passed_deadline_stops_a_prepared_scan_before_it_starts() {
+        let engine = caller_thread_engine();
+        let flag = Arc::new(CancelFlag::default());
+        let scan = engine
+            .prepare_scan(b"TOKEN1".to_vec(), &request(b""), Some(Arc::clone(&flag)))
+            .unwrap();
+        flag.set();
+        let result = scan.run();
+        let stopped = |termination| StatusView {
+            termination,
+            ..StatusView::default()
+        };
+        assert_eq!(result.status(), stopped(TERMINATION_CANCELLED));
+        assert!(result.findings().is_empty());
+        assert!(result.finding(0).is_none());
+
+        // A deadline of 0 has passed by the time the scan runs: the clock
+        // is monotonic and the deadline was fixed at prepare.
+        let expired = ScanRequest {
+            overrides: SCAN_SET_DEADLINE,
+            deadline_ns: 0,
+            ..ScanRequest::default()
+        };
+        let result = engine
+            .prepare_scan(b"TOKEN1".to_vec(), &expired, None)
+            .unwrap()
+            .run();
+        assert_eq!(result.status(), stopped(TERMINATION_DEADLINE));
+
+        // A flag that is not set and a far deadline let the scan run.
+        let far = ScanRequest {
+            overrides: SCAN_SET_DEADLINE,
+            deadline_ns: u64::MAX,
+            ..ScanRequest::default()
+        };
+        let flag = Some(Arc::new(CancelFlag::default()));
+        let result = engine
+            .prepare_scan(b"TOKEN1".to_vec(), &far, flag)
+            .unwrap()
+            .run();
+        assert_eq!(result.status().termination, TERMINATION_COMPLETE);
+        assert_eq!(result.count(), 1);
+    }
+
+    #[test]
+    fn rules_borrow_every_reporting_rule_in_report_order() {
+        let engine = caller_thread_engine();
+        let rules: Vec<RuleInfo<'_>> = engine.rules().collect();
+        assert_eq!(rules.len(), engine.rule_count());
+        assert_eq!(rules[0].id, "token");
+        assert_eq!(rules[0].description, "A synthetic token");
+        assert_eq!(rules[0].tags, ["synthetic"]);
+        assert_eq!(rules[0].keywords, ["token"]);
+        let view = engine.rule(0).unwrap();
+        assert_eq!(view.id.len, rules[0].id.len());
+        assert_eq!(view.tag_count, rules[0].tags.len());
     }
 
     #[test]

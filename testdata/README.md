@@ -9,7 +9,7 @@ contributors. For how to run and add tests, see
 | Path | Contents | Read by |
 | --- | --- | --- |
 | `allowlist-corpus/` | Allowlist methods and allowlist decisions during detection | `//crates/rustleaks-core:allowlist_test` |
-| `bindings/` | Contract cases for the C ABI and the Go and Python bindings, written by hand | `//crates/rustleaks-ffi:contract_test` and the binding tests |
+| `bindings/` | Contract cases for the C ABI and the Go, Python and Node bindings, written by hand | `//crates/rustleaks-ffi:contract_test`, `bindings/go/corpus_test.go`, `bindings/python/tests/corpus_test.py` and `bindings/node/tests/corpus_test.cjs` (`//bindings/node:corpus_test`) |
 | `cli-corpus/` | Recorded CLI cases | `//crates/xtask:cli_regression_test` |
 | `composite-corpus/` | Required (composite) rules, generic rule suppression and redaction | `//crates/rustleaks-core:composite_corpus_test`, `//crates/rustleaks-core:rustleaks_core_unit_test` |
 | `config-corpus/` | Configuration loading, extension and validation errors | `//crates/rustleaks-core:config_test` |
@@ -86,10 +86,13 @@ them say which Rustleaks error they expect instead.
   credential.
 - Do not change the bytes, file modes or the symlink of copied fixtures.
 
-The corpora and fixtures contain secret-shaped test values. `.rustleaks.toml`
-allowlists them for the repository self-scan, and
-`.github/secret_scanning.yml` excludes them from GitHub secret scanning. Do
-not paste decoded values into issues or logs.
+The corpora and fixtures contain secret-shaped test values. The recorded
+Gitleaks corpora and copied fixtures have path exclusions in
+[the self-scan policy](../.rustleaks.toml) and
+[the GitHub scanning policy](../.github/secret_scanning.yml). Other test
+data, including the quality and binding corpora, stays in scope unless a
+reviewed per-finding exception applies. Do not paste decoded values into
+issues or logs.
 
 ## Generated files
 
@@ -99,7 +102,7 @@ Do not edit generated files by hand. Regenerate them with these commands:
 | --- | --- |
 | `quality-corpus/cases-v1.json` | `bazelisk run //crates/rustleaks-eval:rustleaks_quality -- generate` |
 | `quality-corpus/baseline-v1.json` | `bazelisk run //crates/rustleaks-eval:rustleaks_quality -- baseline` |
-| `public-api/rustleaks-core.txt` | `cargo +nightly-2026-08-21 public-api -p rustleaks-core -sss --color never`, with `cargo-public-api` 0.52.0 |
+| `public-api/rustleaks-core.txt` | See [API snapshot regeneration](public-api/README.md) |
 
 The quality tool also accepts `check` and `check-baseline`. `just quality-eval`
 prints the current quality report. `cargo xtask public-api-check` compares

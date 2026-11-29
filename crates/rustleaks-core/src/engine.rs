@@ -3027,7 +3027,7 @@ impl Engine {
             )
             .match_text(trimmed)
             .secret(secret)
-            .file(fragment.file_path().as_bytes())
+            .file(fragment.file_path().clone_shared())
             .symlink_file(fragment.symlink_file().as_bytes())
             .commit(fragment.commit().as_bytes())
             .entropy(entropy_to_f32(
@@ -4538,7 +4538,7 @@ fn path_finding(fragment: &Fragment, rule: &CompiledRule) -> Option<Finding> {
         .description(rule.description.as_str())
         .location(Location::from_parts_unchecked(0, 0, 0, 0))
         .match_text(matched)
-        .file(fragment.file_path().as_bytes())
+        .file(fragment.file_path().clone_shared())
         .symlink_file(fragment.symlink_file().as_bytes())
         .commit(fragment.commit().as_bytes())
         .tags(rule.tags.iter().map(String::as_str));

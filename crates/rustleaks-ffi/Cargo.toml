@@ -5,10 +5,17 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "Private C ABI over rustleaks-core for the Go and Python bindings"
+description = "Private C ABI over rustleaks-core for the Go and Python bindings, and the Node-API addon of the Node package"
 
 [lib]
 crate-type = ["rlib", "staticlib", "cdylib"]
+
+[features]
+# The Node-API addon of the Node.js package. It only adds code.
+node = []
+# Test-only hooks in the Node addon that make a callback panic. Only the
+# test addon target turns it on.
+node-test-hooks = ["node"]
 
 [dependencies]
 rustleaks-core = { path = "../rustleaks-core", version = "=0.3.0-alpha.2" }

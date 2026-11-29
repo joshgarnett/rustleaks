@@ -192,7 +192,7 @@ pub(crate) fn qualify() -> Result<(), String> {
 mod tests {
     use std::fs;
     use std::thread;
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::time::Duration;
 
     use super::{
         PUBLIC_API_TOOLCHAIN, composite_test_executable_from_messages, public_api_command,
@@ -253,15 +253,8 @@ mod tests {
 
     #[test]
     fn resource_launcher_kills_and_reaps_its_selected_test_body() {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "rustleaks-xtask-timeout-{}-{nonce}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&root).unwrap();
+        let directory = crate::tooling::ScopedTempDir::new("xtask-timeout").unwrap();
+        let root = directory.path.clone();
         let heartbeat = root.join("heartbeat");
         let result = run_resource_test(
             &std::env::current_exe().unwrap(),
@@ -283,7 +276,6 @@ mod tests {
         );
         #[cfg(unix)]
         assert_process_was_reaped(&fs::read(root.join("pid")).unwrap());
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

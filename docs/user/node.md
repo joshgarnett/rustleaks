@@ -1,0 +1,675 @@
+# Using Rustleaks from Node.js
+
+This guide is for JavaScript and TypeScript developers who want to scan
+text or bytes for secrets inside their own Node.js program. The `rustleaks`
+npm package runs the same engine and the same built-in rules as the
+`rustleaks` command, in your process, through a native addon written in
+Rust. It scans data that you give it; it does not read files, run Git or
+write reports. It does not install the `rustleaks` command; [Getting
+started](getting-started.md) shows how to install that.
+
+The package has a pre-release API that can still change. Pin
+the version you install.
+
+## Requirements
+
+- Node.js 24 or later. The package is tested with Node 24 and 26. On an
+  older Node, importing the package works and `createEngine()` rejects
+  with a `LibraryError`; see [Troubleshooting](#troubleshooting).
+- One of eight systems. npm installs the addon for your system from one
+  platform package, an optional dependency of `rustleaks`:
+
+| System | Platform package |
+| --- | --- |
+| Linux x86_64 or ARM64 with glibc | `@rustleaks/binding-linux-x64-gnu`, `@rustleaks/binding-linux-arm64-gnu` |
+| Linux x86_64 or ARM64 with musl, such as Alpine | `@rustleaks/binding-linux-x64-musl`, `@rustleaks/binding-linux-arm64-musl` |
+| macOS on Intel or Apple silicon | `@rustleaks/binding-darwin-x64`, `@rustleaks/binding-darwin-arm64` |
+| Windows x86_64 or ARM64 | `@rustleaks/binding-win32-x64-msvc`, `@rustleaks/binding-win32-arm64-msvc` |
+
+npm downloads the root and selected platform packages. No install script
+downloads or compiles the addon, and `--ignore-scripts` changes nothing.
+The package has no other dependencies.
+
+Bun, Deno and Electron are not tested. The package does not refuse them,
+but nothing checks that it works there.
+
+## Install
+
+Pre-releases are published under the npm dist-tag `next`, so `latest` never
+moves to a pre-release:
+
+```sh
+npm install rustleaks@next
+```
+
+Pin the exact version in your `package.json`, because there is no stable
+release yet:
+
+```sh
+npm install --save-exact rustleaks@0.3.0-alpha.2
+```
+
+With pnpm or Yarn: `pnpm add rustleaks@0.3.0-alpha.2` or
+`yarn add rustleaks@0.3.0-alpha.2`. Only npm is tested.
+Do not install with `--omit=optional`, `--no-optional` or
+`--ignore-optional`: those leave the addon out.
+
+<!-- npm-readme: skip -->
+To build the package from a checkout of this repository, build the
+package and the addon with Bazel:
+
+```sh
+bazelisk build //bindings/node:package //crates/rustleaks-ffi:rustleaks_node_addon
+```
+
+`bazel-bin/bindings/node/package/` then holds the files of the `rustleaks`
+package. The package tests load the addon from Bazel's output; see
+[Testing](../dev/testing.md).
+<!-- npm-readme: end skip -->
+
+## A first scan
+
+`createEngine()` with no options loads every [built-in
+rule](built-in-rules.md). Building an engine prepares rule matchers and indexes, so build
+it once and reuse it for many scans.
+
+```js
+import assert from "node:assert/strict";
+
+import { createEngine } from "rustleaks";
+
+// A synthetic key, split so that this file holds no complete key.
+const key = "AKIA" + "LALEMEL33243OLIB";
+
+await using engine = await createEngine();
+const { findings } = await engine.scanText(`aws_key = "${key}"\n`, { path: "config/app.env" });
+
+const [finding] = findings;
+assert.equal(finding.ruleId, "aws-access-token");
+assert.equal(finding.secret, key);
+assert.equal(finding.startLine, 1);
+assert.equal(finding.path, "config/app.env");
+console.log(finding); // Shows the rule and the position, not the secret.
+```
+
+A scan resolves with `{ findings, usage }`. `findings` is an array in report
+order. An empty array means that the whole input was scanned and nothing
+was found. A scan that stops early rejects instead; see [Errors](#errors).
+`usage` tells what the scan used, in the units of the
+[budgets](#budgets-timeouts-and-cancellation).
+
+`await using` closes the engine at the end of the block. Without it, call
+`await engine.close()` in a `finally` block.
+
+The package is CommonJS, so `require` works too, and `import` gets every
+export by name:
+
+```js
+const { createEngine } = require("rustleaks");
+
+async function main() {
+  const engine = await createEngine();
+  try {
+    const { findings } = await engine.scanBytes(Buffer.from("nothing to see\n"));
+    console.log(findings.length);
+  } finally {
+    await engine.close();
+  }
+}
+
+main();
+```
+
+## Scanning files and folders
+
+The package scans text and bytes, so your program reads the files. Read
+them as bytes, pass the file name as `path`, so that path rules and path
+allowlists apply, and scan several files at once, because scans run on
+Node's thread pool.
+
+```js
+import { mkdtemp, open, readdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { createEngine } from "rustleaks";
+
+/** The findings of one file, or undefined when it is too large. */
+async function scanFile(engine, path) {
+  const file = await open(path, "r");
+  try {
+    if ((await file.stat()).size > engine.maxInputBytes) {
+      return undefined;
+    }
+    const data = await file.readFile();
+    return (await engine.scanBytes(data, { path, timeoutMs: 30_000 })).findings;
+  } finally {
+    await file.close();
+  }
+}
+
+const folder = await mkdtemp(join(tmpdir(), "scan-"));
+await writeFile(join(folder, "app.env"), `aws_key = "${"AKIA" + "LALEMEL33243OLIB"}"\n`);
+
+await using engine = await createEngine();
+for (const name of (await readdir(folder)).sort()) {
+  const findings = await scanFile(engine, join(folder, name));
+  if (findings === undefined) {
+    console.log(name, "is too large to scan");
+    continue;
+  }
+  for (const finding of findings) {
+    console.log(name, finding.startLine, finding.ruleId);
+  }
+}
+```
+
+A file longer than `engine.maxInputBytes`, 10,000,000 bytes by default,
+cannot be scanned whole. Raise the limit with `maxInputBytes`, up to
+`Infinity`, if your program can hold such files in memory, or scan them
+with the `rustleaks` command, which reads large files in parts. A file that
+grows between the size check and the read rejects with
+`InputTooLargeError`. The command also opens archives, scans Git history and
+writes reports; this package does none of that.
+
+A file name that is not valid UTF-8 can be passed as bytes: `path` also
+takes a `Uint8Array`.
+
+[`scan_tree.mjs`](../../bindings/node/examples/scan_tree.mjs) is a complete
+program built on this recipe. It skips `.git` folders, scans as many files
+at once as the engine has workers and reports each file it cannot scan.
+
+## Choosing rules
+
+| Option | Rules |
+| --- | --- |
+| Nothing | Every built-in rule. |
+| `rules: ["aws-access-token", "github-pat"]` | Only the named rules, like `--enable-rule`. An unknown ID rejects with `ConfigError` with `kind` `"ruleSelection"`. An empty array rejects with `RangeError`. |
+| `config: toml` | The rules in your TOML configuration, in the format described in [Configuration](configuration.md). They replace the built-in rules. |
+| `config: toml` with `[extend] useDefault = true` | The built-in rules and your rules. |
+
+`config` takes a string or UTF-8 bytes in a `Uint8Array`. A configuration
+with `[extend] path = "..."` rejects with `ConfigError`, because the
+package reads no files. Read the base file yourself and pass its text, or
+use `useDefault = true`.
+
+```js
+import assert from "node:assert/strict";
+
+import { createEngine } from "rustleaks";
+
+const config = `
+[extend]
+useDefault = true
+
+[[rules]]
+id = "example-marker"
+description = "An example rule"
+regex = '''MARK-([A-Z]{4})'''
+secretGroup = 1
+keywords = ["mark-"]
+`;
+
+await using engine = await createEngine({ config, rules: ["example-marker"] });
+console.log(engine.rules.map((rule) => rule.id));
+const { findings } = await engine.scanText("token: MARK-ABCD\n");
+assert.deepEqual(
+  findings.map((finding) => finding.secret),
+  ["ABCD"],
+);
+```
+
+`engine.rules` lists the rules that can report findings, in report order,
+with `id`, `description`, `tags` and `keywords`.
+
+## Options and defaults
+
+Every engine option is a key of the object given to `createEngine`. An
+option that is left out, or `undefined`, keeps its default. `null`, an
+unknown key, a value of the wrong type and a number out of range reject,
+with an error that names the option. Only the object's own properties are
+read, each once, so a key inherited from a prototype is ignored. Getters
+and Proxies work.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `config` | The built-in rules | A TOML configuration; see [Choosing rules](#choosing-rules). |
+| `rules` | Every rule | The rule IDs to use, 1 to 4,096 of them. |
+| `workers` | One per CPU, up to the thread pool size and at most 12 | How many scans of the engine run at once, from 1 to the smaller of 256 and Node's thread pool size. See [Threads and the thread pool](#threads-and-the-thread-pool). |
+| `maxInputBytes` | 10,000,000 | The largest input, in bytes, inclusive. A longer input rejects with `InputTooLargeError`; it is never skipped. `Infinity` turns the limit off. |
+| `maxResultBytes` | 67,108,864 (64 MiB) | The largest result buffer, at least 160 bytes. The findings of a scan cross from the addon in one buffer, and the limit covers the whole buffer with its 160-byte header; a larger one rejects with `ResultTooLargeError`. A value below 160 rejects with `RangeError`. |
+| `maxQueuedBytes` | 67,108,864 (64 MiB) | The most bytes that byte scans waiting for a worker may hold. A byte scan that would go over rejects with `BusyError`. |
+| `budget` | 100,000 finding records | Limits for each scan. See [Budgets, timeouts and cancellation](#budgets-timeouts-and-cancellation). |
+| `allowComments` | `true` | Whether a `rustleaks:allow` or `gitleaks:allow` comment on a line hides its findings. |
+| `decodeDepth` | 0 | How many levels of base64, hex, percent and Unicode escapes to decode. 0 does not decode. |
+| `base64Mode` | `"compatible"` | `"compatible"` or `"extended"`, as `--base64-mode` in the [command reference](cli-reference.md). |
+| `redaction` | 0 | The percent of each secret to hide, from 0 to 100. See [Logging findings safely](#logging-findings-safely). |
+
+Numbers are whole numbers. A limit is a whole number from 0 to
+`Number.MAX_SAFE_INTEGER`, or `Infinity` for no limit.
+
+Each scan takes these options:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `path` | No path | The path that path rules and path allowlists test, as a string or a `Uint8Array`, at most 32,768 bytes. |
+| `signal` | None | An `AbortSignal` that cancels the scan. |
+| `timeoutMs` | No timeout | Milliseconds from the call, from 1 to 2,147,483,647. 0 rejects, because other Node APIs use 0 for no timeout. |
+| `allowComments`, `decodeDepth`, `base64Mode`, `redaction`, `budget` | The engine's value | Override the engine's option for this scan. A `budget` overrides the engine's budget field by field. |
+
+None of these is a limit on the memory of the process. Each engine and
+each scan in flight holds its own input, findings and result, and many
+engines or many scans at once use memory for each.
+
+Three defaults differ from the `rustleaks` command:
+
+- The command decodes 5 levels. The package decodes none unless you set
+  `decodeDepth: 5`.
+- An input longer than 10,000,000 bytes rejects with `InputTooLargeError`.
+  The command reads large files in parts and has no such limit.
+- A scan stops with `BudgetExceededError` after 100,000 finding records.
+  The command sets no finding record limit.
+
+Allow comments are honored, as in the command. Anyone who can write the
+scanned content can hide a secret with one. When you scan content that
+other people write, such as uploads or messages, set `allowComments:
+false`; see [Scanning content that other people
+write](#scanning-content-that-other-people-write).
+
+```js
+import assert from "node:assert/strict";
+
+import { createEngine } from "rustleaks";
+
+const config = `
+[[rules]]
+id = "example-marker"
+regex = '''MARK-([A-Z]{4})'''
+secretGroup = 1
+keywords = ["mark-"]
+`;
+
+await using engine = await createEngine({ config, allowComments: false });
+const line = "token: MARK-ABCD  # rustleaks:allow\n";
+assert.equal((await engine.scanText(line)).findings.length, 1);
+assert.deepEqual((await engine.scanText(line, { allowComments: true })).findings, []);
+const [finding] = (await engine.scanText("token: MARK-ABCD\n", { redaction: 100 })).findings;
+assert.equal(finding.secret, "REDACTED");
+```
+
+## Text, bytes and offsets
+
+`scanText` takes a string and scans it as UTF-8. `scanBytes` takes a
+`Uint8Array`, which includes a `Buffer`, and copies it before it returns,
+so changing the array afterwards does not change the scan. A view on a
+detached, shared or resizable buffer rejects with `TypeError`.
+
+Strings must be well formed. Node replaces a lone surrogate, such as
+`"\ud800"`, with U+FFFD when it encodes a string, which would change the
+offsets and could hide a match. So a lone surrogate in the text of
+`scanText`, a `path`, a `config` or a rule ID rejects with
+`TextEncodingError`. The error has the `field` and the `index`, not the
+text.
+
+Every offset and column counts bytes of the scanned input. For text, that is
+UTF-8 bytes, not characters:
+
+```js
+import assert from "node:assert/strict";
+
+import { createEngine } from "rustleaks";
+
+const config = `
+[[rules]]
+id = "example-marker"
+regex = '''MARK-([A-Z]{4})'''
+secretGroup = 1
+keywords = ["mark-"]
+`;
+
+await using engine = await createEngine({ config });
+const text = "é MARK-ABCD";
+const [finding] = (await engine.scanText(text)).findings;
+// "é" takes two bytes in UTF-8.
+assert.deepEqual(finding.secretRange, [8, 12]);
+const [start, end] = finding.secretRange;
+assert.equal(Buffer.from(text).subarray(start, end).toString(), "ABCD");
+```
+
+The input limit applies to the UTF-8 length, which `scanText` measures when
+it is called. A text scan that waits for a worker keeps your string and
+encodes it when it starts.
+
+`path` is the path that path rules and path allowlists test. A string is
+the path as UTF-8. A `Uint8Array` is the path as bytes, for a file name that
+is not valid UTF-8. An empty string or an empty array is the same as no
+path. Each finding's `path` is your string, or for bytes one copy of them
+made when the scan was called, which every finding of the result shares.
+On Windows, rule path patterns test a path with `\` separators both as
+given and with `/` separators.
+
+## Findings
+
+| Field | Meaning |
+| --- | --- |
+| `ruleId`, `description`, `tags` | The rule that matched. Findings in decoded text also have `decoded:NAME` and `decode-depth:N` tags. |
+| `secret`, `match`, `line` | Strings: the secret, the text that the rule matched, and the line that holds the match, decoded from UTF-8 with invalid bytes replaced by U+FFFD. |
+| `secretBytes()`, `matchBytes()`, `lineBytes()` | The exact bytes of the same three, in a new `Uint8Array` on each call. |
+| `startLine`, `endLine`, `startColumn`, `endColumn` | The same values as the report fields of the command. See [Line and column numbers](reports.md#line-and-column-numbers). |
+| `secretRange`, `matchRange` | `[start, end]` byte offsets into the input, from `start` up to but not including `end`, so `subarray(start, end)` gives the bytes; or `null` when no exact range exists, as for decoded text. |
+| `entropy` | The Shannon entropy of the secret. |
+| `path` | The `path` given to the scan, or `undefined`. |
+
+Lines count from 1. Columns count bytes from 1 on the first line of the
+input, and are 1 higher on every later line, as in the command's reports. A
+finding of a rule that has only a `path` pattern, such as `pkcs12-file`, has
+line and column 0 and no ranges. Use the ranges, not the columns, to find
+the secret in the input. On every line after the first, `line` starts with
+the line break that ends the line before it, as in `"\nsecond = ..."`.
+
+Findings are frozen. Findings on one long line share its bytes, so many
+findings on one large line do not copy it many times.
+
+## Errors
+
+Every method that returns a Promise rejects, and never throws. Wrong
+argument types reject with `TypeError` and bad values with `RangeError`.
+Every other error of the package is a subclass of `RustleaksError`, with a
+`code` that starts with `ERR_RUSTLEAKS_`:
+
+| Error | `code` | When |
+| --- | --- | --- |
+| `ConfigError` | `ERR_RUSTLEAKS_CONFIG` | The configuration does not load (`kind` `"config"`), or a selected rule does not exist or there are more than 4,096 rule IDs (`kind` `"ruleSelection"`). The message can quote configuration text. |
+| `InputTooLargeError` | `ERR_RUSTLEAKS_INPUT_TOO_LARGE` | The input is longer than `maxInputBytes`. It has `size` and `limit`. |
+| `ResultTooLargeError` | `ERR_RUSTLEAKS_RESULT_TOO_LARGE` | The findings need a result larger than `maxResultBytes`. It has `limit` and `usage`. |
+| `BusyError` | `ERR_RUSTLEAKS_BUSY` | Every worker is busy, and the waiting byte scans would hold more than `maxQueuedBytes`. |
+| `ClosedError` | `ERR_RUSTLEAKS_CLOSED` | The engine is closed. |
+| `TextEncodingError` | `ERR_RUSTLEAKS_TEXT_ENCODING` | A string with a lone surrogate. It has `field` (`"input"`, `"path"`, `"config"` or `"rules[N]"`) and `index`. |
+| `LibraryError` | `ERR_RUSTLEAKS_LIBRARY` | The addon cannot be used, or failed inside. `kind` is `"packageMissing"`, `"unsupportedPlatform"`, `"load"` or `"version"` (see [Troubleshooting](#troubleshooting)), `"engine"` (a failure outside the configuration, such as an allocation) or `"panic"` (the addon caught an internal error; the engine stays usable). |
+| `IncompleteScanError` | `ERR_RUSTLEAKS_INCOMPLETE` | The scan stopped early. Its subclasses are `ScanCancelledError`, `ScanTimeoutError` and `BudgetExceededError`. |
+| `ScanCancelledError` | `ERR_RUSTLEAKS_CANCELLED` | The scan's `signal` was aborted. Its `name` is `"AbortError"` and its `cause` is `signal.reason`. |
+| `ScanTimeoutError` | `ERR_RUSTLEAKS_TIMEOUT` | The scan's `timeoutMs` passed. Its `name` is `"TimeoutError"`. |
+| `BudgetExceededError` | `ERR_RUSTLEAKS_BUDGET` | A budget ran out. It has `budget`, `limit`, `consumed` and `requested`. |
+
+An `IncompleteScanError` has `termination` (`"cancelled"`, `"timeout"`,
+`"budget"` or `"other"`) and `usage`. A scan that stops early returns no
+findings, because they would not be a full result. A scan that was stopped
+before it reached the engine, for example while it waited for a worker,
+has a `usage` of all zeros.
+
+`isRustleaksError(value)` tells whether a value is an error of this
+package. Prefer it to `instanceof` where a test runner or a bundle can load
+two copies of the package: each copy has its own classes, so `instanceof`
+with the classes of one copy is false for the errors of the other.
+
+No error message holds scanned input.
+
+## Budgets, timeouts and cancellation
+
+A `budget` limits one scan. Each field is a whole number, `Infinity`, or
+`undefined` to keep the value that applies already:
+
+- `decodedBytes`: bytes produced by decoding.
+- `workUnits`: an internal count of detection steps. It has no fixed time
+  cost, and the count for the same input can change between releases.
+- `findingRecords`: finding records, 100,000 by default. The engine counts
+  a record before its last filters, so a scan can stop at this limit with
+  fewer findings than the limit.
+- `findingPayloadBytes`: cumulative finding field lengths, counting each source
+  line in full even when findings share its storage.
+- `collectedSpans`: candidate matches. Any limit here, even a large one,
+  turns off the literal-anchored search that the engine uses for some rules
+  with keywords, so those rules search more of the input and scans can take
+  longer.
+- `normalizationBytes`: bytes produced by text normalization.
+
+A budget on the engine applies to every scan, and a budget given to a scan
+overrides it field by field. See [Budgets and
+cancellation](library.md#budgets-and-cancellation) for what the engine
+counts.
+
+`timeoutMs` counts from the call. It covers the wait for a worker of the
+engine, the wait for a thread of Node's pool and the scan itself. When it
+passes, the scan rejects with `ScanTimeoutError`. A scan whose timeout
+passes while it waits for a worker never starts. A scan that waits for a
+pool thread cannot leave the pool's queue, so it rejects when a thread
+picks it up. For input that other people control, follow the
+[untrusted-input guidance](#scanning-content-that-other-people-write).
+
+`signal` cancels a scan that waits or runs. An `AbortController` or
+`AbortSignal.timeout(ms)` gives one; one signal can cancel many scans, even
+when another listener on it stops the abort event. A signal that is already
+aborted rejects at once.
+
+```js
+import { createEngine, ScanCancelledError } from "rustleaks";
+
+await using engine = await createEngine({ maxInputBytes: Infinity });
+const controller = new AbortController();
+const scan = engine.scanText("password = x\n".repeat(1_000_000), { signal: controller.signal });
+controller.abort(new Error("no longer needed"));
+try {
+  await scan;
+} catch (error) {
+  if (!(error instanceof ScanCancelledError)) throw error;
+  console.log("stopped:", error.cause.message);
+}
+```
+
+Cancellation is not immediate. A running scan stops at the engine's next
+check, so it can stop after the deadline, and one pattern search cannot be
+interrupted. A scan that completes before that check returns its findings,
+even if the signal fired or the timeout passed after the engine's last
+check.
+
+## Threads and the thread pool
+
+Scans and engine builds run on Node's own thread pool, the libuv pool that
+also serves file system, DNS lookup, crypto and zlib work, not on the
+JavaScript thread. Many scans can be in flight at once. Core may start and
+join a helper thread to compile a complex regular expression; see
+[Regex compilation](../dev/engine-internals.md#regex-compilation-and-caches).
+
+An engine runs at most `engine.workers` scans at a time. Other scans of the
+engine wait in the order of the calls. A waiting byte scan holds its copy
+of the input; those copies are bounded by `maxQueuedBytes`, and a byte scan
+that would go over rejects with `BusyError`. So a byte input larger than
+`maxQueuedBytes` can start when a worker is free but can never wait. A
+waiting text scan keeps your string and is not counted.
+
+The pool has 4 threads unless the `UV_THREADPOOL_SIZE` environment variable
+sets another size, from 1 to 1,024, before the pool starts. Set it when you
+start Node, as in `UV_THREADPOOL_SIZE=8 node server.js`. The default worker
+count is one per CPU that the process may use, up to the pool size and at
+most 12. An explicit `workers` value above 256 or above the pool size
+rejects with `RangeError`.
+
+The worker limit is per engine. A scan that has a worker can still wait for
+a pool thread, behind other engines and behind your program's file reads,
+and that wait counts against its timeout. While every pool thread scans,
+file reads and DNS lookups wait for one too. If your program does much
+file or network work while it scans, give the engine fewer workers than
+the pool has threads, or raise `UV_THREADPOOL_SIZE`.
+
+An engine belongs to the thread that created it. Create an engine in each
+Worker thread that scans; engines, results and findings cannot be sent to
+another thread.
+
+## Closing and exit
+
+`close()` stops new scans, rejects the scans that wait for a worker with
+`ClosedError`, waits for the scans that are running, and frees the engine.
+It does not cancel running scans. The engine is marked closed before
+`close()` returns, calling it again returns the same Promise, and `await
+using` calls it.
+
+A pending build, scan or close keeps the process alive; an idle engine does
+not. A scan in flight keeps its engine, so `(await createEngine()).scanText(text)`
+works. An engine that is garbage collected without `close()` is freed, and
+the package emits `RUSTLEAKS_ENGINE_NOT_CLOSED` the first time that happens
+for each loaded package instance. Worker threads and separately loaded
+package copies have their own warning state.
+
+`process.exit()` and `worker.terminate()` wait for the scans and builds
+that are running, as they wait for Node's own crypto and zlib work. They do
+not cancel them, and scans that still wait for a worker never start. Where
+a slow exit matters, give scans a timeout.
+
+## Scanning content that other people write
+
+When the content comes from people you do not control, such as uploads,
+messages or pull requests:
+
+- Set `allowComments: false`, so that a `rustleaks:allow` comment cannot
+  hide a secret.
+- Set `timeoutMs` on each scan, and a `budget`, so that input built to be
+  slow or full of secret-shaped text cannot hold a worker or make a huge
+  result.
+- Set `maxInputBytes` to the largest input you accept.
+- Treat an `IncompleteScanError` as "not scanned", never as clean.
+
+[`untrusted_input.mjs`](../../bindings/node/examples/untrusted_input.mjs)
+does all four.
+
+## Logging findings safely
+
+Findings hold secrets in memory, and they are not erased when they are
+freed. The same is true of your input and of the copies the package makes.
+
+- `console.log(finding)`, `util.inspect`, `JSON.stringify(finding)` and
+  `{ ...finding }` show the rule and the position, never `secret`, `match`
+  or `line`. Those are getters on the prototype over private fields. Log
+  the finding itself, or the fields you need, not those three.
+- `toJSON()` returns a plain object with the fields that hold no secret.
+- `postMessage` and `structuredClone` throw for an engine, a result, a
+  finding and an array of findings, so a copy can never arrive without its
+  secrets or look like "no findings". To send a finding to another thread,
+  send `toJSON()` and the byte methods.
+- Error messages never hold scanned input. A `ConfigError` message can
+  quote configuration text.
+- `redaction: 100` replaces each secret with `REDACTED` in `secret`,
+  `match` and `line`. A lower percent keeps the start of the secret and
+  replaces the rest with `...`. For a finding in decoded text, the whole
+  `line` becomes the replacement, because the line holds the secret in
+  encoded form.
+
+## TypeScript
+
+The package ships its declaration files, built with TypeScript 6.0. The
+tests compile a program against them with TypeScript 5.7, 6.0 and 7.0;
+older releases are not supported. Every export, option and error has a
+doc comment that editors show. The declarations use Node's types, such as
+`AbortSignal`, from `@types/node`, an optional peer dependency. Install it
+and, with TypeScript 6 or later, which no longer loads every `@types`
+package by default, name it in your `tsconfig.json`:
+
+```json
+{
+  "compilerOptions": {
+    "types": ["node"]
+  }
+}
+```
+
+```ts
+import { createEngine, type Finding, type ScanOptions } from "rustleaks";
+
+const options: ScanOptions = { path: "config/app.env", timeoutMs: 5_000 };
+await using engine = await createEngine({ allowComments: false });
+const findings: readonly Finding[] = (await engine.scanText("text", options)).findings;
+```
+
+`await using` needs the `esnext.disposable` library, which `@types/node`
+adds.
+
+Besides the functions and error classes, the package exports these types:
+`Engine`, `EngineOptions`, `ScanOptions`, `DetectionOptions`, `Budget`,
+`BudgetName`, `Base64Mode`, `Usage`, `Rule`, `ScanResult`, `Finding`,
+`FindingJSON`, `ConfigErrorKind`, `LibraryErrorKind` and `Termination`, and
+a `...Details` type for the second argument of each error constructor.
+`version` is the version of the package, the same as the version of the
+addon that it loads.
+
+## Bundlers, Next.js and serverless
+
+The addon is a native file that `require` loads at run time from the
+platform package. A bundler cannot put it inside a bundle.
+
+- Mark `rustleaks` as external, so that the bundle loads it from
+  `node_modules` at run time: `external: ["rustleaks"]` in esbuild, Vite
+  and Rollup, `externals` in webpack.
+- Next.js: add it to `serverExternalPackages` in `next.config.js`, and use
+  it only in server code:
+
+```js
+// next.config.js
+module.exports = {
+  serverExternalPackages: ["rustleaks"],
+};
+```
+
+- Serverless functions and containers: install the packages on, or for,
+  the system that runs the function. A `node_modules` folder made on a Mac
+  holds only the macOS addon and fails on Linux. Install in the build image
+  of the target system, or with `npm install --os=linux --cpu=x64
+  --libc=glibc` (or `--libc=musl` for Alpine) where npm supports it.
+
+## Examples
+
+The [examples folder](../../bindings/node/examples/) holds short ES module
+programs that use only Node and this package. Each one runs in the package
+tests.
+
+| Program | What it shows |
+| --- | --- |
+| [`scan_file.mjs`](../../bindings/node/examples/scan_file.mjs) | Scan one file or standard input and exit with 1 when it holds a secret. |
+| [`custom_rules.mjs`](../../bindings/node/examples/custom_rules.mjs) | Add a rule to the built-in rules and select rules by ID. |
+| [`scan_tree.mjs`](../../bindings/node/examples/scan_tree.mjs) | Scan a folder, as many files at once as the engine has workers, with a timeout for each file. |
+| [`untrusted_input.mjs`](../../bindings/node/examples/untrusted_input.mjs) | Scan content that other people write, with allow comments off, a budget and a timeout. |
+| [`cancel_scans.mjs`](../../bindings/node/examples/cancel_scans.mjs) | Cancel scans with an `AbortSignal` and a timeout. |
+| [`safe_logging.mjs`](../../bindings/node/examples/safe_logging.mjs) | Log findings without their secrets. |
+
+## Common mistakes
+
+- Building a new engine for each scan. Building one prepares rule matchers and indexes.
+  Build it once and reuse it, also for many scans at once.
+- Passing a string to `scanBytes` or bytes to `scanText`. Both reject with
+  `TypeError`. Offsets and columns count bytes, also for `scanText`.
+- Treating a scan that stopped as clean. An empty `findings` array means
+  the whole input was scanned. A scan that stops early rejects with
+  `IncompleteScanError`; it never resolves with part of its findings.
+- Logging `secret`, `match` or `line`. Log the finding or the fields you
+  need.
+- Scanning content that other people write with the defaults. Set
+  `allowComments: false`, a `timeoutMs` and a `budget`; see
+  [Scanning content that other people
+  write](#scanning-content-that-other-people-write).
+- Expecting decoded findings. `decodeDepth` is 0 here and 5 in the command.
+- Passing inputs over 10,000,000 bytes. They reject with
+  `InputTooLargeError`; see [Scanning files and
+  folders](#scanning-files-and-folders).
+- Bundling the package. Mark it external.
+- Installing without optional dependencies, or copying `node_modules` from
+  another system.
+- Expecting the package to read files or to install the `rustleaks`
+  command. It does neither.
+
+## Troubleshooting
+
+Importing the package never fails. The first `createEngine()` loads the
+addon, and rejects with a `LibraryError` whose message says what to do.
+Each message starts as below.
+
+| Message | Cause and fix |
+| --- | --- |
+| `rustleaks needs @rustleaks/binding-linux-x64-gnu, which is not installed.` (with your system's package) | The platform package was left out, by `--omit=optional`, `--no-optional`, `--ignore-optional` or a lockfile made without it, or a bundler replaced the `require`. Install again with optional dependencies: `npm install rustleaks@0.3.0-alpha.2`. Mark the package external in a bundler. |
+| `rustleaks needs @rustleaks/binding-linux-x64-gnu on this system, but found only @rustleaks/binding-darwin-arm64: node_modules was installed on another system and copied here.` | `node_modules` came from another system, such as a Mac build copied into a Linux container. Run the install on the target system, or install for it as in [Bundlers, Next.js and serverless](#bundlers-nextjs-and-serverless). |
+| `... This Node uses musl, and the package found is for glibc.` | `node_modules` was installed on a glibc system, such as Debian, and runs on musl, such as Alpine, or the other way round. Install in the same image that runs the program. |
+| `rustleaks needs Node.js 24 or later, and this is Node.js 22.12.0` (with your version) | The `LibraryError` has `kind` `"unsupportedPlatform"`. Upgrade Node to 24 or later. |
+| `rustleaks has no native addon for freebsd x64.` (with your system) | No platform package exists for this system or CPU. Use the `rustleaks` command there. |
+| `rustleaks has no native addon for a Node executable with no ELF interpreter (a static build) on linux x64.` | A statically linked Node cannot load addons. Use an official Node build. |
+| `@rustleaks/binding-linux-x64-gnu did not load as a Node-API addon: it has no version constants.` | A bundler replaced the addon with a file path or a stub. Mark `rustleaks` as external, or add it to `serverExternalPackages` in Next.js. |
+| `@rustleaks/binding-win32-x64-msvc cannot run on this Node, which does not export the Node-API function napi_create_external that the addon needs.` (with the function's name) | On Windows, a Node that is not an official Node.js build can lack a Node-API function that the addon needs. Use an official Node.js build. |
+| `@rustleaks/binding-win32-x64-msvc has no exports:` | On Windows, this Node lacks a Node-API function and the addon could not name it, or a bundler replaced the addon with a stub. Use an official Node.js build, and mark `rustleaks` as external in a bundler. |
+| `@rustleaks/binding-linux-x64-gnu is installed but its addon cannot load:` | Node could not load the addon file. The rest of the message is Node's error, also in `error.cause`. |
+| `@rustleaks/binding-linux-x64-gnu is version 0.3.0-alpha.1 (native ABI 1, result format 1), but the rustleaks package is version 0.3.0-alpha.2 (native ABI 1, result format 1).` | The two packages come from different versions, as after a partial upgrade or with a lockfile that pins one of them. Install the same version of both: `npm install rustleaks@0.3.0-alpha.2`. |

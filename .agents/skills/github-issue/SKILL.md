@@ -30,10 +30,10 @@ Use the matching form under `.github/ISSUE_TEMPLATE/` and keep its required
 fields and title prefix (`bug: ` or `feat: `). Use only synthetic or
 reviewed public data.
 
-State the problem, the wanted outcome, when it is done, the exact revision
-and environment, and checks already run. In a pull request, use
-`Closes #<issue-number>` when the change resolves the issue and
-`Refs #<issue-number>` otherwise.
+State the problem, the wanted outcome and when it is done. For a defect,
+include the version or commit, environment and smallest synthetic
+reproducer. For a feature, explain the requested capability and alternatives.
+Report checks already run when they help establish the problem.
 
 ## Authority
 

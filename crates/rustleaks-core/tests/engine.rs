@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 #![allow(missing_docs)]
 
+use std::sync::Arc;
+
 use rustleaks_core::config::{ConfigLoader, ConfigOrigin, VirtualResolver};
 use rustleaks_core::model::{ByteRange, ByteText, FindingRange, Fragment, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl, ScanScratch};
@@ -231,6 +233,60 @@ regex = '''secret=([a-z]+)'''
 }
 
 #[test]
+fn findings_share_a_shared_fragment_path_and_are_unchanged() {
+    let engine = build_engine(
+        r#"
+[[rules]]
+id = "token"
+regex = '''token=([a-z]+)'''
+keywords = ["token="]
+
+[[rules]]
+id = "env-file"
+path = '''\.env$'''
+"#,
+    );
+    let raw = b"token=first\ntoken=second\n";
+    let path = Arc::new(b"config/app.env".to_vec());
+    let shared = Fragment::builder(raw)
+        .file_path(ByteText::from_shared(Arc::clone(&path)))
+        .build();
+    let owned = Fragment::builder(raw).file_path("config/app.env").build();
+
+    let shared = engine.scan_fragment(&shared, &ScanOptions::default());
+    let owned = engine.scan_fragment(&owned, &ScanOptions::default());
+    assert!(shared.is_complete());
+    assert_eq!(shared.findings(), owned.findings());
+    let mut summary = shared
+        .findings()
+        .iter()
+        .map(|finding| {
+            (
+                finding.rule_id().as_bytes(),
+                finding.secret().as_bytes(),
+                finding.file().as_bytes(),
+                finding.location().start_line(),
+            )
+        })
+        .collect::<Vec<_>>();
+    summary.sort_unstable();
+    assert_eq!(
+        summary,
+        [
+            (&b"env-file"[..], &b""[..], &b"config/app.env"[..], 0),
+            (b"token", b"first", b"config/app.env", 1),
+            (b"token", b"second", b"config/app.env", 2),
+        ]
+    );
+    for finding in shared.findings() {
+        assert_eq!(finding.file().as_bytes().as_ptr(), path.as_ptr());
+    }
+    // A public clone still owns its bytes.
+    let cloned = shared.findings()[0].clone();
+    assert_ne!(cloned.file().as_bytes().as_ptr(), path.as_ptr());
+}
+
+#[test]
 fn an_empty_keyword_never_activates_its_rule() {
     let engine = build_engine(
         r#"
@@ -388,7 +444,9 @@ keywords = ["secret"]
 tags = ["credential"]
 "#,
     );
-    let fragment = Fragment::builder(b"prefix\nsecret=ZGVjb2RlZC1zZWNyZXQ=\nsuffix")
+    let encoded = base64(b"decoded-secret");
+    let raw = format!("prefix\nsecret={encoded}\nsuffix");
+    let fragment = Fragment::builder(raw.as_bytes())
         .file_path("encoded.txt")
         .build();
     let options = ScanOptions::builder().max_decode_depth(1).build();
@@ -398,7 +456,10 @@ tags = ["credential"]
     let finding = &outcome.findings()[0];
     assert_eq!(finding.match_text().as_bytes(), b"secret=decoded-secret");
     assert_eq!(finding.secret().as_bytes(), b"decoded-secret");
-    assert_eq!(finding.line().as_bytes(), b"\nsecret=ZGVjb2RlZC1zZWNyZXQ=");
+    assert_eq!(
+        finding.line().as_bytes(),
+        format!("\nsecret={encoded}").as_bytes()
+    );
     assert_eq!(finding.location().start_line(), 2);
     assert_eq!(finding.location().end_line(), 2);
     assert_eq!(finding.location().start_column(), 2);
@@ -445,7 +506,8 @@ secretGroup = 1
 keywords = ["secret"]
 "#,
     );
-    let nested = Fragment::new(b"c2VjcmV0PVpHVmpiMlJsWkMxelpXTnlaWFE9");
+    let nested = base64(format!("secret={}", base64(b"decoded-secret")).as_bytes());
+    let nested = Fragment::new(nested.as_bytes());
     let one_pass = ScanOptions::builder().max_decode_depth(1).build();
     assert!(
         engine

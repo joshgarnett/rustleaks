@@ -4,9 +4,10 @@ This guide is for people who want to know which rules a Rustleaks scan uses.
 
 ## What a scan uses
 
-Rustleaks has 547 built-in rules. Without a configuration file, every scan
-uses all of them. The count includes helper rules that other rules depend
-on. Helper rules do not report findings by themselves.
+Rustleaks has 547 built-in rules. The default configuration loads all of
+them; a custom configuration or `--enable-rule` can change the selection.
+See [Configuration](configuration.md). The count includes helper rules
+that other rules depend on. Helpers do not report findings by themselves.
 
 The built-in rules are:
 
@@ -23,7 +24,7 @@ The built-in rules are:
 | Rustleaks connection rules | Passwords in database connection strings, JDBC and ODBC URLs, libpq keyword strings, service URIs and Git URLs with credentials |
 
 The rules are kept in four files so that each file keeps its source and
-license. You do not choose between them: a scan uses all four. Maintainers
+license. The default configuration uses all four. Maintainers
 can read the reference page of each Rustleaks rule file:
 [extra](../../crates/rustleaks-core/default/rustleaks-extra-v1.md),
 [providers](../../crates/rustleaks-core/default/rustleaks-providers-v1.md) and
@@ -82,8 +83,8 @@ regex = '''my_token_[0-9a-f]{32}'''
 any of them by ID. A rule in your file with the same ID as a built-in rule
 changes it. If you set `entropy` on a Rustleaks rule, your value replaces its
 entropy check. If you set `regex` on a Rustleaks rule, your regex replaces the
-built-in pattern, and the rule no longer needs its helper rules. It then
-reports every match of your regex.
+built-in pattern and removes its built-in required helpers. The rule still
+applies its other gates and filters, such as keywords, entropy and allowlists.
 
 To scan with the Gitleaks-based rules only, pass a configuration that does
 not extend the built-in rules, such as a copy of

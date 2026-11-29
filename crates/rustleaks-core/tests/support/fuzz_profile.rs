@@ -14,6 +14,8 @@ pub const TARGETS: &[&str] = &[
     "git_patch",
     "template",
     "exports",
+    "node_options",
+    "node_pack",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,8 +74,10 @@ impl Profile {
 
     pub fn input_limit(self, target: &str) -> Option<usize> {
         let smoke = match target {
-            "go_regex" | "reader_schedule" => 4 * 1024,
-            "config" | "fragment_scan" | "archive" | "template" | "exports" => 8 * 1024,
+            "go_regex" | "reader_schedule" | "node_options" => 4 * 1024,
+            "config" | "fragment_scan" | "archive" | "template" | "exports" | "node_pack" => {
+                8 * 1024
+            }
             "session" | "git_patch" => 16 * 1024,
             _ => return None,
         };
@@ -266,6 +270,36 @@ pub fn deep_seed(target: &str) -> Option<Vec<u8>> {
             let mut bytes = vec![0; 23];
             bytes.resize(16 * 1024, b'.');
             bytes.extend_from_slice(b"\nsynthetic-input\n");
+            bytes
+        }
+        "node_options" => {
+            // Thirteen unset engine slots and a scan with no options; the
+            // harness reads no further, so the rest is padding.
+            let mut bytes = vec![0; 1 + 26 + 2];
+            bytes.resize(8 * 1024, b'.');
+            bytes
+        }
+        "node_pack" => {
+            // A complete result: one string, two shared lines of 4,095
+            // bytes and 31 findings with 255-byte secrets and matches,
+            // most of them past the smoke input limit.
+            let mut bytes = vec![0; 3 + 9];
+            bytes.extend_from_slice(&[0, 1, b'r']);
+            for fill in [b'a', b'b'] {
+                bytes.extend_from_slice(&[0x0f, 0xff]);
+                bytes.extend(std::iter::repeat_n(fill, 4095));
+            }
+            bytes.push(31);
+            for _ in 0..31 {
+                bytes.extend_from_slice(&[0, 0, 1, 0, 255]);
+                bytes.extend(std::iter::repeat_n(b's', 255));
+                bytes.push(255);
+                bytes.extend(std::iter::repeat_n(b'm', 255));
+                // The first shared line, a location, an exact secret range,
+                // no match range and an entropy of 2.
+                bytes.extend_from_slice(&[0, 2, 0, 2, 4, 1, 0, 8, 0, 1, 32]);
+            }
+            bytes.push(0);
             bytes
         }
         _ => return None,

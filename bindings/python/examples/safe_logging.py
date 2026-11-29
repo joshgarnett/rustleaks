@@ -20,12 +20,12 @@ import rustleaks
 log = logging.getLogger("secret-scan")
 
 
-def describe(finding: rustleaks.Finding) -> dict[str, object]:
-    """The fields of a finding that are safe to log. Do not use
-    dataclasses.asdict: it copies the secret."""
+def describe(finding: rustleaks.Finding, name: str) -> dict[str, object]:
+    """The fields of a finding that are safe to log, with ``name`` for the
+    path. Do not use dataclasses.asdict: it copies the secret."""
     return {
         "rule": finding.rule_id,
-        "path": finding.path,
+        "path": name,
         "line": finding.start_line,
         "column": finding.start_column,
     }
@@ -45,10 +45,13 @@ def main(argv: list[str]) -> int:
     except OSError as error:
         log.error("cannot read %s: %s", path, error.strerror)
         return 2
-    name = os.fsencode(path).decode("utf-8", "replace")
+    # Scan with the bytes of the file name, so that path rules see it
+    # exactly, also when it is not valid UTF-8. Decode it only for the log.
+    raw_path = os.fsencode(path)
+    name = raw_path.decode("utf-8", "replace")
     with rustleaks.Engine(redaction=100) as engine:
         try:
-            findings = engine.scan(data, path=name)
+            findings = engine.scan(data, path=raw_path).findings
         except rustleaks.Error as error:
             # The message never holds scanned bytes. Do not send the error
             # to a reporter that records the local variables of its
@@ -58,7 +61,7 @@ def main(argv: list[str]) -> int:
     for finding in findings:
         # The repr of a finding leaves out secret, match and line, so
         # logging the finding itself is safe too.
-        log.warning("secret found: %s", describe(finding))
+        log.warning("secret found: %s", describe(finding, name))
     if not findings:
         log.info("no secrets in %s", path)
     return 1 if findings else 0

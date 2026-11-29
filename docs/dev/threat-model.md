@@ -21,8 +21,8 @@ The security goals are to:
   approval (see [Approval boundaries](../../AGENTS.md#approval-boundaries)),
   and record every finding change in the changelog;
 - return a structured error or a bounded partial result for hostile input;
-- keep first-party code free of unsafe Rust, except the reviewed C ABI in
-  `rustleaks-ffi` and the binding code that calls it;
+- keep first-party code free of unsafe Rust, except the reviewed C ABI and
+  Node-API addon in `rustleaks-ffi` and the binding code that calls them;
 - avoid hidden network or process-wide activity in the engine; and
 - prevent accidental disclosure of finding values.
 
@@ -40,10 +40,11 @@ and fail when that boundary changes.
 | Review records | `rustleaks-core/src/triage.rs` | Policy, options and completion binding; finite reasons and expiry; 4,096 records, 100,000 findings, 8 MiB JSON | Core triage tests, examples |
 | Decoders and locations | `rustleaks-core/src/decoder/`, `model.rs` | Caller decode depth, decoded bytes and work in budgets, checked offsets | Decoder, arbitrary bytes, locations, decoder corpus, `fragment_scan` fuzz |
 | Files and directories | `rustleaks-sources/src/file.rs`, `directory.rs`, `path.rs`, `runner.rs`, `runner/budget.rs` | Bounded chunks and queue, optional complete targets, symlink hop limit 64, path normalization, optional budgets, workers joined | File, directory, path, symlink escape, chunking, complete-target, cancellation, budget and panic cleanup tests |
-| Archives | `rustleaks-sources/src/archive.rs`, `archive/`, codec forks, selected decoders | Streamed members, no member extraction to disk, no link following, checked coder graphs, depth 8, 1,000,000 entries, 4 GiB member, 16 GiB total, 1 GiB spool, 64 MiB parts in memory, anonymous owner-only temporary spool files | Format fixtures, traversal, link, bomb, nesting, streaming equivalence and spool cleanup tests, panic policy example, `archive` fuzz |
+| Archives | `rustleaks-sources/src/archive.rs`, `archive/`, codec forks, selected decoders | Streamed members, no member extraction to disk, no link following, checked coder graphs, depth 8, 1,000,000 entries, 4 GiB member, 16 GiB total, 1 GiB spool, 64 MiB parts in memory, temporary spools unlinked on Unix or held exclusively on Windows | Format fixtures, traversal, link, bomb, nesting, streaming equivalence and spool cleanup tests, panic policy example, `archive` fuzz |
 | Git and links | `rustleaks-sources/src/git.rs`, `git/`, `scm.rs` | No shell, commit names checked before `--stdin`, no network commands, repository textconv, external diff, fsmonitor and signature programs turned off, streamed output with limits for each commit, child killed and reaped | Hostile revision and path tests, command vector properties, temporary repositories, Git corpus, `git_patch` fuzz |
 | Reports and CLI | `rustleaks-report/src/`, `rustleaks-cli/src/args.rs`, `config.rs`, `output.rs`, `report_file.rs`, `run.rs` | JSON and XML escaping, bounded templates, `--redact` before output, escaped terminal control characters, counts instead of values in diagnostics, new report files with mode `0600` on Unix, no symbolic link followed at the report path, 256 MiB baseline file | Report and CLI corpora, invalid byte, terminal control and redaction tests, report file and baseline limit tests, template properties and fuzz |
-| C ABI and bindings | `rustleaks-ffi/src/`, `rustleaks-ffi/include/rustleaks.h`, and the Go `unsafe`, cgo and `syscall` code and Python ctypes code under `bindings/` | Exact ABI number check, null and alignment checks, null accepted only with length 0, inputs copied before a call returns, out parameters cleared first, `catch_unwind` on every export, scratch dropped after a panic, an inclusive 10,000,000-byte input limit and 100,000 finding records by default, engines built and scans run on threads with an 8 MiB stack, no file access so `[extend] path` fails | FFI unit tests, header test, binding contract cases, selected Miri cases, 128 KiB caller stack test, `exports` fuzz |
+| C ABI and bindings | `rustleaks-ffi/src/` except `src/node/`, `rustleaks-ffi/include/rustleaks.h`, and the Go `unsafe`, cgo and `syscall` code and Python ctypes code under `bindings/` | Exact ABI number check, null and alignment checks, null accepted only with length 0, inputs copied before a call returns, out parameters cleared first, `catch_unwind` on every export, scratch dropped after a panic, an inclusive 10,000,000-byte input limit and 100,000 finding records by default, a 32,768-byte scan path limit, engines built and scans run on threads with an 8 MiB stack, no file access so `[extend] path` fails | FFI unit tests, header test, binding contract cases, selected Miri cases, 128 KiB caller stack test, `exports` fuzz |
+| Node addon and package | `rustleaks-ffi/src/node/`, `rustleaks-ffi/node_api.bzl`, and the TypeScript code under `bindings/node/src/` | Untrusted configuration, rule IDs, strings, bytes, paths and option values from JavaScript; Node-API functions declared by hand only in `src/node/sys.rs` and compared with the headers of each pinned Node line; options read and checked in TypeScript, so only numbers, strings, typed arrays and handles reach native code and no user getter or Proxy runs while it holds a pointer; a byte input copied out of its typed array in the call, a string encoded on the JavaScript thread, and the result copied into a new `ArrayBuffer`; type-tagged handles, so a forged object is rejected; each box taken back once, by its finalizer or completion callback; jobs on Node's pool threads that hold no Node handle and call no Node function; `catch_unwind` in every callback; no `Error` object made natively; the image kept loaded with `-z nodelete` on glibc and pinned on macOS and Windows; on Windows the Node-API functions looked up, without loading a module, in the executable or else in a loaded `node.dll` or `libnode.dll`, and only `missingNodeApi`, the name of the first missing function, registered when one is missing; type tags that mix in an address of the image, so a handle of another addon image is rejected; `maxInputBytes` (10,000,000 bytes by default), `maxResultBytes` (64 MiB, checked before the buffer is allocated), `maxQueuedBytes` (64 MiB of waiting byte inputs), `workers` from 1 to the pool size, and a 32,768-byte path limit; `secret`, `match` and `line` left out of `console.log`, `util.inspect` and `JSON.stringify`, and `postMessage` and `structuredClone` refused for engines, results and findings | Packer and option unit tests, the packer tests under Miri, `node_options` and `node_pack` fuzz, addon tests with a panic hook, the Node-API signature test, the Node package tests on Node 24 and 26 with the binding contract cases and the reference test, lifetime, cancel, queue and exit tests |
 | Dependencies | `Cargo.lock`, `deny.toml`, `supply-chain/`, `supply-chain-exceptions.toml` | Locked versions and sources, vet inventory, license, advisory, ban, build script, native code and unsafe policy | `just security`, cargo-deny, RustSec, cargo-vet, cargo-geiger, Miri |
 | Bazel and local tools | `MODULE.bazel`, lockfiles, `BUILD.bazel`, `justfile`, `crates/xtask` | Pinned toolchains and lockfiles, declared inputs, exact tool versions, private bounded output, verified process cleanup | `just ci`, build system checks, package consumers, target compile matrix |
 | Hosted CI | `.github/workflows/`, `.github/actions/setup/` | Read-only default permissions, minimal job grants, actions pinned by full SHA, no secrets in pull request and dry-run jobs | Pull request, nightly, weekly, CodeQL, native and dry-run workflows |
@@ -62,7 +63,8 @@ meta engine, its caches and the reverse NFA fallback.
 
 - One regex search or transform cannot be interrupted.
 - Many Rust allocations can abort when memory runs out.
-- `Engine::scan_fragment` has no limits by design.
+- `Engine::scan_fragment` has no aggregate scan budget or cancellation;
+  its `ScanOptions` still apply.
 - Raw buffers are not zeroized. Removing detected secrets does not clean
   unrelated metadata.
 - Budgets bound logical payload, spans and normalization, not process memory.
@@ -160,8 +162,9 @@ See [Using rustleaks-core](../user/library.md#review-records).
   created with `create_new` in the system temporary folder (`TMPDIR`, `TMP`
   or `TEMP`) under an unpredictable name, with mode `0600` on Unix. On Unix
   the name is removed right after creation; on Windows the file is opened
-  with no sharing and delete-on-close. No path is reused, and the data is
-  removed on every exit path, including a killed process. The spool limit
+  with no sharing and delete-on-close. After unlinking or opening for deletion
+  on close, process exit reclaims the storage. A process killed before the
+  Unix unlink can leave the named file behind. The spool limit
   bounds the bytes held at once by one traversal. A memory-backed temporary
   folder turns spool files into memory use.
 - A RAR3 PPMd block header sets the model size, up to 256 MiB in the RAR
@@ -279,6 +282,22 @@ See [Using rustleaks-core](../user/library.md#review-records).
 - Starting a thread can fail in a restricted process. Engine creation then
   fails with `RUSTLEAKS_ERROR_ENGINE`.
 - Inputs and findings are copied into wrapper memory and are not erased.
+
+### Node addon and package
+
+- The addon checks the type of each argument, the slot counts and the
+  handle tags. For the rest it trusts the TypeScript code of the same
+  version: for example, only the TypeScript code compares `workers` with
+  the size of the pool.
+- A caught panic settles the Promise with a fixed message, but the process
+  panic hook still runs, as for the C ABI.
+- `process.exit()` and `worker.terminate()` wait for running scans and
+  builds and do not cancel them. A scan with no timeout can delay exit.
+- Scans share Node's thread pool with file system, DNS, crypto and zlib
+  work. Busy workers can delay that work, and that work can delay scans.
+- Inputs, results and findings live in JavaScript memory and are not
+  erased. A finding's secret, match and line stay readable through its
+  getters.
 
 ### Dependencies
 

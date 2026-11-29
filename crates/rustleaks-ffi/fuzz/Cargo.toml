@@ -18,5 +18,19 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "node_options"
+path = "fuzz_targets/node_options.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "node_pack"
+path = "fuzz_targets/node_pack.rs"
+test = false
+doc = false
+bench = false
+
 # Keep this development-only fuzz package out of the repository workspace.
 [workspace]

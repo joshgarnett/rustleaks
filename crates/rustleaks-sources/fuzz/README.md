@@ -79,9 +79,10 @@ for every seeded format, the framing of the unframed seeds and the member
 limit.
 
 The target supports only `panic=unwind`. A compile-time check rejects
-`panic=abort`. Known 7z and RAR decoder panics become source issues only in
-unwind builds. Any other panic is passed on, so libFuzzer records the input as
-a failure.
+`panic=abort`. Panics within the guarded 7z and RAR decoder calls become
+source issues in unwind builds. A panic from a 7z scan callback is resumed.
+Panics outside the guarded calls also propagate, so libFuzzer records those
+inputs as failures.
 
 ## `reader_schedule`
 

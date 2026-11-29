@@ -183,4 +183,4 @@ Links appear in the `Link` field of reports and in `--verbose` output.
 | `--log-level LEVEL` | `trace`, `debug`, `info` (the default), `warn`, `error` or `fatal`. |
 | `--timeout N` | Stop after N seconds. See [Limits and decoding](cli-reference.md#limits-and-decoding) for the exit code. |
 | `--baseline-path FILE` | Report only findings that are not in an earlier JSON report. See [Baselines](configuration.md#baselines). |
-| `--complete-profile FILE` | Fail with exit code 2 unless the scan covered all of its input. See [Complete scanning](complete-scanning.md). |
+| `--complete-profile FILE` | Fail with exit code 2 if coverage is incomplete within the [selected scope](complete-scanning.md#what-a-complete-scan-does-not-cover). |

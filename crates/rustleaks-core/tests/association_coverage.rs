@@ -17,8 +17,8 @@ use serde::Deserialize;
 mod native_harness;
 
 use native_harness::{
-    base64_bytes as bytes, byte_entropy, coordinates, optional_range as range, scan_with_depth,
-    shipped_config, without_rules,
+    base64_bytes as bytes, byte_entropy, coordinates, for_rule, optional_range as range,
+    scan_with_depth, shipped_config, without_rules,
 };
 
 #[derive(Deserialize)]
@@ -165,12 +165,6 @@ fn packagist() -> &'static Engine {
         .unwrap()
     })
 }
-fn parents<'a>(findings: &'a [Finding], id: &str) -> Vec<&'a Finding> {
-    findings
-        .iter()
-        .filter(|f| f.rule_id().as_bytes() == id.as_bytes())
-        .collect()
-}
 fn assert_support(expected: &Record, actual: &RequiredFinding, name: &str) {
     assert_eq!(
         actual.rule_id().as_bytes(),
@@ -250,7 +244,7 @@ fn assert_case(case: &Case, findings: &[Finding]) {
             })
             .collect()
     } else {
-        parents(findings, &case.rule)
+        for_rule(findings, &case.rule)
     };
     assert_eq!(actual.len(), case.expected.len(), "{}", case.name);
     for expected in &case.expected {
@@ -631,7 +625,7 @@ fn every_graph_keeps_its_helpers_under_selection_and_accounts_for_support_multip
         let result =
             graph_engines()[&graph.source_id].scan_fragment(&fragment, &ScanOptions::default());
         assert!(result.is_complete(), "{}", case.name);
-        let findings = parents(result.findings(), &graph.parent);
+        let findings = for_rule(result.findings(), &graph.parent);
         assert_eq!(findings.len(), 1, "{}", case.name);
         let supports = findings[0].required_findings();
         assert_eq!(supports.len(), graph.helpers.len() * 8, "{}", case.name);

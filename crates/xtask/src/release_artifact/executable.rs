@@ -135,6 +135,59 @@ pub(super) fn validate_mach_o(target: &str, file_type: u32, bytes: &[u8]) -> Res
     }
 }
 
+/// The load commands that make dyld load another library.
+const DYLIB_LOAD_COMMANDS: &[u32] = &[
+    0xc,         // LC_LOAD_DYLIB
+    0x20,        // LC_LAZY_LOAD_DYLIB
+    0x8000_0018, // LC_LOAD_WEAK_DYLIB
+    0x8000_001f, // LC_REEXPORT_DYLIB
+    0x8000_0023, // LC_LOAD_UPWARD_DYLIB
+];
+
+/// Returns the library names of every load command of a 64-bit Mach-O file
+/// that makes dyld load a library, in file order. A name that appears twice
+/// is a library that the link named twice, such as a duplicate `-lSystem`.
+pub(super) fn mach_o_dylibs(bytes: &[u8]) -> Result<Vec<String>, String> {
+    if bytes.get(..4) != Some(MH_MAGIC_64.to_le_bytes().as_slice()) {
+        return Err("binary is not a thin 64-bit little-endian Mach-O file".into());
+    }
+    let count = mach_usize_at(bytes, 16)?;
+    let end = mach_usize_at(bytes, 20)?
+        .checked_add(MACH_HEADER_SIZE)
+        .filter(|end| *end <= bytes.len())
+        .ok_or("binary Mach-O load commands are out of bounds")?;
+    let mut offset = MACH_HEADER_SIZE;
+    let mut names = Vec::new();
+    for _ in 0..count {
+        if end - offset < LOAD_COMMAND_SIZE {
+            return Err("binary Mach-O load commands are truncated".into());
+        }
+        let command = mach_u32_at(bytes, offset)?;
+        let size = mach_usize_at(bytes, offset + 4)?;
+        if size < LOAD_COMMAND_SIZE || size > end - offset {
+            return Err(format!(
+                "binary has a Mach-O load command of invalid size {size}"
+            ));
+        }
+        if DYLIB_LOAD_COMMANDS.contains(&command) {
+            let name_offset = mach_usize_at(bytes, offset + 8)?;
+            let field = bytes
+                .get(offset..offset + size)
+                .and_then(|command| command.get(name_offset..))
+                .ok_or("binary has a Mach-O library name outside its load command")?;
+            let length = field
+                .iter()
+                .position(|byte| *byte == 0)
+                .unwrap_or(field.len());
+            let name = std::str::from_utf8(&field[..length])
+                .map_err(|_| "binary has a Mach-O library name that is not UTF-8")?;
+            names.push(name.to_owned());
+        }
+        offset += size;
+    }
+    Ok(names)
+}
+
 fn mach_u32_at(bytes: &[u8], offset: usize) -> Result<u32, String> {
     offset
         .checked_add(4)
@@ -459,6 +512,46 @@ mod tests {
                 .unwrap_err()
                 .contains("not a macOS release target")
         );
+    }
+
+    /// A dylib load command of `size` bytes that names `name`.
+    fn dylib_command(command: u32, name: &str, size: usize) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&command.to_le_bytes());
+        bytes.extend_from_slice(&u32::try_from(size).unwrap().to_le_bytes());
+        bytes.extend_from_slice(&24_u32.to_le_bytes());
+        bytes.resize(24, 0);
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.resize(size, 0);
+        bytes
+    }
+
+    #[test]
+    fn mach_o_dylibs_lists_every_loaded_library() {
+        let mut bytes = mach_o(CPU_TYPE_ARM64, MH_DYLIB, &[(LC_UUID, 24)]);
+        let commands = [
+            dylib_command(0xc, "/usr/lib/libSystem.B.dylib", 56),
+            dylib_command(0x8000_0018, "/usr/lib/libc++.1.dylib", 48),
+            dylib_command(0xc, "/usr/lib/libSystem.B.dylib", 56),
+        ];
+        for command in &commands {
+            bytes.extend_from_slice(command);
+        }
+        let size: usize = 24 + commands.iter().map(Vec::len).sum::<usize>();
+        bytes[16..20].copy_from_slice(&4_u32.to_le_bytes());
+        bytes[20..24].copy_from_slice(&u32::try_from(size).unwrap().to_le_bytes());
+        assert_eq!(
+            mach_o_dylibs(&bytes).unwrap(),
+            [
+                "/usr/lib/libSystem.B.dylib",
+                "/usr/lib/libc++.1.dylib",
+                "/usr/lib/libSystem.B.dylib"
+            ]
+        );
+        let mut outside = bytes.clone();
+        outside[32 + 24 + 8..32 + 24 + 12].copy_from_slice(&200_u32.to_le_bytes());
+        assert!(mach_o_dylibs(&outside).unwrap_err().contains("outside"));
+        assert!(mach_o_dylibs(b"\x7fELF").is_err());
     }
 
     #[test]

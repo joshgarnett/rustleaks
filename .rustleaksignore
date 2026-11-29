@@ -10,6 +10,7 @@ crates/rustleaks-compat/src/evaluation/generator.rs:private-key:167
 crates/rustleaks-compat/src/evaluation/generator.rs:generic-api-key:217
 crates/rustleaks-core/tests/native_policy.rs:aws-access-token:37
 crates/rustleaks-core/tests/native_policy.rs:aws-access-token:38
+crates/rustleaks-core/tests/native_policy.rs:aws-access-token:47
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:340
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:341
 
@@ -24,12 +25,6 @@ crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:89
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:90
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:129
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:130
-crates/rustleaks-core/tests/engine.rs:generic-api-key:390
-crates/rustleaks-core/tests/engine.rs:generic-api-key:391
-crates/rustleaks-core/tests/engine.rs:generic-api-key:400
-crates/rustleaks-core/tests/engine.rs:generic-api-key:401
-crates/rustleaks-core/tests/engine.rs:generic-api-key:447
-crates/rustleaks-core/tests/engine.rs:generic-api-key:448
 
 # Reviewed synthetic private key in the benchmark data.
 crates/rustleaks-eval/src/perf/benchmark_data.rs:private-key:276
@@ -39,6 +34,7 @@ crates/rustleaks-compat/src/perf/benchmark_data.rs:private-key:276
 # Reviewed synthetic native rule pack test values and malformed-table markers.
 crates/rustleaks-core/tests/native_policy.rs:generic-api-key:948
 crates/rustleaks-core/tests/native_policy.rs:generic-api-key:949
+crates/rustleaks-core/tests/native_policy.rs:generic-api-key:958
 crates/rustleaks-sources/tests/complete_sources.rs:github-pat:392
 crates/rustleaks-sources/tests/complete_sources.rs:github-pat:393
 
