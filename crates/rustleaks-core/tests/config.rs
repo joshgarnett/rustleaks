@@ -222,6 +222,7 @@ fn canonical_config(config: &CompiledConfig) -> serde_json::Value {
         Some(ConfigOrigin::Path(path)) => path.to_string_lossy().into_owned(),
         Some(ConfigOrigin::Virtual(path)) => path.clone(),
         Some(ConfigOrigin::EmbeddedDefault) | None => String::new(),
+        Some(origin) => panic!("unknown config origin {origin:?}"),
     };
     serde_json::json!({
         "title": config.title(),
@@ -262,6 +263,7 @@ fn config_error_class(error: &ConfigError) -> &'static str {
         | ConfigError::MissingRulePattern { .. }
         | ConfigError::InvalidSecretGroup { .. } => "rule",
         ConfigError::InvalidMinVersion { .. } => "version",
+        _ => panic!("no class for config error: {error}"),
     }
 }
 

@@ -112,6 +112,7 @@ pub struct IgnoreParseOutcome {
 
 /// A nonfatal condition observed while parsing an ignore byte stream.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum IgnoreIssue {
     /// An entry had an arity other than the recognized global or commit form.
     InvalidFieldCount {
@@ -465,6 +466,7 @@ fn finding_key(finding: &Finding) -> BaselineKey<'_> {
 
 /// A structured baseline JSON parse failure.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum BaselineParseError {
     /// The input did not decode as a JSON report.
     #[error("unsupported baseline JSON: {0}")]
@@ -473,6 +475,7 @@ pub enum BaselineParseError {
 
 /// A structured baseline file load failure.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum BaselineLoadError {
     /// Reading the named file failed.
     #[error("could not read baseline {path}: {source}")]

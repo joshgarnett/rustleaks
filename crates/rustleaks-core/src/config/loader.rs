@@ -21,6 +21,7 @@ const MAX_EXTEND_DEPTH: usize = 2;
 
 /// Stable identity for diagnostics and relative extension resolution.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum ConfigOrigin {
     /// Filesystem path.
     Path(PathBuf),
@@ -358,6 +359,7 @@ impl ConfigResolver for VirtualResolver {
 /// Structured configuration loading and validation failures.
 #[derive(Debug, Error)]
 #[allow(missing_docs)]
+#[non_exhaustive]
 pub enum ConfigError {
     #[error("failed to parse config{at}: {source}")]
     Parse {

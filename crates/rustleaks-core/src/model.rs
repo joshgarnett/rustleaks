@@ -1811,6 +1811,7 @@ impl FindingBuilder {
 /// digit or special-character heuristic. Candidate discovery may decode a
 /// substring of a malformed carrier; this is not whole-carrier validation.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum Base64Mode {
     /// Uses the Gitleaks base64 alphabets, padding rules and printable-byte
     /// filter.
