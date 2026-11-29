@@ -73,7 +73,7 @@
       "expected_failure_class": "shorthand-grammar"
     },
     {
-      "id": "MUT-CLI-UPPERCASE-TEMPLATE-ACCEPT",
+      "id": "MUT-CLI-UPPERCASE-TEMPLATE-REJECT",
       "case_id": "CLI-BB-023",
       "variant_id": "raw-uppercase",
       "expected_failure_class": "raw-template-grammar"
