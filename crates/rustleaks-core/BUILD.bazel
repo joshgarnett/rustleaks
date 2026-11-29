@@ -1,6 +1,5 @@
 load("//bazel:rust_crate.bzl", "rustleaks_build_contract_files", "rustleaks_integration_test", "rustleaks_library")
 
-exports_files(["Cargo.toml"])
 rustleaks_build_contract_files()
 
 filegroup(
@@ -10,7 +9,7 @@ filegroup(
 )
 
 filegroup(
-    name = "pack_case_support",
+    name = "rule_file_case_support",
     srcs = [
         "tests/support/connection_cases.rs",
         "tests/support/contextual_delta_cases.rs",
@@ -63,8 +62,8 @@ _PLAIN_TESTS = [
     "triage",
 ]
 
-# Tests that include the rule-pack case modules.
-_PACK_TESTS = [
+# Tests that include the rule file case modules.
+_RULE_FILE_TESTS = [
     "connection_rules",
     "contextual_rule_deltas",
     "native_rules",
@@ -116,11 +115,11 @@ _COVERAGE_TESTS = [
         src = "tests/" + test + ".rs",
         deps = [":rustleaks_core"],
         srcs = [
-            ":pack_case_support",
+            ":rule_file_case_support",
             ":rule_scan_support",
         ],
     )
-    for test in _PACK_TESTS
+    for test in _RULE_FILE_TESTS
 ]
 
 [
@@ -178,23 +177,17 @@ rustleaks_integration_test(
 rustleaks_integration_test(
     name = "rule_precedence_test",
     src = "tests/rule_precedence.rs",
-    compile_data = ["tests/support/" + data + ".json" for data in [
-        "additional_coverage",
-        "association_coverage",
-        "format_coverage",
-        "remaining_verified_rules",
-        "special_coverage",
-    ]],
+    compile_data = ["tests/support/" + test + ".json" for test in _COVERAGE_TESTS],
     data = ["//testdata:all"],
     deps = [":rustleaks_core"],
-    srcs = [":pack_case_support"],
+    srcs = [":rule_file_case_support"],
 )
 
 test_suite(
     name = "all_tests",
     tests = [
         ":" + test + "_test"
-        for test in _PLAIN_TESTS + _PACK_TESTS + _RULE_SCAN_TESTS + _TESTDATA_TESTS + _CORPUS_TESTS + _COVERAGE_TESTS
+        for test in _PLAIN_TESTS + _RULE_FILE_TESTS + _RULE_SCAN_TESTS + _TESTDATA_TESTS + _CORPUS_TESTS + _COVERAGE_TESTS
     ] + [
         ":rule_precedence_test",
         ":rustleaks_core_doc_test",
