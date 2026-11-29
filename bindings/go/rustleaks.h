@@ -21,8 +21,8 @@
  *   library copies every input before the call returns.
  * - A NULL or misaligned handle or out pointer gives
  *   RUSTLEAKS_ERROR_INVALID_ARGUMENT, except a NULL error pointer, which
- *   is allowed. A misaligned error pointer is invalid. The library cannot detect a freed or
- *   wrong handle; passing one is undefined behavior.
+ *   is allowed. A misaligned error pointer is invalid. The library cannot
+ *   detect a freed or wrong handle; passing one is undefined behavior.
  * - Views (rustleaks_bytes, rule, finding and status views) point into the
  *   handle that produced them and are valid until that handle is freed. A
  *   view with a length or count of 0 has a NULL pointer.
@@ -72,6 +72,10 @@ extern "C" {
 /* The message is the full core message and can quote configuration text. */
 #define RUSTLEAKS_ERROR_CONFIG 3
 #define RUSTLEAKS_ERROR_RULE_SELECTION 4
+/*
+ * The engine could not be built from a valid configuration, or the library
+ * failed inside a call: a thread or an allocation could not be made.
+ */
 #define RUSTLEAKS_ERROR_ENGINE 5
 #define RUSTLEAKS_ERROR_INPUT_TOO_LARGE 6
 /*
@@ -113,11 +117,11 @@ extern "C" {
 /*
  * Default 0: scans run on the engine's scan threads. 1 runs scans on the
  * calling thread, which saves a thread hand-off per scan. A scan can compile
- * a pattern on the thread that runs it, so set it only
- * when every calling thread has a large stack, such as 8 MiB. Core can then
- * also wait on the calling thread, for example when two scans compile the
- * same pattern at once, and on Apple platforms such a wait can make a child
- * forked from that thread crash in its first scan there.
+ * a pattern on the thread that runs it, so set it only when every calling
+ * thread has a large stack, such as 8 MiB. Core can then also wait on the
+ * calling thread, for example when two scans compile the same pattern at
+ * once, and on Apple platforms such a wait can make a child forked from that
+ * thread crash in its first scan there.
  */
 #define RUSTLEAKS_OPTION_SCAN_ON_CALLER_THREAD 2
 
