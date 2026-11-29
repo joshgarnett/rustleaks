@@ -1490,11 +1490,16 @@ fn validate_node_publish_workflow(source: &str, module: &str) -> Result<(), Stri
     Ok(())
 }
 
+/// The permissions of the one job of `bindings.yml` that can sign.
+const BINDINGS_SIGNING_PERMISSIONS: &str =
+    "    permissions:\n      actions: read\n      attestations: write\n      contents: read\n      id-token: write\n    steps:\n";
+
 /// Checks the attestations of `bindings.yml`: when the release dry run sets
 /// `attest`, every wheel gets a PyPI publish attestation, every wheel and
 /// native library is a subject of a build provenance attestation, and the
 /// artifact's `SHA256SUMS`, written after those bundles so that it lists
-/// them, is attested last.
+/// them, is attested last. Only the `checksums` job can sign, and it runs
+/// no build.
 fn validate_bindings_workflow(source: &str) -> Result<(), String> {
     let context = "binding packages workflow";
     let layout = workflow_job(source, "layout")?;
@@ -1506,6 +1511,41 @@ fn validate_bindings_workflow(source: &str) -> Result<(), String> {
         "test \"$(wc -l < \"${files}\")\" = 25",
         "cargo xtask bindings npm-packages \"${EXPECTED_VERSION}\" \"${work}/libraries\"",
         "test \"$(find \"${work}/out/npm\" -name '*.tgz' | wc -l)\" = 9",
+        "      python: ${{ steps.layout.outputs.python }}\n",
+        "name: rustleaks-bindings-${{ inputs.version }}-files\n",
+    ] {
+        if !layout.contains(needle) {
+            return Err(format!("{context} layout job omits {needle:?}"));
+        }
+    }
+    let checksums = workflow_job(source, "checksums")?;
+    // A job that can sign runs no build code beside its identity token.
+    for (name, job) in [("layout", layout), ("checksums", checksums)] {
+        let signs = job.contains("id-token:") || job.contains("attestations:");
+        if signs != (name == "checksums") {
+            return Err(format!(
+                "{context} must give the attestation permissions to its checksums job only"
+            ));
+        }
+    }
+    if source.matches("id-token: write").count() != 1
+        || source.matches("attestations: write").count() != 1
+        || !checksums.contains(BINDINGS_SIGNING_PERMISSIONS)
+    {
+        return Err(format!(
+            "{context} checksums job must have exactly {BINDINGS_SIGNING_PERMISSIONS:?}"
+        ));
+    }
+    for forbidden in ["cargo ", "bazelisk", "uses: ./", "actions/cache@"] {
+        if checksums.contains(forbidden) {
+            return Err(format!(
+                "{context} checksums job must run no build, but has {forbidden:?}"
+            ));
+        }
+    }
+    for needle in [
+        "    needs: layout\n",
+        "--name \"rustleaks-bindings-${EXPECTED_VERSION}-files\" --dir \"${RUNNER_TEMP}/bindings/out\"",
         "            elif [[ \"${name}\" = *.tgz ]]; then\n              file=\"${out}/npm/${name}\"\n",
         "subject-checksums: ${{ runner.temp }}/bindings/out/files/rustleaks-bindings-${{ inputs.version }}.SHA256SUMS",
         "install -m 0644 \"${FILES_BUNDLE}\" \"${bundle}\"",
@@ -1516,19 +1556,20 @@ fn validate_bindings_workflow(source: &str) -> Result<(), String> {
         "\"https://github.com/${GITHUB_REPOSITORY}/.github/workflows/bindings.yml@refs/heads/main\"",
         "subject-path: ${{ runner.temp }}/bindings/out/SHA256SUMS",
         "find . -type f ! -name 'SHA256SUMS*'",
+        "name: rustleaks-bindings-${{ inputs.version }}-packages\n",
     ] {
-        if !layout.contains(needle) {
-            return Err(format!("{context} layout job omits {needle:?}"));
+        if !checksums.contains(needle) {
+            return Err(format!("{context} checksums job omits {needle:?}"));
         }
     }
     for tag in WHEEL_TAGS {
         for needle in [
             format!(
-                "        if: inputs.attest\n        id: pypi-{tag}\n        uses: {ATTEST_ACTION}\n        with:\n          subject-path: ${{{{ runner.temp }}}}/bindings/out/wheels/rustleaks-${{{{ steps.layout.outputs.python }}}}-py3-none-{tag}.whl\n          predicate-type: https://docs.pypi.org/attestations/publish/v1\n"
+                "        if: inputs.attest\n        id: pypi-{tag}\n        uses: {ATTEST_ACTION}\n        with:\n          subject-path: ${{{{ runner.temp }}}}/bindings/out/wheels/rustleaks-${{{{ needs.layout.outputs.python }}}}-py3-none-{tag}.whl\n          predicate-type: https://docs.pypi.org/attestations/publish/v1\n"
             ),
             format!("BUNDLE_{tag}: ${{{{ steps.pypi-{tag}.outputs.bundle-path }}}}"),
         ] {
-            if !layout.contains(&needle) {
+            if !checksums.contains(&needle) {
                 return Err(format!(
                     "{context} omits the PEP 740 attestation of the {tag} wheel: {needle:?}"
                 ));
@@ -1552,6 +1593,8 @@ fn validate_bindings_workflow(source: &str) -> Result<(), String> {
         ("cargo xtask bindings node-addon-check", 2),
         ("//release/node:consumer_test", 2),
         ("--nocache_test_results", 2),
+        // The dry run lanes test the signed packages.
+        ("    needs: checksums\n", 2),
     ] {
         let actual = source.matches(needle).count();
         if actual != expected {
@@ -1561,9 +1604,9 @@ fn validate_bindings_workflow(source: &str) -> Result<(), String> {
         }
     }
     let position = |step: &str| {
-        layout
+        checksums
             .find(&format!("      - name: {step}\n"))
-            .ok_or_else(|| format!("{context} layout job omits the step {step:?}"))
+            .ok_or_else(|| format!("{context} checksums job omits the step {step:?}"))
     };
     let files = position("Verify and retain the file attestations")?;
     let sums = position("Write the checksums")?;
@@ -1573,7 +1616,7 @@ fn validate_bindings_workflow(source: &str) -> Result<(), String> {
             "{context} must write SHA256SUMS after the file attestations and attest it after that"
         ));
     }
-    if layout[sums..attest].contains("if: inputs.attest") {
+    if checksums[sums..attest].contains("if: inputs.attest") {
         return Err(format!("{context} must write SHA256SUMS in every run"));
     }
     Ok(())
@@ -3438,6 +3481,24 @@ mod tests {
                 "          done < \"${out}/files/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS\"\n",
                 "          done < /dev/null\n",
             ),
+            // Only the checksums job can sign, and it runs no build.
+            (
+                "    permissions:\n      actions: read\n      contents: read\n    outputs:\n",
+                "    permissions:\n      actions: read\n      contents: read\n      id-token: write\n    outputs:\n",
+            ),
+            (
+                "      attestations: write\n      contents: read\n      id-token: write\n",
+                "      attestations: write\n      contents: write\n      id-token: write\n",
+            ),
+            (
+                "      - name: Download the layout, the proxy, the wheels and the npm tarballs\n",
+                "      - name: Set up tools\n        uses: ./rustleaks/.github/actions/setup\n      - name: Download the layout, the proxy, the wheels and the npm tarballs\n",
+            ),
+            (
+                "          set -euo pipefail\n          gh run download \"${GITHUB_RUN_ID}\" --repo \"${GITHUB_REPOSITORY}\" \\\n            --name \"rustleaks-bindings-${EXPECTED_VERSION}-files\"",
+                "          set -euo pipefail\n          cargo xtask bindings go-proxy a b\n          gh run download \"${GITHUB_RUN_ID}\" --repo \"${GITHUB_REPOSITORY}\" \\\n            --name \"rustleaks-bindings-${EXPECTED_VERSION}-files\"",
+            ),
+            ("    needs: checksums\n", "    needs: layout\n"),
         ] {
             assert!(source.contains(before), "bindings.yml omits {before:?}");
             let changed = source.replacen(before, after, 1);
