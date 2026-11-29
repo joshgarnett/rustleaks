@@ -364,9 +364,9 @@ bazelisk run --config=release-opt --config=release-lto //crates/rustleaks-eval:r
 `--seconds N` (1 to 600) runs the workload again and again for about N
 seconds, so a profiler can sample it. A short run first measures one
 steady iteration with the workload's own timers, and each run then has as
-many iterations as fit in a tenth of N, from 1 to 1,000. `--iterations` sets the number instead. The
-loop finishes the run in progress, so a heavy workload, or a large
-`--iterations`, can run past N. Every run must give the same outcome as the
+many iterations as fit in a tenth of N, from 1 to 1,000. `--iterations`
+sets the number instead. The loop finishes the run in progress, so a heavy
+workload, or a large `--iterations`, can run past N. Every run must give the same outcome as the
 first. It prints one row with the number of runs, in the scope
 `representative-v1-repeated-runs-include-setup`.
 

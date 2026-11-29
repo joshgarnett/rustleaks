@@ -248,10 +248,10 @@ operating system sandbox.
 
 `dependency-snapshot.json` binds the source and tool identity, all workspace
 and fuzz locks, the host's all-features Cargo graph, declared compile
-targets, the hashes of the dependency policy files (`deny.toml`,
-`supply-chain-exceptions.toml`, the three cargo-vet files,
-`docs/dev/dependencies.md` and `MODULE.bazel`), the
-observed dependency unsafe inventory and the RustSec database revision. Neither the Cargo feature
+targets, the observed dependency unsafe inventory and the RustSec database
+revision. It also binds the hashes of the dependency policy files:
+`deny.toml`, `supply-chain-exceptions.toml`, the three cargo-vet files,
+`docs/dev/dependencies.md` and `MODULE.bazel`. Neither the Cargo feature
 resolution nor the Bazel lock proves support on targets that did not run.
 
 Without `--baseline`, the report says `unreviewed-initial`. With it, changed
