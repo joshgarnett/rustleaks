@@ -257,8 +257,11 @@ identify the product.
    of a value changes. Raise the same number in `abiVersion` in
    `bindings/go/abi.go` and `ABI_VERSION` in
    `bindings/python/src/rustleaks/_native.py`.
-4. Use the change in the Go and Python packages, and declare a new export
-   or field in `_native.py`. The Node addon is built from the same crate and
+4. Use the change in the Go and Python packages. In Go, add a line for each
+   new field or constant to the compile-time checks in
+   `bindings/go/call_cgo.go`, and each new constant to `headerConstants` in
+   `bindings/go/abi_test.go`. Declare a new export or field in `_native.py`.
+   The Node addon is built from the same crate and
    may export these functions, but the Node package does not call them.
 5. Add unit tests, extend the fuzz harness in `harness.rs` and, for a
    behavior that every binding must share, add a case to
