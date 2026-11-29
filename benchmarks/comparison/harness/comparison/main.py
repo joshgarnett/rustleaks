@@ -43,6 +43,9 @@ def main_score(options):
 
 
 def main(arguments):
+    if not hasattr(os, 'wait4'):
+        print('compare: the comparison harness needs Unix wait4 and process groups', file=sys.stderr)
+        return 1
     enter_working_directory()
     parser = main_parser()
     options = parser.parse_args(arguments)
