@@ -11,8 +11,8 @@ use flate2::read::GzDecoder;
 use serde_json::{Value, json};
 
 use super::{
-    CargoGraph, TARGETS, cargo_lock_checksums, cargo_metadata, identity, is_registry, purl,
-    sha256_bytes,
+    CargoGraph, TARGETS, cargo_lock_checksums, cargo_metadata, check_digest, identity, is_registry,
+    purl, sha256_bytes, string,
 };
 
 const CATALOG: &str = "release/licenses/index.json";
@@ -118,7 +118,23 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
         super::compare_bundle_maps(&files, &actual).map_err(|error| format!("native notice catalog is stale; regenerate with cargo xtask release-artifact notices: {error}"))?;
     } else {
         validate_generated_root(root)?;
-        replace_generated_tree(&destination, &files)?;
+        // Remove only previously generated files, after rejecting unexpected entries.
+        if destination.exists() {
+            let previous = read_tree(&destination)?;
+            validate_generated_inventory(&previous)?;
+            for path in previous.keys() {
+                fs::remove_file(destination.join(path))
+                    .map_err(|error| format!("cannot replace generated notice {path}: {error}"))?;
+            }
+            remove_empty_folders(&destination)?;
+        }
+        for (path, bytes) in &files {
+            let path = destination.join(path);
+            fs::create_dir_all(path.parent().ok_or("notice path has no parent")?)
+                .map_err(|error| error.to_string())?;
+            fs::write(&path, bytes)
+                .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
+        }
     }
     println!(
         "{} deterministic native notice catalog ({} components, {} files)",
@@ -129,54 +145,32 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Replaces the generated notice tree at `destination` with `files`.
-///
-/// Only previously generated files are removed, after unexpected entries are
-/// rejected. A folder that held only removed files and gets no new file is
-/// removed too. Other folders are left as they are.
-fn replace_generated_tree(
-    destination: &Path,
-    files: &BTreeMap<String, Vec<u8>>,
-) -> Result<(), String> {
-    let mut emptied = BTreeSet::new();
-    if destination.exists() {
-        let previous = read_tree(destination)?;
-        validate_generated_inventory(&previous)?;
-        for path in previous.keys() {
-            fs::remove_file(destination.join(path))
-                .map_err(|error| format!("cannot replace generated notice {path}: {error}"))?;
-            emptied.extend(
-                Path::new(path)
-                    .ancestors()
-                    .skip(1)
-                    .filter(|folder| !folder.as_os_str().is_empty())
-                    .map(Path::to_path_buf),
-            );
+/// Removes every folder below `root` that holds no file, deepest first, so
+/// that the folders of notices that a regeneration drops do not stay
+/// behind. `root` itself stays. [`read_tree`] has already refused symbolic
+/// links and other entries that are neither files nor folders.
+fn remove_empty_folders(root: &Path) -> Result<(), String> {
+    fn visit(folder: &Path) -> Result<bool, String> {
+        let mut empty = true;
+        for entry in fs::read_dir(folder)
+            .map_err(|error| format!("cannot read {}: {error}", folder.display()))?
+        {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let kind = entry.file_type().map_err(|error| error.to_string())?;
+            if kind.is_dir() && visit(&entry.path())? {
+                fs::remove_dir(entry.path()).map_err(|error| {
+                    format!(
+                        "cannot remove empty notice folder {}: {error}",
+                        entry.path().display()
+                    )
+                })?;
+            } else {
+                empty = false;
+            }
         }
+        Ok(empty)
     }
-    for (path, bytes) in files {
-        let path = destination.join(path);
-        fs::create_dir_all(path.parent().ok_or("notice path has no parent")?)
-            .map_err(|error| error.to_string())?;
-        fs::write(&path, bytes)
-            .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
-    }
-    // A folder sorts before the folders inside it, so the reverse order
-    // removes inner folders first.
-    for folder in emptied.iter().rev() {
-        let path = destination.join(folder);
-        let mut entries = fs::read_dir(&path)
-            .map_err(|error| format!("cannot read notice folder {}: {error}", path.display()))?;
-        if entries.next().is_none() {
-            fs::remove_dir(&path).map_err(|error| {
-                format!(
-                    "cannot remove empty notice folder {}: {error}",
-                    path.display()
-                )
-            })?;
-        }
-    }
-    Ok(())
+    visit(root).map(|_| ())
 }
 
 fn validate_generated_inventory(files: &BTreeMap<String, Vec<u8>>) -> Result<(), String> {
@@ -349,7 +343,7 @@ fn registry_documents(
                 return Err("package notice supplement has an unexpected input root".into());
             }
             let bytes = read(input)?;
-            verify_digest(&bytes, string(document, "sha256")?, input)?;
+            check_digest(&bytes, string(document, "sha256")?, input)?;
             if documents.insert(path.to_owned(), (bytes, json!({"kind":"source-supplement","repository":supplement["repository"],"revision":supplement["revision"],"vcs_path":supplement["vcs_path"],"archive_sha256":checksum,"url":document["url"]}))).is_some() {
                 return Err(format!("supplement duplicates archive notice {path}"));
             }
@@ -610,7 +604,8 @@ fn runtime_records(
                 .ok_or("runtime notice input escapes its component input root")?;
             portable_path(stored_path)?;
             let bytes = read(input)?;
-            verify_digest(&bytes, string(document, "sha256")?, input)?;
+            check_digest(&bytes, string(document, "sha256")?, input)?;
+            validate_linking_exception(id, document, &bytes)?;
             if documents
                 .insert(stored_path.to_owned(), (bytes, document.clone()))
                 .is_some()
@@ -630,6 +625,57 @@ fn runtime_records(
         return Err("runtime notice catalog does not cover all eight release targets".into());
     }
     Ok(records)
+}
+
+/// The runtime components, as ID prefixes, whose documents are glibc
+/// license texts and source notices.
+const GLIBC_COMPONENTS: &[&str] = &["glibc-", "hermetic-glibc-support-"];
+
+/// The grant of glibc's linking exception, as one line with single spaces.
+/// Every glibc source file with the exception holds this sentence in its
+/// license comment.
+const GLIBC_LINKING_EXCEPTION: &str = "In addition to the permissions in the GNU Lesser General Public License, the Free Software Foundation gives you unlimited permission to link the compiled version of this file with other programs, and to distribute those programs without any restriction coming from the use of this file.";
+
+/// Whether a glibc source notice grants glibc's linking exception. The
+/// line breaks, indentation and comment markers of the source do not
+/// matter.
+pub(crate) fn grants_linking_exception(notice: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(notice);
+    let words = text
+        .lines()
+        .map(|line| {
+            let line = line.trim_start();
+            ["/*", "*", "#", "//"]
+                .iter()
+                .find_map(|marker| line.strip_prefix(marker))
+                .unwrap_or(line)
+        })
+        .flat_map(str::split_whitespace)
+        .collect::<Vec<_>>()
+        .join(" ");
+    words.contains(GLIBC_LINKING_EXCEPTION)
+}
+
+/// Checks the `linking_exception` field of a runtime document of component
+/// `id`. Every document of a glibc component must have it, and it must be
+/// true exactly when the notice grants glibc's linking exception. Other
+/// components must not have it. The field stays in the document's `origin`
+/// in the generated index, so the signed native archive records it too.
+fn validate_linking_exception(id: &str, document: &Value, notice: &[u8]) -> Result<(), String> {
+    let glibc = GLIBC_COMPONENTS.iter().any(|prefix| id.starts_with(prefix));
+    let field = &document["linking_exception"];
+    let input = string(document, "input_path")?;
+    match (glibc, field.as_bool()) {
+        (false, _) if field.is_null() => Ok(()),
+        (true, Some(recorded)) if recorded == grants_linking_exception(notice) => Ok(()),
+        (true, Some(recorded)) => Err(format!(
+            "runtime notice {input} records linking_exception {recorded}, but its text {} glibc's linking exception",
+            if recorded { "does not grant" } else { "grants" }
+        )),
+        _ => Err(format!(
+            "runtime notice {input}: linking_exception must be a boolean on each glibc notice and absent elsewhere"
+        )),
+    }
 }
 
 fn validate_target_coverage(runtime: &Value, selected: Option<&str>) -> Result<(), String> {
@@ -753,7 +799,11 @@ pub(super) fn load(root: &Path, target: &str, commit: Option<&str>) -> Result<Bu
                     .ok_or_else(|| format!("runtime notice {path} has no reviewed input"))?,
                 None => read(&format!("release/{path}"))?,
             };
-            verify_digest(&bytes, string(document, "sha256")?, path)?;
+            // Generation writes no empty notice, so an empty one was changed.
+            if bytes.is_empty() {
+                return Err(format!("notice {path} is empty"));
+            }
+            check_digest(&bytes, string(document, "sha256")?, path)?;
             files.insert(path.to_owned(), bytes);
         }
         if array(component, "documents")?.is_empty() {
@@ -1054,13 +1104,6 @@ fn array<'a>(value: &'a Value, key: &str) -> Result<&'a Vec<Value>, String> {
         .ok_or_else(|| format!("notice record omits array {key}"))
 }
 
-fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
-    value[key]
-        .as_str()
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| format!("notice record omits string {key}"))
-}
-
 pub(super) fn portable_path(path: &str) -> Result<(), String> {
     if path.is_empty()
         || path.contains(['\\', ':', '\0', '<', '>', '"', '|', '?', '*'])
@@ -1108,17 +1151,8 @@ fn read_regular(root: &Path, relative: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 fn read_verified(root: &Path, path: &str, expected: &str) -> Result<Vec<u8>, String> {
     let bytes = read_regular(root, path)?;
-    verify_digest(&bytes, expected, path)?;
+    check_digest(&bytes, expected, path)?;
     Ok(bytes)
-}
-
-fn verify_digest(bytes: &[u8], expected: &str, path: &str) -> Result<(), String> {
-    if bytes.is_empty() || sha256_bytes(bytes) != expected {
-        return Err(format!(
-            "notice input {path} is empty or has changed; regenerate only after reviewing its source identity"
-        ));
-    }
-    Ok(())
 }
 
 fn read_json(root: &Path, path: &str) -> Result<Value, String> {
@@ -1688,52 +1722,63 @@ mod tests {
     }
 
     #[test]
-    fn regeneration_removes_the_folders_that_it_emptied() {
-        let temporary = crate::tooling::ScopedTempDir::new("notice-emptied-folders").unwrap();
-        let destination = temporary.path.join("licenses");
-        let index = |paths: &[&str]| {
-            let documents = paths
-                .iter()
-                .map(|path| json!({"archive_path": format!("licenses/{path}")}))
-                .collect::<Vec<_>>();
-            json_bytes(&json!({"schema_version":1,"components":[{"documents":documents}]})).unwrap()
+    fn regeneration_removes_folders_that_no_notice_uses() {
+        let temp = crate::tooling::ScopedTempDir::new("notice-folders").unwrap();
+        let root = temp.path.join("licenses");
+        fs::create_dir_all(root.join("packages/dropped-1.0.0/nested")).unwrap();
+        fs::create_dir_all(root.join("packages/kept-1.0.0/empty")).unwrap();
+        fs::write(root.join("packages/kept-1.0.0/LICENSE"), b"synthetic MIT").unwrap();
+        fs::write(root.join("index.json"), b"{}").unwrap();
+        remove_empty_folders(&root).unwrap();
+        assert!(!root.join("packages/dropped-1.0.0").exists());
+        assert!(!root.join("packages/kept-1.0.0/empty").exists());
+        assert!(root.join("packages/kept-1.0.0/LICENSE").is_file());
+        assert!(root.join("index.json").is_file());
+        fs::remove_file(root.join("packages/kept-1.0.0/LICENSE")).unwrap();
+        fs::remove_file(root.join("index.json")).unwrap();
+        remove_empty_folders(&root).unwrap();
+        assert!(root.is_dir());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn glibc_notices_record_whether_they_grant_the_linking_exception() {
+        let grant = "/* Copyright (C) 2018 Free Software Foundation, Inc.\n\n   In addition to the permissions in the GNU Lesser General Public\n   License, the Free Software Foundation gives you unlimited\n   permission to link the compiled version of this file with other\n   programs, and to distribute those programs without any restriction\n   coming from the use of this file.  (The Lesser General Public\n   License restrictions do apply in other respects.)  */";
+        let starred = grant.replace("\n   ", "\n * ");
+        let plain = "/* Copyright (C) 2018 Free Software Foundation, Inc.\n   This file is part of the GNU C Library.  */";
+        assert!(grants_linking_exception(grant.as_bytes()));
+        assert!(grants_linking_exception(starred.as_bytes()));
+        assert!(!grants_linking_exception(plain.as_bytes()));
+        assert!(!grants_linking_exception(
+            &grant.as_bytes()[..grant.len() - 120]
+        ));
+
+        let document = |field: Value| {
+            let mut document = json!({"input_path": "release/notice-inputs/runtime/x/a.c.notice"});
+            if !field.is_null() {
+                document["linking_exception"] = field;
+            }
+            document
         };
-        let old = [
-            "packages/kept-1.0.0/LICENSE",
-            "packages/old-1.0.0/LICENSE",
-            "packages/nested-1.0.0/third/party/NOTICE",
-        ];
-        let mut previous = BTreeMap::from([("index.json".to_owned(), index(&old))]);
-        for path in old {
-            previous.insert(path.to_owned(), b"old notice".to_vec());
-        }
-        replace_generated_tree(&destination, &previous).unwrap();
-        // A folder that no removed file was in is not touched.
-        fs::create_dir(destination.join("packages/empty-before")).unwrap();
-
-        let new = BTreeMap::from([
-            (
-                "index.json".to_owned(),
-                index(&["packages/kept-1.0.0/LICENSE"]),
-            ),
-            (
-                "packages/kept-1.0.0/LICENSE".to_owned(),
-                b"new notice".to_vec(),
-            ),
-        ]);
-        replace_generated_tree(&destination, &new).unwrap();
-        assert_eq!(read_tree(&destination).unwrap(), new);
-        for removed in ["packages/old-1.0.0", "packages/nested-1.0.0"] {
-            assert!(!destination.join(removed).exists(), "{removed}");
-        }
-        assert!(destination.join("packages/empty-before").is_dir());
-
-        // With every package gone, the packages folder goes too.
-        let last = BTreeMap::from([("index.json".to_owned(), index(&[]))]);
-        fs::remove_dir(destination.join("packages/empty-before")).unwrap();
-        replace_generated_tree(&destination, &last).unwrap();
-        assert!(!destination.join("packages").exists());
-        assert_eq!(read_tree(&destination).unwrap(), last);
+        let check = |id: &str, field: Value, text: &str| {
+            validate_linking_exception(id, &document(field), text.as_bytes())
+        };
+        check("glibc-2.28", json!(true), grant).unwrap();
+        check("hermetic-glibc-support-0.8.27", json!(false), plain).unwrap();
+        check("musl-1.2.5", Value::Null, grant).unwrap();
+        assert!(
+            check("glibc-2.28", json!(true), plain)
+                .unwrap_err()
+                .contains("does not grant")
+        );
+        assert!(
+            check("glibc-2.28", json!(false), grant)
+                .unwrap_err()
+                .contains("but its text grants")
+        );
+        assert!(check("glibc-2.28", Value::Null, grant).is_err());
+        assert!(check("glibc-2.28", json!("yes"), grant).is_err());
+        assert!(check("musl-1.2.5", json!(false), plain).is_err());
     }
 
     #[test]

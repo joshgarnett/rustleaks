@@ -2,4 +2,4 @@
 # workspace root, and .bazelrc passes it to the Bazel Clippy checks.
 
 # Product and format names that doc comments write without backticks.
-doc-valid-idents = ["CPython", "CycloneDX", "JUnit", "PPMd", "PyPI", "ShellCheck", "SQLite", ".."]
+doc-valid-idents = ["AArch64", "CPython", "CycloneDX", "JUnit", "PPMd", "PyPI", "ShellCheck", "SQLite", ".."]

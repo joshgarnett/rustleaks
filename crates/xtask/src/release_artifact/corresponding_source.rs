@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use crate::tooling::{command_output, hex_lower, sha256_file};
 
 use super::{
-    RELEASE_VERSION, committed_file_bytes, notices, sha256_bytes, validate_commit, write_archive,
-    write_json,
+    RELEASE_VERSION, check_digest, committed_file_bytes, notices, sha256_bytes, validate_commit,
+    write_archive, write_json,
 };
 
 const README: &str = "release/corresponding-source/README.md";
@@ -221,13 +221,6 @@ fn read_input(path: &Path, input: &Input) -> Result<Vec<u8>, String> {
 fn read_limited_regular(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     crate::tooling::read_bounded(path, limit)
         .map_err(|error| format!("corresponding-source material: {error}"))
-}
-
-fn check_digest(bytes: &[u8], expected: &str, path: &str) -> Result<(), String> {
-    if sha256_bytes(bytes) != expected {
-        return Err(format!("corresponding-source input digest differs: {path}"));
-    }
-    Ok(())
 }
 
 fn validate_candidate(root: &Path, commit: &str) -> Result<(), String> {
