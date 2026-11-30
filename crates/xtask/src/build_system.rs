@@ -573,9 +573,24 @@ fn calls<'a>(source: &'a str, function: &str) -> Vec<&'a str> {
         .collect()
 }
 
+/// The constrained musl Rust repository sets of `MODULE.bazel`: the name
+/// and execution triple of each.
+const MUSL_REPOSITORY_SETS: [(&str, &str); 6] = [
+    ("rust_musl_macos_aarch64", "aarch64-apple-darwin"),
+    ("rust_musl_macos_x86_64", "x86_64-apple-darwin"),
+    ("rust_musl_linux_aarch64", "aarch64-unknown-linux-gnu"),
+    ("rust_musl_linux_x86_64", "x86_64-unknown-linux-gnu"),
+    ("rust_musl_windows_aarch64", "aarch64-pc-windows-msvc"),
+    ("rust_musl_windows_x86_64", "x86_64-pc-windows-msvc"),
+];
+
 fn check_module(root: &Path) -> Result<(), String> {
     let module = fs::read_to_string(root.join("MODULE.bazel"))
         .map_err(|error| format!("cannot read MODULE.bazel: {error}"))?;
+    check_module_text(&module)
+}
+
+fn check_module_text(module: &str) -> Result<(), String> {
     for required in [
         "cargo_lockfile = \"//:Cargo.lock\"",
         "isolated = True",
@@ -583,15 +598,20 @@ fn check_module(root: &Path) -> Result<(), String> {
         "manifests = [\"//:Cargo.toml\"]",
         "patches = [\"//bazel:git_macos_no_fsmonitor.patch\"]",
         "regen_command = \"just deps-repin\"",
-        "versions = [\"1.97.1\"]",
     ] {
-        require_contains(&module, required, "crate-universe module contract")?;
+        require_contains(module, required, "crate-universe module contract")?;
     }
-    let rust_toolchain = calls(&module, "rust.toolchain")
+    let rust = crate::pins::module_rust_version(module)?;
+    if rust != "1.97.1" {
+        return Err(format!(
+            "MODULE.bazel sets RUST_VERSION to {rust}, not the pinned Rust 1.97.1"
+        ));
+    }
+    let rust_toolchain = calls(module, "rust.toolchain")
         .into_iter()
         .next()
         .ok_or_else(|| "MODULE.bazel omits the default Rust toolchain".to_owned())?;
-    let crate_universe = calls(&module, "crate.from_cargo")
+    let crate_universe = calls(module, "crate.from_cargo")
         .into_iter()
         .next()
         .ok_or_else(|| "MODULE.bazel omits crate-universe".to_owned())?;
@@ -615,43 +635,59 @@ fn check_module(root: &Path) -> Result<(), String> {
             )?;
         }
     }
-    let repository_sets = calls(&module, "rust.repository_set");
-    for (name, exec_triple) in [
-        ("rust_musl_macos_aarch64", "aarch64-apple-darwin"),
-        ("rust_musl_macos_x86_64", "x86_64-apple-darwin"),
-        ("rust_musl_linux_aarch64", "aarch64-unknown-linux-gnu"),
-        ("rust_musl_linux_x86_64", "x86_64-unknown-linux-gnu"),
-        ("rust_musl_windows_aarch64", "aarch64-pc-windows-msvc"),
-        ("rust_musl_windows_x86_64", "x86_64-pc-windows-msvc"),
-    ] {
-        let declarations = repository_sets
-            .iter()
-            .copied()
-            .filter(|call| call.contains(&format!("name = \"{name}\"")))
-            .collect::<Vec<_>>();
-        if declarations.len() != 2
-            || !declarations
-                .iter()
-                .any(|call| call.contains("target_triple = \"aarch64-unknown-linux-musl\""))
-            || !declarations
-                .iter()
-                .any(|call| call.contains("target_triple = \"x86_64-unknown-linux-musl\""))
-            || !declarations
-                .iter()
-                .all(|call| call.contains("\"//platforms:musl\""))
-            || !declarations
-                .iter()
-                .any(|call| call.contains(&format!("exec_triple = \"{exec_triple}\"")))
-        {
-            return Err(format!(
-                "MODULE.bazel does not define the complete constrained repository set {name}"
-            ));
-        }
-    }
+    check_musl_repository_sets(module)?;
     if module.contains("git_override") || module.contains("git_repository") {
         return Err("MODULE.bazel contains a forbidden Git dependency".into());
     }
-    crate::pins::check_module_downloads(&module)
+    crate::pins::check_module_downloads(module)
+}
+
+/// Checks the one comprehension that declares the constrained musl Rust
+/// repository sets: for each row of [`MUSL_REPOSITORY_SETS`], a first tag
+/// that names the execution triple, the edition and `RUST_VERSION` for one
+/// musl target, and a second tag that adds the other musl target. rules_rust
+/// takes the settings of a set from its first tag.
+fn check_musl_repository_sets(module: &str) -> Result<(), String> {
+    let error = || {
+        "MODULE.bazel must declare the musl Rust repository sets in one comprehension over (name, exec_triple) rows"
+            .to_owned()
+    };
+    if module.matches("rust.repository_set(").count() != 2 {
+        return Err(error());
+    }
+    let (_, rest) = module
+        .split_once("rust.repository_set(")
+        .ok_or_else(error)?;
+    let (tags, rest) = rest
+        .split_once("\n    for name, exec_triple in [\n")
+        .ok_or_else(error)?;
+    let (rows, _) = rest.split_once("\n    ]\n").ok_or_else(error)?;
+    let (first, second) = tags.split_once("rust.repository_set(").ok_or_else(error)?;
+    let musl = |tag: &str, target: &str| {
+        tag.contains(" name = name,\n")
+            && tag.contains("\"//platforms:musl\"")
+            && tag.contains(&format!("target_triple = \"{target}\","))
+    };
+    if !(musl(first, "aarch64-unknown-linux-musl")
+        && first.contains(" exec_triple = exec_triple,\n")
+        && first.contains(" edition = \"2024\",\n")
+        && first.contains(" versions = [RUST_VERSION],\n")
+        && musl(second, "x86_64-unknown-linux-musl")
+        && !second.contains("exec_triple"))
+    {
+        return Err(error());
+    }
+    let expected = MUSL_REPOSITORY_SETS
+        .iter()
+        .map(|(name, exec_triple)| format!("(\"{name}\", \"{exec_triple}\"),"))
+        .collect::<Vec<_>>();
+    let found = rows.lines().map(str::trim).collect::<Vec<_>>();
+    if found != expected {
+        return Err(format!(
+            "MODULE.bazel declares the musl Rust repository sets {found:?}, not {expected:?}"
+        ));
+    }
+    Ok(())
 }
 
 /// Checks the aarch64 musl CPython override against the pinned
@@ -972,8 +1008,8 @@ fn require_not_contains(haystack: &str, needle: &str, context: &str) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::{
-        check_bazel_ignore, check_binding_versions, check_justfile, check_test_membership,
-        check_version_text,
+        check_bazel_ignore, check_binding_versions, check_justfile, check_module_text,
+        check_test_membership, check_version_text,
     };
 
     #[test]
@@ -1142,6 +1178,56 @@ mod tests {
             "target",
         ] {
             assert!(check_bazel_ignore(&format!("{expected}{forbidden}\n")).is_err());
+        }
+    }
+
+    #[test]
+    fn module_check_requires_the_musl_repository_set_comprehension() {
+        let module =
+            std::fs::read_to_string(crate::workspace_root().unwrap().join("MODULE.bazel")).unwrap();
+        check_module_text(&module).unwrap();
+        let head = "        rust.repository_set(\n            edition = \"2024\",\n";
+        let tail = "        rust.repository_set(\n            name = name,\n";
+        for (from, to) in [
+            // A Rust version other than the pinned one, or a literal copy.
+            ("RUST_VERSION = \"1.97.1\"", "RUST_VERSION = \"1.98.0\""),
+            (
+                "versions = [RUST_VERSION],\n        ),",
+                "versions = [\"1.97.1\"],\n        ),",
+            ),
+            // A missing, changed or extra set.
+            (
+                "        (\"rust_musl_windows_x86_64\", \"x86_64-pc-windows-msvc\"),\n",
+                "",
+            ),
+            (
+                "(\"rust_musl_linux_x86_64\", \"x86_64-unknown-linux-gnu\")",
+                "(\"rust_musl_linux_x86_64\", \"x86_64-unknown-linux-musl\")",
+            ),
+            (
+                "    ]\n]\n\nrust.toolchain(",
+                "    ]\n]\n\nrust.repository_set(name = \"extra\")\n\nrust.toolchain(",
+            ),
+            // A tag without the musl constraint or with the wrong target.
+            (
+                "\"@platforms//cpu:x86_64\", \"@platforms//os:linux\", \"//platforms:musl\"]",
+                "\"@platforms//cpu:x86_64\", \"@platforms//os:linux\"]",
+            ),
+            (
+                "target_triple = \"x86_64-unknown-linux-musl\",",
+                "target_triple = \"x86_64-unknown-linux-gnu\",",
+            ),
+            // A first tag without its edition, or a second tag with a
+            // setting that rules_rust ignores there.
+            (head, "        rust.repository_set(\n"),
+            (
+                tail,
+                "        rust.repository_set(\n            exec_triple = exec_triple,\n            name = name,\n",
+            ),
+        ] {
+            assert!(module.contains(from), "MODULE.bazel has no {from:?}");
+            let changed = module.replacen(from, to, 1);
+            assert!(check_module_text(&changed).is_err(), "{from:?}");
         }
     }
 }

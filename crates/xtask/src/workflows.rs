@@ -2582,11 +2582,11 @@ mod tests {
                 1,
             );
         assert!(super::validate_setup_action(&moved).is_err());
-        let unhashed = setup.replacen(
-            "            sha256=5a408715e932c0250d28bd84555f12edbf70117de42f9181691c736eacc4a992\n",
-            "",
-            1,
-        );
+        let hash = setup
+            .lines()
+            .find(|line| line.trim_start().starts_with("sha256="))
+            .unwrap();
+        let unhashed = setup.replacen(&format!("{hash}\n"), "", 1);
         assert!(super::validate_setup_action(&unhashed).is_err());
     }
 }
