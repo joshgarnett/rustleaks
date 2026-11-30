@@ -35,6 +35,22 @@ cc_import(
     visibility = ["//visibility:public"],
 )
 
+# The two folders from which the hermetic GNU toolchain links glibc objects
+# into a binary: the startup object folder, with Scrt1.o and crt1.o, and
+# the glibc library search folder, with libc_nonshared.a. The binding
+# checks read their symbols to find the glibc objects in the wheel's library
+# and the Node addon, and fail on any other static file in them; see
+# crates/xtask/src/bindings/glibc.rs. Build it with the lane's GNU config.
+filegroup(
+    name = "glibc_objects",
+    srcs = [
+        "@llvm//runtimes:crt_objects_directory",
+        "@llvm//runtimes/glibc:glibc_library_search_directory",
+    ],
+    target_compatible_with = ["//platforms:gnu"],
+    visibility = ["//visibility:public"],
+)
+
 # The hermetic musl toolchain links musl's C library statically. A shared
 # library that a dynamic musl process loads, such as the Python binding
 # library, must instead use that process's C library. Linking against the

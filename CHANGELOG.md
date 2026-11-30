@@ -195,6 +195,13 @@ Check these changes before you upgrade:
   `next`, except a pre-release older than the one that `next` names,
   which gets `next-MAJOR.MINOR`, so `npm install rustleaks@next` keeps
   giving the newest pre-release.
+- In `licenses/index.json` of the GNU Linux release archives, each glibc
+  notice records `linking_exception` in its `origin`: whether its source
+  file grants glibc's linking exception. The [corresponding source
+  instructions](release/corresponding-source/README.md#glibc-objects-in-the-python-library-and-the-nodejs-addon)
+  list the glibc objects in the library of the `manylinux_2_28` wheels and
+  in the GNU Linux Node.js addon. Each is built from a source with the
+  exception.
 
 ## [0.3.0-alpha.3] - 2026-11-29
 

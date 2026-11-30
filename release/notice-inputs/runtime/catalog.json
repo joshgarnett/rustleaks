@@ -30,12 +30,14 @@
         {
           "original_path": "COPYING.LIB",
           "input_path": "release/notice-inputs/runtime/glibc-2.28/COPYING.LIB",
-          "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+          "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+          "linking_exception": false
         },
         {
           "original_path": "LICENSES",
           "input_path": "release/notice-inputs/runtime/glibc-2.28/LICENSES",
-          "sha256": "35bdb41dc0bcb10702ddacbd51ec4c0fe6fb3129f734e8c85fc02e4d3eb0ce3f"
+          "sha256": "35bdb41dc0bcb10702ddacbd51ec4c0fe6fb3129f734e8c85fc02e4d3eb0ce3f",
+          "linking_exception": false
         },
         {
           "original_path": "csu/init.c",
@@ -46,7 +48,8 @@
             "start": 0,
             "end": 815
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": false
         },
         {
           "original_path": "debug/stack_chk_fail_local.c",
@@ -57,7 +60,8 @@
             "start": 0,
             "end": 1695
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "io/fstat.c",
@@ -68,7 +72,8 @@
             "start": 0,
             "end": 1695
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "io/fstat64.c",
@@ -79,7 +84,8 @@
             "start": 0,
             "end": 1695
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "io/fstatat.c",
@@ -90,7 +96,8 @@
             "start": 0,
             "end": 1695
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "io/fstatat64.c",
@@ -101,7 +108,8 @@
             "start": 0,
             "end": 1695
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "io/lstat.c",
@@ -112,7 +120,8 @@
             "start": 0,
             "end": 1695
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "io/lstat64.c",
@@ -123,7 +132,8 @@
             "start": 0,
             "end": 1695
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "io/mknod.c",
@@ -134,7 +144,8 @@
             "start": 0,
             "end": 1695
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "io/mknodat.c",
@@ -145,7 +156,8 @@
             "start": 0,
             "end": 1695
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "io/stat.c",
@@ -156,7 +168,8 @@
             "start": 0,
             "end": 1695
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "io/stat64.c",
@@ -167,7 +180,8 @@
             "start": 0,
             "end": 1695
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "sysdeps/aarch64/start.S",
@@ -178,7 +192,8 @@
             "start": 0,
             "end": 789
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": false
         },
         {
           "original_path": "sysdeps/x86_64/start.S",
@@ -189,7 +204,8 @@
             "start": 0,
             "end": 1797
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         }
       ],
       "disposition": "embedded-runtime",
@@ -230,7 +246,8 @@
             "start": 0,
             "end": 1327
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "3rd_party/libc/glibc/csu/elf-init-2.31.c",
@@ -241,7 +258,8 @@
             "start": 0,
             "end": 1771
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "3rd_party/libc/glibc/nptl/pthread_atfork.c",
@@ -252,7 +270,8 @@
             "start": 0,
             "end": 1757
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "3rd_party/libc/glibc/stdlib/at_quick_exit.c",
@@ -263,7 +282,8 @@
             "start": 0,
             "end": 1696
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         },
         {
           "original_path": "3rd_party/libc/glibc/stdlib/atexit.c",
@@ -274,7 +294,8 @@
             "start": 0,
             "end": 1696
           },
-          "extraction": "Exact contiguous source comment bytes; end offset is exclusive."
+          "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
+          "linking_exception": true
         }
       ],
       "disposition": "embedded-runtime",

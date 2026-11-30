@@ -10,7 +10,9 @@
 //!   that `//release/python:wheel` built.
 //! - `dry-run` builds and runs a Go program from the proxy, and installs the
 //!   wheel into a new virtual environment without network access and runs a
-//!   scan.
+//!   scan. On GNU Linux it also checks that the wheel's library holds only
+//!   glibc objects whose source grants glibc's linking exception; see the
+//!   `glibc` module.
 //! - `python-version` prints the PEP 440 form of a release version, which
 //!   the Python package and its wheel file names use.
 //! - `npm-packages`, `node-addon-check` and `npm-local` write, pack and check
@@ -28,6 +30,7 @@ use sha2::{Digest, Sha256};
 
 use crate::tooling::{command_output, sha256_bytes};
 
+mod glibc;
 mod npm;
 mod wheel;
 mod zip;
@@ -1094,6 +1097,16 @@ fn dry_run(
     } else {
         Some(LlvmTools::build(root)?)
     };
+    // The glibc objects that the wheel's library may hold on GNU Linux.
+    let glibc = if platform.os == Os::Linux && !platform.musl {
+        Some(glibc::GlibcObjects::build(
+            root,
+            platform,
+            required(tools.as_ref())?,
+        )?)
+    } else {
+        None
+    };
     go_dry_run(root, platform, go_root, proxy, &work, tools.as_ref())?;
     for (index, python) in pythons.iter().enumerate() {
         let venv = work.join(format!("venv-{index}"));
@@ -1104,6 +1117,7 @@ fn dry_run(
             wheel,
             &venv,
             tools.as_ref(),
+            glibc.as_ref(),
         )?;
     }
     println!("binding dry run passed for {}", platform.name);
@@ -1463,6 +1477,15 @@ fn archive_members(output: &str) -> Vec<&str> {
     members
 }
 
+/// The names of `llvm-nm --defined-only` output, with every symbol kind.
+fn defined_symbols(output: &str) -> BTreeSet<String> {
+    output
+        .lines()
+        .filter_map(|line| line.split_whitespace().last())
+        .map(str::to_owned)
+        .collect()
+}
+
 /// The objects of the LLVM unwinder, by name without the suffix.
 const UNWINDER_OBJECTS: &[&str] = &[
     "Unwind-EHABI",
@@ -1637,6 +1660,8 @@ fn required(tools: Option<&LlvmTools>) -> Result<&LlvmTools, String> {
 
 /// Installs the wheel into a new virtual environment at `venv` made by
 /// `python`, without network access, and runs `release/python/dryrun.py`.
+/// On Linux and macOS it then checks the installed library, and with
+/// `glibc` also the glibc objects it holds.
 fn python_dry_run(
     root: &Path,
     platform: &Platform,
@@ -1644,6 +1669,7 @@ fn python_dry_run(
     wheel: &Path,
     venv: &Path,
     tools: Option<&LlvmTools>,
+    glibc: Option<&glibc::GlibcObjects>,
 ) -> Result<(), String> {
     let work = venv
         .parent()
@@ -1727,7 +1753,11 @@ fn python_dry_run(
                 ])
                 .current_dir(work),
         )?;
-        check_library_dependencies(platform, required(tools)?, Path::new(library.trim()))?;
+        let library = Path::new(library.trim());
+        check_library_dependencies(platform, required(tools)?, library)?;
+        if let Some(glibc) = glibc {
+            glibc.check(required(tools)?, library, glibc::Artifact::WheelLibrary)?;
+        }
     }
     Ok(())
 }

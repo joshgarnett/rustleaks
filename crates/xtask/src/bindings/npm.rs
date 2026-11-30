@@ -10,7 +10,9 @@
 //!   it may export only the two Node-API registration functions and the C
 //!   functions of `rustleaks.h`, import only the declared Node-API functions
 //!   and the system libraries, hold no C++ library, and link exactly the
-//!   runtime components that its `THIRD_PARTY_NOTICES.txt` lists.
+//!   runtime components that its `THIRD_PARTY_NOTICES.txt` lists. A GNU
+//!   addon may hold only glibc objects whose source grants glibc's linking
+//!   exception; see the `glibc` module.
 //! - `npm-local` runs both, and the consumer test, on this host.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,8 +26,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha512};
 
 use super::{
-    LlvmTools, Os, PLATFORMS, Platform, bazel, bazel_files, check_version, needed_libraries, one,
-    platform_for_config, read, read_text, render, write,
+    LlvmTools, Os, PLATFORMS, Platform, bazel, bazel_files, check_version, defined_symbols,
+    needed_libraries, one, platform_for_config, read, read_text, render, write,
 };
 use crate::tooling::command_output;
 
@@ -830,15 +832,6 @@ fn symbol_names(output: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The names of `llvm-nm --defined-only` output, with every symbol kind.
-fn defined_symbols(output: &str) -> BTreeSet<String> {
-    output
-        .lines()
-        .filter_map(|line| line.split_whitespace().last())
-        .map(str::to_owned)
-        .collect()
-}
-
 /// An imported symbol: its name, its version or library, and whether it is
 /// weak.
 #[derive(Debug, PartialEq, Eq)]
@@ -1075,6 +1068,9 @@ pub(super) fn node_addon_check(
     let declared = declared_node_api(root)?;
     let mut problems = Vec::new();
     let exports;
+    // The glibc objects of a GNU addon, for the line that a passing check
+    // prints.
+    let mut glibc_summary = None;
     match node_os(platform) {
         "darwin" => {
             crate::release_artifact::check_mach_o_library(platform.target, &read(addon)?)?;
@@ -1123,10 +1119,17 @@ pub(super) fn node_addon_check(
             )?);
             let imports = elf_imports(&tools.nm(&["--dynamic", "--undefined-only"], addon)?);
             problems.extend(import_problems(platform, &imports, &declared));
-            problems.extend(runtime_problems(
-                platform,
-                &defined_symbols(&tools.nm(&["--defined-only"], addon)?),
-            ));
+            let defined = defined_symbols(&tools.nm(&["--defined-only"], addon)?);
+            problems.extend(runtime_problems(platform, &defined));
+            if !platform.musl {
+                let glibc = super::glibc::GlibcObjects::build(root, platform, tools)?;
+                problems.extend(glibc.problems(
+                    &defined,
+                    super::glibc::has_symbol_table(tools, addon)?,
+                    super::glibc::Artifact::NodeAddon,
+                ));
+                glibc_summary = Some(glibc.summary(&defined));
+            }
         }
         _ => {
             // A Windows DLL has no symbol table: the linker writes the
@@ -1156,6 +1159,9 @@ pub(super) fn node_addon_check(
             addon.display(),
             expected.len()
         );
+        if let Some(summary) = glibc_summary {
+            println!("{}: {summary}", addon.display());
+        }
         Ok(())
     } else {
         problems.dedup();
