@@ -1374,6 +1374,18 @@ fn stale_report(pins: &[Pin], statuses: &[Status]) -> String {
     )
 }
 
+/// Writes `text` to `report`, with the folders that it needs.
+fn write_report(report: &Path, text: &str) -> Result<(), String> {
+    if let Some(parent) = report
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+    }
+    fs::write(report, text).map_err(|error| format!("cannot write {}: {error}", report.display()))
+}
+
 fn check(root: &Path, stale: Option<&Path>) -> Result<(), String> {
     check_copies(&|path| read(root, path))?;
     let pins = inventory(root)?;
@@ -1424,8 +1436,7 @@ fn check(root: &Path, stale: Option<&Path>) -> Result<(), String> {
     }
     print!("{output}");
     if let Some(report) = stale {
-        fs::write(report, stale_report(&pins, &statuses))
-            .map_err(|error| format!("cannot write {}: {error}", report.display()))?;
+        write_report(report, &stale_report(&pins, &statuses))?;
     }
     failures.extend(dead.into_iter().map(|url| format!("dead URL {url}")));
     if failures.is_empty() {
@@ -1821,7 +1832,7 @@ mod tests {
         check_cpython_override, check_module_downloads, comprehension, container_references,
         cpython_newest, crate_newest, fill, go_status, inventory, lex, newer_or_current,
         node_status, npm_range, npm_status, read, render_list, rust_stable, sparse_index_url,
-        stale_report, unofficial_has_musl,
+        stale_report, unofficial_has_musl, write_report,
     };
 
     const MODULE: &str = r#"
@@ -2059,6 +2070,14 @@ python.toolchain(python_version = "3.12")
             };
             assert!(check_copies(&changed).is_err(), "{file}: {from:?}");
         }
+    }
+
+    #[test]
+    fn the_stale_report_creates_its_folders() {
+        let directory = crate::tooling::ScopedTempDir::new("stale-pins-report").unwrap();
+        let report = directory.path.join("missing/nested/stale-pins.md");
+        write_report(&report, "| a |\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&report).unwrap(), "| a |\n");
     }
 
     #[test]

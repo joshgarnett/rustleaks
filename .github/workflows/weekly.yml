@@ -101,6 +101,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/stale-pins"
           cargo xtask pins check --stale-report "${RUNNER_TEMP}/stale-pins/stale-pins.md" | tee -a "${GITHUB_STEP_SUMMARY}"
       # The report is written before the check fails on a dead URL, so the
       # issue lists the stale pins either way.
