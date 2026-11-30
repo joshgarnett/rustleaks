@@ -362,7 +362,8 @@ builds the Go, Python and npm packages of the candidate, checks them as a
 user would on the eight native lanes, and keeps them as the artifact
 `rustleaks-bindings-<version>-packages`. The publish workflows publish the
 files of that artifact. [Binding packages](release-checks.md#binding-packages)
-says what it checks. The weekly workflow runs it too, without attestations.
+says what it checks. The weekly workflow and pull requests that change the
+bindings run it too, without attestations.
 
 #### Python version
 

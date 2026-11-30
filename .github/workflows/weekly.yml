@@ -102,33 +102,13 @@ jobs:
           set -euo pipefail
           cargo xtask pins check | tee -a "${GITHUB_STEP_SUMMARY}"
 
-  binding-version:
-    name: Binding package version
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-    steps:
-      - name: Check out Rustleaks
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Read the workspace version
-        id: version
-        run: |
-          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
-          test -n "${version}"
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
-
   # Builds the Go, Python and npm packages on the eight native lanes and
   # installs them as a user would: the wheels with CPython 3.12, 3.13, 3.14
   # and 3.15, and the npm tarballs with the npm of Node 24 and 26. Pull
   # requests test CPython 3.12 and 3.15 in //:test; this covers the other
-  # two, and the npm consumer test runs only here and in the release dry
-  # run.
+  # two, and the npm consumer test runs only in Binding Packages.
   bindings:
     name: Binding packages
-    needs: binding-version
     # The called checksums job declares the attestation permissions; the
     # weekly run leaves its attest input unset and attests nothing.
     permissions:
@@ -139,4 +119,3 @@ jobs:
     uses: ./.github/workflows/bindings.yml
     with:
       candidate: ${{ github.sha }}
-      version: ${{ needs.binding-version.outputs.version }}

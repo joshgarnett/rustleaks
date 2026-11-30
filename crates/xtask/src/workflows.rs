@@ -69,7 +69,7 @@ const SIGNS: &[&str] = &["attestations", "id-token"];
 const POLICIES: [Policy; 13] = [
     Policy {
         file: "bindings.yml",
-        triggers: &["workflow_call", "workflow_dispatch"],
+        triggers: &["pull_request", "workflow_call", "workflow_dispatch"],
         writes: &[("checksums", SIGNS)],
         release_jobs: &[],
         gate: None,
@@ -1216,10 +1216,15 @@ fn validate_publish_commands(file: &str, source: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Checks Binding Packages: the checksums job, the only one that can sign,
-/// runs no build, and writes `SHA256SUMS` in every run after the file
+/// Checks Binding Packages: a pull request starts it only for the paths
+/// that it names; the checksums job, the only one that can sign, runs no
+/// build and signs only when the release dry run sets `attest`, which no
+/// pull request can; and it writes `SHA256SUMS` in every run after the file
 /// attestations, so that it lists them, before it attests it.
 fn validate_bindings(source: &str) -> Result<(), String> {
+    if !top_level_block(source, "on")?.contains(&"    paths:") {
+        return Err("a pull request must start it only for the paths that it names".into());
+    }
     let jobs = jobs(source)?;
     let checksums = jobs
         .iter()
@@ -1233,6 +1238,16 @@ fn validate_bindings(source: &str) -> Result<(), String> {
         }
     }
     let steps = checksums.steps();
+    for step in &steps {
+        if step.text.contains("uses: actions/attest")
+            && !step.text.contains("\n        if: inputs.attest\n")
+        {
+            return Err(format!(
+                "the checksums job step {:?} must sign only when inputs.attest is set",
+                step.name
+            ));
+        }
+    }
     let position = |name: &str| {
         steps
             .iter()
@@ -2130,6 +2145,22 @@ mod tests {
             let config = format!("{config}  - \"{path}\"\n");
             assert!(super::validate_secret_scanning(&config).is_err(), "{path}");
         }
+    }
+
+    #[test]
+    fn pull_requests_run_binding_packages_without_signing() {
+        rejects(
+            "bindings.yml",
+            "    paths:\n",
+            "    branches:\n",
+            "only for the paths",
+        );
+        rejects(
+            "bindings.yml",
+            "        if: inputs.attest\n        id: attest\n",
+            "        id: attest\n",
+            "must sign only when inputs.attest is set",
+        );
     }
 
     #[test]

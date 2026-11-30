@@ -101,7 +101,7 @@ Then run the broader command that fits the change:
 | Go package in `bindings/go/` | `just test-go`, then `just test` |
 | Python package in `bindings/python/` | `just test-python`, then `just test` |
 | Node package in `bindings/node/`, or Node or TypeScript build rules in `bazel/node/` | `just test-node`, then `just test` |
-| Go, Python or npm package contents: `release/go/`, `release/python/`, `release/node/` or `crates/xtask/src/bindings*` | `cargo xtask bindings npm-local WORK` for the npm packages on this host. Pull request CI does not build these packages. To check all three on the eight lanes, dispatch `Binding Packages` with the full commit ID of the pushed branch and the version that the commit names |
+| Go, Python or npm package contents: `release/go/`, `release/python/`, `release/node/` or `crates/xtask/src/bindings*` | `cargo xtask bindings npm-local WORK` for the npm packages on this host. A pull request that changes `bindings/`, `crates/rustleaks-ffi/`, these paths or `.github/workflows/bindings.yml` runs `Binding Packages` on the eight lanes; it is not a required check. To check another commit, dispatch `Binding Packages` with its full commit ID and the version that it names |
 | Dependencies, lockfiles, toolchains, `MODULE.bazel` or `.bazelrc` | `just deps-repin` and `cargo xtask release-artifact notices`. Then run the [clean-clone checks](#clean-clone-checks) |
 | Pinned tools or downloads, such as Node, Go, npm or Alpine pins | `cargo xtask pins check`, then `just ci`. See [Refreshing pins](docs/dev/dependencies.md#refreshing-pins) |
 | Timers, cancellation, subprocesses, directory traversal, temporary paths or concurrency | `just flake-check` (all ten runs must pass) |

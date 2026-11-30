@@ -188,8 +188,12 @@ executable.
 
 `Binding Packages` (`bindings.yml`) builds and checks the Go, Python and npm
 packages of one commit. The release dry run and the weekly workflow call it,
-and it can run by hand. It publishes nothing and uses no credential. Only
-the release dry run sets its `attest` input.
+it can run by hand, and it runs on a pull request that changes `bindings/`,
+`crates/rustleaks-ffi/`, `release/go/`, `release/python/`, `release/node/`,
+`crates/xtask/src/bindings*` or the workflow itself. A pull request builds
+its head commit with the version in `Cargo.toml`, and its jobs are not
+required checks. It publishes nothing and uses no credential. Only the
+release dry run sets its `attest` input.
 
 - Each native lane builds `//release/native:all`, `//release/python:wheel`
   and the Node addon with the lane's `release-bindings-*` config from

@@ -250,8 +250,9 @@ platform, so TypeScript 7, which ships one native compiler per platform,
 runs only on Linux x86_64. Every other pinned TypeScript version runs on
 every lane.
 
-The release dry run and the weekly workflow run `Binding Packages` on all
-eight lanes. They build
+The release dry run, the weekly workflow and pull requests that change the
+bindings or their packaging run `Binding Packages` on all eight lanes. They
+build
 a Go program from the packed `rustleaks-go` modules with the host C compiler
 and install each wheel into a new virtual environment without network
 access. They install the nine npm tarballs with the npm of each Node line
