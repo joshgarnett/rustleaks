@@ -7,8 +7,8 @@ use std::time::Duration;
 use rustleaks_core::config::CompiledConfig;
 use rustleaks_core::model::{ByteText, Finding, Location};
 use rustleaks_report::{
-    CsvReporter, JsonReporter, JunitReporter, ReportError, Reporter, SarifReporter, TemplateLimits,
-    TemplateReporter,
+    CsvReporter, JsonReporter, JunitReporter, ReportError, Reporter, SarifReporter, TemplateError,
+    TemplateLimits, TemplateReporter,
 };
 
 use crate::args::Options;
@@ -236,9 +236,15 @@ impl ReportPlan {
 
 /// Writes a report through a buffer of `capacity` bytes and returns
 /// `destination` after the buffered bytes reach it. `drain_error` describes a
-/// failure to write the buffered bytes at the end. After any failure the
-/// buffered bytes are dropped, so a destination that failed gets no second
-/// write when the buffer is dropped.
+/// failure to write the buffered bytes.
+///
+/// When the destination rejects bytes, the buffered bytes are dropped, so a
+/// destination that failed gets no second write when the buffer is dropped.
+/// When the reporter fails for another reason, such as a template output
+/// limit, the bytes rendered before the failure still reach the
+/// destination, as they would without the buffer, and then the reporter's
+/// error is returned. A failure to write those bytes comes first, as it
+/// would without the buffer.
 fn write_buffered<W: Write>(
     reporter: &dyn Reporter,
     destination: W,
@@ -247,15 +253,28 @@ fn write_buffered<W: Write>(
     drain_error: impl FnOnce(io::Error) -> String,
 ) -> Result<W, String> {
     let mut writer = BufWriter::with_capacity(capacity, destination);
-    if let Err(error) = reporter.write(&mut writer, findings) {
+    let rendered = reporter.write(&mut writer, findings);
+    if let Err(error) = &rendered
+        && is_write_error(error)
+    {
         let _ = writer.into_parts();
         return Err(error.to_string());
     }
-    writer.into_inner().map_err(|error| {
+    let destination = writer.into_inner().map_err(|error| {
         let (error, writer) = error.into_parts();
         let _ = writer.into_parts();
         drain_error(error)
-    })
+    })?;
+    rendered.map_err(|error| error.to_string())?;
+    Ok(destination)
+}
+
+/// Whether a reporter failed because its destination rejected bytes.
+const fn is_write_error(error: &ReportError) -> bool {
+    matches!(
+        error,
+        ReportError::Io(_) | ReportError::Template(TemplateError::Io(_))
+    )
 }
 
 fn infer(path: &Path) -> Result<ReportFormat, String> {
@@ -917,6 +936,68 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn limited_template(limit: usize) -> Box<dyn Reporter> {
+        Box::new(
+            TemplateReporter::from_str(
+                "prefix{{range .}}tail{{end}}",
+                TemplateLimits::new(1024, 100, limit),
+            )
+            .unwrap(),
+        )
+    }
+
+    #[test]
+    fn a_reporter_error_other_than_a_write_keeps_the_rendered_bytes() {
+        // A template that fails after it rendered a prefix: the prefix
+        // reaches the destination once, and the template error is returned.
+        let mut sink = CountingWriter::default();
+        let error = write_buffered(
+            &*limited_template(6),
+            &mut sink,
+            FILE_REPORT_BUFFER_BYTES,
+            &report_findings(),
+            |error| format!("drain: {error}"),
+        )
+        .map(|_| ())
+        .unwrap_err();
+        assert_eq!(error, "template exceeded the 6-byte output limit");
+        assert_eq!(sink.bytes, b"prefix");
+        assert_eq!(sink.writes, 1);
+        assert_eq!(sink.flushes, 0);
+
+        // A destination that rejects the prefix gives its own error first.
+        let mut sink = ShortWriter::new(Some(3), WriteFault::Injected);
+        let error = write_buffered(
+            &*limited_template(6),
+            &mut sink,
+            FILE_REPORT_BUFFER_BYTES,
+            &report_findings(),
+            |error| format!("drain: {error}"),
+        )
+        .map(|_| ())
+        .unwrap_err();
+        assert_eq!(error, "drain: injected late write failure");
+        assert_eq!(sink.bytes, b"pre");
+        assert_eq!(sink.writes_after_failure, 0);
+    }
+
+    #[test]
+    fn a_template_error_keeps_the_rendered_prefix_in_a_report_file() {
+        let directory = crate::test_support::temporary_directory("template-prefix");
+        let path = directory.join("report.txt");
+        let report = ReportPlan {
+            target: ReportTarget::File(path.clone()),
+            reporter: limited_template(6),
+            format: ReportFormat::Template,
+        };
+        let error = report
+            .write(&mut CountingWriter::default(), &report_findings())
+            .unwrap_err();
+        assert_eq!(error, "template exceeded the 6-byte output limit");
+        assert_eq!(fs::read(&path).unwrap(), b"prefix");
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

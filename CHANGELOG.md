@@ -120,6 +120,8 @@ Check these changes before you upgrade:
 - When a write to the `--report-path` file fails, the CLI no longer tries
   to write the rest of the buffered report to the file again before it
   reports the error. Writes to standard output already worked this way.
+  When a template fails for another reason, such as its output limit, the
+  part that it rendered stays in the file, as on standard output.
 - In a SARIF report, a finding of a rule that has only a `path` pattern,
   such as `pkcs12-file`, has `startLine`, `startColumn`, `endLine` and
   `endColumn` set to 1. Before, they were 0, which SARIF 2.1.0 does not
