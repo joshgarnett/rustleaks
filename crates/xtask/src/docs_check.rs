@@ -862,11 +862,45 @@ fn long_sentences(blocks: &[Block]) -> Vec<(usize, usize)> {
     found
 }
 
-fn markdown_local_links(contents: &str) -> impl Iterator<Item = &str> {
-    contents
-        .split("](")
-        .skip(1)
-        .filter_map(|tail| tail.split_once(')').map(|(target, _)| target.trim()))
+/// Returns the targets of the inline links, such as `[text](target)`,
+/// outside fenced code blocks and inline code spans.
+fn markdown_local_links(contents: &str) -> Vec<String> {
+    fn add_targets(paragraph: &str, targets: &mut Vec<String>) {
+        targets.extend(
+            mask_inline_code(paragraph)
+                .split("](")
+                .skip(1)
+                .filter_map(|tail| {
+                    tail.split_once(')')
+                        .map(|(target, _)| target.trim().to_owned())
+                }),
+        );
+    }
+    let mut targets = Vec::new();
+    let mut paragraph = String::new();
+    let mut fence: Option<(char, usize)> = None;
+    for line in contents.lines() {
+        let trimmed = line.trim_start();
+        if let Some((marker, length)) = fence {
+            if is_fence_close(trimmed, marker, length) {
+                fence = None;
+            }
+            continue;
+        }
+        // A code span ends at the end of its paragraph, so each paragraph
+        // is masked on its own.
+        if let Some((marker, length, _)) = fence_open(trimmed) {
+            fence = Some((marker, length));
+        } else if !trimmed.is_empty() {
+            paragraph.push_str(line);
+            paragraph.push('\n');
+            continue;
+        }
+        add_targets(&paragraph, &mut targets);
+        paragraph.clear();
+    }
+    add_targets(&paragraph, &mut targets);
+    targets
 }
 
 /// Returns the targets of the link reference definitions, such as
@@ -961,7 +995,10 @@ fn link_problems(root: &Path, relative: &Path, contents: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let own_anchors = markdown_anchors(contents);
     let mut anchors = BTreeMap::<PathBuf, Option<BTreeSet<String>>>::new();
-    let targets = markdown_local_links(contents)
+    let links = markdown_local_links(contents);
+    let targets = links
+        .iter()
+        .map(String::as_str)
         .chain(link_definition_targets(contents))
         .collect::<Vec<_>>();
     for target in targets {
@@ -1812,6 +1849,24 @@ mod tests {
                 "docs/A.md: links to missing anchor \"#nowhere\"",
                 "docs/A.md: links to missing anchor \"#other\" in \"B.md\"",
                 "docs/A.md: broken local documentation link \"D.md\"",
+            ]
+        );
+    }
+
+    #[test]
+    fn link_check_skips_links_in_code() {
+        let root = ScopedTempDir::new("docs-check-code-links").unwrap();
+        fs::create_dir(root.path.join("docs")).unwrap();
+        let contents = "# Top\n\nSee [`code`](C.md), `[x](inline.md)` and\n\
+                        ``a `[y](double.md)` b``.\n\n\
+                        ```md\n[fenced](fenced.md)\n```\n\n\
+                        ~~~~\n```\n[tilde](tilde.md)\n~~~~\n\n\
+                        An open ` here, then [after](after.md).\n";
+        assert_eq!(
+            problems_in(&root.path, "docs/A.md", contents),
+            [
+                "docs/A.md: broken local documentation link \"C.md\"",
+                "docs/A.md: broken local documentation link \"after.md\"",
             ]
         );
     }
