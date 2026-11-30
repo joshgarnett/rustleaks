@@ -126,8 +126,8 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        if ! command -v just >/dev/null || [[ "$(just --version)" != "just 1.53.0" ]]; then
-          cargo install just --locked --version 1.53.0
+        if ! command -v just >/dev/null || [[ "$(just --version)" != "just 1.59.0" ]]; then
+          cargo install just --locked --version 1.59.0
         fi
         just --version
 
@@ -136,44 +136,44 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        # Hashes match the official v1.29.0 assets and their published .sha256 files.
+        # Hashes match the official v1.31.0 assets and their published .sha256 files.
         case "${RUNNER_OS}:${RUNNER_ARCH}" in
           Linux:X64)
             asset=bazelisk-linux-amd64
-            sha256=5a408715e932c0250d28bd84555f12edbf70117de42f9181691c736eacc4a992
+            sha256=37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1
             ;;
           Linux:ARM64)
             asset=bazelisk-linux-arm64
-            sha256=e20e8b0f4f240091b7a55bf17b9398bd4f40ee70ae0208dff95dd4c445fb4010
+            sha256=202bd85dfd6b427187ffa0cf4892dbae7796ddd37a66f69c75519260492c4aaf
             ;;
           macOS:X64)
             asset=bazelisk-darwin-amd64
-            sha256=16c3d7aa15323a9fb69f56c7ec5733ed18bedb786680d0ba13bb12a3c8083007
+            sha256=27d346ae674aed387a9b6b8f3b6ebd2aca43af9cf0f751b9544def0c95aeda67
             ;;
           macOS:ARM64)
             asset=bazelisk-darwin-arm64
-            sha256=cee851f726789227d5561004e9904a52be45c3efb56f8b38b6993d6adbaa0409
+            sha256=c3e737c6728970d967a9b0a06d1314fe1b829224f13ffc2360b9b97dae8db0d8
             ;;
           Windows:X64)
             asset=bazelisk-windows-amd64.exe
-            sha256=092a8738d5b41aae7a85c42cc961b1034e3389aba43ffc20c0fabda7b43e095b
+            sha256=19ec714cfaae7bffbf9379c4f19cf7f7b22fce7f2573950f6815cb0da977e398
             ;;
           Windows:ARM64)
             asset=bazelisk-windows-arm64.exe
-            sha256=8bc42bd5d7857f18a21440b906469bb6c7cf91a7c72364d4b1e5ec56a76fe94f
+            sha256=4fb1de3f6e66c88a33d7eb119350d32c229f058f6e50580891670781359d0e93
             ;;
           *)
             echo "unsupported GitHub runner ${RUNNER_OS}:${RUNNER_ARCH}" >&2
             exit 1
             ;;
         esac
-        bin_dir="${RUNNER_TEMP}/rustleaks-bazelisk-1.29.0"
+        bin_dir="${RUNNER_TEMP}/rustleaks-bazelisk-1.31.0"
         if [[ "${RUNNER_OS}" = Windows ]]; then bin_dir="$(cygpath -u "${bin_dir}")"; fi
         mkdir -p "${bin_dir}"
         destination="${bin_dir}/bazelisk"
         if [[ "${RUNNER_OS}" = Windows ]]; then destination="${destination}.exe"; fi
         curl --fail --show-error --silent --location --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 \
-          "https://github.com/bazelbuild/bazelisk/releases/download/v1.29.0/${asset}" \
+          "https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/${asset}" \
           --output "${destination}"
         if command -v sha256sum >/dev/null; then
           actual_sha256="$(sha256sum "${destination}" | cut -d ' ' -f 1)"
@@ -188,5 +188,5 @@ runs:
           printf '%s\n' "${bin_dir}" >> "${GITHUB_PATH}"
         fi
         actual_version="$("${destination}" bazeliskVersion)"
-        test "${actual_version}" = 'Bazelisk version: v1.29.0'
+        test "${actual_version}" = 'Bazelisk version: v1.31.0'
         printf '%s\n' "${actual_version}"

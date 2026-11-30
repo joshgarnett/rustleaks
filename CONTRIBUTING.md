@@ -65,7 +65,7 @@ issues.
 
 ## Local workflow
 
-Install Bazelisk, Just 1.53.0 and rustup, as in CI. `.bazelversion` pins
+Install Bazelisk, Just 1.59.0 and rustup, as in CI. `.bazelversion` pins
 Bazel. Bazel downloads the Rust toolchain that `MODULE.bazel` pins, and the
 Go SDK, Node 24 and 26 and CPython for the binding tests, so no Go, Node or
 Python installation or Gitleaks checkout is needed. Cargo commands use the
