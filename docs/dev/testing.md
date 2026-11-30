@@ -138,8 +138,8 @@ In `rustleaks-core`, `all_tests` is built from the grouped test lists in
 
 ## Lint checks
 
-`just check` and `just ci` run the format and lint checks with the pinned
-tools.
+These checks use pinned tools. `just check` runs the Rust ones, `just ci`
+also runs the Go and JavaScript ones, and CI also runs `just actionlint`.
 
 | Code | Check |
 | --- | --- |
@@ -147,7 +147,7 @@ tools.
 | Go | `//bazel/go:go_checks_test`, part of `just test-go`, checks that every first-party Go file is formatted as gofmt formats it, with `go/format` of the standard library. It also runs `go vet` with the pinned Go SDK on the Go package and the dry-run program: for Windows, and on Linux and macOS for the host with cgo, which needs a C compiler named `cc` on Bazel's default `PATH`. To format the package, run `bazelisk run @rules_go//go -- fmt ./...` in `bindings/go/` |
 | Workflows and shell | `just actionlint`, which CI runs in the Bazel acceptance job, checks the workflows with the pinned actionlint, which runs the pinned ShellCheck on their `run:` blocks, and checks the `.sh` files with the same ShellCheck. `cargo xtask actionlint` downloads both tools into `target/xtask-tools/` and runs them only when their SHA-256 matches the pin |
 | Python, CodeQL | No Python linter or type checker runs. CodeQL analyzes the Rust, Python and JavaScript code and the workflows; see [Security checks](security-checks.md) |
-| JavaScript | The `js_typecheck_test` targets, part of `just test-node`, type check the `.cjs` and `.mjs` files with the pinned TypeScript 6.0.3 and `@types/node`, with `allowJs`, `checkJs` and `noEmit`. `bazel/node/javascript.tsconfig.json` sets strict mode, except that unannotated parameters and caught values are `any`. The package tests in `bindings/node/tests/` are not type checked |
+| JavaScript | The `js_typecheck_test` targets, part of `just test-node`, type check the `.cjs` and `.mjs` files with the pinned TypeScript that builds the package and `@types/node`, with `allowJs`, `checkJs` and `noEmit`. `bazel/node/javascript.tsconfig.json` sets strict mode, except that unannotated parameters and caught values are `any`. The package tests in `bindings/node/tests/` are not type checked |
 
 Ruff, a Python type checker such as mypy or pyright, and buildifier for the
 Bazel files are not used. Adding one, like any new tool, needs maintainer
