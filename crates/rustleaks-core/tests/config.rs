@@ -1371,3 +1371,30 @@ fn parse_errors_give_the_line_and_column_of_the_error() {
     assert_eq!((source.line(), source.column()), (None, None));
     assert!(!source.message().is_empty());
 }
+
+/// A path that the resolver cannot give is a `Resolve` error for the path
+/// given to `load_resolved` and for an `[extend] path`. Only the second says
+/// "extended config".
+#[test]
+fn resolve_errors_say_whether_the_config_was_extended() {
+    let loader = ConfigLoader::new().with_resolver(VirtualResolver::new());
+    let top_level = loader.load_resolved("missing.toml").unwrap_err();
+    assert!(
+        matches!(top_level, ConfigError::Resolve(_)),
+        "{top_level:?}"
+    );
+    assert_eq!(
+        top_level.to_string(),
+        "failed to load config, err: unable to resolve config path 'missing.toml' \
+         from <memory>: virtual config was not found"
+    );
+    let extended = loader
+        .load_toml("[extend]\npath = 'missing.toml'\n")
+        .unwrap_err();
+    assert!(matches!(extended, ConfigError::Resolve(_)), "{extended:?}");
+    assert_eq!(
+        extended.to_string(),
+        "failed to load extended config, err: unable to resolve config path \
+         'missing.toml' from <memory>: virtual config was not found"
+    );
+}

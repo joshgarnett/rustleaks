@@ -94,6 +94,8 @@ pub struct ResolverError {
     from: String,
     message: String,
     io_kind: Option<io::ErrorKind>,
+    // Whether the path came from `[extend] path`. Only the loader sets it.
+    extension: bool,
 }
 
 impl ResolverError {
@@ -109,6 +111,22 @@ impl ResolverError {
             from: from.into(),
             message: message.into(),
             io_kind: None,
+            extension: false,
+        }
+    }
+
+    /// Marks the error as one for an `[extend] path`.
+    const fn for_extension(mut self) -> Self {
+        self.extension = true;
+        self
+    }
+
+    /// Names what failed to load, for [`ConfigError::Resolve`].
+    const fn loaded(&self) -> &'static str {
+        if self.extension {
+            "extended config"
+        } else {
+            "config"
         }
     }
 
@@ -497,7 +515,8 @@ pub enum ConfigError {
     },
     /// The resolver could not give the text of a path, either an
     /// `[extend] path` or the path given to [`ConfigLoader::load_resolved`].
-    #[error("failed to load extended config, err: {0}")]
+    /// The message says "extended config" only for an `[extend] path`.
+    #[error("failed to load {loaded}, err: {0}", loaded = .0.loaded())]
     Resolve(#[source] ResolverError),
     /// A configuration named by `[extend]` failed to load.
     #[error("failed to load extended config, err: {0}")]
@@ -894,7 +913,7 @@ impl ConfigLoader {
                 let resolved = self
                     .resolver
                     .resolve(config.origin.as_ref(), &config.extension.path)
-                    .map_err(ConfigError::Resolve)?;
+                    .map_err(|error| ConfigError::Resolve(error.for_extension()))?;
                 let raw = self
                     .parse_toml(&resolved.contents, Some(&resolved.origin))
                     .map_err(|error| ConfigError::Extended(Box::new(error)))?;

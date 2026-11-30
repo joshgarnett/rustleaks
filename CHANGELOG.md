@@ -112,6 +112,11 @@ Check these changes before you upgrade:
 - `config::MAX_CONFIG_FILE_BYTES` in `rustleaks-core` is the 16 MiB size
   limit of `FileSystemResolver`, for a caller that reads configuration
   files itself. The CLI uses it.
+- When `ConfigLoader::load_resolved` in `rustleaks-core` cannot resolve its
+  path, the `ConfigError::Resolve` message starts with "failed to load
+  config" instead of "failed to load extended config". An `[extend] path`
+  that cannot be resolved keeps "failed to load extended config". The kind
+  does not change.
 - `ResolverError::io_kind` in `rustleaks-core` returns the
   `std::io::ErrorKind` of the I/O error that caused the error, and
   `ResolverError::with_io_kind` sets it. `FileSystemResolver` and the CLI
