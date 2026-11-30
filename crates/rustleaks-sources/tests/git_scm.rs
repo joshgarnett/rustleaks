@@ -413,16 +413,13 @@ fn a_git_that_cannot_start_is_a_spawn_error_with_its_cause() {
 #[cfg(unix)]
 #[test]
 fn remote_discovery_output_over_one_mebibyte_is_an_output_limit_error() {
-    use std::os::unix::fs::PermissionsExt as _;
-
     const LIMIT: usize = 1024 * 1024;
     let directory = TestRepository::new(&[]);
     let stand_in = |name: &str, body: String| {
-        let path = directory.path().join(name);
-        fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("write Git stand-in");
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
-            .expect("make script executable");
-        path
+        support::write_script(
+            &directory.path().join(name),
+            &format!("#!/bin/sh\n{body}\n"),
+        )
     };
     let letters = |count: usize| format!("head -c {count} /dev/zero | tr '\\0' a");
     let discover = |git: &Path| {
@@ -627,12 +624,9 @@ fn absent_and_invalid_remotes_are_safe_recoverable_outcomes() {
 #[cfg(unix)]
 #[test]
 fn absent_remote_is_recognized_in_a_translated_locale() {
-    use std::os::unix::fs::PermissionsExt as _;
-
     let directory = TestRepository::new(&[]);
-    let git = directory.path().join("locale-git");
-    fs::write(
-        &git,
+    let git = support::write_script(
+        &directory.path().join("locale-git"),
         "#!/bin/sh\n\
          if [ \"${LC_ALL-}\" = C ] && [ -z \"${LANGUAGE+set}\" ]; then\n\
          echo 'No remote configured to list refs from.' >&2\n\
@@ -640,9 +634,7 @@ fn absent_remote_is_recognized_in_a_translated_locale() {
          echo 'Kein Remote-Repository konfiguriert.' >&2\n\
          fi\n\
          exit 1\n",
-    )
-    .expect("write Git stand-in");
-    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).expect("make script executable");
+    );
     let remote = RemoteMetadata::discover_with_executable(
         ScmPlatform::Unknown,
         directory.path(),
