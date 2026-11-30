@@ -310,12 +310,11 @@ jobs:
       - name: Hydrate locked release dependencies
         working-directory: rustleaks
         run: cargo fetch --locked
-      - name: Install the RPM package builder
+      # The Ubuntu 24.04 runner images include the rpm package, which
+      # holds rpmbuild.
+      - name: Check the RPM package builder
         if: matrix.libc == 'gnu'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends rpm
-          rpmbuild --version
+        run: rpmbuild --version
       - name: Fetch Bazel repositories for the first build
         uses: ./rustleaks/.github/actions/fetch
         with:

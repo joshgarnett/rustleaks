@@ -66,7 +66,7 @@ holds the pin. It reads only repository files.
 | TypeScript, `@types/node`, `undici-types` | `MODULE.bazel` | `pins check`. `undici-types` stays in the range that the pinned `@types/node` accepts |
 | Alpine 3.21 `libgcc`, `libstdc++`, `libatomic` | `MODULE.bazel` | URLs only |
 | Nightly Rust, container images, Scoop installer, corresponding source inputs | The setup action, workflows, `corresponding_source.rs` | URLs only. They are fixed on purpose |
-| apt packages `musl`, `musl-tools`, `rpm`; runner images | Workflows | Not pinned. They move with the runner image, like the MSVC toolset |
+| apt packages `musl`, `musl-tools`; runner images, with the `rpm` package that holds `rpmbuild` | Workflows | Not pinned. They move with the runner image, like the MSVC toolset |
 
 `cargo xtask pins check` sends a HEAD request to every pinned URL and reads
 the public release index of each family. It fails when a URL no longer

@@ -195,8 +195,8 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 ]
 
 # The .rpm release package is built with the host rpmbuild. Only the
-# GNU release lanes build //release/linux-packages, and they install rpm
-# first; other builds never resolve this toolchain.
+# GNU release lanes build //release/linux-packages, on runner images that
+# include rpm; other builds never resolve this toolchain.
 find_rpmbuild = use_extension("@rules_pkg//toolchains/rpm:rpmbuild_configure.bzl", "find_system_rpmbuild_bzlmod")
 use_repo(find_rpmbuild, "rules_pkg_rpmbuild")
 register_toolchains("@rules_pkg_rpmbuild//:all")
