@@ -144,6 +144,7 @@ tools.
 | Code | Check |
 | --- | --- |
 | Rust | `//:format` checks rustfmt formatting. `//:clippy` runs Clippy on the targets in `_RUST_TARGETS` and their first-party dependencies for the host, and fails on any warning. `//:platform_matrix` also runs Clippy on the Node module and `xtask` for each of the eight targets |
+| Go | `//bazel/go:go_checks_test`, part of `just test-go`, checks that every first-party Go file is formatted as gofmt formats it, with `go/format` of the standard library. It also runs `go vet` with the pinned Go SDK on the Go package and the dry-run program: for Windows, and on Linux and macOS for the host with cgo, which needs a C compiler named `cc` on Bazel's default `PATH`. To format the package, run `bazelisk run @rules_go//go -- fmt ./...` in `bindings/go/` |
 
 The `[workspace.lints]` table of the root `Cargo.toml` sets the Rust lint
 levels: `missing_docs`, `clippy::all` and `clippy::pedantic` warn, and

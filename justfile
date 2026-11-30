@@ -20,7 +20,7 @@ fmt:
 test:
     bazelisk test //:test
 
-# Run the Go package tests and the static library link tests through Bazel.
+# Run the Go package tests, the static library link tests and the Go format and vet checks.
 test-go:
     bazelisk test //:go_tests
 

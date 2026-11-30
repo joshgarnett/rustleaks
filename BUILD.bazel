@@ -11,6 +11,8 @@ exports_files([
     "cargo-bazel-lock.json",
     # The core guide doc test runs the examples in this guide.
     "docs/user/library.md",
+    # The Go checks in bazel/go read the dry-run program.
+    "release/go/dryrun/main.go",
 ])
 
 filegroup(
@@ -290,6 +292,7 @@ test_suite(
 test_suite(
     name = "go_tests",
     tests = [
+        "//bazel/go:go_checks_test",
         "//bindings/go:all_tests",
         "//crates/rustleaks-ffi:linktest_musl_test",
         "//crates/rustleaks-ffi:linktest_test",

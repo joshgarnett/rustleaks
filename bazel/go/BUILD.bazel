@@ -1,0 +1,33 @@
+load("@rules_go//go:def.bzl", "go_test")
+
+# Every first-party Go file. testdata/ holds copied fixtures, which are not
+# first-party code.
+filegroup(
+    name = "go_files",
+    srcs = glob(["*.go"]) + [
+        "//:release/go/dryrun/main.go",
+        "//bindings/go:go_files",
+        "//crates/rustleaks-ffi:tests/linktest/link_test.go",
+    ],
+)
+
+# Checks that every first-party Go file is formatted as gofmt formats it,
+# and runs go vet with the pinned Go SDK on the Go package, the dry-run
+# program and the link test. See checks_test.go for the vet targets.
+go_test(
+    name = "go_checks_test",
+    size = "medium",
+    srcs = ["checks_test.go"],
+    data = [
+        ":go_files",
+        "//bindings/go:go.mod",
+        "//bindings/go:rustleaks.h",
+        "@go_sdk//:ROOT",
+        "@go_sdk//:files",
+    ],
+    env = {
+        "GO_FILES": "$(rlocationpaths :go_files)",
+        "GO_SDK_ROOT": "$(rlocationpath @go_sdk//:ROOT)",
+    },
+    pure = "on",
+)

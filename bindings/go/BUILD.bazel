@@ -5,8 +5,17 @@ load("//bazel:musl_c.bzl", "musl_c_test")
 # guide name.
 exports_files([
     "README.md",
+    "go.mod",
     "library.go",
+    "rustleaks.h",
 ])
+
+# The Go files of the package, for the format and vet checks in bazel/go.
+filegroup(
+    name = "go_files",
+    srcs = glob(["*.go"]),
+    visibility = ["//bazel/go:__pkg__"],
+)
 
 # The package. On Linux and macOS cgo links the Rust static library. On
 # Windows the tests build it without cgo, and it loads the Rust DLL.

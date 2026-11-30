@@ -10,6 +10,7 @@ load(":node_api.bzl", "NODE_API_FUNCTIONS")
 exports_files([
     "Cargo.toml",
     "include/rustleaks.h",
+    "tests/linktest/link_test.go",
 ])
 
 rustleaks_build_contract_files()
