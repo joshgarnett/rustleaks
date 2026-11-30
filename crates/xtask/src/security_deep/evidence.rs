@@ -29,7 +29,10 @@ const POLICY: &[&str] = &[
     "MODULE.bazel",
 ];
 
-#[allow(clippy::too_many_lines)] // Keep each evidence source beside its validation and final record.
+#[expect(
+    clippy::too_many_lines,
+    reason = "keep each evidence source beside its validation and final record"
+)]
 pub(super) fn snapshot(
     root: &Path,
     directory: &Path,

@@ -689,7 +689,7 @@ impl NativeEntropy {
         }
     }
 
-    #[allow(
+    #[expect(
         clippy::cast_precision_loss,
         clippy::unused_self,
         reason = "the private policy type fixes the binary64 algorithm contract"

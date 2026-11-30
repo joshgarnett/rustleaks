@@ -29,7 +29,10 @@ fn positive(id: &str, input: Vec<u8>, secret: &[u8], family: &str, rule: &str) -
     value
 }
 
-#[allow(clippy::too_many_lines)] // Keep each provider format catalog together.
+#[expect(
+    clippy::too_many_lines,
+    reason = "keep each provider format catalog together"
+)]
 fn azure_cases(cases: &mut Vec<Case>) {
     for (family, rule, fields, secret) in [
         (
@@ -221,7 +224,10 @@ fn mongo_cases(cases: &mut Vec<Case>) {
     cases.push(value);
 }
 
-#[allow(clippy::too_many_lines)] // Keep reviewed near misses together for auditing.
+#[expect(
+    clippy::too_many_lines,
+    reason = "keep reviewed near misses together for auditing"
+)]
 fn negatives(cases: &mut Vec<Case>) {
     // Generate the low-entropy placeholder used by both negative controls.
     let repeated_key = format!("{}=", "A".repeat(43));

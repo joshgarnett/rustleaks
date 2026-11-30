@@ -1,5 +1,5 @@
+//! The cases of the composite rule and redaction corpus and their recorded outcomes.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -10,7 +10,7 @@ use rustleaks_core::config::{CompiledConfig, ConfigLoader, ConfigOrigin, Virtual
 use rustleaks_core::model::{CommitMetadata, Finding, Fragment, ScanOptions};
 use serde::Deserialize;
 
-#[allow(dead_code)] // Each test uses part of the shared module.
+#[allow(dead_code, reason = "each test uses part of the shared module")]
 #[path = "support/corpus.rs"]
 mod corpus;
 

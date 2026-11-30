@@ -1,3 +1,4 @@
+//! Decodes the recorded 7z fixture of each supported method.
 #![forbid(unsafe_code)]
 
 use std::{fs::File, path::PathBuf};
@@ -38,7 +39,7 @@ fn decodes_every_unencrypted_method_fixture() {
         archive
             .for_each_entries(|entry, reader| {
                 let mut sink = Vec::new();
-                let mut buffer = [0; 100_000];
+                let mut buffer = vec![0; 100_000];
                 loop {
                     let count = reader.read(&mut buffer)?;
                     if count == 0 {

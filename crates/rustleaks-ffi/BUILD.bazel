@@ -1,8 +1,8 @@
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@rules_go//go:def.bzl", "go_test")
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_shared_library", "rust_static_library")
+load("@rules_rust//rust:defs.bzl", "rust_clippy", "rust_library", "rust_shared_library", "rust_static_library")
 load("//bazel:musl_c.bzl", "musl_c_test")
-load("//bazel/node:defs.bzl", "node_test")
+load("//bazel/node:defs.bzl", "js_typecheck_test", "node_test")
 load("//bazel:pick_file.bzl", "pick_file")
 load("//bazel:rust_crate.bzl", "RUSTLEAKS_VERSION", "rustleaks_build_contract_files", "rustleaks_integration_test", "rustleaks_library")
 load(":node_api.bzl", "NODE_API_FUNCTIONS")
@@ -10,6 +10,7 @@ load(":node_api.bzl", "NODE_API_FUNCTIONS")
 exports_files([
     "Cargo.toml",
     "include/rustleaks.h",
+    "tests/linktest/link_test.go",
 ])
 
 rustleaks_build_contract_files()
@@ -181,6 +182,15 @@ rust_library(
     visibility = ["//:__pkg__"],
 )
 
+# Clippy for the Node module, which //:platform_matrix runs for every
+# target. The host Clippy check does not compile the code for the other
+# systems, such as the Windows functions in src/node/sys.rs.
+rust_clippy(
+    name = "rustleaks_node_clippy_check",
+    deps = [":rustleaks_node_compile_check"],
+    visibility = ["//:__pkg__"],
+)
+
 # The addons as `.node` files. A copy, not a symlink: Node picks the
 # loader by the extension of the resolved path.
 [
@@ -240,6 +250,13 @@ node_test(
         "NODE26_API_HEADERS": "$(rlocationpaths //bazel/node:node26_api_headers)",
         "SYS_RS": "$(rlocationpath src/node/sys.rs)",
     },
+)
+
+# Type checks the JavaScript of the Node addon tests.
+js_typecheck_test(
+    name = "node_javascript_typecheck",
+    size = "small",
+    srcs = glob(["tests/node/*.cjs"]),
 )
 
 rustleaks_integration_test(

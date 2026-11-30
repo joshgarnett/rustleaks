@@ -12,11 +12,15 @@ doctor:
 format:
     bazelisk test //:format
 
+# Format the Rust sources in place with the pinned rustfmt.
+fmt:
+    bazelisk run //crates/xtask:xtask -- fmt
+
 # Run every first-party test represented in Bazel.
 test:
     bazelisk test //:test
 
-# Run the Go package tests and the static library link tests through Bazel.
+# Run the Go package tests, the static library link tests and the Go format and vet checks.
 test-go:
     bazelisk test //:go_tests
 
@@ -31,6 +35,10 @@ test-node:
 # Run every first-party test ten uncached times to expose nondeterminism.
 flake-check:
     bazelisk test --nocache_test_results --runs_per_test=10 //:test
+
+# Check the workflows with the pinned actionlint and the shell code with the pinned ShellCheck.
+actionlint:
+    bazelisk run //crates/xtask:xtask -- actionlint
 
 # Check prose, local links and anchors, and documented and automation commands.
 docs-check:

@@ -128,6 +128,7 @@ impl<'a> Env<'a> {
         }
     }
 
+    #[expect(clippy::similar_names, reason = "argc and argv are the Node-API names")]
     fn args<const N: usize>(self, info: napi_callback_info) -> Outcome<[napi_value; N]> {
         let mut argv = [ptr::null_mut(); N];
         let mut argc = N;
@@ -491,15 +492,20 @@ impl<'a> Env<'a> {
     /// Settles a Promise. Node frees the deferred. When the environment is
     /// closing, the call can fail; the failure and any pending exception
     /// are ignored.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "taking the deferred by value lets it settle only once"
+    )]
     fn settle(self, deferred: Deferred, outcome: Outcome<napi_value>) {
         let _ = match outcome {
             // SAFETY: `deferred` came from `napi_create_promise` in this
             // environment and was not settled before; it is consumed here.
             Ok(value) => unsafe { sys::napi_resolve_deferred(self.raw, deferred.0, value) },
-            Err(failure) => match self.failure(&failure) {
-                // SAFETY: as above.
-                Ok(object) => unsafe { sys::napi_reject_deferred(self.raw, deferred.0, object) },
-                Err(_) => {
+            Err(failure) => {
+                if let Ok(object) = self.failure(&failure) {
+                    // SAFETY: as above.
+                    unsafe { sys::napi_reject_deferred(self.raw, deferred.0, object) }
+                } else {
                     self.clear_exception();
                     match self.undefined() {
                         // SAFETY: as above. A rejection with `undefined` is
@@ -510,7 +516,7 @@ impl<'a> Env<'a> {
                         Err(_) => NAPI_OK,
                     }
                 }
-            },
+            }
         };
         self.clear_exception();
     }
@@ -1447,6 +1453,10 @@ mod hooks {
     /// `testHold(point)`: makes every scan wait at `SCAN_EXECUTE` (before
     /// the scan) or `SCAN_PACK` (after it) until `testRelease()`, or with 0
     /// holds no further scan.
+    #[expect(
+        clippy::float_cmp,
+        reason = "a hold point is a small integer, exact in f64"
+    )]
     pub(super) unsafe extern "C" fn test_hold(
         env: napi_env,
         info: napi_callback_info,
@@ -1532,6 +1542,10 @@ mod hooks {
     }
 
     /// `testPanic(point)`: arms one hook point, or 0 to disarm.
+    #[expect(
+        clippy::float_cmp,
+        reason = "a hook point is a small integer, exact in f64"
+    )]
     pub(super) unsafe extern "C" fn test_panic(
         env: napi_env,
         info: napi_callback_info,

@@ -46,7 +46,9 @@ fi
 node="$1"
 semver="$(dirname "${node}")/../lib/node_modules/npm/node_modules/semver"
 
-# Node reads no options or module folders from the environment here.
+# Node reads no options or module folders from the environment here. The
+# program is in single quotes, so the shell expands nothing in it.
+# shellcheck disable=SC2016
 exec env -u NODE_OPTIONS -u NODE_PATH "${node}" -e '
 "use strict";
 const fs = require("fs");

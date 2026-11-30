@@ -94,7 +94,10 @@ struct DirectCase {
 }
 
 #[test]
-#[allow(clippy::too_many_lines)] // Keep literal byte fixtures beside their complete expectations.
+#[expect(
+    clippy::too_many_lines,
+    reason = "keep literal byte fixtures beside their complete expectations"
+)]
 fn direct_locations_keep_byte_columns_line_slices_and_trimmed_ranges() {
     // Coordinates and ranges are literal fixture facts. In particular, a
     // last line without a final newline starts at the newline before it, and
@@ -361,7 +364,7 @@ fn allow_markers_use_original_reported_lines_including_the_last_line() {
 
 /// A finding on a last line without a final newline reports only that line.
 /// Like every later line, it starts with the newline before it. An allow
-/// comment on an earlier line does not hide it; one on the last line does.
+/// comment on an earlier line does not hide it.
 #[test]
 fn last_line_without_final_newline_reports_only_that_line() {
     struct Case {
@@ -445,11 +448,14 @@ fn last_line_without_final_newline_reports_only_that_line() {
         assert_eq!(outcome.findings(), &[finding], "{}", case.name);
         assert!(outcome.is_complete(), "{}", case.name);
     }
+}
 
-    // The match starts on line 2 and ends on the last line. As `reports.md`
-    // documents, `EndLine` is then `StartLine` and `EndColumn` is 0, which
-    // `Location::new` does not accept, so the fields are compared one by one.
-    // The line does not reach back to the allow comment on line 1.
+/// A match that starts on line 2 and ends on the last line. As `reports.md`
+/// documents, `EndLine` is then `StartLine` and `EndColumn` is 0, which
+/// `Location::new` does not accept, so the fields are compared one by one.
+/// The line does not reach back to the allow comment on line 1.
+#[test]
+fn match_ending_on_the_last_line_keeps_its_start_line() {
     let raw = b"gitleaks:allow\nkey=AA\nAA";
     let outcome =
         engine(r"key=(A)A\nAA", None).scan_fragment(&fragment(raw), &ScanOptions::default());
@@ -470,7 +476,11 @@ fn last_line_without_final_newline_reports_only_that_line() {
     assert_eq!(finding.line().as_bytes(), b"\nkey=AA\nAA");
     assert_eq!(finding.match_text().as_bytes(), b"key=AA\nAA");
     assert_eq!(finding.secret().as_bytes(), b"A");
+}
 
+/// An allow comment on the last line hides a finding there.
+#[test]
+fn allow_comment_on_the_last_line_hides_its_finding() {
     for raw in [
         b"key=AAAA gitleaks:allow".as_slice(),
         b"x\nkey=AAAA gitleaks:allow",

@@ -147,7 +147,7 @@ pub(crate) fn decode_framed(
 // Snappy and S2 fallback inside a MinLZ stream is rejected. The framing state
 // machine stays in one function so its resource and transition checks can be
 // read together.
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "the MinLZ framing state machine stays in one function"
 )]
@@ -292,7 +292,7 @@ pub(crate) fn decode_minlz_framed(
 
 // Keep the tag state machine aligned with sections 2.1 through 2.5 of the
 // MinLZ specification so each bounds check remains adjacent to its encoding.
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "each bounds check stays next to its MinLZ tag encoding"
 )]
@@ -474,7 +474,7 @@ fn minlz_copy_length(
 
 // Snappy and S2 share one tag state machine. The repeat behavior that
 // differs between them is easier to check in one place.
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "the Snappy and S2 tag state machine stays in one function"
 )]
@@ -795,7 +795,7 @@ const CRC32C_POLYNOMIAL: u32 = 0x82f6_3b78;
 /// remainder of byte `i` followed by `k` zero bytes.
 static CRC32C_TABLES: [[u32; 256]; 8] = crc32c_tables();
 
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "table indices are below 256"
 )]

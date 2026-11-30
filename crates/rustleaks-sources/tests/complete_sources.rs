@@ -1236,7 +1236,7 @@ mod excluded_archive_members {
     type Found = &'static [(&'static [u8], &'static [u8])];
 
     #[test]
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one table covers every corruption case"
     )]
@@ -1620,6 +1620,7 @@ mod tgz_targets {
     fn tgz_name_without_the_gzip_magic_is_scanned_as_plain_bytes() {
         use sevenz_seeds::{Member, Method, archive};
 
+        type Scan = fn(Vec<u8>, &str, usize) -> SourceOutcome;
         let text = b"token=A001";
         let normal = |bytes: Vec<u8>, name: &str, depth: usize| {
             run(
@@ -1640,7 +1641,6 @@ mod tgz_targets {
                 ScanOptions::default(),
             )
         };
-        type Scan = fn(Vec<u8>, &str, usize) -> SourceOutcome;
         let scans: [Scan; 2] = [normal, complete];
         for scan in scans {
             for name in ["notes.tgz", "notes.TGZ"] {

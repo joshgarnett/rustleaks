@@ -1,10 +1,6 @@
 //! In-memory larger archive and reader cases run by `just security-deep`.
 #![cfg(feature = "archives")]
 #![forbid(unsafe_code)]
-#![allow(
-    missing_docs,
-    reason = "the included support modules have undocumented public items"
-)]
 
 #[allow(dead_code, reason = "shared fuzz support; this binary uses part of it")]
 #[path = "../fuzz/support/archive_frame.rs"]

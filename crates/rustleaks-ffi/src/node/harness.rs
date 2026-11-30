@@ -155,6 +155,7 @@ fn span(region: &[u8], offset: f64, length: f64) -> (usize, Vec<u8>) {
 }
 
 /// An input range: whole numbers in order, or -1 and -1.
+#[expect(clippy::float_cmp, reason = "-1 is an exact sentinel")]
 fn range(slots: &[f64]) -> [f64; 2] {
     let pair = [slots[0], slots[1]];
     if pair != [-1.0, -1.0] {
@@ -180,6 +181,10 @@ fn range(slots: &[f64]) -> [f64; 2] {
 #[expect(
     clippy::float_cmp,
     reason = "slots hold whole numbers, compared exactly"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the checks follow the layout in the module docs of `pack`, in order"
 )]
 pub fn unpack(buffer: &[u8]) -> Unpacked {
     let header = slots(buffer, HEADER_SLOTS);
@@ -648,6 +653,10 @@ fn packed_size(findings: &[Finding]) -> u64 {
     u64::try_from(slots * SLOT_BYTES + string_bytes + finding_bytes).unwrap_or(u64::MAX)
 }
 
+#[expect(
+    clippy::float_cmp,
+    reason = "slots hold whole numbers, compared exactly"
+)]
 fn check_status(header: &[f64], status: &StatusView) {
     assert_eq!(header[H_BUDGET], f64::from(status.budget));
     let numbers = [

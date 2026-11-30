@@ -1,5 +1,5 @@
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
-load("//bazel/node:defs.bzl", "node_binary", "node_test", "ts_compile", "ts_typecheck_tests")
+load("//bazel/node:defs.bzl", "js_typecheck_test", "node_binary", "node_test", "ts_compile", "ts_typecheck_tests")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -166,12 +166,21 @@ ts_typecheck_tests(
     modules = {":package_ts": "rustleaks"},
 )
 
+# Type checks the JavaScript examples and the performance script.
+js_typecheck_test(
+    name = "javascript_typecheck",
+    size = "small",
+    srcs = glob(["examples/*.mjs"]) + ["perf.cjs"],
+    modules = {":package_ts": "rustleaks"},
+)
+
 test_suite(
     name = "all_tests",
     tests = [
         ":api_test",
         ":cancel_test",
         ":consumer_typescript",
+        ":javascript_typecheck",
         ":corpus_test",
         ":docs_test",
         ":exit_test",

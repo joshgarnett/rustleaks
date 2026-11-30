@@ -9,8 +9,22 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const root = process.env.RUNFILES_DIR || process.env.TEST_SRCDIR;
-const file = (runfilesPath) => path.join(root, ...runfilesPath.split("/"));
+/**
+ * The value of the first environment variable of `names` that is set.
+ * @param {...string} names
+ * @returns {string}
+ */
+function env(...names) {
+  for (const name of names) {
+    const value = process.env[name];
+    if (value) {
+      return value;
+    }
+  }
+  throw new Error(`the test needs ${names.join(" or ")} in its environment`);
+}
+
+const file = (runfilesPath) => path.join(env("RUNFILES_DIR", "TEST_SRCDIR"), ...runfilesPath.split("/"));
 
 // The Rust type for each C parameter type of the headers.
 const TYPES = {
@@ -47,7 +61,7 @@ const TYPES = {
   "void**": "*mut *mut c_void",
 };
 
-const sysSource = () => fs.readFileSync(file(process.env.SYS_RS), "utf8");
+const sysSource = () => fs.readFileSync(file(env("SYS_RS")), "utf8");
 
 function declared() {
   const source = sysSource();
@@ -152,7 +166,7 @@ function rustStruct(name) {
 
 for (const line of ["24", "26"]) {
   test(`sys.rs matches the Node ${line} Node-API headers`, () => {
-    const paths = process.env[`NODE${line}_API_HEADERS`].split(" ");
+    const paths = env(`NODE${line}_API_HEADERS`).split(" ");
     const headers = headerFunctions(paths);
     const rust = declared();
     assert.ok(rust.size > 20);

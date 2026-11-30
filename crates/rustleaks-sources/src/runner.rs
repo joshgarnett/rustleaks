@@ -481,7 +481,10 @@ struct ScheduledRun {
 
 /// Starts the workers, feeds them the source's fragments in order, closes the
 /// queue and joins every worker.
-#[allow(clippy::result_large_err)] // A full queue hands the unsent job back without another allocation.
+#[expect(
+    clippy::result_large_err,
+    reason = "a full queue hands the unsent job back without another allocation"
+)]
 fn run_scheduled(
     runner: &SourceRunner,
     source: &mut dyn Source,
@@ -871,7 +874,10 @@ impl<'a> JobQueue<'a> {
     }
 
     /// Enqueues without blocking, with the results of a bounded channel.
-    #[allow(clippy::result_large_err)] // The queue returns ownership of an unsent fragment without another allocation.
+    #[expect(
+        clippy::result_large_err,
+        reason = "the queue returns ownership of an unsent fragment without another allocation"
+    )]
     fn try_send(&self, job: Job) -> Result<(), TrySendError<Job>> {
         if self.is_full_without_lock() {
             return Err(TrySendError::Full(job));

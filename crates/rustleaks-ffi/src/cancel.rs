@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn far_deadline_does_not_cancel() {
-        let deadline = Instant::now().checked_add(Duration::from_secs(3600));
+        let deadline = Instant::now().checked_add(Duration::from_hours(1));
         let signal = ScanSignal::new(None, deadline);
         for _ in 0..48 {
             assert!(!signal.is_cancelled());

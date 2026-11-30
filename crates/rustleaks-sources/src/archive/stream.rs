@@ -851,7 +851,10 @@ impl<'a> GzipReader<'a> {
             }
             let (written, ended) = inflate_step(&mut self.input, &mut self.state, output, "gzip")?;
             self.crc.update(&output[..written]);
-            #[allow(clippy::cast_possible_truncation)] // The gzip size field wraps at 2^32.
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "the gzip size field wraps at 2^32"
+            )]
             {
                 self.size = self.size.wrapping_add(written as u32);
             }

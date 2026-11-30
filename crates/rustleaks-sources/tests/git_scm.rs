@@ -115,7 +115,7 @@ fn remote_normalization_platform_names_match_the_contract() {
 }
 
 #[test]
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "one table keeps every expected link case together"
 )]

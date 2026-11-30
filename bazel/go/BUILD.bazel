@@ -1,0 +1,37 @@
+load("@rules_go//go:def.bzl", "go_test")
+
+# Every first-party Go file. testdata/ holds copied fixtures, which are not
+# first-party code.
+filegroup(
+    name = "go_files",
+    srcs = glob(["*.go"]) + [
+        "//:release/go/dryrun/main.go",
+        "//bindings/go:go_files",
+        "//crates/rustleaks-ffi:tests/linktest/link_test.go",
+    ],
+)
+
+# Checks that every first-party Go file is formatted as gofmt formats it,
+# and runs go vet with the pinned Go SDK on the Go package and the dry-run
+# program. See checks_test.go for the vet targets. The cgo run uses the
+# host's C compiler `cc` on PATH. Each run starts with an empty Go build
+# cache and compiles the standard library once per target, so the test has
+# the long timeout.
+go_test(
+    name = "go_checks_test",
+    size = "medium",
+    timeout = "long",
+    srcs = ["checks_test.go"],
+    data = [
+        ":go_files",
+        "//bindings/go:go.mod",
+        "//bindings/go:rustleaks.h",
+        "@go_sdk//:ROOT",
+        "@go_sdk//:files",
+    ],
+    env = {
+        "GO_FILES": "$(rlocationpaths :go_files)",
+        "GO_SDK_ROOT": "$(rlocationpath @go_sdk//:ROOT)",
+    },
+    pure = "on",
+)

@@ -374,7 +374,7 @@ fn suffix_is_safe(bytes: &[u8]) -> bool {
 /// Leftover buffered bytes are drained by the next nominal read, which is
 /// therefore short. The chunker sees whole-file bytes at once; every read is
 /// assumed to return the requested count unless end of input is reached.
-#[allow(
+#[expect(
     clippy::naive_bytecount,
     reason = "bounded fixture oracle outside timers"
 )]
@@ -440,7 +440,7 @@ fn expected_chunks(content: &[u8]) -> Vec<Chunk> {
 /// The engine reports `start - previous_newline + 1` within a fragment, and
 /// `start + 1` on the fragment's first line, so the column depends on where
 /// the expected fragment boundaries fall.
-#[allow(
+#[expect(
     clippy::naive_bytecount,
     reason = "bounded fixture oracle outside timers"
 )]
@@ -515,7 +515,7 @@ fn manifest_fingerprint(files: &[(String, Vec<u8>)]) -> String {
     fingerprint(&bytes)
 }
 
-#[allow(
+#[expect(
     clippy::needless_pass_by_value,
     reason = "the fixture takes ownership of its generated file table"
 )]
@@ -882,10 +882,6 @@ fn directory_source(fixture: &DirectoryFixture) -> DirectorySource {
     DirectorySource::with_options(fixture.scratch.0.join("input"), options)
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "keep phase setup, timers, and verification together"
-)]
 fn directory_workload(
     fixture: &DirectoryFixture,
     workers: usize,
@@ -1106,7 +1102,7 @@ fn base_file_body(file: usize, edited: Option<(usize, &[u8])>) -> Vec<u8> {
 /// Rename, copy, and side-branch edits that `git log -M -C --find-copies-harder`
 /// reports as similarity-index diffs, plus a two-parent merge whose own diff is
 /// empty because `git log` omits merge diffs by default.
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "keep the merge, rename, and copy edit list and expected hunks together"
 )]

@@ -327,7 +327,9 @@ fn is_command_check_exempt(relative: &Path) -> bool {
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| {
                     (name.starts_with("PROTOCOL-") || name.starts_with("results-"))
-                        && name.ends_with(".md")
+                        && Path::new(name)
+                            .extension()
+                            .is_some_and(|extension| extension == "md")
                 }))
 }
 
@@ -1030,7 +1032,11 @@ fn link_problems(root: &Path, relative: &Path, contents: &str) -> Vec<String> {
             problems.push(format!("broken local documentation link {path:?}"));
             continue;
         }
-        if fragment.is_empty() || !path.ends_with(".md") {
+        if fragment.is_empty()
+            || Path::new(path)
+                .extension()
+                .is_none_or(|extension| extension != "md")
+        {
             continue;
         }
         let found = anchors.entry(file.clone()).or_insert_with(|| {

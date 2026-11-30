@@ -17,8 +17,11 @@ use crate::tooling::{private, sha256_bytes, sha256_file};
 const MAX_COVERAGE_INPUTS: usize = 128;
 const MAX_PRIVATE_BYTES: u64 = 512 * 1024 * 1024;
 
-// Keep the ordered capability checks, bounded run and evidence publication together.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "keep the ordered capability checks, bounded run and evidence publication together"
+)]
 pub(super) fn collect(
     root: &Path,
     directory: &Path,

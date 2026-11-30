@@ -10,6 +10,8 @@ executable for the target platform.
 - `ts_typecheck_test` type checks a consumer program against declarations
   with TypeScript 5.7.3, 6.0.3 or 7.0.2, and `ts_typecheck_tests` with each
   of them.
+- `js_typecheck_test` type checks JavaScript files with the TypeScript
+  version that `ts_compile` uses and `javascript.tsconfig.json`.
 - `node_binary` runs a script with Node 24 for `bazelisk run`.
 - `tool_locations` writes a JSON map from tool names to runfiles paths,
   and `typescript_tools` lists the TypeScript compilers for it.
@@ -56,6 +58,9 @@ _TYPESCRIPT = {
 
 # The TypeScript versions that ts_typecheck_test takes, oldest first.
 TYPESCRIPT_VERSIONS = list(_TYPESCRIPT.keys())
+
+# The TypeScript version that builds the package and checks JavaScript.
+_BUILD_TYPESCRIPT = "6.0.3"
 
 _TYPES_NODE = "@npm_types_node_24_19_4//:package"
 _UNDICI_TYPES = "@npm_undici_types_7_24_6//:package"
@@ -324,7 +329,7 @@ def _ts_compile_impl(ctx):
         "files": [up + file.path for file in sources + declarations],
         "include": [],
     }) + "\n")
-    tsc = _find(ctx.files._typescript, "lib/tsc.js", _TYPESCRIPT["6.0.3"].compiler)
+    tsc = _find(ctx.files._typescript, "lib/tsc.js", _TYPESCRIPT[_BUILD_TYPESCRIPT].compiler)
     ctx.actions.run(
         executable = ctx.executable._node,
         arguments = [tsc.path, "--project", config.path, "--pretty", "false"],
@@ -376,7 +381,7 @@ Output groups: `javascript` and `declarations`.
             allow_single_file = True,
         ),
         "_types_node": attr.label(default = _TYPES_NODE),
-        "_typescript": attr.label(default = _TYPESCRIPT["6.0.3"].compiler),
+        "_typescript": attr.label(default = _TYPESCRIPT[_BUILD_TYPESCRIPT].compiler),
         "_undici_types": attr.label(default = _UNDICI_TYPES),
     },
 )
@@ -432,7 +437,10 @@ _ts_typecheck_test = rule(
         "entry": attr.string(mandatory = True),
         "modules": attr.label_keyed_string_dict(allow_files = True),
         "native": attr.bool(),
-        "srcs": attr.label_list(allow_files = [".ts", ".cts", ".mts"], mandatory = True),
+        "srcs": attr.label_list(
+            allow_files = [".ts", ".cts", ".mts", ".js", ".cjs", ".mjs"],
+            mandatory = True,
+        ),
         "tsconfig": attr.label(allow_single_file = [".json"]),
         "_typecheck": attr.label(
             allow_single_file = True,
@@ -465,7 +473,8 @@ def ts_typecheck_test(
 
     Args:
       name: Name of the test suite and prefix of the tests.
-      srcs: Consumer `.ts`, `.cts` or `.mts` files.
+      srcs: Consumer `.ts`, `.cts` or `.mts` files, or, for
+        js_typecheck_test, JavaScript files.
       typescript: One of TYPESCRIPT_VERSIONS. 7.0.2 runs only on Linux
         x86_64.
       modules: Maps a target with one `index.d.ts`, or with one declaration
@@ -503,6 +512,27 @@ def ts_typecheck_test(
             srcs = srcs,
             tsconfig = tsconfig,
         ),
+    )
+
+def js_typecheck_test(name, srcs, **kwargs):
+    """Type checks JavaScript files.
+
+    A ts_typecheck_test with the TypeScript version that ts_compile uses and
+    `//bazel/node:javascript.tsconfig.json`: strict mode with `allowJs` and
+    `checkJs`, where unannotated parameters and caught values are `any`.
+
+    Args:
+      name: As for ts_typecheck_test.
+      srcs: `.js`, `.cjs` and `.mjs` files.
+      **kwargs: Attributes of ts_typecheck_test other than typescript and
+        tsconfig, such as modules, data or size.
+    """
+    ts_typecheck_test(
+        name = name,
+        srcs = srcs,
+        tsconfig = Label("//bazel/node:javascript.tsconfig.json"),
+        typescript = _BUILD_TYPESCRIPT,
+        **kwargs
     )
 
 def ts_typecheck_tests(name, **kwargs):

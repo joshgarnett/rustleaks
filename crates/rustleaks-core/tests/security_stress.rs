@@ -1,8 +1,7 @@
 //! Optional larger structured cases; routine tests check only profile contracts.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
-#[allow(dead_code)] // Each test uses part of the shared module.
+#[allow(dead_code, reason = "each test uses part of the shared module")]
 #[path = "support/fuzz_profile.rs"]
 mod fuzz_profile;
 

@@ -58,21 +58,18 @@ impl LogicalPath {
     }
 
     #[cfg(feature = "archives")]
-    pub(crate) fn joined_archive(&self, inner: &[u8], _native_inner: &[u8]) -> Self {
+    pub(crate) fn joined_archive(&self, inner: &[u8], native_inner: &[u8]) -> Self {
         let mut normalized = self.normalized.as_bytes().to_vec();
         normalized.extend_from_slice(INNER_PATH_SEPARATOR.as_bytes());
         normalized.extend_from_slice(inner);
-        #[cfg(windows)]
-        let windows_original = {
-            // Every completed outer archive path uses `/`. Only the current
-            // inner member keeps its native separators.
+        // Every completed outer archive path uses `/`. Only the current inner
+        // member keeps its native separators.
+        let windows_original = cfg!(windows).then(|| {
             let mut original = self.normalized.as_bytes().to_vec();
             original.extend_from_slice(INNER_PATH_SEPARATOR.as_bytes());
-            original.extend_from_slice(_native_inner);
-            Some(ByteText::new(original))
-        };
-        #[cfg(not(windows))]
-        let windows_original = None;
+            original.extend_from_slice(native_inner);
+            ByteText::new(original)
+        });
         Self {
             normalized: ByteText::new(normalized),
             windows_original,

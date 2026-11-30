@@ -14,7 +14,7 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import upload  # noqa: E402
+import upload
 
 # The form field names that PyPI's upload endpoint reads (Warehouse
 # forklift) and that twine sends for core metadata 2.4, plus the fields of
@@ -81,7 +81,10 @@ class FormTest(unittest.TestCase):
 
     def test_repeated_fields_carry_every_value(self):
         fields = upload.form_fields(self.wheel)
-        values = lambda name: [value for field, value in fields if field == name]  # noqa: E731
+
+        def values(name):
+            return [value for field, value in fields if field == name]
+
         self.assertEqual(values("license_file"), ["LICENSE", "third-party/index.json"])
         self.assertEqual(values("classifiers"), ["Programming Language :: Python :: 3"])
         self.assertEqual(values("project_urls"), ["Homepage, https://example.com/"])

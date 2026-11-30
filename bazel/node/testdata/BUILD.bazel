@@ -1,4 +1,4 @@
-load("//bazel/node:defs.bzl", "node_test", "ts_compile", "ts_typecheck_tests")
+load("//bazel/node:defs.bzl", "js_typecheck_test", "node_test", "ts_compile", "ts_typecheck_tests")
 
 # A small package that checks the Node rules: compile TypeScript, run the
 # output on each Node line, and type check a consumer of the declarations.
@@ -28,10 +28,19 @@ ts_typecheck_tests(
     modules = {":smoke_ts": "smoke"},
 )
 
+# Type checks the JavaScript test.
+js_typecheck_test(
+    name = "javascript_typecheck",
+    size = "small",
+    srcs = ["smoke_test.cjs"],
+    data = [":smoke_ts"],
+)
+
 test_suite(
     name = "all_tests",
     tests = [
         ":consumer_typescript",
+        ":javascript_typecheck",
         ":smoke_test",
     ],
 )

@@ -223,7 +223,10 @@ pub(super) fn with_team<T>(
     })
 }
 
-#[allow(clippy::too_many_lines)] // Keep construction and persistent-worker phase boundaries together.
+#[expect(
+    clippy::too_many_lines,
+    reason = "keep construction and persistent-worker phase boundaries together"
+)]
 pub(super) fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Error>> {
     let specification = Specification::parse(id)?;
     if !(1..=super::MAX_ITERATIONS).contains(&iterations) {

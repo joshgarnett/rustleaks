@@ -549,10 +549,10 @@ fn validate_workflows(workflows: &BTreeMap<String, String>) -> Result<(), String
             "{WORKFLOWS} holds {files:?}, but the workflow policy names {named:?}; give each workflow a policy"
         ));
     }
-    let mut names = BTreeSet::new();
+    let mut workflow_names = BTreeSet::new();
     for policy in &POLICIES {
         let source = &workflows[policy.file];
-        validate_workflow(policy, source, &mut names)
+        validate_workflow(policy, source, &mut workflow_names)
             .map_err(|error| format!("{WORKFLOWS}/{}: {error}", policy.file))?;
     }
     validate_targets(workflows)?;
@@ -579,6 +579,10 @@ fn validate_workflows(workflows: &BTreeMap<String, String>) -> Result<(), String
 }
 
 /// The rules of one workflow.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one list of the rules for a workflow"
+)]
 fn validate_workflow(
     policy: &Policy,
     source: &str,
@@ -701,6 +705,10 @@ fn validate_workflow(
 }
 
 /// The rules that apply to the text of every workflow and local action.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one list of the rules for workflow text"
+)]
 fn validate_text(source: &str) -> Result<(), String> {
     for forbidden in [
         "pull_request_target:",
@@ -881,6 +889,7 @@ fn validate_download(command: &str) -> Result<(), String> {
 }
 
 /// The rules of one job.
+#[expect(clippy::too_many_lines, reason = "one list of the rules for a job")]
 fn validate_job(policy: &Policy, job: &Job<'_>) -> Result<(), String> {
     if let Some(runner) = job.value("runs-on")
         && runner != "${{ matrix.runner }}"
@@ -1240,6 +1249,10 @@ fn validate_check_release(source: &str) -> Result<(), String> {
 /// earlier job ran the gate, runs only Git, the GitHub CLI, curl, jq and its
 /// pinned tools when it checks out nothing, and runs its publish command
 /// once with nothing after it.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one list of the rules for a publish job"
+)]
 fn validate_publish_job(policy: &Policy, source: &str, rules: &PublishJob) -> Result<(), String> {
     let jobs = jobs(source)?;
     let job = jobs

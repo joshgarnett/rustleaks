@@ -2,7 +2,6 @@
 //! two Dropbox rules without samples, and every positive sample
 //! after one or two layers of encoding.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;

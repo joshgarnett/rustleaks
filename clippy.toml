@@ -1,0 +1,5 @@
+# Clippy settings for Cargo and Bazel. Cargo reads this file from the
+# workspace root, and .bazelrc passes it to the Bazel Clippy checks.
+
+# Product and format names that doc comments write without backticks.
+doc-valid-idents = ["AArch64", "CPython", "CycloneDX", "JUnit", "PPMd", "PyPI", "ShellCheck", "SQLite", ".."]

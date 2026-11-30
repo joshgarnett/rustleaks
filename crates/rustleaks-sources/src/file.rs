@@ -419,7 +419,10 @@ impl FileTarget {
     }
 
     #[cfg(not(feature = "archives"))]
-    #[allow(clippy::unused_self)] // Matches the archive build, which reads the commit.
+    #[expect(
+        clippy::unused_self,
+        reason = "matches the archive build, which reads the commit"
+    )]
     const fn with_commit(
         &self,
         builder: rustleaks_core::model::FragmentBuilder,

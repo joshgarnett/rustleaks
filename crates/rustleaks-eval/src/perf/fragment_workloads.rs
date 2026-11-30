@@ -77,7 +77,14 @@ pub(super) struct Fixture {
 }
 
 impl Fixture {
-    #[allow(clippy::too_many_lines, clippy::naive_bytecount)]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one match arm builds the fixture of each workload"
+    )]
+    #[expect(
+        clippy::naive_bytecount,
+        reason = "the fixtures are small, and a byte count needs no other crate"
+    )]
     pub(super) fn new(id: &str, config: &CompiledConfig) -> Result<Self, Box<dyn Error>> {
         if !WORKLOADS.contains(&id) {
             return Err("unknown fragment workload".into());
@@ -219,7 +226,11 @@ impl Fixture {
 
 // This byte-histogram oracle is independent of regex captures and the engine's
 // rune-based entropy helper. The reviewed sample contains ASCII bytes only.
-#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "the entropy is computed in f64 and reported as f32, as findings report it"
+)]
 fn sample_entropy(sample: &[u8]) -> f32 {
     let mut counts = [0_u32; 256];
     for byte in sample {
@@ -235,7 +246,6 @@ fn sample_entropy(sample: &[u8]) -> f32 {
         .sum::<f64>() as f32
 }
 
-#[allow(clippy::too_many_lines)] // Keep first and steady operation timers auditable together.
 pub fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Error>> {
     let start = Instant::now();
     let config = crate::gitleaks_config()?;

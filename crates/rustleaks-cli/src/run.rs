@@ -60,7 +60,7 @@ impl RunEnvironment {
 /// This function never calls `process::exit`, changes the process current
 /// directory, changes environment variables, or closes caller-owned output.
 #[must_use]
-#[allow(
+#[expect(
     clippy::needless_pass_by_value,
     reason = "one run owns a stable snapshot of its injected process context"
 )]
@@ -197,7 +197,7 @@ fn run_scan_inner<R: Read + Send + 'static>(
 
 /// Builds what a scan needs before it reads input. The timer stops when it
 /// is dropped, so every early return stops it.
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "setup runs its steps in one order that decides which error is printed first"
 )]
@@ -1191,7 +1191,7 @@ mod tests {
     #[test]
     fn a_dropped_timer_stops_without_cancelling() {
         let token = CancellationToken::new();
-        let timer = Timer::start_after(Duration::from_secs(3600), token.clone()).unwrap();
+        let timer = Timer::start_after(Duration::from_hours(1), token.clone()).unwrap();
         // The drop joins the helper thread, so it has ended after this line.
         drop(timer);
         assert!(!token.is_cancelled());

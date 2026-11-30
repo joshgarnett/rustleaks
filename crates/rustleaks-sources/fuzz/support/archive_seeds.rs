@@ -48,7 +48,10 @@ pub struct Seed {
     pub origin: &'static str,
 }
 
-#[allow(clippy::too_many_lines)] // Keep the exact format/fixture matrix together.
+#[expect(
+    clippy::too_many_lines,
+    reason = "keep the exact format/fixture matrix together"
+)]
 pub fn cases(root: &Path) -> Result<Vec<Seed>, String> {
     let requests = read(root, "testdata/source-corpus/requests-v1.jsonl")?;
     let requests =

@@ -30,7 +30,7 @@ pub(crate) struct Invocation {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "the value is a direct, immutable model of independent CLI switches"
 )]
@@ -145,7 +145,7 @@ impl ParseError {
     }
 }
 
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "the parser keeps one auditable, side-effect-free command grammar state machine"
 )]

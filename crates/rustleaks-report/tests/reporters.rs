@@ -1,5 +1,5 @@
+//! Output of the JSON, CSV, JUnit and SARIF reporters.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use rustleaks_core::model::{Finding, Location};
 use rustleaks_report::{

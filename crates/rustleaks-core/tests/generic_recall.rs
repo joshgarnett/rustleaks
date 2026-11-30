@@ -19,14 +19,13 @@
 //! Subresource Integrity values, Stripe publishable keys and UUIDs, which
 //! these probes never are.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use regex_automata::meta::Regex;
 use rustleaks_core::Engine;
 use rustleaks_core::config::{ConfigLoader, DEFAULT_CONFIG};
 use rustleaks_core::model::{ByteRange, FindingRange, Fragment, ScanOptions};
 
-#[allow(dead_code)] // Each test uses part of the shared module.
+#[allow(dead_code, reason = "each test uses part of the shared module")]
 #[path = "support/rule_scan.rs"]
 mod rule_scan;
 use rule_scan::byte_entropy;

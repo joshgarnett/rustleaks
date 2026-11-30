@@ -183,7 +183,6 @@ impl DefaultRuleRng {
         self.0 ^ (self.0 >> 32)
     }
 
-    #[allow(clippy::cast_possible_truncation)] // The modulo keeps the result below `bound`.
     fn below(&mut self, bound: usize) -> usize {
         ((self.next() >> 16) % bound as u64) as usize
     }
@@ -438,7 +437,10 @@ impl<'c> Context<'c> {
         let mut findings = Vec::with_capacity(plants.len());
         for plant in plants {
             let location = go_location(&newlines, raw, plant.matched.0, plant.matched.1);
-            #[allow(clippy::cast_possible_truncation)] // Finding entropy is stored as f32.
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "finding entropy is stored as f32"
+            )]
             let entropy = go_entropy(&raw[plant.secret.0..plant.secret.1])? as f32;
             findings.push(ExpectedFinding {
                 rule: plant.rule,
@@ -596,7 +598,10 @@ fn operation_totals(plan: &Plan) -> (Value, usize) {
     (work.map_or(Value::Null, |total| json!(total)), findings)
 }
 
-#[allow(clippy::too_many_lines)] // Keep first and steady operation timers auditable together.
+#[expect(
+    clippy::too_many_lines,
+    reason = "keep first and steady operation timers auditable together"
+)]
 pub(super) fn run(id: &str, iterations: usize) -> Fallible<Vec<Phase>> {
     if !WORKLOADS.contains(&id) {
         return Err(format!("unknown gitleaks.toml workload {id}").into());
@@ -753,7 +758,6 @@ fn ascii_scan(ctx: &Context<'_>, raw: Vec<u8>, plants: Vec<Plant>, c: usize) -> 
     })
 }
 
-#[allow(clippy::too_many_lines)] // One flat dispatch keeps every fixed fixture size in a single place.
 fn build(id: &str, config: &CompiledConfig) -> Fallible<Plan> {
     let mut ctx = Context::new(config);
     if let Some(plan) = custom::build(id, &mut ctx)? {

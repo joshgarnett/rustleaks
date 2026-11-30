@@ -478,7 +478,10 @@ enum Random<'a> {
 }
 
 impl<'a> Random<'a> {
-    #[allow(clippy::needless_pass_by_value)] // Input holds borrows; it is moved like one.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "input holds borrows; it is moved like one"
+    )]
     fn open(input: Input<'a>) -> Result<Self, Failure> {
         match input {
             Input::Memory(bytes) => Ok(Self::Memory(Cursor::new(bytes))),
@@ -558,7 +561,7 @@ impl<'a> ArchiveState<'a> {
 
     /// Reads a file whose name gives `format`, as its first bytes show it;
     /// see [`ArchiveState::read_as`].
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "the archive walk passes its position, limits and callbacks explicitly"
     )]
@@ -877,7 +880,7 @@ impl<'a> ArchiveState<'a> {
         }
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "the archive walk passes its position, limits and callbacks explicitly"
     )]
@@ -954,18 +957,14 @@ impl<'a> ArchiveState<'a> {
                 )
     }
 
-    fn first_level_allowed(&self, normalized: &[u8], _native: &[u8]) -> bool {
+    fn first_level_allowed(&self, normalized: &[u8], native: &[u8]) -> bool {
         self.options.path_config.as_ref().is_some_and(|config| {
-            #[cfg(windows)]
-            let windows = Some(_native);
-            #[cfg(not(windows))]
-            let windows = None;
-            config.source_path_allowed(normalized, windows)
+            config.source_path_allowed(normalized, cfg!(windows).then_some(native))
         })
     }
 
     /// Decompresses a stream, then scans it as a TAR or as one member.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "the archive walk passes its position, limits and callbacks explicitly"
     )]
@@ -999,7 +998,7 @@ impl<'a> ArchiveState<'a> {
         }
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "the archive walk passes its position, limits and callbacks explicitly"
     )]
@@ -1090,7 +1089,10 @@ impl<'a> ArchiveState<'a> {
         self.not_archive(Input::Stream(&mut prefixed), logical, cancellation, emit)
     }
 
-    #[allow(clippy::too_many_lines)] // One TAR header, body and padding loop.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one TAR header, body and padding loop"
+    )]
     fn extract_tar(
         &mut self,
         reader: &mut dyn Read,
@@ -1326,7 +1328,10 @@ impl<'a> ArchiveState<'a> {
         }
     }
 
-    #[allow(clippy::needless_pass_by_value)] // Input holds borrows; it is moved like one.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "input holds borrows; it is moved like one"
+    )]
     fn open_zip(
         &mut self,
         input: Input<'_>,
@@ -1387,7 +1392,6 @@ impl<'a> ArchiveState<'a> {
         }
     }
 
-    #[allow(clippy::too_many_lines)] // One ZIP directory, member and check loop.
     fn extract_zip<R: rawzip::ReaderAt>(
         &mut self,
         archive: &rawzip::ZipArchive<R>,
@@ -1503,7 +1507,7 @@ impl<'a> ArchiveState<'a> {
         }
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "the 7z decoder calls and their error mapping stay in one function"
     )]
@@ -2156,6 +2160,7 @@ enum Format {
 }
 
 /// How a file whose name gives a format is read.
+#[derive(Clone, Copy)]
 enum Reading {
     /// As a plain file: its bytes do not start like the format.
     Plain,
@@ -2294,8 +2299,8 @@ fn brotli_starts(head: &[u8], whole: bool) -> bool {
     }
     let mut decoder = BrotliReader::new(HeadInput(head), HEAD_BYTES);
     let mut output = [0_u8; 4 * KIB];
-    let mut decoded = 0_usize;
-    while decoded < MAX_OUTPUT {
+    let mut decoded_bytes = 0_usize;
+    while decoded_bytes < MAX_OUTPUT {
         match decoder.read(&mut output) {
             // The stream ended. It is Brotli when no other bytes of `head`
             // follow it.
@@ -2305,7 +2310,7 @@ fn brotli_starts(head: &[u8], whole: bool) -> bool {
                     |()| true,
                 );
             }
-            Ok(count) => decoded += count,
+            Ok(count) => decoded_bytes += count,
             Err(error) => return error.kind() == std::io::ErrorKind::WouldBlock,
         }
     }
@@ -2767,6 +2772,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::manual_assert_eq,
+        reason = "a failure would print the 100 KB payload twice"
+    )]
     fn lz4_frames_need_their_end_mark_and_declared_checksums() {
         use lz4_flex::frame::{BlockSize, FrameInfo};
         let payload = b"portable safe lz4 payload\n".repeat(4_000);
@@ -3221,7 +3230,7 @@ mod tests {
     type ZstdCase<'a> = (&'a str, &'a [u8], usize, Result<Vec<u8>, String>);
 
     #[test]
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one table of crafted frames and expected outcomes"
     )]

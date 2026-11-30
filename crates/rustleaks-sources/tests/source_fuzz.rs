@@ -1,10 +1,6 @@
 //! Tests for the framed reader and Git fuzz inputs.
 #![cfg(feature = "fuzzing")]
 #![forbid(unsafe_code)]
-#![allow(
-    missing_docs,
-    reason = "the included support modules have undocumented public items"
-)]
 
 #[allow(dead_code, reason = "shared fuzz support; this binary uses part of it")]
 #[path = "../../rustleaks-core/tests/support/fuzz_profile.rs"]

@@ -57,7 +57,10 @@ pub(super) struct Rates {
     pub unknown_alert_fraction: Option<f64>,
 }
 
-#[allow(clippy::cast_precision_loss)] // Counts are bounded by the validated corpus and scan budgets.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "counts are bounded by the validated corpus and scan budgets"
+)]
 fn ratio(numerator: usize, denominator: usize) -> Option<f64> {
     if denominator == 0 {
         None

@@ -28,7 +28,7 @@ pub enum Encoding {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "fuzz controls are independent bits, including simultaneous callback actions"
 )]

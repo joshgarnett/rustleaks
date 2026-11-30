@@ -206,7 +206,7 @@ fn prose_block(rng: &mut Lcg, size: usize) -> Vec<u8> {
     block
 }
 
-#[allow(
+#[expect(
     clippy::naive_bytecount,
     reason = "bounded fixture oracle outside timers"
 )]
@@ -220,7 +220,7 @@ fn line_start(before: &[u8]) -> (usize, usize) {
     (line, if line == 1 { 1 } else { 2 })
 }
 
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "the repository layout and its plant list stay together"
 )]
@@ -600,7 +600,7 @@ fn phase_name(flags: Flags, label: &str) -> String {
     format!("cold-{}-{label}", flags.mode.name())
 }
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "one phase row needs its flags, plants and fixture identity"
 )]
@@ -952,7 +952,7 @@ fn ignore_baseline(
         .to_owned();
     let entry = |file: &str, row: &Expected| {
         let secret = String::from_utf8_lossy(&row.secret).into_owned();
-        #[allow(
+        #[expect(
             clippy::cast_possible_truncation,
             reason = "reports store entropy as a 32-bit float"
         )]

@@ -1,6 +1,5 @@
 //! Cases for the rules in rustleaks-connections-v1.toml.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::fmt::Write as _;
 use std::sync::OnceLock;
@@ -12,14 +11,14 @@ use rustleaks_core::config::{
 use rustleaks_core::model::{Finding, FindingRange, Fragment, Location, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
 
-#[allow(dead_code)] // `positives` serves the all-rules precedence test.
+#[allow(dead_code, reason = "`positives` serves the all-rules precedence test")]
 #[path = "support/connection_cases.rs"]
 mod connection_cases;
 use connection_cases::{
     DATABASE_URI_SCHEMES, DATABASE_URI_SECRETS, FIVE_FORMS, LIBPQ_FORMS, LIBPQ_SECRETS, PREFIX,
 };
 
-#[allow(dead_code)] // Each test uses part of the shared module.
+#[allow(dead_code, reason = "each test uses part of the shared module")]
 #[path = "support/rule_scan.rs"]
 mod rule_scan;
 use rule_scan::{exact as range, scan};

@@ -136,6 +136,40 @@ To add an integration test file:
 In `rustleaks-core`, `all_tests` is built from the grouped test lists in
 `BUILD.bazel`, so add a new test to one list.
 
+## Lint checks
+
+These checks use pinned tools. `just check` runs the Rust ones, `just ci`
+also runs the Go and JavaScript ones, and CI also runs `just actionlint`.
+
+| Code | Check |
+| --- | --- |
+| Rust | `//:format` checks rustfmt formatting. `//:clippy` runs Clippy on the targets in `_RUST_TARGETS` and their first-party dependencies for the host, and fails on any warning. `//:platform_matrix` also runs Clippy on the CLI, the source libraries, the Node module and `xtask` for each of the eight targets |
+| Go | `//bazel/go:go_checks_test`, part of `just test-go`, checks that every first-party Go file is formatted as gofmt formats it, with `go/format` of the standard library. It also runs `go vet` with the pinned Go SDK on the Go package and the dry-run program: for Windows, and on Linux and macOS for the host with cgo, which needs a C compiler named `cc` on Bazel's default `PATH`. To format the package, run `bazelisk run @rules_go//go -- fmt ./...` in `bindings/go/` |
+| Workflows and shell | `just actionlint`, which CI runs in the Bazel acceptance job, checks the workflows with the pinned actionlint, which runs the pinned ShellCheck on their `run:` blocks. actionlint does not read local actions, so `cargo xtask actionlint` takes the `shell: bash` `run:` blocks of `.github/actions/*/action.yml` and checks them with the same ShellCheck and the options that actionlint uses, and also checks the `.sh` files. It downloads both tools into `target/xtask-tools/` and runs them only when their SHA-256 matches the pin |
+| Python, CodeQL | No Python linter or type checker runs. CodeQL analyzes the Rust, Python and JavaScript code and the workflows; see [Security checks](security-checks.md) |
+| JavaScript | The `js_typecheck_test` targets, part of `just test-node`, type check the `.cjs` and `.mjs` files with the pinned TypeScript that builds the package and `@types/node`, with `allowJs`, `checkJs` and `noEmit`. `bazel/node/javascript.tsconfig.json` sets strict mode, except that unannotated parameters and caught values are `any`. The package tests in `bindings/node/tests/` are not type checked yet: another change is rewriting them, and they are added to the check after it lands |
+
+Ruff, a Python type checker such as mypy or pyright, and buildifier for the
+Bazel files are not used. Adding one, like any new tool, needs maintainer
+approval.
+
+The `[workspace.lints]` table of the root `Cargo.toml` sets the Rust lint
+levels: `missing_docs`, `clippy::all` and `clippy::pedantic` warn, and
+`unsafe_code` is forbidden. `.bazelrc` applies the same levels to every
+first-party Bazel target, and `cargo xtask build-system-check` fails when
+the two differ. The crate roots forbid unsafe code themselves, because
+`rustleaks-ffi` must allow it. `clippy.toml` holds the Clippy settings for
+Cargo and Bazel. `rustc` also checks `missing_docs` in test builds, so a
+test crate root needs a `//!` comment.
+
+Suppress a lint only where a fix would make the code worse, with
+`#[expect(lint, reason = "...")]`, which fails once the lint no longer
+fires. Use `#[allow(lint, reason = "...")]` only where the lint fires in
+some builds and not in others, such as a `#[path]` support module that each
+test uses in part. The forks `rustleaks-bzip2`, `rustleaks-rar-codec` and
+`rustleaks-sevenz` allow `clippy::pedantic` at their roots, so that their
+code stays close to upstream.
+
 ## Test data
 
 The [`testdata/` README](../../testdata/README.md) lists what each folder
@@ -282,8 +316,11 @@ Alpine does. See [Binding packages](release-checks.md#binding-packages).
 Other CI jobs, such as `just ci` and the Cargo stable and MSRV checks, run
 on `ubuntu-24.04` (`x86_64`) only.
 
-Cross-compilation of the eight targets proves only that the code compiles. It
-is not used to claim runtime support. The native lanes run the tests; they do
+`//:platform_matrix`, part of `just check`, compiles the libraries, the Node
+module and `xtask` for each of the eight targets. It also runs Clippy on
+the CLI, the source libraries, the Node module and `xtask` for each
+target, so that their code for the other systems is linted too. Cross-compilation of the eight targets proves only
+that the code compiles. It is not used to claim runtime support. The native lanes run the tests; they do
 not measure performance or memory on each platform.
 
 A support claim for a target needs native build, test, feature, example and

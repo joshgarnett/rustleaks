@@ -2,7 +2,9 @@
 crates/rustleaks-eval/src/evaluation/generator.rs:github-pat:3
 crates/rustleaks-eval/src/evaluation/generator.rs:aws-access-token:4
 crates/rustleaks-eval/src/evaluation/generator.rs:private-key:167
+crates/rustleaks-eval/src/evaluation/generator.rs:private-key:170
 crates/rustleaks-eval/src/evaluation/generator.rs:generic-api-key:217
+crates/rustleaks-eval/src/evaluation/generator.rs:generic-api-key:220
 # The same values at the earlier crate path, which history scans report.
 crates/rustleaks-compat/src/evaluation/generator.rs:github-pat:3
 crates/rustleaks-compat/src/evaluation/generator.rs:aws-access-token:4
@@ -22,6 +24,10 @@ crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2143
 crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2148
 crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2164
 crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2168
+crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2137
+crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2142
+crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2158
+crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2162
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:89
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:90
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:129

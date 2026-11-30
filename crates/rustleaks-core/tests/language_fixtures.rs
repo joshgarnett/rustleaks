@@ -6,7 +6,6 @@
 //! and the line and columns that follow from where the token is placed. The
 //! files hold `@NAME@` markers so that no token appears in this source file.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::sync::OnceLock;
 

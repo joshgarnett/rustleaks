@@ -67,7 +67,10 @@ fn negatives(case: &mut Case) {
     }
 }
 
-#[allow(clippy::too_many_lines)] // Keep the reviewed synthetic case catalog together.
+#[expect(
+    clippy::too_many_lines,
+    reason = "keep the reviewed synthetic case catalog together"
+)]
 pub(super) fn corpus() -> Corpus {
     let mut cases = Vec::new();
     for (id, prefix, suffix, path) in [

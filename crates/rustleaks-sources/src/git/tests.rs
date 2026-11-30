@@ -51,7 +51,7 @@ impl Read for FailingReader {
 }
 
 #[derive(Default)]
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "independent injected lifecycle outcomes"
 )]
@@ -821,6 +821,10 @@ fn object_format_output_selects_the_empty_tree() {
 
 /// Returns the value that `command` sets for `key`: `Some(None)` when it
 /// removes the variable, and `None` when it leaves the inherited value.
+#[expect(
+    clippy::option_option,
+    reason = "the inner `Option` is the value that `Command::get_envs` gives"
+)]
 fn command_env(command: &std::process::Command, key: &str) -> Option<Option<OsString>> {
     command
         .get_envs()
@@ -1007,6 +1011,25 @@ fn exit_status_and_bounded_stderr_are_diagnostic() {
         assert!(git_exit_message(output.status, &output.stderr).contains('9'));
     }
 
+    let missing = run_streamed(
+        OsStr::new("rustleaks-deliberately-missing-git-executable"),
+        &[],
+        1,
+        &[],
+        SourceStage::GitCommand,
+    );
+    assert!(matches!(
+        missing,
+        Err(SourceError::Terminal {
+            stage: SourceStage::GitCommand,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn stderr_over_its_limit_is_marked_limited() {
+    let executable = std::env::current_exe().expect("current test executable");
     let overflow_environment = [
         (
             OsString::from("RUSTLEAKS_GIT_CHILD_EXIT"),
@@ -1062,21 +1085,6 @@ fn exit_status_and_bounded_stderr_are_diagnostic() {
         ),
         Err(SourceError::Terminal {
             stage: SourceStage::Limit,
-            ..
-        })
-    ));
-
-    let missing = run_streamed(
-        OsStr::new("rustleaks-deliberately-missing-git-executable"),
-        &[],
-        1,
-        &[],
-        SourceStage::GitCommand,
-    );
-    assert!(matches!(
-        missing,
-        Err(SourceError::Terminal {
-            stage: SourceStage::GitCommand,
             ..
         })
     ));

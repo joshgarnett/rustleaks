@@ -1,5 +1,5 @@
+//! Building engines, scanning fragments and reusing scratch space.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::sync::Arc;
 
@@ -912,7 +912,7 @@ keywords = ["delta"]
                 &control,
                 &mut scratch,
             );
-            assert!(outcome == expected);
+            assert_eq!(outcome, expected);
         }
     }
     let findings = second

@@ -11,6 +11,7 @@ const path = require("node:path");
 
 const runfiles = require("./runfiles.cjs");
 
+/** @returns {never} */
 function fail(message) {
   process.stderr.write(`node_test: ${message}\n`);
   process.exit(1);

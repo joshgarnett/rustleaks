@@ -5,14 +5,25 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod actionlint;
 mod bindings;
 mod build_system;
 mod cargo_lock;
 mod docs_check;
+mod format;
 mod fuzzing;
 mod package;
 mod pins;
 mod qualify;
+#[allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    clippy::cast_possible_truncation,
+    clippy::doc_markdown,
+    clippy::format_collect,
+    clippy::if_not_else,
+    clippy::similar_names,
+    reason = "the release artifact code is not yet clean under these pedantic lints"
+)]
 mod release_artifact;
 mod security;
 mod security_deep;
@@ -100,8 +111,14 @@ pub(crate) const COMMANDS: &[(&str, Usage, Handler)] = &[
     ("security-deep", Usage::Arguments, |arguments| {
         security_deep::run(&workspace_root()?, arguments)
     }),
+    ("actionlint", Usage::Plain, |arguments| {
+        no_arguments(arguments, || actionlint::run(&workspace_root()?))
+    }),
     ("docs-check", Usage::Plain, |arguments| {
         no_arguments(arguments, || docs_check::run(&workspace_root()?))
+    }),
+    ("fmt", Usage::Plain, |arguments| {
+        no_arguments(arguments, || format::run(&workspace_root()?))
     }),
     ("pins", Usage::OneOf(pins::PINS_SUBCOMMANDS), |arguments| {
         pins::run(&workspace_root()?, arguments)

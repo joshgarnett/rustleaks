@@ -62,7 +62,8 @@ const EXPORTS = JSON.parse(fs.readFileSync(locate(required("RUSTLEAKS_EXPORTS"))
 function hostSuffix() {
   const { arch, platform } = process;
   if (platform === "linux") {
-    const glibc = process.report.getReport().header.glibcVersionRuntime;
+    const report = /** @type {{ header: { glibcVersionRuntime?: string } }} */ (process.report.getReport());
+    const glibc = report.header.glibcVersionRuntime;
     return `linux-${arch}-${glibc ? "gnu" : "musl"}`;
   }
   return platform === "win32" ? `win32-${arch}-msvc` : `${platform}-${arch}`;
@@ -229,7 +230,8 @@ after(() => {
 });
 
 test("the packages name one version and the platform packages", () => {
-  const root = packages.get("rustleaks").manifest;
+  const root = packages.get("rustleaks")?.manifest;
+  assert.ok(root);
   assert.deepEqual(
     root.optionalDependencies,
     Object.fromEntries(Object.keys(PLATFORMS).map((suffix) => [`@rustleaks/binding-${suffix}`, version])),
@@ -237,7 +239,8 @@ test("the packages name one version and the platform packages", () => {
   assert.equal(root.dependencies, undefined);
   assert.equal(root.scripts, undefined);
   for (const [suffix, selector] of Object.entries(PLATFORMS)) {
-    const manifest = packages.get(`@rustleaks/binding-${suffix}`).manifest;
+    const manifest = packages.get(`@rustleaks/binding-${suffix}`)?.manifest;
+    assert.ok(manifest);
     assert.equal(manifest.version, version);
     assert.deepEqual(manifest.os, [selector.os]);
     assert.deepEqual(manifest.cpu, [selector.cpu]);

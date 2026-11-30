@@ -28,7 +28,9 @@ test("the output is readable CommonJS with one declaration per source", () => {
 });
 
 test("environment values expand runfiles paths", () => {
-  const source = path.join(process.env.TEST_SRCDIR, process.env.SMOKE_SOURCE);
+  const { SMOKE_SOURCE, TEST_SRCDIR } = process.env;
+  assert.ok(SMOKE_SOURCE && TEST_SRCDIR);
+  const source = path.join(TEST_SRCDIR, SMOKE_SOURCE);
   assert.match(fs.readFileSync(source, "utf8"), /export function summarize/);
 });
 

@@ -65,6 +65,13 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels the older run of that pull request.
+# Every other run, also one that another workflow calls, has a group of its
+# own, so it never waits for or cancels another run.
+concurrency:
+  group: bindings-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: "5"

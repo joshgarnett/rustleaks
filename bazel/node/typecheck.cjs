@@ -12,9 +12,19 @@ const path = require("node:path");
 
 const runfiles = require("./runfiles.cjs");
 
+/** @returns {never} */
 function fail(message) {
   process.stderr.write(`ts_typecheck_test: ${message}\n`);
   process.exit(1);
+}
+
+/** @returns {string} the value of the environment variable `name`. */
+function required(name) {
+  const value = process.env[name];
+  if (value === undefined) {
+    fail(`${name} is not set`);
+  }
+  return value;
 }
 
 function slashes(file) {
@@ -36,10 +46,11 @@ if (process.versions.node.split(".")[0] !== line) {
 
 const compiler = located(process.env.RUSTLEAKS_TYPECHECK_COMPILER);
 const native = process.env.RUSTLEAKS_TYPECHECK_NATIVE === "1";
-const files = JSON.parse(process.env.RUSTLEAKS_TYPECHECK_FILES).map(located);
-const modules = JSON.parse(process.env.RUSTLEAKS_TYPECHECK_MODULES);
+const files = JSON.parse(required("RUSTLEAKS_TYPECHECK_FILES")).map(located);
+const modules = JSON.parse(required("RUSTLEAKS_TYPECHECK_MODULES"));
 const tsconfig = process.env.RUSTLEAKS_TYPECHECK_TSCONFIG;
 
+/** @type {Record<string, string[]>} */
 const paths = { "undici-types": [located(process.env.RUSTLEAKS_TYPECHECK_UNDICI_TYPES)] };
 for (const [name, declaration] of Object.entries(modules)) {
   paths[name] = [located(declaration)];
@@ -52,6 +63,7 @@ const compilerOptions = {
   typeRoots: [located(process.env.RUSTLEAKS_TYPECHECK_TYPE_ROOT)],
   types: ["node"],
 };
+/** @type {{ compilerOptions: object, extends?: string, files: string[], include: string[] }} */
 const config = { compilerOptions, files, include: [] };
 if (tsconfig) {
   config.extends = located(tsconfig);
