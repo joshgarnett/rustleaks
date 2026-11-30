@@ -806,7 +806,10 @@ fn bytes_to_os_string(bytes: Vec<u8>) -> OsString {
 
 #[cfg(all(feature = "archives", not(unix)))]
 fn bytes_to_os_string(bytes: Vec<u8>) -> OsString {
-    OsString::from(String::from_utf8_lossy(&bytes).into_owned())
+    match String::from_utf8(bytes) {
+        Ok(text) => OsString::from(text),
+        Err(error) => OsString::from(String::from_utf8_lossy(error.as_bytes()).into_owned()),
+    }
 }
 
 #[cfg(feature = "archives")]

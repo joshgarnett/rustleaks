@@ -1,5 +1,5 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
-load("@rules_rust//rust:defs.bzl", "rust_clippy_test", "rustfmt_test")
+load("@rules_rust//rust:defs.bzl", "rust_clippy", "rust_clippy_test", "rustfmt_test")
 load("//bazel:platform_matrix.bzl", "platform_build")
 
 exports_files([
@@ -104,10 +104,26 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# Clippy for the CLI and the source libraries, which //:platform_matrix
+# runs for every target. The host Clippy check does not compile their code
+# for the other systems, such as the Windows paths, permissions and file
+# handling.
+rust_clippy(
+    name = "platform_clippy_check",
+    deps = [
+        "//crates/rustleaks-cli:rustleaks",
+        "//crates/rustleaks-cli:rustleaks_cli",
+        "//crates/rustleaks-sources:profile_fuzzing",
+        "//crates/rustleaks-sources:rustleaks_sources",
+        "//crates/rustleaks-sources:rustleaks_sources_archives",
+    ],
+)
+
 filegroup(
     name = "platform_compile_inputs",
     srcs = [
         ":libraries",
+        ":platform_clippy_check",
         "//crates/rustleaks-ffi:rustleaks_node_clippy_check",
         "//crates/rustleaks-ffi:rustleaks_node_compile_check",
         "//crates/xtask:xtask_compile_check",

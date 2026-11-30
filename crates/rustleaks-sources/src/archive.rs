@@ -957,13 +957,9 @@ impl<'a> ArchiveState<'a> {
                 )
     }
 
-    fn first_level_allowed(&self, normalized: &[u8], _native: &[u8]) -> bool {
+    fn first_level_allowed(&self, normalized: &[u8], native: &[u8]) -> bool {
         self.options.path_config.as_ref().is_some_and(|config| {
-            #[cfg(windows)]
-            let windows = Some(_native);
-            #[cfg(not(windows))]
-            let windows = None;
-            config.source_path_allowed(normalized, windows)
+            config.source_path_allowed(normalized, cfg!(windows).then_some(native))
         })
     }
 
