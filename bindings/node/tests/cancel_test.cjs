@@ -16,7 +16,7 @@ const { setImmediate: tick, setTimeout: sleep } = require("node:timers/promises"
 const { load, markerConfig, rejection, testAddonPath } = require("./support.cjs");
 
 const rustleaks = load(undefined, testAddonPath);
-const hooks = require(testAddonPath);
+const hooks = require(/** @type {string} */ (testAddonPath));
 const { createEngine } = rustleaks;
 
 // The hold points of the test addon: on the worker, before the scan, and

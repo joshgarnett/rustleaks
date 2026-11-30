@@ -12,12 +12,15 @@ const { setImmediate: tick } = require("node:timers/promises");
 const { load, markerConfig, rejection, testAddonPath } = require("./support.cjs");
 
 const rustleaks = load(undefined, testAddonPath);
-const testAddon = require(testAddonPath);
+const testAddon = require(/** @type {string} */ (testAddonPath));
 const { createEngine } = rustleaks;
+
+// The test runs with --expose-gc, which defines gc.
+const gc = /** @type {() => void} */ (globalThis.gc);
 
 async function collect(until) {
   for (let round = 0; round < 200 && !until(); round += 1) {
-    globalThis.gc();
+    gc();
     await tick();
   }
 }
@@ -65,7 +68,7 @@ test("a scan in flight keeps its engine, even with no other reference", async ()
     registry.register(engine, undefined);
     return engine.scanText(big);
   })();
-  globalThis.gc();
+  gc();
   const { findings } = await scan;
   assert.equal(findings.length, 20_000);
   assert.equal(findings.at(-1).secret, "ABCD");

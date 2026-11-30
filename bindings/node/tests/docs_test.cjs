@@ -204,6 +204,11 @@ test("every export, member and option of the declarations has a doc comment", ()
 test("the example programs run", async () => {
   const examples = Object.fromEntries(runfiles("RUSTLEAKS_TEST_EXAMPLES").map((file) => [path.basename(file, ".mjs"), file]));
   assert.deepEqual(Object.keys(examples).sort(), ["cancel_scans", "custom_rules", "safe_logging", "scan_file", "scan_tree", "untrusted_input"]);
+  /**
+   * @param {string} name
+   * @param {string[]} [args]
+   * @param {string | Buffer} [input]
+   */
   const run = (name, args = [], input = undefined) => {
     const file = path.join(installed.directory, `${name}.mjs`);
     fs.copyFileSync(examples[name], file);

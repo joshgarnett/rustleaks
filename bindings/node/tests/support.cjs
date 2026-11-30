@@ -72,7 +72,11 @@ const PT_INTERP = 3;
 /** The ELF interpreter of glibc on x86_64, the default of loaderHost. */
 const GLIBC_X64 = "/lib64/ld-linux-x86-64.so.2";
 
-/** A synthetic ELF file with the given program headers and data after them. */
+/**
+ * A synthetic ELF file with the given program headers and data after them.
+ *
+ * @param {{ wide?: boolean, little?: boolean, headers?: { type: number, content?: Buffer }[], magic?: number[] }} [options]
+ */
 function elf({ wide = true, little = true, headers = [], magic = [0x7f, 0x45, 0x4c, 0x46] } = {}) {
   const ehsize = wide ? 64 : 52;
   const entrySize = wide ? 56 : 32;
@@ -124,6 +128,8 @@ const interp = (name) => ({ type: PT_INTERP, content: Buffer.from(`${name}\0`) }
  * Node executable (null for none), the platform packages that are
  * installed, and what requiring each one returns or throws. A package that
  * is not in `loads` is not found.
+ *
+ * @param {{ platform?: string, arch?: string, interpreter?: string | null, installed?: string[], loads?: Record<string, unknown>, version?: string }} [options]
  */
 function loaderHost({ platform = "linux", arch = "x64", interpreter = GLIBC_X64, installed = [], loads = {}, version = packageVersion } = {}) {
   const bytes = interpreter === null ? elf() : elf({ headers: [interp(interpreter)] });
@@ -139,6 +145,7 @@ function loaderHost({ platform = "linux", arch = "x64", interpreter = GLIBC_X64,
         }
         return value;
       }
+      /** @type {NodeJS.ErrnoException} */
       const error = new Error(`Cannot find module '@rustleaks/binding-${suffix}'`);
       error.code = "MODULE_NOT_FOUND";
       throw error;
@@ -189,6 +196,10 @@ const preload = path.join(__dirname, "preload.cjs");
  * Runs a Node program in a new process with the package of `packagePath`
  * set to use the Bazel addon. Resolves with the exit code, signal, stdout
  * and stderr.
+ *
+ * @param {string[]} args
+ * @param {{ cwd?: string, env?: NodeJS.ProcessEnv, packagePath?: string, addon?: string, input?: string | Buffer, timeoutMs?: number }} [options]
+ * @returns {Promise<{ code: number | null, signal: NodeJS.Signals | null, stdout: string, stderr: string }>}
  */
 function runNode(args, { cwd, env = {}, packagePath = packageDir, addon = addonPath, input, timeoutMs = 120_000 } = {}) {
   return new Promise((resolve, reject) => {

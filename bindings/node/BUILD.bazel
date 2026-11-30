@@ -166,11 +166,12 @@ ts_typecheck_tests(
     modules = {":package_ts": "rustleaks"},
 )
 
-# Type checks the JavaScript examples and the performance script.
+# Type checks the JavaScript examples, the performance script and the
+# package tests.
 js_typecheck_test(
     name = "javascript_typecheck",
     size = "small",
-    srcs = glob(["examples/*.mjs"]) + ["perf.cjs"],
+    srcs = glob(["examples/*.mjs"]) + ["perf.cjs"] + glob(["tests/*.cjs"]),
     modules = {":package_ts": "rustleaks"},
 )
 

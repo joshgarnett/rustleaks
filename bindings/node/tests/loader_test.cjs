@@ -97,6 +97,7 @@ test("the Node executable of this test is read as the system says", (t) => {
 });
 
 test("each supported system has its platform package", () => {
+  /** @type {[Parameters<typeof loaderHost>[0], string][]} */
   const cases = [
     [{ platform: "darwin", arch: "arm64" }, "darwin-arm64"],
     [{ platform: "darwin", arch: "x64" }, "darwin-x64"],
@@ -114,6 +115,7 @@ test("each supported system has its platform package", () => {
 });
 
 test("an unsupported system is a LibraryError of kind unsupportedPlatform", () => {
+  /** @type {[Parameters<typeof loaderHost>[0], RegExp][]} */
   const cases = [
     [{ platform: "freebsd" }, /no native addon for freebsd x64\. It supports Linux \(glibc or musl\), macOS and Windows on x64 and arm64; use the rustleaks command/],
     [{ platform: "linux", arch: "ia32" }, /no native addon for linux ia32/],
@@ -207,7 +209,7 @@ test("a Node without a Node-API function that the addon needs is kind load, befo
       "rustleaks supports the official Node.js builds. If a bundler built this program, mark rustleaks as external, for example serverExternalPackages in Next.js",
   );
   // A file path from a bundler on Windows, and an empty object elsewhere, are the bundler case.
-  for (const [platform, value] of [["win32", "./rustleaks-1234.node"], ["linux", {}]]) {
+  for (const [platform, value] of /** @type {[string, unknown][]} */ ([["win32", "./rustleaks-1234.node"], ["linux", {}]])) {
     const suffix = platform === "win32" ? "win32-x64-msvc" : "linux-x64-gnu";
     const error = loader.loadFrom(loaderHost({ platform, loads: { [suffix]: value } }));
     assert.equal(error.kind, "load");
@@ -320,7 +322,7 @@ rustleaks.createEngine({ config: new Uint8Array(1) }).then(
 test("the test hook checks the addon's versions too", () => {
   const copy = installedPackage();
   const hook = require(path.join(copy.packageDir, "loader.js"));
-  assert.throws(() => hook._useAddonForTests({ ...addon, version: "0.0.0" }), (error) => error.kind === "version");
+  assert.throws(() => hook._useAddonForTests({ ...addon, version: "0.0.0" }), (/** @type {any} */ error) => error.kind === "version");
 });
 
 test("two copies of the package over one addon keep their own classes", async () => {
