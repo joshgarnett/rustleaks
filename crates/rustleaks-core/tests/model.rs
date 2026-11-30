@@ -724,3 +724,46 @@ fn finding_serde_uses_go_field_names_and_utf8_replacement() {
     assert!(value.get("Link").is_none());
     assert!(value.get("Fragment").is_none());
 }
+
+/// A required finding masks its secret as `Finding::redacted` masks the
+/// primary secret: the first `round_ties_even(len * (100 - percent) / 100)`
+/// bytes and `...`, or `REDACTED` at 100 and above. The 14-byte secret keeps
+/// 13, 7 and 0 bytes at 10, 50 and 99.
+#[test]
+fn required_findings_are_masked_like_the_primary_secret() {
+    let location = Location::new(1, 1, 3, 16).unwrap();
+    let required = RequiredFinding::builder()
+        .rule_id("helper")
+        .location(location)
+        .line("x helperclient42 y helperclient42")
+        .match_text("helperclient42 y")
+        .secret("helperclient42")
+        .build()
+        .unwrap();
+    for (percent, expected) in [
+        (10, "helperclient4..."),
+        (50, "helperc..."),
+        (99, "..."),
+        (100, "REDACTED"),
+        (250, "REDACTED"),
+    ] {
+        let redacted = required.clone().redacted(percent);
+        assert_eq!(
+            redacted.secret().as_bytes(),
+            expected.as_bytes(),
+            "{percent}"
+        );
+        assert_eq!(
+            redacted.line().as_bytes(),
+            format!("x {expected} y {expected}").as_bytes(),
+            "{percent}"
+        );
+        assert_eq!(
+            redacted.match_text().as_bytes(),
+            format!("{expected} y").as_bytes(),
+            "{percent}"
+        );
+        assert_eq!(redacted.rule_id(), required.rule_id());
+        assert_eq!(redacted.location(), location);
+    }
+}

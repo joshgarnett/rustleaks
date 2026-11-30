@@ -105,6 +105,10 @@ Check these changes before you upgrade:
 - In a `--complete-profile` scan with an `operation_issues` limit, the
   warning for a worker panic is no longer dropped when source warnings fill
   the limit.
+- `RequiredFinding::redacted` in `rustleaks-core` masks the secret of a
+  required finding as `Finding::redacted` masks the primary secret, also in
+  its match and line. `Finding::redacted` still leaves required findings
+  unchanged.
 - `ResolverError::io_kind` in `rustleaks-core` returns the
   `std::io::ErrorKind` of the I/O error that caused the error, and
   `ResolverError::with_io_kind` sets it. `FileSystemResolver` and the CLI

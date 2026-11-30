@@ -793,6 +793,26 @@ impl RequiredFinding {
         RequiredFindingBuilder::default()
     }
 
+    /// Returns a copy with its secret masked as [`Finding::redacted`] masks
+    /// the primary secret. Values at or above 100 replace the secret with
+    /// `REDACTED`. The secret is also replaced in the match and the line.
+    #[must_use]
+    pub fn redacted(mut self, percent: usize) -> Self {
+        let replacement = if percent >= 100 {
+            b"REDACTED".to_vec()
+        } else {
+            mask_secret(self.secret.as_bytes(), percent)
+        };
+        self.line = replace_all_bytes(self.line.as_bytes(), self.secret.as_bytes(), &replacement);
+        self.match_text = replace_all_bytes(
+            self.match_text.as_bytes(),
+            self.secret.as_bytes(),
+            &replacement,
+        );
+        self.secret = replacement.into();
+        self
+    }
+
     /// Returns the matched rule ID.
     #[must_use]
     pub const fn rule_id(&self) -> &ByteText {

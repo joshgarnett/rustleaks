@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rustleaks_core::config::CompiledConfig;
-use rustleaks_core::model::{ByteText, Finding, Location};
+use rustleaks_core::model::{ByteText, Finding};
 use rustleaks_report::{
     CsvReporter, JsonReporter, JunitReporter, ReportError, Reporter, SarifReporter, TemplateError,
     TemplateLimits, TemplateReporter,
@@ -302,8 +302,9 @@ fn normalize_format(value: &str) -> String {
 }
 
 /// Prints each finding for `--verbose`. A `redact` percent above zero also
-/// masks the helper values on `Required:` lines. The engine masks only the
-/// primary secret of a finding.
+/// masks the helper values on `Required:` lines, with
+/// `RequiredFinding::redacted`. `Finding::redacted` masks only the primary
+/// secret of a finding.
 pub(crate) fn verbose(
     writer: &mut dyn Write,
     findings: &[Finding],
@@ -370,8 +371,8 @@ fn required(writer: &mut dyn Write, finding: &Finding, redact: usize) -> io::Res
     for (index, value) in finding.required_findings().iter().enumerate() {
         let masked;
         let secret = if redact > 0 {
-            masked = redact_secret(value.secret(), redact);
-            masked.as_bytes()
+            masked = value.clone().redacted(redact);
+            masked.secret().as_bytes()
         } else {
             value.secret().as_bytes()
         };
@@ -389,20 +390,6 @@ fn required(writer: &mut dyn Write, finding: &Finding, redact: usize) -> io::Res
         writer.write_all(b"\n")?;
     }
     Ok(())
-}
-
-/// Masks a helper value with the rule of `Finding::redacted`, so a helper
-/// value and the primary secret are hidden the same way.
-fn redact_secret(secret: &ByteText, percent: usize) -> ByteText {
-    Finding::builder()
-        .rule_id("")
-        .location(Location::default())
-        .secret(secret.clone())
-        .build()
-        .map_or_else(
-            |_| ByteText::from("REDACTED"),
-            |finding| finding.redacted(percent).secret().clone(),
-        )
 }
 
 fn label(writer: &mut dyn Write, name: &str, value: impl std::fmt::Display) -> io::Result<()> {
@@ -593,23 +580,6 @@ mod tests {
         assert_eq!(human_bytes(1_000), "1 KB");
         assert_eq!(human_bytes(1_250), "1.25 KB");
         assert_eq!(human_bytes(1_200), "1.20 KB");
-    }
-
-    #[test]
-    fn helper_values_are_masked_like_the_primary_secret() {
-        let secret = ByteText::from("helperclient42");
-        for (percent, expected) in [
-            (10, "helperclient4..."),
-            (50, "helperc..."),
-            (99, "..."),
-            (100, "REDACTED"),
-            (250, "REDACTED"),
-        ] {
-            assert_eq!(
-                redact_secret(&secret, percent).as_bytes(),
-                expected.as_bytes()
-            );
-        }
     }
 
     #[test]
