@@ -2,7 +2,36 @@
 
 ## [Unreleased]
 
-Check these changes before you upgrade:
+## [0.3.0] - 2026-11-30
+
+0.3.0 adds three packages that scan text and bytes for secrets inside your
+program, with the same engine and built-in rules as the `rustleaks`
+command. They are the Go module `github.com/joshgarnett/rustleaks-go`, the
+Python package `rustleaks` on PyPI and the Node.js package `rustleaks` on
+npm. See
+[Using the Go package](docs/user/go.md), [Using Rustleaks from
+Python](docs/user/python.md) and [Using Rustleaks from
+Node.js](docs/user/node.md). Homebrew and Scoop install 0.3.0. Scans use
+less CPU time than with 0.2.0. Peak memory is lower for some inputs and
+higher for others, depending on the input and the number of detection
+threads; the 0.3.0-alpha.1 section gives examples.
+
+This section lists the changes since 0.3.0-alpha.3. If you upgrade from
+0.2.0, also read the sections of 0.3.0-alpha.1, 0.3.0-alpha.2 and
+0.3.0-alpha.3 in
+[CHANGELOG.md](https://github.com/joshgarnett/rustleaks/blob/main/CHANGELOG.md).
+From those sections, check these changes before you upgrade from 0.2.0:
+
+- Rustleaks finds secrets on the last line of a file that does not end
+  with a newline when an earlier line has an allow comment. Scans of such
+  files can report new findings.
+- In `rustleaks-core`, a `Fragment` starts at line 1 unless you set another
+  start line. Line numbers and fingerprints of findings from such fragments
+  are 1 higher, so a baseline recorded from them no longer matches. The
+  `rustleaks` command's findings do not change.
+
+Check these changes before you upgrade from 0.2.0 or from a 0.3.0
+pre-release:
 
 - `rustleaks-core` needs Rust 1.97 or later. Release builds use Rust
   1.97.1.
@@ -75,12 +104,6 @@ Check these changes before you upgrade:
   ignore file entries for them need the new fingerprint. A PAX `size`
   record sets the size of the member. A GNU long link (`K`) entry holds the
   target of a link, and is no longer scanned as a file.
-
-- A rule `entropy` written as a TOML string with more than 800 significant
-  digits is read as the correctly rounded number. Before, it was read as
-  Go's `strconv.ParseFloat` reads it, which can differ: `1` followed by 801
-  zeros and `e-801` gave 0.01 instead of 1. Shorter values, hexadecimal
-  values, `inf` and `nan` read as before.
 - With `--max-archive-depth` above 0, a file whose name contains an
   archive or compressed-file suffix, but whose content does not start like
   that format, is scanned as a plain file at every archive depth. Examples
@@ -94,6 +117,12 @@ Check these changes before you upgrade:
   other bytes follow a stream that ends in them. Other bytes after a longer
   Brotli stream give a decode warning. Before, they were skipped without
   one. See [Archives](docs/user/configuration.md#archives).
+
+- A rule `entropy` written as a TOML string with more than 800 significant
+  digits is read as the correctly rounded number. Before, it was read as
+  Go's `strconv.ParseFloat` reads it, which can differ: `1` followed by 801
+  zeros and `e-801` gave 0.01 instead of 1. Shorter values, hexadecimal
+  values, `inf` and `nan` read as before.
 - A 7z archive that cannot be read gives a read warning with the system
   error, and a cancelled scan of one stops as cancelled. Before, both gave
   a corrupt archive warning. An LZ4 file that cannot be read also gives a
