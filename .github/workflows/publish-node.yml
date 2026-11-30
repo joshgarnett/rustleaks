@@ -78,7 +78,7 @@ jobs:
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Require the current main commit, the dry run and the release
@@ -224,7 +224,7 @@ jobs:
       - name: Check out the dist-tag script
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           sparse-checkout: release/node/dist_tag.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
@@ -320,7 +320,7 @@ jobs:
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Compare the registry with the tested platform tarballs
         env:
@@ -432,7 +432,7 @@ jobs:
       - name: Check out the dist-tag script
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           sparse-checkout: release/node/dist_tag.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
@@ -511,7 +511,7 @@ jobs:
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Compare the registry with all nine tested tarballs
         env:
