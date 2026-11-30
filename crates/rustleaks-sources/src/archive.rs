@@ -2393,6 +2393,10 @@ fn final_extension(name: &[u8], extension: &[u8]) -> bool {
     base.ends_with(extension)
 }
 
+/// Cleans an archive member name with the rule of [`crate::clean_path`],
+/// on the bytes of the name, and joins the parts with the native separator.
+/// A member name comes from the archive, not from the system, so it may not
+/// be a valid native path.
 fn clean_member_name(name: &[u8]) -> Vec<u8> {
     let rooted = name.first().is_some_and(|byte| is_separator(*byte));
     let mut parts: Vec<&[u8]> = Vec::new();

@@ -32,7 +32,7 @@ pub use file::{
 #[doc(hidden)]
 pub use git::fuzz_parse_patch;
 pub use git::{GitLimits, GitMode, GitSource};
-pub use path::{INNER_PATH_SEPARATOR, LogicalPath};
+pub use path::{CleanPathError, INNER_PATH_SEPARATOR, LogicalPath, MAX_PATH_COMPONENTS, clean_path};
 pub use runner::{
     SourceBudget, SourceBudgetError, SourceBudgetExceeded, SourceBudgetKind, SourceBudgetScope,
     SourceOutcome, SourceRunner, SourceTermination, SourceUsage,

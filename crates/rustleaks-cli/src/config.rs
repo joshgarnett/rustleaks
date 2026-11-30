@@ -10,7 +10,7 @@ use rustleaks_core::config::{
 };
 use rustleaks_core::model::ByteText;
 use rustleaks_core::session::{Baseline, BaselineLoadError, IgnoreIssue, IgnoreSet, SessionPolicy};
-use rustleaks_sources::LogicalPath;
+use rustleaks_sources::{LogicalPath, MAX_PATH_COMPONENTS, clean_path};
 
 use crate::args::{CommandKind, Invocation};
 
@@ -555,65 +555,9 @@ fn logical_native(path: &Path) -> ByteText {
     LogicalPath::from_native(path).normalized().clone()
 }
 
-/// Most components in a path that the path helpers accept.
-const MAX_PATH_COMPONENTS: usize = 4_096;
-
+/// [`clean_path`] with its error as text.
 fn clean_native_path(path: &Path) -> Result<PathBuf, String> {
-    use std::path::Component;
-
-    let mut prefix = None;
-    let mut rooted = false;
-    let mut parts = Vec::new();
-    for component in path.components() {
-        match component {
-            Component::Prefix(value) => prefix = Some(value.as_os_str().to_os_string()),
-            Component::RootDir => rooted = true,
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if parts.last().is_some_and(|part| part != "..") {
-                    parts.pop();
-                } else if !rooted {
-                    if parts.len() == MAX_PATH_COMPONENTS {
-                        return Err(format!(
-                            "path exceeds the {MAX_PATH_COMPONENTS}-component safety limit"
-                        ));
-                    }
-                    parts
-                        .try_reserve(1)
-                        .map_err(|error| format!("not enough memory for clean path: {error}"))?;
-                    parts.push(OsString::from(".."));
-                }
-            }
-            Component::Normal(value) => {
-                if parts.len() == MAX_PATH_COMPONENTS {
-                    return Err(format!(
-                        "path exceeds the {MAX_PATH_COMPONENTS}-component safety limit"
-                    ));
-                }
-                parts
-                    .try_reserve(1)
-                    .map_err(|error| format!("not enough memory for clean path: {error}"))?;
-                parts.push(value.to_os_string());
-            }
-        }
-    }
-    let mut cleaned = PathBuf::new();
-    cleaned
-        .try_reserve(path.as_os_str().as_encoded_bytes().len())
-        .map_err(|error| format!("could not allocate clean path: {error}"))?;
-    if let Some(prefix) = prefix {
-        cleaned.push(prefix);
-    }
-    if rooted {
-        cleaned.push(std::path::MAIN_SEPARATOR_STR);
-    }
-    for part in parts {
-        cleaned.push(part);
-    }
-    if cleaned.as_os_str().is_empty() {
-        cleaned.push(".");
-    }
-    Ok(cleaned)
+    clean_path(path).map_err(|error| error.to_string())
 }
 
 fn relative_native_path(from: &Path, to: &Path) -> Result<PathBuf, String> {

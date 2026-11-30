@@ -9,7 +9,7 @@ use std::sync::Arc;
 use rustleaks_core::config::CompiledConfig;
 use rustleaks_core::model::{ByteText, Fragment};
 
-use crate::path::clean_native_path;
+use crate::path::clean_path;
 use crate::source::emit_issue;
 use crate::{
     CallbackError, Cancellation, FileOptions, FileSource, LogicalPath, Source, SourceConfigError,
@@ -849,20 +849,25 @@ fn io_issue(stage: SourceStage, path: &Path, error: &io::Error) -> SourceIssue {
     SourceIssue::new(stage, kind, Some(path.to_path_buf()), error.to_string())
 }
 
+/// The issue for the symbolic link at `alias` when a path on the way to its
+/// target cannot be read or cleaned.
+fn unresolved_symlink(alias: &Path, error: &dyn std::fmt::Display) -> SourceIssue {
+    SourceIssue::new(
+        SourceStage::Symlink,
+        SourceIssueKind::DanglingSymlink,
+        Some(alias.to_path_buf()),
+        error.to_string(),
+    )
+}
+
 fn resolve_symlink(path: &Path, maximum_hops: usize) -> Result<PathBuf, SourceIssue> {
     let alias = path.to_path_buf();
-    let mut current = clean_native_path(path);
+    let mut current = clean_path(path).map_err(|error| unresolved_symlink(&alias, &error))?;
     let mut visited = BTreeSet::new();
 
     for _ in 0..maximum_hops {
-        let Some((link, remainder)) = first_symlink_component(&current).map_err(|error| {
-            SourceIssue::new(
-                SourceStage::Symlink,
-                SourceIssueKind::DanglingSymlink,
-                Some(alias.clone()),
-                error.to_string(),
-            )
-        })?
+        let Some((link, remainder)) = first_symlink_component(&current)
+            .map_err(|error| unresolved_symlink(&alias, &error))?
         else {
             return Ok(current);
         };
@@ -874,20 +879,14 @@ fn resolve_symlink(path: &Path, maximum_hops: usize) -> Result<PathBuf, SourceIs
                 "symlink cycle detected",
             ));
         }
-        let target = fs::read_link(&link).map_err(|error| {
-            SourceIssue::new(
-                SourceStage::Symlink,
-                SourceIssueKind::DanglingSymlink,
-                Some(alias.clone()),
-                error.to_string(),
-            )
-        })?;
+        let target = fs::read_link(&link).map_err(|error| unresolved_symlink(&alias, &error))?;
         let resolved_target = if target.is_absolute() {
             target
         } else {
             link.parent().unwrap_or_else(|| Path::new(".")).join(target)
         };
-        current = clean_native_path(&resolved_target.join(remainder));
+        current = clean_path(&resolved_target.join(remainder))
+            .map_err(|error| unresolved_symlink(&alias, &error))?;
     }
 
     Err(SourceIssue::new(
