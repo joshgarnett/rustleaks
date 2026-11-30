@@ -7,6 +7,7 @@
 //! checks that one `work_many` call charges and polls like one `work` call
 //! per unit.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
 
@@ -324,7 +325,7 @@ fn native_rule_keywords_open_the_same_native_gates() {
             );
         }
     }
-    all.push_str(&format!("GITHUB_TOKEN={token}\n"));
+    writeln!(all, "GITHUB_TOKEN={token}").unwrap();
     let label = "every native keyword";
     assert_same_at_every_stop(&engine, &Fragment::new(all.as_bytes()), 40, label);
     // The Kelvin sign leaves native patterns to the native automaton, so no

@@ -2161,19 +2161,16 @@ fn cancelled_overlap_filter_keeps_a_replaced_finding_whose_keeper_is_cut_off() {
             .iter()
             .map(|finding| finding.rule_id().as_bytes().to_vec())
             .collect();
-        match termination {
-            None => assert_eq!(rules, [b"b-keep".to_vec()]),
-            Some(_) => {
-                // A cancelled result is a prefix: nothing decided, the
-                // dropped finding alone, or the keeper alone.
-                assert!(
-                    rules.is_empty()
-                        || rules == [b"a-drop".to_vec()]
-                        || rules == [b"b-keep".to_vec()],
-                    "{allowed}"
-                );
-                seen_prefix_with_drop |= rules == [b"a-drop".to_vec()];
-            }
+        if termination.is_none() {
+            assert_eq!(rules, [b"b-keep".to_vec()]);
+        } else {
+            // A cancelled result is a prefix: nothing decided, the dropped
+            // finding alone, or the keeper alone.
+            assert!(
+                rules.is_empty() || rules == [b"a-drop".to_vec()] || rules == [b"b-keep".to_vec()],
+                "{allowed}"
+            );
+            seen_prefix_with_drop |= rules == [b"a-drop".to_vec()];
         }
     }
     assert!(seen_prefix_with_drop);

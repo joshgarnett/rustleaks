@@ -1243,16 +1243,16 @@ mod tests {
         let first = operation.reserve().unwrap();
         assert_eq!(first.reserved[1], 3);
         let waited = thread::scope(|scope| {
-            let waiter = scope.spawn(|| operation.reserve().map(|second| second.reserved[1]));
+            let reservation = scope.spawn(|| operation.reserve().map(|second| second.reserved[1]));
             // The scan of `A` uses all three units, and the settle wakes the
-            // waiter, which gets the one unit left.
+            // waiting reservation, which gets the one unit left.
             let outcome = detector.scan_fragment_controlled(
                 &Fragment::new("A"),
                 &ScanOptions::default(),
                 &ScanControl::unlimited().with_budget(first.budget),
             );
             first.settle(&outcome);
-            waiter.join().unwrap()
+            reservation.join().unwrap()
         });
         assert_eq!(waited, Some(1));
 
@@ -1261,9 +1261,9 @@ mod tests {
         let operation = Operation::new(policy(4, 2), &cancellation);
         let first = operation.reserve().unwrap();
         let waited = thread::scope(|scope| {
-            let waiter = scope.spawn(|| operation.reserve().map(|second| second.reserved[1]));
+            let reservation = scope.spawn(|| operation.reserve().map(|second| second.reserved[1]));
             cancellation.cancel();
-            waiter.join().unwrap()
+            reservation.join().unwrap()
         });
         assert_eq!(waited, None);
         drop(first);

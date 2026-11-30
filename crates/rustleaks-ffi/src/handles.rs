@@ -1096,8 +1096,8 @@ mod tests {
     fn path_limit_includes_its_value() {
         assert_eq!(MAX_PATH_BYTES, 32_768);
         assert!(check_path(&[]).is_ok());
-        assert!(check_path(&[b'a'; MAX_PATH_BYTES]).is_ok());
-        let error = check_path(&[b'a'; MAX_PATH_BYTES + 1]).unwrap_err();
+        assert!(check_path(&vec![b'a'; MAX_PATH_BYTES]).is_ok());
+        let error = check_path(&vec![b'a'; MAX_PATH_BYTES + 1]).unwrap_err();
         assert_eq!(error.kind(), ERROR_INVALID_ARGUMENT);
         assert_eq!(
             error.message(),

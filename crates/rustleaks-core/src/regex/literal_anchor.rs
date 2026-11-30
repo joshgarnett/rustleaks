@@ -262,7 +262,7 @@ impl LiteralAnchorShape {
             ));
         }
         candidates.reverse();
-        let non_ascii_haystacks = children[..leading + last + 1]
+        let non_ascii_haystacks = children[..=leading + last]
             .iter()
             .all(|child| matches_only_ascii_or_folds(child, 0));
         Some(Self {

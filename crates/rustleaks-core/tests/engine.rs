@@ -912,7 +912,7 @@ keywords = ["delta"]
                 &control,
                 &mut scratch,
             );
-            assert!(outcome == expected);
+            assert_eq!(outcome, expected);
         }
     }
     let findings = second

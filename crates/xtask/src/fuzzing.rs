@@ -740,7 +740,7 @@ pub(crate) fn observe_identity(
         directory,
         "rustc",
         "rustc",
-        &[format!("+{}", FUZZ_TOOLCHAIN), "-vV".into()],
+        &[format!("+{FUZZ_TOOLCHAIN}"), "-vV".into()],
         timeout,
         deadline,
     )?;
@@ -763,7 +763,7 @@ pub(crate) fn observe_identity(
         directory,
         "cargo",
         "cargo",
-        &[format!("+{}", FUZZ_TOOLCHAIN), "-vV".into()],
+        &[format!("+{FUZZ_TOOLCHAIN}"), "-vV".into()],
         timeout,
         deadline,
     )?;
@@ -854,7 +854,7 @@ fn build(root: &Path, directory: &Path, deadline: Deadline) -> Result<(), String
             &format!("check-{workspace}"),
             "cargo",
             &[
-                format!("+{}", FUZZ_TOOLCHAIN),
+                format!("+{FUZZ_TOOLCHAIN}"),
                 "check".into(),
                 "--locked".into(),
                 "--offline".into(),
@@ -988,7 +988,7 @@ impl Campaign<'_> {
             self.request.operation,
             self.host()?,
         );
-        let mut record = self.running_record(&identity, &arguments, initial_inventory)?;
+        let mut record = self.running_record(&identity, &arguments, &initial_inventory)?;
         let outcome = self.fuzz(&mut record, &arguments)?;
         self.record_results(&mut record, outcome)?;
         self.result(&record, outcome)
@@ -1118,7 +1118,7 @@ impl Campaign<'_> {
         &self,
         identity: &Value,
         arguments: &[String],
-        initial_inventory: Value,
+        initial_inventory: &Value,
     ) -> Result<Value, String> {
         let (target, limits) = (self.target, self.limits);
         let mut record = json!({"schema_version": 1, "target": target.name, "operation": self.request.operation.name(), "profile": self.profile.record(),

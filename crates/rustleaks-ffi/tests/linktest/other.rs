@@ -15,6 +15,10 @@ use std::panic;
 
 /// Returns the length of a formatted string after catching a panic, or 0
 /// when the panic was not caught.
+///
+/// # Panics
+///
+/// Never: it catches the panic that it raises.
 // SAFETY: no other symbol in a program that links the link test is named
 // other_rust_answer, so the unmangled name cannot clash.
 #[unsafe(no_mangle)]

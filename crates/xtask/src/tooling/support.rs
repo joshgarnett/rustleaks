@@ -410,7 +410,7 @@ pub(crate) fn file_url(path: &Path) -> Result<String, String> {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b':' | b'-' | b'.' | b'_' | b'~') {
             encoded.push(char::from(byte));
         } else {
-            encoded.push_str(&format!("%{byte:02x}"));
+            write!(encoded, "%{byte:02x}").expect("writing to a String cannot fail");
         }
     }
     if encoded.starts_with('/') {

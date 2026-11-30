@@ -805,15 +805,9 @@ fn parse_old_hunk_position(value: &[u8]) -> PatchResult<i64> {
         .ok_or_else(|| PatchError::Invalid("invalid Git old range position".to_owned()))
 }
 
-/// Parses one hunk. `boundary_follows` tells whether a commit or file record
-/// line follows these lines, which is an invalid hunk line, not truncation.
-fn parse_hunk(
-    lines: &[&[u8]],
-    start: usize,
-    boundary_follows: bool,
-    cancellation: &dyn Cancellation,
-) -> PatchResult<(ParsedHunk, usize)> {
-    let header = trim_line(lines[start]);
+/// Parses a hunk header, `@@ -old +new @@`, into the new start line and the
+/// new and old line counts.
+fn parse_hunk_header(header: &[u8]) -> PatchResult<(usize, usize, usize)> {
     let plus = memchr::memmem::find(header, b" +").ok_or_else(|| {
         PatchError::Invalid("invalid Git hunk header: missing new range".to_owned())
     })?;
@@ -825,7 +819,7 @@ fn parse_hunk(
     let comma = range.iter().position(|byte| *byte == b',');
     let new_position =
         parse_usize(comma.map_or(range, |at| &range[..at])).map_err(PatchError::Invalid)?;
-    let mut new_remaining = match comma {
+    let new_count = match comma {
         Some(at) => parse_usize(&range[at + 1..]).map_err(PatchError::Invalid)?,
         None => 1,
     };
@@ -839,10 +833,23 @@ fn parse_hunk(
     let old_range = &minus[..old_end];
     let old_comma = old_range.iter().position(|byte| *byte == b',');
     parse_old_hunk_position(old_comma.map_or(old_range, |at| &old_range[..at]))?;
-    let mut old_remaining = match old_comma {
+    let old_count = match old_comma {
         Some(at) => parse_usize(&old_range[at + 1..]).map_err(PatchError::Invalid)?,
         None => 1,
     };
+    Ok((new_position, new_count, old_count))
+}
+
+/// Parses one hunk. `boundary_follows` tells whether a commit or file record
+/// line follows these lines, which is an invalid hunk line, not truncation.
+fn parse_hunk(
+    lines: &[&[u8]],
+    start: usize,
+    boundary_follows: bool,
+    cancellation: &dyn Cancellation,
+) -> PatchResult<(ParsedHunk, usize)> {
+    let (new_position, mut new_remaining, mut old_remaining) =
+        parse_hunk_header(trim_line(lines[start]))?;
     let mut added = Vec::new();
     added
         .try_reserve_exact(added_bytes(

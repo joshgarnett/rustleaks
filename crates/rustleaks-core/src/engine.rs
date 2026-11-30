@@ -3322,51 +3322,14 @@ impl EngineBuilder {
             keywords: native_keyword_patterns,
             required: native_required_patterns,
         } = build_native_keyword_matcher(&self.config)?;
-        // The prefilter also finds every native pattern, after the keywords,
-        // so its one search over a pass answers the native lookups too. All
-        // native patterns are lowercase ASCII. Unless a non-ASCII rune of the
-        // pass lowercases to ASCII, a native pattern occurs in the lowered
-        // pass exactly where the native automaton finds it ignoring ASCII
-        // case (see `lowercase_into`). A native pattern equal
-        // to a keyword shares its pattern.
-        let mut prefilter_patterns = keywords
-            .iter()
-            .map(|keyword| keyword.as_bytes().to_vec())
-            .collect::<Vec<_>>();
-        let mut prefilter_native = vec![None; keyword_count];
         let native_pattern_count = native_patterns.len();
         let native_from_prefilter = native_keyword_matcher.is_some()
             && native_patterns.iter().all(|pattern| pattern.is_ascii());
-        if native_from_prefilter {
-            for (native, pattern) in native_patterns.into_iter().enumerate() {
-                let native = u32::try_from(native).ok();
-                let shared = std::str::from_utf8(&pattern)
-                    .ok()
-                    .and_then(|pattern| keyword_ids.get(pattern).copied());
-                if let Some(shared) = shared {
-                    prefilter_native[shared] = native;
-                } else {
-                    prefilter_patterns.push(pattern);
-                    prefilter_native.push(native);
-                }
-            }
-        }
-        let prefilter = if prefilter_patterns.is_empty() {
-            None
-        } else {
-            let mut builder = AhoCorasickBuilder::new();
-            builder.match_kind(MatchKind::Standard);
-            if keyword_dfa_is_bounded(&prefilter_patterns) {
-                builder.kind(Some(AhoCorasickKind::DFA));
-            }
-            Some(
-                builder
-                    .build(&prefilter_patterns)
-                    .map_err(|error| ScanError::Prefilter {
-                        message: error.to_string(),
-                    })?,
-            )
-        };
+        let (prefilter, prefilter_native) = build_prefilter(
+            &keywords,
+            &keyword_ids,
+            native_from_prefilter.then_some(native_patterns),
+        )?;
         let native_fast_gates = native_fast_gates(&self.config, &native_keyword_patterns);
         let rule_index = RuleIndex::new(
             &self.config,
@@ -3400,6 +3363,54 @@ impl EngineBuilder {
             replaced_by,
         })
     }
+}
+
+/// Builds the keyword prefilter and, for each of its patterns, the native
+/// pattern that it also answers.
+///
+/// With `native_patterns`, the prefilter also finds every native pattern,
+/// after the keywords, so its one search over a pass answers the native
+/// lookups too. All native patterns are lowercase ASCII. Unless a non-ASCII
+/// rune of the pass lowercases to ASCII, a native pattern occurs in the
+/// lowered pass exactly where the native automaton finds it ignoring ASCII
+/// case (see `lowercase_into`). A native pattern equal to a keyword shares
+/// its pattern.
+fn build_prefilter(
+    keywords: &[String],
+    keyword_ids: &BTreeMap<&str, usize>,
+    native_patterns: Option<Vec<Vec<u8>>>,
+) -> Result<(Option<AhoCorasick>, Vec<Option<u32>>), ScanError> {
+    let mut prefilter_patterns = keywords
+        .iter()
+        .map(|keyword| keyword.as_bytes().to_vec())
+        .collect::<Vec<_>>();
+    let mut prefilter_native = vec![None; keyword_ids.len()];
+    for (native, pattern) in native_patterns.into_iter().flatten().enumerate() {
+        let native = u32::try_from(native).ok();
+        let shared = std::str::from_utf8(&pattern)
+            .ok()
+            .and_then(|pattern| keyword_ids.get(pattern).copied());
+        if let Some(shared) = shared {
+            prefilter_native[shared] = native;
+        } else {
+            prefilter_patterns.push(pattern);
+            prefilter_native.push(native);
+        }
+    }
+    if prefilter_patterns.is_empty() {
+        return Ok((None, prefilter_native));
+    }
+    let mut builder = AhoCorasickBuilder::new();
+    builder.match_kind(MatchKind::Standard);
+    if keyword_dfa_is_bounded(&prefilter_patterns) {
+        builder.kind(Some(AhoCorasickKind::DFA));
+    }
+    let prefilter = builder
+        .build(&prefilter_patterns)
+        .map_err(|error| ScanError::Prefilter {
+            message: error.to_string(),
+        })?;
+    Ok((Some(prefilter), prefilter_native))
 }
 
 /// Returns, for each native rule that a keyword miss can skip without its

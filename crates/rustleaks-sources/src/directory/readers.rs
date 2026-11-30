@@ -564,7 +564,7 @@ mod tests {
         assert_eq!(expected.len(), 61);
         let source = source(&tree.0);
         let observed = events(|emit| walk_with(&source, 0, &cancellation, emit));
-        assert!(observed == expected);
+        assert_eq!(observed, expected);
     }
 
     #[test]

@@ -390,7 +390,7 @@ fn a_stop_or_error_at_any_event_gives_the_same_prefix_and_result() {
             let mut serial = source(&tree, options(false), 1);
             let expected = visit(&mut serial, &CancellationToken::new(), answer);
             assert_eq!(expected.0.len(), position + 1);
-            assert!(expected.0[..] == all[..=position]);
+            assert_eq!(expected.0[..], all[..=position]);
             if stop {
                 assert_eq!(expected.1, Ok(SourceControl::Stop));
             } else {

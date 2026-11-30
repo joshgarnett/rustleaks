@@ -315,7 +315,7 @@ impl Decoder {
         let mut output = Vec::new();
         // Bytes of `data` already represented in `output`.
         let mut copied_to = 0;
-        for candidate in self.find_encoding_matches(data, bounded_spans, checkpoint)? {
+        for candidate in Self::find_encoding_matches(data, bounded_spans, checkpoint)? {
             checkpoint(DecodeCheckpoint::Work(1))?;
             let Some(encoded_range) = candidate.range.as_usize() else {
                 continue;
@@ -408,7 +408,6 @@ impl Decoder {
     /// The byte scanner in [`scan`] reads `data` directly, so no normalized
     /// copy is made or charged.
     fn encoding_candidates_controlled<E>(
-        &self,
         data: &[u8],
         bounded_spans: bool,
         checkpoint: &mut impl FnMut(DecodeCheckpoint) -> Result<(), E>,
@@ -444,12 +443,11 @@ impl Decoder {
     }
 
     fn find_encoding_matches<E>(
-        &self,
         data: &[u8],
         bounded_spans: bool,
         checkpoint: &mut impl FnMut(DecodeCheckpoint) -> Result<(), E>,
     ) -> Result<Vec<EncodingMatch>, E> {
-        let mut all = self.encoding_candidates_controlled(data, bounded_spans, checkpoint)?;
+        let mut all = Self::encoding_candidates_controlled(data, bounded_spans, checkpoint)?;
         if all.len() <= 1 {
             return Ok(all);
         }
@@ -479,11 +477,10 @@ impl Decoder {
     }
     #[cfg(test)]
     fn encoding_candidates<E>(
-        &self,
         data: &[u8],
         checkpoint: &mut impl FnMut(usize) -> Result<(), E>,
     ) -> Result<Vec<EncodingMatch>, E> {
-        self.encoding_candidates_controlled(data, false, &mut |event| match event {
+        Self::encoding_candidates_controlled(data, false, &mut |event| match event {
             DecodeCheckpoint::Work(units) => checkpoint(units),
             DecodeCheckpoint::CollectedSpans(_) => Ok(()),
         })
@@ -788,8 +785,8 @@ fn append_base64_with_mode(encoded: &[u8], output: &mut Vec<u8>, mode: Base64Mod
     // Most candidates are long identifiers that fail here.
     if mode == Base64Mode::Compatible
         && let Some(first) = encoded.first_chunk::<4>()
-        && !first_bytes_printable(first, false)
-        && !first_bytes_printable(first, true)
+        && !first_bytes_printable(*first, false)
+        && !first_bytes_printable(*first, true)
     {
         return;
     }
@@ -798,9 +795,9 @@ fn append_base64_with_mode(encoded: &[u8], output: &mut Vec<u8>, mode: Base64Mod
 
 /// Returns whether `quartet` decodes, in the standard or the URL-safe
 /// alphabet, to three printable ASCII bytes.
-fn first_bytes_printable(quartet: &[u8; 4], url_safe: bool) -> bool {
+fn first_bytes_printable(quartet: [u8; 4], url_safe: bool) -> bool {
     let mut value = 0_u32;
-    for &character in quartet {
+    for character in quartet {
         let digit = match character {
             b'A'..=b'Z' => character - b'A',
             b'a'..=b'z' => character - b'a' + 26,
@@ -1494,8 +1491,7 @@ mod tests {
     }
 
     fn assert_classifier_matches_captures(decoder: &Decoder, data: &[u8], context: &str) {
-        let classified = decoder
-            .encoding_candidates(data, &mut |_| Ok::<(), Infallible>(()))
+        let classified = Decoder::encoding_candidates(data, &mut |_| Ok::<(), Infallible>(()))
             .unwrap_or_else(|never| match never {});
         assert_eq!(
             classified,
@@ -1577,8 +1573,7 @@ mod tests {
                     range: StartEnd { start, end },
                 })
                 .collect::<Vec<_>>();
-            let classified = decoder
-                .encoding_candidates(data, &mut |_| Ok::<(), Infallible>(()))
+            let classified = Decoder::encoding_candidates(data, &mut |_| Ok::<(), Infallible>(()))
                 .unwrap_or_else(|never| match never {});
             assert_eq!(classified, expected, "{data:?}");
             assert_eq!(

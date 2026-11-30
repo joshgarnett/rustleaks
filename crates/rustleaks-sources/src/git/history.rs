@@ -432,17 +432,17 @@ pub(super) fn visit(
         },
     };
     thread::scope(|scope| {
-        let lister = match thread::Builder::new()
+        let Ok(list_thread) = thread::Builder::new()
             .name("rustleaks-git-list".to_owned())
             .spawn_scoped(scope, || {
                 // The thread owns the sender, so the parser sees the list end
                 // even if the thread panics.
                 let sender = list_sender;
                 list_batches(source, size, &shared.abort, &sender);
-            }) {
-            Ok(lister) => lister,
+            })
+        else {
             // One process reads the history without a list.
-            Err(_) => return Ok(None),
+            return Ok(None);
         };
         let mut workers = Vec::new();
         let mut spawn_error = None;
@@ -484,7 +484,7 @@ pub(super) fn visit(
         ended.store(true, Ordering::Release);
         drop(listed);
         let mut cleanup = None;
-        let mut panicked = lister.join().is_err();
+        let mut panicked = list_thread.join().is_err();
         for worker in workers {
             match worker.join() {
                 Ok(Some(error)) => {
@@ -770,13 +770,15 @@ fn parse_batches(
         // A failure before the list succeeded publishes the held events
         // first, as one process would have published them before failing.
         // A list that fails uses one process, which then fails itself.
-        Err(error) if !held.confirmed => match list.wait_for_end(cancellation)? {
-            true => match held.confirm(cancellation, &polled, emit)? {
+        Err(error) if !held.confirmed => {
+            if !list.wait_for_end(cancellation)? {
+                return one_process(cancellation);
+            }
+            match held.confirm(cancellation, &polled, emit)? {
                 SourceControl::Stop => Ok(Some(SourceControl::Stop)),
                 SourceControl::Continue => Err(error),
-            },
-            false => one_process(cancellation),
-        },
+            }
+        }
         Err(error) => Err(error),
     }
 }

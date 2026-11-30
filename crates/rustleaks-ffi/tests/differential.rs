@@ -262,7 +262,7 @@ fn build(config: Option<&[u8]>, workers: usize) -> Result<Option<Pair>, String> 
 /// the core message, or no message when the configuration is not UTF-8.
 fn direct_engine(config: Option<&[u8]>) -> Result<rustleaks_core::Engine, (i32, Option<String>)> {
     let loader = ConfigLoader::new();
-    let loaded = match config {
+    let compiled = match config {
         None => loader.load_default(),
         Some(bytes) => {
             let text = std::str::from_utf8(bytes).map_err(|_| (ERROR_CONFIG, None))?;
@@ -270,7 +270,7 @@ fn direct_engine(config: Option<&[u8]>) -> Result<rustleaks_core::Engine, (i32, 
         }
     }
     .map_err(|error| (ERROR_CONFIG, Some(error.to_string())))?;
-    rustleaks_core::Engine::builder(loaded)
+    rustleaks_core::Engine::builder(compiled)
         .build()
         .map_err(|error| (ERROR_ENGINE, Some(error.to_string())))
 }

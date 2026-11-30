@@ -534,7 +534,7 @@ fn fuzz_stages(
         if !observed {
             return Ok(Step::skipped("identity-unavailable"));
         }
-        campaign(root, deadline, request, target, &fuzz_output)
+        Ok(campaign(root, deadline, request, target, &fuzz_output))
     })?;
     run.stage(
         &format!("coverage-{target}"),
@@ -572,7 +572,7 @@ fn campaign(
     request: &Request,
     target: &str,
     fuzz_output: &Path,
-) -> Result<Step, String> {
+) -> Step {
     let arguments = vec![
         "run".into(),
         "--profile".into(),
@@ -592,11 +592,11 @@ fn campaign(
     let result = fuzzing::run_bounded(root, &arguments, deadline);
     let record = private::read_json(&fuzz_output.join(target).join("manifest.json")).ok();
     let data = campaign_summary(record.as_ref());
-    Ok(if result.is_ok() {
+    if result.is_ok() {
         Step::pass(data)
     } else {
         Step::fail("campaign-failed", data)
-    })
+    }
 }
 
 /// Records the result of the deep run in the report and the bundle record.

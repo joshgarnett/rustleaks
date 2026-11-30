@@ -1272,10 +1272,10 @@ impl Finding {
         // The line of a decoded finding holds the secret in encoded form, so
         // replacing the decoded bytes would leave it there. The whole line
         // is replaced instead.
-        self.line = if !has_decoded_tag(&self.tags) {
-            replace_all_bytes(self.line.as_bytes(), self.secret.as_bytes(), &replacement)
-        } else {
+        self.line = if has_decoded_tag(&self.tags) {
             replacement.clone().into()
+        } else {
+            replace_all_bytes(self.line.as_bytes(), self.secret.as_bytes(), &replacement)
         };
         self.match_text = replace_all_bytes(
             self.match_text.as_bytes(),

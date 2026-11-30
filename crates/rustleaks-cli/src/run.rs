@@ -1191,7 +1191,7 @@ mod tests {
     #[test]
     fn a_dropped_timer_stops_without_cancelling() {
         let token = CancellationToken::new();
-        let timer = Timer::start_after(Duration::from_secs(3600), token.clone()).unwrap();
+        let timer = Timer::start_after(Duration::from_hours(1), token.clone()).unwrap();
         // The drop joins the helper thread, so it has ended after this line.
         drop(timer);
         assert!(!token.is_cancelled());
