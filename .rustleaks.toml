@@ -32,7 +32,7 @@ paths = [
 ]
 
 [[allowlists]]
-description = "Built-in rule coverage fixtures contain reviewed synthetic detection cases"
+description = "Older commits hold the built-in rule coverage cases as JSON fixtures with reviewed synthetic detection cases"
 paths = [
   '''^crates/rustleaks-core/tests/support/(additional|association|format|special)_coverage\.json$''',
   '''^crates/rustleaks-core/tests/support/remaining_verified_rules\.json$''',

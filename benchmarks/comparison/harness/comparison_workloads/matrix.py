@@ -15,15 +15,16 @@ import re
 from comparison_support import ComparisonError, sha256_file
 from comparison_workloads.common import (
     fail, file_inventory, find_git, fresh_directory, git_environment, INVENTORY_SCHEMA, load_manifest,
-    make_label, print_line, read_json, require_posix, resolve_cache, safe_relative, write_file, write_json,
+    make_label, print_line, require_posix, resolve_cache, safe_relative, write_file, write_json,
     write_labels,
 )
 from comparison_workloads.repos import fetch_repository, verify_repository
 
 
 GITLEAKS_SAMPLES = 'testdata/generator-corpus/samples-v1.jsonl'
-RUSTLEAKS_FIXTURES = ('additional_coverage', 'association_coverage', 'format_coverage',
-                      'remaining_verified_rules', 'special_coverage')
+RUSTLEAKS_CASES = 'crates/rustleaks-core/tests/support/coverage_cases'
+RUSTLEAKS_TABLES = ('additional_coverage', 'association_coverage', 'format_coverage',
+                    'remaining_verified_rules', 'special_coverage')
 DEFAULT_CASE_PATH = 'input.txt'
 
 
@@ -711,38 +712,236 @@ def gitleaks_cases(source_root, upstream):
     return cases, {}
 
 
+# Rust case tables. This reads the `&[Case]` tables of the rule file coverage
+# tests: struct literals whose fields are strings, raw strings, integers,
+# booleans, `Some`, `None`, slices, tuples and the `At` variants, with `..`
+# for the defaults. Text fields use the notation that
+# crates/rustleaks-core/tests/support/coverage_cases/mod.rs describes.
+
+RUST_ESCAPES = {'n': 10, 'r': 13, 't': 9, '0': 0, '\\': 92, "'": 39, '"': 34}
+
+
+def rust_string(text, index):
+    out = bytearray()
+    while True:
+        character = text[index]
+        if character == '"':
+            return out.decode('utf-8'), index + 1
+        if character != '\\':
+            out += character.encode('utf-8')
+            index += 1
+            continue
+        code = text[index + 1]
+        if code in RUST_ESCAPES:
+            out.append(RUST_ESCAPES[code])
+            index += 2
+        elif code == 'x':
+            out.append(int(text[index + 2:index + 4], 16))
+            index += 4
+        elif code == 'u':
+            end = text.index('}', index)
+            out += chr(int(text[index + 3:end], 16)).encode('utf-8')
+            index = end + 1
+        else:
+            fail('unknown Rust escape \\%s' % code)
+
+
+def rust_tokens(text):
+    tokens = []
+    index = 0
+    size = len(text)
+    word = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
+    number = re.compile(r'[0-9][0-9_]*(\.[0-9]+)?')
+    raw = re.compile(r'r(#*)"')
+    while index < size:
+        character = text[index]
+        if character in ' \t\r\n':
+            index += 1
+        elif text.startswith('//', index):
+            end = text.find('\n', index)
+            index = size if end < 0 else end
+        elif raw.match(text, index):
+            hashes = raw.match(text, index).group(1)
+            start = index + 2 + len(hashes)
+            end = text.index('"' + hashes, start)
+            tokens.append(('str', text[start:end]))
+            index = end + 1 + len(hashes)
+        elif character == '"':
+            value, index = rust_string(text, index + 1)
+            tokens.append(('str', value))
+        elif text.startswith('..', index):
+            tokens.append(('punct', '..'))
+            index += 2
+        elif text.startswith('::', index):
+            tokens.append(('punct', '::'))
+            index += 2
+        else:
+            match = word.match(text, index) or number.match(text, index)
+            if match:
+                tokens.append(('num' if character.isdigit() else 'ident', match.group(0)))
+                index = match.end()
+            else:
+                tokens.append(('punct', character))
+                index += 1
+    tokens.append(('eof', None))
+    return tokens
+
+
+class RustReader:
+    def __init__(self, tokens):
+        self.tokens = tokens
+        self.index = 0
+
+    def peek(self, offset=0):
+        return self.tokens[min(self.index + offset, len(self.tokens) - 1)]
+
+    def take(self, kind=None, value=None):
+        token = self.tokens[self.index]
+        if (kind and token[0] != kind) or (value is not None and token[1] != value):
+            fail('unexpected Rust token %r, expected %s %s' % (token, kind, value))
+        self.index += 1
+        return token
+
+    def is_punct(self, value):
+        token = self.peek()
+        return token[0] == 'punct' and token[1] == value
+
+    def sequence(self, closing):
+        values = []
+        while not self.is_punct(closing):
+            values.append(self.value())
+            if not self.is_punct(closing):
+                self.take('punct', ',')
+        self.take('punct', closing)
+        return values
+
+    def value(self):
+        kind, text = self.take()
+        if kind == 'str':
+            return text
+        if kind == 'num':
+            return float(text) if '.' in text else int(text.replace('_', ''))
+        if kind == 'punct' and text == '&':
+            return self.value()
+        if kind == 'punct' and text == '[':
+            return self.sequence(']')
+        if kind == 'punct' and text == '(':
+            return tuple(self.sequence(')'))
+        if kind != 'ident':
+            fail('unexpected Rust token %r' % ((kind, text),))
+        if text in ('true', 'false'):
+            return text == 'true'
+        if text == 'None':
+            return None
+        while self.is_punct('::'):
+            self.take()
+            text = self.take('ident')[1]
+        if text == 'Some':
+            self.take('punct', '(')
+            inner = self.value()
+            self.take('punct', ')')
+            return inner
+        if self.is_punct('('):
+            self.take()
+            return (text,) + tuple(self.sequence(')'))
+        if self.is_punct('{'):
+            self.take()
+            fields = {'_type': text}
+            while not self.is_punct('}'):
+                if self.is_punct('..'):
+                    self.take()
+                    self.take('ident')
+                else:
+                    name = self.take('ident')[1]
+                    self.take('punct', ':')
+                    fields[name] = self.value()
+                if not self.is_punct('}'):
+                    self.take('punct', ',')
+            self.take('punct', '}')
+            return fields
+        return (text,)
+
+
+def rust_case_tables(text):
+    """The `pub const NAME: &[Case]` tables of a Rust file, in order."""
+    tables = []
+    for match in re.finditer(r'^pub const ([A-Z_]+): &\[Case\] = ', text, re.M):
+        reader = RustReader(rust_tokens(text[match.end():]))
+        tables.append((match.group(1), reader.value()))
+    return tables
+
+
+def notation_bytes(text, repeats=True):
+    out = bytearray()
+    index = 0
+    while index < len(text):
+        character = text[index]
+        if character != '\\':
+            out += character.encode('utf-8')
+            index += 1
+            continue
+        code = text[index + 1]
+        if code == '[' and repeats:
+            end = text.index(']', index)
+            pattern, count = text[index + 2:end].rsplit(';', 1)
+            out += notation_bytes(pattern, False) * int(count)
+            index = end + 1
+        elif code == '&':
+            index += 2
+        elif code in RUST_ESCAPES and code not in '\'"':
+            out.append(RUST_ESCAPES[code])
+            index += 2
+        elif code == 'x':
+            out.append(int(text[index + 2:index + 4], 16))
+            index += 4
+        elif code == 'u':
+            end = text.index('}', index)
+            out += chr(int(text[index + 3:end], 16)).encode('utf-8')
+            index = end + 1
+        else:
+            fail('unknown case notation escape \\%s' % code)
+    return bytes(out)
+
+
+def found_secret(data, record):
+    # The secret of a `Found` record and its range in the input, if any.
+    at = record.get('at', ('Any',))
+    secret = notation_bytes(record['secret']) if record.get('secret') else None
+    if at[0] == 'Span':
+        return data[at[1]:at[2]], (at[1], at[2])
+    if secret is None:
+        return None, None
+    if at[0] == 'Only':
+        start = data.find(secret)
+        return secret, (start, start + len(secret))
+    if at[0] == 'Start':
+        return secret, (at[1], at[1] + len(secret))
+    return secret, None
+
+
 def rustleaks_cases(source_root):
     cases = []
     skipped = {}
-    for name in RUSTLEAKS_FIXTURES:
-        relative = 'crates/rustleaks-core/tests/support/%s.json' % name
-        document = read_json(pathlib.Path(source_root) / relative)
-        for case in document['cases']:
-            data = base64.b64decode(case['input_base64'])
-            secrets = []
-            ranges = []
-            expected = 'exact'
-            if 'expected' in case:
-                for item in case['expected']:
-                    value = item['secret'].encode('utf-8') if 'secret' in item else base64.b64decode(item['secret_base64'])
-                    secrets.append(value)
-                    ranges.append(tuple(item['secret_range']) if item.get('secret_range') else None)
-                count = len(case['expected'])
-            else:
-                count = case['count']
-                if 'secret_ranges' in case:
-                    ranges = [tuple(item) for item in case['secret_ranges']]
-                    secrets = [data[start:end] for start, end in ranges]
-                elif 'secret_range' in case:
-                    ranges = [tuple(case['secret_range'])]
-                    secrets = [case['secret'].encode('utf-8')]
-                elif count:
-                    expected = 'count'
-            if count == 0:
-                expected = 'none'
-            cases.append({'rule': case['rule'], 'name': case['name'], 'path': case['path'], 'data': data,
-                          'secrets': secrets, 'ranges': ranges, 'expected': expected, 'count': count,
-                          'decode_depth': case.get('decode_depth', 0), 'origin': '%s:%s' % (relative, case['name'])})
+    for name in RUSTLEAKS_TABLES:
+        relative = '%s/%s.rs' % (RUSTLEAKS_CASES, name)
+        text = (pathlib.Path(source_root) / relative).read_text(encoding='utf-8')
+        for _, table in rust_case_tables(text):
+            for case in table:
+                data = notation_bytes(case['input'])
+                count = case.get('count', 0)
+                secrets = []
+                ranges = []
+                for record in case.get('found', []):
+                    secret, span = found_secret(data, record)
+                    if secret is not None:
+                        secrets.append(secret)
+                        ranges.append(span)
+                expected = 'exact' if secrets else 'count'
+                if count == 0:
+                    expected = 'none'
+                cases.append({'rule': case['rule'], 'name': case['name'], 'path': case['path'], 'data': data,
+                              'secrets': secrets, 'ranges': ranges, 'expected': expected, 'count': count,
+                              'decode_depth': case.get('depth', 0), 'origin': '%s:%s' % (relative, case['name'])})
     return cases, skipped
 
 

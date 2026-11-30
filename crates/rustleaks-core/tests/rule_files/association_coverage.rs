@@ -1,263 +1,57 @@
 //! Cases for the association rules (a secret with a nearby helper value) and
-//! the Packagist rules.
+//! the Packagist rules, with the cases in
+//! support/coverage_cases/association_coverage.rs.
 #![forbid(unsafe_code)]
 #![allow(missing_docs)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-use rustleaks_core::config::{CompiledConfig, ConfigLoader, ConfigOrigin, PROVIDER_RULES_V1};
-use rustleaks_core::model::{Finding, FindingRange, Fragment, RequiredFinding, ScanOptions};
+use rustleaks_core::config::{ConfigLoader, ConfigOrigin};
+use rustleaks_core::model::{Finding, FindingRange, Fragment, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
-use serde::Deserialize;
 
 use super::compile_rule_files;
-
+use super::coverage_cases::association_coverage::{
+    BUFFERS, CASES, ENTROPY, GRAPHS, HELPER_ENTROPY, PACKAGIST, PRIMARY, SELECTED_RULES,
+    SOURCE_BYTES, SOURCE_FILTER_SAMPLES, SOURCE_PATHS, UNICODE_INVALID,
+};
+use super::coverage_cases::{Case, assert_found, text};
 use super::native_harness::{
-    base64_bytes as bytes, coordinates, for_rule, optional_range as range, scan_with_depth,
-    shipped_config, without_rules,
+    assert_budgets_stop, for_rule, fragment, rule_tables, scan_case as scan, shipped,
+    shipped_config as config, smallest_budgets, within_target_size, without_rules,
 };
 
 use super::rule_scan::byte_entropy;
 
-#[derive(Deserialize)]
-struct Fixture {
-    selected_rule_ids: Vec<String>,
-    graphs: Vec<Graph>,
-    primary: Vec<Case>,
-    cases: Vec<Case>,
-    buffers: Vec<Case>,
-    unicode_invalid: Vec<Case>,
-    packagist: Vec<Case>,
-    source_bytes: Vec<Case>,
-    helper_entropy: Vec<HelperEntropy>,
-    source_filter_samples: Vec<String>,
-    source_paths: Vec<String>,
-    entropy: Vec<Entropy>,
-}
-#[derive(Deserialize)]
-struct Graph {
-    source_id: String,
-    parent: String,
-    helpers: Vec<String>,
-    windows: Vec<String>,
-}
-#[derive(Deserialize)]
-struct Case {
-    name: String,
-    source_id: String,
-    rule: String,
-    input_base64: String,
-    path: String,
-    decode_depth: usize,
-    expected: Vec<Record>,
-    #[serde(default)]
-    custom_allowlist: bool,
-    #[serde(default)]
-    finite_budgets: bool,
-    control: Option<Control>,
-}
-#[derive(Deserialize)]
-struct Control {
-    rule: String,
-    field: String,
-    count: usize,
-    regex: Option<String>,
-}
-#[derive(Deserialize)]
-struct Record {
-    id: String,
-    secret_base64: String,
-    match_base64: String,
-    line_base64: String,
-    secret_range: Option<[usize; 2]>,
-    match_range: Option<[usize; 2]>,
-    location: [usize; 4],
-    nested: Vec<Record>,
-}
-#[derive(Deserialize)]
-struct Entropy {
-    rule: String,
-    algorithm: String,
-    reject: String,
-    threshold: f64,
-}
-#[derive(Deserialize)]
-struct Predicate {
-    algorithm: String,
-    reject: String,
-    threshold: f64,
-}
-#[derive(Deserialize)]
-struct HelperEntropy {
-    parent: String,
-    helper: String,
-    input_base64: String,
-    secret_base64: String,
-    predicate: Predicate,
-}
+const PACKAGIST_RULES: [&str; 2] = [
+    "rustleaks.packagist-api-secret",
+    "rustleaks.packagist-api-key",
+];
 
-fn fixture() -> &'static Fixture {
-    static FIXTURE: OnceLock<Fixture> = OnceLock::new();
-    FIXTURE.get_or_init(|| {
-        serde_json::from_str(include_str!("../support/association_coverage.json")).unwrap()
-    })
-}
+/// An association graph: its ID, the parent rule and the helper rules.
+type Graph = (&'static str, &'static str, &'static [&'static str]);
 
-fn config() -> &'static CompiledConfig {
-    static CONFIG: OnceLock<CompiledConfig> = OnceLock::new();
-    CONFIG.get_or_init(shipped_config)
-}
-fn scan(engine: &Engine, case: &Case) -> Vec<Finding> {
-    scan_with_depth(
-        engine,
-        &bytes(&case.input_base64),
-        &case.path,
-        case.decode_depth,
-    )
-}
-fn graph_engines() -> &'static BTreeMap<String, Engine> {
-    static ENGINES: OnceLock<BTreeMap<String, Engine>> = OnceLock::new();
+fn graph_engines() -> &'static BTreeMap<&'static str, Engine> {
+    static ENGINES: OnceLock<BTreeMap<&'static str, Engine>> = OnceLock::new();
     ENGINES.get_or_init(|| {
-        fixture()
-            .graphs
+        GRAPHS
             .iter()
-            .map(|g| {
-                let ids =
-                    std::iter::once(g.parent.as_str()).chain(g.helpers.iter().map(String::as_str));
-                (
-                    g.source_id.clone(),
-                    Engine::builder(config().select_rules(ids).unwrap())
-                        .build()
-                        .unwrap(),
-                )
-            })
+            .map(|graph| (graph.0, super::native_harness::selected(graph_ids(graph))))
             .collect()
     })
-}
-fn shipped() -> &'static Engine {
-    static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| Engine::builder(config().clone()).build().unwrap())
 }
 /// The shipped rules without this file's selected rules.
 fn without_selected_rules() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        let selected = fixture().selected_rule_ids.iter().map(String::as_str);
-        Engine::builder(without_rules(config(), selected))
-            .build()
-            .unwrap()
-    })
+    ENGINE.get_or_init(|| without_rules(SELECTED_RULES.iter().copied()))
 }
 fn packagist() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        Engine::builder(
-            config()
-                .select_rules([
-                    "rustleaks.packagist-api-secret",
-                    "rustleaks.packagist-api-key",
-                ])
-                .unwrap(),
-        )
-        .build()
-        .unwrap()
-    })
-}
-fn assert_support(expected: &Record, actual: &RequiredFinding, name: &str) {
-    assert_eq!(
-        actual.rule_id().as_bytes(),
-        expected.id.as_bytes(),
-        "{name}"
-    );
-    assert_eq!(
-        actual.secret().as_bytes(),
-        bytes(&expected.secret_base64),
-        "{name}"
-    );
-    assert_eq!(
-        actual.match_text().as_bytes(),
-        bytes(&expected.match_base64),
-        "{name}"
-    );
-    assert_eq!(
-        actual.line().as_bytes(),
-        bytes(&expected.line_base64),
-        "{name}"
-    );
-    assert_eq!(
-        actual.secret_range(),
-        range(expected.secret_range),
-        "{name}"
-    );
-    assert_eq!(actual.match_range(), range(expected.match_range), "{name}");
-    assert_eq!(coordinates(actual.location()), expected.location, "{name}");
-}
-fn assert_finding(expected: &Record, actual: &Finding, name: &str) {
-    assert_eq!(
-        actual.rule_id().as_bytes(),
-        expected.id.as_bytes(),
-        "{name}"
-    );
-    assert_eq!(
-        actual.secret().as_bytes(),
-        bytes(&expected.secret_base64),
-        "{name}"
-    );
-    assert_eq!(
-        actual.match_text().as_bytes(),
-        bytes(&expected.match_base64),
-        "{name}"
-    );
-    assert_eq!(
-        actual.line().as_bytes(),
-        bytes(&expected.line_base64),
-        "{name}"
-    );
-    assert_eq!(
-        actual.secret_range(),
-        range(expected.secret_range),
-        "{name}"
-    );
-    assert_eq!(actual.match_range(), range(expected.match_range), "{name}");
-    assert_eq!(coordinates(actual.location()), expected.location, "{name}");
-    assert_eq!(
-        actual.required_findings().len(),
-        expected.nested.len(),
-        "{name}"
-    );
-    for (expected, actual) in expected.nested.iter().zip(actual.required_findings()) {
-        assert_support(expected, actual, name);
-    }
+    ENGINE.get_or_init(|| super::native_harness::selected(PACKAGIST_RULES))
 }
 fn assert_case(case: &Case, findings: &[Finding]) {
-    let mut actual: Vec<_> = if case.rule.is_empty() {
-        findings
-            .iter()
-            .filter(|f| {
-                [
-                    b"rustleaks.packagist-api-secret".as_slice(),
-                    b"rustleaks.packagist-api-key".as_slice(),
-                ]
-                .contains(&f.rule_id().as_bytes())
-            })
-            .collect()
-    } else {
-        for_rule(findings, &case.rule)
-    };
-    assert_eq!(actual.len(), case.expected.len(), "{}", case.name);
-    for expected in &case.expected {
-        let index = actual
-            .iter()
-            .position(|f| {
-                f.rule_id().as_bytes() == expected.id.as_bytes()
-                    && f.secret().as_bytes() == bytes(&expected.secret_base64)
-                    && f.secret_range() == range(expected.secret_range)
-                    && coordinates(f.location()) == expected.location
-            })
-            .unwrap_or_else(|| panic!("missing expected occurrence: {}", case.name));
-        assert_finding(expected, actual.remove(index), &case.name);
-    }
+    assert_found(case, &case.rules(&PACKAGIST_RULES), findings);
     assert!(
         findings.iter().all(|f| !f
             .rule_id()
@@ -270,16 +64,16 @@ fn assert_case(case: &Case, findings: &[Finding]) {
 
 #[test]
 fn every_concrete_family_case_checks_independent_geometry() {
-    assert_eq!(fixture().primary.len(), 26);
-    for case in fixture().cases.iter().chain(&fixture().unicode_invalid) {
-        assert_case(case, &scan(&graph_engines()[&case.source_id], case));
+    assert_eq!(PRIMARY.len(), 26);
+    for case in PRIMARY.iter().chain(CASES).chain(UNICODE_INVALID) {
+        assert_case(case, &scan(&graph_engines()[case.graph], case));
         if let Some(control) = &case.control {
             let mut rules = selected_rules();
             let rule = rules
                 .iter_mut()
-                .find(|r| r["id"].as_str() == Some(control.rule.as_str()))
+                .find(|r| r["id"].as_str() == Some(control.rule))
                 .unwrap();
-            if let Some(regex) = &control.regex {
+            if !control.regex.is_empty() {
                 let mut removed = 0;
                 for allowlist in rule["allowlists"].as_array_mut().unwrap() {
                     if let Some(regexes) = allowlist
@@ -287,23 +81,20 @@ fn every_concrete_family_case_checks_independent_geometry() {
                         .and_then(toml::Value::as_array_mut)
                     {
                         let before = regexes.len();
-                        regexes.retain(|value| value.as_str() != Some(regex.as_str()));
+                        regexes.retain(|value| value.as_str() != Some(control.regex));
                         removed += before - regexes.len();
                     }
                 }
                 assert_eq!(removed, 1);
             } else {
-                rule.as_table_mut().unwrap().remove(&control.field);
+                rule.as_table_mut().unwrap().remove(control.field);
             }
-            let graph = fixture()
-                .graphs
+            let graph = GRAPHS
                 .iter()
-                .find(|g| g.source_id == case.source_id)
+                .find(|graph| graph.0 == case.graph)
                 .unwrap_or_else(|| panic!("no graph for case {}", case.name));
-            let ids = std::iter::once(graph.parent.as_str())
-                .chain(graph.helpers.iter().map(String::as_str));
             assert_eq!(
-                scan(&custom(rules, ids), case).len(),
+                scan(&custom(rules, graph_ids(graph)), case).len(),
                 control.count,
                 "{} isolated {}",
                 case.name,
@@ -311,14 +102,10 @@ fn every_concrete_family_case_checks_independent_geometry() {
             );
         }
     }
-    for expected in &fixture().entropy {
+    for (rule, algorithm, reject, threshold) in ENTROPY {
         assert_eq!(
-            config().rule(&expected.rule).unwrap().native_entropy(),
-            Some((
-                expected.algorithm.as_str(),
-                expected.reject.as_str(),
-                expected.threshold
-            ))
+            config().rule(rule).unwrap().native_entropy(),
+            Some((*algorithm, *reject, *threshold))
         );
     }
 }
@@ -344,16 +131,13 @@ fn exact_source_byte_patterns_preserve_bridges_bounds_guards_and_capture_policy(
                 .is_some_and(|pattern| !pattern.is_empty())
         );
     }
-    for case in &fixture().source_bytes {
-        let selected = &graph_engines()[&case.source_id];
+    for case in SOURCE_BYTES {
+        let selected = &graph_engines()[case.graph];
         for engine in [selected, shipped()] {
             assert_case(case, &scan(engine, case));
         }
-        let input = bytes(&case.input_base64);
-        let fragment = Fragment::builder(input.as_slice())
-            .start_line(0)
-            .file_path(case.path.as_str())
-            .build();
+        let input = case.bytes();
+        let fragment = fragment(&input, case.path);
         let result = selected.scan_fragment_controlled(
             &fragment,
             &ScanOptions::default(),
@@ -367,8 +151,8 @@ fn exact_source_byte_patterns_preserve_bridges_bounds_guards_and_capture_policy(
 
 #[test]
 fn full_match_windows_multiline_keywords_and_input_buffers_keep_exact_records() {
-    for case in &fixture().buffers {
-        for engine in [&graph_engines()[&case.source_id], shipped()] {
+    for case in BUFFERS {
+        for engine in [&graph_engines()[case.graph], shipped()] {
             assert_case(case, &scan(engine, case));
         }
     }
@@ -376,16 +160,16 @@ fn full_match_windows_multiline_keywords_and_input_buffers_keep_exact_records() 
 
 #[test]
 fn packagist_roles_are_independent_bounded_occurrences_without_pair_selection() {
-    for case in &fixture().packagist {
+    for case in PACKAGIST {
         for engine in [packagist(), shipped()] {
             assert_case(case, &scan(engine, case));
         }
         if case.custom_allowlist {
-            let expected = &case.expected[0];
+            let expected = &case.expected()[0];
             let mut rules = selected_rules();
             let rule = rules
                 .iter_mut()
-                .find(|r| r["id"].as_str() == Some(expected.id.as_str()))
+                .find(|r| r["id"].as_str() == Some(expected.rule.as_str()))
                 .unwrap();
             rule.as_table_mut().unwrap().insert(
                 "allowlists".into(),
@@ -393,26 +177,14 @@ fn packagist_roles_are_independent_bounded_occurrences_without_pair_selection() 
                     toml::from_str(&format!(
                         "regexTarget = 'secret'\nstopWords = [{}]",
                         serde_json::to_string(
-                            &String::from_utf8(bytes(&expected.secret_base64)).unwrap()
+                            &String::from_utf8(expected.secret.clone().unwrap()).unwrap()
                         )
                         .unwrap()
                     ))
                     .unwrap(),
                 ]),
             );
-            assert!(
-                scan(
-                    &custom(
-                        rules,
-                        [
-                            "rustleaks.packagist-api-secret",
-                            "rustleaks.packagist-api-key"
-                        ]
-                    ),
-                    case
-                )
-                .is_empty()
-            );
+            assert!(scan(&custom(rules, PACKAGIST_RULES), case).is_empty());
         }
         if case.finite_budgets {
             check_resource_limits(packagist(), case);
@@ -422,12 +194,10 @@ fn packagist_roles_are_independent_bounded_occurrences_without_pair_selection() 
 
 #[test]
 fn shipped_rules_keep_what_other_rules_find() {
-    for case in fixture().primary.iter().chain(
-        fixture()
-            .packagist
-            .iter()
-            .filter(|c| c.name.ends_with("/standalone")),
-    ) {
+    for case in PRIMARY
+        .iter()
+        .chain(PACKAGIST.iter().filter(|c| c.name.ends_with("/standalone")))
+    {
         let before = scan(without_selected_rules(), case);
         let after = scan(shipped(), case);
         assert_case(case, &after);
@@ -453,23 +223,7 @@ fn shipped_rules_keep_what_other_rules_find() {
 
 fn selected_rules() -> Vec<toml::Value> {
     static RULES: OnceLock<Vec<toml::Value>> = OnceLock::new();
-    RULES
-        .get_or_init(|| {
-            let value: toml::Value = toml::from_str(PROVIDER_RULES_V1).unwrap();
-            value["rules"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|rule| {
-                    fixture()
-                        .selected_rule_ids
-                        .iter()
-                        .any(|id| Some(id.as_str()) == rule["id"].as_str())
-                })
-                .cloned()
-                .collect()
-        })
-        .clone()
+    RULES.get_or_init(|| rule_tables(SELECTED_RULES)).clone()
 }
 fn custom<'a>(mut rules: Vec<toml::Value>, ids: impl IntoIterator<Item = &'a str>) -> Engine {
     let ids: Vec<_> = ids.into_iter().collect();
@@ -551,71 +305,62 @@ fn custom_batch(variants: Vec<(Vec<toml::Value>, Vec<&str>)>) -> Vec<Engine> {
     }
     engines.into_iter().map(Option::unwrap).collect()
 }
-fn graph_ids(graph: &Graph) -> Vec<&str> {
-    std::iter::once(graph.parent.as_str())
-        .chain(graph.helpers.iter().map(String::as_str))
+fn graph_ids(graph: &Graph) -> Vec<&'static str> {
+    std::iter::once(graph.1)
+        .chain(graph.2.iter().copied())
         .collect()
 }
-fn primary(graph: &Graph) -> &Case {
-    fixture()
-        .primary
+fn primary(graph: &Graph) -> &'static Case {
+    PRIMARY
         .iter()
-        .find(|c| c.source_id == graph.source_id)
-        .unwrap_or_else(|| panic!("no primary case for {}", graph.source_id))
+        .find(|c| c.graph == graph.0)
+        .unwrap_or_else(|| panic!("no primary case for {}", graph.0))
 }
 
 #[test]
 #[allow(clippy::too_many_lines)] // One graph loop keeps every selection control beside its case.
 fn every_graph_keeps_its_helpers_under_selection_and_accounts_for_support_multiplicity() {
-    for graph in &fixture().graphs {
-        assert_eq!(graph.helpers.len(), graph.windows.len());
+    for graph in GRAPHS {
+        let (id, parent, helpers) = *graph;
         let case = primary(graph);
-        let ids: Vec<_> = std::iter::once(graph.parent.as_str())
-            .chain(graph.helpers.iter().map(String::as_str))
-            .collect();
+        let ids = graph_ids(graph);
         // A selected parent keeps the helpers that are not selected, as rules
         // that do not report.
-        for omitted in &graph.helpers {
+        for omitted in helpers {
             let selected = config()
-                .select_rules(ids.iter().copied().filter(|id| *id != omitted))
+                .select_rules(ids.iter().copied().filter(|id| id != omitted))
                 .unwrap();
             assert!(selected.rule(omitted).unwrap().skip_report());
             let engine = Engine::builder(selected).build().unwrap();
             assert_case(case, &scan(&engine, case));
         }
-        let engine = Engine::builder(config().select_rules([graph.parent.as_str()]).unwrap())
-            .build()
-            .unwrap();
+        let engine = super::native_harness::selected([parent]);
         assert_case(case, &scan(&engine, case));
-        let engine = Engine::builder(
-            config()
-                .select_rules(graph.helpers.iter().map(String::as_str))
-                .unwrap(),
-        )
-        .build()
-        .unwrap();
+        let engine = super::native_harness::selected(helpers.iter().copied());
         assert!(scan(&engine, case).is_empty(), "{}", case.name);
-        assert_case(case, &scan(&graph_engines()[&graph.source_id], case));
-        let mut repeated = bytes(&case.input_base64);
-        for helper in &case.expected[0].nested {
-            let matched = bytes(&helper.match_base64);
+        assert_case(case, &scan(&graph_engines()[id], case));
+        let helper_matches: Vec<Vec<u8>> = case.expected()[0]
+            .required
+            .clone()
+            .unwrap()
+            .into_iter()
+            .map(|helper| helper.matched.unwrap())
+            .collect();
+        let mut repeated = case.bytes();
+        for matched in &helper_matches {
             for _ in 0..7 {
                 repeated.extend_from_slice(b" ; ");
-                repeated.extend_from_slice(&matched);
+                repeated.extend_from_slice(matched);
             }
         }
-        let fragment = Fragment::builder(repeated.as_slice())
-            .start_line(0)
-            .file_path(case.path.as_str())
-            .build();
-        let result =
-            graph_engines()[&graph.source_id].scan_fragment(&fragment, &ScanOptions::default());
+        let fragment = super::native_harness::fragment(&repeated, case.path);
+        let result = graph_engines()[id].scan_fragment(&fragment, &ScanOptions::default());
         assert!(result.is_complete(), "{}", case.name);
-        let findings = for_rule(result.findings(), &graph.parent);
+        let findings = for_rule(result.findings(), parent);
         assert_eq!(findings.len(), 1, "{}", case.name);
         let supports = findings[0].required_findings();
-        assert_eq!(supports.len(), graph.helpers.len() * 8, "{}", case.name);
-        for helper in &graph.helpers {
+        assert_eq!(supports.len(), helpers.len() * 8, "{}", case.name);
+        for helper in helpers {
             let found: Vec<_> = supports
                 .iter()
                 .filter(|f| f.rule_id().as_bytes() == helper.as_bytes())
@@ -643,94 +388,69 @@ fn every_graph_keeps_its_helpers_under_selection_and_accounts_for_support_multip
         }
         // Parent plus admitted helpers fit. Copying supports into a parent
         // consumes additional record capacity and must fail atomically.
-        let budget = ScanBudget::unlimited().max_finding_records(supports.len() + 1);
-        let limited = graph_engines()[&graph.source_id].scan_fragment_controlled(
+        assert_budgets_stop(
+            &graph_engines()[id],
             &fragment,
             &ScanOptions::default(),
-            &ScanControl::unlimited().with_budget(budget),
+            &[ScanBudget::unlimited().max_finding_records(supports.len() + 1)],
+            case.name,
         );
-        assert!(!limited.is_complete(), "{}", case.name);
-        assert!(limited.findings().is_empty(), "{}", case.name);
-        let mut stress = bytes(&case.input_base64);
-        for helper in &case.expected[0].nested {
-            let matched = bytes(&helper.match_base64);
+        let mut stress = case.bytes();
+        for matched in &helper_matches {
             for _ in 0..1000 {
                 stress.extend_from_slice(b" ; ");
-                stress.extend_from_slice(&matched);
+                stress.extend_from_slice(matched);
             }
         }
-        let fragment = Fragment::builder(stress.as_slice())
-            .start_line(0)
-            .file_path(case.path.as_str())
-            .build();
-        for budget in [
-            ScanBudget::unlimited().max_work_units(1),
-            ScanBudget::unlimited().max_collected_spans(1),
-            ScanBudget::unlimited().max_finding_records(1),
-            ScanBudget::unlimited().max_finding_payload_bytes(1),
-        ] {
-            let limited = graph_engines()[&graph.source_id].scan_fragment_controlled(
-                &fragment,
-                &ScanOptions::default(),
-                &ScanControl::unlimited().with_budget(budget),
-            );
-            assert!(!limited.is_complete(), "{}", case.name);
-            assert!(limited.findings().is_empty(), "{}", case.name);
-        }
+        assert_budgets_stop(
+            &graph_engines()[id],
+            &super::native_harness::fragment(&stress, case.path),
+            &ScanOptions::default(),
+            &[
+                ScanBudget::unlimited().max_work_units(1),
+                ScanBudget::unlimited().max_collected_spans(1),
+                ScanBudget::unlimited().max_finding_records(1),
+                ScanBudget::unlimited().max_finding_payload_bytes(1),
+            ],
+            case.name,
+        );
     }
 }
 
 fn check_resource_limits(engine: &Engine, case: &Case) {
-    let input = bytes(&case.input_base64);
-    let fragment = Fragment::builder(input.as_slice())
-        .start_line(0)
-        .file_path(case.path.as_str())
-        .build();
-    for budget in [
-        ScanBudget::unlimited().max_work_units(0),
-        ScanBudget::unlimited().max_collected_spans(0),
-        ScanBudget::unlimited().max_finding_records(0),
-        ScanBudget::unlimited().max_finding_payload_bytes(1),
-    ] {
-        let result = engine.scan_fragment_controlled(
-            &fragment,
-            &ScanOptions::default(),
-            &ScanControl::unlimited().with_budget(budget),
+    let input = case.bytes();
+    let fragment = fragment(&input, case.path);
+    assert_budgets_stop(
+        engine,
+        &fragment,
+        &ScanOptions::default(),
+        &smallest_budgets(),
+        case.name,
+    );
+    for (maximum, expected) in [(input.len() - 1, 0), (input.len(), case.found.len())] {
+        assert_eq!(
+            within_target_size(engine, &fragment, maximum).len(),
+            expected,
+            "{}",
+            case.name
         );
-        assert!(!result.is_complete(), "{}", case.name);
-        assert!(result.findings().is_empty(), "{}", case.name);
-    }
-    for (maximum, expected) in [(input.len() - 1, 0), (input.len(), case.expected.len())] {
-        let result = engine.scan_fragment(
-            &fragment,
-            &ScanOptions::builder()
-                .max_target_bytes(Some(maximum))
-                .build(),
-        );
-        assert!(result.is_complete());
-        assert_eq!(result.findings().len(), expected, "{}", case.name);
     }
 }
 #[test]
 fn every_graph_enforces_independent_resource_limits() {
-    for case in &fixture().primary {
-        check_resource_limits(&graph_engines()[&case.source_id], case);
+    for case in PRIMARY {
+        check_resource_limits(&graph_engines()[case.graph], case);
     }
-    for case in fixture()
-        .cases
-        .iter()
-        .filter(|c| c.name.contains("/source-length-"))
-    {
-        let engine = &graph_engines()[&case.source_id];
-        if case.expected.is_empty() {
-            let input = bytes(&case.input_base64);
-            let result = engine.scan_fragment_controlled(
-                &Fragment::builder(input.as_slice()).start_line(0).build(),
+    for case in CASES.iter().filter(|c| c.name.contains("/source-length-")) {
+        let engine = &graph_engines()[case.graph];
+        if case.found.is_empty() {
+            assert_budgets_stop(
+                engine,
+                &Fragment::builder(case.bytes()).start_line(0).build(),
                 &ScanOptions::default(),
-                &ScanControl::unlimited().with_budget(ScanBudget::unlimited().max_work_units(0)),
+                &[ScanBudget::unlimited().max_work_units(0)],
+                case.name,
             );
-            assert!(!result.is_complete(), "{}", case.name);
-            assert!(result.findings().is_empty());
         } else {
             check_resource_limits(engine, case);
         }
@@ -741,17 +461,19 @@ fn every_graph_enforces_independent_resource_limits() {
 fn real_graph_source_filters_and_keywords_gate_each_component() {
     let mut checks = Vec::new();
     let mut variants = Vec::new();
-    for graph in &fixture().graphs {
+    for graph in GRAPHS {
         let case = primary(graph);
-        let ids: Vec<_> = std::iter::once(graph.parent.as_str())
-            .chain(graph.helpers.iter().map(String::as_str))
+        let ids = graph_ids(graph);
+        let parent = case.expected().remove(0);
+        let records: Vec<_> = std::iter::once(parent.clone())
+            .chain(parent.required.clone().unwrap())
             .collect();
-        for record in std::iter::once(&case.expected[0]).chain(&case.expected[0].nested) {
+        for record in records {
             for kind in ["keyword", "path", "secret", "match", "commit"] {
                 let mut rules = selected_rules();
                 let rule = rules
                     .iter_mut()
-                    .find(|r| r["id"].as_str() == Some(record.id.as_str()))
+                    .find(|r| r["id"].as_str() == Some(record.rule.as_str()))
                     .unwrap();
                 let table = rule.as_table_mut().unwrap();
                 if kind == "keyword" {
@@ -771,11 +493,11 @@ fn real_graph_source_filters_and_keywords_gate_each_component() {
                         "commits = ['fixture-association-commit']".to_owned()
                     } else {
                         let target = if kind == "secret" {
-                            &record.secret_base64
+                            &record.secret
                         } else {
-                            &record.match_base64
+                            &record.matched
                         };
-                        let token = String::from_utf8(bytes(target)).unwrap();
+                        let token = String::from_utf8(target.clone().unwrap()).unwrap();
                         if kind == "secret" {
                             format!(
                                 "regexTarget = 'secret'\nstopWords = [{}]",
@@ -796,20 +518,20 @@ fn real_graph_source_filters_and_keywords_gate_each_component() {
                         .push(toml::from_str(&value).unwrap());
                 }
                 variants.push((rules, ids.clone()));
-                checks.push((case, record, kind));
+                checks.push((case, record.clone(), kind));
             }
         }
     }
     for ((case, record, kind), engine) in checks.into_iter().zip(custom_batch(variants)) {
         if kind == "commit" {
-            let input = bytes(&case.input_base64);
+            let input = case.bytes();
             for (commit, count) in [
                 ("fixture-association-commit", 0),
                 ("fixture-association-neighbor", 1),
             ] {
                 let fragment = Fragment::builder(input.as_slice())
                     .start_line(0)
-                    .file_path(case.path.as_str())
+                    .file_path(case.path)
                     .commit(commit)
                     .build();
                 let result = engine.scan_fragment(&fragment, &ScanOptions::default());
@@ -819,7 +541,7 @@ fn real_graph_source_filters_and_keywords_gate_each_component() {
                     count,
                     "{} {}",
                     case.name,
-                    record.id
+                    record.rule
                 );
             }
         } else {
@@ -827,7 +549,7 @@ fn real_graph_source_filters_and_keywords_gate_each_component() {
                 scan(&engine, case).is_empty(),
                 "{} {} {kind}",
                 case.name,
-                record.id
+                record.rule
             );
         }
     }
@@ -874,8 +596,11 @@ fn source_filters_are_preserved_and_exercised_without_detector_language_masking(
             .load_toml(&toml::to_string(&source).unwrap())
             .unwrap();
         let engine = Engine::builder(config).build().unwrap();
-        for (value, expected) in fixture()
-            .source_filter_samples
+        let samples: Vec<String> = SOURCE_FILTER_SAMPLES
+            .iter()
+            .map(|sample| String::from_utf8(text(sample)).unwrap())
+            .collect();
+        for (value, expected) in samples
             .iter()
             .map(|s| (s.as_str(), 0))
             .chain(std::iter::once(("Q7z9b2N4c6", 1)))
@@ -923,19 +648,15 @@ fn source_path_predicates_are_isolated_from_embedded_global_policy() {
             .unwrap();
         let engine = Engine::builder(config).build().unwrap();
         assert_eq!(engine.config().rules().len(), 1);
-        let paths = fixture()
-            .source_paths
-            .iter()
-            .map(|path| (path.as_str(), 0))
-            .chain([
-                ("bun.lock", 0),
-                ("bun.lockb", 0),
-                ("src/bun.lock", 0),
-                ("src/bun.lockb", 0),
-                ("src/settings.txt", 1),
-                ("bun.lockx", 1),
-                ("src/bun.lockx", 1),
-            ]);
+        let paths = SOURCE_PATHS.iter().map(|path| (*path, 0)).chain([
+            ("bun.lock", 0),
+            ("bun.lockb", 0),
+            ("src/bun.lock", 0),
+            ("src/bun.lockb", 0),
+            ("src/settings.txt", 1),
+            ("bun.lockx", 1),
+            ("src/bun.lockx", 1),
+        ]);
         for (path, count) in paths {
             let fragment = Fragment::builder(b"probe:Q7z9b2N4c6".as_slice())
                 .start_line(0)
@@ -952,41 +673,35 @@ fn source_path_predicates_are_isolated_from_embedded_global_policy() {
 fn actual_helper_captures_preserve_strict_and_inclusive_entropy_comparators() {
     let mut checks = Vec::new();
     let mut variants = Vec::new();
-    for case in &fixture().helper_entropy {
-        let graph = fixture()
-            .graphs
+    for (parent, helper, input, secret) in HELPER_ENTROPY {
+        let graph = GRAPHS.iter().find(|graph| graph.1 == *parent).unwrap();
+        let ids = graph_ids(graph);
+        let (_, algorithm, reject, threshold) = ENTROPY
             .iter()
-            .find(|g| g.parent == case.parent)
-            .unwrap();
-        let ids: Vec<_> = std::iter::once(graph.parent.as_str())
-            .chain(graph.helpers.iter().map(String::as_str))
-            .collect();
+            .find(|(rule, ..)| rule == helper)
+            .unwrap_or_else(|| panic!("no entropy predicate for {helper}"));
         assert_eq!(
-            config().rule(&case.helper).unwrap().native_entropy(),
-            Some((
-                case.predicate.algorithm.as_str(),
-                case.predicate.reject.as_str(),
-                case.predicate.threshold
-            ))
+            config().rule(helper).unwrap().native_entropy(),
+            Some((*algorithm, *reject, *threshold))
         );
-        let input = bytes(&case.input_base64);
-        let entropy = byte_entropy(&bytes(&case.secret_base64));
+        let input = text(input);
+        let entropy = byte_entropy(&text(secret));
         for (threshold, expected) in [
             (entropy.next_down(), 1),
-            (entropy, usize::from(case.predicate.reject == "lt")),
+            (entropy, usize::from(*reject == "lt")),
             (entropy.next_up(), 0),
         ] {
             let mut rules = selected_rules();
             let rule = rules
                 .iter_mut()
-                .find(|r| r["id"].as_str() == Some(case.helper.as_str()))
+                .find(|r| r["id"].as_str() == Some(*helper))
                 .unwrap();
             rule["entropy"]["threshold"] = toml::Value::Float(threshold);
             variants.push((rules, ids.clone()));
-            checks.push((case, input.clone(), threshold, expected));
+            checks.push((*helper, input.clone(), threshold, expected));
         }
     }
-    for ((case, input, threshold, expected), engine) in
+    for ((helper, input, threshold, expected), engine) in
         checks.into_iter().zip(custom_batch(variants))
     {
         let result = engine.scan_fragment(
@@ -994,18 +709,13 @@ fn actual_helper_captures_preserve_strict_and_inclusive_entropy_comparators() {
             &ScanOptions::default(),
         );
         assert!(result.is_complete());
-        assert_eq!(
-            result.findings().len(),
-            expected,
-            "{} {threshold}",
-            case.helper
-        );
+        assert_eq!(result.findings().len(), expected, "{helper} {threshold}");
     }
 }
 
 #[test]
 fn batched_mutation_compilation_matches_isolated_compilation() {
-    let graphs = &fixture().graphs;
+    let graphs = GRAPHS;
     let unchanged: Vec<_> = graphs
         .iter()
         .map(|graph| (selected_rules(), graph_ids(graph)))
@@ -1016,57 +726,32 @@ fn batched_mutation_compilation_matches_isolated_compilation() {
         // part.
         let batched = engine.config();
         let shipped = config().select_rules(graph_ids(graph)).unwrap();
-        assert_eq!(batched.origin(), None, "{}", graph.source_id);
+        assert_eq!(batched.origin(), None, "{}", graph.0);
         assert_eq!(
             shipped.origin(),
             Some(&ConfigOrigin::EmbeddedDefault),
             "{}",
-            graph.source_id
+            graph.0
         );
-        assert_eq!(batched.title(), shipped.title(), "{}", graph.source_id);
-        assert_eq!(
-            batched.description(),
-            shipped.description(),
-            "{}",
-            graph.source_id
-        );
-        assert_eq!(
-            batched.extension(),
-            shipped.extension(),
-            "{}",
-            graph.source_id
-        );
-        assert_eq!(
-            batched.min_version(),
-            shipped.min_version(),
-            "{}",
-            graph.source_id
-        );
+        assert_eq!(batched.title(), shipped.title(), "{}", graph.0);
+        assert_eq!(batched.description(), shipped.description(), "{}", graph.0);
+        assert_eq!(batched.extension(), shipped.extension(), "{}", graph.0);
+        assert_eq!(batched.min_version(), shipped.min_version(), "{}", graph.0);
         assert_eq!(
             batched.requires_newer_version(),
             shipped.requires_newer_version(),
             "{}",
-            graph.source_id
+            graph.0
         );
-        assert_eq!(batched.rules(), shipped.rules(), "{}", graph.source_id);
+        assert_eq!(batched.rules(), shipped.rules(), "{}", graph.0);
         assert_eq!(
             batched.ordered_rule_ids(),
             shipped.ordered_rule_ids(),
             "{}",
-            graph.source_id
+            graph.0
         );
-        assert_eq!(
-            batched.keywords(),
-            shipped.keywords(),
-            "{}",
-            graph.source_id
-        );
-        assert_eq!(
-            batched.allowlists(),
-            shipped.allowlists(),
-            "{}",
-            graph.source_id
-        );
+        assert_eq!(batched.keywords(), shipped.keywords(), "{}", graph.0);
+        assert_eq!(batched.allowlists(), shipped.allowlists(), "{}", graph.0);
     }
     // Mutate every graph parent in one shared compilation and compare the
     // first and last projections with isolated compilations of their variant.
@@ -1074,7 +759,7 @@ fn batched_mutation_compilation_matches_isolated_compilation() {
         let mut rules = selected_rules();
         let rule = rules
             .iter_mut()
-            .find(|r| r["id"].as_str() == Some(graph.parent.as_str()))
+            .find(|r| r["id"].as_str() == Some(graph.1))
             .unwrap();
         rule.as_table_mut().unwrap().insert(
             "keywords".into(),
@@ -1096,15 +781,15 @@ fn batched_mutation_compilation_matches_isolated_compilation() {
             engines[index].config(),
             custom(changed(graph), graph_ids(graph)).config(),
             "{}",
-            graph.source_id
+            graph.0
         );
     }
 }
 
 #[test]
 fn parent_reports_omit_supports_while_core_redaction_preserves_its_contract() {
-    for case in &fixture().primary {
-        let findings = scan(&graph_engines()[&case.source_id], case);
+    for case in PRIMARY {
+        let findings = scan(&graph_engines()[case.graph], case);
         let finding = &findings[0];
         let serialized = serde_json::to_value(finding).unwrap();
         assert!(

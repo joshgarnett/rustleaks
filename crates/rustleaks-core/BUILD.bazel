@@ -20,6 +20,13 @@ filegroup(
     ],
 )
 
+# The case tables of the rule file coverage tests. matrix.py in
+# //benchmarks/comparison/harness reads them too.
+filegroup(
+    name = "coverage_case_support",
+    srcs = glob(["tests/support/coverage_cases/*.rs"]),
+)
+
 filegroup(
     name = "corpus_support",
     srcs = ["tests/support/corpus.rs"],
@@ -183,10 +190,12 @@ rustleaks_integration_test(
 rustleaks_integration_test(
     name = "rule_precedence_test",
     src = "tests/rule_precedence.rs",
-    compile_data = glob(["tests/support/*.json"]),
     data = ["//testdata:all"],
     deps = [":rustleaks_core"],
-    srcs = [":rule_file_case_support"],
+    srcs = [
+        ":coverage_case_support",
+        ":rule_file_case_support",
+    ],
 )
 
 test_suite(
