@@ -312,6 +312,15 @@ is scanned for secrets. Binary content is still skipped, as at depth 0.
   inside the signature, gives a corrupt archive or decode warning.
 - An empty file gives no warning.
 
+In a Git scan, Git shows no text for a blob that it takes as binary, such as
+a file with a NUL byte near its start. With `--max-archive-depth` above 0, a
+binary blob whose path contains an archive name, in the file name or in a
+folder name such as `site.zip/config.dat`, goes to the archive reader, which
+picks the format from the file name alone. A blob whose file name is an
+archive name and whose content starts like that format is opened. Every
+other blob that the reader gets is scanned as a plain file, with the same
+binary check as other files. All other binary blobs are skipped.
+
 A file inside an archive is reported with `!` between the archive path and the
 path inside it, for example `bundle.zip!config/app.env`. For a TAR member,
 Rustleaks takes the path from the PAX `path` record, then from the GNU long
