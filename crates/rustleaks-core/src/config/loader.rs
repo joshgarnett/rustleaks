@@ -1640,6 +1640,8 @@ fn parse_weak_float(value: &str) -> Option<f64> {
     }
 }
 
+// Adapted from `readFloat` in Go's strconv package (BSD-3-Clause); see
+// NOTICE.
 fn parse_hex_float(value: &str) -> Option<f64> {
     fn consume_digit(
         digit: u32,
@@ -1767,6 +1769,8 @@ fn parse_go_decimal_float(value: &str) -> Option<f64> {
     (!parsed.is_infinite()).then_some(parsed)
 }
 
+// Adapted from `atofHex` in Go's strconv package (BSD-3-Clause); see
+// NOTICE.
 fn go_atof_hex(mut significand: u64, mut exponent: i64, truncated: bool) -> Option<f64> {
     const MANTISSA_BITS: u32 = 52;
     const BIAS: i64 = -1023;

@@ -1159,7 +1159,7 @@
             "path": "crates/rustleaks-core/NOTICE"
           },
           "original_path": "crates/rustleaks-core/NOTICE",
-          "sha256": "c512cff591dd56259daea07d3be144b9627d256e71d09a949c2d38bde6baf864"
+          "sha256": "25aff196fe55638fdb94e2c33c994f3f629f7dd1f0f8cda7663c8a60bf074efe"
         },
         {
           "archive_path": "licenses/packages/rustleaks-core-0.3.0-alpha.3/crates/rustleaks-core/data/LICENSE.tiktoken",
