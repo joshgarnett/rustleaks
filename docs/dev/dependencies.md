@@ -186,8 +186,8 @@ counts in the `env` of each workflow.
 4. Change every copy of the version in the same pull request. Some pins
    are copied outside the file that `pins list` names. `pins check` and the
    unit test `repository_pin_copies_agree` compare the Node, Bazelisk,
-   nightly, cargo-fuzz, cargo-public-api, Just, Rust and `llvm` copies
-   outside Rust code:
+   nightly, cargo-fuzz, cargo-public-api, security tool, Just, Rust and
+   `llvm` copies outside Rust code:
 
    | Pin | Copies |
    | --- | --- |

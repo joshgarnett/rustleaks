@@ -9,10 +9,12 @@ use std::time::Duration;
 use crate::tooling::{ScopedTempDir, command_output, command_status_with_timeout};
 use crate::{require_exact_tool_version, workspace_root};
 
-const CARGO_DENY_VERSION: &str = "cargo-deny 0.22.2";
-const CARGO_AUDIT_VERSION: &str = "cargo-audit-audit 0.23.0";
+// The `--version` output of each security tool. `cargo xtask pins check`
+// compares them with the setup action and the security checks page.
+pub(crate) const CARGO_DENY_VERSION: &str = "cargo-deny 0.22.2";
+pub(crate) const CARGO_AUDIT_VERSION: &str = "cargo-audit-audit 0.23.0";
 pub(crate) const CARGO_GEIGER_VERSION: &str = "cargo-geiger 0.14.0";
-const CARGO_VET_VERSION: &str = "cargo-vet 0.10.3";
+pub(crate) const CARGO_VET_VERSION: &str = "cargo-vet 0.10.3";
 const COMPCOL_EXEMPTION_VERSION: &str = "0.8.0";
 const COMPCOL_EXEMPTION_SHA256: &str =
     "f4be160df80e77bdf4902bb026c6a0f6c700ec7793379c26305d45e293e17b8c";

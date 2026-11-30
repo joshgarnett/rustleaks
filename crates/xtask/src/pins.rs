@@ -1329,13 +1329,39 @@ pub(crate) fn check_copies(read: &dyn Fn(&str) -> Result<String, String>) -> Res
             ));
         }
     }
+    let security_checks = read("docs/dev/security-checks.md")?;
     let fuzz = installed("cargo-fuzz")?;
     require(
         "docs/dev/security-checks.md",
-        &read("docs/dev/security-checks.md")?,
+        &security_checks,
         &format!("`{fuzz}`"),
         "cargo-fuzz",
     )?;
+    // The security tools: `security.rs` holds the `--version` output of
+    // each, which for cargo-audit has a different name.
+    for (name, expected) in [
+        ("cargo-audit", crate::security::CARGO_AUDIT_VERSION),
+        ("cargo-deny", crate::security::CARGO_DENY_VERSION),
+        ("cargo-geiger", crate::security::CARGO_GEIGER_VERSION),
+        ("cargo-vet", crate::security::CARGO_VET_VERSION),
+    ] {
+        let version = installed(name)?;
+        if version.rsplit_once(' ').map(|(_, number)| number)
+            != expected.rsplit_once(' ').map(|(_, number)| number)
+        {
+            return Err(format!(
+                "the workflows install {version}, but crates/xtask/src/security.rs expects {expected}"
+            ));
+        }
+        for needle in [&version, expected] {
+            require(
+                "docs/dev/security-checks.md",
+                &security_checks,
+                &format!("`{needle}`"),
+                name,
+            )?;
+        }
+    }
     let public_api = installed("cargo-public-api")?;
     let public_api = public_api.replacen("cargo-public-api", "`cargo-public-api`", 1);
     require(
@@ -2109,6 +2135,21 @@ python.toolchain(python_version = "3.12")
             ("CONTRIBUTING.md", "Just 1.", "Just 9."),
             ("testdata/public-api/README.md", "nightly-20", "nightly-19"),
             ("Cargo.toml", "rust-version = \"1.", "rust-version = \"9."),
+            (
+                SETUP_ACTION,
+                "cargo-vet --locked --version 0.",
+                "cargo-vet --locked --version 9.",
+            ),
+            (
+                "docs/dev/security-checks.md",
+                "`cargo-deny 0.",
+                "`cargo-deny 9.",
+            ),
+            (
+                "docs/dev/security-checks.md",
+                "`cargo-audit-audit 0.",
+                "`cargo-audit-audit 9.",
+            ),
             ("MODULE.bazel", "RUST_VERSION = \"1.", "RUST_VERSION = \"9."),
             (
                 "MODULE.bazel",
