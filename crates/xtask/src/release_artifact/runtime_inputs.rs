@@ -8,7 +8,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use super::{notices, sha256_file, target_config, write_json};
+use super::{notices, sha256_file, string, target_config, write_json};
 use crate::tooling::command_output;
 
 const PER_CRATE: &str = "--@rules_rust//rust/settings:experimental_per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@";
@@ -755,12 +755,6 @@ fn microsoft_component(bundle: &notices::Bundle) -> Result<&Value, String> {
     }
 }
 
-fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
-    value[key]
-        .as_str()
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| format!("native runtime record omits {key}"))
-}
 fn strings(value: &Value) -> Result<Vec<&str>, String> {
     value
         .as_array()

@@ -23,6 +23,8 @@ mod runtime_inputs;
 pub(crate) use corresponding_source::input_urls as source_input_urls;
 #[cfg(test)]
 pub(crate) use notices::LOAD_INPUTS as NOTICE_LOAD_INPUTS;
+#[cfg(test)]
+pub(crate) use notices::grants_linking_exception;
 
 const REPOSITORY: &str = "https://github.com/joshgarnett/rustleaks";
 const BAZEL_RUST_VERSION: &str = "1.97.1";
@@ -2177,6 +2179,25 @@ fn read_trimmed(path: &Path) -> Result<String, String> {
     fs::read_to_string(path)
         .map(|value| value.trim().to_owned())
         .map_err(|error| format!("cannot read {}: {error}", path.display()))
+}
+
+/// The non-empty string `key` of a JSON record.
+fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
+    value[key]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| format!("record omits the non-empty string {key}"))
+}
+
+/// Fails unless `bytes` have the SHA-256 digest `expected`. `what` names
+/// the file in the error.
+fn check_digest(bytes: &[u8], expected: &str, what: &str) -> Result<(), String> {
+    if sha256_bytes(bytes) != expected {
+        return Err(format!(
+            "{what}: SHA-256 digest differs from the reviewed one"
+        ));
+    }
+    Ok(())
 }
 
 fn required_pointer<'a>(value: &'a Value, pointer: &str) -> Result<&'a str, String> {

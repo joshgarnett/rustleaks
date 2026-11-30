@@ -2327,6 +2327,7 @@
           "archive_path": "licenses/runtime/glibc-2.28/COPYING.LIB",
           "origin": {
             "input_path": "release/notice-inputs/runtime/glibc-2.28/COPYING.LIB",
+            "linking_exception": false,
             "original_path": "COPYING.LIB",
             "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
           },
@@ -2337,6 +2338,7 @@
           "archive_path": "licenses/runtime/glibc-2.28/LICENSES",
           "origin": {
             "input_path": "release/notice-inputs/runtime/glibc-2.28/LICENSES",
+            "linking_exception": false,
             "original_path": "LICENSES",
             "sha256": "35bdb41dc0bcb10702ddacbd51ec4c0fe6fb3129f734e8c85fc02e4d3eb0ce3f"
           },
@@ -2348,6 +2350,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/csu/init.c.notice",
+            "linking_exception": false,
             "original_file_sha256": "f04d24cc3166a109a6adb8e9dfa57f6f109eadcf9fca11e936ce964b5cf016a4",
             "original_path": "csu/init.c",
             "sha256": "84ee4a5bf096e286e48987507944790e7bf236e84c2dadfa9bb2b88139291adb",
@@ -2364,6 +2367,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/debug/stack_chk_fail_local.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "560193f32d14b3365802eb4f8cd61b207b917a03155c188fd806f9a9aaa19b9b",
             "original_path": "debug/stack_chk_fail_local.c",
             "sha256": "48bed510530cf54fd13cf3726f920c2f7abe2d27e31e0ac489c190e1bd159f5e",
@@ -2380,6 +2384,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/io/fstat.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "6798d61cfbe58dd9aa78e1295a10d27f1691aee0029face58d8614159bd1e912",
             "original_path": "io/fstat.c",
             "sha256": "416b25d14d01e127a3f48d374e94e857c19120120a25dce3d4d3a20e1bc595f4",
@@ -2396,6 +2401,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/io/fstat64.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "ed00090e7eaf8b9743aa94d8e909c2df9ae8ade554bc7b0a6ec055b5a9d2e449",
             "original_path": "io/fstat64.c",
             "sha256": "416b25d14d01e127a3f48d374e94e857c19120120a25dce3d4d3a20e1bc595f4",
@@ -2412,6 +2418,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/io/fstatat.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "560682030e39b0b8589bb71cea46a6a3a8da759a11018b96eb3e22f24493a8f8",
             "original_path": "io/fstatat.c",
             "sha256": "48bed510530cf54fd13cf3726f920c2f7abe2d27e31e0ac489c190e1bd159f5e",
@@ -2428,6 +2435,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/io/fstatat64.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "6e1768ea0bdfb1472abb12ebe0373eac3fdbc4a7a61c4aab97bb5d6553ab5520",
             "original_path": "io/fstatat64.c",
             "sha256": "48bed510530cf54fd13cf3726f920c2f7abe2d27e31e0ac489c190e1bd159f5e",
@@ -2444,6 +2452,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/io/lstat.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "ed20a3df1e5c16d00f6d6487faa6ff82b45a1a7fbccef0c29dc09099672909e5",
             "original_path": "io/lstat.c",
             "sha256": "416b25d14d01e127a3f48d374e94e857c19120120a25dce3d4d3a20e1bc595f4",
@@ -2460,6 +2469,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/io/lstat64.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "03557cfe6bcfa457873aa23d87adf15d645162bf69e48967460686969a29c27e",
             "original_path": "io/lstat64.c",
             "sha256": "416b25d14d01e127a3f48d374e94e857c19120120a25dce3d4d3a20e1bc595f4",
@@ -2476,6 +2486,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/io/mknod.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "ede5c8f79db35c88493eb13ff1163e6237b71071f66352efa48ae07ee9c6c0cd",
             "original_path": "io/mknod.c",
             "sha256": "957f60414cd9f7e1ca39219acd797a316df4f36966c3a7619537cfd6ed38a249",
@@ -2492,6 +2503,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/io/mknodat.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "4a175b81a1436e183abef5fcb72a320009adf170ea2bf44c32ebf7d802ac5b3e",
             "original_path": "io/mknodat.c",
             "sha256": "957f60414cd9f7e1ca39219acd797a316df4f36966c3a7619537cfd6ed38a249",
@@ -2508,6 +2520,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/io/stat.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "3ab7c2a483bcab98097ea66713d6572e8c00a5103a2531cc68bf4d6f1f0f4f47",
             "original_path": "io/stat.c",
             "sha256": "416b25d14d01e127a3f48d374e94e857c19120120a25dce3d4d3a20e1bc595f4",
@@ -2524,6 +2537,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/io/stat64.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "b0dade1d077697b5b5e4fc5e6ccfeb0342d12b5cb41c5d8a7cf3f23e1042f106",
             "original_path": "io/stat64.c",
             "sha256": "416b25d14d01e127a3f48d374e94e857c19120120a25dce3d4d3a20e1bc595f4",
@@ -2540,6 +2554,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/sysdeps/aarch64/start.S.notice",
+            "linking_exception": false,
             "original_file_sha256": "5e26fab3490c25240bbf806146860ea3d6596988e16a27da52bd428e116a5cc3",
             "original_path": "sysdeps/aarch64/start.S",
             "sha256": "1071b2f5f113a1aefa14c2f031a5fe8b42cf339d1c11525f6d07a6477fe3e91e",
@@ -2556,6 +2571,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/glibc-2.28/sysdeps/x86_64/start.S.notice",
+            "linking_exception": true,
             "original_file_sha256": "95293b62857d9b4d3d1b0c9fefc7f0676ed69d65d8dbc35f3a125624e878bfc7",
             "original_path": "sysdeps/x86_64/start.S",
             "sha256": "33a7845176a088ed5e6eab208060235b1bd222cac3497d21818f5e0ed9cacdf3",
@@ -2602,6 +2618,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/csu/abi-note-2.31.S.notice",
+            "linking_exception": true,
             "original_file_sha256": "9abb7d71812ff5009197a67c57e3f8ae3138dd5be57c1a8e534e859c6e689ffc",
             "original_path": "3rd_party/libc/glibc/csu/abi-note-2.31.S",
             "sha256": "d7be7ddffa81b7e952fe6e6e9c2b690ba333be9b5156c29e386ea7a71fb399db",
@@ -2618,6 +2635,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/csu/elf-init-2.31.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "2d9b3d9b6af5d2ad6bf8a881e3c34f0bd7478f9709b62dfe9d48a749a5768519",
             "original_path": "3rd_party/libc/glibc/csu/elf-init-2.31.c",
             "sha256": "d9643283950e81f005007b472c8f50a28eb43ffea2ea81756ebd840bd4b6e597",
@@ -2634,6 +2652,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/nptl/pthread_atfork.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "8717275bee70990f7f0defee218d4e43d8d9699a3948f337c09cb578df6fab21",
             "original_path": "3rd_party/libc/glibc/nptl/pthread_atfork.c",
             "sha256": "247599f053b9266806c7f12832d313bb8e73e1e3e2d4b97079ee2d92664beda8",
@@ -2650,6 +2669,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/stdlib/at_quick_exit.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "17ac10bc7d05b9e737e7ec96acc09f989278b09e8aab425eb32611f7b5e45652",
             "original_path": "3rd_party/libc/glibc/stdlib/at_quick_exit.c",
             "sha256": "bfc2e15bad7d0aecb02e01168cab54b5451877a3a37d37a831b390ab905efbac",
@@ -2666,6 +2686,7 @@
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
             "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/stdlib/atexit.c.notice",
+            "linking_exception": true,
             "original_file_sha256": "17874dda5fa44a2f737473c25fa34ed674728d00e5c48235463f3101ac3506ae",
             "original_path": "3rd_party/libc/glibc/stdlib/atexit.c",
             "sha256": "bfc2e15bad7d0aecb02e01168cab54b5451877a3a37d37a831b390ab905efbac",
