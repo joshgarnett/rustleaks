@@ -20,11 +20,19 @@ use crate::tooling::{WORKFLOWS, workflow_files};
 /// host, which the setup action selects.
 const RUNNERS: [(&str, &str, &str); 6] = [
     ("ubuntu-24.04", "x86_64", "//platforms:linux_x86_64_gnu"),
-    ("ubuntu-24.04-arm", "aarch64", "//platforms:linux_aarch64_gnu"),
+    (
+        "ubuntu-24.04-arm",
+        "aarch64",
+        "//platforms:linux_aarch64_gnu",
+    ),
     ("macos-15-intel", "x86_64", "//platforms:macos_x86_64"),
     ("macos-15", "arm64", "//platforms:macos_aarch64"),
     ("windows-2025", "X64", "//platforms:windows_x86_64_msvc"),
-    ("windows-11-arm", "Arm64", "//platforms:windows_aarch64_msvc"),
+    (
+        "windows-11-arm",
+        "Arm64",
+        "//platforms:windows_aarch64_msvc",
+    ),
 ];
 
 /// The runner of each required target, in the order of [`REQUIRED_TARGETS`].
@@ -163,7 +171,8 @@ const POLICIES: [Policy; 13] = [
 
 /// The jobs that read the packaging App key, the only secret, and its App
 /// ID, each once, as inputs of the token action.
-const APP_KEY_JOBS: [(&str, &str); 2] = [("packages.yml", "publish"), ("publish-go.yml", "publish")];
+const APP_KEY_JOBS: [(&str, &str); 2] =
+    [("packages.yml", "publish"), ("publish-go.yml", "publish")];
 const APP_KEY: &str = "private-key: ${{ secrets.PACKAGING_APP_PRIVATE_KEY }}";
 const APP_ID: &str = "app-id: ${{ vars.PACKAGING_APP_ID }}";
 
@@ -271,7 +280,10 @@ const PUBLISH_COMMANDS: [(&str, &[(&str, &str)]); 8] = [
             ("publish-node.yml", "publish-root"),
         ],
     ),
-    (" push ", &[("packages.yml", "publish"), ("publish-go.yml", "publish")]),
+    (
+        " push ",
+        &[("packages.yml", "publish"), ("publish-go.yml", "publish")],
+    ),
     ("upload.py upload", &[("publish-python.yml", "publish")]),
 ];
 
@@ -432,15 +444,18 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
         .map_err(|error| format!("cannot inspect {}: {error}", directory.display()))?;
     actions.sort();
     for path in &actions {
-        let context = path
-            .strip_prefix(root)
-            .map_or_else(|_| path.display().to_string(), |path| path.display().to_string());
+        let context = path.strip_prefix(root).map_or_else(
+            |_| path.display().to_string(),
+            |path| path.display().to_string(),
+        );
         validate_text(&read(path)?).map_err(|error| format!("{context}: {error}"))?;
     }
     validate_setup_action(&read(&root.join(".github/actions/setup/action.yml"))?)
         .map_err(|error| format!(".github/actions/setup/action.yml: {error}"))?;
-    validate_check_release(&read(&root.join(".github/actions/check-release/action.yml"))?)
-        .map_err(|error| format!(".github/actions/check-release/action.yml: {error}"))?;
+    validate_check_release(&read(
+        &root.join(".github/actions/check-release/action.yml"),
+    )?)
+    .map_err(|error| format!(".github/actions/check-release/action.yml: {error}"))?;
     validate_secret_scanning(&read(&root.join(".github/secret_scanning.yml"))?)
         .map_err(|error| format!(".github/secret_scanning.yml: {error}"))?;
     validate_dependabot(&read(&root.join(".github/dependabot.yml"))?)
@@ -459,7 +474,10 @@ fn read(path: &Path) -> Result<String, String> {
 
 /// Applies every rule to the workflows, by file name.
 fn validate_workflows(workflows: &BTreeMap<String, String>) -> Result<(), String> {
-    let files = workflows.keys().map(String::as_str).collect::<BTreeSet<_>>();
+    let files = workflows
+        .keys()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>();
     let named = POLICIES
         .iter()
         .map(|policy| policy.file)
@@ -717,9 +735,9 @@ fn validate_text(source: &str) -> Result<(), String> {
             continue;
         }
         let line = index + 1;
-        let (reference, comment) = value
-            .split_once(" # ")
-            .ok_or_else(|| format!("line {line} names an action without its release tag in a comment"))?;
+        let (reference, comment) = value.split_once(" # ").ok_or_else(|| {
+            format!("line {line} names an action without its release tag in a comment")
+        })?;
         let revision = reference
             .rsplit_once('@')
             .map(|(_, revision)| revision)
@@ -772,7 +790,9 @@ fn validate_job(policy: &Policy, job: &Job<'_>) -> Result<(), String> {
         && runner != "${{ matrix.runner }}"
         && !RUNNERS.iter().any(|(label, _, _)| *label == runner)
     {
-        return Err(format!("runs on {runner}, which is not a known hosted runner"));
+        return Err(format!(
+            "runs on {runner}, which is not a known hosted runner"
+        ));
     }
     for entry in matrix_entries(job.text) {
         validate_matrix_entry(&entry)?;
@@ -805,9 +825,9 @@ fn validate_job(policy: &Policy, job: &Job<'_>) -> Result<(), String> {
         None => return Err("must run in the release environment".into()),
     }
     if (release || !allowed.is_empty())
-        && job
-            .value("if")
-            .is_some_and(|condition| condition.contains("always()") || condition.contains("failure()"))
+        && job.value("if").is_some_and(|condition| {
+            condition.contains("always()") || condition.contains("failure()")
+        })
     {
         return Err("holds a credential, so it must not run after a failed job".into());
     }
@@ -851,9 +871,16 @@ fn validate_job(policy: &Policy, job: &Job<'_>) -> Result<(), String> {
             }
         }
     }
-    if let Some(check) = job.text.find("cargo xtask release-artifact notices --check") {
+    if let Some(check) = job
+        .text
+        .find("cargo xtask release-artifact notices --check")
+    {
         // The notice check reads the locked crate archives.
-        if job.text.find("cargo fetch --locked").is_none_or(|fetch| fetch > check) {
+        if job
+            .text
+            .find("cargo fetch --locked")
+            .is_none_or(|fetch| fetch > check)
+        {
             return Err(
                 "must run cargo fetch --locked before cargo xtask release-artifact notices --check"
                     .into(),
@@ -877,9 +904,12 @@ fn validate_attestation_check(file: &str, command: &str) -> Result<(), String> {
             return Err(format!("an attestation check omits {flag}: {command}"));
         }
     }
-    if !["/.github/workflows/release-dry-run.yml", "/.github/workflows/bindings.yml"]
-        .iter()
-        .any(|signer| command.contains(signer))
+    if ![
+        "/.github/workflows/release-dry-run.yml",
+        "/.github/workflows/bindings.yml",
+    ]
+    .iter()
+    .any(|signer| command.contains(signer))
     {
         return Err(format!(
             "an attestation check must name release-dry-run.yml or bindings.yml as the signer: {command}"
@@ -896,7 +926,9 @@ fn validate_matrix_entry(entry: &BTreeMap<&str, &str>) -> Result<(), String> {
     let (_, architecture, platform) = RUNNERS
         .iter()
         .find(|(label, _, _)| *label == runner)
-        .ok_or_else(|| format!("a matrix entry runs on {runner}, which is not a known hosted runner"))?;
+        .ok_or_else(|| {
+            format!("a matrix entry runs on {runner}, which is not a known hosted runner")
+        })?;
     if let Some(actual) = entry.get("architecture")
         && actual != architecture
     {
@@ -970,7 +1002,12 @@ fn validate_targets(workflows: &BTreeMap<String, String>) -> Result<(), String> 
 /// Checks the gate job of a release workflow: it checks the candidate, the
 /// dry run and the release of the workflow's inputs with the release
 /// candidate action, and every other job needs it.
-fn validate_gate(policy: &Policy, source: &str, jobs: &[Job<'_>], gate: &str) -> Result<(), String> {
+fn validate_gate(
+    policy: &Policy,
+    source: &str,
+    jobs: &[Job<'_>],
+    gate: &str,
+) -> Result<(), String> {
     let job = jobs
         .iter()
         .find(|job| job.name == gate)
@@ -1086,7 +1123,11 @@ fn validate_publish_job(policy: &Policy, source: &str, rules: &PublishJob) -> Re
                 .or_default() += 1;
         }
     }
-    if !actions.iter().map(|(name, count)| (*name, *count)).eq(rules.actions.iter().copied()) {
+    if !actions
+        .iter()
+        .map(|(name, count)| (*name, *count))
+        .eq(rules.actions.iter().copied())
+    {
         return Err(format!(
             "{context} must use exactly the actions {:?}",
             rules.actions
@@ -1126,7 +1167,11 @@ fn validate_publish_job(policy: &Policy, source: &str, rules: &PublishJob) -> Re
         .find(rules.first_use)
         .ok_or_else(|| format!("{context} omits {:?}", rules.first_use))?;
     if policy.gate == Some(rules.job) {
-        if job.text.find(CHECK_RELEASE).is_none_or(|check| check > first_use) {
+        if job
+            .text
+            .find(CHECK_RELEASE)
+            .is_none_or(|check| check > first_use)
+        {
             return Err(format!(
                 "{context} must check the candidate before it uses its credential"
             ));
@@ -1217,7 +1262,9 @@ fn validate_npm(source: &str) -> Result<(), String> {
             .find(|job| job.name == name)
             .ok_or_else(|| format!("the workflow has no {name} job"))?;
         if !run_lines(job.text).any(|line| line.trim() == DIST_TAG) {
-            return Err(format!("job {name} must derive the dist-tag with {DIST_TAG:?}"));
+            return Err(format!(
+                "job {name} must derive the dist-tag with {DIST_TAG:?}"
+            ));
         }
         if name != "check" && !job.text.contains("if [[ \"${tag}\" != \"${TAG}\" ]]; then") {
             return Err(format!(
@@ -1288,7 +1335,11 @@ fn validate_setup_action(source: &str) -> Result<(), String> {
         }
     }
     let mut remaining = source;
-    for step in ["curl ", "test \"${actual_sha256}\" = \"${sha256}\"", "chmod +x"] {
+    for step in [
+        "curl ",
+        "test \"${actual_sha256}\" = \"${sha256}\"",
+        "chmod +x",
+    ] {
         remaining = remaining
             .split_once(step)
             .map(|(_, rest)| rest)
@@ -1335,9 +1386,9 @@ fn validate_secret_scanning(source: &str) -> Result<(), String> {
             .and_then(|rest| rest.strip_suffix("/**"))
             .is_some_and(|name| {
                 name == "fixtures"
-                    || name
-                        .strip_suffix("-corpus")
-                        .is_some_and(|stem| !stem.is_empty() && stem.bytes().all(|byte| byte.is_ascii_lowercase()))
+                    || name.strip_suffix("-corpus").is_some_and(|stem| {
+                        !stem.is_empty() && stem.bytes().all(|byte| byte.is_ascii_lowercase())
+                    })
             });
         if !generated && path != "crates/rustleaks-core/default/gitleaks.toml" {
             return Err(format!(
@@ -1431,7 +1482,9 @@ impl<'a> Job<'a> {
             .iter()
             .enumerate()
             .map(|(index, (start, name))| {
-                let end = starts.get(index + 1).map_or(self.text.len(), |(end, _)| *end);
+                let end = starts
+                    .get(index + 1)
+                    .map_or(self.text.len(), |(end, _)| *end);
                 Step {
                     name,
                     text: &self.text[*start..end],
@@ -1443,10 +1496,7 @@ impl<'a> Job<'a> {
 
 /// The jobs of a workflow, in order.
 fn jobs(source: &str) -> Result<Vec<Job<'_>>, String> {
-    let start = source
-        .find("\njobs:\n")
-        .ok_or("the workflow has no jobs")?
-        + "\njobs:\n".len();
+    let start = source.find("\njobs:\n").ok_or("the workflow has no jobs")? + "\njobs:\n".len();
     let mut headers = Vec::new();
     let mut offset = start;
     let mut end = source.len();
@@ -1556,7 +1606,9 @@ fn run_blocks(source: &str) -> Vec<(usize, String)> {
         if value == "|" || value == "|-" {
             let text = lines[index + 1..]
                 .iter()
-                .take_while(|next| next.trim().is_empty() || next.len() - next.trim_start().len() > key)
+                .take_while(|next| {
+                    next.trim().is_empty() || next.len() - next.trim_start().len() > key
+                })
                 .copied()
                 .collect::<Vec<_>>()
                 .join("\n");
@@ -1711,7 +1763,10 @@ mod tests {
     #[test]
     fn every_workflow_needs_a_policy() {
         let mut workflows = repository();
-        workflows.insert("new.yml".into(), workflows["ci.yml"].replace("name: CI", "name: New"));
+        workflows.insert(
+            "new.yml".into(),
+            workflows["ci.yml"].replace("name: CI", "name: New"),
+        );
         let error = validate_workflows(&workflows).unwrap_err();
         assert!(error.contains("give each workflow a policy"), "{error}");
         assert_eq!(POLICIES.len(), repository().len());
@@ -1720,7 +1775,12 @@ mod tests {
     #[test]
     fn actions_must_be_pinned_to_a_commit_with_their_tag() {
         let pin = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
-        rejects("ci.yml", pin, "actions/checkout@v7 # v7.0.1", "full lowercase commit SHA");
+        rejects(
+            "ci.yml",
+            pin,
+            "actions/checkout@v7 # v7.0.1",
+            "full lowercase commit SHA",
+        );
         rejects(
             "ci.yml",
             pin,
@@ -1743,18 +1803,30 @@ mod tests {
     fn scripts_must_not_hide_failures_or_expand_expressions() {
         let step = "        run: just security\n";
         for (script, expected) in [
-            ("        run: test -z \"$(git status --short)\"\n", "assign it to a variable first"),
+            (
+                "        run: test -z \"$(git status --short)\"\n",
+                "assign it to a variable first",
+            ),
             (
                 "        run: |\n          if gh api x >/dev/null 2>&1; then exit 1; fi\n",
                 "check for the expected status",
             ),
-            ("        run: echo \"${{ github.head_ref }}\"\n", "pass the value through env:"),
-            ("        run: git push --force origin main\n", "can rewrite history"),
+            (
+                "        run: echo \"${{ github.head_ref }}\"\n",
+                "pass the value through env:",
+            ),
+            (
+                "        run: git push --force origin main\n",
+                "can rewrite history",
+            ),
             (
                 "        run: sha256sum --check SHA256SUMS\n",
                 "must use --strict",
             ),
-            ("        continue-on-error: true\n        run: just security\n", "continue-on-error"),
+            (
+                "        continue-on-error: true\n        run: just security\n",
+                "continue-on-error",
+            ),
         ] {
             rejects("ci.yml", step, script, expected);
         }
@@ -1780,7 +1852,12 @@ mod tests {
             "\n",
             "-MaximumRetryCount",
         );
-        rejects("ci.yml", "  RUSTUP_MAX_RETRIES: \"5\"\n", "", "RUSTUP_MAX_RETRIES");
+        rejects(
+            "ci.yml",
+            "  RUSTUP_MAX_RETRIES: \"5\"\n",
+            "",
+            "RUSTUP_MAX_RETRIES",
+        );
     }
 
     #[test]
@@ -1795,7 +1872,12 @@ mod tests {
 
     #[test]
     fn workflows_start_only_on_their_events() {
-        rejects("ci.yml", "\non:\n", "\non:\n  pull_request_target:\n", "pull_request_target");
+        rejects(
+            "ci.yml",
+            "\non:\n",
+            "\non:\n  pull_request_target:\n",
+            "pull_request_target",
+        );
         rejects(
             "publish.yml",
             "\non:\n",
@@ -1901,7 +1983,12 @@ mod tests {
             "",
             "not each required target once",
         );
-        rejects("ci.yml", " --jobs=1 //:test\n", " --jobs=1 //:build\n", "must test //:test");
+        rejects(
+            "ci.yml",
+            " --jobs=1 //:test\n",
+            " --jobs=1 //:build\n",
+            "must test //:test",
+        );
     }
 
     #[test]
@@ -1918,7 +2005,12 @@ mod tests {
             "        uses: ./.github/actions/other\n",
             "must check the candidate",
         );
-        rejects("publish-go.yml", "    needs: publish\n", "", "does not need the gate job");
+        rejects(
+            "publish-go.yml",
+            "    needs: publish\n",
+            "",
+            "does not need the gate job",
+        );
         rejects(
             "publish-node.yml",
             "    needs:\n      - check\n      - check-platforms\n",
@@ -1933,7 +2025,8 @@ mod tests {
         let action =
             std::fs::read_to_string(root.join(".github/actions/check-release/action.yml")).unwrap();
         super::validate_check_release(&action).unwrap();
-        let weakened = action.replacen("        test \"${TRIGGER_REF}\" = refs/heads/main\n", "", 1);
+        let weakened =
+            action.replacen("        test \"${TRIGGER_REF}\" = refs/heads/main\n", "", 1);
         assert!(super::validate_check_release(&weakened).is_err());
     }
 
@@ -1996,7 +2089,12 @@ mod tests {
 
     #[test]
     fn required_jobs_need_every_other_job() {
-        rejects("ci.yml", "      - native-windows\n    runs-on", "    runs-on", "not every other job");
+        rejects(
+            "ci.yml",
+            "      - native-windows\n    runs-on",
+            "    runs-on",
+            "not every other job",
+        );
     }
 
     #[test]
@@ -2026,7 +2124,11 @@ mod tests {
         super::validate_setup_action(&setup).unwrap();
         let moved = setup
             .replacen("        chmod +x \"${destination}\"\n", "", 1)
-            .replacen("        curl ", "        chmod +x \"${destination}\"\n        curl ", 1);
+            .replacen(
+                "        curl ",
+                "        chmod +x \"${destination}\"\n        curl ",
+                1,
+            );
         assert!(super::validate_setup_action(&moved).is_err());
         let unhashed = setup.replacen(
             "            sha256=5a408715e932c0250d28bd84555f12edbf70117de42f9181691c736eacc4a992\n",
