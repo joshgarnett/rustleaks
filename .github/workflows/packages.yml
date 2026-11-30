@@ -42,6 +42,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      candidate: ${{ steps.release.outputs.candidate }}
     steps:
       - name: Check out the trigger commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -299,6 +301,21 @@ jobs:
     # It checks out no Rustleaks code and runs no setup action or Cargo, so
     # no build code shares the runner with the App key or token.
     steps:
+      # The release check of the generate job again, after the approval and
+      # on a rerun.
+      - name: Require the GitHub release of this commit again
+        env:
+          CANDIDATE: ${{ needs.generate.outputs.candidate }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "${CANDIDATE}" =~ ^[0-9a-f]{40}$ ]]
+          release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.draft' <<<"${release_json}")" = false
+          ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.object.type' <<<"${ref_json}")" = commit
+          test "$(jq -r '.object.sha' <<<"${ref_json}")" = "${CANDIDATE}"
       - name: Download the checked formula and manifest
         env:
           EXPECTED_VERSION: ${{ inputs.version }}
