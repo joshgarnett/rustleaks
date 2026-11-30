@@ -372,11 +372,12 @@ entry and a case in `tests/rule_files/rule_overlaps.rs`; see
 | `rule_files/rule_overlaps.rs` | `[[overlaps]]` checks, the overlap filter and each reviewed pair |
 
 The tests under `tests/rule_files/` change rule file text, which only the
-crate can compile, so they run in the crate's unit test target. Run the
-narrow target first:
+crate can compile, so they are part of the crate's unit tests. Bazel runs
+them as their own target, `rustleaks_core_rule_files_test`. Run the narrow
+target first:
 
 ```sh
-bazelisk test //crates/rustleaks-core:rustleaks_core_unit_test
+bazelisk test //crates/rustleaks-core:rustleaks_core_rule_files_test
 bazelisk test //crates/rustleaks-core:connection_rules_test
 bazelisk test //crates/rustleaks-core:native_rules_test
 ```

@@ -44,6 +44,9 @@ rustleaks_library(
         "tests/support/**",
     ]),
     unit_test_data = ["//testdata:all"],
+    # The rule file tests run in their own target so that each target stays
+    # within the test timeout on the slower CI lanes.
+    unit_test_parts = {"rule_files": "rule_files::"},
     unit_test_tags = ["exclusive"],
 )
 
@@ -196,6 +199,7 @@ test_suite(
         ":rule_files_format_test",
         ":rule_precedence_test",
         ":rustleaks_core_doc_test",
+        ":rustleaks_core_rule_files_test",
         ":rustleaks_core_unit_test",
         ":security_stress_test",
     ],

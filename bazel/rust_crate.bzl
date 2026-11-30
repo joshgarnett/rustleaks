@@ -75,12 +75,20 @@ def rustleaks_library(
         unit_test_compile_data = [],
         unit_test_data = [],
         unit_test_tags = [],
+        unit_test_parts = {},
         docs = True,
         visibility = ["//visibility:public"]):
     """Defines a first-party library and its Cargo-equivalent unit/doc targets.
 
     `unit_test_compile_data` and `unit_test_data` reach only the unit test,
     for test inputs that the library itself does not read.
+
+    `unit_test_parts` maps a target suffix to a test name prefix, such as
+    `{"rule_files": "rule_files::"}`. Each part gets its own unit test target,
+    `<name>_<suffix>_test`, that runs only the tests under that prefix, and
+    `<name>_unit_test` skips them. Splitting keeps a large unit test binary
+    within one test timeout. A part runs without the `exclusive` tag and
+    with the `long` timeout.
     """
     if srcs == None:
         srcs = native.glob(["src/**/*.rs"])
@@ -106,9 +114,13 @@ def rustleaks_library(
     )
 
     if unit_test:
+        skipped = []
+        for prefix in unit_test_parts.values():
+            skipped += ["--skip", prefix]
         rust_test(
             name = name + "_unit_test",
             aliases = aliases(normal = True, normal_dev = True),
+            args = skipped,
             compile_data = unit_test_compile_data,
             crate = ":" + name,
             crate_features = crate_features,
@@ -118,6 +130,21 @@ def rustleaks_library(
             tags = unit_test_tags,
             visibility = _TEST_VISIBILITY,
         )
+        for suffix, prefix in unit_test_parts.items():
+            rust_test(
+                name = name + "_" + suffix + "_test",
+                aliases = aliases(normal = True, normal_dev = True),
+                args = [prefix],
+                compile_data = unit_test_compile_data,
+                crate = ":" + name,
+                crate_features = crate_features,
+                data = data + unit_test_data,
+                deps = all_crate_deps(normal = True, normal_dev = True) + deps,
+                rustc_env = rustc_env,
+                tags = [tag for tag in unit_test_tags if tag != "exclusive"],
+                timeout = "long",
+                visibility = _TEST_VISIBILITY,
+            )
 
     if docs:
         rust_doc(

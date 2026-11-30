@@ -192,6 +192,7 @@ _RUST_TARGETS = [
     "//crates/rustleaks-core:native_rules_test",
     "//crates/rustleaks-core:rule_precedence_test",
     "//crates/rustleaks-core:rustleaks_core",
+    "//crates/rustleaks-core:rustleaks_core_rule_files_test",
     "//crates/rustleaks-core:rustleaks_core_unit_test",
     "//crates/rustleaks-core:scan_semantics_test",
     "//crates/rustleaks-core:security_stress_test",
