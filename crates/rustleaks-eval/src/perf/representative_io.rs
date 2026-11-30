@@ -32,6 +32,13 @@ mod runfiles;
 
 use runfiles::GitFallback;
 
+// The clean Git environment that the archive scale driver of
+// `rustleaks-sources` also uses.
+#[path = "../../../rustleaks-sources/tests/support/clean_git.rs"]
+mod clean_git;
+
+pub(super) use clean_git::git_environment;
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub const WORKLOADS: &[&str] = &[
@@ -452,38 +459,6 @@ pub(super) fn executable(name: &str) -> Result<PathBuf> {
     // executable.
     runfiles::resolve_runfile(Path::new(&runfile), GitFallback::WindowsCanonicalPath)
         .map_err(|error| format!("cannot resolve {name}: {error}").into())
-}
-
-pub(super) fn git_environment(root: &Path) -> Vec<(OsString, OsString)> {
-    let text = |s: &str| OsString::from(s);
-    vec![
-        (text("GIT_CONFIG_NOSYSTEM"), text("1")),
-        (
-            text("GIT_CONFIG_SYSTEM"),
-            root.join("empty-config").into_os_string(),
-        ),
-        (
-            text("GIT_CONFIG_GLOBAL"),
-            root.join("empty-config").into_os_string(),
-        ),
-        (text("GIT_CONFIG_COUNT"), text("3")),
-        (text("GIT_CONFIG_KEY_0"), text("core.hooksPath")),
-        (
-            text("GIT_CONFIG_VALUE_0"),
-            root.join("empty").into_os_string(),
-        ),
-        (text("GIT_CONFIG_KEY_1"), text("core.attributesFile")),
-        (
-            text("GIT_CONFIG_VALUE_1"),
-            root.join("empty-config").into_os_string(),
-        ),
-        (text("GIT_CONFIG_KEY_2"), text("core.autocrlf")),
-        (text("GIT_CONFIG_VALUE_2"), text("false")),
-        (text("GIT_TERMINAL_PROMPT"), text("0")),
-        (text("GIT_OPTIONAL_LOCKS"), text("0")),
-        (text("LC_ALL"), text("C")),
-        (text("TZ"), text("UTC")),
-    ]
 }
 
 pub(super) fn command(executable: &Path, root: &Path) -> Command {

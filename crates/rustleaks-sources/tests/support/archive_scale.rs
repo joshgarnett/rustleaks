@@ -28,6 +28,11 @@ use serde_json::{Value, json};
 
 use super::archive_seeds::{crc32, gzip_stored, synthetic_tar};
 
+#[path = "clean_git.rs"]
+mod clean_git;
+
+use clean_git::git_environment;
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const KIB: usize = 1024;
@@ -741,38 +746,6 @@ fn git_executable() -> Result<PathBuf> {
         return Ok(path);
     }
     Err("RUSTLEAKS_PERF_GIT is required for the Git archive-blob workload".into())
-}
-
-fn git_environment(root: &Path) -> Vec<(OsString, OsString)> {
-    let text = OsString::from;
-    vec![
-        (text("GIT_CONFIG_NOSYSTEM"), text("1")),
-        (
-            text("GIT_CONFIG_SYSTEM"),
-            root.join("empty-config").into_os_string(),
-        ),
-        (
-            text("GIT_CONFIG_GLOBAL"),
-            root.join("empty-config").into_os_string(),
-        ),
-        (text("GIT_CONFIG_COUNT"), text("3")),
-        (text("GIT_CONFIG_KEY_0"), text("core.hooksPath")),
-        (
-            text("GIT_CONFIG_VALUE_0"),
-            root.join("empty").into_os_string(),
-        ),
-        (text("GIT_CONFIG_KEY_1"), text("core.attributesFile")),
-        (
-            text("GIT_CONFIG_VALUE_1"),
-            root.join("empty-config").into_os_string(),
-        ),
-        (text("GIT_CONFIG_KEY_2"), text("core.autocrlf")),
-        (text("GIT_CONFIG_VALUE_2"), text("false")),
-        (text("GIT_TERMINAL_PROMPT"), text("0")),
-        (text("GIT_OPTIONAL_LOCKS"), text("0")),
-        (text("LC_ALL"), text("C")),
-        (text("TZ"), text("UTC")),
-    ]
 }
 
 fn git_command(executable: &Path, root: &Path) -> Command {
