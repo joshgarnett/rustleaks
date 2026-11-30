@@ -122,7 +122,7 @@ impl Artifact {
         }
     }
 
-    /// The glibc objects that the file links, on x86_64 and on AArch64.
+    /// The glibc objects that the file links, on `x86_64` and on AArch64.
     /// This is the record: the tables of
     /// `release/corresponding-source/README.md` must list the same objects,
     /// which a unit test checks, and the check fails when a file links
@@ -605,12 +605,16 @@ mod tests {
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].starts_with("has no symbol table (.symtab)"));
         let sections = |names: &[&str]| {
-            names
-                .iter()
-                .map(|name| {
-                    format!("  Section {{\n    Name: {name} (1)\n    Type: SHT_PROGBITS\n  }}\n")
-                })
-                .collect::<String>()
+            use std::fmt::Write as _;
+            let mut text = String::new();
+            for name in names {
+                writeln!(
+                    text,
+                    "  Section {{\n    Name: {name} (1)\n    Type: SHT_PROGBITS\n  }}"
+                )
+                .unwrap();
+            }
+            text
         };
         assert!(lists_symbol_table(&sections(&[
             ".dynsym", ".symtab", ".strtab"

@@ -1064,6 +1064,69 @@ fn runtime_problems(platform: &Platform, defined: &BTreeSet<String>) -> Vec<Stri
     problems
 }
 
+/// What the checks of a Linux addon found.
+struct LinuxAddon {
+    exports: BTreeSet<String>,
+    problems: Vec<String>,
+    /// The glibc objects of a GNU addon, for the line that a passing check
+    /// prints.
+    glibc_summary: Option<String>,
+}
+
+/// Checks the needed libraries, dynamic flags, imports, runtime symbols
+/// and, for GNU, the glibc objects of a Linux addon, and returns its
+/// exports.
+fn linux_addon_check(
+    root: &Path,
+    platform: &Platform,
+    addon: &Path,
+    tools: &LlvmTools,
+    declared: &BTreeSet<String>,
+) -> Result<LinuxAddon, String> {
+    let mut problems = Vec::new();
+    let needed = needed_libraries(&tools.readobj(&["--needed-libs"], addon)?);
+    for library in &needed {
+        if !super::linux_needed_libraries(platform).contains(&library.as_str()) {
+            problems.push(format!("needs {library}"));
+        }
+    }
+    let dynamic = tools.readobj(&["--dynamic-table"], addon)?;
+    if !dynamic.contains("BIND_NOW") {
+        problems.push("does not bind its symbols at load".to_owned());
+    }
+    if !platform.musl && !dynamic.contains("NODELETE") {
+        problems.push("is not marked never to be unloaded (-z nodelete)".to_owned());
+    }
+    let exports = symbol_names(&tools.nm(
+        &[
+            "--dynamic",
+            "--extern-only",
+            "--defined-only",
+            "--just-symbol-name",
+        ],
+        addon,
+    )?);
+    let imports = elf_imports(&tools.nm(&["--dynamic", "--undefined-only"], addon)?);
+    problems.extend(import_problems(platform, &imports, declared));
+    let defined = defined_symbols(&tools.nm(&["--defined-only"], addon)?);
+    problems.extend(runtime_problems(platform, &defined));
+    let mut glibc_summary = None;
+    if !platform.musl {
+        let glibc = super::glibc::GlibcObjects::build(root, platform, tools)?;
+        problems.extend(glibc.problems(
+            &defined,
+            super::glibc::has_symbol_table(tools, addon)?,
+            super::glibc::Artifact::NodeAddon,
+        ));
+        glibc_summary = Some(glibc.summary(&defined));
+    }
+    Ok(LinuxAddon {
+        exports,
+        problems,
+        glibc_summary,
+    })
+}
+
 /// Checks one addon built with the lane's release-bindings config.
 pub(super) fn node_addon_check(
     root: &Path,
@@ -1080,8 +1143,6 @@ pub(super) fn node_addon_check(
     let declared = declared_node_api(root)?;
     let mut problems = Vec::new();
     let exports;
-    // The glibc objects of a GNU addon, for the line that a passing check
-    // prints.
     let mut glibc_summary = None;
     match node_os(platform) {
         "darwin" => {
@@ -1107,41 +1168,10 @@ pub(super) fn node_addon_check(
             ));
         }
         "linux" => {
-            let needed = needed_libraries(&tools.readobj(&["--needed-libs"], addon)?);
-            for library in &needed {
-                if !super::linux_needed_libraries(platform).contains(&library.as_str()) {
-                    problems.push(format!("needs {library}"));
-                }
-            }
-            let dynamic = tools.readobj(&["--dynamic-table"], addon)?;
-            if !dynamic.contains("BIND_NOW") {
-                problems.push("does not bind its symbols at load".to_owned());
-            }
-            if !platform.musl && !dynamic.contains("NODELETE") {
-                problems.push("is not marked never to be unloaded (-z nodelete)".to_owned());
-            }
-            exports = symbol_names(&tools.nm(
-                &[
-                    "--dynamic",
-                    "--extern-only",
-                    "--defined-only",
-                    "--just-symbol-name",
-                ],
-                addon,
-            )?);
-            let imports = elf_imports(&tools.nm(&["--dynamic", "--undefined-only"], addon)?);
-            problems.extend(import_problems(platform, &imports, &declared));
-            let defined = defined_symbols(&tools.nm(&["--defined-only"], addon)?);
-            problems.extend(runtime_problems(platform, &defined));
-            if !platform.musl {
-                let glibc = super::glibc::GlibcObjects::build(root, platform, tools)?;
-                problems.extend(glibc.problems(
-                    &defined,
-                    super::glibc::has_symbol_table(tools, addon)?,
-                    super::glibc::Artifact::NodeAddon,
-                ));
-                glibc_summary = Some(glibc.summary(&defined));
-            }
+            let linux = linux_addon_check(root, platform, addon, tools, &declared)?;
+            exports = linux.exports;
+            problems.extend(linux.problems);
+            glibc_summary = linux.glibc_summary;
         }
         _ => {
             // A Windows DLL has no symbol table: the linker writes the
