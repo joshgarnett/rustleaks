@@ -54,8 +54,9 @@ Check these changes before you upgrade:
   instead of a `toml::de::Error`. Its `line()` and `column()` give the
   1-based place of a parse error in the text, also for a file read through
   `[extend]`, and its `message()` gives the error without the place or the
-  quoted text. `source()` returns the `toml` error, and `Display` does not
-  change. A decode error has no line or column. Like `toml::de::Error`,
+  quoted text. `Display` does not change, and `source()` returns `None`,
+  since `Display` already gives the `toml` error. A decode error has no
+  line or column. Like `toml::de::Error`,
   `TomlError` implements `Clone`, `PartialEq` and `Eq`.
 - Breaking change in `rustleaks-core`: public items that nothing used are
   removed. Use `config::AllowlistSpec` instead of `config::RawAllowlist`,

@@ -1346,8 +1346,9 @@ fn parse_errors_give_the_line_and_column_of_the_error() {
         assert!(!source.message().is_empty());
         assert!(source.to_string().contains(source.message()));
         assert_eq!(source.clone(), source);
-        let cause = std::error::Error::source(&source).expect("the toml error is the source");
-        assert!(cause.downcast_ref::<toml::de::Error>().is_some());
+        // `Display` already gives the `toml` error, so it is not also the
+        // source: an error chain shows its text once.
+        assert!(std::error::Error::source(&source).is_none());
     }
 
     // A file read through `[extend]` gives the place in its own text. After
@@ -1371,6 +1372,7 @@ fn parse_errors_give_the_line_and_column_of_the_error() {
     };
     assert_eq!((source.line(), source.column()), (None, None));
     assert!(!source.message().is_empty());
+    assert!(std::error::Error::source(&source).is_none());
 }
 
 /// A path that the resolver cannot give is a `Resolve` error for the path
