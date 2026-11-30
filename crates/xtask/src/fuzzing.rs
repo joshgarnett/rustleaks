@@ -700,7 +700,8 @@ fn captured(
     if outcome != Outcome::Success {
         return Err(format!("{label}: {}", outcome.name()));
     }
-    fs::read_to_string(directory.join("stdout.log")).map_err(|error| error.to_string())
+    fs::read_to_string(directory.join("stdout.log"))
+        .map_err(|error| format!("cannot read the output of {label}: {error}"))
 }
 
 pub(crate) fn observe_identity(
@@ -795,7 +796,7 @@ pub(crate) fn observe_identity(
         locks.insert(path, sha256_file(&root.join(path))?);
     }
     Ok(json!({
-        "revision": revision.trim(), "source_tree_sha256": sha256_bytes(&serde_json::to_vec(&sources).map_err(|error| error.to_string())?),
+        "revision": revision.trim(), "source_tree_sha256": sha256_bytes(&serde_json::to_vec(&sources).map_err(|error| format!("cannot encode the source inventory: {error}"))?),
         "locks": locks, "rules_sha256": sha256_file(&root.join("crates/rustleaks-core/default/gitleaks.toml"))?,
         "rustc": rustc, "rustc_binary_sha256": sha256_file(Path::new(compiler_path.trim()))?,
         "cargo": cargo, "cargo_fuzz": fuzz.trim(), "toolchain": FUZZ_TOOLCHAIN,
@@ -816,11 +817,12 @@ fn source_inventory<'a>(root: &Path, paths: &'a str) -> Result<BTreeMap<&'a str,
             return Err("invalid source inventory path".into());
         }
         let absolute = root.join(path_object);
-        let metadata = fs::symlink_metadata(&absolute).map_err(|error| error.to_string())?;
+        let metadata = fs::symlink_metadata(&absolute)
+            .map_err(|error| format!("cannot inspect a source file: {error}"))?;
         let hash = if metadata.file_type().is_symlink() {
             sha256_bytes(
                 fs::read_link(&absolute)
-                    .map_err(|error| error.to_string())?
+                    .map_err(|error| format!("cannot read a source link: {error}"))?
                     .as_os_str()
                     .as_encoded_bytes(),
             )
@@ -879,7 +881,8 @@ fn seed(
     let corpus = generated.join("corpus");
     match target.name {
         "go_regex" | "archive" => {
-            let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+            let executable = std::env::current_exe()
+                .map_err(|error| format!("cannot locate the xtask executable: {error}"))?;
             let executable = executable.to_str().ok_or("non-UTF-8 xtask path")?;
             let arguments = if target.name == "go_regex" {
                 vec![
@@ -1070,7 +1073,8 @@ impl Campaign<'_> {
         }
         private::write(
             &directory.join("dictionary.dict"),
-            &fs::read(self.dictionary()).map_err(|error| error.to_string())?,
+            &fs::read(self.dictionary())
+                .map_err(|error| format!("cannot read the fuzz dictionary: {error}"))?,
         )?;
         Ok(initial_inventory)
     }
@@ -1102,7 +1106,8 @@ impl Campaign<'_> {
         let input = directory.join("reproducer");
         private::write(
             &input,
-            &fs::read(source.join("artifacts").join(name)).map_err(|error| error.to_string())?,
+            &fs::read(source.join("artifacts").join(name))
+                .map_err(|error| format!("cannot read the saved artifact: {error}"))?,
         )?;
         Ok(vec![input])
     }
@@ -1124,7 +1129,7 @@ impl Campaign<'_> {
         });
         record["cache_key_sha256"] = json!(sha256_bytes(&serde_json::to_vec(&json!({
             "identity": record["identity"], "initial_corpus": record["initial_corpus"], "limits": record["limits"],
-        })).map_err(|error| error.to_string())?));
+        })).map_err(|error| format!("cannot encode the cache key: {error}"))?));
         private::json(&self.directory().join("manifest.json"), &record)?;
         Ok(record)
     }
@@ -1188,7 +1193,8 @@ impl Campaign<'_> {
         record["stdout_sha256"] = json!(sha256_file(&logs.join("stdout.log"))?);
         record["stderr_sha256"] = json!(sha256_file(&logs.join("stderr.log"))?);
         record["feedback"] = feedback(&String::from_utf8_lossy(
-            &fs::read(logs.join("stderr.log")).map_err(|error| error.to_string())?,
+            &fs::read(logs.join("stderr.log"))
+                .map_err(|error| format!("cannot read the fuzz log: {error}"))?,
         ));
         record["classification"] = json!(classify(outcome, &record["artifacts"]));
         let binary = self

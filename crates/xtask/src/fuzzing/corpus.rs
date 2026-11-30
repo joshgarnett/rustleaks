@@ -20,16 +20,17 @@ fn check_bounds_with_metadata(
     max_len: u64,
     mut metadata: impl FnMut(&Path) -> std::io::Result<fs::Metadata>,
 ) -> Result<(), String> {
+    let list = |error: std::io::Error| format!("cannot list a live corpus folder: {error}");
     let mut count = 0;
     let mut bytes = 0_u64;
-    for entry in fs::read_dir(directory).map_err(|error| error.to_string())? {
-        let entry = entry.map_err(|error| error.to_string())?;
+    for entry in fs::read_dir(directory).map_err(list)? {
+        let entry = entry.map_err(list)?;
         let metadata = match metadata(&entry.path()) {
             Ok(metadata) => metadata,
             // libFuzzer may remove a redundant output-corpus unit after this
             // live iterator yielded it. Stable inventory/import stays strict.
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error.to_string()),
+            Err(error) => return Err(format!("cannot inspect a live corpus file: {error}")),
         };
         count += 1;
         bytes = bytes.saturating_add(metadata.len());
@@ -43,10 +44,11 @@ fn check_bounds_with_metadata(
 
 pub(super) fn inventory(directory: &Path, max_len: u64) -> Result<Value, String> {
     private::checked_path(directory)?;
+    let list = |error: std::io::Error| format!("cannot list a corpus folder: {error}");
     let mut entries = BTreeMap::new();
     let mut bytes = 0_u64;
-    for entry in fs::read_dir(directory).map_err(|error| error.to_string())? {
-        let entry = entry.map_err(|error| error.to_string())?;
+    for entry in fs::read_dir(directory).map_err(list)? {
+        let entry = entry.map_err(list)?;
         if entries.len() >= MAX_FILES {
             return Err("corpus file limit exceeded".into());
         }
@@ -55,7 +57,8 @@ pub(super) fn inventory(directory: &Path, max_len: u64) -> Result<Value, String>
             .file_name()
             .into_string()
             .map_err(|_| "non-UTF-8 corpus name")?;
-        let content = fs::read(entry.path()).map_err(|error| error.to_string())?;
+        let content = fs::read(entry.path())
+            .map_err(|error| format!("cannot read a corpus file: {error}"))?;
         bytes = bytes
             .checked_add(content.len() as u64)
             .ok_or("corpus size overflow")?;
@@ -67,7 +70,8 @@ pub(super) fn inventory(directory: &Path, max_len: u64) -> Result<Value, String>
             json!({"sha256": sha256_bytes(&content), "bytes": content.len()}),
         );
     }
-    let records = serde_json::to_vec(&entries).map_err(|error| error.to_string())?;
+    let records = serde_json::to_vec(&entries)
+        .map_err(|error| format!("cannot encode the corpus inventory: {error}"))?;
     Ok(json!({"sha256": sha256_bytes(&records), "bytes": bytes, "files": entries}))
 }
 
@@ -77,7 +81,8 @@ pub(super) fn copy(source: &Path, destination: &Path, max_len: u64) -> Result<Va
         .as_object()
         .ok_or("missing corpus records")?
     {
-        let content = fs::read(source.join(name)).map_err(|error| error.to_string())?;
+        let content = fs::read(source.join(name))
+            .map_err(|error| format!("cannot read a corpus file: {error}"))?;
         if record["sha256"] != sha256_bytes(&content) {
             return Err("corpus changed while importing".into());
         }
@@ -85,7 +90,9 @@ pub(super) fn copy(source: &Path, destination: &Path, max_len: u64) -> Result<Va
         let destination = destination.join(record["sha256"].as_str().ok_or("invalid corpus hash")?);
         if destination.exists() {
             private::regular_file(&destination, max_len)?;
-            if fs::read(&destination).map_err(|error| error.to_string())? != content {
+            let copied = fs::read(&destination)
+                .map_err(|error| format!("cannot read a copied corpus file: {error}"))?;
+            if copied != content {
                 return Err("corpus content hash collision".into());
             }
         } else {
@@ -168,7 +175,7 @@ pub(super) fn promote_reviewed(
         &json!({
             "schema_version": 1, "state": "reviewed-local-corpus",
             "target": record["target"], "identity": record["identity"],
-            "source_record_sha256": sha256_bytes(&serde_json::to_vec(record).map_err(|error| error.to_string())?),
+            "source_record_sha256": sha256_bytes(&serde_json::to_vec(record).map_err(|error| format!("cannot encode the source record: {error}"))?),
             "reviewed_sha256": reviewed_hash, "corpus": inventory,
             "review_scope": "operator acknowledged content and provenance after private review; no public promotion",
         }),
@@ -234,7 +241,10 @@ mod live_tests {
             ))
         })
         .unwrap_err();
-        assert_eq!(error, "synthetic stat denied");
+        assert_eq!(
+            error,
+            "cannot inspect a live corpus file: synthetic stat denied"
+        );
         let mut called = false;
         assert!(
             check_bounds_with_metadata(&bundle.path.join("missing"), 4, |path| {
