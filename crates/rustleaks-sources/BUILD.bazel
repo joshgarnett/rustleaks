@@ -182,7 +182,7 @@ rustleaks_integration_test(
         ] + GIT_TEST_DATA + (["tests/support/git-fixture.sh"] if test == "git_sources" else []),
         deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
         env = git_test_env("RUSTLEAKS_TEST_GIT_RUNFILE"),
-        srcs = ["tests/support/mod.rs"] + ([":archive_fuzz_support"] if test in ["archive_sources", "git_history"] else []),
+        srcs = ["tests/support/mod.rs"] + ([":archive_fuzz_support"] if test in ["archive_sources", "git_history"] else []) + (["//crates/rustleaks-core:corpus_support"] if test in ["git_corpus", "source_corpus"] else []),
     )
     for test in [
         "archive_sources",

@@ -2,6 +2,9 @@
 #![cfg(feature = "archives")]
 #![forbid(unsafe_code)]
 
+#[allow(dead_code)] // Each test uses part of the shared module.
+#[path = "../../rustleaks-core/tests/support/corpus.rs"]
+mod corpus;
 mod support;
 
 use std::collections::BTreeMap;
@@ -10,18 +13,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use base64::Engine as _;
+use corpus::{
+    CanonicalFinding as FindingWire, CanonicalFragment as FragmentWire, canonical_commit_info,
+    canonical_finding, canonical_fragment, decode_base64 as decode, encode_base64 as encode,
+    json_lines, windows_archive_path,
+};
 use rustleaks_core::Engine;
 use rustleaks_core::config::{CompiledConfig, ConfigLoader, FileSystemResolver};
-use rustleaks_core::model::{
-    ByteText, CommitMetadata, Finding, Fragment, RequiredFinding, ScanOptions,
-};
+use rustleaks_core::model::{ByteText, Finding, Fragment, ScanOptions};
 use rustleaks_core::session::{IgnoreSet, ScanSession, SessionPolicy};
 use rustleaks_sources::{
     ArchiveLimits, ArchiveOptions, CancellationToken, GitMode, ScmPlatform, Source, SourceControl,
     SourceError, SourceEvent, SourceIssueKind, SourceStage,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use support::{TempTree, copy_tree, fixture_root};
 
 #[derive(Deserialize)]
@@ -59,71 +64,6 @@ struct Outcome {
     error: Option<ErrorWire>,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-struct FragmentWire {
-    raw_base64: String,
-    bytes_base64: String,
-    bytes_nil: bool,
-    file_base64: String,
-    windows_file_base64: String,
-    symlink_file_base64: String,
-    commit_base64: String,
-    start_line: usize,
-    inherited_from_finding: bool,
-    commit_info: Option<CommitInfoWire>,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[allow(
-    clippy::struct_field_names,
-    reason = "the field names match the recorded JSON keys"
-)]
-struct CommitInfoWire {
-    author_name_base64: String,
-    author_email_base64: String,
-    date_base64: String,
-    message_base64: String,
-    sha_base64: String,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-struct FindingWire {
-    rule_id: String,
-    description_base64: String,
-    start_line: usize,
-    end_line: usize,
-    start_column: usize,
-    end_column: usize,
-    line_base64: String,
-    match_base64: String,
-    secret_base64: String,
-    file_base64: String,
-    symlink_file_base64: String,
-    commit_base64: String,
-    link_base64: String,
-    entropy_bits: u32,
-    author_base64: String,
-    email_base64: String,
-    date_base64: String,
-    message_base64: String,
-    tags_base64: Vec<String>,
-    fingerprint_base64: String,
-    fragment: Option<FragmentWire>,
-    required_findings: Vec<RequiredWire>,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-struct RequiredWire {
-    rule_id: String,
-    start_line: usize,
-    end_line: usize,
-    start_column: usize,
-    end_column: usize,
-    line_base64: String,
-    match_base64: String,
-    secret_base64: String,
-}
-
 #[derive(Deserialize)]
 struct IssueWire {
     class: String,
@@ -136,9 +76,9 @@ struct ErrorWire {
 
 #[test]
 fn isolated_platform_fixtures_use_distinct_private_copies() {
-    assert_eq!(windows_git_archive_path(b"main.go.zst"), b"main.go.zst");
+    assert_eq!(windows_archive_path(b"main.go.zst", false), b"main.go.zst");
     assert_eq!(
-        windows_git_archive_path(b"outer.tar!middle/archive.zip!leaf/value"),
+        windows_archive_path(b"outer.tar!middle/archive.zip!leaf/value", false),
         br"outer.tar!middle/archive.zip!leaf\value"
     );
 
@@ -397,33 +337,19 @@ fn detect_findings(
 
 fn fragment_wire(fragment: &Fragment) -> FragmentWire {
     FragmentWire {
-        raw_base64: encode(fragment.content().as_bytes()),
-        bytes_base64: String::new(),
-        bytes_nil: true,
-        file_base64: encode(fragment.file_path().as_bytes()),
-        windows_file_base64: encode(fragment.windows_file_path().as_bytes()),
-        symlink_file_base64: encode(fragment.symlink_file().as_bytes()),
-        commit_base64: encode(fragment.commit().as_bytes()),
-        start_line: fragment.start_line(),
-        inherited_from_finding: fragment.inherited_from_finding(),
-        commit_info: fragment.commit_metadata().map(commit_wire),
+        bytes_nil: Some(true),
+        commit_info: fragment.commit_metadata().map(canonical_commit_info),
+        ..canonical_fragment(fragment)
     }
 }
 
 fn assert_fragments(id: &str, actual: &[FragmentWire], expected: &[FragmentWire]) {
     let comparable = |wire: &FragmentWire| FragmentWire {
-        raw_base64: wire.raw_base64.clone(),
         bytes_base64: wire.raw_base64.clone(),
         // A fragment holds its content once, so the recorded flag for an
         // empty `Bytes` field is not compared.
-        bytes_nil: false,
-        file_base64: wire.file_base64.clone(),
-        windows_file_base64: wire.windows_file_base64.clone(),
-        symlink_file_base64: wire.symlink_file_base64.clone(),
-        commit_base64: wire.commit_base64.clone(),
-        start_line: wire.start_line,
-        inherited_from_finding: wire.inherited_from_finding,
-        commit_info: wire.commit_info.clone(),
+        bytes_nil: None,
+        ..wire.clone()
     };
     let actual = actual.iter().map(comparable).collect::<Vec<_>>();
     let expected = expected
@@ -432,11 +358,11 @@ fn assert_fragments(id: &str, actual: &[FragmentWire], expected: &[FragmentWire]
             // Recorded Git patch fragments carry Raw only; archive-backed file
             // fragments also populate Bytes and enter the native file path
             // projection on Windows.
-            let archive_fragment = !source.bytes_nil;
+            let archive_fragment = source.bytes_nil == Some(false);
             let mut wire = comparable(source);
             if cfg!(windows) && archive_fragment && wire.windows_file_base64.is_empty() {
                 wire.windows_file_base64 =
-                    encode(&windows_git_archive_path(&decode(&wire.file_base64)));
+                    encode(&windows_archive_path(&decode(&wire.file_base64), false));
             }
             wire
         })
@@ -452,20 +378,6 @@ fn assert_fragments(id: &str, actual: &[FragmentWire], expected: &[FragmentWire]
             expected.len()
         );
     }
-}
-
-fn windows_git_archive_path(value: &[u8]) -> Vec<u8> {
-    let mut result = value.to_vec();
-    let inner_start = result
-        .iter()
-        .rposition(|byte| *byte == b'!')
-        .map_or(result.len(), |index| index + 1);
-    for byte in &mut result[inner_start..] {
-        if *byte == b'/' {
-            *byte = b'\\';
-        }
-    }
-    result
 }
 
 fn assert_findings(id: &str, actual: &[FindingWire], expected: &[FindingWire]) {
@@ -493,61 +405,12 @@ fn assert_findings(id: &str, actual: &[FindingWire], expected: &[FindingWire]) {
 }
 
 fn finding_wire(finding: &Finding, link: Option<&[u8]>) -> FindingWire {
-    FindingWire {
-        rule_id: finding.rule_id().to_string_lossy().into_owned(),
-        description_base64: encode(finding.description().as_bytes()),
-        start_line: finding.location().start_line(),
-        end_line: finding.location().end_line(),
-        start_column: finding.location().start_column(),
-        end_column: finding.location().end_column(),
-        line_base64: encode(finding.line().as_bytes()),
-        match_base64: encode(finding.match_text().as_bytes()),
-        secret_base64: encode(finding.secret().as_bytes()),
-        file_base64: encode(finding.file().as_bytes()),
-        symlink_file_base64: encode(finding.symlink_file().as_bytes()),
-        commit_base64: encode(finding.commit().as_bytes()),
-        link_base64: encode(link.unwrap_or(finding.link().as_bytes())),
-        entropy_bits: finding.entropy().to_bits(),
-        author_base64: encode(finding.author().as_bytes()),
-        email_base64: encode(finding.email().as_bytes()),
-        date_base64: encode(finding.date().as_bytes()),
-        message_base64: encode(finding.message().as_bytes()),
-        tags_base64: finding
-            .tags()
-            .iter()
-            .map(|value| encode(value.as_bytes()))
-            .collect(),
-        fingerprint_base64: encode(finding.fingerprint().as_bytes()),
-        fragment: finding.fragment().map(fragment_wire),
-        required_findings: finding
-            .required_findings()
-            .iter()
-            .map(required_wire)
-            .collect(),
+    let mut wire = canonical_finding(finding);
+    if let Some(link) = link {
+        wire.link_base64 = encode(link);
     }
-}
-
-fn required_wire(finding: &RequiredFinding) -> RequiredWire {
-    RequiredWire {
-        rule_id: finding.rule_id().to_string_lossy().into_owned(),
-        start_line: finding.location().start_line(),
-        end_line: finding.location().end_line(),
-        start_column: finding.location().start_column(),
-        end_column: finding.location().end_column(),
-        line_base64: encode(finding.line().as_bytes()),
-        match_base64: encode(finding.match_text().as_bytes()),
-        secret_base64: encode(finding.secret().as_bytes()),
-    }
-}
-
-fn commit_wire(metadata: &CommitMetadata) -> CommitInfoWire {
-    CommitInfoWire {
-        author_name_base64: encode(metadata.author_name().as_bytes()),
-        author_email_base64: encode(metadata.author_email().as_bytes()),
-        date_base64: encode(metadata.date().as_bytes()),
-        message_base64: encode(metadata.message().as_bytes()),
-        sha_base64: encode(metadata.sha().as_bytes()),
-    }
+    wire.fragment = finding.fragment().map(fragment_wire);
+    wire
 }
 
 fn apply_mutation(repository: &Path, mutation: &str, environment: &[(OsString, OsString)]) {
@@ -605,25 +468,6 @@ fn git_environment(config: &Path) -> Vec<(OsString, OsString)> {
     ]
 }
 
-fn json_lines<T: serde::de::DeserializeOwned>(path: &Path) -> Vec<T> {
-    fs::read_to_string(path)
-        .expect("read Git corpus JSONL")
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| serde_json::from_str(line).expect("decode Git corpus row"))
-        .collect()
-}
-
 fn corpus_root() -> PathBuf {
     support::workspace_root().join("testdata/git-corpus")
-}
-
-fn encode(value: &[u8]) -> String {
-    base64::engine::general_purpose::STANDARD.encode(value)
-}
-
-fn decode(value: &str) -> Vec<u8> {
-    base64::engine::general_purpose::STANDARD
-        .decode(value)
-        .expect("valid base64")
 }

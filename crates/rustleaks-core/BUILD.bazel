@@ -30,6 +30,7 @@ filegroup(
 filegroup(
     name = "corpus_support",
     srcs = ["tests/support/corpus.rs"],
+    visibility = ["//visibility:public"],
 )
 
 filegroup(

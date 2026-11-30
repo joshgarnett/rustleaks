@@ -14,7 +14,7 @@ which file.
 | `coverage_cases/` | The five coverage tests below and `rule_precedence.rs` | The cases of the coverage tests, as Rust tables |
 | `native_harness.rs` | The five coverage tests below | The shipped rules, engines with some of them, scans of a case, the allowlist engine and the budget checks |
 | `rule_scan.rs` | `rule_files/provider_rules.rs`, `connection_rules.rs`, the two `*_rule_deltas.rs` tests, the five coverage tests and `generic_recall.rs` | Scan, range, entropy and ordinary one-rule engine helpers |
-| `corpus.rs` | `allowlist.rs`, `composite_corpus.rs`, `detect_corpus.rs`, `session_corpus.rs` | The finding record of the corpora under `testdata/`, and JSON Lines and base64 helpers |
+| `corpus.rs` | `allowlist.rs`, `composite_corpus.rs`, `detect_corpus.rs`, `session_corpus.rs`, and `git_corpus.rs` and `source_corpus.rs` in `rustleaks-sources` | The finding record of the corpora under `testdata/`, the Windows form of an archive path, and JSON Lines and base64 helpers |
 | `fuzz_profile.rs` | The core, sources and report fuzz targets, their `security_stress.rs` tests, some `rustleaks-sources` tests, and `xtask` fuzzing | Smoke and deep fuzz limits and the larger synthetic seeds |
 | `*_cases.rs` | The rule file tests, `rule_precedence.rs` and, for the rule ID lists, `rule_files/provider_rules.rs` | Hand-written cases for each rule file |
 
