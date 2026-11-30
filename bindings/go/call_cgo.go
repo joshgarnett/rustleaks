@@ -18,72 +18,127 @@ func loadNativeLibrary() error { return nil }
 const libraryPathUsed = false
 
 // abi.go must match the C compiler's view of rustleaks.h: every struct
-// size and field offset, and every constant. Each line below declares an
-// array whose length is the Go value minus the C value, so it compiles only
-// when that length is 0: a negative length does not compile, and a positive
-// one does not fit [0]struct{}.
+// size, the offset and size of every field, and every constant. Each line
+// below declares an array whose length is the Go value minus the C value,
+// so it compiles only when that length is 0: a negative length does not
+// compile, and a positive one does not fit [0]struct{}. A field size check
+// catches a wrong field type that alignment padding hides, such as a last
+// field that grew from one byte to four. TestABIStructFieldsHaveChecks
+// fails when a Go field, such as one added in tail padding, has no lines.
 var (
 	_ [0]struct{} = [unsafe.Sizeof(nativeBytes{}) - unsafe.Sizeof(C.rustleaks_bytes{})]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(nativeBytes{}.ptr) - unsafe.Offsetof(C.rustleaks_bytes{}.ptr)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(nativeBytes{}.ptr) - unsafe.Sizeof(C.rustleaks_bytes{}.ptr)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(nativeBytes{}.len) - unsafe.Offsetof(C.rustleaks_bytes{}.len)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(nativeBytes{}.len) - unsafe.Sizeof(C.rustleaks_bytes{}.len)]struct{}{}
 
 	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}) - unsafe.Sizeof(C.rustleaks_scan_args{})]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.path) - unsafe.Offsetof(C.rustleaks_scan_args{}.path)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.path) - unsafe.Sizeof(C.rustleaks_scan_args{}.path)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.pathLen) - unsafe.Offsetof(C.rustleaks_scan_args{}.path_len)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.pathLen) - unsafe.Sizeof(C.rustleaks_scan_args{}.path_len)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.overrides) - unsafe.Offsetof(C.rustleaks_scan_args{}.overrides)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.overrides) - unsafe.Sizeof(C.rustleaks_scan_args{}.overrides)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.decodeDepth) - unsafe.Offsetof(C.rustleaks_scan_args{}.decode_depth)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.decodeDepth) - unsafe.Sizeof(C.rustleaks_scan_args{}.decode_depth)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.base64Mode) - unsafe.Offsetof(C.rustleaks_scan_args{}.base64_mode)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.base64Mode) - unsafe.Sizeof(C.rustleaks_scan_args{}.base64_mode)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.redactionPercent) - unsafe.Offsetof(C.rustleaks_scan_args{}.redaction_percent)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.redactionPercent) - unsafe.Sizeof(C.rustleaks_scan_args{}.redaction_percent)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.maxDecodedBytes) - unsafe.Offsetof(C.rustleaks_scan_args{}.max_decoded_bytes)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.maxDecodedBytes) - unsafe.Sizeof(C.rustleaks_scan_args{}.max_decoded_bytes)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.maxWorkUnits) - unsafe.Offsetof(C.rustleaks_scan_args{}.max_work_units)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.maxWorkUnits) - unsafe.Sizeof(C.rustleaks_scan_args{}.max_work_units)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.maxFindingRecords) - unsafe.Offsetof(C.rustleaks_scan_args{}.max_finding_records)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.maxFindingRecords) - unsafe.Sizeof(C.rustleaks_scan_args{}.max_finding_records)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.maxFindingPayloadBytes) - unsafe.Offsetof(C.rustleaks_scan_args{}.max_finding_payload_bytes)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.maxFindingPayloadBytes) - unsafe.Sizeof(C.rustleaks_scan_args{}.max_finding_payload_bytes)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.maxCollectedSpans) - unsafe.Offsetof(C.rustleaks_scan_args{}.max_collected_spans)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.maxCollectedSpans) - unsafe.Sizeof(C.rustleaks_scan_args{}.max_collected_spans)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.maxNormalizationBytes) - unsafe.Offsetof(C.rustleaks_scan_args{}.max_normalization_bytes)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.maxNormalizationBytes) - unsafe.Sizeof(C.rustleaks_scan_args{}.max_normalization_bytes)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.deadlineNS) - unsafe.Offsetof(C.rustleaks_scan_args{}.deadline_ns)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.deadlineNS) - unsafe.Sizeof(C.rustleaks_scan_args{}.deadline_ns)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(scanArgs{}.allowComments) - unsafe.Offsetof(C.rustleaks_scan_args{}.allow_comments)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(scanArgs{}.allowComments) - unsafe.Sizeof(C.rustleaks_scan_args{}.allow_comments)]struct{}{}
 
 	_ [0]struct{} = [unsafe.Sizeof(ruleView{}) - unsafe.Sizeof(C.rustleaks_rule_view{})]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(ruleView{}.id) - unsafe.Offsetof(C.rustleaks_rule_view{}.id)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(ruleView{}.id) - unsafe.Sizeof(C.rustleaks_rule_view{}.id)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(ruleView{}.description) - unsafe.Offsetof(C.rustleaks_rule_view{}.description)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(ruleView{}.description) - unsafe.Sizeof(C.rustleaks_rule_view{}.description)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(ruleView{}.tags) - unsafe.Offsetof(C.rustleaks_rule_view{}.tags)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(ruleView{}.tags) - unsafe.Sizeof(C.rustleaks_rule_view{}.tags)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(ruleView{}.tagCount) - unsafe.Offsetof(C.rustleaks_rule_view{}.tag_count)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(ruleView{}.tagCount) - unsafe.Sizeof(C.rustleaks_rule_view{}.tag_count)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(ruleView{}.keywords) - unsafe.Offsetof(C.rustleaks_rule_view{}.keywords)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(ruleView{}.keywords) - unsafe.Sizeof(C.rustleaks_rule_view{}.keywords)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(ruleView{}.keywordCount) - unsafe.Offsetof(C.rustleaks_rule_view{}.keyword_count)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(ruleView{}.keywordCount) - unsafe.Sizeof(C.rustleaks_rule_view{}.keyword_count)]struct{}{}
 
 	_ [0]struct{} = [unsafe.Sizeof(findingView{}) - unsafe.Sizeof(C.rustleaks_finding_view{})]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.ruleID) - unsafe.Offsetof(C.rustleaks_finding_view{}.rule_id)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.ruleID) - unsafe.Sizeof(C.rustleaks_finding_view{}.rule_id)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.description) - unsafe.Offsetof(C.rustleaks_finding_view{}.description)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.description) - unsafe.Sizeof(C.rustleaks_finding_view{}.description)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.tags) - unsafe.Offsetof(C.rustleaks_finding_view{}.tags)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.tags) - unsafe.Sizeof(C.rustleaks_finding_view{}.tags)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.tagCount) - unsafe.Offsetof(C.rustleaks_finding_view{}.tag_count)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.tagCount) - unsafe.Sizeof(C.rustleaks_finding_view{}.tag_count)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.secret) - unsafe.Offsetof(C.rustleaks_finding_view{}.secret)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.secret) - unsafe.Sizeof(C.rustleaks_finding_view{}.secret)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.matchText) - unsafe.Offsetof(C.rustleaks_finding_view{}.match_text)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.matchText) - unsafe.Sizeof(C.rustleaks_finding_view{}.match_text)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.line) - unsafe.Offsetof(C.rustleaks_finding_view{}.line)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.line) - unsafe.Sizeof(C.rustleaks_finding_view{}.line)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.path) - unsafe.Offsetof(C.rustleaks_finding_view{}.path)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.path) - unsafe.Sizeof(C.rustleaks_finding_view{}.path)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.startLine) - unsafe.Offsetof(C.rustleaks_finding_view{}.start_line)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.startLine) - unsafe.Sizeof(C.rustleaks_finding_view{}.start_line)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.endLine) - unsafe.Offsetof(C.rustleaks_finding_view{}.end_line)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.endLine) - unsafe.Sizeof(C.rustleaks_finding_view{}.end_line)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.startColumn) - unsafe.Offsetof(C.rustleaks_finding_view{}.start_column)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.startColumn) - unsafe.Sizeof(C.rustleaks_finding_view{}.start_column)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.endColumn) - unsafe.Offsetof(C.rustleaks_finding_view{}.end_column)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.endColumn) - unsafe.Sizeof(C.rustleaks_finding_view{}.end_column)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.secretStart) - unsafe.Offsetof(C.rustleaks_finding_view{}.secret_start)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.secretStart) - unsafe.Sizeof(C.rustleaks_finding_view{}.secret_start)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.secretEnd) - unsafe.Offsetof(C.rustleaks_finding_view{}.secret_end)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.secretEnd) - unsafe.Sizeof(C.rustleaks_finding_view{}.secret_end)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.matchStart) - unsafe.Offsetof(C.rustleaks_finding_view{}.match_start)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.matchStart) - unsafe.Sizeof(C.rustleaks_finding_view{}.match_start)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.matchEnd) - unsafe.Offsetof(C.rustleaks_finding_view{}.match_end)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.matchEnd) - unsafe.Sizeof(C.rustleaks_finding_view{}.match_end)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.entropy) - unsafe.Offsetof(C.rustleaks_finding_view{}.entropy)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.entropy) - unsafe.Sizeof(C.rustleaks_finding_view{}.entropy)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.secretRangeExact) - unsafe.Offsetof(C.rustleaks_finding_view{}.secret_range_exact)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.secretRangeExact) - unsafe.Sizeof(C.rustleaks_finding_view{}.secret_range_exact)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.matchRangeExact) - unsafe.Offsetof(C.rustleaks_finding_view{}.match_range_exact)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.matchRangeExact) - unsafe.Sizeof(C.rustleaks_finding_view{}.match_range_exact)]struct{}{}
 
 	_ [0]struct{} = [unsafe.Sizeof(statusView{}) - unsafe.Sizeof(C.rustleaks_status_view{})]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(statusView{}.termination) - unsafe.Offsetof(C.rustleaks_status_view{}.termination)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(statusView{}.termination) - unsafe.Sizeof(C.rustleaks_status_view{}.termination)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(statusView{}.budget) - unsafe.Offsetof(C.rustleaks_status_view{}.budget)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(statusView{}.budget) - unsafe.Sizeof(C.rustleaks_status_view{}.budget)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(statusView{}.limit) - unsafe.Offsetof(C.rustleaks_status_view{}.limit)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(statusView{}.limit) - unsafe.Sizeof(C.rustleaks_status_view{}.limit)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(statusView{}.consumed) - unsafe.Offsetof(C.rustleaks_status_view{}.consumed)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(statusView{}.consumed) - unsafe.Sizeof(C.rustleaks_status_view{}.consumed)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(statusView{}.requested) - unsafe.Offsetof(C.rustleaks_status_view{}.requested)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(statusView{}.requested) - unsafe.Sizeof(C.rustleaks_status_view{}.requested)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(statusView{}.decodedBytes) - unsafe.Offsetof(C.rustleaks_status_view{}.decoded_bytes)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(statusView{}.decodedBytes) - unsafe.Sizeof(C.rustleaks_status_view{}.decoded_bytes)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(statusView{}.workUnits) - unsafe.Offsetof(C.rustleaks_status_view{}.work_units)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(statusView{}.workUnits) - unsafe.Sizeof(C.rustleaks_status_view{}.work_units)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(statusView{}.findingRecords) - unsafe.Offsetof(C.rustleaks_status_view{}.finding_records)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(statusView{}.findingRecords) - unsafe.Sizeof(C.rustleaks_status_view{}.finding_records)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(statusView{}.findingPayloadBytes) - unsafe.Offsetof(C.rustleaks_status_view{}.finding_payload_bytes)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(statusView{}.findingPayloadBytes) - unsafe.Sizeof(C.rustleaks_status_view{}.finding_payload_bytes)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(statusView{}.collectedSpans) - unsafe.Offsetof(C.rustleaks_status_view{}.collected_spans)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(statusView{}.collectedSpans) - unsafe.Sizeof(C.rustleaks_status_view{}.collected_spans)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(statusView{}.normalizationBytes) - unsafe.Offsetof(C.rustleaks_status_view{}.normalization_bytes)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(statusView{}.normalizationBytes) - unsafe.Sizeof(C.rustleaks_status_view{}.normalization_bytes)]struct{}{}
 
 	_ [0]struct{} = [abiVersion - C.RUSTLEAKS_ABI_VERSION]struct{}{}
 	_ [0]struct{} = [statusOK - C.RUSTLEAKS_OK]struct{}{}

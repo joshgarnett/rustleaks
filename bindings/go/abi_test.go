@@ -1,10 +1,13 @@
 package rustleaks
 
 import (
+	"fmt"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -75,6 +78,31 @@ var unusedDefines = []string{
 	"OPTION_SCAN_ON_CALLER_THREAD",
 	"TERMINATION_OTHER",
 	"BUDGET_NONE",
+}
+
+// TestABIStructFieldsHaveChecks reads call_cgo.go as text and checks that
+// every field of each struct that the package shares with the library has
+// an offset check and a size check there. The checks compile only when Go
+// and C agree, so a Go field without them, such as one added in the tail
+// padding of a struct, would go unchecked. It runs on every system.
+func TestABIStructFieldsHaveChecks(t *testing.T) {
+	data, err := os.ReadFile(repoFile(t, "bindings/go/call_cgo.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := string(data)
+	for _, value := range []any{nativeBytes{}, scanArgs{}, ruleView{}, findingView{}, statusView{}} {
+		kind := reflect.TypeOf(value)
+		for index := range kind.NumField() {
+			field := kind.Field(index).Name
+			for _, measure := range []string{"Offsetof", "Sizeof"} {
+				check := fmt.Sprintf("[unsafe.%s(%s{}.%s) - unsafe.%s(C.", measure, kind.Name(), field, measure)
+				if !strings.Contains(checks, check) {
+					t.Errorf("call_cgo.go has no %s check of %s.%s", measure, kind.Name(), field)
+				}
+			}
+		}
+	}
 }
 
 func headerText(t *testing.T) string {
