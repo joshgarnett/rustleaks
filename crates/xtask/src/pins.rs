@@ -2,10 +2,14 @@
 //! URLs still resolve and whether newer releases exist.
 //!
 //! `pins list` reads the pins from the files that hold them and needs no
-//! network. `pins check` sends a HEAD request to every pinned URL and reads
-//! the public release indexes of each family. It reports and never edits a
-//! pin. `build-system-check` calls [`check_module_downloads`], so a new
-//! download in `MODULE.bazel` cannot skip the inventory.
+//! network. `pins check` first checks, offline, that the copies of each
+//! pinned version agree ([`check_copies`], which a unit test also runs on
+//! every pull request), then sends a HEAD request to every pinned URL and
+//! reads the public release indexes of each family. With `--stale-report
+//! FILE` it also writes the pins that have a newer release to `FILE`, for
+//! the weekly issue. It reports and never edits a pin.
+//! `build-system-check` calls [`check_module_downloads`], so a new download
+//! in `MODULE.bazel` cannot skip the inventory.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -128,9 +132,12 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
             print!("{}", render_list(&inventory(root)?));
             Ok(())
         }
-        [command] if command == "check" => check(root),
+        [command] if command == "check" => check(root, None),
+        [command, flag, report] if command == "check" && flag == "--stale-report" => {
+            check(root, Some(Path::new(report)))
+        }
         _ => Err(format!(
-            "usage: cargo xtask pins <{}>",
+            "usage: cargo xtask pins <{}> (check takes --stale-report FILE)",
             PINS_SUBCOMMANDS.join("|")
         )),
     }
@@ -1095,7 +1102,203 @@ fn failed_urls(urls: &[&str], check: impl Fn(&str) -> Result<(), String> + Sync)
     dead
 }
 
-fn check(root: &Path) -> Result<(), String> {
+/// Checks that the copies of each pinned version outside the file that
+/// holds the pin agree with it. `read` returns a repository file by its
+/// path.
+pub(crate) fn check_copies(read: &dyn Fn(&str) -> Result<String, String>) -> Result<(), String> {
+    let module = read(MODULE)?;
+    let setup = read(SETUP_ACTION)?;
+    let require = |file: &str, text: &str, needle: &str, pin: &str| {
+        if text.contains(needle) {
+            Ok(())
+        } else {
+            Err(format!("{file} must name {pin} as {needle:?}"))
+        }
+    };
+    // The Node that publishes the npm packages is the Linux x86_64 build
+    // of Node 24 that the tests use.
+    let publish = read(".github/workflows/publish-node.yml")?;
+    let env = |key: &str| {
+        publish
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("  {key}: ")))
+            .ok_or_else(|| format!(".github/workflows/publish-node.yml has no {key}"))
+    };
+    let node = format!(
+        "(\"24\", \"{}\", \"linux-x64\", \"{}\")",
+        env("NODE_VERSION")?,
+        env("NODE_SHA256")?
+    );
+    require(MODULE, &module, &node, "the Node of publish-node.yml")?;
+    // Bazelisk: its download, folder and version check.
+    let bazelisk = bazelisk_pin(&setup)?.version;
+    for needle in [
+        format!("official v{bazelisk} assets"),
+        format!("rustleaks-bazelisk-{bazelisk}"),
+        format!("Bazelisk version: v{bazelisk}"),
+    ] {
+        require(SETUP_ACTION, &setup, &needle, "the Bazelisk version")?;
+    }
+    // The nightly of the fuzz, Miri and public API commands.
+    let nightly = nightly_pin(&setup)?.version;
+    if nightly != crate::fuzzing::FUZZ_TOOLCHAIN {
+        return Err(format!(
+            "{SETUP_ACTION} installs {nightly}, but FUZZ_TOOLCHAIN in crates/xtask/src/fuzzing.rs is {}",
+            crate::fuzzing::FUZZ_TOOLCHAIN
+        ));
+    }
+    for file in [
+        "testdata/public-api/README.md",
+        "docs/dev/security-checks.md",
+    ] {
+        let text = read(file)?;
+        for (index, _) in text.match_indices("nightly-") {
+            let rest = &text[index..];
+            if !rest["nightly-".len()..].starts_with(|c: char| c.is_ascii_digit()) {
+                continue;
+            }
+            let named = rest
+                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+                .next();
+            if named != Some(nightly.as_str()) {
+                return Err(format!("{file} names {named:?}, not the pinned {nightly}"));
+            }
+        }
+    }
+    // Cargo tools that xtask checks the version of.
+    let installs = cargo_installs(&setup)
+        .into_iter()
+        .chain(cargo_installs(&read(
+            ".github/workflows/release-dry-run.yml",
+        )?))
+        .collect::<BTreeMap<_, _>>();
+    let installed = |name: &str| {
+        installs
+            .get(name)
+            .map(|version| format!("{name} {version}"))
+            .ok_or_else(|| format!("no workflow installs {name}"))
+    };
+    for (name, expected, file) in [
+        (
+            "cargo-fuzz",
+            crate::fuzzing::CARGO_FUZZ_VERSION,
+            "crates/xtask/src/fuzzing.rs",
+        ),
+        (
+            "cargo-public-api",
+            crate::qualify::CARGO_PUBLIC_API_VERSION,
+            "crates/xtask/src/qualify.rs",
+        ),
+    ] {
+        let version = installed(name)?;
+        if version != expected {
+            return Err(format!(
+                "the workflows install {version}, but {file} expects {expected}"
+            ));
+        }
+    }
+    let fuzz = installed("cargo-fuzz")?;
+    require(
+        "docs/dev/security-checks.md",
+        &read("docs/dev/security-checks.md")?,
+        &format!("`{fuzz}`"),
+        "cargo-fuzz",
+    )?;
+    let public_api = installed("cargo-public-api")?;
+    let public_api = public_api.replacen("cargo-public-api", "`cargo-public-api`", 1);
+    require(
+        "testdata/public-api/README.md",
+        &read("testdata/public-api/README.md")?,
+        &public_api,
+        "cargo-public-api",
+    )?;
+    let just = installed("just")?;
+    require(
+        SETUP_ACTION,
+        &setup,
+        &format!("\"{just}\""),
+        "the Just version check",
+    )?;
+    let just = just.replacen("just", "Just", 1);
+    require("CONTRIBUTING.md", &read("CONTRIBUTING.md")?, &just, "Just")?;
+    // The Rust toolchain of Cargo and of Bazel, and the MSRV.
+    let channel = rust_channel(&read("rust-toolchain.toml")?)?;
+    let bazel_versions = module
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("versions = [\""))
+        .filter_map(|rest| rest.strip_suffix("\"],"))
+        .collect::<Vec<_>>();
+    if bazel_versions.is_empty() || bazel_versions.iter().any(|version| *version != channel) {
+        return Err(format!(
+            "rust-toolchain.toml pins Rust {channel}, but the Rust toolchains of MODULE.bazel pin {bazel_versions:?}"
+        ));
+    }
+    let msrv = channel
+        .rsplit_once('.')
+        .map_or(channel.as_str(), |(minor, _)| minor);
+    require(
+        "Cargo.toml",
+        &read("Cargo.toml")?,
+        &format!("rust-version = \"{msrv}\""),
+        "the MSRV",
+    )?;
+    // The llvm module of the corresponding source.
+    let llvm = module_versions(&module)?
+        .remove("llvm")
+        .ok_or("MODULE.bazel has no llvm module")?;
+    if release_source_pin().version != format!("llvm {llvm}") {
+        return Err(format!(
+            "{RELEASE_SOURCE} downloads {}, but MODULE.bazel pins llvm {llvm}",
+            release_source_pin().version
+        ));
+    }
+    require(
+        "release/corresponding-source/README.md",
+        &read("release/corresponding-source/README.md")?,
+        &format!("| Hermetic LLVM Bazel module | {llvm},"),
+        "the llvm module",
+    )
+}
+
+/// The pins that have a newer release, as the body of the weekly issue.
+/// Text from the release indexes keeps only plain characters, so that it
+/// cannot mention a user or format the issue.
+fn stale_report(pins: &[Pin], statuses: &[Status]) -> String {
+    let plain = |text: &str| {
+        text.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || " .+-;,:()/".contains(c) {
+                    c
+                } else {
+                    '?'
+                }
+            })
+            .collect::<String>()
+    };
+    let rows = pins
+        .iter()
+        .zip(statuses)
+        .filter_map(|(pin, status)| match status {
+            Status::Newer(text) => Some(format!(
+                "| {} | {} | {} | {} |\n",
+                pin.family.name(),
+                plain(&pin.name),
+                plain(&pin.version),
+                plain(text)
+            )),
+            _ => None,
+        })
+        .collect::<String>();
+    if rows.is_empty() {
+        return String::new();
+    }
+    format!(
+        "The weekly `cargo xtask pins check` found a newer release of these pinned inputs. [Refreshing pins](https://github.com/joshgarnett/rustleaks/blob/main/docs/dev/dependencies.md#refreshing-pins) says how to update them. The workflow updates this issue each week and closes it when no pin is stale.\n\n| Family | Input | Pinned | Status |\n| --- | --- | --- | --- |\n{rows}"
+    )
+}
+
+fn check(root: &Path, stale: Option<&Path>) -> Result<(), String> {
+    check_copies(&|path| read(root, path))?;
     let pins = inventory(root)?;
     let mut statuses = Vec::new();
     let mut lookups = Lookups {
@@ -1143,6 +1346,10 @@ fn check(root: &Path) -> Result<(), String> {
         let _ = writeln!(output, "- dead: {url}");
     }
     print!("{output}");
+    if let Some(report) = stale {
+        fs::write(report, stale_report(&pins, &statuses))
+            .map_err(|error| format!("cannot write {}: {error}", report.display()))?;
+    }
     failures.extend(dead.into_iter().map(|url| format!("dead URL {url}")));
     if failures.is_empty() {
         Ok(())
@@ -1533,10 +1740,10 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        Family, Status, bcr_newest, cargo_installs, check_module_downloads, comprehension,
-        container_references, cpython_newest, crate_newest, fill, go_status, inventory, lex,
-        newer_or_current, node_status, npm_range, npm_status, render_list, rust_stable,
-        sparse_index_url, unofficial_has_musl,
+        Family, Pin, SETUP_ACTION, Status, bcr_newest, cargo_installs, check_copies,
+        check_module_downloads, comprehension, container_references, cpython_newest, crate_newest,
+        fill, go_status, inventory, lex, newer_or_current, node_status, npm_range, npm_status,
+        read, render_list, rust_stable, sparse_index_url, stale_report, unofficial_has_musl,
     };
 
     const MODULE: &str = r#"
@@ -1713,6 +1920,58 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
         assert!(list.contains(
             "| Alpine package | libgcc | v3.21 14.2.0-r4 | dl-cdn.alpinelinux.org, mirrors.edge.kernel.org | 4 |"
         ));
+    }
+
+    #[test]
+    fn repository_pin_copies_agree() {
+        let root = crate::workspace_root().unwrap();
+        check_copies(&|path| read(&root, path)).unwrap();
+    }
+
+    #[test]
+    fn pin_copies_must_agree() {
+        let root = crate::workspace_root().unwrap();
+        for (file, from, to) in [
+            (
+                ".github/workflows/publish-node.yml",
+                "  NODE_VERSION: 24.",
+                "  NODE_VERSION: 99.",
+            ),
+            (SETUP_ACTION, "Bazelisk version: v", "Bazelisk version: v9"),
+            ("CONTRIBUTING.md", "Just 1.", "Just 9."),
+            ("testdata/public-api/README.md", "nightly-20", "nightly-19"),
+            ("Cargo.toml", "rust-version = \"1.", "rust-version = \"9."),
+        ] {
+            let changed = |path: &str| {
+                let text = read(&root, path)?;
+                if path == file {
+                    assert!(text.contains(from), "{file} has no {from:?}");
+                    Ok(text.replacen(from, to, 1))
+                } else {
+                    Ok(text)
+                }
+            };
+            assert!(check_copies(&changed).is_err(), "{file}: {from:?}");
+        }
+    }
+
+    #[test]
+    fn the_stale_report_lists_only_newer_releases_in_plain_text() {
+        let pins = [
+            Pin::new(Family::Node, "24", "24.22.3", MODULE),
+            Pin::new(Family::GoSdk, "go", "1.27.4", MODULE),
+        ];
+        let statuses = [
+            Status::Newer("newer 24.22.4 @someone <b>".into()),
+            Status::Current,
+        ];
+        let report = stale_report(&pins, &statuses);
+        assert!(
+            report.contains("| Node | 24 | 24.22.3 | newer 24.22.4 ?someone ?b? |\n"),
+            "{report}"
+        );
+        assert!(!report.contains("Go SDK"), "{report}");
+        assert_eq!(stale_report(&pins[1..], &statuses[1..]), "");
     }
 
     #[test]

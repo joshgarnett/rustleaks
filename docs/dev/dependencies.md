@@ -68,16 +68,24 @@ holds the pin. It reads only repository files.
 | Nightly Rust, container images, Scoop installer, corresponding source inputs | The setup action, workflows, `corresponding_source.rs` | URLs only. They are fixed on purpose |
 | apt packages `musl`, `musl-tools`; runner images, with the `rpm` package that holds `rpmbuild` | Workflows | Not pinned. They move with the runner image, like the MSVC toolset |
 
-`cargo xtask pins check` sends a HEAD request to every pinned URL and reads
-the public release index of each family. It fails when a URL no longer
+`cargo xtask pins check` first checks, without network, that the copies of
+each pinned version listed in [Refreshing pins](#refreshing-pins) agree.
+The unit test `repository_pin_copies_agree` of
+`//crates/xtask:xtask_unit_test` runs the same check on every pull request.
+Then the command sends a HEAD request to every pinned URL and reads the
+public release index of each family. It fails when a URL no longer
 resolves, when nodejs.org marks a newer release of a pinned Node line as a
 security release, or when the pinned Go line has a newer patch or is no
 longer supported. It also fails when an index lists no release of a pinned
 input. Go patch releases carry security fixes as a rule. Other
 newer releases are listed and do not fail the check. The command changes no
 file. The weekly workflow runs it in the "Pinned inputs" job, with read-only
-permissions, and writes the table to the job summary. When that job fails,
-open a `dependencies` issue.
+permissions, writes the table to the job summary, and keeps the pins with a
+newer release in a report (`--stale-report FILE`). The "Stale pins issue"
+job then opens or updates one `dependencies` issue named "Stale pinned
+inputs" that lists them, and closes it when no pin is stale. That job is the
+only one with `issues: write`, and it runs only the GitHub CLI. When the
+"Pinned inputs" job fails, fix the cause or open a `dependencies` issue.
 
 `cargo xtask build-system-check` requires every `http_archive`, `http_file`
 and interpreter override in `MODULE.bazel` to download from a host that a
@@ -176,7 +184,10 @@ counts in the `env` of each workflow.
    | Alpine packages | Alpine publishes no file hash, so hash the `.apk` file downloaded over HTTPS from `dl-cdn.alpinelinux.org`, and check that `mirrors.edge.kernel.org` serves the same bytes |
 
 4. Change every copy of the version in the same pull request. Some pins
-   are copied outside the file that `pins list` names:
+   are copied outside the file that `pins list` names. `pins check` and the
+   unit test `repository_pin_copies_agree` compare the Node, Bazelisk,
+   nightly, cargo-fuzz, cargo-public-api, Just, Rust and `llvm` copies
+   outside Rust code:
 
    | Pin | Copies |
    | --- | --- |

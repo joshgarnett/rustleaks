@@ -163,7 +163,7 @@ const POLICIES: [Policy; 13] = [
     Policy {
         file: "weekly.yml",
         triggers: &["schedule", "workflow_dispatch"],
-        writes: &[("bindings", SIGNS)],
+        writes: &[("bindings", SIGNS), ("stale-pins", &["issues"])],
         release_jobs: &[],
         gate: None,
     },
@@ -267,12 +267,13 @@ const PUBLISH_JOBS: [PublishJob; 6] = [
 
 /// Commands that publish or change a release, and the only jobs that may
 /// run each one.
-const PUBLISH_COMMANDS: [(&str, &[(&str, &str)]); 8] = [
+const PUBLISH_COMMANDS: [(&str, &[(&str, &str)]); 9] = [
     ("cargo publish", &[("publish.yml", "publish")]),
     ("gh release create", &[("release.yml", "release")]),
     ("gh release delete", &[]),
     ("gh release edit", &[]),
     ("gh release upload", &[]),
+    ("gh issue ", &[("weekly.yml", "stale-pins")]),
     (
         " publish --tag ",
         &[
@@ -344,7 +345,7 @@ const TARGET_JOBS: [(&str, &[&str]); 3] = [
 
 /// Commands or actions that a workflow must run: the gates of pull requests
 /// and of the release dry run.
-const REQUIRED_RUNS: [(&str, &[&str]); 2] = [
+const REQUIRED_RUNS: [(&str, &[&str]); 3] = [
     (
         "ci.yml",
         &[
@@ -368,6 +369,7 @@ const REQUIRED_RUNS: [(&str, &[&str]); 2] = [
             "run: just security",
         ],
     ),
+    ("weekly.yml", &["cargo xtask pins check --stale-report"]),
 ];
 
 /// Jobs that must wait for another job, beyond the gate.
@@ -812,6 +814,16 @@ fn validate_job(policy: &Policy, job: &Job<'_>) -> Result<(), String> {
         return Err(format!(
             "has the write permissions {writes:?}, but the policy allows {allowed:?}"
         ));
+    }
+    // A job that can write issues runs only the GitHub CLI.
+    if writes.contains(&"issues") {
+        for forbidden in ["actions/checkout@", "uses: ./", "cargo", "bazelisk"] {
+            if job.text.contains(forbidden) {
+                return Err(format!(
+                    "can write issues, so it must run only the GitHub CLI, not {forbidden:?}"
+                ));
+            }
+        }
     }
     let release = policy.release_jobs.contains(&job.name);
     match job.value("environment") {
@@ -2160,6 +2172,28 @@ mod tests {
             "        if: inputs.attest\n        id: attest\n",
             "        id: attest\n",
             "must sign only when inputs.attest is set",
+        );
+    }
+
+    #[test]
+    fn only_the_stale_pins_job_writes_issues() {
+        rejects(
+            "weekly.yml",
+            "      issues: write\n",
+            "      issues: write\n      pull-requests: write\n",
+            "the policy allows [\"issues\"]",
+        );
+        rejects(
+            "weekly.yml",
+            "          TITLE: Stale pinned inputs\n        run: |\n",
+            "          TITLE: Stale pinned inputs\n        run: |\n          cargo --version\n",
+            "must run only the GitHub CLI",
+        );
+        rejects(
+            "ci.yml",
+            "        run: rustup toolchain install stable --profile minimal\n",
+            "        run: gh issue create --title x\n",
+            "which only",
         );
     }
 

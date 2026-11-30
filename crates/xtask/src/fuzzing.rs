@@ -29,7 +29,7 @@ use profiles::{Deadline, Profile};
 /// and Miri and the public API check use it too.
 pub(crate) const FUZZ_TOOLCHAIN: &str = "nightly-2026-08-21";
 /// The exact `cargo fuzz --version` output that the fuzz commands require.
-const CARGO_FUZZ_VERSION: &str = "cargo-fuzz 0.13.2";
+pub(crate) const CARGO_FUZZ_VERSION: &str = "cargo-fuzz 0.13.2";
 
 #[derive(Clone, Copy)]
 pub(crate) struct Target {
