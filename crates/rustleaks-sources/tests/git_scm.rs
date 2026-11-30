@@ -434,7 +434,10 @@ fn remote_host_is_the_lowercase_host_without_user_port_or_brackets() {
     };
     for (url, expected) in [
         ("https://Example.Invalid/o/r", Some("example.invalid")),
-        ("ssh://user@git.example.invalid:2222/o/r", Some("git.example.invalid")),
+        (
+            "ssh://user@git.example.invalid:2222/o/r",
+            Some("git.example.invalid"),
+        ),
         ("https://[2001:DB8::1]:8443/o/r", Some("2001:db8::1")),
         ("https://example.invalid?query", Some("example.invalid")),
         // No host, or one that cannot be read.

@@ -146,7 +146,8 @@ fn bytes_after_a_zlib_stream_give_a_decode_warning() {
                     SourceEvent::Fragment { fragment, issue } => {
                         assert_eq!(fragment.file_path().as_bytes(), b"payload.zz");
                         content.extend_from_slice(fragment.content().as_bytes());
-                        issues.extend(issue.map(|issue| (issue.kind(), issue.message().to_owned())));
+                        issues
+                            .extend(issue.map(|issue| (issue.kind(), issue.message().to_owned())));
                     }
                     SourceEvent::Issue(issue) => {
                         issues.push((issue.kind(), issue.message().to_owned()));

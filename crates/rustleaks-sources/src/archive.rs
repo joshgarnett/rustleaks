@@ -2543,11 +2543,11 @@ fn nul_terminated(bytes: &[u8]) -> &[u8] {
 fn parse_tar_size(bytes: &[u8]) -> Option<usize> {
     match bytes.split_first() {
         Some((&first, _)) if first & 0xc0 == 0xc0 => None,
-        Some((&first, rest)) if first & 0x80 != 0 => {
-            rest.iter().try_fold(usize::from(first & 0x3f), |value, byte| {
+        Some((&first, rest)) if first & 0x80 != 0 => rest
+            .iter()
+            .try_fold(usize::from(first & 0x3f), |value, byte| {
                 value.checked_mul(256)?.checked_add(usize::from(*byte))
-            })
-        }
+            }),
         _ => parse_tar_octal(bytes),
     }
 }

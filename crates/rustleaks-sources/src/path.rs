@@ -125,7 +125,9 @@ impl fmt::Display for CleanPathError {
                 formatter,
                 "path exceeds the {MAX_PATH_COMPONENTS}-component safety limit"
             ),
-            Self::Allocation(error) => write!(formatter, "not enough memory for clean path: {error}"),
+            Self::Allocation(error) => {
+                write!(formatter, "not enough memory for clean path: {error}")
+            }
         }
     }
 }
