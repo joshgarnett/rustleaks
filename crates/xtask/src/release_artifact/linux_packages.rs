@@ -23,7 +23,7 @@ const DOC_ROOT: &str = "usr/share/doc/rustleaks";
 const ANCESTORS: [&str; 4] = ["usr", "usr/bin", "usr/share", "usr/share/doc"];
 const PACKAGE_NAME: &str = "rustleaks";
 const RPM_RELEASE: &str = "1";
-const MAX_PACKAGE_BYTES: u64 = super::MAX_NATIVE_ARCHIVE_BYTES + 4 * 1024 * 1024;
+const MAX_PACKAGE_BYTES: u64 = super::MAX_RELEASE_FILE_BYTES;
 
 /// Package metadata that each package must carry.
 #[derive(Debug, Clone, PartialEq, Eq)]
