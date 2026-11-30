@@ -22,6 +22,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: "5"
+  RUSTUP_MAX_RETRIES: "5"
 
 jobs:
   candidate:
@@ -29,37 +30,30 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Check out the candidate
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.candidate }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Set up the Rust toolchain
-        uses: ./.github/actions/setup
-        with:
-          rust-components: ""
-          install-just: "false"
-          install-bazelisk: "false"
-      - name: Require the current protected branch commit
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
         env:
           CANDIDATE: ${{ inputs.candidate }}
-          EXPECTED_VERSION: ${{ inputs.version }}
           TRIGGER_COMMIT: ${{ github.sha }}
           TRIGGER_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          [[ "${CANDIDATE}" =~ ^[0-9a-f]{40}$ ]]
-          [[ "${EXPECTED_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
-          test "${TRIGGER_COMMIT}" = "${CANDIDATE}"
           test "${TRIGGER_REF}" = refs/heads/main
-          test "$(git rev-parse HEAD)" = "${CANDIDATE}"
-          git fetch --no-tags origin main
-          test "$(git rev-parse origin/main)" = "${CANDIDATE}"
-          status="$(git status --short)"
-          test -z "${status}"
-          actual_version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "rustleaks-core") | .version')"
-          test "${actual_version}" = "${EXPECTED_VERSION}"
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
+      - name: Check out the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the current main commit and its version
+        uses: ./.github/actions/check-release
+        with:
+          candidate: ${{ inputs.candidate }}
+          version: ${{ inputs.version }}
       - name: Confirm no publication credentials are present
         run: |
           test -z "${CARGO_REGISTRY_TOKEN:-}"
@@ -75,10 +69,23 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           path: rustleaks
           persist-credentials: false
       - name: Set up tools
@@ -152,10 +159,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           path: rustleaks
           persist-credentials: false
       - name: Set up tools
@@ -166,6 +186,11 @@ jobs:
       - name: Check native notice source completeness
         working-directory: rustleaks
         run: cargo xtask release-artifact notices --check
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          arguments: //:ci //crates/xtask:xtask
       - name: Run the repository gate
         working-directory: rustleaks
         run: just ci
@@ -176,10 +201,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           path: rustleaks
           persist-credentials: false
       - name: Set up tools
@@ -204,10 +242,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           path: rustleaks
           persist-credentials: false
       - name: Set up tools
@@ -228,10 +279,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           path: rustleaks
           persist-credentials: false
       - name: Set up tools
@@ -251,10 +315,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           path: rustleaks
           fetch-depth: 0
           persist-credentials: false
@@ -265,6 +342,11 @@ jobs:
       - name: Hydrate locked dependencies
         working-directory: rustleaks
         run: cargo fetch --locked
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          arguments: //crates/rustleaks-cli:rustleaks
       - name: Scan the candidate worktree and complete history
         working-directory: rustleaks
         run: |
@@ -306,10 +388,23 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           path: rustleaks
           persist-credentials: false
       - name: Set up tools
@@ -319,12 +414,23 @@ jobs:
       - name: Hydrate locked release dependencies
         working-directory: rustleaks
         run: cargo fetch --locked
-      - name: Install the RPM package builder
+      # The Ubuntu 24.04 runner images include the rpm package, which
+      # holds rpmbuild.
+      - name: Check the RPM package builder
         if: matrix.libc == 'gnu'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends rpm
-          rpmbuild --version
+        run: rpmbuild --version
+      - name: Fetch Bazel repositories for the first build
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          startup: --output_user_root=${{ runner.temp }}/bazel-one
+          arguments: --config=${{ matrix.config }} //crates/rustleaks-cli:rustleaks
+      - name: Fetch Bazel repositories for the second build
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          startup: --output_user_root=${{ runner.temp }}/bazel-two
+          arguments: --config=${{ matrix.config }} //crates/rustleaks-cli:rustleaks
       - name: Build twice, smoke test, and prepare evidence
         id: build
         working-directory: rustleaks
@@ -422,35 +528,26 @@ jobs:
           grep -q REDACTED "${packaged_smoke}"
       - name: Install the Linux packages on glibc 2.28
         if: matrix.libc == 'gnu'
+        working-directory: rustleaks
         env:
           EXPECTED_VERSION: ${{ inputs.version }}
           RELEASE_TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           bundle="${RUNNER_TEMP}/release-work/bundle"
+          expected="${RUNNER_TEMP}/release-work/package-contents"
           stem="rustleaks-${EXPECTED_VERSION}-${RELEASE_TARGET}"
-          binary_sha256="$(jq -r '.artifact.binarySha256' "${bundle}/manifest.json")"
-          check='rustleaks --version
-          test "$(sha256sum /usr/bin/rustleaks | cut -d " " -f 1)" = "${BINARY_SHA256}"
-          test -f /usr/share/doc/rustleaks/LICENSE
-          test -f /usr/share/doc/rustleaks/licenses/index.json
-          printf "%s%s\n" "string AWSToken = \"AKIA" "LALEMEL33243OLIB\";" | rustleaks stdin --redact --no-banner --exit-code=0 --report-format=json --report-path=/tmp/smoke.json
-          grep -q REDACTED /tmp/smoke.json'
+          cargo xtask release-artifact package-contents "${bundle}" "${expected}"
           # Debian 10 and AlmaLinux 8 have glibc 2.28, the oldest supported.
-          docker run --rm --network none -e BINARY_SHA256="${binary_sha256}" -v "${bundle}:/bundle:ro" \
+          # Their dpkg-deb and rpm read each package before it is installed.
+          mounts=(-v "${bundle}:/bundle:ro" -v "${expected}:/expected:ro"
+            -v "${PWD}/release/linux-packages/check_package.sh:/check_package.sh:ro")
+          docker run --rm --network none "${mounts[@]}" \
             debian:10@sha256:58ce6f1271ae1c8a2006ff7d3e54e9874d839f573d8009c20154ad0f2fb0a225 \
-            sh -euc "dpkg -i /bundle/${stem}.deb
-          ${check}
-          dpkg -r rustleaks
-          test ! -e /usr/bin/rustleaks
-          test ! -e /usr/share/doc/rustleaks"
-          docker run --rm --network none -e BINARY_SHA256="${binary_sha256}" -v "${bundle}:/bundle:ro" \
+            sh /check_package.sh deb "/bundle/${stem}.deb" /expected
+          docker run --rm --network none "${mounts[@]}" \
             almalinux:8@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342 \
-            sh -euc "rpm -i /bundle/${stem}.rpm
-          ${check}
-          rpm -e rustleaks
-          test ! -e /usr/bin/rustleaks
-          test ! -e /usr/share/doc/rustleaks"
+            sh /check_package.sh rpm "/bundle/${stem}.rpm" /expected
       - name: Attest the release archive
         id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -509,10 +606,23 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           path: rustleaks
           persist-credentials: false
       - name: Set up tools
@@ -522,6 +632,18 @@ jobs:
       - name: Hydrate locked release dependencies
         working-directory: rustleaks
         run: cargo fetch --locked
+      - name: Fetch Bazel repositories for the first build
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          startup: --output_user_root=${{ runner.temp }}/bazel-one
+          arguments: --config=${{ matrix.config }} //crates/rustleaks-cli:rustleaks
+      - name: Fetch Bazel repositories for the second build
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          startup: --output_user_root=${{ runner.temp }}/bazel-two
+          arguments: --config=${{ matrix.config }} //crates/rustleaks-cli:rustleaks
       - name: Build twice, smoke test, and prepare evidence
         working-directory: rustleaks
         env:
@@ -612,10 +734,23 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           path: rustleaks
           persist-credentials: false
       - name: Set up tools
@@ -649,19 +784,19 @@ jobs:
           $firstTrace = Join-Path $firstEvidence build.log
           $secondTrace = Join-Path $secondEvidence build.log
           $runtimeFlags = @('--@rules_rust//rust/settings:experimental_per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@-Wlinker-messages', '--@rules_rust//rust/settings:experimental_per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@-Clink-arg=/VERBOSE:LIB', '--@rules_rust//rust/settings:experimental_per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@-Clink-arg=/MAP:rustleaks-runtime.map')
-          $firstExecRoot = bazelisk --output_user_root=$firstRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all @runtimeFlags execution_root
+          $firstExecRoot = bazelisk --output_user_root=$firstRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG @runtimeFlags execution_root
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $secondExecRoot = bazelisk --output_user_root=$secondRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all @runtimeFlags execution_root
+          $secondExecRoot = bazelisk --output_user_root=$secondRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG @runtimeFlags execution_root
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $firstMap = Join-Path $firstExecRoot rustleaks-runtime.map
           $secondMap = Join-Path $secondExecRoot rustleaks-runtime.map
           if ((Test-Path $firstMap) -or (Test-Path $secondMap)) { throw "Refusing stale native linker maps before the isolated builds" }
-          bazelisk --output_user_root=$firstRoot --windows_enable_symlinks build --config=$env:RELEASE_CONFIG --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all @runtimeFlags //crates/rustleaks-cli:rustleaks 2>&1 | Tee-Object -FilePath $firstTrace
+          bazelisk --output_user_root=$firstRoot --windows_enable_symlinks build --config=$env:RELEASE_CONFIG @runtimeFlags //crates/rustleaks-cli:rustleaks 2>&1 | Tee-Object -FilePath $firstTrace
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          bazelisk --output_user_root=$secondRoot --windows_enable_symlinks build --config=$env:RELEASE_CONFIG --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all @runtimeFlags //crates/rustleaks-cli:rustleaks 2>&1 | Tee-Object -FilePath $secondTrace
+          bazelisk --output_user_root=$secondRoot --windows_enable_symlinks build --config=$env:RELEASE_CONFIG @runtimeFlags //crates/rustleaks-cli:rustleaks 2>&1 | Tee-Object -FilePath $secondTrace
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $firstBinDir = bazelisk --output_user_root=$firstRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all @runtimeFlags bazel-bin
-          $secondBinDir = bazelisk --output_user_root=$secondRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all @runtimeFlags bazel-bin
+          $firstBinDir = bazelisk --output_user_root=$firstRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG @runtimeFlags bazel-bin
+          $secondBinDir = bazelisk --output_user_root=$secondRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG @runtimeFlags bazel-bin
           Copy-Item $firstMap (Join-Path $firstEvidence link.map)
           Copy-Item $secondMap (Join-Path $secondEvidence link.map)
           $first = Join-Path $work rustleaks-one.exe
@@ -765,6 +900,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Require every non-publishing boundary
         env:
           CANDIDATE: ${{ needs.candidate.result }}

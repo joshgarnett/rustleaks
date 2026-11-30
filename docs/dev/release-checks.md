@@ -118,17 +118,27 @@ with Bazel `rules_pkg` (`//release/linux-packages`). The packages hold the
 archive's bytes and nothing else. `release-artifact package-input` writes
 the verified archive's binary, documents and the Debian `Depends` value
 (`libc6 (>= X.Y)` from the measured glibc baseline), and Bazel packages
-them. `release-artifact add-packages` then requires that the packages
-install exactly the archive's binary at `/usr/bin/rustleaks` and its
-documents under `/usr/share/doc/rustleaks`, owned by root, with fixed modes
-and no maintainer scripts. The `.rpm` uses the host `rpmbuild` with stripping,
-debug packages, build-ID links and other post-install changes turned off.
+them. The `.rpm` uses the host `rpmbuild` with stripping, debug packages,
+build-ID links and other post-install changes turned off.
+`release-artifact add-packages` adds both packages to the bundle and binds
+their SHA-256 in `SHA256SUMS`, the provenance subjects and the manifest.
+`release-artifact verify` checks only these checksums of the packages,
+because it also runs where `dpkg-deb` and `rpm` are missing.
 
 Each Bazel root packages its own bundle, so the bundle comparison also
-proves both packages reproducible. The lane then installs, runs and removes
-the `.deb` on Debian 10 and the `.rpm` on AlmaLinux 8, which have glibc 2.28.
-A package version is the release version with `~` in place of `-`, so that
-a pre-release sorts before its release.
+proves both packages reproducible. The lane then checks the `.deb` on
+Debian 10 and the `.rpm` on AlmaLinux 8, which have glibc 2.28.
+`release-artifact package-contents` writes what the packages must hold from
+the verified bundle, and `release/linux-packages/check_package.sh` reads
+each package with `dpkg-deb` or `rpm` before it installs it. A package must
+install exactly the archive's binary at `/usr/bin/rustleaks` and its
+documents under `/usr/share/doc/rustleaks`, owned by root, with fixed modes.
+It must have no maintainer scripts, triggers or file capabilities, and no
+relations other than the libc `Depends` of the `.deb` and, for the `.rpm`,
+its own `Provides` and the `Requires` that `rpmbuild` adds. The script then
+installs the package, checks the SHA-256 of every installed file, runs the
+binary, and removes the package. A package version is the release version
+with `~` in place of `-`, so that a pre-release sorts before its release.
 
 ### Windows runtime providers
 
@@ -181,8 +191,12 @@ executable.
 
 `Binding Packages` (`bindings.yml`) builds and checks the Go, Python and npm
 packages of one commit. The release dry run and the weekly workflow call it,
-and it can run by hand. It publishes nothing and uses no credential. Only
-the release dry run sets its `attest` input.
+it can run by hand, and it runs on a pull request that changes `bindings/`,
+`crates/rustleaks-ffi/`, `release/go/`, `release/python/`, `release/node/`,
+`crates/xtask/src/bindings*` or the workflow itself. A pull request builds
+its head commit with the version in `Cargo.toml`, and its jobs are not
+required checks. It publishes nothing and uses no credential. Only the
+release dry run sets its `attest` input.
 
 - Each native lane builds `//release/native:all`, `//release/python:wheel`
   and the Node addon with the lane's `release-bindings-*` config from
@@ -218,19 +232,19 @@ the release dry run sets its `attest` input.
   `files/rustleaks-bindings-<version>.SHA256SUMS` lists the 25 files that
   users get: the 8 wheels, the 8 Go libraries and the 9 npm tarballs. With
   `attest`, the job attests each of those files with
-  `actions/attest-build-provenance`, signs each wheel with the PyPI publish
-  predicate for the [check before
-  publishing](releasing.md#checking-the-pep-740-attestations-before-publishing),
-  and attests `SHA256SUMS` last, so that it covers the bundles. It is the
-  only job of the workflow with `id-token: write` and `attestations:
-  write`, and it runs no Bazel or Cargo build.
+  `actions/attest-build-provenance`, and attests `SHA256SUMS` last, so that
+  it covers the bundle. It is the only job of the workflow with
+  `id-token: write` and `attestations: write`, and it checks out no code
+  and runs no Bazel or Cargo build.
 - Each native lane then runs `cargo xtask bindings dry-run`. It builds and
   runs a Go program from the proxy, also vendored and with no module proxy,
   and checks the `go.sum` lines and that the vendored archive matches its
   notices. It checks the PyPI upload form with `release/python/upload.py
   check`, installs the wheel into new virtual environments of each
   supported CPython with `pip --no-index`, and checks the library against
-  its wheel tag.
+  its wheel tag. On Linux and macOS it reads the Go archive, the musl Go
+  program and the wheel's library with the toolchain's `llvm-nm` and
+  `llvm-readobj`, which it builds with Bazel, and no host binary tool.
 - Each native lane runs `//release/node:consumer_test` on Node 24 and 26. A
   registry on 127.0.0.1 serves the nine tarballs, and the npm of each Node
   line installs `rustleaks@VERSION` from it with `--ignore-scripts`. npm
@@ -290,12 +304,22 @@ credential, it requires that:
   and the attestation of `SHA256SUMS` names `bindings.yml`, the candidate,
   `refs/heads/main` and a hosted runner, as `release.yml` requires.
 
+Every job of these workflows, of `release.yml` and of the release dry run
+starts with an inline check, before any checkout or local action, that the
+run started on `main` and that the candidate is the run's own commit. So
+the code that a job checks out and runs is the code of the workflow that
+was dispatched. The first job then checks the candidate, the dry run and
+the release with the local action `.github/actions/check-release`, and
+every other job needs that job. A job that holds a credential and follows
+that job checks the release again before it checks out any code.
+
 Each job that holds a credential runs in the protected `release`
-environment, so it waits for its own approval. A binding publish job checks
-the release again after its approval and when it runs again. The jobs that
-hold the packaging App key or an npm identity token check out no Rustleaks
-code and run no setup action, so no build code shares the runner with the
-credential. The unit test `repository_workflows_follow_the_policy` of
+environment, so it waits for its own approval. A publish job that follows a
+separate check job checks the release again after its approval and when it
+runs again. The jobs that hold the packaging App key check out no
+Rustleaks code, and the jobs that hold an npm identity token check out only
+`release/node/dist_tag.sh`. None of them runs the setup action, so no build
+code shares the runner with the credential. The unit test `repository_workflows_follow_the_policy` of
 `//crates/xtask:xtask_unit_test` checks these rules in the workflow files;
 see `crates/xtask/src/workflows.rs`.
 

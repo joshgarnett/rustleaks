@@ -1,5 +1,5 @@
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
-load("//bazel/node:defs.bzl", "TYPESCRIPT_VERSIONS", "node_binary", "node_test", "ts_compile", "ts_typecheck_test")
+load("//bazel/node:defs.bzl", "node_binary", "node_test", "ts_compile", "ts_typecheck_tests")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -145,26 +145,21 @@ _TEST_ENV = {
     ]
 ]
 
-_CONSUMER_TESTS = ["consumer_typescript_{}_test".format(version.replace(".", "_")) for version in TYPESCRIPT_VERSIONS]
-
 # The declarations compile in a consumer with each supported TypeScript
 # version.
-[
-    ts_typecheck_test(
-        name = name,
-        size = "small",
-        srcs = ["tests/consumer.ts"],
-        modules = {":package_ts": "rustleaks"},
-        typescript = version,
-    )
-    for name, version in zip(_CONSUMER_TESTS, TYPESCRIPT_VERSIONS)
-]
+ts_typecheck_tests(
+    name = "consumer_typescript",
+    size = "small",
+    srcs = ["tests/consumer.ts"],
+    modules = {":package_ts": "rustleaks"},
+)
 
 test_suite(
     name = "all_tests",
     tests = [
         ":api_test",
         ":cancel_test",
+        ":consumer_typescript",
         ":corpus_test",
         ":docs_test",
         ":exit_test",
@@ -174,5 +169,5 @@ test_suite(
         ":perf_test",
         ":queue_test",
         ":reference_test",
-    ] + [":" + name for name in _CONSUMER_TESTS],
+    ],
 )

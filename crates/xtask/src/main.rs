@@ -50,25 +50,35 @@ fn main() -> ExitCode {
 /// Runs a command with the arguments after its name.
 type Handler = fn(&[String]) -> Result<(), String>;
 
-/// The top-level commands, in usage order. The usage text and the
-/// documentation command check read this table.
-pub(crate) const COMMANDS: &[(&str, Handler)] = &[
-    ("qualify", |arguments| {
+/// What the usage text shows after the name of a command.
+pub(crate) enum Usage {
+    /// Nothing: the command takes no arguments.
+    Plain,
+    /// `[ARGS]`: the command reads its own arguments.
+    Arguments,
+    /// `<a|b>`: one of these subcommands.
+    OneOf(&'static [&'static str]),
+}
+
+/// The top-level commands, in usage order, with their usage and handler.
+/// The usage text and the documentation command check read this table.
+pub(crate) const COMMANDS: &[(&str, Usage, Handler)] = &[
+    ("qualify", Usage::Plain, |arguments| {
         no_arguments(arguments, qualify::qualify)
     }),
-    ("public-api-check", |arguments| {
+    ("public-api-check", Usage::Plain, |arguments| {
         no_arguments(arguments, qualify::public_api_check)
     }),
-    ("build-system-check", |arguments| {
+    ("build-system-check", Usage::Plain, |arguments| {
         no_arguments(arguments, || build_system::check(&workspace_root()?))
     }),
-    ("package-check", |arguments| {
+    ("package-check", Usage::Plain, |arguments| {
         no_arguments(arguments, package::package_check)
     }),
-    ("release-dry-run", |arguments| {
+    ("release-dry-run", Usage::Plain, |arguments| {
         no_arguments(arguments, package::release_dry_run)
     }),
-    ("release-artifact", |arguments| {
+    ("release-artifact", Usage::Arguments, |arguments| {
         run_subcommand(
             "release-artifact",
             release_artifact::COMMANDS,
@@ -76,7 +86,7 @@ pub(crate) const COMMANDS: &[(&str, Handler)] = &[
             arguments,
         )
     }),
-    ("bindings", |arguments| {
+    ("bindings", Usage::Arguments, |arguments| {
         run_subcommand(
             "bindings",
             bindings::COMMANDS,
@@ -84,41 +94,43 @@ pub(crate) const COMMANDS: &[(&str, Handler)] = &[
             arguments,
         )
     }),
-    ("security-check", |arguments| {
+    ("security-check", Usage::Plain, |arguments| {
         no_arguments(arguments, security::security_check)
     }),
-    ("security-deep", |arguments| {
+    ("security-deep", Usage::Arguments, |arguments| {
         security_deep::run(&workspace_root()?, arguments)
     }),
-    ("docs-check", |arguments| {
+    ("docs-check", Usage::Plain, |arguments| {
         no_arguments(arguments, || docs_check::run(&workspace_root()?))
     }),
-    ("pins", |arguments| pins::run(&workspace_root()?, arguments)),
-    ("fuzz-build", |arguments| {
+    ("pins", Usage::OneOf(pins::PINS_SUBCOMMANDS), |arguments| {
+        pins::run(&workspace_root()?, arguments)
+    }),
+    ("fuzz-build", Usage::Plain, |arguments| {
         no_arguments(arguments, || fuzzing::build_targets(&workspace_root()?))
     }),
-    ("fuzz-smoke", |arguments| {
+    ("fuzz-smoke", Usage::Plain, |arguments| {
         no_arguments(arguments, || fuzzing::smoke(&workspace_root()?))
     }),
-    ("fuzz", |arguments| {
+    ("fuzz", Usage::Arguments, |arguments| {
         fuzzing::run(&workspace_root()?, arguments)
     }),
-    ("generate", |arguments| {
+    ("generate", Usage::Arguments, |arguments| {
         tooling::run_generate(&workspace_root()?, arguments)
     }),
 ];
 
 /// Returns the names of a command table.
-pub(crate) fn command_names(commands: &[(&'static str, Handler)]) -> Vec<&'static str> {
-    commands.iter().map(|(name, _)| *name).collect()
+pub(crate) fn command_names(commands: &[(&'static str, Usage, Handler)]) -> Vec<&'static str> {
+    commands.iter().map(|(name, _, _)| *name).collect()
 }
 
 /// Runs the command of `commands` that `arguments` names.
-fn dispatch(commands: &[(&str, Handler)], arguments: &[String]) -> Result<(), String> {
+fn dispatch(commands: &[(&str, Usage, Handler)], arguments: &[String]) -> Result<(), String> {
     let (name, rest) = arguments.split_first().ok_or_else(usage)?;
-    let (_, run) = commands
+    let (_, _, run) = commands
         .iter()
-        .find(|(command, _)| command == name)
+        .find(|(command, _, _)| command == name)
         .ok_or_else(usage)?;
     run(rest)
 }
@@ -172,12 +184,10 @@ fn no_arguments(arguments: &[String], run: fn() -> Result<(), String>) -> Result
 fn usage() -> String {
     let commands = COMMANDS
         .iter()
-        .map(|(command, _)| match *command {
-            "release-artifact" | "bindings" | "security-deep" | "fuzz" | "generate" => {
-                format!("{command} [ARGS]")
-            }
-            "pins" => format!("pins <{}>", pins::PINS_SUBCOMMANDS.join("|")),
-            _ => (*command).to_owned(),
+        .map(|(command, usage, _)| match usage {
+            Usage::Plain => (*command).to_owned(),
+            Usage::Arguments => format!("{command} [ARGS]"),
+            Usage::OneOf(subcommands) => format!("{command} <{}>", subcommands.join("|")),
         })
         .collect::<Vec<_>>();
     format!("usage: cargo xtask {{{}}}", commands.join("|"))
@@ -218,8 +228,17 @@ mod tests {
     #[test]
     fn usage_names_every_command() {
         let usage = super::usage();
-        for (command, _) in super::COMMANDS {
+        for (command, _, _) in super::COMMANDS {
             assert!(usage.contains(command), "usage omits {command}");
+        }
+        for form in [
+            "usage: cargo xtask {qualify|",
+            "|bindings [ARGS]|",
+            "|pins <list|check>|",
+            "|fuzz-smoke|fuzz [ARGS]|",
+            "|generate [ARGS]}",
+        ] {
+            assert!(usage.contains(form), "{usage}");
         }
         assert!(super::dispatch(super::COMMANDS, &["unknown".into()]).is_err());
         assert!(super::dispatch(super::COMMANDS, &["qualify".into(), "extra".into()]).is_err());

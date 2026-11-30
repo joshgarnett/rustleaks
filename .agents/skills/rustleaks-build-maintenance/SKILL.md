@@ -50,13 +50,14 @@ Cargo command to hide a Bazel or lock error.
 
 A Dependabot pull request is a dependency update. A semver-compatible
 update needs normal review, and for a crate `cargo vet` must pass. A
-semver-incompatible update needs approval. It changes only `Cargo.lock`,
-`MODULE.bazel`, `rust-toolchain.toml` or a workflow, and its checks fail
-until the files generated from them follow. On its branch or a new one, run
+semver-incompatible update needs approval. It changes only a `Cargo.lock`,
+`rust-toolchain.toml` or a workflow, and its checks fail until the files
+generated from them follow. On its branch or a new one, run
 `just deps-repin` and `cargo xtask release-artifact notices`. For a crate
 update, `just security` must pass `cargo vet --locked`. Commit the results
-with the update. Dependabot does not cover the four fuzz lockfiles; check whether the
-same update applies to them.
+with the update. The four fuzz lockfiles get their own grouped pull
+request; check whether the same update applies to the root lockfile, and
+the other way round.
 
 ## Refresh pinned tools and downloads
 

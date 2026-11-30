@@ -6,6 +6,7 @@
 # the Debian `Depends` value in `input/depends.txt`. These targets only
 # repackage those bytes; they do not build the CLI. Build them with the
 # release configuration of the lane, which selects the package architecture.
+# The release dry run checks the packages with `check_package.sh`.
 
 load("@rules_pkg//pkg:deb.bzl", "pkg_deb")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "pkg_mkdirs", "strip_prefix")
@@ -110,8 +111,7 @@ pkg_rpm(
         "@platforms//cpu:aarch64": "aarch64",
         "@platforms//cpu:x86_64": "x86_64",
     }),
-    # Gzip keeps the payload readable by every supported rpm version and by
-    # the release verifier.
+    # Gzip keeps the payload readable by every supported rpm version.
     binary_payload_compression = "w9.gzdio",
     # Package the archive bytes as they are: no stripping, debug packages,
     # build-ID links or other post-install changes, and a fixed build host.

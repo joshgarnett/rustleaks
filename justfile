@@ -96,6 +96,10 @@ security:
 security-deep *arguments:
     bazelisk run //crates/xtask:xtask -- security-deep "$@"
 
+# Check the pinned tools and downloads: their copies, URLs and newer releases.
+pins:
+    bazelisk run //crates/xtask:xtask -- pins check
+
 # Package the engine and run clean external Cargo and Bazel consumers.
 package-check:
     bazelisk run //crates/xtask:xtask -- package-check

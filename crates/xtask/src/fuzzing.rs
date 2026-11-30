@@ -29,7 +29,7 @@ use profiles::{Deadline, Profile};
 /// and Miri and the public API check use it too.
 pub(crate) const FUZZ_TOOLCHAIN: &str = "nightly-2026-08-21";
 /// The exact `cargo fuzz --version` output that the fuzz commands require.
-const CARGO_FUZZ_VERSION: &str = "cargo-fuzz 0.13.2";
+pub(crate) const CARGO_FUZZ_VERSION: &str = "cargo-fuzz 0.13.2";
 
 #[derive(Clone, Copy)]
 pub(crate) struct Target {
@@ -510,56 +510,7 @@ fn execute(
         build(&root, &preparation, deadline)?;
         run_targets(&root, bundle, request, deadline, invocation, &identity)?;
     } else {
-        let original = *TARGETS
-            .iter()
-            .find(|target| Some(target.name) == request.target.as_deref())
-            .ok_or("unknown fuzz target")?;
-        let source = request.source.as_ref().ok_or("missing source bundle")?;
-        let record = private::read_json(&source.join(original.name).join("manifest.json"))?;
-        let profile = Profile::from_record(&record["profile"])?;
-        let target = Target {
-            max_len: profile.maximum_input(original.name)?,
-            ..original
-        };
-        if record["schema_version"] != 1
-            || record["target"] != target.name
-            || record["identity"]["environment"] != identity
-            || record["limits"]["max_len"] != target.max_len
-        {
-            return Err("saved fuzz environment is stale or incompatible".into());
-        }
-        let limits = Limits::from_record(&record)?;
-        if request.operation == Operation::Replay
-            && !matches!(record["operation"].as_str(), Some("run" | "replay"))
-        {
-            return Err("campaign replay requires a run or replay bundle; use the recorded artifact for reproduce/tmin".into());
-        }
-        if request.operation == Operation::Promote {
-            corpus::promote(
-                &source.join(target.name).join("final-corpus"),
-                &bundle.path,
-                &record,
-                request
-                    .reviewed_hash
-                    .as_deref()
-                    .ok_or("missing review hash")?,
-                target.max_len,
-            )?;
-        } else {
-            build(&root, &preparation, deadline)?;
-            campaign(
-                &root,
-                bundle,
-                target,
-                &identity,
-                limits,
-                None,
-                Some((&source.join(target.name), &record)),
-                request,
-                profile,
-                deadline,
-            )?;
-        }
+        from_saved(&root, bundle, request, deadline, &preparation, &identity)?;
     }
     let verification = bundle.path.join("verification");
     private::directory(&verification)?;
@@ -572,6 +523,68 @@ fn execute(
             "schema_version": 1, "id": bundle.id, "state": "success", "operation": request.operation.name(), "identity": identity, "request": invocation,
         }),
     )
+}
+
+/// Runs an operation that starts from the saved campaign of one target:
+/// replay, minimize, promote, reproduce or tmin.
+fn from_saved(
+    root: &Path,
+    bundle: &Bundle,
+    request: &Request,
+    deadline: Deadline,
+    preparation: &Path,
+    identity: &Value,
+) -> Result<(), String> {
+    let original = *TARGETS
+        .iter()
+        .find(|target| Some(target.name) == request.target.as_deref())
+        .ok_or("unknown fuzz target")?;
+    let source = request.source.as_ref().ok_or("missing source bundle")?;
+    let record = private::read_json(&source.join(original.name).join("manifest.json"))?;
+    let profile = Profile::from_record(&record["profile"])?;
+    let target = Target {
+        max_len: profile.maximum_input(original.name)?,
+        ..original
+    };
+    if record["schema_version"] != 1
+        || record["target"] != target.name
+        || record["identity"]["environment"] != *identity
+        || record["limits"]["max_len"] != target.max_len
+    {
+        return Err("saved fuzz environment is stale or incompatible".into());
+    }
+    let limits = Limits::from_record(&record)?;
+    if request.operation == Operation::Replay
+        && !matches!(record["operation"].as_str(), Some("run" | "replay"))
+    {
+        return Err("campaign replay requires a run or replay bundle; use the recorded artifact for reproduce/tmin".into());
+    }
+    if request.operation == Operation::Promote {
+        return corpus::promote(
+            &source.join(target.name).join("final-corpus"),
+            &bundle.path,
+            &record,
+            request
+                .reviewed_hash
+                .as_deref()
+                .ok_or("missing review hash")?,
+            target.max_len,
+        );
+    }
+    build(root, preparation, deadline)?;
+    Campaign {
+        root,
+        bundle,
+        target,
+        environment: identity,
+        limits,
+        reviewed: None,
+        saved: Some((&source.join(target.name), &record)),
+        request,
+        profile,
+        deadline,
+    }
+    .run()
 }
 
 fn run_targets(
@@ -627,9 +640,19 @@ fn run_targets(
                     .as_ref()
                     .is_some_and(|value| value["target"] == target.name)
             });
-            let result = campaign(
-                root, bundle, target, identity, limits, imported, None, request, profile, deadline,
-            );
+            let result = Campaign {
+                root,
+                bundle,
+                target,
+                environment: identity,
+                limits,
+                reviewed: imported,
+                saved: None,
+                request,
+                profile,
+                deadline,
+            }
+            .run();
             if let Err(error) = &result {
                 failed = true;
                 let path = bundle.path.join(format!("{}-failure.txt", target.name));
@@ -677,7 +700,8 @@ fn captured(
     if outcome != Outcome::Success {
         return Err(format!("{label}: {}", outcome.name()));
     }
-    fs::read_to_string(directory.join("stdout.log")).map_err(|error| error.to_string())
+    fs::read_to_string(directory.join("stdout.log"))
+        .map_err(|error| format!("cannot read the output of {label}: {error}"))
 }
 
 pub(crate) fn observe_identity(
@@ -772,7 +796,7 @@ pub(crate) fn observe_identity(
         locks.insert(path, sha256_file(&root.join(path))?);
     }
     Ok(json!({
-        "revision": revision.trim(), "source_tree_sha256": sha256_bytes(&serde_json::to_vec(&sources).map_err(|error| error.to_string())?),
+        "revision": revision.trim(), "source_tree_sha256": sha256_bytes(&serde_json::to_vec(&sources).map_err(|error| format!("cannot encode the source inventory: {error}"))?),
         "locks": locks, "rules_sha256": sha256_file(&root.join("crates/rustleaks-core/default/gitleaks.toml"))?,
         "rustc": rustc, "rustc_binary_sha256": sha256_file(Path::new(compiler_path.trim()))?,
         "cargo": cargo, "cargo_fuzz": fuzz.trim(), "toolchain": FUZZ_TOOLCHAIN,
@@ -793,11 +817,12 @@ fn source_inventory<'a>(root: &Path, paths: &'a str) -> Result<BTreeMap<&'a str,
             return Err("invalid source inventory path".into());
         }
         let absolute = root.join(path_object);
-        let metadata = fs::symlink_metadata(&absolute).map_err(|error| error.to_string())?;
+        let metadata = fs::symlink_metadata(&absolute)
+            .map_err(|error| format!("cannot inspect a source file: {error}"))?;
         let hash = if metadata.file_type().is_symlink() {
             sha256_bytes(
                 fs::read_link(&absolute)
-                    .map_err(|error| error.to_string())?
+                    .map_err(|error| format!("cannot read a source link: {error}"))?
                     .as_os_str()
                     .as_encoded_bytes(),
             )
@@ -856,7 +881,8 @@ fn seed(
     let corpus = generated.join("corpus");
     match target.name {
         "go_regex" | "archive" => {
-            let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+            let executable = std::env::current_exe()
+                .map_err(|error| format!("cannot locate the xtask executable: {error}"))?;
             let executable = executable.to_str().ok_or("non-UTF-8 xtask path")?;
             let arguments = if target.name == "go_regex" {
                 vec![
@@ -918,80 +944,153 @@ fn seed(
     Ok(corpus)
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // One audited target lifecycle retains failures at every phase.
-fn campaign(
-    root: &Path,
-    bundle: &Bundle,
+/// One campaign of one target, in the folder of the target in the bundle.
+/// Each stage writes the target manifest again, so that it keeps the
+/// failure of any stage.
+struct Campaign<'a> {
+    root: &'a Path,
+    bundle: &'a Bundle,
     target: Target,
-    environment: &Value,
+    /// The identity that [`observe_identity`] recorded.
+    environment: &'a Value,
     limits: Limits,
-    reviewed: Option<&Path>,
-    saved: Option<(&Path, &Value)>,
-    request: &Request,
+    /// A reviewed corpus that a `run` imports.
+    reviewed: Option<&'a Path>,
+    /// The target folder and manifest of the saved campaign that the other
+    /// operations start from.
+    saved: Option<(&'a Path, &'a Value)>,
+    request: &'a Request,
     profile: Profile,
     deadline: Deadline,
-) -> Result<(), String> {
-    let directory = bundle.path.join(target.name);
-    private::directory(&directory)?;
-    private::json(
-        &directory.join("manifest.json"),
-        &json!({
-            "schema_version": 1, "target": target.name, "operation": request.operation.name(),
-            "environment": environment, "outcome": "preparing",
-            "limits": {"runs": limits.runs, "seconds": limits.seconds, "seed": limits.seed},
-        }),
-    )?;
-    let seeds = seed(root, &directory, target, profile, deadline)?;
-    let dictionary = target
-        .directory(root)
-        .join("dictionaries")
-        .join(format!("{}.dict", target.name));
-    let identity = json!({"environment": environment, "target": target.name, "features": target.features,
-        "manifest_sha256": sha256_file(&target.directory(root).join("Cargo.toml"))?,
-        "dictionary_sha256": sha256_file(&dictionary)?, "seeds": corpus::inventory(&seeds, target.max_len)?, "max_len": target.max_len,
-        "profile": profile.record()});
-    if let Some((_, record)) = saved
-        && record["identity"] != identity
-    {
-        return Err("saved fuzz target provenance is stale or incompatible".into());
+}
+
+impl Campaign<'_> {
+    fn run(&self) -> Result<(), String> {
+        let directory = self.directory();
+        private::directory(&directory)?;
+        private::json(
+            &directory.join("manifest.json"),
+            &json!({
+                "schema_version": 1, "target": self.target.name, "operation": self.request.operation.name(),
+                "environment": self.environment, "outcome": "preparing",
+                "limits": {"runs": self.limits.runs, "seconds": self.limits.seconds, "seed": self.limits.seed},
+            }),
+        )?;
+        let (seeds, identity) = self.seeded_identity()?;
+        let initial_inventory = self.initial_corpus(&seeds, &identity)?;
+        let inputs = self.inputs()?;
+        let arguments = arguments(
+            self.root,
+            self.target,
+            &directory,
+            &inputs,
+            self.limits,
+            self.request.operation,
+            self.host()?,
+        );
+        let mut record = self.running_record(&identity, &arguments, initial_inventory)?;
+        let outcome = self.fuzz(&mut record, &arguments)?;
+        self.record_results(&mut record, outcome)?;
+        self.result(&record, outcome)
     }
-    let initial = directory.join("initial-corpus");
-    let working = directory.join("corpus");
-    let artifacts = directory.join("artifacts");
-    for path in [&initial, &working, &artifacts] {
-        private::directory(path)?;
+
+    fn directory(&self) -> PathBuf {
+        self.bundle.path.join(self.target.name)
     }
-    if let Some((source, record)) = saved {
-        let (name, inventory) = if request.operation == Operation::Minimize {
-            if record["outcome"] != "success" {
-                return Err("corpus minimization requires a successful campaign".into());
-            }
-            ("final-corpus", &record["final_corpus"])
-        } else {
-            ("initial-corpus", &record["initial_corpus"])
-        };
-        corpus::verify(&source.join(name), inventory, target.max_len)?;
-        corpus::copy(&source.join(name), &initial, target.max_len)?;
-    } else {
-        corpus::copy(&seeds, &initial, target.max_len)?;
-        if let Some(reviewed) = reviewed {
-            corpus::import(reviewed, &initial, &identity, target.name, target.max_len)?;
+
+    fn dictionary(&self) -> PathBuf {
+        self.target
+            .directory(self.root)
+            .join("dictionaries")
+            .join(format!("{}.dict", self.target.name))
+    }
+
+    fn binary_root(&self) -> PathBuf {
+        self.root.join("target/private-fuzz-build")
+    }
+
+    fn host(&self) -> Result<&str, String> {
+        self.environment["host"]
+            .as_str()
+            .ok_or_else(|| "missing fuzz host".to_owned())
+    }
+
+    /// Writes the seeds and returns them with the target identity, which a
+    /// saved campaign must match.
+    fn seeded_identity(&self) -> Result<(PathBuf, Value), String> {
+        let target = self.target;
+        let seeds = seed(
+            self.root,
+            &self.directory(),
+            target,
+            self.profile,
+            self.deadline,
+        )?;
+        let identity = json!({"environment": self.environment, "target": target.name, "features": target.features,
+            "manifest_sha256": sha256_file(&target.directory(self.root).join("Cargo.toml"))?,
+            "dictionary_sha256": sha256_file(&self.dictionary())?, "seeds": corpus::inventory(&seeds, target.max_len)?, "max_len": target.max_len,
+            "profile": self.profile.record()});
+        if let Some((_, record)) = self.saved
+            && record["identity"] != identity
+        {
+            return Err("saved fuzz target provenance is stale or incompatible".into());
         }
+        Ok((seeds, identity))
     }
-    let initial_inventory = corpus::inventory(&initial, target.max_len)?;
-    if request.operation != Operation::Minimize {
-        corpus::copy(&initial, &working, target.max_len)?;
+
+    /// Fills the initial corpus from the saved campaign, or from the seeds
+    /// and the reviewed corpus, copies it to the working corpus unless the
+    /// operation minimizes it, copies the dictionary, and returns the
+    /// inventory of the initial corpus.
+    fn initial_corpus(&self, seeds: &Path, identity: &Value) -> Result<Value, String> {
+        let directory = self.directory();
+        let max_len = self.target.max_len;
+        let initial = directory.join("initial-corpus");
+        let working = directory.join("corpus");
+        for path in [&initial, &working, &directory.join("artifacts")] {
+            private::directory(path)?;
+        }
+        if let Some((source, record)) = self.saved {
+            let (name, inventory) = if self.request.operation == Operation::Minimize {
+                if record["outcome"] != "success" {
+                    return Err("corpus minimization requires a successful campaign".into());
+                }
+                ("final-corpus", &record["final_corpus"])
+            } else {
+                ("initial-corpus", &record["initial_corpus"])
+            };
+            corpus::verify(&source.join(name), inventory, max_len)?;
+            corpus::copy(&source.join(name), &initial, max_len)?;
+        } else {
+            corpus::copy(seeds, &initial, max_len)?;
+            if let Some(reviewed) = self.reviewed {
+                corpus::import(reviewed, &initial, identity, self.target.name, max_len)?;
+            }
+        }
+        let initial_inventory = corpus::inventory(&initial, max_len)?;
+        if self.request.operation != Operation::Minimize {
+            corpus::copy(&initial, &working, max_len)?;
+        }
+        private::write(
+            &directory.join("dictionary.dict"),
+            &fs::read(self.dictionary())
+                .map_err(|error| format!("cannot read the fuzz dictionary: {error}"))?,
+        )?;
+        Ok(initial_inventory)
     }
-    private::write(
-        &directory.join("dictionary.dict"),
-        &fs::read(&dictionary).map_err(|error| error.to_string())?,
-    )?;
-    let mut inputs = vec![working.clone()];
-    if request.operation == Operation::Minimize {
-        inputs.push(initial.clone());
-    }
-    if let Some(hash) = &request.artifact {
-        let (source, record) = saved.ok_or("missing artifact source")?;
+
+    /// The inputs of libFuzzer: the working corpus, with the initial corpus
+    /// to minimize it, or the saved artifact to reproduce or minimize.
+    fn inputs(&self) -> Result<Vec<PathBuf>, String> {
+        let directory = self.directory();
+        let Some(hash) = &self.request.artifact else {
+            let mut inputs = vec![directory.join("corpus")];
+            if self.request.operation == Operation::Minimize {
+                inputs.push(directory.join("initial-corpus"));
+            }
+            return Ok(inputs);
+        };
+        let (source, record) = self.saved.ok_or("missing artifact source")?;
         let files = record["artifacts"]["files"]
             .as_object()
             .ok_or("missing artifact inventory")?;
@@ -1002,118 +1101,152 @@ fn campaign(
         corpus::verify(
             &source.join("artifacts"),
             &record["artifacts"],
-            target.max_len,
+            self.target.max_len,
         )?;
         let input = directory.join("reproducer");
         private::write(
             &input,
-            &fs::read(source.join("artifacts").join(name)).map_err(|error| error.to_string())?,
+            &fs::read(source.join("artifacts").join(name))
+                .map_err(|error| format!("cannot read the saved artifact: {error}"))?,
         )?;
-        inputs = vec![input];
+        Ok(vec![input])
     }
-    let arguments = arguments(
-        root,
-        target,
-        &directory,
-        &inputs,
-        limits,
-        request.operation,
-        environment["host"].as_str().ok_or("missing fuzz host")?,
-    );
-    let mut record = json!({"schema_version": 1, "target": target.name, "operation": request.operation.name(), "profile": profile.record(),
-        "identity": identity, "limits": {"runs": limits.runs, "seconds": limits.seconds, "seed": limits.seed,
-            "timeout_seconds": 5, "rss_limit_mb": 2048, "max_len": target.max_len, "log_bytes": process::LOG_LIMIT},
-        "program": "cargo", "arguments": arguments, "initial_corpus": initial_inventory,
-        "outcome": "running", "source_artifact_sha256": request.artifact,
-    });
-    record["cache_key_sha256"] = json!(sha256_bytes(&serde_json::to_vec(&json!({
-        "identity": record["identity"], "initial_corpus": record["initial_corpus"], "limits": record["limits"],
-    })).map_err(|error| error.to_string())?));
-    private::json(&directory.join("manifest.json"), &record)?;
-    let logs = directory.join("logs");
-    private::directory(&logs)?;
-    let mut command = process::command(root, "cargo", &arguments);
-    let binary_root = root.join("target/private-fuzz-build");
-    command.env("CARGO_TARGET_DIR", &binary_root);
-    command.env("RUSTLEAKS_FUZZ_PROFILE", profile.name());
-    let (timeout, supervisor) = deadline.supervisor(Duration::from_secs(limits.seconds + 120));
-    record["supervisor"] = supervisor;
-    if timeout.is_zero() {
-        record["outcome"] = json!("not-started-deadline");
+
+    /// Writes and returns the manifest of the campaign before it runs, with
+    /// the cache key of its identity, initial corpus and limits.
+    fn running_record(
+        &self,
+        identity: &Value,
+        arguments: &[String],
+        initial_inventory: Value,
+    ) -> Result<Value, String> {
+        let (target, limits) = (self.target, self.limits);
+        let mut record = json!({"schema_version": 1, "target": target.name, "operation": self.request.operation.name(), "profile": self.profile.record(),
+            "identity": identity, "limits": {"runs": limits.runs, "seconds": limits.seconds, "seed": limits.seed,
+                "timeout_seconds": 5, "rss_limit_mb": 2048, "max_len": target.max_len, "log_bytes": process::LOG_LIMIT},
+            "program": "cargo", "arguments": arguments, "initial_corpus": initial_inventory,
+            "outcome": "running", "source_artifact_sha256": self.request.artifact,
+        });
+        record["cache_key_sha256"] = json!(sha256_bytes(&serde_json::to_vec(&json!({
+            "identity": record["identity"], "initial_corpus": record["initial_corpus"], "limits": record["limits"],
+        })).map_err(|error| format!("cannot encode the cache key: {error}"))?));
+        private::json(&self.directory().join("manifest.json"), &record)?;
+        Ok(record)
     }
-    private::json(&directory.join("manifest.json"), &record)?;
-    if timeout.is_zero() {
-        return Err("whole-run deadline exhausted".into());
-    }
-    let outcome = process::run_monitored(&mut command, &logs, timeout, process::LOG_LIMIT, || {
-        let result = corpus::check_bounds(&working, target.max_len)
-            .and_then(|()| corpus::check_bounds(&artifacts, target.max_len));
-        if let Err(error) = &result
-            && !directory.join("monitor-failure.txt").exists()
-        {
-            private::write(&directory.join("monitor-failure.txt"), error.as_bytes())?;
+
+    /// Runs cargo fuzz with `arguments` within the deadline while a monitor
+    /// keeps the corpus and the artifacts in bounds, and records how it
+    /// ended.
+    fn fuzz(&self, record: &mut Value, arguments: &[String]) -> Result<Outcome, String> {
+        let directory = self.directory();
+        let logs = directory.join("logs");
+        private::directory(&logs)?;
+        let mut command = process::command(self.root, "cargo", arguments);
+        command.env("CARGO_TARGET_DIR", self.binary_root());
+        command.env("RUSTLEAKS_FUZZ_PROFILE", self.profile.name());
+        let (timeout, supervisor) = self
+            .deadline
+            .supervisor(Duration::from_secs(self.limits.seconds + 120));
+        record["supervisor"] = supervisor;
+        if timeout.is_zero() {
+            record["outcome"] = json!("not-started-deadline");
         }
-        result
-    })?;
-    record["outcome"] = json!(outcome.name());
-    if directory.join("monitor-failure.txt").is_file() {
-        record["monitor_failure_sha256"] =
-            json!(sha256_file(&directory.join("monitor-failure.txt"))?);
+        private::json(&directory.join("manifest.json"), record)?;
+        if timeout.is_zero() {
+            return Err("whole-run deadline exhausted".into());
+        }
+        let working = directory.join("corpus");
+        let artifacts = directory.join("artifacts");
+        let max_len = self.target.max_len;
+        let outcome =
+            process::run_monitored(&mut command, &logs, timeout, process::LOG_LIMIT, || {
+                let result = corpus::check_bounds(&working, max_len)
+                    .and_then(|()| corpus::check_bounds(&artifacts, max_len));
+                if let Err(error) = &result
+                    && !directory.join("monitor-failure.txt").exists()
+                {
+                    private::write(&directory.join("monitor-failure.txt"), error.as_bytes())?;
+                }
+                result
+            })?;
+        record["outcome"] = json!(outcome.name());
+        if directory.join("monitor-failure.txt").is_file() {
+            record["monitor_failure_sha256"] =
+                json!(sha256_file(&directory.join("monitor-failure.txt"))?);
+        }
+        // Persist termination first. A malformed/oversized artifact must not hide
+        // the original failure or cause the bundle to be discarded.
+        private::json(&directory.join("manifest.json"), record)?;
+        Ok(outcome)
     }
-    // Persist termination first. A malformed/oversized artifact must not hide
-    // the original failure or cause the bundle to be discarded.
-    private::json(&directory.join("manifest.json"), &record)?;
-    record["artifacts"] = corpus::inventory(&artifacts, target.max_len)?;
-    let final_corpus = directory.join("final-corpus");
-    private::directory(&final_corpus)?;
-    record["final_corpus"] = corpus::copy(&working, &final_corpus, target.max_len)?;
-    record["stdout_sha256"] = json!(sha256_file(&logs.join("stdout.log"))?);
-    record["stderr_sha256"] = json!(sha256_file(&logs.join("stderr.log"))?);
-    record["feedback"] = feedback(&String::from_utf8_lossy(
-        &fs::read(logs.join("stderr.log")).map_err(|error| error.to_string())?,
-    ));
-    record["classification"] = json!(classify(outcome, &record["artifacts"]));
-    let binary = binary_root
-        .join(environment["host"].as_str().ok_or("missing fuzz host")?)
-        .join("release")
-        .join(target.name);
-    record["binary_sha256"] = if binary.is_file() {
-        json!(sha256_file(&binary)?)
-    } else {
-        Value::Null
-    };
-    record["cargo_target_dir"] = json!(binary_root);
-    if let Some((_, previous)) = saved
-        && !previous["binary_sha256"].is_null()
-    {
-        record["binary_matches_source_bundle"] =
-            json!(record["binary_sha256"] == previous["binary_sha256"]);
-    }
-    private::json(&directory.join("manifest.json"), &record)?;
-    println!(
-        "fuzz: target {}; {}; corpus files {}; artifacts {}; bundle {}",
-        target.name,
-        outcome.name(),
-        record["final_corpus"]["files"]
-            .as_object()
-            .map_or(0, serde_json::Map::len),
-        record["artifacts"]["files"]
-            .as_object()
-            .map_or(0, serde_json::Map::len),
-        bundle.id
-    );
-    if outcome != Outcome::Success {
-        return Err(format!("target {}: {}", target.name, outcome.name()));
-    }
-    if record["binary_sha256"].is_null() {
-        return Err("successful fuzz run omitted its compiled binary identity".into());
-    }
-    if record["binary_matches_source_bundle"] == false {
-        return Err(
-            "replayed fuzz binary differs from the saved binary; reproduction is not exact".into(),
+
+    /// Records the artifacts, the final corpus, the logs, the feedback, the
+    /// classification and the compiled binary, and prints the summary.
+    fn record_results(&self, record: &mut Value, outcome: Outcome) -> Result<(), String> {
+        let directory = self.directory();
+        let max_len = self.target.max_len;
+        let logs = directory.join("logs");
+        record["artifacts"] = corpus::inventory(&directory.join("artifacts"), max_len)?;
+        let final_corpus = directory.join("final-corpus");
+        private::directory(&final_corpus)?;
+        record["final_corpus"] = corpus::copy(&directory.join("corpus"), &final_corpus, max_len)?;
+        record["stdout_sha256"] = json!(sha256_file(&logs.join("stdout.log"))?);
+        record["stderr_sha256"] = json!(sha256_file(&logs.join("stderr.log"))?);
+        record["feedback"] = feedback(&String::from_utf8_lossy(
+            &fs::read(logs.join("stderr.log"))
+                .map_err(|error| format!("cannot read the fuzz log: {error}"))?,
+        ));
+        record["classification"] = json!(classify(outcome, &record["artifacts"]));
+        let binary = self
+            .binary_root()
+            .join(self.host()?)
+            .join("release")
+            .join(self.target.name);
+        record["binary_sha256"] = if binary.is_file() {
+            json!(sha256_file(&binary)?)
+        } else {
+            Value::Null
+        };
+        record["cargo_target_dir"] = json!(self.binary_root());
+        if let Some((_, previous)) = self.saved
+            && !previous["binary_sha256"].is_null()
+        {
+            record["binary_matches_source_bundle"] =
+                json!(record["binary_sha256"] == previous["binary_sha256"]);
+        }
+        private::json(&directory.join("manifest.json"), record)?;
+        println!(
+            "fuzz: target {}; {}; corpus files {}; artifacts {}; bundle {}",
+            self.target.name,
+            outcome.name(),
+            record["final_corpus"]["files"]
+                .as_object()
+                .map_or(0, serde_json::Map::len),
+            record["artifacts"]["files"]
+                .as_object()
+                .map_or(0, serde_json::Map::len),
+            self.bundle.id
         );
+        Ok(())
     }
-    Ok(())
+
+    /// A campaign passes when libFuzzer succeeded, the compiled binary is
+    /// known, and a replay ran the saved binary.
+    fn result(&self, record: &Value, outcome: Outcome) -> Result<(), String> {
+        if outcome != Outcome::Success {
+            return Err(format!("target {}: {}", self.target.name, outcome.name()));
+        }
+        if record["binary_sha256"].is_null() {
+            return Err("successful fuzz run omitted its compiled binary identity".into());
+        }
+        if record["binary_matches_source_bundle"] == false {
+            return Err(
+                "replayed fuzz binary differs from the saved binary; reproduction is not exact"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
 }
 
 fn arguments(

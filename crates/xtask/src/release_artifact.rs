@@ -1,7 +1,6 @@
 //! Deterministic release bundles, target SBOMs, and dry-run provenance.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufReader, Read, Seek};
 use std::path::Path;
@@ -26,11 +25,14 @@ pub(crate) use corresponding_source::input_urls as source_input_urls;
 pub(crate) use notices::LOAD_INPUTS as NOTICE_LOAD_INPUTS;
 
 const REPOSITORY: &str = "https://github.com/joshgarnett/rustleaks";
-const BAZEL_VERSION: &str = "9.2.0";
-const RULES_RUST_VERSION: &str = "0.72.0";
 const BAZEL_RUST_VERSION: &str = "1.97.1";
 const MAX_NATIVE_BINARY_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_NATIVE_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
+/// The largest file that `SHA256SUMS` may list: a compressed archive of
+/// [`MAX_NATIVE_ARCHIVE_BYTES`] with room for its compression overhead.
+const MAX_RELEASE_FILE_BYTES: u64 = MAX_NATIVE_ARCHIVE_BYTES + 4 * 1024 * 1024;
+/// The size limit of `SHA256SUMS`.
+const MAX_CHECKSUMS_BYTES: u64 = 4096;
 const MAX_RELEASE_METADATA_BYTES: u64 = 8 * 1024 * 1024;
 
 const TARGETS: &[(&str, &str)] = &[
@@ -66,6 +68,7 @@ struct VerifiedBundle {
 struct ReleaseEvidence<'a> {
     target: &'a str,
     bazel_config: &'a str,
+    versions: &'a BuildVersions,
     commit: &'a str,
     artifact_name: &'a str,
     artifact_sha256: &'a str,
@@ -189,15 +192,17 @@ pub(crate) const COMMANDS: &[(&str, &str, crate::Subcommand)] = &[
             };
             Some(prepare(
                 root,
-                Path::new(binary),
-                Path::new(bazel_output_root),
-                target,
-                commit,
-                Path::new(proof),
-                Path::new(output),
-                glibc,
-                source_proof,
-                None,
+                &PrepareInputs {
+                    binary: Path::new(binary),
+                    bazel_output_root: Path::new(bazel_output_root),
+                    target,
+                    commit,
+                    proof: Path::new(proof),
+                    output: Path::new(output),
+                    glibc,
+                    source_proof,
+                    windows_evidence: None,
+                },
             ))
         },
     ),
@@ -220,15 +225,17 @@ pub(crate) const COMMANDS: &[(&str, &str, crate::Subcommand)] = &[
             };
             Some(prepare(
                 root,
-                Path::new(binary),
-                Path::new(bazel_output_root),
-                target,
-                commit,
-                Path::new(proof),
-                Path::new(output),
-                "none",
-                None,
-                Some((Path::new(map), Path::new(trace))),
+                &PrepareInputs {
+                    binary: Path::new(binary),
+                    bazel_output_root: Path::new(bazel_output_root),
+                    target,
+                    commit,
+                    proof: Path::new(proof),
+                    output: Path::new(output),
+                    glibc: "none",
+                    source_proof: None,
+                    windows_evidence: Some((Path::new(map), Path::new(trace))),
+                },
             ))
         },
     ),
@@ -237,6 +244,12 @@ pub(crate) const COMMANDS: &[(&str, &str, crate::Subcommand)] = &[
             return None;
         };
         Some(package_input(root, Path::new(bundle), Path::new(output)))
+    }),
+    ("package-contents", "BUNDLE OUTPUT", |root, arguments| {
+        let [bundle, output] = arguments else {
+            return None;
+        };
+        Some(package_contents(root, Path::new(bundle), Path::new(output)))
     }),
     ("add-packages", "BUNDLE DEB RPM", |root, arguments| {
         let [bundle, deb, rpm] = arguments else {
@@ -406,162 +419,77 @@ fn compare(left: &Path, right: &Path, proof: &Path) -> Result<(), String> {
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // Keep bundle generation as one fail-closed transaction.
-fn prepare(
-    root: &Path,
-    binary: &Path,
-    bazel_output_root: &Path,
-    target: &str,
-    commit: &str,
-    proof: &Path,
-    output: &Path,
-    glibc: &str,
-    source_proof: Option<&Path>,
-    windows_evidence: Option<(&Path, &Path)>,
-) -> Result<(), String> {
+/// The inputs of `prepare`: a release binary, its build, and the evidence
+/// that binds it.
+struct PrepareInputs<'a> {
+    binary: &'a Path,
+    bazel_output_root: &'a Path,
+    target: &'a str,
+    commit: &'a str,
+    /// The reproducibility proof that `compare` wrote.
+    proof: &'a Path,
+    output: &'a Path,
+    /// The newest glibc symbol version that a GNU binary needs, or `none`.
+    glibc: &'a str,
+    /// The corresponding-source relink proof, which a GNU bundle requires.
+    source_proof: Option<&'a Path>,
+    /// The linker map and library search trace, which a Windows bundle
+    /// requires.
+    windows_evidence: Option<(&'a Path, &'a Path)>,
+}
+
+/// Writes a release bundle without Linux packages and verifies it. Bundle
+/// generation is one fail-closed transaction: any failed check stops it.
+fn prepare(root: &Path, inputs: &PrepareInputs<'_>) -> Result<(), String> {
+    let (target, commit, output) = (inputs.target, inputs.commit, inputs.output);
     let bazel_config = target_config(target)?;
     validate_commit(commit)?;
-    validate_glibc(target, glibc)?;
-    validate_binary_size(
-        fs::metadata(binary)
-            .map_err(|error| format!("cannot inspect release binary: {error}"))?
-            .len(),
-    )?;
-    let binary_bytes = fs::read(binary)
-        .map_err(|error| format!("cannot read release binary {}: {error}", binary.display()))?;
-    executable::validate(target, &binary_bytes)?;
-    let binary_sha256 = sha256_bytes(&binary_bytes);
-    validate_reproducibility_proof(proof, &binary_sha256, binary_bytes.len())?;
-    let graph_text = bazel_graph(root, bazel_output_root, bazel_config)?;
+    validate_glibc(target, inputs.glibc)?;
+    let binary = release_binary(inputs)?;
+    let binary_sha256 = sha256_bytes(&binary);
+    validate_reproducibility_proof(inputs.proof, &binary_sha256, binary.len())?;
+    let graph_text = bazel_graph(root, inputs.bazel_output_root, bazel_config)?;
     let metadata = cargo_metadata(root, target)?;
     let graph = CargoGraph::from_metadata(&metadata)?;
     graph.reconcile_bazel(&graph_text)?;
-    validate_workspace_versions(root)?;
-    let mut notices = notices::load(root, target, Some(commit))?;
-    notices::reconcile_graph(&notices, &graph)?;
-    notices::reconcile_package_documents(root, commit, &notices, &graph)?;
-    let runtime_evidence = match (target.ends_with("windows-msvc"), windows_evidence) {
-        (true, Some((map, trace))) => Some(runtime_inputs::collect(root, bazel_output_root, target, commit, &binary_sha256, &notices, map, trace)?),
-        (false, None) => None,
-        _ => return Err("Windows preparation requires the actual configured action and native linker map/trace evidence".into()),
-    };
-    bind_runtime_evidence(&mut notices, runtime_evidence.as_ref())?;
+    let versions = workspace_versions(root)?;
+    let (mut notices, runtime_evidence) = release_notices(root, inputs, &graph, &binary_sha256)?;
 
     prepare_output_directory(output)?;
-    let source = if target.ends_with("linux-gnu") {
-        let cache = bazel_repository_cache(root, bazel_output_root, bazel_config)?;
-        Some(corresponding_source::prepare(root, &cache, commit, output)?)
-    } else {
-        None
-    };
-    let source_relink = match (&source, source_proof) {
-        (Some(source), Some(proof)) => {
-            corresponding_source::validate_relink_proof(
-                proof,
-                source,
-                target,
-                commit,
-                &binary_sha256,
-            )?;
-            fs::copy(proof, output.join("source-relink.json"))
-                .map_err(|error| format!("cannot retain source relink proof: {error}"))?;
-            Some(json!({"file":"source-relink.json","sha256":sha256_file(proof)?}))
-        }
-        (None, None) => None,
-        _ => return Err(
-            "GNU releases require a corresponding-source relink proof; other targets must omit it"
-                .into(),
-        ),
-    };
+    let (source, source_relink) = prepare_source(root, inputs, bazel_config, &binary_sha256)?;
     bind_corresponding_source(&mut notices, source.as_ref(), source_relink.as_ref())?;
 
     let stem = format!("rustleaks-{RELEASE_VERSION}-{target}");
-    let archive_name = format!("{stem}.tar.gz");
-    let binary_name = if target.contains("windows") {
-        "rustleaks.exe"
-    } else {
-        "rustleaks"
-    };
-    let archive = output.join(&archive_name);
-    let mut archive_files = archive_documents(root, commit, &notices)?;
-    archive_files.insert(
-        binary_name.into(),
-        (
-            binary_bytes.clone(),
-            if target.contains("windows") {
-                0o644
-            } else {
-                0o755
-            },
-        ),
-    );
-    write_archive(&archive, &stem, &archive_files)?;
-    let archive_sha256 = sha256_file(&archive)?;
-    let sbom_name = format!("{stem}.cdx.json");
-    let sbom_path = output.join(&sbom_name);
+    let (archive_name, archive_sha256) =
+        write_release_archive(root, inputs, &stem, &notices, &binary)?;
     let lock_digests = lock_digests(root, commit)?;
-    let package_checksums = cargo_lock_checksums(root)?;
     let evidence = ReleaseEvidence {
         target,
         bazel_config,
+        versions: &versions,
         commit,
         artifact_name: &archive_name,
         artifact_sha256: &archive_sha256,
         binary_sha256: &binary_sha256,
         lock_digests: &lock_digests,
     };
-    let sbom = graph.cyclonedx(&evidence, &package_checksums)?;
-    write_json(&sbom_path, &sbom)?;
-    let sbom_sha256 = sha256_file(&sbom_path)?;
-
+    let sbom_name = format!("{stem}.cdx.json");
+    let sbom_sha256 = write_json_sha256(
+        &output.join(&sbom_name),
+        &graph.cyclonedx(&evidence, &cargo_lock_checksums(root)?)?,
+    )?;
     let provenance_name = format!("{stem}.provenance.json");
-    let provenance_path = output.join(&provenance_name);
-    let mut provenance = provenance(&evidence, &sbom_name, &sbom_sha256);
-    if let Some(source) = &source {
-        provenance["predicate"]["runDetails"]["byproducts"]
-            .as_array_mut()
-            .ok_or("provenance byproducts are missing")?
-            .push(json!({"name": source["file"], "digest":{"sha256":source["sha256"]}}));
+    let mut byproducts = vec![(sbom_name.as_str(), sbom_sha256.as_str())];
+    for record in [&source, &source_relink].into_iter().flatten() {
+        byproducts.push(record_file(record)?);
     }
-    if let Some(proof) = &source_relink {
-        provenance["predicate"]["runDetails"]["byproducts"]
-            .as_array_mut()
-            .ok_or("provenance byproducts are missing")?
-            .push(json!({"name": proof["file"], "digest":{"sha256":proof["sha256"]}}));
-    }
-    write_json(&provenance_path, &provenance)?;
-    let provenance_sha256 = sha256_file(&provenance_path)?;
+    let provenance_sha256 = write_json_sha256(
+        &output.join(&provenance_name),
+        &provenance(&evidence, &byproducts),
+    )?;
 
-    fs::copy(proof, output.join("reproducibility.json")).map_err(|error| {
-        format!(
-            "cannot copy reproducibility proof {}: {error}",
-            proof.display()
-        )
-    })?;
-    let mut sums = format!(
-        "{archive_sha256}  {archive_name}\n{sbom_sha256}  {sbom_name}\n{provenance_sha256}  {provenance_name}\n"
-    );
-    if let Some(source) = &source {
-        writeln!(
-            sums,
-            "{}  {}",
-            required_pointer(source, "/sha256")?,
-            required_pointer(source, "/file")?
-        )
-        .expect("writing to a String cannot fail");
-    }
-    if let Some(proof) = &source_relink {
-        writeln!(
-            sums,
-            "{}  {}",
-            required_pointer(proof, "/sha256")?,
-            required_pointer(proof, "/file")?
-        )
-        .expect("writing to a String cannot fail");
-    }
-    fs::write(output.join("SHA256SUMS"), sums)
-        .map_err(|error| format!("cannot write release checksums: {error}"))?;
-
+    fs::copy(inputs.proof, output.join("reproducibility.json"))
+        .map_err(|error| format!("cannot copy proof {}: {error}", inputs.proof.display()))?;
     let manifest = json!({
         "schemaVersion": 1,
         "release": {
@@ -573,9 +501,9 @@ fn prepare(
         "build": {
             "target": target,
             "bazelConfig": bazel_config,
-            "bazelVersion": read_trimmed(&root.join(".bazelversion"))?,
+            "bazelVersion": versions.bazel,
             "rustVersion": BAZEL_RUST_VERSION,
-            "rulesRustVersion": RULES_RUST_VERSION,
+            "rulesRustVersion": versions.rules_rust,
             "features": ["archives"],
             "lockfiles": lock_digests,
         },
@@ -583,9 +511,9 @@ fn prepare(
             "file": archive_name,
             "sha256": archive_sha256,
             "binarySha256": binary_sha256,
-            "binarySize": binary_bytes.len(),
+            "binarySize": binary.len(),
             "reproducible": true,
-            "glibcMinimum": if glibc == "none" { Value::Null } else { Value::String(glibc.to_owned()) },
+            "glibcMinimum": if inputs.glibc == "none" { Value::Null } else { Value::String(inputs.glibc.to_owned()) },
         },
         "notices": notice_manifest(&notices)?,
         "correspondingSource": source,
@@ -606,10 +534,172 @@ fn prepare(
             "signed": false,
         },
     });
+    fs::write(
+        output.join("SHA256SUMS"),
+        checksums(&bundle_entries(&manifest, &[])?),
+    )
+    .map_err(|error| format!("cannot write release checksums: {error}"))?;
     write_json(&output.join("manifest.json"), &manifest)?;
     verify(root, output, LinuxPackages::MayBePending)?;
     println!("prepared and verified non-publishing release bundle {archive_name}");
     Ok(())
+}
+
+/// Loads the notices of the release and reconciles them with the Cargo
+/// graph. Binds the runtime input evidence of a Windows build into them, and
+/// returns it too.
+fn release_notices(
+    root: &Path,
+    inputs: &PrepareInputs<'_>,
+    graph: &CargoGraph<'_>,
+    binary_sha256: &str,
+) -> Result<(notices::Bundle, Option<Value>), String> {
+    let (target, commit) = (inputs.target, inputs.commit);
+    let mut notices = notices::load(root, target, Some(commit))?;
+    notices::reconcile_graph(&notices, graph)?;
+    notices::reconcile_package_documents(root, commit, &notices, graph)?;
+    let runtime_evidence = match (target.ends_with("windows-msvc"), inputs.windows_evidence) {
+        (true, Some((map, trace))) => Some(runtime_inputs::collect(root, inputs.bazel_output_root, target, commit, binary_sha256, &notices, map, trace)?),
+        (false, None) => None,
+        _ => return Err("Windows preparation requires the actual configured action and native linker map/trace evidence".into()),
+    };
+    bind_runtime_evidence(&mut notices, runtime_evidence.as_ref())?;
+    Ok((notices, runtime_evidence))
+}
+
+/// Writes the release archive, `stem.tar.gz`: the notice documents and the
+/// binary under `stem/`. Returns its name and SHA-256.
+fn write_release_archive(
+    root: &Path,
+    inputs: &PrepareInputs<'_>,
+    stem: &str,
+    notices: &notices::Bundle,
+    binary: &[u8],
+) -> Result<(String, String), String> {
+    let name = format!("{stem}.tar.gz");
+    let archive = inputs.output.join(&name);
+    let mut files = archive_documents(root, inputs.commit, notices)?;
+    let (binary_name, binary_mode) = binary_member(inputs.target);
+    files.insert(binary_name.into(), (binary.to_vec(), binary_mode));
+    write_archive(&archive, stem, &files)?;
+    Ok((name, sha256_file(&archive)?))
+}
+
+/// Reads the release binary of `prepare` and checks its size and linking.
+fn release_binary(inputs: &PrepareInputs<'_>) -> Result<Vec<u8>, String> {
+    validate_binary_size(
+        fs::metadata(inputs.binary)
+            .map_err(|error| format!("cannot inspect release binary: {error}"))?
+            .len(),
+    )?;
+    let bytes = fs::read(inputs.binary).map_err(|error| {
+        format!(
+            "cannot read release binary {}: {error}",
+            inputs.binary.display()
+        )
+    })?;
+    executable::validate(inputs.target, &bytes)?;
+    Ok(bytes)
+}
+
+/// Writes the corresponding source of a GNU bundle and keeps its relink
+/// proof, and returns the manifest records of both. Other bundles have
+/// neither.
+fn prepare_source(
+    root: &Path,
+    inputs: &PrepareInputs<'_>,
+    bazel_config: &str,
+    binary_sha256: &str,
+) -> Result<(Option<Value>, Option<Value>), String> {
+    let source = if inputs.target.ends_with("linux-gnu") {
+        let cache = bazel_repository_cache(root, inputs.bazel_output_root, bazel_config)?;
+        Some(corresponding_source::prepare(
+            root,
+            &cache,
+            inputs.commit,
+            inputs.output,
+        )?)
+    } else {
+        None
+    };
+    let source_relink = match (&source, inputs.source_proof) {
+        (Some(source), Some(proof)) => {
+            corresponding_source::validate_relink_proof(
+                proof,
+                source,
+                inputs.target,
+                inputs.commit,
+                binary_sha256,
+            )?;
+            fs::copy(proof, inputs.output.join("source-relink.json"))
+                .map_err(|error| format!("cannot retain source relink proof: {error}"))?;
+            Some(json!({"file":"source-relink.json","sha256":sha256_file(proof)?}))
+        }
+        (None, None) => None,
+        _ => return Err(
+            "GNU releases require a corresponding-source relink proof; other targets must omit it"
+                .into(),
+        ),
+    };
+    Ok((source, source_relink))
+}
+
+/// The name and mode of the executable in the release archive of `target`.
+fn binary_member(target: &str) -> (&'static str, u32) {
+    if target.contains("windows") {
+        ("rustleaks.exe", 0o644)
+    } else {
+        ("rustleaks", 0o755)
+    }
+}
+
+/// The files that `SHA256SUMS` lists, in its order, with their SHA-256: the
+/// archive, SBOM and provenance that the manifest binds, the corresponding
+/// source and relink proof of a GNU bundle, and then `packages`.
+fn bundle_entries(
+    manifest: &Value,
+    packages: &[(String, String)],
+) -> Result<Vec<(String, String)>, String> {
+    let mut entries = Vec::new();
+    for (record, optional) in [
+        ("artifact", false),
+        ("sbom", false),
+        ("provenance", false),
+        ("correspondingSource", true),
+        ("sourceRelink", true),
+    ] {
+        if optional && manifest[record].is_null() {
+            continue;
+        }
+        let (name, sha256) = record_file(&manifest[record])
+            .map_err(|error| format!("release manifest {record}: {error}"))?;
+        entries.push((name.to_owned(), sha256.to_owned()));
+    }
+    entries.extend_from_slice(packages);
+    Ok(entries)
+}
+
+/// The text of `SHA256SUMS` for `entries`, in the format of `sha256sum`.
+fn checksums(entries: &[(String, String)]) -> String {
+    entries
+        .iter()
+        .map(|(name, sha256)| format!("{sha256}  {name}\n"))
+        .collect()
+}
+
+/// The file name and SHA-256 of a manifest record such as `artifact` or
+/// `correspondingSource`.
+fn record_file(record: &Value) -> Result<(&str, &str), String> {
+    Ok((
+        required_pointer(record, "/file")?,
+        required_pointer(record, "/sha256")?,
+    ))
+}
+
+/// The in-toto resource descriptor of a file: a provenance subject or
+/// byproduct.
+fn resource(name: &str, sha256: &str) -> Value {
+    json!({"name": name, "digest": {"sha256": sha256}})
 }
 
 fn prepare_output_directory(output: &Path) -> Result<(), String> {
@@ -636,13 +726,15 @@ fn prepare_output_directory(output: &Path) -> Result<(), String> {
     Ok(())
 }
 
-#[allow(clippy::too_many_lines)] // Verify the complete bound bundle before extraction or native execution.
+/// Verifies the complete bound bundle in `output` before any later step
+/// extracts or runs its contents.
 fn verify(root: &Path, output: &Path, packages: LinuxPackages) -> Result<VerifiedBundle, String> {
     let manifest = read_json(&output.join("manifest.json"))?;
     let commit = required_pointer(&manifest, "/release/sourceCommit")?;
     validate_commit(commit)?;
     let target = required_pointer(&manifest, "/build/target")?;
     target_config(target)?;
+    let binary_sha256 = required_pointer(&manifest, "/artifact/binarySha256")?;
     let binary_size = manifest["artifact"]["binarySize"]
         .as_u64()
         .ok_or("release manifest omits exact binary size")?;
@@ -650,6 +742,77 @@ fn verify(root: &Path, output: &Path, packages: LinuxPackages) -> Result<Verifie
     if manifest["release"]["version"] != RELEASE_VERSION {
         return Err("release manifest version differs from this verifier".into());
     }
+    let notices = verify_bindings(root, output, &manifest, target, commit, binary_sha256)?;
+    let committed_lock_digests = lock_digests(root, commit)?;
+    if manifest.pointer("/build/lockfiles") != Some(&committed_lock_digests) {
+        return Err("release manifest lockfile digests do not match the committed sources".into());
+    }
+    let stem = format!("rustleaks-{RELEASE_VERSION}-{target}");
+    let artifact_name = required_pointer(&manifest, "/artifact/file")?;
+    if artifact_name != format!("{stem}.tar.gz") {
+        return Err("release archive identity differs from the target and version".into());
+    }
+    let package_identity = if target.ends_with("linux-gnu") {
+        Some(linux_packages::identity(
+            target,
+            RELEASE_VERSION,
+            manifest["artifact"]["glibcMinimum"]
+                .as_str()
+                .ok_or("GNU release manifest omits its glibc baseline")?,
+        )?)
+    } else {
+        None
+    };
+    let package_files = bundle_packages(&manifest, package_identity.as_ref(), &stem, packages)?;
+    let entries = bundle_entries(&manifest, &package_files)?;
+    validate_output_directory(output, &stem, &entries)?;
+    verify_checksums(output, &entries)?;
+    verify_sbom(output, &manifest, target, commit, &notices)?;
+    verify_provenance(output, &manifest, &package_files)?;
+    let proof = read_json(&output.join("reproducibility.json"))?;
+    if proof["identical"] != true
+        || proof["size"].as_u64() != Some(binary_size)
+        || proof["sha256"].as_str() != Some(binary_sha256)
+    {
+        return Err("release reproducibility proof is invalid".into());
+    }
+    let documents = archive_documents(root, commit, &notices)?;
+    let binary = validate_archive(
+        &output.join(artifact_name),
+        artifact_name,
+        &documents,
+        binary_sha256,
+        binary_size,
+    )?;
+    // The same link check as `prepare`, on the executable in the archive:
+    // ELF type and dynamic linking on Linux, the Mach-O shape and LC_UUID
+    // on macOS.
+    executable::validate(target, &binary)?;
+    // The .deb and .rpm are bound above by their checksums only, because
+    // this check also runs where dpkg-deb and rpm are missing. The release
+    // dry run reads them with those tools; see `package_contents`.
+    println!("verified release bundle checksums, SBOM, provenance, and archive contents");
+    Ok(VerifiedBundle {
+        stem,
+        documents,
+        binary_sha256: binary_sha256.to_owned(),
+        binary_size,
+        package_identity,
+        has_packages: !package_files.is_empty(),
+    })
+}
+
+/// Checks the evidence that the manifest binds into the notices: the
+/// Windows runtime inputs, and the corresponding source and relink proof of
+/// a GNU bundle. Returns the notices with these bindings.
+fn verify_bindings(
+    root: &Path,
+    output: &Path,
+    manifest: &Value,
+    target: &str,
+    commit: &str,
+    binary_sha256: &str,
+) -> Result<notices::Bundle, String> {
     let mut notices = notices::load(root, target, Some(commit))?;
     if target.ends_with("windows-msvc") {
         runtime_inputs::validate(
@@ -657,7 +820,7 @@ fn verify(root: &Path, output: &Path, packages: LinuxPackages) -> Result<Verifie
             &manifest["runtimeInputEvidence"],
             target,
             commit,
-            required_pointer(&manifest, "/artifact/binarySha256")?,
+            binary_sha256,
         )?;
         bind_runtime_evidence(&mut notices, Some(&manifest["runtimeInputEvidence"]))?;
     } else if !manifest["runtimeInputEvidence"].is_null() {
@@ -685,13 +848,7 @@ fn verify(root: &Path, output: &Path, packages: LinuxPackages) -> Result<Verifie
     };
     let source_relink = if let Some(source) = &source {
         let proof = output.join("source-relink.json");
-        corresponding_source::validate_relink_proof(
-            &proof,
-            source,
-            target,
-            commit,
-            required_pointer(&manifest, "/artifact/binarySha256")?,
-        )?;
+        corresponding_source::validate_relink_proof(&proof, source, target, commit, binary_sha256)?;
         let binding = json!({"file":"source-relink.json","sha256":sha256_file(&proof)?});
         if manifest["sourceRelink"] != binding {
             return Err("source relink proof binding differs from the verified proof".into());
@@ -707,133 +864,82 @@ fn verify(root: &Path, output: &Path, packages: LinuxPackages) -> Result<Verifie
     if manifest["notices"] != notice_manifest(&notices)? {
         return Err("release manifest notice index binding differs from committed inputs".into());
     }
-    let committed_lock_digests = lock_digests(root, commit)?;
-    if manifest.pointer("/build/lockfiles") != Some(&committed_lock_digests) {
-        return Err("release manifest lockfile digests do not match the committed sources".into());
-    }
-    let artifact_name = required_pointer(&manifest, "/artifact/file")?;
-    if artifact_name != format!("rustleaks-{RELEASE_VERSION}-{target}.tar.gz") {
-        return Err("release archive identity differs from the target and version".into());
-    }
-    let artifact_sha256 = required_pointer(&manifest, "/artifact/sha256")?;
-    let sbom_name = required_pointer(&manifest, "/sbom/file")?;
-    let sbom_sha256 = required_pointer(&manifest, "/sbom/sha256")?;
-    let provenance_name = required_pointer(&manifest, "/provenance/file")?;
-    let provenance_sha256 = required_pointer(&manifest, "/provenance/sha256")?;
-    let stem = artifact_name
-        .strip_suffix(".tar.gz")
-        .ok_or("release archive name must end in .tar.gz")?;
-    let package_identity = if target.ends_with("linux-gnu") {
-        Some(linux_packages::identity(
-            target,
-            RELEASE_VERSION,
-            manifest["artifact"]["glibcMinimum"]
-                .as_str()
-                .ok_or("GNU release manifest omits its glibc baseline")?,
-        )?)
-    } else {
-        None
-    };
-    let package_names = match (
-        &package_identity,
-        manifest["linuxPackages"].is_null(),
-        packages,
-    ) {
-        (None, true, _) | (Some(_), true, LinuxPackages::MayBePending) => Vec::new(),
+    Ok(notices)
+}
+
+/// The .deb and .rpm that the manifest binds, with their SHA-256. A GNU
+/// bundle has both once `add-packages` ran, and other bundles have none.
+fn bundle_packages(
+    manifest: &Value,
+    identity: Option<&linux_packages::Identity>,
+    stem: &str,
+    packages: LinuxPackages,
+) -> Result<Vec<(String, String)>, String> {
+    let identity = match (identity, manifest["linuxPackages"].is_null(), packages) {
+        (None, true, _) | (Some(_), true, LinuxPackages::MayBePending) => return Ok(Vec::new()),
         (None, false, _) => {
             return Err("non-GNU release bundle has unexpected Linux packages".into());
         }
         (Some(_), true, LinuxPackages::Required) => {
             return Err("GNU release bundle omits its .deb and .rpm packages".into());
         }
-        (Some(_), false, _) => vec![format!("{stem}.deb"), format!("{stem}.rpm")],
+        (Some(identity), false, _) => identity,
     };
-    validate_output_directory(
-        output,
-        artifact_name,
-        sbom_name,
-        provenance_name,
-        source.as_ref(),
-        &package_names,
-    )?;
-    let package_files = package_names
-        .iter()
-        .map(|name| Ok((name.clone(), sha256_file(&output.join(name))?)))
+    let files = ["deb", "rpm"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, extension)| {
+            let sha256 = manifest["linuxPackages"][index]["sha256"]
+                .as_str()
+                .ok_or("release manifest omits a Linux package checksum")?;
+            Ok((format!("{stem}.{extension}"), sha256.to_owned()))
+        })
         .collect::<Result<Vec<_>, String>>()?;
-    if let Some(identity) = &package_identity
-        && !package_files.is_empty()
-        && manifest["linuxPackages"] != package_bindings(identity, &package_files)
-    {
+    if manifest["linuxPackages"] != package_bindings(identity, &files) {
         return Err("release manifest package bindings differ from the bundle packages".into());
     }
-    if fs::metadata(output.join(artifact_name))
-        .map_err(|error| error.to_string())?
-        .len()
-        > MAX_NATIVE_ARCHIVE_BYTES + 4 * 1024 * 1024
-    {
-        return Err("release archive exceeds its compressed file limit".into());
-    }
-    for (name, expected) in [
-        (artifact_name, artifact_sha256),
-        (sbom_name, sbom_sha256),
-        (provenance_name, provenance_sha256),
-    ] {
-        let actual = sha256_file(&output.join(name))?;
-        if actual != expected {
+    Ok(files)
+}
+
+/// Requires that each file of `entries` has its SHA-256, and that
+/// `SHA256SUMS` lists exactly `entries`.
+fn verify_checksums(output: &Path, entries: &[(String, String)]) -> Result<(), String> {
+    for (name, expected) in entries {
+        let path = output.join(name);
+        let size = fs::metadata(&path)
+            .map_err(|error| format!("cannot inspect release file {name}: {error}"))?
+            .len();
+        if size > MAX_RELEASE_FILE_BYTES {
+            return Err(format!("release file {name} exceeds its size limit"));
+        }
+        let actual = sha256_file(&path)?;
+        if actual != *expected {
             return Err(format!(
                 "release file {name} has SHA-256 {actual}, expected {expected}"
             ));
         }
     }
-    if fs::metadata(output.join("SHA256SUMS"))
-        .map_err(|error| error.to_string())?
-        .len()
-        > 4096
-    {
-        return Err("release checksum list exceeds its size limit".into());
+    let sums = crate::tooling::read_bounded(&output.join("SHA256SUMS"), MAX_CHECKSUMS_BYTES)
+        .map_err(|error| format!("release checksum list: {error}"))?;
+    let expected = checksums(entries);
+    if sums != expected.as_bytes() {
+        return Err(format!(
+            "SHA256SUMS differs from the release files, which are:\n{expected}"
+        ));
     }
-    let sums = fs::read_to_string(output.join("SHA256SUMS"))
-        .map_err(|error| format!("cannot read SHA256SUMS: {error}"))?;
-    for (name, digest) in [
-        (artifact_name, artifact_sha256),
-        (sbom_name, sbom_sha256),
-        (provenance_name, provenance_sha256),
-    ] {
-        let expected = format!("{digest}  {name}");
-        if !sums.lines().any(|line| line == expected) {
-            return Err(format!("SHA256SUMS omits exact entry {expected}"));
-        }
-    }
-    if let Some(source) = &source {
-        let expected = format!(
-            "{}  {}",
-            required_pointer(source, "/sha256")?,
-            required_pointer(source, "/file")?
-        );
-        if !sums.lines().any(|line| line == expected) {
-            return Err("SHA256SUMS omits exact corresponding-source entry".into());
-        }
-    }
-    if let Some(proof) = &source_relink {
-        let expected = format!(
-            "{}  {}",
-            required_pointer(proof, "/sha256")?,
-            required_pointer(proof, "/file")?
-        );
-        if !sums.lines().any(|line| line == expected) {
-            return Err("SHA256SUMS omits exact source relink proof entry".into());
-        }
-    }
-    for (name, digest) in &package_files {
-        let expected = format!("{digest}  {name}");
-        if !sums.lines().any(|line| line == expected) {
-            return Err(format!("SHA256SUMS omits exact entry {expected}"));
-        }
-    }
-    if sums.lines().count() != 3 + 2 * usize::from(source.is_some()) + package_files.len() {
-        return Err("SHA256SUMS has an unexpected number of release entries".into());
-    }
-    let sbom = read_json(&output.join(sbom_name))?;
+    Ok(())
+}
+
+/// Requires a CycloneDX 1.6 SBOM bound to the archive, target and commit,
+/// whose components match the notices.
+fn verify_sbom(
+    output: &Path,
+    manifest: &Value,
+    target: &str,
+    commit: &str,
+    notices: &notices::Bundle,
+) -> Result<(), String> {
+    let sbom = read_json(&output.join(required_pointer(manifest, "/sbom/file")?))?;
     if sbom["bomFormat"] != "CycloneDX" || sbom["specVersion"] != "1.6" {
         return Err("release SBOM is not CycloneDX 1.6".into());
     }
@@ -846,7 +952,7 @@ fn verify(root: &Path, output: &Path, packages: LinuxPackages) -> Result<Verifie
                 .find(|property| property["name"] == "rustleaks:artifact:sha256")
         })
         .and_then(|property| property["value"].as_str());
-    if sbom_artifact != Some(artifact_sha256) {
+    if sbom_artifact != Some(required_pointer(manifest, "/artifact/sha256")?) {
         return Err("release SBOM is not bound to the artifact checksum".into());
     }
     for (name, expected) in [
@@ -864,78 +970,44 @@ fn verify(root: &Path, output: &Path, packages: LinuxPackages) -> Result<Verifie
             return Err(format!("release SBOM omits exact identity property {name}"));
         }
     }
-    notices::reconcile_sbom(&notices, &sbom)?;
-    let provenance = read_json(&output.join(provenance_name))?;
-    let subjects = std::iter::once((artifact_name, artifact_sha256))
-        .chain(
-            package_files
-                .iter()
-                .map(|(name, digest)| (name.as_str(), digest.as_str())),
-        )
-        .map(|(name, digest)| json!({"name": name, "digest": {"sha256": digest}}))
+    notices::reconcile_sbom(notices, &sbom)
+}
+
+/// Requires that the provenance has the archive and `packages` as its
+/// subjects, and the corresponding source and relink proof of a GNU bundle
+/// among its byproducts.
+fn verify_provenance(
+    output: &Path,
+    manifest: &Value,
+    packages: &[(String, String)],
+) -> Result<(), String> {
+    let provenance = read_json(&output.join(required_pointer(manifest, "/provenance/file")?))?;
+    let (archive, archive_sha256) = record_file(&manifest["artifact"])?;
+    let subjects = std::iter::once(resource(archive, archive_sha256))
+        .chain(packages.iter().map(|(name, sha256)| resource(name, sha256)))
         .collect::<Vec<_>>();
     if provenance["predicateType"] != "https://slsa.dev/provenance/v1"
         || provenance["subject"] != Value::Array(subjects)
     {
         return Err("release provenance subjects are not the archive and package checksums".into());
     }
-    if let Some(source) = &source {
-        let expected = json!({"name":source["file"],"digest":{"sha256":source["sha256"]}});
+    for (record, label) in [
+        ("correspondingSource", "corresponding-source digest"),
+        ("sourceRelink", "source relink proof digest"),
+    ] {
+        if manifest[record].is_null() {
+            continue;
+        }
+        let (name, sha256) = record_file(&manifest[record])?;
+        let expected = resource(name, sha256);
         if !provenance["predicate"]["runDetails"]["byproducts"]
             .as_array()
             .is_some_and(|entries| entries.contains(&expected))
         {
-            return Err("release provenance omits the corresponding-source digest".into());
+            return Err(format!("release provenance omits the {label}"));
         }
     }
-    if let Some(proof) = &source_relink {
-        let expected = json!({"name":proof["file"],"digest":{"sha256":proof["sha256"]}});
-        if !provenance["predicate"]["runDetails"]["byproducts"]
-            .as_array()
-            .is_some_and(|entries| entries.contains(&expected))
-        {
-            return Err("release provenance omits the source relink proof digest".into());
-        }
-    }
-    let proof = read_json(&output.join("reproducibility.json"))?;
-    if proof["identical"] != true
-        || proof["size"].as_u64() != Some(binary_size)
-        || proof["sha256"].as_str()
-            != manifest
-                .pointer("/artifact/binarySha256")
-                .and_then(Value::as_str)
-    {
-        return Err("release reproducibility proof is invalid".into());
-    }
-    let documents = archive_documents(root, commit, &notices)?;
-    let binary_sha256 = required_pointer(&manifest, "/artifact/binarySha256")?;
-    let binary = validate_archive(
-        &output.join(artifact_name),
-        artifact_name,
-        &documents,
-        binary_sha256,
-        binary_size,
-    )?;
-    // The same link check as `prepare`, on the executable in the archive:
-    // ELF type and dynamic linking on Linux, the Mach-O shape and LC_UUID
-    // on macOS.
-    executable::validate(target, &binary)?;
-    if let Some(identity) = &package_identity
-        && !package_files.is_empty()
-    {
-        let contents = linux_packages::contents(&documents, binary_sha256, binary_size)?;
-        linux_packages::verify_deb(&output.join(&package_files[0].0), &contents, identity)?;
-        linux_packages::verify_rpm(&output.join(&package_files[1].0), &contents, identity)?;
-    }
-    println!("verified release bundle checksums, SBOM, provenance, and archive contents");
-    Ok(VerifiedBundle {
-        stem: stem.to_owned(),
-        documents,
-        binary_sha256: binary_sha256.to_owned(),
-        binary_size,
-        package_identity,
-        has_packages: !package_files.is_empty(),
-    })
+    Ok(())
 }
 
 /// The manifest record of a bundle's .deb and .rpm, in that order.
@@ -993,19 +1065,11 @@ fn add_packages(root: &Path, output: &Path, deb: &Path, rpm: &Path) -> Result<()
     if verified.has_packages {
         return Err("release bundle already has its Linux packages".into());
     }
-    let contents = linux_packages::contents(
-        &verified.documents,
-        &verified.binary_sha256,
-        verified.binary_size,
-    )?;
-    linux_packages::verify_deb(deb, &contents, identity)?;
-    linux_packages::verify_rpm(rpm, &contents, identity)?;
     let mut files = Vec::new();
     for (source, extension) in [(deb, "deb"), (rpm, "rpm")] {
         let name = format!("{}.{extension}", verified.stem);
         let destination = output.join(&name);
-        let bytes = fs::read(source)
-            .map_err(|error| format!("cannot read package {}: {error}", source.display()))?;
+        let bytes = linux_packages::read_package(source)?;
         fs::write(&destination, &bytes)
             .map_err(|error| format!("cannot add package {name}: {error}"))?;
         files.push((name, sha256_bytes(&bytes)));
@@ -1013,42 +1077,39 @@ fn add_packages(root: &Path, output: &Path, deb: &Path, rpm: &Path) -> Result<()
 
     let manifest_path = output.join("manifest.json");
     let mut manifest = read_json(&manifest_path)?;
-    let provenance_name = required_pointer(&manifest, "/provenance/file")?.to_owned();
-    let previous_provenance = required_pointer(&manifest, "/provenance/sha256")?.to_owned();
-    let provenance_path = output.join(&provenance_name);
+    let provenance_path = output.join(required_pointer(&manifest, "/provenance/file")?);
     let mut provenance = read_json(&provenance_path)?;
-    let subjects = provenance["subject"]
+    provenance["subject"]
         .as_array_mut()
-        .ok_or("release provenance has no subjects")?;
-    for (name, sha256) in &files {
-        subjects.push(json!({"name": name, "digest": {"sha256": sha256}}));
-    }
-    write_json(&provenance_path, &provenance)?;
-    let provenance_sha256 = sha256_file(&provenance_path)?;
-    manifest["provenance"]["sha256"] = json!(provenance_sha256);
+        .ok_or("release provenance has no subjects")?
+        .extend(files.iter().map(|(name, sha256)| resource(name, sha256)));
+    manifest["provenance"]["sha256"] = json!(write_json_sha256(&provenance_path, &provenance)?);
     manifest["linuxPackages"] = package_bindings(identity, &files);
     write_json(&manifest_path, &manifest)?;
-
-    let sums_path = output.join("SHA256SUMS");
-    let sums = fs::read_to_string(&sums_path)
-        .map_err(|error| format!("cannot read SHA256SUMS: {error}"))?;
-    let previous_line = format!("{previous_provenance}  {provenance_name}");
-    let mut updated = String::new();
-    for line in sums.lines() {
-        if line == previous_line {
-            writeln!(updated, "{provenance_sha256}  {provenance_name}")
-        } else {
-            writeln!(updated, "{line}")
-        }
-        .expect("writing to a String cannot fail");
-    }
-    for (name, sha256) in &files {
-        writeln!(updated, "{sha256}  {name}").expect("writing to a String cannot fail");
-    }
-    fs::write(&sums_path, updated)
-        .map_err(|error| format!("cannot write release checksums: {error}"))?;
+    fs::write(
+        output.join("SHA256SUMS"),
+        checksums(&bundle_entries(&manifest, &files)?),
+    )
+    .map_err(|error| format!("cannot write release checksums: {error}"))?;
     verify(root, output, LinuxPackages::Required)?;
     println!("added and verified {} and {}", files[0].0, files[1].0);
+    Ok(())
+}
+
+/// Writes what the .deb and .rpm of a finished GNU bundle must hold, from
+/// the verified bundle, for `release/linux-packages/check_package.sh`.
+fn package_contents(root: &Path, bundle: &Path, output: &Path) -> Result<(), String> {
+    let verified = verify(root, bundle, LinuxPackages::Required)?;
+    let identity = verified
+        .package_identity
+        .as_ref()
+        .ok_or("only GNU release bundles have Linux packages")?;
+    let contents = linux_packages::contents(&verified.documents, &verified.binary_sha256)?;
+    linux_packages::write_expected(output, &contents, identity)?;
+    println!(
+        "wrote the expected Linux package contents to {}",
+        output.display()
+    );
     Ok(())
 }
 
@@ -1085,17 +1146,14 @@ fn archive_member(archive: &Path, path: &str, size: u64) -> Result<Vec<u8>, Stri
     Err(format!("release archive has no member {path}"))
 }
 
+/// Requires that the bundle holds exactly the files of `entries`, the
+/// manifest, the reproducibility proof and `SHA256SUMS`, and optionally the
+/// attestation bundle, each a non-empty regular file.
 fn validate_output_directory(
     output: &Path,
-    artifact_name: &str,
-    sbom_name: &str,
-    provenance_name: &str,
-    source: Option<&Value>,
-    packages: &[String],
+    stem: &str,
+    entries: &[(String, String)],
 ) -> Result<(), String> {
-    let stem = artifact_name
-        .strip_suffix(".tar.gz")
-        .ok_or("release archive name must end in .tar.gz")?;
     let attestation_name = format!("{stem}.attestation.jsonl");
     let mut actual = BTreeSet::new();
     for entry in
@@ -1119,22 +1177,11 @@ fn validate_output_directory(
             return Err("release bundle exceeds its file inventory limit".into());
         }
     }
-    let mut expected = [
-        artifact_name,
-        sbom_name,
-        provenance_name,
-        "manifest.json",
-        "reproducibility.json",
-        "SHA256SUMS",
-    ]
-    .into_iter()
-    .map(str::to_owned)
-    .collect::<BTreeSet<_>>();
-    if let Some(source) = source {
-        expected.insert(required_pointer(source, "/file")?.to_owned());
-        expected.insert("source-relink.json".into());
-    }
-    expected.extend(packages.iter().cloned());
+    let mut expected = entries
+        .iter()
+        .map(|(name, _)| name.clone())
+        .chain(["manifest.json", "reproducibility.json", "SHA256SUMS"].map(str::to_owned))
+        .collect::<BTreeSet<_>>();
     if actual.contains(&attestation_name) {
         expected.insert(attestation_name);
     }
@@ -1386,8 +1433,8 @@ impl<'a> CargoGraph<'a> {
                     {"name": "rustleaks:artifact:file", "value": evidence.artifact_name},
                     {"name": "rustleaks:artifact:sha256", "value": evidence.artifact_sha256},
                     {"name": "rustleaks:binary:sha256", "value": evidence.binary_sha256},
-                    {"name": "rustleaks:build:bazel", "value": BAZEL_VERSION},
-                    {"name": "rustleaks:build:rules-rust", "value": RULES_RUST_VERSION},
+                    {"name": "rustleaks:build:bazel", "value": evidence.versions.bazel},
+                    {"name": "rustleaks:build:rules-rust", "value": evidence.versions.rules_rust},
                     {"name": "rustleaks:build:rust", "value": BAZEL_RUST_VERSION},
                     {"name": "rustleaks:source:commit", "value": evidence.commit},
                     {"name": "rustleaks:target", "value": evidence.target},
@@ -1434,7 +1481,9 @@ fn component(
     Ok(value)
 }
 
-fn provenance(evidence: &ReleaseEvidence<'_>, sbom_name: &str, sbom_sha256: &str) -> Value {
+/// The provenance statement of the release archive. `byproducts` are the
+/// SBOM and, for a GNU bundle, the corresponding source and relink proof.
+fn provenance(evidence: &ReleaseEvidence<'_>, byproducts: &[(&str, &str)]) -> Value {
     let workflow = format!(
         "{REPOSITORY}/.github/workflows/release-dry-run.yml@{}",
         evidence.commit
@@ -1452,7 +1501,7 @@ fn provenance(evidence: &ReleaseEvidence<'_>, sbom_name: &str, sbom_sha256: &str
     }
     json!({
         "_type": "https://in-toto.io/Statement/v1",
-        "subject": [{"name": evidence.artifact_name, "digest": {"sha256": evidence.artifact_sha256}}],
+        "subject": [resource(evidence.artifact_name, evidence.artifact_sha256)],
         "predicateType": "https://slsa.dev/provenance/v1",
         "predicate": {
             "buildDefinition": {
@@ -1463,8 +1512,8 @@ fn provenance(evidence: &ReleaseEvidence<'_>, sbom_name: &str, sbom_sha256: &str
                     "target": evidence.target,
                 },
                 "internalParameters": {
-                    "bazelVersion": BAZEL_VERSION,
-                    "rulesRustVersion": RULES_RUST_VERSION,
+                    "bazelVersion": evidence.versions.bazel,
+                    "rulesRustVersion": evidence.versions.rules_rust,
                     "rustVersion": BAZEL_RUST_VERSION,
                 },
                 "resolvedDependencies": resolved,
@@ -1472,7 +1521,10 @@ fn provenance(evidence: &ReleaseEvidence<'_>, sbom_name: &str, sbom_sha256: &str
             "runDetails": {
                 "builder": {"id": workflow},
                 "metadata": {"invocationId": format!("dry-run:{}:{}", evidence.commit, evidence.target)},
-                "byproducts": [{"name": sbom_name, "digest": {"sha256": sbom_sha256}}],
+                "byproducts": byproducts
+                    .iter()
+                    .map(|(name, sha256)| resource(name, sha256))
+                    .collect::<Vec<_>>(),
             },
         },
     })
@@ -1595,16 +1647,7 @@ fn validate_archive(
     let stem = archive_name
         .strip_suffix(".tar.gz")
         .ok_or("release archive name must end in .tar.gz")?;
-    let binary_name = if stem.contains("windows") {
-        "rustleaks.exe"
-    } else {
-        "rustleaks"
-    };
-    let binary_mode = if stem.contains("windows") {
-        0o644
-    } else {
-        0o755
-    };
+    let (binary_name, binary_mode) = binary_member(stem);
     let mut expected = documents
         .iter()
         .map(|(name, (bytes, mode))| {
@@ -1860,12 +1903,20 @@ fn cargo_lock_checksums(root: &Path) -> Result<BTreeMap<(String, String), String
     crate::cargo_lock::LockFile::read(&root.join("Cargo.lock"))?.checksums()
 }
 
-fn validate_workspace_versions(root: &Path) -> Result<(), String> {
+/// The Bazel and `rules_rust` versions of the release build.
+struct BuildVersions {
+    bazel: String,
+    rules_rust: String,
+}
+
+/// Checks the release settings of `MODULE.bazel` and returns the build
+/// versions: Bazel from `.bazelversion`, and `rules_rust` from its
+/// `bazel_dep` in `MODULE.bazel`.
+fn workspace_versions(root: &Path) -> Result<BuildVersions, String> {
     let module = fs::read_to_string(root.join("MODULE.bazel"))
         .map_err(|error| format!("cannot read MODULE.bazel: {error}"))?;
     for expected in [
         format!("version = \"{RELEASE_VERSION}\""),
-        format!("bazel_dep(name = \"rules_rust\", version = \"{RULES_RUST_VERSION}\")"),
         format!("versions = [\"{BAZEL_RUST_VERSION}\"]"),
     ] {
         if !module.contains(&expected) {
@@ -1874,10 +1925,44 @@ fn validate_workspace_versions(root: &Path) -> Result<(), String> {
             ));
         }
     }
-    if read_trimmed(&root.join(".bazelversion"))? != BAZEL_VERSION {
-        return Err(format!("release Bazel version must be {BAZEL_VERSION}"));
+    let bazel = read_trimmed(&root.join(".bazelversion"))?;
+    if !exact_version(&bazel) {
+        return Err(format!(
+            ".bazelversion must name one Bazel release, not {bazel:?}"
+        ));
     }
-    Ok(())
+    Ok(BuildVersions {
+        bazel,
+        rules_rust: bazel_dep_version(&module, "rules_rust")?,
+    })
+}
+
+/// The version of the one `bazel_dep(name = "NAME", version = "VERSION")`
+/// line for `name` in `module`.
+fn bazel_dep_version(module: &str, name: &str) -> Result<String, String> {
+    let prefix = format!("bazel_dep(name = \"{name}\", version = \"");
+    let versions = module
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix(&prefix)?.strip_suffix("\")"))
+        .collect::<Vec<_>>();
+    match versions.as_slice() {
+        [version] if exact_version(version) => Ok((*version).to_owned()),
+        _ => Err(format!(
+            "MODULE.bazel must have one bazel_dep line for {name} with an exact version"
+        )),
+    }
+}
+
+/// Whether `version` names one release, such as `9.2.0` or `0.72.0`, and
+/// not a Bazelisk alias such as `latest` or `9.x`.
+fn exact_version(version: &str) -> bool {
+    version.starts_with(|first: char| first.is_ascii_digit())
+        && version
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+'))
+        && !version
+            .split('.')
+            .any(|part| part.is_empty() || part.eq_ignore_ascii_case("x"))
 }
 
 fn validate_reproducibility_proof(
@@ -2073,6 +2158,12 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
     fs::write(path, bytes).map_err(|error| format!("cannot write {}: {error}", path.display()))
 }
 
+/// Writes `value` as a JSON file and returns the SHA-256 of the file.
+fn write_json_sha256(path: &Path, value: &Value) -> Result<String, String> {
+    write_json(path, value)?;
+    sha256_file(path)
+}
+
 fn read_json(path: &Path) -> Result<Value, String> {
     let bytes = crate::tooling::read_bounded(path, MAX_RELEASE_METADATA_BYTES)
         .map_err(|error| format!("release JSON file: {error}"))?;
@@ -2100,13 +2191,14 @@ mod tests {
     use std::io::{Read as _, Write as _};
     use std::process::Command;
 
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::{
-        active_optional_dependencies, bazel_mentions, bind_corresponding_source,
-        compare_bundle_maps, dependency_is_selected, lock_digests, notice_manifest, percent_encode,
-        sha256_bytes, sha256_file, target_config, validate_archive, validate_commit,
-        validate_glibc, validate_output_directory, write_archive,
+        active_optional_dependencies, bazel_dep_version, bazel_mentions, bind_corresponding_source,
+        bundle_entries, checksums, compare_bundle_maps, dependency_is_selected, exact_version,
+        lock_digests, notice_manifest, percent_encode, sha256_bytes, sha256_file, target_config,
+        validate_archive, validate_commit, validate_glibc, validate_output_directory,
+        verify_checksums, workspace_versions, write_archive,
     };
 
     #[test]
@@ -2408,46 +2500,171 @@ mod tests {
         ] {
             fs::write(root.path.join(name), b"synthetic contents").unwrap();
         }
-        let check = |source| {
-            validate_output_directory(
-                &root.path,
-                "native.tar.gz",
-                "native.cdx.json",
-                "native.provenance.json",
-                source,
-                &[],
-            )
+        let entries = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| ((*name).to_owned(), "a".repeat(64)))
+                .collect::<Vec<_>>()
         };
-        check(None).unwrap();
-        let source = json!({"file":"source.tar.gz"});
-        assert!(check(Some(&source)).is_err());
+        let base = entries(&["native.tar.gz", "native.cdx.json", "native.provenance.json"]);
+        let gnu = [
+            base.clone(),
+            entries(&["source.tar.gz", "source-relink.json"]),
+        ]
+        .concat();
+        let packaged = [gnu.clone(), entries(&["native.deb", "native.rpm"])].concat();
+        let check =
+            |entries: &[(String, String)]| validate_output_directory(&root.path, "native", entries);
+        check(&base).unwrap();
+        assert!(check(&gnu).is_err());
         fs::write(root.path.join("source.tar.gz"), b"synthetic source archive").unwrap();
-        assert!(check(Some(&source)).is_err());
+        assert!(check(&gnu).is_err());
         fs::write(
             root.path.join("source-relink.json"),
             b"synthetic relink proof",
         )
         .unwrap();
-        check(Some(&source)).unwrap();
-        assert!(check(None).is_err());
+        check(&gnu).unwrap();
+        assert!(check(&base).is_err());
 
-        let packages = ["native.deb".to_owned(), "native.rpm".to_owned()];
-        let with_packages = || {
-            validate_output_directory(
-                &root.path,
-                "native.tar.gz",
-                "native.cdx.json",
-                "native.provenance.json",
-                Some(&source),
-                &packages,
-            )
-        };
-        assert!(with_packages().is_err());
+        assert!(check(&packaged).is_err());
         fs::write(root.path.join("native.deb"), b"synthetic deb").unwrap();
-        assert!(with_packages().is_err());
+        assert!(check(&packaged).is_err());
         fs::write(root.path.join("native.rpm"), b"synthetic rpm").unwrap();
-        with_packages().unwrap();
-        assert!(check(Some(&source)).is_err());
+        check(&packaged).unwrap();
+        assert!(check(&gnu).is_err());
+
+        // The attestation bundle may be present, but no other file, and no
+        // file may be empty.
+        fs::write(root.path.join("native.attestation.jsonl"), b"{}").unwrap();
+        check(&packaged).unwrap();
+        fs::write(root.path.join("native.sig"), b"synthetic").unwrap();
+        assert!(check(&packaged).is_err());
+        fs::remove_file(root.path.join("native.sig")).unwrap();
+        fs::write(root.path.join("native.deb"), b"").unwrap();
+        assert!(check(&packaged).is_err());
+    }
+
+    #[test]
+    fn checksums_list_the_bound_files_once_in_bundle_order() {
+        let digest = |byte: char| byte.to_string().repeat(64);
+        let mut manifest = json!({
+            "artifact": {"file": "native.tar.gz", "sha256": digest('a')},
+            "sbom": {"file": "native.cdx.json", "sha256": digest('b')},
+            "provenance": {"file": "native.provenance.json", "sha256": digest('c')},
+            "correspondingSource": null,
+            "sourceRelink": null,
+        });
+        assert_eq!(
+            checksums(&bundle_entries(&manifest, &[]).unwrap()),
+            format!(
+                "{}  native.tar.gz\n{}  native.cdx.json\n{}  native.provenance.json\n",
+                digest('a'),
+                digest('b'),
+                digest('c')
+            )
+        );
+        manifest["correspondingSource"] = json!({"file": "source.tar.gz", "sha256": digest('d')});
+        manifest["sourceRelink"] = json!({"file": "source-relink.json", "sha256": digest('e')});
+        let packages = [
+            ("native.deb".to_owned(), digest('f')),
+            ("native.rpm".to_owned(), digest('0')),
+        ];
+        assert_eq!(
+            checksums(&bundle_entries(&manifest, &packages).unwrap()),
+            format!(
+                "{}  native.tar.gz\n{}  native.cdx.json\n{}  native.provenance.json\n{}  source.tar.gz\n{}  source-relink.json\n{}  native.deb\n{}  native.rpm\n",
+                digest('a'),
+                digest('b'),
+                digest('c'),
+                digest('d'),
+                digest('e'),
+                digest('f'),
+                digest('0')
+            )
+        );
+        manifest["sbom"] = Value::Null;
+        assert!(bundle_entries(&manifest, &[]).is_err());
+    }
+
+    #[test]
+    fn bundle_files_must_match_their_checksums_and_the_exact_list() {
+        let root = crate::tooling::ScopedTempDir::new("bundle-checksums").unwrap();
+        let mut entries = Vec::new();
+        for (name, bytes) in [
+            ("native.tar.gz", b"synthetic archive".as_slice()),
+            ("native.cdx.json", b"synthetic SBOM"),
+            ("native.provenance.json", b"synthetic provenance"),
+        ] {
+            fs::write(root.path.join(name), bytes).unwrap();
+            entries.push((name.to_owned(), sha256_bytes(bytes)));
+        }
+        let sums = checksums(&entries);
+        let check = |text: &str| {
+            fs::write(root.path.join("SHA256SUMS"), text).unwrap();
+            verify_checksums(&root.path, &entries)
+        };
+        check(&sums).unwrap();
+        // Another order, line ending or entry, or no final newline.
+        let lines = sums.lines().collect::<Vec<_>>();
+        assert!(check(&format!("{}\n{}\n{}\n", lines[1], lines[0], lines[2])).is_err());
+        assert!(check(&sums.replace('\n', "\r\n")).is_err());
+        assert!(check(&format!("{sums}{}  extra\n", "0".repeat(64))).is_err());
+        assert!(check(sums.trim_end()).is_err());
+        assert!(check(&"x".repeat(4097)).is_err());
+        // A file that differs from its checksum.
+        fs::write(root.path.join("native.cdx.json"), b"changed SBOM").unwrap();
+        let error = check(&sums).unwrap_err();
+        assert!(error.contains("native.cdx.json has SHA-256"), "{error}");
+    }
+
+    #[test]
+    fn build_versions_come_from_bazelversion_and_the_rules_rust_dependency() {
+        let module = "module(name = \"example\")\n\
+            bazel_dep(name = \"rules_rust_extra\", version = \"1.0.0\")\n\
+            # bazel_dep(name = \"rules_rust\", version = \"0.1.0\")\n\
+            bazel_dep(name = \"rules_rust\", version = \"0.72.0\")\n";
+        assert_eq!(bazel_dep_version(module, "rules_rust").unwrap(), "0.72.0");
+        assert!(bazel_dep_version(module, "rules_python").is_err());
+        let twice = format!("{module}bazel_dep(name = \"rules_rust\", version = \"0.73.0\")\n");
+        assert!(bazel_dep_version(&twice, "rules_rust").is_err());
+        assert!(
+            bazel_dep_version(
+                "bazel_dep(name = \"rules_rust\", version = \"latest\")",
+                "rules_rust"
+            )
+            .is_err()
+        );
+        for (version, exact) in [
+            ("9.2.0", true),
+            ("9.3.0rc1", true),
+            ("0.54.1.bcr.1", true),
+            ("latest", false),
+            ("9.x", false),
+            ("9..0", false),
+            ("", false),
+            ("9.2.0 ", false),
+        ] {
+            assert_eq!(exact_version(version), exact, "{version:?}");
+        }
+
+        // The repository's own files name the versions of its release builds.
+        let root = crate::workspace_root().unwrap();
+        let versions = workspace_versions(&root).unwrap();
+        assert_eq!(
+            versions.bazel,
+            fs::read_to_string(root.join(".bazelversion"))
+                .unwrap()
+                .trim()
+        );
+        assert!(
+            fs::read_to_string(root.join("MODULE.bazel"))
+                .unwrap()
+                .contains(&format!(
+                    "bazel_dep(name = \"rules_rust\", version = \"{}\")",
+                    versions.rules_rust
+                ))
+        );
     }
 
     #[test]

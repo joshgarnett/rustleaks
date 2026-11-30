@@ -39,32 +39,38 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - name: Check out the candidate
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.candidate }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Require the current protected branch version
-        id: version
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
         env:
           CANDIDATE: ${{ inputs.candidate }}
-          EXPECTED_VERSION: ${{ inputs.version }}
           TRIGGER_COMMIT: ${{ github.sha }}
           TRIGGER_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          [[ "${CANDIDATE}" =~ ^[0-9a-f]{40}$ ]]
-          [[ "${EXPECTED_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]
-          test "${TRIGGER_COMMIT}" = "${CANDIDATE}"
           test "${TRIGGER_REF}" = refs/heads/main
-          test "$(git rev-parse HEAD)" = "${CANDIDATE}"
-          git fetch --no-tags origin main
-          test "$(git rev-parse origin/main)" = "${CANDIDATE}"
-          status="$(git status --short)"
-          test -z "${status}"
-          cargo_version="$(python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["workspace"]["package"]["version"])' Cargo.toml)"
-          test "${cargo_version}" = "${EXPECTED_VERSION}"
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
+      - name: Check out the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the current main commit, the dry run and the release
+        uses: ./.github/actions/check-release
+        with:
+          candidate: ${{ inputs.candidate }}
+          version: ${{ inputs.version }}
+          dry-run-id: ${{ inputs.dry_run_id }}
+          released: "true"
+      - name: Read the Python version
+        id: version
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
           # The Python package uses the PEP 440 form of the release version,
           # such as 0.3.0a1 for 0.3.0-alpha.1, with the mapping of the xtask
           # python-version command. pyproject.toml must hold that form of the
@@ -76,33 +82,7 @@ jobs:
           expected_python="${expected_python/-rc./rc}"
           test "${python_version}" = "${expected_python}"
           printf 'python=%s\n' "${python_version}" >> "${GITHUB_OUTPUT}"
-      - name: Require the GitHub release of this commit
-        env:
-          CANDIDATE: ${{ inputs.candidate }}
-          EXPECTED_VERSION: ${{ inputs.version }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          # A package version names one released commit. The GNU libraries
-          # link glibc support code, so the release that offers its
-          # corresponding source must exist before any package does.
-          release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${EXPECTED_VERSION}")"
-          test "$(jq -r '.draft' <<<"${release_json}")" = false
-          # release.yml publishes a version with a pre-release suffix as a
-          # GitHub pre-release, and any other version as a normal release.
-          if [[ "${EXPECTED_VERSION}" = *-* ]]; then
-            prerelease=true
-          else
-            prerelease=false
-          fi
-          test "$(jq -r '.prerelease' <<<"${release_json}")" = "${prerelease}"
-          source_archive="rustleaks-${EXPECTED_VERSION}-corresponding-source.tar.gz"
-          test "$(jq --arg name "${source_archive}" '[.assets[] | select(.name == $name and .state == "uploaded")] | length' <<<"${release_json}")" = 1
-          # release.yml creates a lightweight tag; the tag is what users fetch.
-          ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v${EXPECTED_VERSION}")"
-          test "$(jq -r '.object.type' <<<"${ref_json}")" = commit
-          test "$(jq -r '.object.sha' <<<"${ref_json}")" = "${CANDIDATE}"
-      - name: Require the successful dry run and download its wheels
+      - name: Download and check the dry run's wheels
         env:
           CANDIDATE: ${{ inputs.candidate }}
           DRY_RUN_ID: ${{ inputs.dry_run_id }}
@@ -111,13 +91,6 @@ jobs:
           PYTHON_VERSION: ${{ steps.version.outputs.python }}
         run: |
           set -euo pipefail
-          [[ "${DRY_RUN_ID}" =~ ^[0-9]+$ ]]
-          run_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${DRY_RUN_ID}")"
-          test "$(jq -r '.path' <<<"${run_json}")" = ".github/workflows/release-dry-run.yml"
-          test "$(jq -r '.event' <<<"${run_json}")" = "workflow_dispatch"
-          test "$(jq -r '.head_sha' <<<"${run_json}")" = "${CANDIDATE}"
-          test "$(jq -r '.status' <<<"${run_json}")" = "completed"
-          test "$(jq -r '.conclusion' <<<"${run_json}")" = "success"
           packages="${RUNNER_TEMP}/packages"
           gh run download "${DRY_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
             --name "rustleaks-bindings-${EXPECTED_VERSION}-packages" --dir "${packages}"
@@ -223,11 +196,16 @@ jobs:
               "${RUNNER_TEMP}/packages/wheels/rustleaks-${PYTHON_VERSION}-py3-none-${tag}.whl" "${!bundle}" \
               "https://github.com/joshgarnett/rustleaks/.github/workflows/publish-python.yml@refs/heads/main" >/dev/null
           done
-          identity="$(curl --fail --silent --show-error \
+          # A retry after a partial answer would repeat bytes in a pipe, so
+          # the answer goes to a file first.
+          identity_json="${RUNNER_TEMP}/identity.json"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 \
             --header "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=pypi" | jq -r '.value')"
+            --output "${identity_json}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=pypi"
+          identity="$(jq -r '.value' "${identity_json}")"
+          rm -f "${identity_json}"
           token="$(jq -n --arg token "${identity}" '{token: $token}' \
-            | curl --fail --silent --show-error --request POST --data @- https://pypi.org/_/oidc/mint-token \
+            | curl --fail --silent --show-error --connect-timeout 30 --request POST --data @- https://pypi.org/_/oidc/mint-token \
             | jq -r '.token')"
           echo "::add-mask::${token}"
           # PyPI builds the release metadata from the upload form, and keeps
@@ -249,7 +227,7 @@ jobs:
           set -euo pipefail
           metadata="${RUNNER_TEMP}/pypi.json"
           for attempt in {1..20}; do
-            if curl --fail --silent --show-error --location \
+            if curl --fail --silent --show-error --location --connect-timeout 30 \
               --user-agent rustleaks-release-verifier/0.1 \
               "https://pypi.org/pypi/rustleaks/${PYTHON_VERSION}/json" --output "${metadata}"; then
               break
@@ -285,7 +263,7 @@ jobs:
           # simple index lists a provenance URL for each file that has one.
           index="${RUNNER_TEMP}/simple.json"
           for attempt in {1..20}; do
-            if curl --fail --silent --show-error --location \
+            if curl --fail --silent --show-error --location --connect-timeout 30 \
               --user-agent rustleaks-release-verifier/0.1 \
               --header 'Accept: application/vnd.pypi.simple.v1+json' \
               https://pypi.org/simple/rustleaks/ --output "${index}" \
@@ -300,7 +278,8 @@ jobs:
             name="$(basename "${wheel}")"
             url="$(jq -r --arg name "${name}" '.files[] | select(.filename == $name) | .provenance' "${index}")"
             [[ "${url}" = https://pypi.org/integrity/* ]]
-            curl --fail --silent --show-error --user-agent rustleaks-release-verifier/0.1 "${url}" --output "${provenance}"
+            curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 --user-agent rustleaks-release-verifier/0.1 \
+              "${url}" --output "${provenance}"
             test "$(jq -c '[.attestation_bundles[].publisher | {kind, repository, workflow}] | unique' "${provenance}")" = \
               '[{"kind":"GitHub","repository":"joshgarnett/rustleaks","workflow":"publish-python.yml"}]'
             test "$(jq '[.attestation_bundles[].attestations[]] | length' "${provenance}")" = 1

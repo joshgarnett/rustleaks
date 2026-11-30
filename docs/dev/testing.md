@@ -192,10 +192,12 @@ Ubuntu host. Bazel doc tests are marked incompatible on Windows and musl;
 the Linux GNU and macOS lanes run them. `//release/node:verify_public_test`
 is marked incompatible on Windows, where its script never runs, and needs
 `bash`, `jq`, `openssl` and `tar` on Bazel's default `PATH` (`/bin`,
-`/usr/bin` and `/usr/local/bin`). On Linux and macOS, the npm dist-tag test
-`npm_latest_never_moves_back` of `//crates/xtask:xtask_unit_test` needs
-`bash` and `jq` on that `PATH` too. The workflow's `Required` job fails
-unless every lane passes.
+`/usr/bin` and `/usr/local/bin`). `//release/node:dist_tag_test` runs the
+npm dist-tag rule with the pinned Node 24 and needs only `bash` on that
+`PATH`. It is marked incompatible on Windows and musl, where its script
+never runs. `//bazel/ci:retry_test` is marked incompatible on Windows too,
+and needs `bash` and `curl` on that `PATH`. The workflow's `Required` job
+fails unless every lane passes.
 
 `//:test` includes the Go, Python and Node binding tests, so every lane runs
 them natively:
@@ -258,8 +260,9 @@ platform, so TypeScript 7, which ships one native compiler per platform,
 runs only on Linux x86_64. Every other pinned TypeScript version runs on
 every lane.
 
-The release dry run and the weekly workflow run `Binding Packages` on all
-eight lanes. They build
+The release dry run, the weekly workflow and pull requests that change the
+bindings or their packaging run `Binding Packages` on all eight lanes. They
+build
 a Go program from the packed `rustleaks-go` modules with the host C compiler
 and install each wheel into a new virtual environment without network
 access. They install the nine npm tarballs with the npm of each Node line

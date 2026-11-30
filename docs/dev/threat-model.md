@@ -362,10 +362,14 @@ Known limits:
   replaced: the Go checksum database keeps the hashes, and PyPI and npm
   refuse the same file name or version again. A mistake needs a new
   version; see [Rollback](releasing.md#rollback).
-- The release dry run installs `rpm` from the Ubuntu archive without a
-  version pin, in the glibc jobs that can request attestations. The job log
-  records `rpmbuild --version`. The `.rpm` check compares the package with
-  the archive, but does not prove which `rpmbuild` wrote it.
+- The release dry run builds the `.rpm` with the `rpmbuild` of the runner
+  image, which is not pinned, in the glibc jobs that can request
+  attestations. The job log records `rpmbuild --version`. The `.rpm` check
+  compares the package with the archive, but does not prove which
+  `rpmbuild` wrote it. The check uses rpm 4.14 of AlmaLinux 8, which does
+  not know the scriptlet tags that later rpm versions added, such as
+  `%preuntrans`. So it also reads the tag numbers of the package header and
+  refuses every script, interpreter and trigger tag.
 - Each release still needs a hosted run, an approved publication path and an
   explicit decision.
 

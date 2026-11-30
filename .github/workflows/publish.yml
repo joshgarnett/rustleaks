@@ -26,6 +26,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: "5"
+  RUSTUP_MAX_RETRIES: "5"
 
 jobs:
   publish:
@@ -38,10 +39,23 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Set up the Rust toolchain
@@ -50,44 +64,23 @@ jobs:
           rust-components: ""
           install-just: "false"
           install-bazelisk: "false"
-      - name: Require the current protected branch version
-        env:
-          CANDIDATE: ${{ inputs.candidate }}
-          EXPECTED_VERSION: ${{ inputs.version }}
-          TRIGGER_COMMIT: ${{ github.sha }}
-          TRIGGER_REF: ${{ github.ref }}
-        run: |
-          set -euo pipefail
-          [[ "${CANDIDATE}" =~ ^[0-9a-f]{40}$ ]]
-          [[ "${EXPECTED_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
-          test "${TRIGGER_COMMIT}" = "${CANDIDATE}"
-          test "${TRIGGER_REF}" = refs/heads/main
-          test "$(git rev-parse HEAD)" = "${CANDIDATE}"
-          git fetch --no-tags origin main
-          test "$(git rev-parse origin/main)" = "${CANDIDATE}"
-          status="$(git status --short)"
-          test -z "${status}"
-          actual_version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "rustleaks-core") | .version')"
-          test "${actual_version}" = "${EXPECTED_VERSION}"
+      - name: Require the current main commit and the successful dry run
+        uses: ./.github/actions/check-release
+        with:
+          candidate: ${{ inputs.candidate }}
+          version: ${{ inputs.version }}
+          dry-run-id: ${{ inputs.dry_run_id }}
       - name: Confirm no static publication credentials are present
         run: |
           test -z "${CARGO_REGISTRY_TOKEN:-}"
           test -z "${CRATES_IO_TOKEN:-}"
-      - name: Require the successful dry run
+      - name: Require the dry run's package artifact
         env:
-          CANDIDATE: ${{ inputs.candidate }}
           DRY_RUN_ID: ${{ inputs.dry_run_id }}
           EXPECTED_VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "${DRY_RUN_ID}" =~ ^[0-9]+$ ]]
-          run_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${DRY_RUN_ID}")"
-          test "$(jq -r '.path' <<<"${run_json}")" = ".github/workflows/release-dry-run.yml"
-          test "$(jq -r '.event' <<<"${run_json}")" = "workflow_dispatch"
-          test "$(jq -r '.head_sha' <<<"${run_json}")" = "${CANDIDATE}"
-          test "$(jq -r '.status' <<<"${run_json}")" = "completed"
-          test "$(jq -r '.conclusion' <<<"${run_json}")" = "success"
           artifacts="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs/${DRY_RUN_ID}/artifacts" -f per_page=100)"
           jq -e --arg name "rustleaks-core-${EXPECTED_VERSION}-package" \
             '.artifacts | any(.name == $name and .expired == false)' <<<"${artifacts}" >/dev/null
@@ -124,7 +117,7 @@ jobs:
           set -euo pipefail
           metadata="${RUNNER_TEMP}/registry-version.json"
           for attempt in {1..20}; do
-            if curl --fail --silent --show-error --location \
+            if curl --fail --silent --show-error --location --connect-timeout 30 \
               --user-agent rustleaks-release-verifier/0.1 \
               "https://crates.io/api/v1/crates/rustleaks-core/${EXPECTED_VERSION}" \
               --output "${metadata}"; then

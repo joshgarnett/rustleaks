@@ -316,12 +316,15 @@ pub(crate) const COMMANDS: &[(&str, &str, crate::Subcommand)] = &[
             let [config, addon, nm, readobj] = arguments else {
                 return None;
             };
+            let tools = LlvmTools {
+                nm: PathBuf::from(nm),
+                readobj: PathBuf::from(readobj),
+            };
             Some(npm::node_addon_check(
                 root,
                 config,
                 Path::new(addon),
-                Path::new(nm),
-                Path::new(readobj),
+                &tools,
             ))
         },
     ),
@@ -412,6 +415,88 @@ pub(crate) fn python_version(version: &str) -> Result<String, String> {
         return Err(unsupported());
     }
     Ok(format!("{release}{kind}{number}"))
+}
+
+/// The pinned `llvm-nm` and `llvm-readobj` of the host, which
+/// `//release/node:llvm_nm` and `//release/node:llvm_readobj` name. The
+/// checks of the Go archive, the wheel's library and the Node addon read
+/// binaries with them, so that every lane reads them with the same tools.
+struct LlvmTools {
+    nm: PathBuf,
+    readobj: PathBuf,
+}
+
+impl LlvmTools {
+    /// Builds the tools with Bazel in the checkout at `root`.
+    fn build(root: &Path) -> Result<Self, String> {
+        Ok(Self {
+            nm: one(
+                bazel_files(root, None, "//release/node:llvm_nm")?,
+                "llvm-nm",
+            )?,
+            readobj: one(
+                bazel_files(root, None, "//release/node:llvm_readobj")?,
+                "llvm-readobj",
+            )?,
+        })
+    }
+
+    /// Runs `llvm-nm` with `args` on `file`.
+    fn nm(&self, args: &[&str], file: &Path) -> Result<String, String> {
+        command_output(Command::new(&self.nm).args(args).arg(file))
+    }
+
+    /// Runs `llvm-readobj` with `args` on `file`.
+    fn readobj(&self, args: &[&str], file: &Path) -> Result<String, String> {
+        command_output(Command::new(&self.readobj).args(args).arg(file))
+    }
+}
+
+fn bazel(root: &Path, args: &[&str]) -> Result<String, String> {
+    command_output(Command::new("bazelisk").current_dir(root).args(args))
+}
+
+/// Builds a target and returns its absolute output files, as
+/// `bazelisk cquery` names them.
+fn bazel_files(root: &Path, config: Option<&str>, target: &str) -> Result<Vec<PathBuf>, String> {
+    let config = config.map(|config| format!("--config={config}"));
+    // `bazelisk <command> [--config=...] <rest>...`
+    let run = |command: &str, rest: &[&str]| {
+        let mut args = vec![command];
+        args.extend(config.as_deref());
+        args.extend(rest);
+        bazel(root, &args)
+    };
+    run("build", &[target])?;
+    let info = |key: &str| {
+        run("info", &[key]).map(|output| PathBuf::from(output.lines().last().unwrap_or_default()))
+    };
+    let exec_root = info("execution_root")?;
+    // Files of external repositories are below the output base, not the
+    // execution root.
+    let output_base = info("output_base")?;
+    Ok(run("cquery", &["--output=files", target])?
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            if line.starts_with("external/") {
+                output_base.join(line)
+            } else {
+                exec_root.join(line)
+            }
+        })
+        .collect())
+}
+
+fn one(files: Vec<PathBuf>, target: &str) -> Result<PathBuf, String> {
+    match files.as_slice() {
+        [file] => Ok(file.clone()),
+        _ => Err(format!(
+            "{target} has {} output files, not one",
+            files.len()
+        )),
+    }
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
@@ -591,9 +676,10 @@ fn go_package_version(library_go: &str) -> Result<&str, String> {
         .ok_or_else(|| "bindings/go/library.go has no packageVersion constant".into())
 }
 
-/// Returns the one version that `package.json` of the npm package names:
-/// its `version` and the exact version of every platform package in
-/// `optionalDependencies`.
+/// Returns the version that `bindings/node/package.json` names. It is the
+/// manifest of the root npm package, so it must pass the root package
+/// check, which also requires every platform package at exactly that
+/// version.
 fn npm_manifest_version(manifest: &str) -> Result<String, String> {
     const PATH: &str = "bindings/node/package.json";
     let manifest: serde_json::Value =
@@ -602,25 +688,7 @@ fn npm_manifest_version(manifest: &str) -> Result<String, String> {
         .get("version")
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| format!("{PATH} has no version"))?;
-    let platforms = manifest
-        .get("optionalDependencies")
-        .and_then(serde_json::Value::as_object)
-        .ok_or_else(|| format!("{PATH} has no optionalDependencies"))?;
-    let expected = npm::package_names();
-    if platforms.len() != expected.len() {
-        return Err(format!(
-            "{PATH} lists {} optional platform packages, not {}",
-            platforms.len(),
-            expected.len()
-        ));
-    }
-    for (name, wanted) in platforms {
-        if !expected.contains(name) || wanted.as_str() != Some(version) {
-            return Err(format!(
-                "{PATH} needs {name} at the exact version {version}, not {wanted}"
-            ));
-        }
-    }
+    npm::check_root_manifest(&manifest, version).map_err(|error| format!("{PATH}: {error}"))?;
     Ok(version.to_owned())
 }
 
@@ -666,18 +734,38 @@ fn go_notices_header(platform: &Platform, version: &str) -> String {
     } else {
         MODULE_STATIC_LIBRARY
     };
+    notices_header(
+        &format!("{GO_MODULE}/lib/{} v{version}", platform.name),
+        "module",
+        library,
+        "native library",
+        platform,
+        version,
+    )
+}
+
+/// The start of the `THIRD_PARTY_NOTICES.txt` of a Go platform module or an
+/// npm platform package. `title` names the module or package with its
+/// version, `holder` is `module` or `package`, and `file` is the library
+/// file in it. `kind` says what the file is, such as `native library`; the
+/// text calls the file by the last word of `kind` after that.
+fn notices_header(
+    title: &str,
+    holder: &str,
+    file: &str,
+    kind: &str,
+    platform: &Platform,
+    version: &str,
+) -> String {
     let target = platform.target;
+    let noun = kind.rsplit(' ').next().unwrap_or(kind);
     let paragraphs = [
+        format!("Third-party notices for {title}"),
         format!(
-            "Third-party notices for {GO_MODULE}/lib/{} v{version}",
-            platform.name
-        ),
-        format!(
-            "This module holds {library}, the Rustleaks native library for {}, which \
-             Rustleaks {version} built for the Rust target {target}. This file lists the \
-             third-party components in that library and gives each license and notice \
-             text once. The LICENSE and NOTICE files next to this file cover Rustleaks \
-             itself.",
+            "This {holder} holds {file}, the Rustleaks {kind} for {}, which Rustleaks \
+             {version} built for the Rust target {target}. This file lists the third-party \
+             components in that {noun} and gives each license and notice text once. The \
+             LICENSE and NOTICE files next to this file cover Rustleaks itself.",
             platform.description
         ),
         "The crates are those of the rustleaks-ffi closure in Cargo.lock that the release \
@@ -999,245 +1087,380 @@ fn dry_run(
     fs::create_dir_all(work)
         .map_err(|error| format!("cannot create {}: {error}", work.display()))?;
     let work = crate::tooling::absolute_path(work)?;
-    go_dry_run(root, platform, go_root, proxy, &work)?;
+    // The Linux and macOS checks read the Go archive, the Go program and the
+    // wheel's library with the pinned LLVM tools. Windows has no such check.
+    let tools = if platform.os == Os::Windows {
+        None
+    } else {
+        Some(LlvmTools::build(root)?)
+    };
+    go_dry_run(root, platform, go_root, proxy, &work, tools.as_ref())?;
     for (index, python) in pythons.iter().enumerate() {
         let venv = work.join(format!("venv-{index}"));
-        python_dry_run(root, platform, Path::new(python), wheel, &venv)?;
+        python_dry_run(
+            root,
+            platform,
+            Path::new(python),
+            wheel,
+            &venv,
+            tools.as_ref(),
+        )?;
     }
     println!("binding dry run passed for {}", platform.name);
     Ok(())
 }
 
+/// Builds and runs a Go program against the modules of the proxy, as a user
+/// on this lane would, and checks what the build records and needs.
 fn go_dry_run(
     root: &Path,
     platform: &Platform,
     go_root: &Path,
     proxy: &Path,
     work: &Path,
+    tools: Option<&LlvmTools>,
 ) -> Result<(), String> {
     let hashes = read_text(&proxy.join("hashes.txt"))?;
-    let version = hashes
-        .lines()
-        .find_map(|line| line.strip_prefix(&format!("{GO_MODULE} v")))
-        .and_then(|rest| rest.split_whitespace().next())
-        .filter(|version| !version.ends_with("/go.mod"))
-        .ok_or("hashes.txt has no main module line")?
-        .to_owned();
-    let consumer = work.join("go-program");
-    let go_mod = format!(
-        "module example.com/rustleaksdryrun\n\ngo 1.27\n\nrequire {GO_MODULE} v{version}\n"
-    );
-    write(&consumer.join("go.mod"), go_mod.as_bytes())?;
-    write(
-        &consumer.join("main.go"),
-        &read(&root.join("release/go/dryrun/main.go"))?,
-    )?;
+    let version = proxy_version(&hashes)?;
+    let program = GoProgram::new(platform, go_root, proxy, work)?;
+    program.write_sources(root, &version)?;
+    let result = program.build_and_run()?;
+    program.check_go_sum(&hashes, &version)?;
+    if platform.musl {
+        check_static(
+            required(tools)?,
+            &program.folder.join(program.executable("dryrun")),
+        )?;
+    }
+    program.test_published_examples()?;
+    if platform.os != Os::Windows {
+        program.check_cgo_message()?;
+    }
+    if platform.os == Os::Linux {
+        program.check_libc_message()?;
+    }
+    program.vendor_modules(tools)?;
+    program.run_vendored(&result)
+}
 
-    let go = go_root.join("bin").join(if platform.os == Os::Windows {
-        "go.exe"
-    } else {
-        "go"
-    });
-    let proxy_url = crate::tooling::file_url(proxy)?;
-    let configure = |command: &mut Command| {
+/// The version of the main module in the `hashes.txt` of a proxy, from its
+/// zip line, not its `/go.mod` line.
+fn proxy_version(hashes: &str) -> Result<String, String> {
+    let prefix = format!("{GO_MODULE} v");
+    hashes
+        .lines()
+        .find_map(|line| {
+            let version = line.strip_prefix(&prefix)?.split_whitespace().next()?;
+            (!version.ends_with("/go.mod")).then(|| version.to_owned())
+        })
+        .ok_or_else(|| "hashes.txt has no main module line".to_owned())
+}
+
+/// The Go program of a dry run, in `go-program` below the dry run folder,
+/// and the environment of every `go` command and of the program.
+struct GoProgram<'a> {
+    platform: &'a Platform,
+    go: PathBuf,
+    go_root: &'a Path,
+    proxy_url: String,
+    work: &'a Path,
+    folder: PathBuf,
+}
+
+impl<'a> GoProgram<'a> {
+    fn new(
+        platform: &'a Platform,
+        go_root: &'a Path,
+        proxy: &Path,
+        work: &'a Path,
+    ) -> Result<Self, String> {
+        let go = go_root.join("bin").join(if platform.os == Os::Windows {
+            "go.exe"
+        } else {
+            "go"
+        });
+        Ok(Self {
+            platform,
+            go,
+            go_root,
+            proxy_url: crate::tooling::file_url(proxy)?,
+            work,
+            folder: work.join("go-program"),
+        })
+    }
+
+    /// Writes a `go.mod` that requires the main module at `version`, and
+    /// `release/go/dryrun/main.go`.
+    fn write_sources(&self, root: &Path, version: &str) -> Result<(), String> {
+        let go_mod = format!(
+            "module example.com/rustleaksdryrun\n\ngo 1.27\n\nrequire {GO_MODULE} v{version}\n"
+        );
+        write(&self.folder.join("go.mod"), go_mod.as_bytes())?;
+        write(
+            &self.folder.join("main.go"),
+            &read(&root.join("release/go/dryrun/main.go"))?,
+        )
+    }
+
+    /// Sets the environment of a `go` command or of the program.
+    fn configure(&self, command: &mut Command) {
         command
-            .current_dir(&consumer)
-            .env("GOROOT", go_root)
-            .env("GOPROXY", &proxy_url)
+            .current_dir(&self.folder)
+            .env("GOROOT", self.go_root)
+            .env("GOPROXY", &self.proxy_url)
             .env("GOSUMDB", "off")
             .env("GOFLAGS", "-mod=mod")
             .env("GOTOOLCHAIN", "local")
             .env("GOWORK", "off")
             .env("GOENV", "off")
-            .env("GOMODCACHE", work.join("go-modules"))
-            .env("GOCACHE", work.join("go-cache"))
-            .env("GOPATH", work.join("go-path"))
+            .env("GOMODCACHE", self.work.join("go-modules"))
+            .env("GOCACHE", self.work.join("go-cache"))
+            .env("GOPATH", self.work.join("go-path"))
             .env(
                 "CGO_ENABLED",
-                if platform.os == Os::Windows { "0" } else { "1" },
+                if self.platform.os == Os::Windows {
+                    "0"
+                } else {
+                    "1"
+                },
             );
-        if platform.musl {
+        if self.platform.musl {
             command.env("CC", "musl-gcc");
         }
-        if platform.os == Os::Windows {
+        if self.platform.os == Os::Windows {
             // The package writes the embedded DLL under the user cache
             // folder; keep it inside the dry run folder.
-            command.env("LOCALAPPDATA", work.join("cache"));
+            command.env("LOCALAPPDATA", self.work.join("cache"));
         }
-    };
-    let go_command = |args: &[&str]| {
-        let mut command = Command::new(&go);
-        configure(&mut command);
+    }
+
+    /// A `go` command with `args`.
+    fn go(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(&self.go);
+        self.configure(&mut command);
         command.args(args);
         command
-    };
-    command_output(&mut go_command(&["mod", "tidy"]))?;
-    let output = if platform.os == Os::Windows {
-        "dryrun.exe"
-    } else {
-        "dryrun"
-    };
-    let flags: &[&str] = if platform.musl {
-        &[
-            "-tags",
-            "musl",
-            "-ldflags=-linkmode=external -extldflags=-static",
-        ]
-    } else {
-        &[]
-    };
-    let mut build = vec!["build", "-trimpath", "-o", output];
-    build.extend(flags);
-    build.push(".");
-    command_output(&mut go_command(&build))?;
-    let program = consumer.join(output);
-    let mut run = Command::new(&program);
-    configure(&mut run);
-    let result = command_output(&mut run)?;
-    if !result.contains("found aws-access-token") {
-        return Err(format!("the Go program printed {result:?}"));
     }
-    println!("Go program: {result}");
 
-    // Every go.sum line the program recorded must match the hashes that
-    // xtask computed for the layout, and the main module's own go.sum.
-    let recorded = read_text(&consumer.join("go.sum"))?;
-    let expected = hashes.lines().collect::<BTreeSet<_>>();
-    let recorded = recorded.lines().collect::<BTreeSet<_>>();
-    if let Some(line) = recorded.difference(&expected).next() {
-        return Err(format!(
-            "go recorded a hash that xtask did not compute: {line}"
-        ));
-    }
-    for module in [
-        GO_MODULE.to_owned(),
-        format!("{GO_MODULE}/lib/{}", platform.name),
-    ] {
-        let prefix = format!("{module} v{version} ");
-        if !recorded.iter().any(|line| line.starts_with(&prefix)) {
-            return Err(format!("go.sum of the Go program has no line for {module}"));
+    /// The file name of the executable `name` on this platform.
+    fn executable(&self, name: &str) -> String {
+        if self.platform.os == Os::Windows {
+            format!("{name}.exe")
+        } else {
+            name.to_owned()
         }
     }
-    if platform.musl {
-        check_static(&program)?;
+
+    /// The flags of a build and a test on this platform: on musl, the musl
+    /// tag and a static link.
+    fn flags(&self) -> &'static [&'static str] {
+        if self.platform.musl {
+            &[
+                "-tags",
+                "musl",
+                "-ldflags=-linkmode=external -extldflags=-static",
+            ]
+        } else {
+            &[]
+        }
     }
 
-    // The published examples build and pass from the module cache, as
-    // `go test github.com/joshgarnett/rustleaks-go` runs them for a user.
-    let mut test = vec!["test", "-count=1"];
-    test.extend(flags);
-    test.push(GO_MODULE);
-    let tested = command_output(&mut go_command(&test))?;
-    if !tested.starts_with(&format!("ok  \t{GO_MODULE}")) {
-        return Err(format!(
-            "go test of the published package printed {tested:?}"
-        ));
+    /// Builds the program into `output`, with the modules of `vendor/` when
+    /// `vendored`.
+    fn build(&self, output: &str, vendored: bool) -> Result<(), String> {
+        let mut args = vec!["build"];
+        if vendored {
+            args.push("-mod=vendor");
+        }
+        args.extend(["-trimpath", "-o", output]);
+        args.extend(self.flags());
+        args.push(".");
+        let mut command = self.go(&args);
+        if vendored {
+            command.env("GOPROXY", "off");
+        }
+        command_output(&mut command).map(|_| ())
     }
-    println!("published examples: {tested}");
 
-    // Without cgo, a Linux or macOS build fails with an error that names
-    // the fix.
-    if platform.os != Os::Windows {
-        let mut nocgo = go_command(&["build", "-o", "dryrun-nocgo", "."]);
+    /// Runs the executable `output` that a build wrote.
+    fn run(&self, output: &str) -> Result<String, String> {
+        let mut command = Command::new(self.folder.join(output));
+        self.configure(&mut command);
+        command_output(&mut command)
+    }
+
+    /// Resolves the modules from the proxy, builds and runs the program,
+    /// and returns what it printed.
+    fn build_and_run(&self) -> Result<String, String> {
+        command_output(&mut self.go(&["mod", "tidy"]))?;
+        let output = self.executable("dryrun");
+        self.build(&output, false)?;
+        let result = self.run(&output)?;
+        if !result.contains("found aws-access-token") {
+            return Err(format!("the Go program printed {result:?}"));
+        }
+        println!("Go program: {result}");
+        Ok(result)
+    }
+
+    /// Every go.sum line the program recorded must match the hashes that
+    /// xtask computed for the layout, and the main module's own go.sum.
+    fn check_go_sum(&self, hashes: &str, version: &str) -> Result<(), String> {
+        let recorded = read_text(&self.folder.join("go.sum"))?;
+        let expected = hashes.lines().collect::<BTreeSet<_>>();
+        let recorded = recorded.lines().collect::<BTreeSet<_>>();
+        if let Some(line) = recorded.difference(&expected).next() {
+            return Err(format!(
+                "go recorded a hash that xtask did not compute: {line}"
+            ));
+        }
+        for module in [
+            GO_MODULE.to_owned(),
+            format!("{GO_MODULE}/lib/{}", self.platform.name),
+        ] {
+            let prefix = format!("{module} v{version} ");
+            if !recorded.iter().any(|line| line.starts_with(&prefix)) {
+                return Err(format!("go.sum of the Go program has no line for {module}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// The published examples build and pass from the module cache, as
+    /// `go test github.com/joshgarnett/rustleaks-go` runs them for a user.
+    fn test_published_examples(&self) -> Result<(), String> {
+        let mut args = vec!["test", "-count=1"];
+        args.extend(self.flags());
+        args.push(GO_MODULE);
+        let tested = command_output(&mut self.go(&args))?;
+        if !tested.starts_with(&format!("ok  \t{GO_MODULE}")) {
+            return Err(format!(
+                "go test of the published package printed {tested:?}"
+            ));
+        }
+        println!("published examples: {tested}");
+        Ok(())
+    }
+
+    /// Without cgo, a Linux or macOS build fails with an error that names
+    /// the fix.
+    fn check_cgo_message(&self) -> Result<(), String> {
+        let mut nocgo = self.go(&["build", "-o", "dryrun-nocgo", "."]);
         nocgo.env("CGO_ENABLED", "0");
         match command_output(&mut nocgo) {
-            Ok(_) => return Err("a build with CGO_ENABLED=0 succeeded".into()),
-            Err(error) if error.contains(NOCGO_IDENTIFIER) => {}
-            Err(error) => {
-                return Err(format!(
-                    "a build with CGO_ENABLED=0 failed without naming {NOCGO_IDENTIFIER}: {error}"
-                ));
-            }
+            Ok(_) => Err("a build with CGO_ENABLED=0 succeeded".into()),
+            Err(error) if error.contains(NOCGO_IDENTIFIER) => Ok(()),
+            Err(error) => Err(format!(
+                "a build with CGO_ENABLED=0 failed without naming {NOCGO_IDENTIFIER}: {error}"
+            )),
         }
     }
 
-    // On Linux, a build for the other C library fails in the C compiler
-    // with an error that names the fix, not with undefined references at
-    // link time.
-    if platform.os == Os::Linux {
-        let wrong: &[&str] = if platform.musl {
-            &["build", "-o", "dryrun-glibc", "."]
+    /// On Linux, a build for the other C library fails in the C compiler
+    /// with an error that names the fix, not with undefined references at
+    /// link time.
+    fn check_libc_message(&self) -> Result<(), String> {
+        let (wrong, needle): (&[&str], &str) = if self.platform.musl {
+            (
+                &["build", "-o", "dryrun-glibc", "."],
+                "rustleaks-go: the C library is not glibc",
+            )
         } else {
-            &["build", "-tags", "musl", "-o", "dryrun-musl", "."]
+            (
+                &["build", "-tags", "musl", "-o", "dryrun-musl", "."],
+                "rustleaks-go: -tags musl selects the musl library",
+            )
         };
-        let needle = if platform.musl {
-            "rustleaks-go: the C library is not glibc"
-        } else {
-            "rustleaks-go: -tags musl selects the musl library"
-        };
-        match command_output(&mut go_command(wrong)) {
-            Ok(_) => return Err(format!("{wrong:?} succeeded with the other C library")),
-            Err(error) if error.contains(needle) => {}
-            Err(error) => {
-                return Err(format!(
-                    "{wrong:?} failed without the C library message: {error}"
-                ));
-            }
+        match command_output(&mut self.go(wrong)) {
+            Ok(_) => Err(format!("{wrong:?} succeeded with the other C library")),
+            Err(error) if error.contains(needle) => Ok(()),
+            Err(error) => Err(format!(
+                "{wrong:?} failed without the C library message: {error}"
+            )),
         }
     }
 
-    // A consumer that vendors its dependencies must build from vendor/
-    // alone, with no module proxy, and gets each platform's notices.
-    command_output(&mut go_command(&["mod", "vendor"]))?;
-    for other in PLATFORMS {
-        let notices = consumer
-            .join("vendor")
-            .join(format!("{GO_MODULE}/lib/{}", other.name))
-            .join(MODULE_NOTICES);
-        if !notices.is_file() {
-            return Err(format!("go mod vendor did not copy {}", notices.display()));
+    /// Vendors the modules. Each platform's notices must come along, and on
+    /// Linux and macOS the archive of this platform, which must pass
+    /// [`check_archive`].
+    fn vendor_modules(&self, tools: Option<&LlvmTools>) -> Result<(), String> {
+        command_output(&mut self.go(&["mod", "vendor"]))?;
+        let module = |platform: &Platform| {
+            self.folder
+                .join("vendor")
+                .join(format!("{GO_MODULE}/lib/{}", platform.name))
+        };
+        for other in PLATFORMS {
+            let notices = module(other).join(MODULE_NOTICES);
+            if !notices.is_file() {
+                return Err(format!("go mod vendor did not copy {}", notices.display()));
+            }
         }
-    }
-    if platform.os != Os::Windows {
-        let archive = consumer
-            .join("vendor")
-            .join(format!("{GO_MODULE}/lib/{}", platform.name))
-            .join(MODULE_NATIVE_DIRECTORY)
-            .join(MODULE_STATIC_LIBRARY);
-        if !archive.is_file() {
-            return Err(format!("go mod vendor did not copy {}", archive.display()));
+        if self.platform.os != Os::Windows {
+            let archive = module(self.platform)
+                .join(MODULE_NATIVE_DIRECTORY)
+                .join(MODULE_STATIC_LIBRARY);
+            if !archive.is_file() {
+                return Err(format!("go mod vendor did not copy {}", archive.display()));
+            }
+            check_archive(self.platform, required(tools)?, &archive)?;
         }
-        check_archive_members(platform, &archive)?;
-        if platform.os != Os::Macos {
-            check_linux_archive(&archive)?;
+        Ok(())
+    }
+
+    /// A consumer that vendors its dependencies must build from `vendor/`
+    /// alone, with no module proxy, and the program must print `expected`
+    /// again.
+    fn run_vendored(&self, expected: &str) -> Result<(), String> {
+        let output = self.executable("dryrun-vendored");
+        self.build(&output, true)?;
+        let result = self.run(&output)?;
+        if result != expected {
+            return Err(format!(
+                "the vendored Go program printed {result:?}, not {expected:?}"
+            ));
         }
+        println!("vendored Go program: {result}");
+        Ok(())
     }
-    let vendored_output = if platform.os == Os::Windows {
-        "dryrun-vendored.exe"
-    } else {
-        "dryrun-vendored"
-    };
-    let mut vendored = build.clone();
-    vendored[3] = vendored_output;
-    vendored.insert(1, "-mod=vendor");
-    let mut vendored_build = go_command(&vendored);
-    vendored_build.env("GOPROXY", "off");
-    command_output(&mut vendored_build)?;
-    let mut run = Command::new(consumer.join(vendored_output));
-    configure(&mut run);
-    let vendored_result = command_output(&mut run)?;
-    if vendored_result != result {
-        return Err(format!(
-            "the vendored Go program printed {vendored_result:?}, not {result:?}"
-        ));
-    }
-    println!("vendored Go program: {vendored_result}");
-    Ok(())
 }
 
-/// Checks the member names of a Unix Go archive against the runtime
-/// components that its notices list, so that a runtime that the build
-/// starts to copy into the archive fails here instead of being left out of
-/// `THIRD_PARTY_NOTICES.txt`. `ar t` is GNU ar on the Linux runners and the
-/// Xcode ar on the macOS runners.
-fn check_archive_members(platform: &Platform, archive: &Path) -> Result<(), String> {
-    let members = command_output(Command::new("ar").arg("t").arg(archive))?;
-    let problems = member_problems(platform, &members);
+/// Checks a Unix Go archive with `llvm-nm --defined-only`, so that its
+/// notices stay true.
+///
+/// Its member names must match the runtime components that its notices
+/// list, so that a runtime that the build starts to copy into the archive
+/// fails here instead of being left out of `THIRD_PARTY_NOTICES.txt`. On
+/// Linux its symbols must also pass [`archive_problems`].
+fn check_archive(platform: &Platform, tools: &LlvmTools, archive: &Path) -> Result<(), String> {
+    let symbols = tools.nm(&["--defined-only"], archive)?;
+    let mut problems = member_problems(platform, &archive_members(&symbols));
+    if platform.os == Os::Linux {
+        problems.extend(archive_problems(&symbols));
+    }
     if problems.is_empty() {
         Ok(())
     } else {
         Err(format!("{}: {}", archive.display(), problems.join("; ")))
     }
+}
+
+/// The member names of `llvm-nm` output for an archive. llvm-nm starts the
+/// symbols of each member with a blank line and `<member>:`, also for a
+/// member without symbols, and lists no symbol table member.
+fn archive_members(output: &str) -> Vec<&str> {
+    let mut members = Vec::new();
+    let mut after_blank = true;
+    for line in output.lines() {
+        if after_blank
+            && let Some(member) = line.strip_suffix(':')
+            && !member.is_empty()
+        {
+            members.push(member);
+        }
+        after_blank = line.is_empty();
+    }
+    members
 }
 
 /// The objects of the LLVM unwinder, by name without the suffix.
@@ -1253,7 +1476,7 @@ const UNWINDER_OBJECTS: &[&str] = &[
     "libunwind",
 ];
 
-/// Lists the members of an `ar t` listing that no notice component of the
+/// Lists the members of an archive that no notice component of the
 /// platform's Go library covers.
 ///
 /// - One object of the library crate holds Rustleaks, its crates and the
@@ -1264,15 +1487,12 @@ const UNWINDER_OBJECTS: &[&str] = &[
 ///   and on musl the unwinder of Rust's LLVM runtime.
 /// - `<name>.pic.o` objects are the hermetic toolchain's LLVM unwinder on
 ///   GNU Linux.
-fn member_problems(platform: &Platform, members: &str) -> Vec<String> {
+fn member_problems(platform: &Platform, members: &[&str]) -> Vec<String> {
     let runtimes = go_library_runtimes(platform);
     let covered = |prefix: &str| runtimes.contains(&prefix);
     let mut library_objects = 0;
     let mut problems = BTreeSet::new();
-    for member in members.lines().map(str::trim).filter(|m| !m.is_empty()) {
-        if member.starts_with("__.SYMDEF") {
-            continue;
-        }
+    for &member in members {
         let hashed = member
             .split_once('-')
             .filter(|(hash, _)| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -1318,23 +1538,6 @@ fn member_problems(platform: &Platform, members: &str) -> Vec<String> {
 /// `native` package, which a build without cgo reports.
 const NOCGO_IDENTIFIER: &str = "rustleaks_needs_cgo_on_linux_and_macos_set_CGO_ENABLED_1";
 
-/// Checks the symbols of a Linux Go archive, so that its notices stay true.
-///
-/// It must define the unwinder once. Two copies, as when the toolchain and
-/// a Bazel dependency both bundle one, make a consumer's link depend on
-/// which member the linker pulls first. It must define no C library symbol,
-/// because the consumer's C toolchain supplies the C library, and no C++
-/// library symbol, because the Rust code needs no C++ library.
-fn check_linux_archive(archive: &Path) -> Result<(), String> {
-    let symbols = command_output(Command::new("nm").arg("--defined-only").arg(archive))?;
-    let problems = archive_problems(&symbols);
-    if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("{}: {}", archive.display(), problems.join("; ")))
-    }
-}
-
 /// C library functions that a C library defines and no Rust archive should.
 const C_LIBRARY_SYMBOLS: &[&str] = &[
     "_start",
@@ -1368,7 +1571,14 @@ const CXX_LIBRARY_PREFIXES: &[&str] = &[
     "__gxx_personality",
 ];
 
-/// Lists what is wrong with the `nm --defined-only` output of an archive.
+/// Lists what is wrong with the `llvm-nm --defined-only` output of a Linux
+/// Go archive.
+///
+/// It must define the unwinder once. Two copies, as when the toolchain and
+/// a Bazel dependency both bundle one, make a consumer's link depend on
+/// which member the linker pulls first. It must define no C library symbol,
+/// because the consumer's C toolchain supplies the C library, and no C++
+/// library symbol, because the Rust code needs no C++ library.
 fn archive_problems(symbols: &str) -> Vec<String> {
     let mut unwinders = 0;
     let mut problems = BTreeSet::new();
@@ -1407,16 +1617,22 @@ fn archive_problems(symbols: &str) -> Vec<String> {
     problems
 }
 
-fn check_static(program: &Path) -> Result<(), String> {
-    let headers = command_output(
-        Command::new("readelf")
-            .arg("--program-headers")
-            .arg(program),
-    )?;
-    if headers.contains(" INTERP ") {
+/// Checks that a musl Go program is static: it has no program interpreter.
+fn check_static(tools: &LlvmTools, program: &Path) -> Result<(), String> {
+    let headers = tools.readobj(&["--program-headers"], program)?;
+    if headers
+        .lines()
+        .any(|line| line.trim().starts_with("Type: PT_INTERP"))
+    {
         return Err(format!("{} has a dynamic interpreter", program.display()));
     }
     Ok(())
+}
+
+/// The LLVM tools of a dry run on Linux or macOS, where every library check
+/// reads binaries with them.
+fn required(tools: Option<&LlvmTools>) -> Result<&LlvmTools, String> {
+    tools.ok_or_else(|| "the Linux and macOS library checks need the LLVM tools".to_owned())
 }
 
 /// Installs the wheel into a new virtual environment at `venv` made by
@@ -1427,6 +1643,7 @@ fn python_dry_run(
     python: &Path,
     wheel: &Path,
     venv: &Path,
+    tools: Option<&LlvmTools>,
 ) -> Result<(), String> {
     let work = venv
         .parent()
@@ -1510,7 +1727,7 @@ fn python_dry_run(
                 ])
                 .current_dir(work),
         )?;
-        check_library_dependencies(platform, Path::new(library.trim()))?;
+        check_library_dependencies(platform, required(tools)?, Path::new(library.trim()))?;
     }
     Ok(())
 }
@@ -1518,88 +1735,59 @@ fn python_dry_run(
 /// Checks that the installed shared library needs only system libraries:
 /// glibc 2.28 or older symbols on GNU Linux, only `libc.so` on musl, and
 /// only system libraries and an `LC_UUID` load command on macOS.
-fn check_library_dependencies(platform: &Platform, library: &Path) -> Result<(), String> {
+fn check_library_dependencies(
+    platform: &Platform,
+    tools: &LlvmTools,
+    library: &Path,
+) -> Result<(), String> {
     if platform.os == Os::Macos {
-        let bytes = fs::read(library)
-            .map_err(|error| format!("cannot read {}: {error}", library.display()))?;
+        let bytes = read(library)?;
         crate::release_artifact::check_mach_o_library(platform.target, &bytes)?;
         // The wheel tag names the oldest macOS the library runs on; the
         // library's own deployment target must not be newer.
-        let load_commands = command_output(Command::new("otool").arg("-l").arg(library))?;
-        let minimum = load_commands
-            .lines()
-            .find_map(|line| line.trim().strip_prefix("minos "))
+        let minimum = minimum_macos(&tools.readobj(&["--macho-version-min"], library)?)
             .ok_or("the library names no minimum macOS version")?
-            .trim();
+            .to_owned();
         let tag = platform
             .wheel_tag
             .strip_prefix("macosx_")
             .and_then(|rest| rest.rsplit_once('_'))
             .map(|(version, _)| version.replace('_', "."))
             .ok_or("the macOS wheel tag has no version")?;
-        if version_tuple(minimum) > version_tuple(&tag) {
+        if version_tuple(&minimum) > version_tuple(&tag) {
             return Err(format!(
                 "{} needs macOS {minimum}, newer than its wheel tag {}",
                 library.display(),
                 platform.wheel_tag
             ));
         }
-        let output = command_output(Command::new("otool").arg("-L").arg(library))?;
-        for line in output.lines().skip(1) {
-            let dependency = line.trim().split(' ').next().unwrap_or_default();
-            let allowed = dependency.starts_with("/usr/lib/")
-                || dependency.starts_with("/System/Library/")
-                || dependency.ends_with("librustleaks_ffi.dylib");
-            if !allowed {
+        for dependency in crate::release_artifact::mach_o_dylibs(&bytes)? {
+            if !dependency.starts_with("/usr/lib/") && !dependency.starts_with("/System/Library/") {
                 return Err(format!("{} needs {dependency}", library.display()));
             }
         }
         return Ok(());
     }
-    let dynamic = command_output(Command::new("readelf").arg("--dynamic").arg(library))?;
-    let needed = dynamic
-        .lines()
-        .filter(|line| line.contains("(NEEDED)"))
-        .filter_map(|line| line.split('[').nth(1)?.split(']').next())
-        .collect::<Vec<_>>();
-    let allowed: &[&str] = if platform.musl {
-        &["libc.so"]
-    } else {
-        &[
-            "libc.so.6",
-            "libm.so.6",
-            "libdl.so.2",
-            "libpthread.so.0",
-            "librt.so.1",
-            "ld-linux-x86-64.so.2",
-            "ld-linux-aarch64.so.1",
-        ]
-    };
-    if let Some(extra) = needed.iter().find(|name| !allowed.contains(name)) {
+    let needed = needed_libraries(&tools.readobj(&["--needed-libs"], library)?);
+    let allowed = linux_needed_libraries(platform);
+    if let Some(extra) = needed.iter().find(|name| !allowed.contains(&name.as_str())) {
         return Err(format!("{} needs {extra}", library.display()));
     }
     // With immediate binding, loading the library resolves every C library
     // symbol it uses. The dry run loads it under the host's musl 1.2, so a
     // symbol newer than the musllinux_1_2 tag allows fails there.
-    if platform.musl && !dynamic.contains("BIND_NOW") {
+    if platform.musl
+        && !tools
+            .readobj(&["--dynamic-table"], library)?
+            .contains("BIND_NOW")
+    {
         return Err(format!(
             "{} does not bind its symbols at load",
             library.display()
         ));
     }
     if !platform.musl {
-        let versions = command_output(Command::new("readelf").arg("--version-info").arg(library))?;
-        let newest = versions
-            .split_whitespace()
-            .filter_map(|word| word.strip_prefix("GLIBC_"))
-            .filter_map(|version| {
-                let mut parts = version.split('.').map(str::parse::<u32>);
-                Some((
-                    parts.next()?.ok()?,
-                    parts.next().and_then(Result::ok).unwrap_or(0),
-                ))
-            })
-            .max()
+        let newest = newest_glibc(&tools.readobj(&["--version-info"], library)?)
             .ok_or("the library names no glibc symbol version")?;
         let floor = platform
             .wheel_tag
@@ -1619,6 +1807,64 @@ fn check_library_dependencies(platform: &Platform, library: &Path) -> Result<(),
         }
     }
     Ok(())
+}
+
+/// The minimum macOS version in `llvm-readobj --macho-version-min` output:
+/// the `Version` of its `MinVersion` block, which comes from the
+/// `LC_BUILD_VERSION` or `LC_VERSION_MIN_MACOSX` load command.
+fn minimum_macos(output: &str) -> Option<&str> {
+    output
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| *line != "MinVersion {")
+        .find_map(|line| line.strip_prefix("Version: "))
+}
+
+/// The newest glibc symbol version, as (major, minor), that the version
+/// requirements in `llvm-readobj --version-info` output name.
+fn newest_glibc(output: &str) -> Option<(u32, u32)> {
+    output
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("Name: GLIBC_"))
+        .filter_map(|version| {
+            let mut parts = version.split('.').map(str::parse::<u32>);
+            Some((
+                parts.next()?.ok()?,
+                parts.next().and_then(Result::ok).unwrap_or(0),
+            ))
+        })
+        .max()
+}
+
+/// The `NeededLibraries` list of `llvm-readobj --needed-libs`.
+fn needed_libraries(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .skip_while(|line| !line.trim_start().starts_with("NeededLibraries ["))
+        .skip(1)
+        .take_while(|line| line.trim() != "]")
+        .map(|line| line.trim().to_owned())
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
+/// The shared libraries that the wheel's library and the Node addon of a
+/// Linux platform may need: the C library and its parts on glibc, and
+/// only the C library on musl.
+fn linux_needed_libraries(platform: &Platform) -> &'static [&'static str] {
+    if platform.musl {
+        &["libc.so"]
+    } else {
+        &[
+            "libc.so.6",
+            "libm.so.6",
+            "libdl.so.2",
+            "libpthread.so.0",
+            "librt.so.1",
+            "ld-linux-x86-64.so.2",
+            "ld-linux-aarch64.so.1",
+        ]
+    }
 }
 
 /// Parses a dotted version such as `14.0` for comparison.
@@ -1847,32 +2093,59 @@ mod tests {
 
     #[test]
     fn npm_manifest_names_one_version() {
-        let platforms = [
-            "darwin-arm64",
-            "darwin-x64",
-            "linux-arm64-gnu",
-            "linux-arm64-musl",
-            "linux-x64-gnu",
-            "linux-x64-musl",
-            "win32-arm64-msvc",
-            "win32-x64-msvc",
-        ];
-        let manifest = |version: &str, platform: &str| {
-            let dependencies = platforms
-                .iter()
-                .map(|suffix| format!("\"@rustleaks/binding-{suffix}\": \"{platform}\""))
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("{{\"version\": \"{version}\", \"optionalDependencies\": {{{dependencies}}}}}")
-        };
-        assert_eq!(
-            npm_manifest_version(&manifest("1.2.3-alpha.1", "1.2.3-alpha.1")).unwrap(),
-            "1.2.3-alpha.1"
+        let root = crate::workspace_root().unwrap();
+        let text = read_text(&root.join("bindings/node/package.json")).unwrap();
+        let manifest: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let version = manifest["version"].as_str().unwrap().to_owned();
+        assert_eq!(npm_manifest_version(&text).unwrap(), version);
+        let mut other = manifest.clone();
+        other["version"] = serde_json::json!("1.2.3-alpha.1");
+        let error = npm_manifest_version(&other.to_string()).unwrap_err();
+        assert!(
+            error.starts_with("bindings/node/package.json: ")
+                && error.contains("optionalDependencies"),
+            "{error}"
         );
-        assert!(npm_manifest_version(&manifest("1.2.3-alpha.1", "1.2.3")).is_err());
-        assert!(npm_manifest_version(&manifest("1.2.3", "^1.2.3")).is_err());
-        assert!(npm_manifest_version("{\"version\": \"1.2.3\"}").is_err());
+        let mut loose = manifest.clone();
+        loose["optionalDependencies"]["@rustleaks/binding-linux-x64-gnu"] =
+            serde_json::json!(format!("^{version}"));
+        assert!(npm_manifest_version(&loose.to_string()).is_err());
+        assert!(npm_manifest_version("{\"name\": \"rustleaks\"}").is_err());
         assert!(npm_manifest_version("not json").is_err());
+    }
+
+    #[test]
+    fn notices_headers_name_the_holder_and_the_library() {
+        let platform = PLATFORMS.iter().find(|p| p.name == "darwin-arm64").unwrap();
+        let shared = "\nThe crates are those of the rustleaks-ffi closure in Cargo.lock that the\n\
+                      release build uses. Some of them, such as procedural macros, run only at\n\
+                      build time.\n\
+                      \nThe full notice catalog of the release build for this target, which also\n\
+                      covers the rustleaks command, is the licenses/ folder of\n\
+                      rustleaks-1.2.3-aarch64-apple-darwin.tar.gz in\n\
+                      https://github.com/joshgarnett/rustleaks/releases/tag/v1.2.3\n";
+        assert_eq!(
+            go_notices_header(platform, "1.2.3"),
+            format!(
+                "Third-party notices for github.com/joshgarnett/rustleaks-go/lib/darwin-arm64 v1.2.3\n\
+                 \nThis module holds librustleaks_ffi.a, the Rustleaks native library for macOS\n\
+                 on ARM64, which Rustleaks 1.2.3 built for the Rust target\n\
+                 aarch64-apple-darwin. This file lists the third-party components in that\n\
+                 library and gives each license and notice text once. The LICENSE and NOTICE\n\
+                 files next to this file cover Rustleaks itself.\n{shared}"
+            )
+        );
+        assert_eq!(
+            npm::package_notices_header(platform, "1.2.3"),
+            format!(
+                "Third-party notices for @rustleaks/binding-darwin-arm64 1.2.3\n\
+                 \nThis package holds rustleaks.node, the Rustleaks Node-API addon for macOS on\n\
+                 ARM64, which Rustleaks 1.2.3 built for the Rust target aarch64-apple-darwin.\n\
+                 This file lists the third-party components in that addon and gives each\n\
+                 license and notice text once. The LICENSE and NOTICE files next to this file\n\
+                 cover Rustleaks itself.\n{shared}"
+            )
+        );
     }
 
     #[test]
@@ -1883,41 +2156,65 @@ mod tests {
                         45c91108d938afe8-absvdi2.o\n45c91108d938afe8-int_util.o\n";
         let gnu_unwinder = "UnwindLevel1.pic.o\nlibunwind.pic.o\nUnwindRegistersSave.pic.o\n";
         let rust_unwinder = "84445457d4afd1cb-UnwindLevel1.o\n86638c09e3108cba-libunwind.o\n";
-        let darwin = format!("__.SYMDEF SORTED\n{library}{builtins}");
-        assert!(member_problems(platform("darwin-arm64"), &darwin).is_empty());
+        let problems = |name: &str, members: &str| {
+            member_problems(platform(name), &members.lines().collect::<Vec<_>>())
+        };
+        let darwin = format!("{library}{builtins}");
+        assert!(problems("darwin-arm64", &darwin).is_empty());
         let gnu = format!("{library}{builtins}{gnu_unwinder}");
-        assert!(member_problems(platform("linux-amd64"), &gnu).is_empty());
+        assert!(problems("linux-amd64", &gnu).is_empty());
         let musl = format!("{library}{builtins}{rust_unwinder}");
-        assert!(member_problems(platform("linux-arm64-musl"), &musl).is_empty());
+        assert!(problems("linux-arm64-musl", &musl).is_empty());
         // libc++ objects, or an unwinder that the notices do not list, fail.
         assert_eq!(
-            member_problems(platform("linux-amd64"), &format!("{gnu}locale.pic.o\n")),
+            problems("linux-amd64", &format!("{gnu}locale.pic.o\n")),
             ["member locale.pic.o is not covered by the notices of linux-amd64"]
         );
         assert_eq!(
-            member_problems(
-                platform("linux-arm64-musl"),
-                &format!("{musl}{gnu_unwinder}")
-            )
-            .len(),
+            problems("linux-arm64-musl", &format!("{musl}{gnu_unwinder}")).len(),
             3
         );
         assert_eq!(
-            member_problems(
-                platform("darwin-amd64"),
-                &format!("{darwin}{rust_unwinder}")
-            )
-            .len(),
+            problems("darwin-amd64", &format!("{darwin}{rust_unwinder}")).len(),
             2
         );
         assert_eq!(
-            member_problems(platform("darwin-arm64"), &format!("{darwin}malloc.o\n")),
+            problems("darwin-arm64", &format!("{darwin}malloc.o\n")),
             ["member malloc.o is not covered by the notices of darwin-arm64"]
         );
         assert_eq!(
-            member_problems(platform("darwin-arm64"), builtins),
+            problems("darwin-arm64", builtins),
             ["has 0 objects of the library crate, not one"]
         );
+    }
+
+    #[test]
+    fn llvm_listings_name_members_versions_and_interpreters() {
+        // llvm-nm --defined-only of an archive with a member without
+        // symbols. A GNU archive lists its symbol table as no member.
+        let archive = "\na.o:\n0000000000000000 T foo\n\nempty.o:\n\nb.pic.o:\n\
+                       0000000000000000 T bar\n0000000000000000 b x\n";
+        assert_eq!(archive_members(archive), ["a.o", "empty.o", "b.pic.o"]);
+        assert_eq!(archive_members("\nonly.o:\n"), ["only.o"]);
+        // The member lines are not symbols.
+        assert_eq!(
+            archive_problems(archive),
+            ["defines _Unwind_Resume 0 times, not once"]
+        );
+
+        let macos = "File: librustleaks_ffi.dylib\nFormat: Mach-O arm64\nArch: aarch64\n\
+                     AddressSize: 64bit\nMinVersion {\n  Cmd: LC_BUILD_VERSION\n  Size: 32\n\
+                     Platform: macos\n  Version: 13.5\n  SDK: 15.0\n}\n";
+        assert_eq!(minimum_macos(macos), Some("13.5"));
+        assert_eq!(minimum_macos("File: x\nFormat: Mach-O arm64\n"), None);
+
+        let versions = "VersionSymbols [\n  Symbol {\n    Version: 2\n    Name: stat64@GLIBC_2.33\n  }\n\
+                        ]\nVersionRequirements [\n  Dependency {\n    FileName: libc.so.6\n\
+                        Entries [\n      Entry {\n        Index: 3\n        Name: GLIBC_2.2.5\n\
+                        }\n      Entry {\n        Index: 2\n        Name: GLIBC_2.28\n      }\n\
+                        Entry {\n        Name: GLIBC_PRIVATE\n      }\n    ]\n  }\n]\n";
+        assert_eq!(newest_glibc(versions), Some((2, 28)));
+        assert_eq!(newest_glibc("VersionRequirements [\n]\n"), None);
     }
 
     #[test]
@@ -1972,6 +2269,18 @@ mod tests {
         ] {
             assert!(python_version(version).is_err(), "{version}");
         }
+    }
+
+    #[test]
+    fn proxy_version_reads_the_main_module_zip_line() {
+        let hashes = "github.com/joshgarnett/rustleaks-go v1.2.3/go.mod h1:b=\n\
+                      github.com/joshgarnett/rustleaks-go/lib/darwin-arm64 v1.2.3 h1:c=\n\
+                      github.com/joshgarnett/rustleaks-go v1.2.3 h1:a=\n";
+        assert_eq!(proxy_version(hashes).unwrap(), "1.2.3");
+        assert!(
+            proxy_version("github.com/joshgarnett/rustleaks-go v1.2.3/go.mod h1:b=\n").is_err()
+        );
+        assert!(proxy_version("").is_err());
     }
 
     #[test]

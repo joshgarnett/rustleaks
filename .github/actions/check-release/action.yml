@@ -1,0 +1,95 @@
+name: Check the release candidate
+description: Require that the candidate is the clean tip of main that started the run and names the version, and optionally that a release dry run passed for it and that its GitHub release is published.
+
+# The release workflows run this from the checkout of the candidate, in the
+# job that checks the candidate before any other job runs. A job that holds
+# a credential and checks out no code repeats only the release check, with
+# the GitHub CLI.
+
+inputs:
+  candidate:
+    description: Full commit ID of the candidate.
+    required: true
+  version:
+    description: Release version that the candidate names, as in Cargo.toml.
+    required: true
+  dry-run-id:
+    description: Run ID of a successful Release Dry Run of the candidate. Empty skips that check.
+    required: false
+    default: ""
+  released:
+    description: Set to "true" to require the published GitHub release of the candidate with its corresponding source.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Require the current main commit and its version
+      shell: bash
+      env:
+        CANDIDATE: ${{ inputs.candidate }}
+        EXPECTED_VERSION: ${{ inputs.version }}
+        TRIGGER_COMMIT: ${{ github.sha }}
+        TRIGGER_REF: ${{ github.ref }}
+      run: |
+        set -euo pipefail
+        [[ "${CANDIDATE}" =~ ^[0-9a-f]{40}$ ]]
+        # A version that PyPI, the Go module proxy and npm all accept, and
+        # that has a PEP 440 form.
+        [[ "${EXPECTED_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]
+        test "${TRIGGER_COMMIT}" = "${CANDIDATE}"
+        test "${TRIGGER_REF}" = refs/heads/main
+        test "$(git rev-parse HEAD)" = "${CANDIDATE}"
+        git fetch --no-tags origin main
+        test "$(git rev-parse origin/main)" = "${CANDIDATE}"
+        status="$(git status --short)"
+        test -z "${status}"
+        cargo_version="$(python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["workspace"]["package"]["version"])' Cargo.toml)"
+        test "${cargo_version}" = "${EXPECTED_VERSION}"
+
+    - name: Require the successful dry run
+      if: inputs.dry-run-id != ''
+      shell: bash
+      env:
+        CANDIDATE: ${{ inputs.candidate }}
+        DRY_RUN_ID: ${{ inputs.dry-run-id }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        [[ "${DRY_RUN_ID}" =~ ^[0-9]+$ ]]
+        run_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${DRY_RUN_ID}")"
+        test "$(jq -r '.path' <<<"${run_json}")" = .github/workflows/release-dry-run.yml
+        test "$(jq -r '.event' <<<"${run_json}")" = workflow_dispatch
+        test "$(jq -r '.head_sha' <<<"${run_json}")" = "${CANDIDATE}"
+        test "$(jq -r '.status' <<<"${run_json}")" = completed
+        test "$(jq -r '.conclusion' <<<"${run_json}")" = success
+
+    - name: Require the GitHub release of this commit
+      if: inputs.released == 'true'
+      shell: bash
+      env:
+        CANDIDATE: ${{ inputs.candidate }}
+        EXPECTED_VERSION: ${{ inputs.version }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        # A package version names one released commit. The GNU libraries
+        # and addons link glibc support code, so the release that offers
+        # its corresponding source must exist before any package does.
+        release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${EXPECTED_VERSION}")"
+        test "$(jq -r '.draft' <<<"${release_json}")" = false
+        # release.yml publishes a version with a pre-release suffix as a
+        # GitHub pre-release, and any other version as a normal release.
+        if [[ "${EXPECTED_VERSION}" = *-* ]]; then
+          prerelease=true
+        else
+          prerelease=false
+        fi
+        test "$(jq -r '.prerelease' <<<"${release_json}")" = "${prerelease}"
+        source_archive="rustleaks-${EXPECTED_VERSION}-corresponding-source.tar.gz"
+        test "$(jq --arg name "${source_archive}" '[.assets[] | select(.name == $name and .state == "uploaded")] | length' <<<"${release_json}")" = 1
+        # release.yml creates a lightweight tag; the tag is what users fetch.
+        ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v${EXPECTED_VERSION}")"
+        test "$(jq -r '.object.type' <<<"${ref_json}")" = commit
+        test "$(jq -r '.object.sha' <<<"${ref_json}")" = "${CANDIDATE}"

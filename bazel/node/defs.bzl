@@ -8,7 +8,8 @@ executable for the target platform.
 - `ts_compile` runs the pinned TypeScript 6.0.3 compiler in a build action
   and emits CommonJS JavaScript and one declaration file per source file.
 - `ts_typecheck_test` type checks a consumer program against declarations
-  with TypeScript 5.7.3, 6.0.3 or 7.0.2.
+  with TypeScript 5.7.3, 6.0.3 or 7.0.2, and `ts_typecheck_tests` with each
+  of them.
 - `node_binary` runs a script with Node 24 for `bazelisk run`.
 - `tool_locations` writes a JSON map from tool names to runfiles paths,
   and `typescript_tools` lists the TypeScript compilers for it.
@@ -502,6 +503,28 @@ def ts_typecheck_test(
             srcs = srcs,
             tsconfig = tsconfig,
         ),
+    )
+
+def ts_typecheck_tests(name, **kwargs):
+    """Declares a ts_typecheck_test for each of TYPESCRIPT_VERSIONS.
+
+    The tests are `<name>_<version>_test`, with the dots of the version as
+    underscores, such as `consumer_typescript_5_7_3_test`, and a test suite
+    `<name>` holds them.
+
+    Args:
+      name: Name of the test suite and prefix of the tests.
+      **kwargs: Attributes of ts_typecheck_test other than typescript.
+    """
+    tests = []
+    for version in TYPESCRIPT_VERSIONS:
+        test = "{}_{}_test".format(name, version.replace(".", "_"))
+        ts_typecheck_test(name = test, typescript = version, **kwargs)
+        tests.append(":" + test)
+    native.test_suite(
+        name = name,
+        tags = kwargs.get("tags"),
+        tests = tests,
     )
 
 def _node_binary_impl(ctx):

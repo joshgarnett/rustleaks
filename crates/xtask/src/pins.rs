@@ -2,10 +2,14 @@
 //! URLs still resolve and whether newer releases exist.
 //!
 //! `pins list` reads the pins from the files that hold them and needs no
-//! network. `pins check` sends a HEAD request to every pinned URL and reads
-//! the public release indexes of each family. It reports and never edits a
-//! pin. `build-system-check` calls [`check_module_downloads`], so a new
-//! download in `MODULE.bazel` cannot skip the inventory.
+//! network. `pins check` first checks, offline, that the copies of each
+//! pinned version agree ([`check_copies`], which a unit test also runs on
+//! every pull request), then sends a HEAD request to every pinned URL and
+//! reads the public release indexes of each family. With `--stale-report
+//! FILE` it also writes the pins that have a newer release to `FILE`, for
+//! the weekly issue. It reports and never edits a pin.
+//! `build-system-check` calls [`check_module_downloads`], so a new download
+//! in `MODULE.bazel` cannot skip the inventory.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -38,6 +42,7 @@ const MODULE_DOWNLOAD_PREFIXES: &[(&str, Family)] = &[
     ),
     ("registry.npmjs.org/", Family::Npm),
     ("dl-cdn.alpinelinux.org/alpine/", Family::Alpine),
+    ("mirrors.edge.kernel.org/alpine/", Family::Alpine),
     (
         "github.com/astral-sh/python-build-standalone/releases/download/",
         Family::CPython,
@@ -127,9 +132,12 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result<(), String> {
             print!("{}", render_list(&inventory(root)?));
             Ok(())
         }
-        [command] if command == "check" => check(root),
+        [command] if command == "check" => check(root, None),
+        [command, flag, report] if command == "check" && flag == "--stale-report" => {
+            check(root, Some(Path::new(report)))
+        }
         _ => Err(format!(
-            "usage: cargo xtask pins <{}>",
+            "usage: cargo xtask pins <{}> (check takes --stale-report FILE)",
             PINS_SUBCOMMANDS.join("|")
         )),
     }
@@ -308,13 +316,18 @@ struct Comprehension<'a> {
 impl Comprehension<'_> {
     /// The one `https://` template among the call's strings.
     fn template(&self) -> Result<&str, String> {
-        let templates = strings(self.arguments)
-            .filter(|value| value.starts_with("https://"))
-            .collect::<Vec<_>>();
-        match templates[..] {
+        match self.templates()[..] {
             [template] => Ok(template),
-            _ => Err(format!("expected one URL template, found {templates:?}")),
+            ref templates => Err(format!("expected one URL template, found {templates:?}")),
         }
+    }
+
+    /// The `https://` templates among the call's strings: the URL and its
+    /// mirrors.
+    fn templates(&self) -> Vec<&str> {
+        strings(self.arguments)
+            .filter(|value| value.starts_with("https://"))
+            .collect()
     }
 
     fn rows(&self, width: usize, context: &str) -> Result<&[Vec<String>], String> {
@@ -631,6 +644,83 @@ fn cpython_pins(tokens: &[Token]) -> Result<Vec<Pin>, String> {
     Ok(pins)
 }
 
+/// Checks the aarch64 musl CPython override of `MODULE.bazel` against the
+/// pinned `rules_python`, which declares no aarch64 musl interpreter: each
+/// override row must be the CPython release that `MINOR_MAPPING` of
+/// `python/versions.bzl` gives its minor version, from the
+/// python-build-standalone release that the runtime manifest of
+/// `python/private/runtimes_manifest.bzl` lists for that version on the
+/// other Linux platforms, with the manifest's SHA-256.
+pub(crate) fn check_cpython_override(
+    module: &str,
+    versions: &str,
+    manifest: &str,
+) -> Result<(), String> {
+    let mapping = versions
+        .split_once("MINOR_MAPPING = {")
+        .and_then(|(_, rest)| rest.split_once('}'))
+        .map(|(block, _)| block)
+        .ok_or("rules_python's versions.bzl has no MINOR_MAPPING")?
+        .lines()
+        .filter_map(|line| {
+            let (minor, full) = line.trim().trim_end_matches(',').split_once(": ")?;
+            Some((minor.trim_matches('"'), full.trim_matches('"')))
+        })
+        .collect::<BTreeMap<_, _>>();
+    // Manifest lines are `SHA256  TAG/cpython-VERSION+TAG-PLATFORM-FLAVOR.tar.gz`.
+    let entries = manifest
+        .lines()
+        .filter_map(|line| line.split_once("  "))
+        .collect::<Vec<_>>();
+    let tokens = lex(module)?;
+    cpython_pins(&tokens)?;
+    let table = comprehension(
+        &tokens,
+        "python.single_version_platform_override",
+        "python-build-standalone",
+    )?;
+    let template = table.template()?;
+    let tag = template
+        .split_once("/releases/download/")
+        .and_then(|(_, rest)| rest.split_once('/'))
+        .map(|(tag, _)| tag)
+        .ok_or("the CPython override URL names no release tag")?;
+    for row in table.rows(2, "CPython override")? {
+        let (version, sha256) = (row[0].as_str(), row[1].as_str());
+        let minor = version.rsplit_once('.').map_or(version, |(minor, _)| minor);
+        if mapping.get(minor) != Some(&version) {
+            return Err(format!(
+                "the CPython override pins {version}, but the pinned rules_python gives {minor} as {:?}",
+                mapping.get(minor)
+            ));
+        }
+        let newest_tag = entries
+            .iter()
+            .filter_map(|(_, path)| {
+                let (tag, file) = path.split_once('/')?;
+                (file
+                    == format!(
+                        "cpython-{version}+{tag}-x86_64-unknown-linux-gnu-install_only.tar.gz"
+                    ))
+                .then_some(tag)
+            })
+            .max();
+        if newest_tag != Some(tag) {
+            return Err(format!(
+                "the CPython override downloads {version} from release {tag}, but rules_python uses {newest_tag:?} for the other Linux platforms"
+            ));
+        }
+        let file =
+            format!("{tag}/cpython-{version}+{tag}-aarch64-unknown-linux-musl-install_only.tar.gz");
+        if !entries.contains(&(sha256, file.as_str())) {
+            return Err(format!(
+                "the runtime manifest of rules_python does not list {file} with the SHA-256 {sha256}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 const NODE_TEMPLATE: &str = "https://{}/v{}/node-v{}-{}.{}";
 const NODE_HOST_CHOICE: [&str; 2] = [
     "unofficial-builds.nodejs.org/download/release",
@@ -708,21 +798,41 @@ fn npm_pins(tokens: &[Token]) -> Result<Vec<Pin>, String> {
 
 fn alpine_pins(tokens: &[Token]) -> Result<Vec<Pin>, String> {
     let table = comprehension(tokens, "http_archive", "alpinelinux.org")?;
-    let template = table.template()?;
-    let branch = template
-        .split('/')
-        .find(|part| part.starts_with('v') && part[1..].contains('.'))
-        .ok_or("the Alpine URL template names no branch")?;
-    let revision = template
-        .rsplit_once("{}-")
-        .and_then(|(_, rest)| rest.strip_suffix(".apk"))
-        .ok_or("the Alpine URL template names no package revision")?;
+    let templates = table.templates();
+    let mut release = None;
+    for template in &templates {
+        let branch = template
+            .split('/')
+            .find(|part| part.starts_with('v') && part[1..].contains('.'))
+            .ok_or("the Alpine URL template names no branch")?;
+        let revision = template
+            .rsplit_once("{}-")
+            .and_then(|(_, rest)| rest.strip_suffix(".apk"))
+            .ok_or("the Alpine URL template names no package revision")?;
+        let path = template
+            .split_once("/alpine/")
+            .map(|(_, path)| path)
+            .ok_or("the Alpine URL template has no /alpine/ path")?;
+        // A mirror must serve the same branch, revision and path.
+        match release {
+            None => release = Some((branch, revision, path)),
+            Some(first) if first == (branch, revision, path) => {}
+            Some(_) => {
+                return Err(format!(
+                    "the Alpine URL templates {templates:?} name different files"
+                ));
+            }
+        }
+    }
+    let (branch, revision, _) = release.ok_or("the Alpine table has no URL template")?;
     let mut packages = BTreeMap::<String, Vec<String>>::new();
     for row in table.rows(3, "Alpine package")? {
-        packages
-            .entry(row[1].clone())
-            .or_default()
-            .push(fill(template, &[&row[0], &row[1]])?);
+        for template in &templates {
+            packages
+                .entry(row[1].clone())
+                .or_default()
+                .push(fill(template, &[&row[0], &row[1]])?);
+        }
     }
     Ok(packages
         .into_iter()
@@ -929,6 +1039,9 @@ const CURL: &[&str] = &[
     "--tlsv1.2",
     "--retry",
     "3",
+    "--retry-all-errors",
+    "--connect-timeout",
+    "30",
     "--max-time",
     "120",
 ];
@@ -1066,7 +1179,215 @@ fn failed_urls(urls: &[&str], check: impl Fn(&str) -> Result<(), String> + Sync)
     dead
 }
 
-fn check(root: &Path) -> Result<(), String> {
+/// Checks that the copies of each pinned version outside the file that
+/// holds the pin agree with it. `read` returns a repository file by its
+/// path.
+pub(crate) fn check_copies(read: &dyn Fn(&str) -> Result<String, String>) -> Result<(), String> {
+    let module = read(MODULE)?;
+    let setup = read(SETUP_ACTION)?;
+    let require = |file: &str, text: &str, needle: &str, pin: &str| {
+        if text.contains(needle) {
+            Ok(())
+        } else {
+            Err(format!("{file} must name {pin} as {needle:?}"))
+        }
+    };
+    // The Node that publishes the npm packages is the Linux x86_64 build
+    // of Node 24 that the tests use.
+    let publish = read(".github/workflows/publish-node.yml")?;
+    let env = |key: &str| {
+        publish
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("  {key}: ")))
+            .ok_or_else(|| format!(".github/workflows/publish-node.yml has no {key}"))
+    };
+    let node = format!(
+        "(\"24\", \"{}\", \"linux-x64\", \"{}\")",
+        env("NODE_VERSION")?,
+        env("NODE_SHA256")?
+    );
+    require(MODULE, &module, &node, "the Node of publish-node.yml")?;
+    // Bazelisk: its download, folder and version check.
+    let bazelisk = bazelisk_pin(&setup)?.version;
+    for needle in [
+        format!("official v{bazelisk} assets"),
+        format!("rustleaks-bazelisk-{bazelisk}"),
+        format!("Bazelisk version: v{bazelisk}"),
+    ] {
+        require(SETUP_ACTION, &setup, &needle, "the Bazelisk version")?;
+    }
+    // The nightly of the fuzz, Miri and public API commands.
+    let nightly = nightly_pin(&setup)?.version;
+    if nightly != crate::fuzzing::FUZZ_TOOLCHAIN {
+        return Err(format!(
+            "{SETUP_ACTION} installs {nightly}, but FUZZ_TOOLCHAIN in crates/xtask/src/fuzzing.rs is {}",
+            crate::fuzzing::FUZZ_TOOLCHAIN
+        ));
+    }
+    for file in [
+        "testdata/public-api/README.md",
+        "docs/dev/security-checks.md",
+    ] {
+        let text = read(file)?;
+        for (index, _) in text.match_indices("nightly-") {
+            let rest = &text[index..];
+            if !rest["nightly-".len()..].starts_with(|c: char| c.is_ascii_digit()) {
+                continue;
+            }
+            let named = rest
+                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+                .next();
+            if named != Some(nightly.as_str()) {
+                return Err(format!("{file} names {named:?}, not the pinned {nightly}"));
+            }
+        }
+    }
+    // Cargo tools that xtask checks the version of.
+    let installs = cargo_installs(&setup)
+        .into_iter()
+        .chain(cargo_installs(&read(
+            ".github/workflows/release-dry-run.yml",
+        )?))
+        .collect::<BTreeMap<_, _>>();
+    let installed = |name: &str| {
+        installs
+            .get(name)
+            .map(|version| format!("{name} {version}"))
+            .ok_or_else(|| format!("no workflow installs {name}"))
+    };
+    for (name, expected, file) in [
+        (
+            "cargo-fuzz",
+            crate::fuzzing::CARGO_FUZZ_VERSION,
+            "crates/xtask/src/fuzzing.rs",
+        ),
+        (
+            "cargo-public-api",
+            crate::qualify::CARGO_PUBLIC_API_VERSION,
+            "crates/xtask/src/qualify.rs",
+        ),
+    ] {
+        let version = installed(name)?;
+        if version != expected {
+            return Err(format!(
+                "the workflows install {version}, but {file} expects {expected}"
+            ));
+        }
+    }
+    let fuzz = installed("cargo-fuzz")?;
+    require(
+        "docs/dev/security-checks.md",
+        &read("docs/dev/security-checks.md")?,
+        &format!("`{fuzz}`"),
+        "cargo-fuzz",
+    )?;
+    let public_api = installed("cargo-public-api")?;
+    let public_api = public_api.replacen("cargo-public-api", "`cargo-public-api`", 1);
+    require(
+        "testdata/public-api/README.md",
+        &read("testdata/public-api/README.md")?,
+        &public_api,
+        "cargo-public-api",
+    )?;
+    let just = installed("just")?;
+    require(
+        SETUP_ACTION,
+        &setup,
+        &format!("\"{just}\""),
+        "the Just version check",
+    )?;
+    let just = just.replacen("just", "Just", 1);
+    require("CONTRIBUTING.md", &read("CONTRIBUTING.md")?, &just, "Just")?;
+    // The Rust toolchain of Cargo and of Bazel, and the MSRV.
+    let channel = rust_channel(&read("rust-toolchain.toml")?)?;
+    let bazel_versions = module
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("versions = [\""))
+        .filter_map(|rest| rest.strip_suffix("\"],"))
+        .collect::<Vec<_>>();
+    if bazel_versions.is_empty() || bazel_versions.iter().any(|version| *version != channel) {
+        return Err(format!(
+            "rust-toolchain.toml pins Rust {channel}, but the Rust toolchains of MODULE.bazel pin {bazel_versions:?}"
+        ));
+    }
+    let msrv = channel
+        .rsplit_once('.')
+        .map_or(channel.as_str(), |(minor, _)| minor);
+    require(
+        "Cargo.toml",
+        &read("Cargo.toml")?,
+        &format!("rust-version = \"{msrv}\""),
+        "the MSRV",
+    )?;
+    // The llvm module of the corresponding source.
+    let llvm = module_versions(&module)?
+        .remove("llvm")
+        .ok_or("MODULE.bazel has no llvm module")?;
+    if release_source_pin().version != format!("llvm {llvm}") {
+        return Err(format!(
+            "{RELEASE_SOURCE} downloads {}, but MODULE.bazel pins llvm {llvm}",
+            release_source_pin().version
+        ));
+    }
+    require(
+        "release/corresponding-source/README.md",
+        &read("release/corresponding-source/README.md")?,
+        &format!("| Hermetic LLVM Bazel module | {llvm},"),
+        "the llvm module",
+    )
+}
+
+/// The pins that have a newer release, as the body of the weekly issue.
+/// Each cell is a code span of plain characters, so that text from the
+/// release indexes cannot mention a user or format the issue.
+fn stale_report(pins: &[Pin], statuses: &[Status]) -> String {
+    let plain = |text: &str| {
+        text.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || " .+-_@;,:()/".contains(c) {
+                    c
+                } else {
+                    '?'
+                }
+            })
+            .collect::<String>()
+    };
+    let rows = pins
+        .iter()
+        .zip(statuses)
+        .filter_map(|(pin, status)| match status {
+            Status::Newer(text) => Some(format!(
+                "| {} | `{}` | `{}` | `{}` |\n",
+                pin.family.name(),
+                plain(&pin.name),
+                plain(&pin.version),
+                plain(text)
+            )),
+            _ => None,
+        })
+        .collect::<String>();
+    if rows.is_empty() {
+        return String::new();
+    }
+    format!(
+        "The weekly `cargo xtask pins check` found a newer release of these pinned inputs. [Refreshing pins](https://github.com/joshgarnett/rustleaks/blob/main/docs/dev/dependencies.md#refreshing-pins) says how to update them. The workflow updates this issue each week and closes it when no pin is stale.\n\n| Family | Input | Pinned | Status |\n| --- | --- | --- | --- |\n{rows}"
+    )
+}
+
+/// Writes `text` to `report`, with the folders that it needs.
+fn write_report(report: &Path, text: &str) -> Result<(), String> {
+    if let Some(parent) = report
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+    }
+    fs::write(report, text).map_err(|error| format!("cannot write {}: {error}", report.display()))
+}
+
+fn check(root: &Path, stale: Option<&Path>) -> Result<(), String> {
+    check_copies(&|path| read(root, path))?;
     let pins = inventory(root)?;
     let mut statuses = Vec::new();
     let mut lookups = Lookups {
@@ -1114,6 +1435,9 @@ fn check(root: &Path) -> Result<(), String> {
         let _ = writeln!(output, "- dead: {url}");
     }
     print!("{output}");
+    if let Some(report) = stale {
+        write_report(report, &stale_report(&pins, &statuses))?;
+    }
     failures.extend(dead.into_iter().map(|url| format!("dead URL {url}")));
     if failures.is_empty() {
         Ok(())
@@ -1504,10 +1828,11 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        Family, Status, bcr_newest, cargo_installs, check_module_downloads, comprehension,
-        container_references, cpython_newest, crate_newest, fill, go_status, inventory, lex,
-        newer_or_current, node_status, npm_range, npm_status, render_list, rust_stable,
-        sparse_index_url, unofficial_has_musl,
+        Family, Pin, SETUP_ACTION, Status, bcr_newest, cargo_installs, check_copies,
+        check_cpython_override, check_module_downloads, comprehension, container_references,
+        cpython_newest, crate_newest, fill, go_status, inventory, lex, newer_or_current,
+        node_status, npm_range, npm_status, read, render_list, rust_stable, sparse_index_url,
+        stale_report, unofficial_has_musl, write_report,
     };
 
     const MODULE: &str = r#"
@@ -1675,14 +2000,103 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
             .filter(|pin| pin.family == Family::Alpine)
             .map(|pin| pin.urls.len())
             .sum::<usize>();
-        assert_eq!(alpine, 6);
+        // Six packages, each from the Alpine CDN and the kernel.org mirror.
+        assert_eq!(alpine, 12);
         let module = std::fs::read_to_string(root.join("MODULE.bazel")).unwrap();
         check_module_downloads(&module).unwrap();
         let list = render_list(&pins);
         assert_eq!(list.lines().count(), pins.len() + 2);
         assert!(list.contains(
-            "| Alpine package | libgcc | v3.21 14.2.0-r4 | dl-cdn.alpinelinux.org | 2 |"
+            "| Alpine package | libgcc | v3.21 14.2.0-r4 | dl-cdn.alpinelinux.org, mirrors.edge.kernel.org | 4 |"
         ));
+    }
+
+    #[test]
+    fn cpython_override_follows_rules_python() {
+        let module = r#"
+python.toolchain(python_version = "3.12")
+[
+    python.single_version_platform_override(
+        sha256 = sha256,
+        urls = ["https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-{}+20261026-aarch64-unknown-linux-musl-install_only.tar.gz".format(version)],
+    )
+    for version, sha256 in [
+        ("3.12.16", "aaaa"),
+    ]
+]
+"#;
+        let versions =
+            "MINOR_MAPPING = {\n    \"3.11\": \"3.11.18\",\n    \"3.12\": \"3.12.16\",\n}\n";
+        let manifest = "bbbb  20261009/cpython-3.12.15+20261009-x86_64-unknown-linux-gnu-install_only.tar.gz\ncccc  20261026/cpython-3.12.16+20261026-x86_64-unknown-linux-gnu-install_only.tar.gz\naaaa  20261026/cpython-3.12.16+20261026-aarch64-unknown-linux-musl-install_only.tar.gz\n";
+        check_cpython_override(module, versions, manifest).unwrap();
+        let newer = versions.replace("3.12.16", "3.12.17");
+        assert!(check_cpython_override(module, &newer, manifest).is_err());
+        let rebuilt = format!(
+            "{manifest}dddd  20261101/cpython-3.12.16+20261101-x86_64-unknown-linux-gnu-install_only.tar.gz\n"
+        );
+        assert!(check_cpython_override(module, versions, &rebuilt).is_err());
+        let other_hash = manifest.replace("aaaa", "eeee");
+        assert!(check_cpython_override(module, versions, &other_hash).is_err());
+    }
+
+    #[test]
+    fn repository_pin_copies_agree() {
+        let root = crate::workspace_root().unwrap();
+        check_copies(&|path| read(&root, path)).unwrap();
+    }
+
+    #[test]
+    fn pin_copies_must_agree() {
+        let root = crate::workspace_root().unwrap();
+        for (file, from, to) in [
+            (
+                ".github/workflows/publish-node.yml",
+                "  NODE_VERSION: 24.",
+                "  NODE_VERSION: 99.",
+            ),
+            (SETUP_ACTION, "Bazelisk version: v", "Bazelisk version: v9"),
+            ("CONTRIBUTING.md", "Just 1.", "Just 9."),
+            ("testdata/public-api/README.md", "nightly-20", "nightly-19"),
+            ("Cargo.toml", "rust-version = \"1.", "rust-version = \"9."),
+        ] {
+            let changed = |path: &str| {
+                let text = read(&root, path)?;
+                if path == file {
+                    assert!(text.contains(from), "{file} has no {from:?}");
+                    Ok(text.replacen(from, to, 1))
+                } else {
+                    Ok(text)
+                }
+            };
+            assert!(check_copies(&changed).is_err(), "{file}: {from:?}");
+        }
+    }
+
+    #[test]
+    fn the_stale_report_creates_its_folders() {
+        let directory = crate::tooling::ScopedTempDir::new("stale-pins-report").unwrap();
+        let report = directory.path.join("missing/nested/stale-pins.md");
+        write_report(&report, "| a |\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&report).unwrap(), "| a |\n");
+    }
+
+    #[test]
+    fn the_stale_report_lists_only_newer_releases_in_plain_text() {
+        let pins = [
+            Pin::new(Family::Node, "24", "24.22.3", MODULE),
+            Pin::new(Family::GoSdk, "go", "1.27.4", MODULE),
+        ];
+        let statuses = [
+            Status::Newer("newer 24.22.4 @someone <b>".into()),
+            Status::Current,
+        ];
+        let report = stale_report(&pins, &statuses);
+        assert!(
+            report.contains("| Node | `24` | `24.22.3` | `newer 24.22.4 @someone ?b?` |\n"),
+            "{report}"
+        );
+        assert!(!report.contains("Go SDK"), "{report}");
+        assert_eq!(stale_report(&pins[1..], &statuses[1..]), "");
     }
 
     #[test]

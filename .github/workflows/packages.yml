@@ -34,6 +34,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: "5"
+  RUSTUP_MAX_RETRIES: "5"
 
 jobs:
   generate:
@@ -42,6 +43,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      candidate: ${{ steps.release.outputs.candidate }}
     steps:
       - name: Check out the trigger commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,7 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           test "${TRIGGER_REF}" = refs/heads/main
-          [[ "${EXPECTED_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          [[ "${EXPECTED_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]
           release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${EXPECTED_VERSION}")"
           test "$(jq -r '.draft' <<<"${release_json}")" = false
           if [[ "${EXPECTED_VERSION}" = *-* ]]; then
@@ -218,7 +221,7 @@ jobs:
           # The installer is pinned by commit and hash. It downloads Scoop
           # and its main bucket, which this read-only job trusts.
           $installer = Join-Path $env:RUNNER_TEMP install-scoop.ps1
-          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ScoopInstaller/Install/1e2f334083d609986d8c8bc9e31ae8e87c39fab4/install.ps1' -OutFile $installer
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ScoopInstaller/Install/1e2f334083d609986d8c8bc9e31ae8e87c39fab4/install.ps1' -OutFile $installer -MaximumRetryCount 5 -RetryIntervalSec 10
           $installerHash = (Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant()
           if ($installerHash -cne '94f983b190438311e006b957db7c8422709e0ba62a6c2ac04e278164108f2512') { throw "Scoop installer hash is $installerHash" }
           & $installer -RunAsAdmin
@@ -299,6 +302,21 @@ jobs:
     # It checks out no Rustleaks code and runs no setup action or Cargo, so
     # no build code shares the runner with the App key or token.
     steps:
+      # The release check of the generate job again, after the approval and
+      # on a rerun.
+      - name: Require the GitHub release of this commit again
+        env:
+          CANDIDATE: ${{ needs.generate.outputs.candidate }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "${CANDIDATE}" =~ ^[0-9a-f]{40}$ ]]
+          release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.draft' <<<"${release_json}")" = false
+          ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v${EXPECTED_VERSION}")"
+          test "$(jq -r '.object.type' <<<"${ref_json}")" = commit
+          test "$(jq -r '.object.sha' <<<"${ref_json}")" = "${CANDIDATE}"
       - name: Download the checked formula and manifest
         env:
           EXPECTED_VERSION: ${{ inputs.version }}

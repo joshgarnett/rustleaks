@@ -774,31 +774,38 @@ fn strings(value: &Value) -> Result<Vec<&str>, String> {
         .collect()
 }
 
+/// Reads a linker map or library search trace: a regular file, not a
+/// symbolic link, of at most `limit` bytes of UTF-8 text.
 fn read_text(path: &Path, limit: u64) -> Result<String, String> {
-    let file =
-        fs::File::open(path).map_err(|error| format!("cannot open {}: {error}", path.display()))?;
-    let metadata = file
-        .metadata()
-        .map_err(|error| format!("cannot inspect {}: {error}", path.display()))?;
-    if !metadata.is_file() || metadata.len() > limit {
-        return Err(format!(
-            "native linker evidence {} is not a bounded regular file",
-            path.display()
-        ));
-    }
-    let mut text = String::new();
-    file.take(limit + 1)
-        .read_to_string(&mut text)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    if text.len() as u64 > limit {
-        return Err("native linker evidence exceeded its byte limit".into());
-    }
-    Ok(text)
+    let bytes = crate::tooling::read_bounded(path, limit)
+        .map_err(|error| format!("native linker evidence: {error}"))?;
+    String::from_utf8(bytes)
+        .map_err(|_| format!("native linker evidence {} is not UTF-8", path.display()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linker_evidence_is_bounded_utf8_in_a_regular_file() {
+        let root = crate::tooling::ScopedTempDir::new("linker-evidence").unwrap();
+        let map = root.path.join("rustleaks-runtime.map");
+        fs::write(&map, "synthetic map line\n").unwrap();
+        assert_eq!(read_text(&map, 19).unwrap(), "synthetic map line\n");
+        assert!(read_text(&map, 18).is_err());
+        fs::write(&map, b"synthetic \xff map").unwrap();
+        assert!(read_text(&map, 64).is_err());
+        assert!(read_text(&root.path, 64).is_err());
+        assert!(read_text(&root.path.join("missing.map"), 64).is_err());
+        #[cfg(unix)]
+        {
+            let link = root.path.join("link.map");
+            fs::write(&map, "synthetic map line\n").unwrap();
+            std::os::unix::fs::symlink(&map, &link).unwrap();
+            assert!(read_text(&link, 64).is_err());
+        }
+    }
 
     const TARGET: &str = "x86_64-pc-windows-msvc";
 

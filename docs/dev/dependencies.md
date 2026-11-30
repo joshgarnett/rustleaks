@@ -44,7 +44,7 @@ dependency. A semver-compatible update needs normal review. The release
 workflows use
 `actions/attest-build-provenance` for build provenance and `actions/attest`
 for the PyPI publish attestations of the wheels (PEP 740), in
-`publish-python.yml` and in the release dry run. `actions/attest` is the
+`publish-python.yml`. `actions/attest` is the
 action that `actions/attest-build-provenance` wraps. `release/python/upload.py`
 turns its Sigstore bundles into PyPI's attestation format with the Python
 standard library, without `pypi-attestations` or `sigstore`.
@@ -58,31 +58,44 @@ holds the pin. It reads only repository files.
 
 | Family | Pinned in | Update signal |
 | --- | --- | --- |
-| Bazel modules, Rust toolchain | `MODULE.bazel`, `rust-toolchain.toml` | Dependabot and `pins check`. Rust 1.97.1 also sets the MSRV, Rust 1.97, so it stays on purpose |
+| Bazel modules, Rust toolchain | `MODULE.bazel`, `rust-toolchain.toml` | `pins check`, and Dependabot for the Rust toolchain. Dependabot's Bazel updater cannot evaluate the crate-universe extension, so it has no Bazel entry. Rust 1.97.1 also sets the MSRV, Rust 1.97, so it stays on purpose |
 | Bazel, Bazelisk, Cargo tools | `.bazelversion`, the setup action, workflows | `pins check` |
 | Node 24 and 26, with their Node-API headers | `MODULE.bazel` | `pins check`, which fails on a newer security release of a pinned line |
 | Go SDK | `MODULE.bazel` | `pins check`, which fails on a newer patch of the pinned line or when the line is no longer supported |
-| CPython 3.12 to 3.15 | `rules_python`, and the aarch64 musl override in `MODULE.bazel` | Follows `rules_python`. Change the override in the same pull request |
+| CPython 3.12 to 3.15 | `rules_python`, and the aarch64 musl override in `MODULE.bazel` | Follows `rules_python`. Change the override in the same pull request; `build-system-check` fails when its version, release or SHA-256 differs from the runtime manifest of the pinned `rules_python` |
 | TypeScript, `@types/node`, `undici-types` | `MODULE.bazel` | `pins check`. `undici-types` stays in the range that the pinned `@types/node` accepts |
 | Alpine 3.21 `libgcc`, `libstdc++`, `libatomic` | `MODULE.bazel` | URLs only |
 | Nightly Rust, container images, Scoop installer, corresponding source inputs | The setup action, workflows, `corresponding_source.rs` | URLs only. They are fixed on purpose |
-| apt packages `musl`, `musl-tools`, `rpm`; runner images | Workflows | Not pinned. They move with the runner image, like the MSVC toolset |
+| apt packages `musl`, `musl-tools`; runner images, with the `rpm` package that holds `rpmbuild` | Workflows | Not pinned. They move with the runner image, like the MSVC toolset |
 
-`cargo xtask pins check` sends a HEAD request to every pinned URL and reads
-the public release index of each family. It fails when a URL no longer
+`cargo xtask pins check` first checks, without network, that the copies of
+each pinned version listed in [Refreshing pins](#refreshing-pins) agree.
+The unit test `repository_pin_copies_agree` of
+`//crates/xtask:xtask_unit_test` runs the same check on every pull request.
+Then the command sends a HEAD request to every pinned URL and reads the
+public release index of each family. It fails when a URL no longer
 resolves, when nodejs.org marks a newer release of a pinned Node line as a
 security release, or when the pinned Go line has a newer patch or is no
 longer supported. It also fails when an index lists no release of a pinned
 input. Go patch releases carry security fixes as a rule. Other
 newer releases are listed and do not fail the check. The command changes no
 file. The weekly workflow runs it in the "Pinned inputs" job, with read-only
-permissions, and writes the table to the job summary. When that job fails,
-open a `dependencies` issue.
+permissions, writes the table to the job summary, and keeps the pins with a
+newer release in a report (`--stale-report FILE`). The "Stale pins issue"
+job then opens or updates one `dependencies` issue named "Stale pinned
+inputs" that lists them, and closes it when no pin is stale. That job is the
+only one with `issues: write`, and it runs only the GitHub CLI. When the
+"Pinned inputs" job fails, fix the cause or open a `dependencies` issue.
 
 `cargo xtask build-system-check` requires every `http_archive`, `http_file`
 and interpreter override in `MODULE.bazel` to download from a host that a
 family in `crates/xtask/src/pins.rs` covers. A new download source therefore
 also needs a change to the inventory.
+
+`pins check` does not read the downloads that a Bazel module makes itself,
+such as the glibc sources, the glibc headers and the macOS SDK of the `llvm`
+module. CI keeps no repository cache, so every CI run fetches them again,
+including the weekly run of the CI workflow, and a dead URL there fails CI.
 
 Updates come in two tiers, as [Approval
 boundaries](../../AGENTS.md#approval-boundaries) says:
@@ -111,6 +124,44 @@ The Alpine libraries are test-only runtime libraries for the musl Node
 tests. They are not shipped. The musl lanes run them on the musl loader of
 the runner image, from the Ubuntu `musl` package.
 
+## Download retries
+
+A short failure of a download server should not fail a CI job. Each layer
+retries a bounded number of times, and a retry never changes what is
+accepted: every SHA-256, npm integrity and attestation check runs on the
+result.
+
+- Bazel downloads the external repositories. `.bazelrc` sets five
+  downloader retries and eight connection attempts, the Bazel defaults,
+  and three times the default read timeout. Bazel does not retry every
+  error, so a read timeout can still fail a fetch.
+- So each main Bazel lane runs the local action `.github/actions/fetch`
+  before its build and test steps. It loads and analyzes the lane's
+  targets with `bazelisk build --nobuild`, and when that fails, runs it
+  again after 15, 30 and 60 seconds with `bazel/ci/retry.sh`. The later
+  steps find the repositories in the repository cache. The Windows lanes
+  of the release dry run do not use it, because their two builds must
+  start from new output roots.
+- A curl download that is safe to repeat uses `--retry 5
+  --retry-all-errors --retry-max-time 300 --connect-timeout 30`. Without
+  `--retry-delay`, curl waits 1 second and doubles the wait each time. A
+  registry poll that waits for a new version retries in its own loop, a
+  check with a deadline writes out the HTTP status, and the PyPI token
+  exchange is a POST, which never repeats. `Invoke-WebRequest` uses
+  `-MaximumRetryCount 5`. The workflow policy requires these forms.
+- Cargo and rustup retry their downloads five times: each workflow that
+  sets up Rust sets `CARGO_NET_RETRY` and `RUSTUP_MAX_RETRIES`.
+- The Alpine packages have a second URL on `mirrors.edge.kernel.org`.
+  Bazel tries the URLs in order.
+- `cargo xtask pins check` retries each request three times.
+
+`//bazel/ci:retry_test` runs the retry script with a fake `sleep`, and runs
+curl with the retry form against a local server that fails the first
+request. To change a setting, edit the Bazel options in `.bazelrc`, the
+waits in `bazel/ci/retry.sh`, the curl form in `CURL_RETRY` of
+`crates/xtask/src/workflows.rs` and in `bazel/ci/retry_test.py`, or the
+counts in the `env` of each workflow.
+
 ## Refreshing pins
 
 1. Run `cargo xtask pins check`. It prints the status of every pin, lists
@@ -130,25 +181,26 @@ the runner image, from the Ubuntu `musl` package.
    | npm packages | The `dist.integrity` field of the version in the npm registry |
    | CPython | The `SHA256SUMS` file of the python-build-standalone release |
    | Bazelisk | The `.sha256` file of each asset of the Bazelisk release |
-   | Alpine packages | Alpine publishes no file hash, so hash the `.apk` file downloaded over HTTPS from `dl-cdn.alpinelinux.org` |
+   | Alpine packages | Alpine publishes no file hash, so hash the `.apk` file downloaded over HTTPS from `dl-cdn.alpinelinux.org`, and check that `mirrors.edge.kernel.org` serves the same bytes |
 
 4. Change every copy of the version in the same pull request. Some pins
-   are copied outside the file that `pins list` names:
+   are copied outside the file that `pins list` names. `pins check` and the
+   unit test `repository_pin_copies_agree` compare the Node, Bazelisk,
+   nightly, cargo-fuzz, cargo-public-api, Just, Rust and `llvm` copies
+   outside Rust code:
 
    | Pin | Copies |
    | --- | --- |
    | Rust nightly | The `nightly-toolchain` default in `.github/actions/setup/action.yml`, `FUZZ_TOOLCHAIN` in `crates/xtask/src/fuzzing.rs` (the Miri and public API commands use it too), `testdata/public-api/README.md` and the tool list in [Security checks](security-checks.md) |
-   | Bazelisk | The version and asset hashes in `.github/actions/setup/action.yml` and in the setup action check of `crates/xtask/src/workflows.rs` |
-   | cargo-fuzz | `.github/actions/setup/action.yml`, `CARGO_FUZZ_VERSION` in `crates/xtask/src/fuzzing.rs`, `crates/xtask/src/workflows.rs` and [Security checks](security-checks.md) |
-   | cargo-audit, cargo-deny, cargo-vet, cargo-geiger | `.github/actions/setup/action.yml`, the `CARGO_*_VERSION` constants in `crates/xtask/src/security.rs` and [Security checks](security-checks.md). cargo-geiger is built with the pinned nightly, so check that the nightly still builds it after a nightly change |
-   | cargo-public-api | `.github/workflows/release-dry-run.yml`, `crates/xtask/src/qualify.rs`, `crates/xtask/src/workflows.rs` and `testdata/public-api/README.md` |
-   | Bazel | `.bazelversion`, `crates/xtask/src/build_system.rs` and `crates/xtask/src/release_artifact.rs` |
+   | Bazelisk | The version and asset hashes in `.github/actions/setup/action.yml` |
+   | cargo-fuzz | `.github/actions/setup/action.yml`, `CARGO_FUZZ_VERSION` in `crates/xtask/src/fuzzing.rs` and [Security checks](security-checks.md) |
+   | cargo-audit, cargo-deny, cargo-vet, cargo-geiger | `.github/actions/setup/action.yml`, the `CARGO_*_VERSION` constants in `crates/xtask/src/security.rs` and [Security checks](security-checks.md) |
+   | cargo-public-api | `.github/workflows/release-dry-run.yml`, `crates/xtask/src/qualify.rs` and `testdata/public-api/README.md` |
    | Rust toolchain | `rust-toolchain.toml`, `MODULE.bazel`, `rust-version` in the root `Cargo.toml` (the MSRV), and `build_system.rs`, `package.rs`, `qualify.rs`, `release_artifact.rs` and `release_artifact/notices/library.rs` in `crates/xtask/src/` |
-   | `rules_rust` | `MODULE.bazel`, `crates/xtask/src/build_system.rs`, `crates/xtask/src/release_artifact.rs` and `crates/xtask/src/package.rs` |
-   | `git` and `llvm` Bazel modules | `MODULE.bazel` and `crates/xtask/src/build_system.rs`. The `llvm` version is also in `crates/xtask/src/release_artifact/corresponding_source.rs` and `release/corresponding-source/README.md` |
+   | `rules_rust` | `MODULE.bazel` and `crates/xtask/src/package.rs` |
+   | `llvm` Bazel module | `MODULE.bazel`, `crates/xtask/src/release_artifact/corresponding_source.rs` and `release/corresponding-source/README.md` |
    | TypeScript | `MODULE.bazel`, the `_TYPESCRIPT` table in `bazel/node/defs.bzl`, the type check versions in `bindings/node/BUILD.bazel` and `bazel/node/testdata/BUILD.bazel`, and `consumer_tools` in `release/node/BUILD.bazel` |
    | CPython | The aarch64 musl override in `MODULE.bazel`, which changes with `rules_python` |
-   | GitHub actions | The workflow checks in `crates/xtask/src/workflows.rs` repeat some action SHAs and tags, such as the CodeQL and `actions/attest` pins |
 
 5. Run `just deps-repin` when a Bazel module changed. Run
    `cargo xtask release-artifact notices` when a crate changed. A Rust

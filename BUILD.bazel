@@ -265,6 +265,7 @@ test_suite(
         ":go_tests",
         ":node_tests",
         ":python_tests",
+        "//bazel/ci:retry_test",
         "//benchmarks/comparison/harness:all_tests",
         "//crates/rustleaks-bzip2:all_tests",
         "//crates/rustleaks-cli:all_tests",
@@ -309,6 +310,7 @@ test_suite(
         "//crates/rustleaks-ffi:node_addon_test",
         "//crates/rustleaks-ffi:node_api_signature_test",
         "//crates/rustleaks-ffi:node_fuzz_test",
+        "//release/node:dist_tag_test",
         "//release/node:verify_public_test",
     ],
 )

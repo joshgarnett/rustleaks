@@ -223,7 +223,8 @@ const MEMORY_SCOPE: &str = concat!(
     "have time/output limits, not a whole-pass RSS quota",
 );
 
-#[allow(clippy::too_many_lines)] // A serial plan preserves an explicit outcome for every requested stage.
+/// Runs the stages in order. Each stage records its outcome in the report,
+/// also when an earlier stage failed or the deadline passed.
 fn execute(
     root: &Path,
     bundle: &private::Bundle,
@@ -246,20 +247,7 @@ fn execute(
         bundle,
         deadline,
         started: Instant::now(),
-        report: json!({
-            "schema_version": 1,
-            "operation": "security-deep",
-            "profile": request.profile.record(),
-            "requested_targets": request.targets,
-            "campaign_seconds": request.seconds.unwrap_or(request.profile.seconds()),
-            "seed": request.seed,
-            "whole_run_deadline_seconds": request.deadline_seconds,
-            "release_qualification_changed": false,
-            "stages": [],
-            "complete": false,
-            "cleanup_grace_seconds": 5,
-            "memory_scope": MEMORY_SCOPE,
-        }),
+        report: initial_report(request),
     };
     run.save()?;
     let mut identity = Value::Null;
@@ -273,63 +261,19 @@ fn execute(
         if !observed {
             return Ok(Step::skipped("identity-unavailable"));
         }
-        let result = command(
-            root,
-            directory,
-            "policy",
-            executable,
-            &["security-check".into()],
-            deadline,
-            1800,
-            &[],
-        )?;
-        if result != private::Outcome::Success {
-            return Ok(Step::fail(
-                "policy-command-failed",
-                json!({"outcome":result.name()}),
-            ));
-        }
-        Ok(Step::pass(
-            json!({"outcome":"success","scope":"unchanged repository security-check"}),
-        ))
+        security_policy(root, directory, deadline, executable)
     })?;
     run.stage("dependency-evidence", true, |root, directory, deadline| {
         if !observed {
             return Ok(Step::skipped("identity-unavailable"));
         }
-        let snapshot = evidence::snapshot(root, directory, &identity, deadline)?;
-        let delta = evidence::compare(&snapshot, request.baseline.as_deref())?;
-        let snapshot_path = bundle.path.join("dependency-snapshot.json");
-        private::json(&snapshot_path, &snapshot)?;
-        private::json(&bundle.path.join("dependency-delta.json"), &delta)?;
-        Ok(Step::pass(json!({
-            "snapshot_sha256": sha256_file(&snapshot_path)?,
-            "delta": delta,
-        })))
+        dependency_evidence(root, directory, deadline, &identity, request, bundle)
     })?;
     let stress_build = run.stage("stress-build", true, |root, directory, deadline| {
         if !observed {
             return Ok(Step::skipped("identity-unavailable"));
         }
-        let mut arguments = vec!["--batch".into(), "build".into()];
-        arguments.extend(STRESS.iter().map(|(_, target)| (*target).into()));
-        let outcome = command(
-            root,
-            directory,
-            "build",
-            "bazelisk",
-            &arguments,
-            deadline,
-            1200,
-            &[],
-        )?;
-        Ok(if outcome == private::Outcome::Success {
-            Step::pass(json!({
-                "scope": "Bazel batch preparation; compiler memory is not bounded by fuzz RSS policy",
-            }))
-        } else {
-            Step::fail("build-failed", json!({"outcome": outcome.name()}))
-        })
+        build_stress_tests(root, directory, deadline)
     })?;
     for (name, label) in STRESS {
         run.stage(
@@ -339,57 +283,7 @@ fn execute(
                 if !stress_build {
                     return Ok(Step::skipped("stress-build-unavailable"));
                 }
-                let resolve = [
-                    "--batch".into(),
-                    "cquery".into(),
-                    (*label).into(),
-                    "--output=files".into(),
-                ];
-                let outcome = command(
-                    root,
-                    directory,
-                    "resolve",
-                    "bazelisk",
-                    &resolve,
-                    deadline,
-                    120,
-                    &[],
-                )?;
-                require_success(outcome)?;
-                let output = read_log(&directory.join("resolve/stdout.log"))?;
-                let candidates = output
-                    .lines()
-                    .filter(|line| line.ends_with("/security_stress_test"))
-                    .collect::<Vec<_>>();
-                let [relative] = candidates.as_slice() else {
-                    return Err("stress target must resolve exactly one executable".into());
-                };
-                let binary = root.join(relative);
-                let driver = [
-                    "--exact".into(),
-                    "security_stress_driver".into(),
-                    "--ignored".into(),
-                    "--nocapture".into(),
-                ];
-                let program = binary.to_str().ok_or("non-UTF-8 stress binary")?;
-                let outcome = command(
-                    root,
-                    directory,
-                    "driver",
-                    program,
-                    &driver,
-                    deadline,
-                    300,
-                    &[],
-                )?;
-                require_success(outcome)?;
-                let output = read_log(&directory.join("driver/stdout.log"))?;
-                let records = stress_records(&output, name)?;
-                Ok(Step::pass(json!({
-                    "binary_sha256": sha256_file(&binary)?,
-                    "cases": records,
-                    "coverage_scope": "deterministic structured boundary tests; not fuzz coverage",
-                })))
+                stress(root, directory, deadline, name, label)
             },
         )?;
     }
@@ -401,105 +295,12 @@ fn execute(
                 if !observed {
                     return Ok(Step::skipped("identity-unavailable"));
                 }
-                let target = root.join("target/private-deep-miri");
-                let arguments = [
-                    format!("+{}", crate::security::MIRI_TOOLCHAIN),
-                    "miri".into(),
-                    "test".into(),
-                    "-p".into(),
-                    (*package).into(),
-                    "--lib".into(),
-                    "--locked".into(),
-                    "--offline".into(),
-                    (*case).into(),
-                    "--".into(),
-                    "--exact".into(),
-                ];
-                let environment = [("CARGO_TARGET_DIR", target.to_string_lossy().into_owned())];
-                let outcome = command(
-                    root,
-                    directory,
-                    "miri",
-                    "cargo",
-                    &arguments,
-                    deadline,
-                    600,
-                    &environment,
-                )?;
-                require_success(outcome)?;
-                let stdout = read_log(&directory.join("miri/stdout.log"))?;
-                if !stdout.contains("test result: ok. 1 passed;") {
-                    return Err("Miri did not execute exactly one selected case".into());
-                }
-                Ok(Step::pass(json!({
-                    "toolchain": crate::security::MIRI_TOOLCHAIN,
-                    "package": package,
-                    "case": case,
-                    "scope": "executed Miri path only",
-                })))
+                miri(root, directory, deadline, package, case)
             },
         )?;
     }
     for target in fuzzing::TARGETS.iter().map(|target| target.name) {
-        let selected = request.targets.iter().any(|name| name == target);
-        let fuzz_output = bundle.path.join(format!("campaign-{target}"));
-        let passed = run.stage(&format!("fuzz-{target}"), selected, |root, _, deadline| {
-            if !selected {
-                return Ok(Step::skipped("not-selected"));
-            }
-            if !observed {
-                return Ok(Step::skipped("identity-unavailable"));
-            }
-            let arguments = vec![
-                "run".into(),
-                "--profile".into(),
-                request.profile.name().into(),
-                "--targets".into(),
-                (*target).into(),
-                "--seconds".into(),
-                request
-                    .seconds
-                    .unwrap_or(request.profile.seconds())
-                    .to_string(),
-                "--seed".into(),
-                request.seed.to_string(),
-                "--output".into(),
-                fuzz_output.to_string_lossy().into_owned(),
-            ];
-            let result = fuzzing::run_bounded(root, &arguments, deadline);
-            let record = private::read_json(&fuzz_output.join(target).join("manifest.json")).ok();
-            let data = campaign_summary(record.as_ref());
-            Ok(if result.is_ok() {
-                Step::pass(data)
-            } else {
-                Step::fail("campaign-failed", data)
-            })
-        })?;
-        run.stage(
-            &format!("coverage-{target}"),
-            selected && request.coverage == Coverage::Required,
-            |root, directory, deadline| {
-                if !selected {
-                    return Ok(Step::skipped("not-selected"));
-                }
-                if request.coverage == Coverage::Off {
-                    return Ok(Step::skipped("operator-disabled"));
-                }
-                if !passed {
-                    return Ok(Step::skipped("successful-corpus-unavailable"));
-                }
-                coverage::collect(
-                    root,
-                    directory,
-                    &fuzz_output,
-                    target,
-                    &identity,
-                    request.profile,
-                    deadline,
-                    request.coverage == Coverage::Required,
-                )
-            },
-        )?;
+        fuzz_stages(&mut run, request, &identity, observed, target)?;
     }
     run.stage(
         "identity-verification",
@@ -515,6 +316,291 @@ fn execute(
             Ok(Step::pass(json!({"unchanged":true})))
         },
     )?;
+    finish(run, identity)
+}
+
+/// The report before the first stage.
+fn initial_report(request: &Request) -> Value {
+    json!({
+        "schema_version": 1,
+        "operation": "security-deep",
+        "profile": request.profile.record(),
+        "requested_targets": request.targets,
+        "campaign_seconds": request.seconds.unwrap_or(request.profile.seconds()),
+        "seed": request.seed,
+        "whole_run_deadline_seconds": request.deadline_seconds,
+        "release_qualification_changed": false,
+        "stages": [],
+        "complete": false,
+        "cleanup_grace_seconds": 5,
+        "memory_scope": MEMORY_SCOPE,
+    })
+}
+
+/// Runs the repository security check with this xtask.
+fn security_policy(
+    root: &Path,
+    directory: &Path,
+    deadline: Deadline,
+    executable: &str,
+) -> Result<Step, String> {
+    let result = command(
+        root,
+        directory,
+        "policy",
+        executable,
+        &["security-check".into()],
+        deadline,
+        1800,
+        &[],
+    )?;
+    if result != private::Outcome::Success {
+        return Ok(Step::fail(
+            "policy-command-failed",
+            json!({"outcome":result.name()}),
+        ));
+    }
+    Ok(Step::pass(
+        json!({"outcome":"success","scope":"unchanged repository security-check"}),
+    ))
+}
+
+/// Writes the dependency snapshot and its change from the baseline into the
+/// bundle.
+fn dependency_evidence(
+    root: &Path,
+    directory: &Path,
+    deadline: Deadline,
+    identity: &Value,
+    request: &Request,
+    bundle: &private::Bundle,
+) -> Result<Step, String> {
+    let snapshot = evidence::snapshot(root, directory, identity, deadline)?;
+    let delta = evidence::compare(&snapshot, request.baseline.as_deref())?;
+    let snapshot_path = bundle.path.join("dependency-snapshot.json");
+    private::json(&snapshot_path, &snapshot)?;
+    private::json(&bundle.path.join("dependency-delta.json"), &delta)?;
+    Ok(Step::pass(json!({
+        "snapshot_sha256": sha256_file(&snapshot_path)?,
+        "delta": delta,
+    })))
+}
+
+/// Builds the stress test binaries in one Bazel batch.
+fn build_stress_tests(root: &Path, directory: &Path, deadline: Deadline) -> Result<Step, String> {
+    let mut arguments = vec!["--batch".into(), "build".into()];
+    arguments.extend(STRESS.iter().map(|(_, target)| (*target).into()));
+    let outcome = command(
+        root,
+        directory,
+        "build",
+        "bazelisk",
+        &arguments,
+        deadline,
+        1200,
+        &[],
+    )?;
+    Ok(if outcome == private::Outcome::Success {
+        Step::pass(json!({
+            "scope": "Bazel batch preparation; compiler memory is not bounded by fuzz RSS policy",
+        }))
+    } else {
+        Step::fail("build-failed", json!({"outcome": outcome.name()}))
+    })
+}
+
+/// Runs the stress driver of the package `name` from the Bazel target
+/// `label`, and requires every case record of the package.
+fn stress(
+    root: &Path,
+    directory: &Path,
+    deadline: Deadline,
+    name: &str,
+    label: &str,
+) -> Result<Step, String> {
+    let resolve = [
+        "--batch".into(),
+        "cquery".into(),
+        label.into(),
+        "--output=files".into(),
+    ];
+    let outcome = command(
+        root,
+        directory,
+        "resolve",
+        "bazelisk",
+        &resolve,
+        deadline,
+        120,
+        &[],
+    )?;
+    require_success(outcome)?;
+    let output = read_log(&directory.join("resolve/stdout.log"))?;
+    let candidates = output
+        .lines()
+        .filter(|line| line.ends_with("/security_stress_test"))
+        .collect::<Vec<_>>();
+    let [relative] = candidates.as_slice() else {
+        return Err("stress target must resolve exactly one executable".into());
+    };
+    let binary = root.join(relative);
+    let driver = [
+        "--exact".into(),
+        "security_stress_driver".into(),
+        "--ignored".into(),
+        "--nocapture".into(),
+    ];
+    let program = binary.to_str().ok_or("non-UTF-8 stress binary")?;
+    let outcome = command(
+        root,
+        directory,
+        "driver",
+        program,
+        &driver,
+        deadline,
+        300,
+        &[],
+    )?;
+    require_success(outcome)?;
+    let output = read_log(&directory.join("driver/stdout.log"))?;
+    let records = stress_records(&output, name)?;
+    Ok(Step::pass(json!({
+        "binary_sha256": sha256_file(&binary)?,
+        "cases": records,
+        "coverage_scope": "deterministic structured boundary tests; not fuzz coverage",
+    })))
+}
+
+/// Runs one test `case` of `package` under Miri.
+fn miri(
+    root: &Path,
+    directory: &Path,
+    deadline: Deadline,
+    package: &str,
+    case: &str,
+) -> Result<Step, String> {
+    let target = root.join("target/private-deep-miri");
+    let arguments = [
+        format!("+{}", crate::security::MIRI_TOOLCHAIN),
+        "miri".into(),
+        "test".into(),
+        "-p".into(),
+        package.into(),
+        "--lib".into(),
+        "--locked".into(),
+        "--offline".into(),
+        case.into(),
+        "--".into(),
+        "--exact".into(),
+    ];
+    let environment = [("CARGO_TARGET_DIR", target.to_string_lossy().into_owned())];
+    let outcome = command(
+        root,
+        directory,
+        "miri",
+        "cargo",
+        &arguments,
+        deadline,
+        600,
+        &environment,
+    )?;
+    require_success(outcome)?;
+    let stdout = read_log(&directory.join("miri/stdout.log"))?;
+    if !stdout.contains("test result: ok. 1 passed;") {
+        return Err("Miri did not execute exactly one selected case".into());
+    }
+    Ok(Step::pass(json!({
+        "toolchain": crate::security::MIRI_TOOLCHAIN,
+        "package": package,
+        "case": case,
+        "scope": "executed Miri path only",
+    })))
+}
+
+/// The fuzz campaign of one target and the source coverage of its corpus.
+fn fuzz_stages(
+    run: &mut Run<'_>,
+    request: &Request,
+    identity: &Value,
+    observed: bool,
+    target: &str,
+) -> Result<(), String> {
+    let selected = request.targets.iter().any(|name| name == target);
+    let fuzz_output = run.bundle.path.join(format!("campaign-{target}"));
+    let passed = run.stage(&format!("fuzz-{target}"), selected, |root, _, deadline| {
+        if !selected {
+            return Ok(Step::skipped("not-selected"));
+        }
+        if !observed {
+            return Ok(Step::skipped("identity-unavailable"));
+        }
+        campaign(root, deadline, request, target, &fuzz_output)
+    })?;
+    run.stage(
+        &format!("coverage-{target}"),
+        selected && request.coverage == Coverage::Required,
+        |root, directory, deadline| {
+            if !selected {
+                return Ok(Step::skipped("not-selected"));
+            }
+            if request.coverage == Coverage::Off {
+                return Ok(Step::skipped("operator-disabled"));
+            }
+            if !passed {
+                return Ok(Step::skipped("successful-corpus-unavailable"));
+            }
+            coverage::collect(
+                root,
+                directory,
+                &fuzz_output,
+                target,
+                identity,
+                request.profile,
+                deadline,
+                request.coverage == Coverage::Required,
+            )
+        },
+    )?;
+    Ok(())
+}
+
+/// Runs the fuzz campaign of `target` into `fuzz_output` and summarizes
+/// its target manifest.
+fn campaign(
+    root: &Path,
+    deadline: Deadline,
+    request: &Request,
+    target: &str,
+    fuzz_output: &Path,
+) -> Result<Step, String> {
+    let arguments = vec![
+        "run".into(),
+        "--profile".into(),
+        request.profile.name().into(),
+        "--targets".into(),
+        target.into(),
+        "--seconds".into(),
+        request
+            .seconds
+            .unwrap_or(request.profile.seconds())
+            .to_string(),
+        "--seed".into(),
+        request.seed.to_string(),
+        "--output".into(),
+        fuzz_output.to_string_lossy().into_owned(),
+    ];
+    let result = fuzzing::run_bounded(root, &arguments, deadline);
+    let record = private::read_json(&fuzz_output.join(target).join("manifest.json")).ok();
+    let data = campaign_summary(record.as_ref());
+    Ok(if result.is_ok() {
+        Step::pass(data)
+    } else {
+        Step::fail("campaign-failed", data)
+    })
+}
+
+/// Records the result of the deep run in the report and the bundle record.
+fn finish(mut run: Run<'_>, identity: Value) -> Result<(), String> {
     let stages = run.report["stages"].as_array().ok_or("invalid stages")?;
     let (failed, skipped) = completion(stages);
     run.report["complete"] = json!(!failed);
@@ -529,13 +615,13 @@ fn execute(
     run.report["source_identity"] = identity;
     run.save()?;
     private::json(
-        &bundle.path.join("bundle.json"),
+        &run.bundle.path.join("bundle.json"),
         &json!({
             "schema_version": 1,
-            "id": bundle.id,
+            "id": run.bundle.id,
             "state": if failed { "failure" } else { "success" },
             "operation": "security-deep",
-            "report_sha256": sha256_file(&bundle.path.join("report.json"))?,
+            "report_sha256": sha256_file(&run.bundle.path.join("report.json"))?,
         }),
     )?;
     if failed {

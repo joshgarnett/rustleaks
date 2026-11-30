@@ -4,10 +4,11 @@ name: Binding Packages
 # them as a user would, on each of the eight native lanes. It publishes
 # nothing and uses no credential. The release dry run calls it with `attest`
 # set, so the checksums of its packages carry a build provenance attestation
-# that the publish workflows check, each wheel, native library and npm
-# tarball carries one that users can check, and each wheel also gets a PyPI
-# publish attestation for the PEP 740 conversion check. The weekly workflow
-# and a run by hand do not attest.
+# that the publish workflows check, and each wheel, native library and npm
+# tarball carries one that users can check. The weekly workflow, a run by
+# hand and a pull request that changes the bindings or their packaging do
+# not attest. A pull request builds its head commit with the version in
+# Cargo.toml, and its jobs are not required checks.
 #
 # 1. Each lane builds its optimized native library, its wheel and its Node
 #    addon, and checks what the addon exports, imports and links.
@@ -31,9 +32,10 @@ on:
         required: true
         type: string
       version:
-        description: Release version that the commit names.
-        required: true
+        description: Release version that the commit names. Empty reads it from Cargo.toml.
+        required: false
         type: string
+        default: ""
       attest:
         description: Attest the packages, their checksums and each user file. Only the release dry run sets it.
         required: false
@@ -49,6 +51,16 @@ on:
         description: Release version that the commit names.
         required: true
         type: string
+  pull_request:
+    paths:
+      - .github/workflows/bindings.yml
+      - bindings/**
+      - crates/rustleaks-ffi/**
+      - crates/xtask/src/bindings.rs
+      - crates/xtask/src/bindings/**
+      - release/go/**
+      - release/node/**
+      - release/python/**
 
 permissions:
   contents: read
@@ -56,10 +68,42 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: "5"
+  RUSTUP_MAX_RETRIES: "5"
 
 jobs:
+  # The commit and version that the other jobs build: the inputs, or on a
+  # pull request its head commit and the version in Cargo.toml.
+  resolve:
+    name: Choose the commit and version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      candidate: ${{ steps.resolve.outputs.candidate }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate || github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Read the commit and its version
+        id: resolve
+        env:
+          CANDIDATE: ${{ inputs.candidate || github.event.pull_request.head.sha }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "${CANDIDATE}" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "${CANDIDATE}"
+          version="$(python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["workspace"]["package"]["version"])' Cargo.toml)"
+          if [[ -n "${INPUT_VERSION}" ]]; then
+            test "${INPUT_VERSION}" = "${version}"
+          fi
+          printf 'candidate=%s\nversion=%s\n' "${CANDIDATE}" "${version}" >> "${GITHUB_OUTPUT}"
+
   native-unix:
     name: Binding libraries ${{ matrix.platform }}
+    needs: resolve
     strategy:
       fail-fast: false
       matrix:
@@ -94,7 +138,7 @@ jobs:
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ needs.resolve.outputs.candidate }}
           path: rustleaks
           persist-credentials: false
       - name: Set up tools
@@ -111,6 +155,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends musl
           ls -l /lib/ld-musl-*.so.1
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          arguments: --config=release-bindings-${{ matrix.config }} //release/native:all //release/python:wheel //release/node:addon //release/node:llvm_nm //release/node:llvm_readobj
       - name: Build the native library, the wheel and the Node addon
         working-directory: rustleaks
         env:
@@ -144,12 +193,13 @@ jobs:
       - name: Upload the native library, the wheel and the Node addon
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rustleaks-bindings-${{ inputs.version }}-${{ matrix.platform }}
+          name: rustleaks-bindings-${{ needs.resolve.outputs.version }}-${{ matrix.platform }}
           path: ${{ runner.temp }}/bindings/${{ matrix.platform }}
           if-no-files-found: error
 
   native-windows:
     name: Binding libraries ${{ matrix.platform }}
+    needs: resolve
     strategy:
       fail-fast: false
       matrix:
@@ -174,7 +224,7 @@ jobs:
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ needs.resolve.outputs.candidate }}
           path: rustleaks
           persist-credentials: false
       - name: Set up tools
@@ -182,6 +232,12 @@ jobs:
         with:
           rust-components: ""
           install-just: "false"
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          startup: --output_user_root=C:/b --windows_enable_symlinks
+          arguments: --config=release-bindings-${{ matrix.config }} //release/native:all //release/python:wheel //release/node:addon //release/node:llvm_nm //release/node:llvm_readobj
       - name: Build the native library, the wheel and the Node addon
         shell: pwsh
         working-directory: rustleaks
@@ -194,7 +250,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $actual = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
           if ($actual -ne $env:EXPECTED_ARCHITECTURE) { throw "expected $env:EXPECTED_ARCHITECTURE runner, got $actual" }
-          $flags = @("--config=$env:BAZEL_CONFIG", '--repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0', '--extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all')
+          $flags = @("--config=$env:BAZEL_CONFIG")
           bazelisk --output_user_root=C:/b --windows_enable_symlinks build @flags //release/native:all //release/python:wheel //release/node:addon //release/node:llvm_nm //release/node:llvm_readobj
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = bazelisk --output_user_root=C:/b --windows_enable_symlinks info @flags bazel-bin
@@ -225,13 +281,14 @@ jobs:
       - name: Upload the native library, the wheel and the Node addon
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rustleaks-bindings-${{ inputs.version }}-${{ matrix.platform }}
+          name: rustleaks-bindings-${{ needs.resolve.outputs.version }}-${{ matrix.platform }}
           path: ${{ runner.temp }}/bindings/${{ matrix.platform }}
           if-no-files-found: error
 
   layout:
     name: Write the Go module layout and proxy
     needs:
+      - resolve
       - native-unix
       - native-windows
     runs-on: ubuntu-24.04
@@ -239,13 +296,11 @@ jobs:
     permissions:
       actions: read
       contents: read
-    outputs:
-      python: ${{ steps.layout.outputs.python }}
     steps:
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ needs.resolve.outputs.candidate }}
           path: rustleaks
           persist-credentials: false
       - name: Set up tools
@@ -253,11 +308,15 @@ jobs:
         with:
           rust-components: ""
           install-just: "false"
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          arguments: //release/node:root_package //bazel/node:node24 //bazel/node:npm24
       - name: Write the layout, the proxy, the npm packages and the file checksums
-        id: layout
         working-directory: rustleaks
         env:
-          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_VERSION: ${{ needs.resolve.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -309,21 +368,21 @@ jobs:
           test "$(wc -l < "${files}")" = 25
           cat "${files}"
           cat "${work}/out/rustleaks-go/go.sum"
-          python_version="$(cargo xtask bindings python-version "${EXPECTED_VERSION}")"
-          printf 'python=%s\n' "${python_version}" >> "${GITHUB_OUTPUT}"
       - name: Upload the layout, the proxy, the wheels and the npm tarballs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rustleaks-bindings-${{ inputs.version }}-files
+          name: rustleaks-bindings-${{ needs.resolve.outputs.version }}-files
           path: ${{ runner.temp }}/bindings/out
           if-no-files-found: error
           retention-days: 1
 
-  # The only job that can sign. It runs the pinned attestation actions, the
-  # GitHub CLI and release/python/upload.py, and no Bazel or Cargo build.
+  # The only job that can sign. It runs the pinned attestation actions and
+  # the GitHub CLI, and no Bazel or Cargo build.
   checksums:
     name: Write and attest the package checksums
-    needs: layout
+    needs:
+      - resolve
+      - layout
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -332,111 +391,27 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - name: Check out the candidate
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.candidate }}
-          path: rustleaks
-          persist-credentials: false
       - name: Download the layout, the proxy, the wheels and the npm tarballs
         env:
-          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_VERSION: ${{ needs.resolve.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh run download "${GITHUB_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
             --name "rustleaks-bindings-${EXPECTED_VERSION}-files" --dir "${RUNNER_TEMP}/bindings/out"
-      # The release dry run signs each wheel with the PyPI publish predicate,
-      # as Publish Python Package does, so that the conversion to a PEP 740
-      # attestation can be checked before a release. PyPI accepts only the
-      # attestations of Publish Python Package itself.
-      - name: Attest the manylinux_2_28_x86_64 wheel for PyPI
-        if: inputs.attest
-        id: pypi-manylinux_2_28_x86_64
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-manylinux_2_28_x86_64.whl
-          predicate-type: https://docs.pypi.org/attestations/publish/v1
-          predicate: "{}"
-      - name: Attest the manylinux_2_28_aarch64 wheel for PyPI
-        if: inputs.attest
-        id: pypi-manylinux_2_28_aarch64
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-manylinux_2_28_aarch64.whl
-          predicate-type: https://docs.pypi.org/attestations/publish/v1
-          predicate: "{}"
-      - name: Attest the musllinux_1_2_x86_64 wheel for PyPI
-        if: inputs.attest
-        id: pypi-musllinux_1_2_x86_64
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-musllinux_1_2_x86_64.whl
-          predicate-type: https://docs.pypi.org/attestations/publish/v1
-          predicate: "{}"
-      - name: Attest the musllinux_1_2_aarch64 wheel for PyPI
-        if: inputs.attest
-        id: pypi-musllinux_1_2_aarch64
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-musllinux_1_2_aarch64.whl
-          predicate-type: https://docs.pypi.org/attestations/publish/v1
-          predicate: "{}"
-      - name: Attest the macosx_14_0_x86_64 wheel for PyPI
-        if: inputs.attest
-        id: pypi-macosx_14_0_x86_64
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-macosx_14_0_x86_64.whl
-          predicate-type: https://docs.pypi.org/attestations/publish/v1
-          predicate: "{}"
-      - name: Attest the macosx_14_0_arm64 wheel for PyPI
-        if: inputs.attest
-        id: pypi-macosx_14_0_arm64
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-macosx_14_0_arm64.whl
-          predicate-type: https://docs.pypi.org/attestations/publish/v1
-          predicate: "{}"
-      - name: Attest the win_amd64 wheel for PyPI
-        if: inputs.attest
-        id: pypi-win_amd64
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-win_amd64.whl
-          predicate-type: https://docs.pypi.org/attestations/publish/v1
-          predicate: "{}"
-      - name: Attest the win_arm64 wheel for PyPI
-        if: inputs.attest
-        id: pypi-win_arm64
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/bindings/out/wheels/rustleaks-${{ needs.layout.outputs.python }}-py3-none-win_arm64.whl
-          predicate-type: https://docs.pypi.org/attestations/publish/v1
-          predicate: "{}"
       - name: Attest each wheel, native library and npm tarball
         if: inputs.attest
         id: attest-files
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-checksums: ${{ runner.temp }}/bindings/out/files/rustleaks-bindings-${{ inputs.version }}.SHA256SUMS
+          subject-checksums: ${{ runner.temp }}/bindings/out/files/rustleaks-bindings-${{ needs.resolve.outputs.version }}.SHA256SUMS
       - name: Verify and retain the file attestations
         if: inputs.attest
-        working-directory: rustleaks
         env:
-          BUNDLE_manylinux_2_28_x86_64: ${{ steps.pypi-manylinux_2_28_x86_64.outputs.bundle-path }}
-          BUNDLE_manylinux_2_28_aarch64: ${{ steps.pypi-manylinux_2_28_aarch64.outputs.bundle-path }}
-          BUNDLE_musllinux_1_2_x86_64: ${{ steps.pypi-musllinux_1_2_x86_64.outputs.bundle-path }}
-          BUNDLE_musllinux_1_2_aarch64: ${{ steps.pypi-musllinux_1_2_aarch64.outputs.bundle-path }}
-          BUNDLE_macosx_14_0_x86_64: ${{ steps.pypi-macosx_14_0_x86_64.outputs.bundle-path }}
-          BUNDLE_macosx_14_0_arm64: ${{ steps.pypi-macosx_14_0_arm64.outputs.bundle-path }}
-          BUNDLE_win_amd64: ${{ steps.pypi-win_amd64.outputs.bundle-path }}
-          BUNDLE_win_arm64: ${{ steps.pypi-win_arm64.outputs.bundle-path }}
-          CANDIDATE: ${{ inputs.candidate }}
-          EXPECTED_VERSION: ${{ inputs.version }}
+          CANDIDATE: ${{ needs.resolve.outputs.candidate }}
+          EXPECTED_VERSION: ${{ needs.resolve.outputs.version }}
           FILES_BUNDLE: ${{ steps.attest-files.outputs.bundle-path }}
           GH_TOKEN: ${{ github.token }}
-          PYTHON_VERSION: ${{ needs.layout.outputs.python }}
         run: |
           set -euo pipefail
           out="${RUNNER_TEMP}/bindings/out"
@@ -456,21 +431,9 @@ jobs:
               --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
               --source-digest "${CANDIDATE}"
           done < "${out}/files/rustleaks-bindings-${EXPECTED_VERSION}.SHA256SUMS"
-          mkdir -p "${out}/pypi-attestations"
-          for tag in manylinux_2_28_x86_64 manylinux_2_28_aarch64 musllinux_1_2_x86_64 musllinux_1_2_aarch64 \
-            macosx_14_0_x86_64 macosx_14_0_arm64 win_amd64 win_arm64; do
-            wheel="${out}/wheels/rustleaks-${PYTHON_VERSION}-py3-none-${tag}.whl"
-            variable="BUNDLE_${tag}"
-            kept="${out}/pypi-attestations/$(basename "${wheel}").sigstore.json"
-            install -m 0644 "${!variable}" "${kept}"
-            # The same conversion that the upload uses, for this workflow's
-            # identity.
-            python3 -I release/python/upload.py attestation "${wheel}" "${kept}" \
-              "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/bindings.yml@refs/heads/main" >/dev/null
-          done
       # SHA256SUMS lists every file of the artifact: the rustleaks-go layout,
       # the module proxy, the wheels, the npm tarballs, the file checksums
-      # and, when attested, the attestation bundles of the files and wheels.
+      # and, when attested, the attestation bundle of the files.
       - name: Write the checksums
         run: |
           set -euo pipefail
@@ -486,7 +449,7 @@ jobs:
         if: inputs.attest
         env:
           ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-          CANDIDATE: ${{ inputs.candidate }}
+          CANDIDATE: ${{ needs.resolve.outputs.candidate }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -500,13 +463,15 @@ jobs:
       - name: Upload the layout, the proxy, the wheels, the npm tarballs and the attestations
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rustleaks-bindings-${{ inputs.version }}-packages
+          name: rustleaks-bindings-${{ needs.resolve.outputs.version }}-packages
           path: ${{ runner.temp }}/bindings/out
           if-no-files-found: error
 
   dry-run-unix:
     name: Binding dry run ${{ matrix.platform }}
-    needs: checksums
+    needs:
+      - resolve
+      - checksums
     strategy:
       fail-fast: false
       matrix:
@@ -544,7 +509,7 @@ jobs:
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ needs.resolve.outputs.candidate }}
           path: rustleaks
           persist-credentials: false
       - name: Set up tools
@@ -561,11 +526,16 @@ jobs:
           sudo apt-get install --yes --no-install-recommends musl musl-tools
           ls -l /lib/ld-musl-*.so.1
           musl-gcc --version
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          arguments: --config=${{ matrix.config }} @rules_go//go //release/python:interpreter //release/node:consumer_test
       - name: Build and run a Go program and install the wheel
         working-directory: rustleaks
         env:
           BAZEL_CONFIG: ${{ matrix.config }}
-          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_VERSION: ${{ needs.resolve.outputs.version }}
           GH_TOKEN: ${{ github.token }}
           WHEEL_TAG: ${{ matrix.wheel }}
         run: |
@@ -607,7 +577,9 @@ jobs:
 
   dry-run-windows:
     name: Binding dry run ${{ matrix.platform }}
-    needs: checksums
+    needs:
+      - resolve
+      - checksums
     strategy:
       fail-fast: false
       matrix:
@@ -635,7 +607,7 @@ jobs:
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.candidate }}
+          ref: ${{ needs.resolve.outputs.candidate }}
           path: rustleaks
           persist-credentials: false
       - name: Set up tools
@@ -643,12 +615,18 @@ jobs:
         with:
           rust-components: ""
           install-just: "false"
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          startup: --output_user_root=C:/b --windows_enable_symlinks
+          arguments: --config=${{ matrix.config }} @rules_go//go //release/python:interpreter //release/node:consumer_test
       - name: Build and run a Go program and install the wheel
         shell: pwsh
         working-directory: rustleaks
         env:
           BAZEL_CONFIG: ${{ matrix.config }}
-          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_VERSION: ${{ needs.resolve.outputs.version }}
           GH_TOKEN: ${{ github.token }}
           WHEEL_TAG: ${{ matrix.wheel }}
         run: |
@@ -665,12 +643,11 @@ jobs:
           }
           $present = @(Get-ChildItem -Recurse -File $work | Where-Object { $_.Name -notlike 'SHA256SUMS*' } | ForEach-Object { $_.FullName.Substring($work.Length + 1).Replace('\', '/') })
           if (Compare-Object ($listed | Sort-Object) ($present | Sort-Object)) { throw 'the packages artifact holds files that SHA256SUMS does not list' }
-          $flags = @('--repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0', '--extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all')
-          $goroot = (bazelisk --output_user_root=C:/b --windows_enable_symlinks run @flags @rules_go//go -- env GOROOT | Select-Object -Last 1)
+          $goroot = (bazelisk --output_user_root=C:/b --windows_enable_symlinks run @rules_go//go -- env GOROOT | Select-Object -Last 1)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $pythons = @()
           foreach ($version in @('3.12', '3.13', '3.14', '3.15')) {
-            $python = (bazelisk --output_user_root=C:/b --windows_enable_symlinks run --enable_runfiles --config=$env:BAZEL_CONFIG @flags "--@rules_python//python/config_settings:python_version=$version" //release/python:interpreter | Select-Object -Last 1)
+            $python = (bazelisk --output_user_root=C:/b --windows_enable_symlinks run --config=$env:BAZEL_CONFIG "--@rules_python//python/config_settings:python_version=$version" //release/python:interpreter | Select-Object -Last 1)
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             $pythons += $python
           }
@@ -691,6 +668,5 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $packages = Join-Path $env:RUNNER_TEMP 'bindings/npm'
-          $flags = @("--config=$env:BAZEL_CONFIG", '--repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0', '--extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all', '--enable_runfiles')
-          bazelisk --output_user_root=C:/b --windows_enable_symlinks test @flags --nocache_test_results --test_output=errors "--test_env=RUSTLEAKS_NPM_PACKAGES=$packages" //release/node:consumer_test
+          bazelisk --output_user_root=C:/b --windows_enable_symlinks test "--config=$env:BAZEL_CONFIG" --nocache_test_results --test_output=errors "--test_env=RUSTLEAKS_NPM_PACKAGES=$packages" //release/node:consumer_test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -73,7 +73,7 @@ Rust version in `rust-toolchain.toml`. `just doctor` reports the selected
 versions and changes nothing. Security checks need the exact tools listed in
 [Security checks](docs/dev/security-checks.md). On Linux and macOS,
 `//release/node:verify_public_test` needs `bash`, `jq`, `openssl` and `tar`
-on Bazel's default `PATH`.
+on Bazel's default `PATH`, and `//release/node:dist_tag_test` needs `bash`.
 
 Just is the public command interface, and Bazel is the build authority. Run
 `just --list` to see the recipes. Start with a focused Bazel target, for
@@ -83,6 +83,11 @@ example:
 bazelisk test //crates/rustleaks-core:engine_test
 bazelisk test //crates/rustleaks-cli:cli_test
 ```
+
+On Windows, give Bazel the startup options that CI uses, before the
+command: `bazelisk --output_user_root=C:/b --windows_enable_symlinks test
+//:test`. They keep paths short and let Bazel create symlinks. `.bazelrc`
+sets the other Windows options.
 
 Then run the broader command that fits the change:
 
@@ -96,9 +101,9 @@ Then run the broader command that fits the change:
 | Go package in `bindings/go/` | `just test-go`, then `just test` |
 | Python package in `bindings/python/` | `just test-python`, then `just test` |
 | Node package in `bindings/node/`, or Node or TypeScript build rules in `bazel/node/` | `just test-node`, then `just test` |
-| Go, Python or npm package contents: `release/go/`, `release/python/`, `release/node/` or `crates/xtask/src/bindings*` | `cargo xtask bindings npm-local WORK` for the npm packages on this host. Pull request CI does not build these packages. To check all three on the eight lanes, dispatch `Binding Packages` with the full commit ID of the pushed branch and the version that the commit names |
+| Go, Python or npm package contents: `release/go/`, `release/python/`, `release/node/` or `crates/xtask/src/bindings*` | `cargo xtask bindings npm-local WORK` for the npm packages on this host. A pull request that changes `bindings/`, `crates/rustleaks-ffi/`, these paths or `.github/workflows/bindings.yml` runs `Binding Packages` on the eight lanes; it is not a required check. To check another commit, dispatch `Binding Packages` with its full commit ID and the version that it names |
 | Dependencies, lockfiles, toolchains, `MODULE.bazel` or `.bazelrc` | `just deps-repin` and `cargo xtask release-artifact notices`. Then run the [clean-clone checks](#clean-clone-checks) |
-| Pinned tools or downloads, such as Node, Go, npm or Alpine pins | `cargo xtask pins check`, then `just ci`. See [Refreshing pins](docs/dev/dependencies.md#refreshing-pins) |
+| Pinned tools or downloads, such as Node, Go, npm or Alpine pins | `just pins`, which runs `cargo xtask pins check`, then `just ci`. See [Refreshing pins](docs/dev/dependencies.md#refreshing-pins) |
 | Timers, cancellation, subprocesses, directory traversal, temporary paths or concurrency | `just flake-check` (all ten runs must pass) |
 | Public API, manifests, features, packaged assets or release inputs | `just package-check` |
 | Publish metadata or package contents of `rustleaks-core` | `just release-dry-run`. It runs `just package-check` and a no-upload `cargo publish --dry-run` of `rustleaks-core`, and builds no Go, Python or npm package |

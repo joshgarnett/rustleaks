@@ -24,8 +24,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha512};
 
 use super::{
-    Os, PLATFORMS, Platform, check_version, platform_for_config, read, read_text, render, wrap,
-    write,
+    LlvmTools, Os, PLATFORMS, Platform, bazel, bazel_files, check_version, needed_libraries, one,
+    platform_for_config, read, read_text, render, write,
 };
 use crate::tooling::command_output;
 
@@ -114,11 +114,6 @@ fn package_name(platform: &Platform) -> String {
     format!("{SCOPE}/binding-{}", npm_suffix(platform))
 }
 
-/// The names of the eight platform packages.
-pub(super) fn package_names() -> BTreeSet<String> {
-    PLATFORMS.iter().map(package_name).collect()
-}
-
 /// The runtime components that the addon of `platform` holds, as ID
 /// prefixes in the notice catalog.
 ///
@@ -187,34 +182,15 @@ const RUNTIME_EVIDENCE: &[(&str, &[&str])] = &[
 ];
 
 /// The start of a platform package's `THIRD_PARTY_NOTICES.txt`.
-fn notices_header(platform: &Platform, version: &str) -> String {
-    let target = platform.target;
-    let paragraphs = [
-        format!(
-            "Third-party notices for {} {version}",
-            package_name(platform)
-        ),
-        format!(
-            "This package holds {PACKAGE_ADDON}, the Rustleaks Node-API addon for {}, which \
-             Rustleaks {version} built for the Rust target {target}. This file lists the \
-             third-party components in that addon and gives each license and notice text \
-             once. The LICENSE and NOTICE files next to this file cover Rustleaks itself.",
-            platform.description
-        ),
-        "The crates are those of the rustleaks-ffi closure in Cargo.lock that the release \
-         build uses. Some of them, such as procedural macros, run only at build time."
-            .to_owned(),
-        format!(
-            "The full notice catalog of the release build for this target, which also covers \
-             the rustleaks command, is the licenses/ folder of \
-             rustleaks-{version}-{target}.tar.gz in \
-             https://github.com/joshgarnett/rustleaks/releases/tag/v{version}"
-        ),
-    ];
-    std::iter::once(format!("{}\n", paragraphs[0]))
-        .chain(paragraphs[1..].iter().map(|paragraph| wrap(paragraph, 76)))
-        .collect::<Vec<_>>()
-        .join("\n")
+pub(super) fn package_notices_header(platform: &Platform, version: &str) -> String {
+    super::notices_header(
+        &format!("{} {version}", package_name(platform)),
+        "package",
+        PACKAGE_ADDON,
+        "Node-API addon",
+        platform,
+        version,
+    )
 }
 
 /// The Cargo workspace version, which every npm package uses as is.
@@ -309,8 +285,9 @@ fn check_platform_manifest(
     }
 }
 
-/// Checks the `package.json` of the root package.
-fn check_root_manifest(manifest: &Value, version: &str) -> Result<(), String> {
+/// Checks the `package.json` of the root package: also the source manifest
+/// `bindings/node/package.json`, which the version check reads.
+pub(super) fn check_root_manifest(manifest: &Value, version: &str) -> Result<(), String> {
     let mut problems = Vec::new();
     if manifest.get("name").and_then(Value::as_str) != Some(ROOT_PACKAGE) {
         problems.push(format!("name is {:?}", manifest.get("name")));
@@ -727,7 +704,7 @@ pub(super) fn npm_packages(
             root,
             platform.target,
             &addon_runtimes(platform),
-            &notices_header(platform, version),
+            &package_notices_header(platform, version),
         )?;
         let readme = render(
             &readme,
@@ -825,23 +802,6 @@ fn declared_node_api(root: &Path) -> Result<BTreeSet<String>, String> {
     Ok(functions)
 }
 
-/// Shared libraries that a Linux addon may need.
-fn allowed_needed(platform: &Platform) -> &'static [&'static str] {
-    if platform.musl {
-        &["libc.so"]
-    } else {
-        &[
-            "libc.so.6",
-            "libm.so.6",
-            "libdl.so.2",
-            "libpthread.so.0",
-            "librt.so.1",
-            "ld-linux-x86-64.so.2",
-            "ld-linux-aarch64.so.1",
-        ]
-    }
-}
-
 /// Windows system DLLs that an addon may import. The C runtime is linked
 /// statically, so `vcruntime`, `msvcp` and `ucrtbase` are not on the list,
 /// and the Node-API functions are looked up in the host process at load,
@@ -859,18 +819,6 @@ const WINDOWS_SYSTEM_DLLS: &[&str] = &[
     "userenv.dll",
     "ws2_32.dll",
 ];
-
-/// The `NeededLibraries` list of `llvm-readobj --needed-libs`.
-fn needed_libraries(output: &str) -> Vec<String> {
-    output
-        .lines()
-        .skip_while(|line| !line.trim_start().starts_with("NeededLibraries ["))
-        .skip(1)
-        .take_while(|line| line.trim() != "]")
-        .map(|line| line.trim().to_owned())
-        .filter(|line| !line.is_empty())
-        .collect()
-}
 
 /// The symbol names of `llvm-nm --just-symbol-name` output.
 fn symbol_names(output: &str) -> BTreeSet<String> {
@@ -1116,8 +1064,7 @@ pub(super) fn node_addon_check(
     root: &Path,
     config: &str,
     addon: &Path,
-    nm: &Path,
-    readobj: &Path,
+    tools: &LlvmTools,
 ) -> Result<(), String> {
     let platform = platform_for_config(config)?;
     let expected = REGISTRATION
@@ -1126,8 +1073,6 @@ pub(super) fn node_addon_check(
         .chain(header_functions(root)?)
         .collect::<BTreeSet<_>>();
     let declared = declared_node_api(root)?;
-    let tool =
-        |program: &Path, args: &[&str]| command_output(Command::new(program).args(args).arg(addon));
     let mut problems = Vec::new();
     let exports;
     match node_os(platform) {
@@ -1139,48 +1084,48 @@ pub(super) fn node_addon_check(
                     "loads {dylibs:?}, not only /usr/lib/libSystem.B.dylib once"
                 ));
             }
-            exports = symbol_names(&tool(
-                nm,
+            exports = symbol_names(&tools.nm(
                 &["--extern-only", "--defined-only", "--just-symbol-name"],
+                addon,
             )?)
             .into_iter()
             .map(|name| name.strip_prefix('_').unwrap_or(&name).to_owned())
             .collect::<BTreeSet<_>>();
-            let imports = mach_o_imports(&tool(nm, &["-m", "--undefined-only"])?)?;
+            let imports = mach_o_imports(&tools.nm(&["-m", "--undefined-only"], addon)?)?;
             problems.extend(import_problems(platform, &imports, &declared));
             problems.extend(runtime_problems(
                 platform,
-                &defined_symbols(&tool(nm, &["--defined-only"])?),
+                &defined_symbols(&tools.nm(&["--defined-only"], addon)?),
             ));
         }
         "linux" => {
-            let needed = needed_libraries(&tool(readobj, &["--needed-libs"])?);
+            let needed = needed_libraries(&tools.readobj(&["--needed-libs"], addon)?);
             for library in &needed {
-                if !allowed_needed(platform).contains(&library.as_str()) {
+                if !super::linux_needed_libraries(platform).contains(&library.as_str()) {
                     problems.push(format!("needs {library}"));
                 }
             }
-            let dynamic = tool(readobj, &["--dynamic-table"])?;
+            let dynamic = tools.readobj(&["--dynamic-table"], addon)?;
             if !dynamic.contains("BIND_NOW") {
                 problems.push("does not bind its symbols at load".to_owned());
             }
             if !platform.musl && !dynamic.contains("NODELETE") {
                 problems.push("is not marked never to be unloaded (-z nodelete)".to_owned());
             }
-            exports = symbol_names(&tool(
-                nm,
+            exports = symbol_names(&tools.nm(
                 &[
                     "--dynamic",
                     "--extern-only",
                     "--defined-only",
                     "--just-symbol-name",
                 ],
+                addon,
             )?);
-            let imports = elf_imports(&tool(nm, &["--dynamic", "--undefined-only"])?);
+            let imports = elf_imports(&tools.nm(&["--dynamic", "--undefined-only"], addon)?);
             problems.extend(import_problems(platform, &imports, &declared));
             problems.extend(runtime_problems(
                 platform,
-                &defined_symbols(&tool(nm, &["--defined-only"])?),
+                &defined_symbols(&tools.nm(&["--defined-only"], addon)?),
             ));
         }
         _ => {
@@ -1191,11 +1136,10 @@ pub(super) fn node_addon_check(
             // that the addon links (`+crt-static` in
             // crates/rustleaks-ffi/BUILD.bazel), and on this import check,
             // which rejects any C runtime DLL.
-            exports = coff_exports(&tool(readobj, &["--coff-exports"])?);
-            problems.extend(coff_import_problems(&coff_imports(&tool(
-                readobj,
-                &["--coff-imports"],
-            )?)));
+            exports = coff_exports(&tools.readobj(&["--coff-exports"], addon)?);
+            problems.extend(coff_import_problems(&coff_imports(
+                &tools.readobj(&["--coff-imports"], addon)?,
+            )));
         }
     }
     let missing = expected.difference(&exports).collect::<Vec<_>>();
@@ -1249,55 +1193,6 @@ fn host_platform() -> Result<&'static Platform, String> {
     platform_for_config(&config)
 }
 
-fn bazel(root: &Path, args: &[&str]) -> Result<String, String> {
-    command_output(Command::new("bazelisk").current_dir(root).args(args))
-}
-
-/// The absolute output files of a target, as `bazelisk cquery` names them.
-fn bazel_files(root: &Path, config: Option<&str>, target: &str) -> Result<Vec<PathBuf>, String> {
-    let config = config.map(|config| format!("--config={config}"));
-    let mut args = vec!["build"];
-    args.extend(config.as_deref());
-    args.push(target);
-    bazel(root, &args)?;
-    args[0] = "info";
-    args.pop();
-    let info = |key: &'static str| {
-        let mut args = args.clone();
-        args.push(key);
-        bazel(root, &args).map(|output| PathBuf::from(output.lines().last().unwrap_or_default()))
-    };
-    let exec_root = info("execution_root")?;
-    // Files of external repositories are below the output base, not the
-    // execution root.
-    let output_base = info("output_base")?;
-    let mut args = vec!["cquery", "--output=files"];
-    args.extend(config.as_deref());
-    args.push(target);
-    Ok(bazel(root, &args)?
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(|line| {
-            if line.starts_with("external/") {
-                output_base.join(line)
-            } else {
-                exec_root.join(line)
-            }
-        })
-        .collect())
-}
-
-fn one(files: Vec<PathBuf>, target: &str) -> Result<PathBuf, String> {
-    match files.as_slice() {
-        [file] => Ok(file.clone()),
-        _ => Err(format!(
-            "{target} has {} output files, not one",
-            files.len()
-        )),
-    }
-}
-
 /// Builds this host's addon in release config and checks it, packs the
 /// nine packages with placeholders for the other targets' addons, unless
 /// `libraries` already holds them, and runs the consumer test on Node 24 and
@@ -1313,15 +1208,7 @@ pub(super) fn npm_local(root: &Path, work: &Path, libraries: Option<&Path>) -> R
         bazel_files(root, Some(&release), "//release/node:addon")?,
         "//release/node:addon",
     )?;
-    let nm = one(
-        bazel_files(root, None, "//release/node:llvm_nm")?,
-        "llvm-nm",
-    )?;
-    let readobj = one(
-        bazel_files(root, None, "//release/node:llvm_readobj")?,
-        "llvm-readobj",
-    )?;
-    node_addon_check(root, config, &addon, &nm, &readobj)?;
+    node_addon_check(root, config, &addon, &LlvmTools::build(root)?)?;
 
     let collected = work.join("libraries");
     for other in PLATFORMS {
@@ -1536,7 +1423,7 @@ mod tests {
                 root,
                 platform.target,
                 &addon_runtimes(platform),
-                &notices_header(platform, "1.2.3"),
+                &package_notices_header(platform, "1.2.3"),
             )
             .unwrap();
             assert!(text.starts_with(&format!(

@@ -1,4 +1,8 @@
 version: 2
+# Bazel modules have no entry: Dependabot's Bazel updater copies only the
+# module files, so the crate-universe extension cannot read
+# cargo-bazel-lock.json and every update fails. `cargo xtask pins check`
+# reports newer modules.
 updates:
   - package-ecosystem: cargo
     directory: /
@@ -17,20 +21,34 @@ updates:
         applies-to: security-updates
         patterns:
           - "*"
+  # The four fuzz workspaces have their own lockfiles.
+  - package-ecosystem: cargo
+    directories:
+      - /crates/rustleaks-core/fuzz
+      - /crates/rustleaks-ffi/fuzz
+      - /crates/rustleaks-report/fuzz
+      - /crates/rustleaks-sources/fuzz
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:15"
+      timezone: America/Detroit
+    open-pull-requests-limit: 1
+    groups:
+      fuzz-rust-dependencies:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      fuzz-rust-security-fixes:
+        applies-to: security-updates
+        patterns:
+          - "*"
   - package-ecosystem: rust-toolchain
     directory: /
     schedule:
       interval: weekly
       day: monday
       time: "06:30"
-      timezone: America/Detroit
-    open-pull-requests-limit: 1
-  - package-ecosystem: bazel
-    directory: /
-    schedule:
-      interval: weekly
-      day: monday
-      time: "06:45"
       timezone: America/Detroit
     open-pull-requests-limit: 1
   - package-ecosystem: github-actions
