@@ -54,7 +54,7 @@ def start(call: Callable[[], Any]) -> tuple[threading.Thread, Outcome]:
     def target() -> None:
         try:
             outcome.value = call()
-        except BaseException as error:  # noqa: BLE001
+        except BaseException as error:
             outcome.error = error
         outcome.done.set()
 
@@ -522,7 +522,7 @@ class ForkTest(unittest.TestCase):
                 outcome = "returned"
             except rustleaks.ClosedError as error:
                 outcome = f"ClosedError: {error}"
-            except BaseException as error:  # noqa: BLE001
+            except BaseException as error:
                 outcome = type(error).__name__
             if state["child"]:
                 code = 1

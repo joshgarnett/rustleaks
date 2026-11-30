@@ -21,7 +21,7 @@ import unittest
 
 # Importing support points the package at the library that Bazel built, in
 # the test process and in the child.
-import support  # noqa: F401
+import support
 
 import rustleaks
 
@@ -53,7 +53,7 @@ def child(stack_kib: int) -> int:
     def target() -> None:
         try:
             result.update(work())
-        except BaseException as error:  # noqa: BLE001
+        except BaseException as error:
             result["error"] = f"{type(error).__name__}: {error}"
 
     thread = threading.Thread(target=target)

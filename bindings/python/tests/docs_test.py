@@ -60,7 +60,7 @@ class DocsTest(unittest.TestCase):
         for index, block in enumerate(blocks):
             with self.subTest(f"README.md example {index + 1}"):
                 code = compile(block, f"{path} example {index + 1}", "exec")
-                exec(code, {"__name__": "__example__"})  # noqa: S102
+                exec(code, {"__name__": "__example__"})
         self.assertGreater(len(blocks), 5)
 
     def test_readme_links_are_absolute(self) -> None:

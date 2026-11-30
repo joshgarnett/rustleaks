@@ -143,7 +143,7 @@ class OptionsTest(unittest.TestCase):
         ]
         for options, field, position in cases:
             with self.subTest(options), self.assertRaises(rustleaks.TextEncodingError) as caught:
-                rustleaks.Engine(**options)  # type: ignore[arg-type]
+                rustleaks.Engine(**options)
             self.assertEqual((caught.exception.field, caught.exception.position), (field, position))
             self.assertIn(field, str(caught.exception))
             self.assertIsNone(caught.exception.__context__)
@@ -205,15 +205,17 @@ class OptionsTest(unittest.TestCase):
         ]
         for options, error in cases:
             with self.subTest(options), self.assertRaises(error):
-                rustleaks.Engine(**options)  # type: ignore[arg-type]
+                rustleaks.Engine(**options)
+        # The options are keyword-only, so a positional configuration is a
+        # type error.
         with self.assertRaises(TypeError):
-            rustleaks.Engine(MARKER_CONFIG)  # type: ignore[misc]
+            rustleaks.Engine(MARKER_CONFIG)
 
     def test_bad_budgets(self) -> None:
         with self.assertRaises(TypeError):
             rustleaks.Budget(work_units=True)
         with self.assertRaises(TypeError):
-            rustleaks.Budget(work_units=1.0)  # type: ignore[arg-type]
+            rustleaks.Budget(work_units=1.0)
         with self.assertRaises(ValueError):
             rustleaks.Budget(work_units=-1)
         with self.assertRaises(ValueError):
@@ -232,7 +234,7 @@ class OptionsTest(unittest.TestCase):
             "redaction": 100,
             "base64_mode": "extended",
         }
-        with rustleaks.Engine(config=MARKER_CONFIG, **options) as engine:  # type: ignore[arg-type]
+        with rustleaks.Engine(config=MARKER_CONFIG, **options) as engine:
             (decoded,) = engine.scan(encoded).findings
             self.assertIn("decoded:base64", decoded.tags)
             self.assertIsNone(decoded.secret_range)
@@ -328,15 +330,15 @@ class OptionsTest(unittest.TestCase):
         with rustleaks.Engine(config=MARKER_CONFIG) as engine:
             for options, error in cases:
                 with self.subTest(options), self.assertRaises(error):
-                    engine.scan(b"", **options)  # type: ignore[arg-type]
+                    engine.scan(b"", **options)
                 with self.subTest(options, text=True), self.assertRaises(error):
-                    engine.scan_text("", **options)  # type: ignore[arg-type]
+                    engine.scan_text("", **options)
             for data in ("text", 1, None, [1, 2]):
                 with self.subTest(data=data), self.assertRaises(TypeError):
-                    engine.scan(data)  # type: ignore[arg-type]
+                    engine.scan(data)
             for text in (b"bytes", 1, None):
                 with self.subTest(text=text), self.assertRaises(TypeError):
-                    engine.scan_text(text)  # type: ignore[arg-type]
+                    engine.scan_text(text)
 
 
 class InputTest(unittest.TestCase):
@@ -515,7 +517,7 @@ class ScanResultTest(unittest.TestCase):
             self.assertEqual(empty.usage.finding_records, 0)
             self.assertGreater(empty.usage.work_units, 0)
         with self.assertRaises(dataclasses.FrozenInstanceError):
-            result.findings = ()  # type: ignore[misc]
+            result.findings = ()
         self.assertNotIn(MARKER_SECRET, repr(result))
         for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
             with self.subTest(protocol), self.assertRaises(TypeError):
@@ -548,16 +550,16 @@ class CheckOrderTest(unittest.TestCase):
         token.cancel()
         faults = {"cancel": token, "timeout": 0}
         with self.assertRaises(TypeError):
-            engine.scan(b"12345", path=1, **faults)  # type: ignore[arg-type]
+            engine.scan(b"12345", path=1, **faults)
         with self.assertRaises(rustleaks.TextEncodingError):
-            engine.scan(b"12345", path="\udc80", **faults)  # type: ignore[arg-type]
+            engine.scan(b"12345", path="\udc80", **faults)
         with self.assertRaises(rustleaks.InputTooLargeError):
-            engine.scan(b"12345", **faults)  # type: ignore[arg-type]
+            engine.scan(b"12345", **faults)
         with self.assertRaises(rustleaks.ClosedError):
-            engine.scan(b"1234", **faults)  # type: ignore[arg-type]
+            engine.scan(b"1234", **faults)
         with rustleaks.Engine(config=MARKER_CONFIG, workers=1) as open_engine:
             with self.assertRaises(rustleaks.ScanCancelledError) as cancelled:
-                open_engine.scan(b"1234", **faults)  # type: ignore[arg-type]
+                open_engine.scan(b"1234", **faults)
             self.assertIn("before it started", str(cancelled.exception))
             self.assertEqual(cancelled.exception.usage, rustleaks.Usage())
             with self.assertRaises(rustleaks.ScanTimeoutError) as timed_out:
@@ -590,7 +592,7 @@ class FindingTest(unittest.TestCase):
 
     def test_frozen_and_comparable(self) -> None:
         with self.assertRaises(dataclasses.FrozenInstanceError):
-            self.finding.secret = b""  # type: ignore[misc]
+            self.finding.secret = b""
         same = dataclasses.replace(self.finding)
         self.assertEqual(same, self.finding)
         self.assertEqual(hash(same), hash(self.finding))
@@ -761,7 +763,7 @@ class ErrorTest(unittest.TestCase):
             with self.subTest(status=status):
                 error = _engine._status_error(status, "message")
                 self.assertIs(type(error), error_type)
-                self.assertEqual(error.kind, kind)  # type: ignore[attr-defined]
+                self.assertEqual(error.kind, kind)
                 with self.assertRaises(error_type):
                     _engine._check(status, "call")
         rejected = _engine._status_error(_native.ERROR_INVALID_ARGUMENT, "m")
