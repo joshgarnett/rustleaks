@@ -84,6 +84,11 @@ and interpreter override in `MODULE.bazel` to download from a host that a
 family in `crates/xtask/src/pins.rs` covers. A new download source therefore
 also needs a change to the inventory.
 
+`pins check` does not read the downloads that a Bazel module makes itself,
+such as the glibc sources, the glibc headers and the macOS SDK of the `llvm`
+module. CI keeps no repository cache, so every CI run fetches them again,
+including the weekly run of the CI workflow, and a dead URL there fails CI.
+
 Updates come in two tiers, as [Approval
 boundaries](../../AGENTS.md#approval-boundaries) says:
 
