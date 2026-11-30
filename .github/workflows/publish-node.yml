@@ -88,33 +88,6 @@ jobs:
           version: ${{ inputs.version }}
           dry-run-id: ${{ inputs.dry_run_id }}
           released: "true"
-      - name: Require the dry run's npm tarballs
-        env:
-          CANDIDATE: ${{ inputs.candidate }}
-          DRY_RUN_ID: ${{ inputs.dry_run_id }}
-          EXPECTED_VERSION: ${{ inputs.version }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          packages="${RUNNER_TEMP}/packages"
-          gh run download "${DRY_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
-            --name "rustleaks-bindings-${EXPECTED_VERSION}-packages" --dir "${packages}"
-          (cd "${packages}" && sha256sum --check --strict SHA256SUMS)
-          diff <(cd "${packages}" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\./||' | LC_ALL=C sort) \
-            <(awk '{print $2}' "${packages}/SHA256SUMS" | LC_ALL=C sort)
-          gh attestation verify "${packages}/SHA256SUMS" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
-            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
-            --source-digest "${CANDIDATE}" \
-            --source-ref refs/heads/main \
-            --deny-self-hosted-runners
-          test "$(find "${packages}/npm" -type f | wc -l)" = 9
-          test -f "${packages}/npm/rustleaks-${EXPECTED_VERSION}.tgz"
-          for suffix in darwin-arm64 darwin-x64 linux-arm64-gnu linux-arm64-musl linux-x64-gnu linux-x64-musl \
-            win32-arm64-msvc win32-x64-msvc; do
-            test -f "${packages}/npm/rustleaks-binding-${suffix}-${EXPECTED_VERSION}.tgz"
-          done
       - name: Install the pinned Node
         run: |
           set -euo pipefail
@@ -143,7 +116,34 @@ jobs:
           tag="$(bash release/node/dist_tag.sh "${RUNNER_TEMP}/node/bin/node" "${EXPECTED_VERSION}" "${document}")"
           printf 'tag=%s\n' "${tag}" >> "${GITHUB_OUTPUT}"
 
-  publish-platforms:
+
+      - name: Require the dry run's npm tarballs
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          DRY_RUN_ID: ${{ inputs.dry_run_id }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          packages="${RUNNER_TEMP}/packages"
+          gh run download "${DRY_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
+            --name "rustleaks-bindings-${EXPECTED_VERSION}-packages" --dir "${packages}"
+          (cd "${packages}" && sha256sum --check --strict SHA256SUMS)
+          diff <(cd "${packages}" && find . -type f ! -name 'SHA256SUMS*' | sed 's|^\./||' | LC_ALL=C sort) \
+            <(awk '{print $2}' "${packages}/SHA256SUMS" | LC_ALL=C sort)
+          gh attestation verify "${packages}/SHA256SUMS" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --bundle "${packages}/SHA256SUMS.attestation.jsonl" \
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/bindings.yml" \
+            --source-digest "${CANDIDATE}" \
+            --source-ref refs/heads/main \
+            --deny-self-hosted-runners
+          test "$(find "${packages}/npm" -type f | wc -l)" = 9
+          test -f "${packages}/npm/rustleaks-${EXPECTED_VERSION}.tgz"
+          for suffix in darwin-arm64 darwin-x64 linux-arm64-gnu linux-arm64-musl linux-x64-gnu linux-x64-musl \
+            win32-arm64-msvc win32-x64-msvc; do
+            test -f "${packages}/npm/rustleaks-binding-${suffix}-${EXPECTED_VERSION}.tgz"
+          done  publish-platforms:
     name: Publish the eight platform packages
     needs:
       - check
