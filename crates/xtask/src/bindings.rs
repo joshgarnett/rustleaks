@@ -456,28 +456,26 @@ fn bazel(root: &Path, args: &[&str]) -> Result<String, String> {
     command_output(Command::new("bazelisk").current_dir(root).args(args))
 }
 
-/// The absolute output files of a target, as `bazelisk cquery` names them.
+/// Builds a target and returns its absolute output files, as
+/// `bazelisk cquery` names them.
 fn bazel_files(root: &Path, config: Option<&str>, target: &str) -> Result<Vec<PathBuf>, String> {
     let config = config.map(|config| format!("--config={config}"));
-    let mut args = vec!["build"];
-    args.extend(config.as_deref());
-    args.push(target);
-    bazel(root, &args)?;
-    args[0] = "info";
-    args.pop();
-    let info = |key: &'static str| {
-        let mut args = args.clone();
-        args.push(key);
-        bazel(root, &args).map(|output| PathBuf::from(output.lines().last().unwrap_or_default()))
+    // `bazelisk <command> [--config=...] <rest>...`
+    let run = |command: &str, rest: &[&str]| {
+        let mut args = vec![command];
+        args.extend(config.as_deref());
+        args.extend(rest);
+        bazel(root, &args)
+    };
+    run("build", &[target])?;
+    let info = |key: &str| {
+        run("info", &[key]).map(|output| PathBuf::from(output.lines().last().unwrap_or_default()))
     };
     let exec_root = info("execution_root")?;
     // Files of external repositories are below the output base, not the
     // execution root.
     let output_base = info("output_base")?;
-    let mut args = vec!["cquery", "--output=files"];
-    args.extend(config.as_deref());
-    args.push(target);
-    Ok(bazel(root, &args)?
+    Ok(run("cquery", &["--output=files", target])?
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
@@ -1112,6 +1110,8 @@ fn dry_run(
     Ok(())
 }
 
+/// Builds and runs a Go program against the modules of the proxy, as a user
+/// on this lane would, and checks what the build records and needs.
 fn go_dry_run(
     root: &Path,
     platform: &Platform,
@@ -1121,210 +1121,308 @@ fn go_dry_run(
     tools: Option<&LlvmTools>,
 ) -> Result<(), String> {
     let hashes = read_text(&proxy.join("hashes.txt"))?;
-    let version = hashes
-        .lines()
-        .find_map(|line| line.strip_prefix(&format!("{GO_MODULE} v")))
-        .and_then(|rest| rest.split_whitespace().next())
-        .filter(|version| !version.ends_with("/go.mod"))
-        .ok_or("hashes.txt has no main module line")?
-        .to_owned();
-    let consumer = work.join("go-program");
-    let go_mod = format!(
-        "module example.com/rustleaksdryrun\n\ngo 1.27\n\nrequire {GO_MODULE} v{version}\n"
-    );
-    write(&consumer.join("go.mod"), go_mod.as_bytes())?;
-    write(
-        &consumer.join("main.go"),
-        &read(&root.join("release/go/dryrun/main.go"))?,
-    )?;
+    let version = proxy_version(&hashes)?;
+    let program = GoProgram::new(platform, go_root, proxy, work)?;
+    program.write_sources(root, &version)?;
+    let result = program.build_and_run()?;
+    program.check_go_sum(&hashes, &version)?;
+    if platform.musl {
+        check_static(
+            required(tools)?,
+            &program.folder.join(program.executable("dryrun")),
+        )?;
+    }
+    program.test_published_examples()?;
+    if platform.os != Os::Windows {
+        program.check_cgo_message()?;
+    }
+    if platform.os == Os::Linux {
+        program.check_libc_message()?;
+    }
+    program.vendor_modules(tools)?;
+    program.run_vendored(&result)
+}
 
-    let go = go_root.join("bin").join(if platform.os == Os::Windows {
-        "go.exe"
-    } else {
-        "go"
-    });
-    let proxy_url = crate::tooling::file_url(proxy)?;
-    let configure = |command: &mut Command| {
+/// The version of the main module in the `hashes.txt` of a proxy, from its
+/// zip line, not its `/go.mod` line.
+fn proxy_version(hashes: &str) -> Result<String, String> {
+    let prefix = format!("{GO_MODULE} v");
+    hashes
+        .lines()
+        .find_map(|line| {
+            let version = line.strip_prefix(&prefix)?.split_whitespace().next()?;
+            (!version.ends_with("/go.mod")).then(|| version.to_owned())
+        })
+        .ok_or_else(|| "hashes.txt has no main module line".to_owned())
+}
+
+/// The Go program of a dry run, in `go-program` below the dry run folder,
+/// and the environment of every `go` command and of the program.
+struct GoProgram<'a> {
+    platform: &'a Platform,
+    go: PathBuf,
+    go_root: &'a Path,
+    proxy_url: String,
+    work: &'a Path,
+    folder: PathBuf,
+}
+
+impl<'a> GoProgram<'a> {
+    fn new(
+        platform: &'a Platform,
+        go_root: &'a Path,
+        proxy: &Path,
+        work: &'a Path,
+    ) -> Result<Self, String> {
+        let go = go_root.join("bin").join(if platform.os == Os::Windows {
+            "go.exe"
+        } else {
+            "go"
+        });
+        Ok(Self {
+            platform,
+            go,
+            go_root,
+            proxy_url: crate::tooling::file_url(proxy)?,
+            work,
+            folder: work.join("go-program"),
+        })
+    }
+
+    /// Writes a `go.mod` that requires the main module at `version`, and
+    /// `release/go/dryrun/main.go`.
+    fn write_sources(&self, root: &Path, version: &str) -> Result<(), String> {
+        let go_mod = format!(
+            "module example.com/rustleaksdryrun\n\ngo 1.27\n\nrequire {GO_MODULE} v{version}\n"
+        );
+        write(&self.folder.join("go.mod"), go_mod.as_bytes())?;
+        write(
+            &self.folder.join("main.go"),
+            &read(&root.join("release/go/dryrun/main.go"))?,
+        )
+    }
+
+    /// Sets the environment of a `go` command or of the program.
+    fn configure(&self, command: &mut Command) {
         command
-            .current_dir(&consumer)
-            .env("GOROOT", go_root)
-            .env("GOPROXY", &proxy_url)
+            .current_dir(&self.folder)
+            .env("GOROOT", self.go_root)
+            .env("GOPROXY", &self.proxy_url)
             .env("GOSUMDB", "off")
             .env("GOFLAGS", "-mod=mod")
             .env("GOTOOLCHAIN", "local")
             .env("GOWORK", "off")
             .env("GOENV", "off")
-            .env("GOMODCACHE", work.join("go-modules"))
-            .env("GOCACHE", work.join("go-cache"))
-            .env("GOPATH", work.join("go-path"))
+            .env("GOMODCACHE", self.work.join("go-modules"))
+            .env("GOCACHE", self.work.join("go-cache"))
+            .env("GOPATH", self.work.join("go-path"))
             .env(
                 "CGO_ENABLED",
-                if platform.os == Os::Windows { "0" } else { "1" },
+                if self.platform.os == Os::Windows {
+                    "0"
+                } else {
+                    "1"
+                },
             );
-        if platform.musl {
+        if self.platform.musl {
             command.env("CC", "musl-gcc");
         }
-        if platform.os == Os::Windows {
+        if self.platform.os == Os::Windows {
             // The package writes the embedded DLL under the user cache
             // folder; keep it inside the dry run folder.
-            command.env("LOCALAPPDATA", work.join("cache"));
+            command.env("LOCALAPPDATA", self.work.join("cache"));
         }
-    };
-    let go_command = |args: &[&str]| {
-        let mut command = Command::new(&go);
-        configure(&mut command);
+    }
+
+    /// A `go` command with `args`.
+    fn go(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(&self.go);
+        self.configure(&mut command);
         command.args(args);
         command
-    };
-    command_output(&mut go_command(&["mod", "tidy"]))?;
-    let output = if platform.os == Os::Windows {
-        "dryrun.exe"
-    } else {
-        "dryrun"
-    };
-    let flags: &[&str] = if platform.musl {
-        &[
-            "-tags",
-            "musl",
-            "-ldflags=-linkmode=external -extldflags=-static",
-        ]
-    } else {
-        &[]
-    };
-    let mut build = vec!["build", "-trimpath", "-o", output];
-    build.extend(flags);
-    build.push(".");
-    command_output(&mut go_command(&build))?;
-    let program = consumer.join(output);
-    let mut run = Command::new(&program);
-    configure(&mut run);
-    let result = command_output(&mut run)?;
-    if !result.contains("found aws-access-token") {
-        return Err(format!("the Go program printed {result:?}"));
     }
-    println!("Go program: {result}");
 
-    // Every go.sum line the program recorded must match the hashes that
-    // xtask computed for the layout, and the main module's own go.sum.
-    let recorded = read_text(&consumer.join("go.sum"))?;
-    let expected = hashes.lines().collect::<BTreeSet<_>>();
-    let recorded = recorded.lines().collect::<BTreeSet<_>>();
-    if let Some(line) = recorded.difference(&expected).next() {
-        return Err(format!(
-            "go recorded a hash that xtask did not compute: {line}"
-        ));
-    }
-    for module in [
-        GO_MODULE.to_owned(),
-        format!("{GO_MODULE}/lib/{}", platform.name),
-    ] {
-        let prefix = format!("{module} v{version} ");
-        if !recorded.iter().any(|line| line.starts_with(&prefix)) {
-            return Err(format!("go.sum of the Go program has no line for {module}"));
+    /// The file name of the executable `name` on this platform.
+    fn executable(&self, name: &str) -> String {
+        if self.platform.os == Os::Windows {
+            format!("{name}.exe")
+        } else {
+            name.to_owned()
         }
     }
-    if platform.musl {
-        check_static(required(tools)?, &program)?;
+
+    /// The flags of a build and a test on this platform: on musl, the musl
+    /// tag and a static link.
+    fn flags(&self) -> &'static [&'static str] {
+        if self.platform.musl {
+            &[
+                "-tags",
+                "musl",
+                "-ldflags=-linkmode=external -extldflags=-static",
+            ]
+        } else {
+            &[]
+        }
     }
 
-    // The published examples build and pass from the module cache, as
-    // `go test github.com/joshgarnett/rustleaks-go` runs them for a user.
-    let mut test = vec!["test", "-count=1"];
-    test.extend(flags);
-    test.push(GO_MODULE);
-    let tested = command_output(&mut go_command(&test))?;
-    if !tested.starts_with(&format!("ok  \t{GO_MODULE}")) {
-        return Err(format!(
-            "go test of the published package printed {tested:?}"
-        ));
+    /// Builds the program into `output`, with the modules of `vendor/` when
+    /// `vendored`.
+    fn build(&self, output: &str, vendored: bool) -> Result<(), String> {
+        let mut args = vec!["build"];
+        if vendored {
+            args.push("-mod=vendor");
+        }
+        args.extend(["-trimpath", "-o", output]);
+        args.extend(self.flags());
+        args.push(".");
+        let mut command = self.go(&args);
+        if vendored {
+            command.env("GOPROXY", "off");
+        }
+        command_output(&mut command).map(|_| ())
     }
-    println!("published examples: {tested}");
 
-    // Without cgo, a Linux or macOS build fails with an error that names
-    // the fix.
-    if platform.os != Os::Windows {
-        let mut nocgo = go_command(&["build", "-o", "dryrun-nocgo", "."]);
+    /// Runs the executable `output` that a build wrote.
+    fn run(&self, output: &str) -> Result<String, String> {
+        let mut command = Command::new(self.folder.join(output));
+        self.configure(&mut command);
+        command_output(&mut command)
+    }
+
+    /// Resolves the modules from the proxy, builds and runs the program,
+    /// and returns what it printed.
+    fn build_and_run(&self) -> Result<String, String> {
+        command_output(&mut self.go(&["mod", "tidy"]))?;
+        let output = self.executable("dryrun");
+        self.build(&output, false)?;
+        let result = self.run(&output)?;
+        if !result.contains("found aws-access-token") {
+            return Err(format!("the Go program printed {result:?}"));
+        }
+        println!("Go program: {result}");
+        Ok(result)
+    }
+
+    /// Every go.sum line the program recorded must match the hashes that
+    /// xtask computed for the layout, and the main module's own go.sum.
+    fn check_go_sum(&self, hashes: &str, version: &str) -> Result<(), String> {
+        let recorded = read_text(&self.folder.join("go.sum"))?;
+        let expected = hashes.lines().collect::<BTreeSet<_>>();
+        let recorded = recorded.lines().collect::<BTreeSet<_>>();
+        if let Some(line) = recorded.difference(&expected).next() {
+            return Err(format!(
+                "go recorded a hash that xtask did not compute: {line}"
+            ));
+        }
+        for module in [
+            GO_MODULE.to_owned(),
+            format!("{GO_MODULE}/lib/{}", self.platform.name),
+        ] {
+            let prefix = format!("{module} v{version} ");
+            if !recorded.iter().any(|line| line.starts_with(&prefix)) {
+                return Err(format!("go.sum of the Go program has no line for {module}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// The published examples build and pass from the module cache, as
+    /// `go test github.com/joshgarnett/rustleaks-go` runs them for a user.
+    fn test_published_examples(&self) -> Result<(), String> {
+        let mut args = vec!["test", "-count=1"];
+        args.extend(self.flags());
+        args.push(GO_MODULE);
+        let tested = command_output(&mut self.go(&args))?;
+        if !tested.starts_with(&format!("ok  \t{GO_MODULE}")) {
+            return Err(format!(
+                "go test of the published package printed {tested:?}"
+            ));
+        }
+        println!("published examples: {tested}");
+        Ok(())
+    }
+
+    /// Without cgo, a Linux or macOS build fails with an error that names
+    /// the fix.
+    fn check_cgo_message(&self) -> Result<(), String> {
+        let mut nocgo = self.go(&["build", "-o", "dryrun-nocgo", "."]);
         nocgo.env("CGO_ENABLED", "0");
         match command_output(&mut nocgo) {
-            Ok(_) => return Err("a build with CGO_ENABLED=0 succeeded".into()),
-            Err(error) if error.contains(NOCGO_IDENTIFIER) => {}
-            Err(error) => {
-                return Err(format!(
-                    "a build with CGO_ENABLED=0 failed without naming {NOCGO_IDENTIFIER}: {error}"
-                ));
-            }
+            Ok(_) => Err("a build with CGO_ENABLED=0 succeeded".into()),
+            Err(error) if error.contains(NOCGO_IDENTIFIER) => Ok(()),
+            Err(error) => Err(format!(
+                "a build with CGO_ENABLED=0 failed without naming {NOCGO_IDENTIFIER}: {error}"
+            )),
         }
     }
 
-    // On Linux, a build for the other C library fails in the C compiler
-    // with an error that names the fix, not with undefined references at
-    // link time.
-    if platform.os == Os::Linux {
-        let wrong: &[&str] = if platform.musl {
-            &["build", "-o", "dryrun-glibc", "."]
+    /// On Linux, a build for the other C library fails in the C compiler
+    /// with an error that names the fix, not with undefined references at
+    /// link time.
+    fn check_libc_message(&self) -> Result<(), String> {
+        let (wrong, needle): (&[&str], &str) = if self.platform.musl {
+            (
+                &["build", "-o", "dryrun-glibc", "."],
+                "rustleaks-go: the C library is not glibc",
+            )
         } else {
-            &["build", "-tags", "musl", "-o", "dryrun-musl", "."]
+            (
+                &["build", "-tags", "musl", "-o", "dryrun-musl", "."],
+                "rustleaks-go: -tags musl selects the musl library",
+            )
         };
-        let needle = if platform.musl {
-            "rustleaks-go: the C library is not glibc"
-        } else {
-            "rustleaks-go: -tags musl selects the musl library"
-        };
-        match command_output(&mut go_command(wrong)) {
-            Ok(_) => return Err(format!("{wrong:?} succeeded with the other C library")),
-            Err(error) if error.contains(needle) => {}
-            Err(error) => {
-                return Err(format!(
-                    "{wrong:?} failed without the C library message: {error}"
-                ));
-            }
+        match command_output(&mut self.go(wrong)) {
+            Ok(_) => Err(format!("{wrong:?} succeeded with the other C library")),
+            Err(error) if error.contains(needle) => Ok(()),
+            Err(error) => Err(format!(
+                "{wrong:?} failed without the C library message: {error}"
+            )),
         }
     }
 
-    // A consumer that vendors its dependencies must build from vendor/
-    // alone, with no module proxy, and gets each platform's notices.
-    command_output(&mut go_command(&["mod", "vendor"]))?;
-    for other in PLATFORMS {
-        let notices = consumer
-            .join("vendor")
-            .join(format!("{GO_MODULE}/lib/{}", other.name))
-            .join(MODULE_NOTICES);
-        if !notices.is_file() {
-            return Err(format!("go mod vendor did not copy {}", notices.display()));
+    /// Vendors the modules. Each platform's notices must come along, and on
+    /// Linux and macOS the archive of this platform, which must pass
+    /// [`check_archive`].
+    fn vendor_modules(&self, tools: Option<&LlvmTools>) -> Result<(), String> {
+        command_output(&mut self.go(&["mod", "vendor"]))?;
+        let module = |platform: &Platform| {
+            self.folder
+                .join("vendor")
+                .join(format!("{GO_MODULE}/lib/{}", platform.name))
+        };
+        for other in PLATFORMS {
+            let notices = module(other).join(MODULE_NOTICES);
+            if !notices.is_file() {
+                return Err(format!("go mod vendor did not copy {}", notices.display()));
+            }
         }
-    }
-    if platform.os != Os::Windows {
-        let archive = consumer
-            .join("vendor")
-            .join(format!("{GO_MODULE}/lib/{}", platform.name))
-            .join(MODULE_NATIVE_DIRECTORY)
-            .join(MODULE_STATIC_LIBRARY);
-        if !archive.is_file() {
-            return Err(format!("go mod vendor did not copy {}", archive.display()));
+        if self.platform.os != Os::Windows {
+            let archive = module(self.platform)
+                .join(MODULE_NATIVE_DIRECTORY)
+                .join(MODULE_STATIC_LIBRARY);
+            if !archive.is_file() {
+                return Err(format!("go mod vendor did not copy {}", archive.display()));
+            }
+            check_archive(self.platform, required(tools)?, &archive)?;
         }
-        check_archive(platform, required(tools)?, &archive)?;
+        Ok(())
     }
-    let vendored_output = if platform.os == Os::Windows {
-        "dryrun-vendored.exe"
-    } else {
-        "dryrun-vendored"
-    };
-    let mut vendored = build.clone();
-    vendored[3] = vendored_output;
-    vendored.insert(1, "-mod=vendor");
-    let mut vendored_build = go_command(&vendored);
-    vendored_build.env("GOPROXY", "off");
-    command_output(&mut vendored_build)?;
-    let mut run = Command::new(consumer.join(vendored_output));
-    configure(&mut run);
-    let vendored_result = command_output(&mut run)?;
-    if vendored_result != result {
-        return Err(format!(
-            "the vendored Go program printed {vendored_result:?}, not {result:?}"
-        ));
+
+    /// A consumer that vendors its dependencies must build from `vendor/`
+    /// alone, with no module proxy, and the program must print `expected`
+    /// again.
+    fn run_vendored(&self, expected: &str) -> Result<(), String> {
+        let output = self.executable("dryrun-vendored");
+        self.build(&output, true)?;
+        let result = self.run(&output)?;
+        if result != expected {
+            return Err(format!(
+                "the vendored Go program printed {result:?}, not {expected:?}"
+            ));
+        }
+        println!("vendored Go program: {result}");
+        Ok(())
     }
-    println!("vendored Go program: {vendored_result}");
-    Ok(())
 }
 
 /// Checks a Unix Go archive with `llvm-nm --defined-only`, so that its
@@ -2171,6 +2269,18 @@ mod tests {
         ] {
             assert!(python_version(version).is_err(), "{version}");
         }
+    }
+
+    #[test]
+    fn proxy_version_reads_the_main_module_zip_line() {
+        let hashes = "github.com/joshgarnett/rustleaks-go v1.2.3/go.mod h1:b=\n\
+                      github.com/joshgarnett/rustleaks-go/lib/darwin-arm64 v1.2.3 h1:c=\n\
+                      github.com/joshgarnett/rustleaks-go v1.2.3 h1:a=\n";
+        assert_eq!(proxy_version(hashes).unwrap(), "1.2.3");
+        assert!(
+            proxy_version("github.com/joshgarnett/rustleaks-go v1.2.3/go.mod h1:b=\n").is_err()
+        );
+        assert!(proxy_version("").is_err());
     }
 
     #[test]
