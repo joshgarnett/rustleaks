@@ -84,6 +84,11 @@ bazelisk test //crates/rustleaks-core:engine_test
 bazelisk test //crates/rustleaks-cli:cli_test
 ```
 
+On Windows, give Bazel the startup options that CI uses, before the
+command: `bazelisk --output_user_root=C:/b --windows_enable_symlinks test
+//:test`. They keep paths short and let Bazel create symlinks. `.bazelrc`
+sets the other Windows options.
+
 Then run the broader command that fits the change:
 
 | Change | Command |

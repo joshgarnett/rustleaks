@@ -193,7 +193,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $actual = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
           if ($actual -ne $env:EXPECTED_ARCHITECTURE) { throw "expected $env:EXPECTED_ARCHITECTURE runner, got $actual" }
-          $flags = @("--config=$env:BAZEL_CONFIG", '--repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0', '--extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all')
+          $flags = @("--config=$env:BAZEL_CONFIG")
           bazelisk --output_user_root=C:/b --windows_enable_symlinks build @flags //release/native:all //release/python:wheel //release/node:addon //release/node:llvm_nm //release/node:llvm_readobj
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = bazelisk --output_user_root=C:/b --windows_enable_symlinks info @flags bazel-bin
@@ -563,12 +563,11 @@ jobs:
           }
           $present = @(Get-ChildItem -Recurse -File $work | Where-Object { $_.Name -notlike 'SHA256SUMS*' } | ForEach-Object { $_.FullName.Substring($work.Length + 1).Replace('\', '/') })
           if (Compare-Object ($listed | Sort-Object) ($present | Sort-Object)) { throw 'the packages artifact holds files that SHA256SUMS does not list' }
-          $flags = @('--repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0', '--extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all')
-          $goroot = (bazelisk --output_user_root=C:/b --windows_enable_symlinks run @flags @rules_go//go -- env GOROOT | Select-Object -Last 1)
+          $goroot = (bazelisk --output_user_root=C:/b --windows_enable_symlinks run @rules_go//go -- env GOROOT | Select-Object -Last 1)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $pythons = @()
           foreach ($version in @('3.12', '3.13', '3.14', '3.15')) {
-            $python = (bazelisk --output_user_root=C:/b --windows_enable_symlinks run --enable_runfiles --config=$env:BAZEL_CONFIG @flags "--@rules_python//python/config_settings:python_version=$version" //release/python:interpreter | Select-Object -Last 1)
+            $python = (bazelisk --output_user_root=C:/b --windows_enable_symlinks run --config=$env:BAZEL_CONFIG "--@rules_python//python/config_settings:python_version=$version" //release/python:interpreter | Select-Object -Last 1)
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             $pythons += $python
           }
@@ -589,6 +588,5 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $packages = Join-Path $env:RUNNER_TEMP 'bindings/npm'
-          $flags = @("--config=$env:BAZEL_CONFIG", '--repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0', '--extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all', '--enable_runfiles')
-          bazelisk --output_user_root=C:/b --windows_enable_symlinks test @flags --nocache_test_results --test_output=errors "--test_env=RUSTLEAKS_NPM_PACKAGES=$packages" //release/node:consumer_test
+          bazelisk --output_user_root=C:/b --windows_enable_symlinks test "--config=$env:BAZEL_CONFIG" --nocache_test_results --test_output=errors "--test_env=RUSTLEAKS_NPM_PACKAGES=$packages" //release/node:consumer_test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

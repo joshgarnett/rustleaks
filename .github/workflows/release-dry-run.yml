@@ -629,19 +629,19 @@ jobs:
           $firstTrace = Join-Path $firstEvidence build.log
           $secondTrace = Join-Path $secondEvidence build.log
           $runtimeFlags = @('--@rules_rust//rust/settings:experimental_per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@-Wlinker-messages', '--@rules_rust//rust/settings:experimental_per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@-Clink-arg=/VERBOSE:LIB', '--@rules_rust//rust/settings:experimental_per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@-Clink-arg=/MAP:rustleaks-runtime.map')
-          $firstExecRoot = bazelisk --output_user_root=$firstRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all @runtimeFlags execution_root
+          $firstExecRoot = bazelisk --output_user_root=$firstRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG @runtimeFlags execution_root
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $secondExecRoot = bazelisk --output_user_root=$secondRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all @runtimeFlags execution_root
+          $secondExecRoot = bazelisk --output_user_root=$secondRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG @runtimeFlags execution_root
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $firstMap = Join-Path $firstExecRoot rustleaks-runtime.map
           $secondMap = Join-Path $secondExecRoot rustleaks-runtime.map
           if ((Test-Path $firstMap) -or (Test-Path $secondMap)) { throw "Refusing stale native linker maps before the isolated builds" }
-          bazelisk --output_user_root=$firstRoot --windows_enable_symlinks build --config=$env:RELEASE_CONFIG --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all @runtimeFlags //crates/rustleaks-cli:rustleaks 2>&1 | Tee-Object -FilePath $firstTrace
+          bazelisk --output_user_root=$firstRoot --windows_enable_symlinks build --config=$env:RELEASE_CONFIG @runtimeFlags //crates/rustleaks-cli:rustleaks 2>&1 | Tee-Object -FilePath $firstTrace
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          bazelisk --output_user_root=$secondRoot --windows_enable_symlinks build --config=$env:RELEASE_CONFIG --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all @runtimeFlags //crates/rustleaks-cli:rustleaks 2>&1 | Tee-Object -FilePath $secondTrace
+          bazelisk --output_user_root=$secondRoot --windows_enable_symlinks build --config=$env:RELEASE_CONFIG @runtimeFlags //crates/rustleaks-cli:rustleaks 2>&1 | Tee-Object -FilePath $secondTrace
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $firstBinDir = bazelisk --output_user_root=$firstRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all @runtimeFlags bazel-bin
-          $secondBinDir = bazelisk --output_user_root=$secondRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0 --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all @runtimeFlags bazel-bin
+          $firstBinDir = bazelisk --output_user_root=$firstRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG @runtimeFlags bazel-bin
+          $secondBinDir = bazelisk --output_user_root=$secondRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG @runtimeFlags bazel-bin
           Copy-Item $firstMap (Join-Path $firstEvidence link.map)
           Copy-Item $secondMap (Join-Path $secondEvidence link.map)
           $first = Join-Path $work rustleaks-one.exe

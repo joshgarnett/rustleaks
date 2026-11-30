@@ -5,6 +5,8 @@ common --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
 common --repo_env=BAZEL_NO_APPLE_CPP_TOOLCHAIN=1
 common --announce_rc
 common --show_timestamps
+# Read the build:windows and test:windows lines below on a Windows host.
+common --enable_platform_specific_config
 
 # Python tests start the Bazel-downloaded interpreter from a shell script,
 # not from a host python3, and create no implicit __init__.py files.
@@ -13,6 +15,15 @@ common --incompatible_default_to_explicit_init_py
 
 build --verbose_failures
 test --test_output=errors
+
+# Windows builds use the MSVC toolchain that rules_cc detects, and tests
+# use runfiles trees and the host PATH. CI also passes the startup options
+# --output_user_root=C:/b --windows_enable_symlinks, which keep paths short
+# and let Bazel create symlinks.
+common:windows --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=0
+build:windows --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:all
+build:windows --enable_runfiles
+test:windows --test_env=PATH
 
 # The LLVM toolchain adds -no-pie to executable links on GNU and unconstrained
 # Linux platforms unless force_pic is set. Rust links GNU executables as PIE and
