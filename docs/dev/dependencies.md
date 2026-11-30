@@ -196,7 +196,7 @@ counts in the `env` of each workflow.
    | cargo-fuzz | `.github/actions/setup/action.yml`, `CARGO_FUZZ_VERSION` in `crates/xtask/src/fuzzing.rs` and [Security checks](security-checks.md) |
    | cargo-audit, cargo-deny, cargo-vet, cargo-geiger | `.github/actions/setup/action.yml`, the `CARGO_*_VERSION` constants in `crates/xtask/src/security.rs` and [Security checks](security-checks.md) |
    | cargo-public-api | `.github/workflows/release-dry-run.yml`, `crates/xtask/src/qualify.rs` and `testdata/public-api/README.md` |
-   | Rust toolchain | `rust-toolchain.toml`, `MODULE.bazel`, `rust-version` in the root `Cargo.toml` (the MSRV), and `build_system.rs`, `package.rs`, `qualify.rs`, `release_artifact.rs` and `release_artifact/notices/library.rs` in `crates/xtask/src/` |
+   | Rust toolchain | `rust-toolchain.toml`, `RUST_VERSION` in `MODULE.bazel`, `rust-version` in the root `Cargo.toml` (the MSRV), and `build_system.rs`, `package.rs`, `qualify.rs`, `release_artifact.rs` and `release_artifact/notices/library.rs` in `crates/xtask/src/` |
    | `rules_rust` | `MODULE.bazel` and `crates/xtask/src/package.rs` |
    | `llvm` Bazel module | `MODULE.bazel`, `crates/xtask/src/release_artifact/corresponding_source.rs` and `release/corresponding-source/README.md` |
    | TypeScript | `MODULE.bazel`, the `_TYPESCRIPT` table in `bazel/node/defs.bzl`, the type check versions in `bindings/node/BUILD.bazel` and `bazel/node/testdata/BUILD.bazel`, and `consumer_tools` in `release/node/BUILD.bazel` |

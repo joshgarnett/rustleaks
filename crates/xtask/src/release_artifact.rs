@@ -1915,15 +1915,17 @@ struct BuildVersions {
 fn workspace_versions(root: &Path) -> Result<BuildVersions, String> {
     let module = fs::read_to_string(root.join("MODULE.bazel"))
         .map_err(|error| format!("cannot read MODULE.bazel: {error}"))?;
-    for expected in [
-        format!("version = \"{RELEASE_VERSION}\""),
-        format!("versions = [\"{BAZEL_RUST_VERSION}\"]"),
-    ] {
-        if !module.contains(&expected) {
-            return Err(format!(
-                "MODULE.bazel omits exact release setting {expected}"
-            ));
-        }
+    let expected = format!("version = \"{RELEASE_VERSION}\"");
+    if !module.contains(&expected) {
+        return Err(format!(
+            "MODULE.bazel omits exact release setting {expected}"
+        ));
+    }
+    let rust = crate::pins::module_rust_version(&module)?;
+    if rust != BAZEL_RUST_VERSION {
+        return Err(format!(
+            "MODULE.bazel builds with Rust {rust}, not the release Rust {BAZEL_RUST_VERSION}"
+        ));
     }
     let bazel = read_trimmed(&root.join(".bazelversion"))?;
     if !exact_version(&bazel) {

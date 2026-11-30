@@ -213,85 +213,37 @@ rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 # rules_rust intentionally maps Linux GNU and musl triples to the same default
 # CPU and OS constraints. Keep musl out of the default repository set and add
 # it only through explicitly constrained sets so the libc constraint selects
-# the requested Rust standard library.
-rust.repository_set(
-    edition = "2024",
-    exec_triple = "aarch64-apple-darwin",
-    name = "rust_musl_macos_aarch64",
-    target_compatible_with = ["@platforms//cpu:aarch64", "@platforms//os:linux", "//platforms:musl"],
-    target_triple = "aarch64-unknown-linux-musl",
-    versions = ["1.97.1"],
-)
-rust.repository_set(
-    name = "rust_musl_macos_aarch64",
-    target_compatible_with = ["@platforms//cpu:x86_64", "@platforms//os:linux", "//platforms:musl"],
-    target_triple = "x86_64-unknown-linux-musl",
-)
-rust.repository_set(
-    edition = "2024",
-    exec_triple = "x86_64-apple-darwin",
-    name = "rust_musl_macos_x86_64",
-    target_compatible_with = ["@platforms//cpu:aarch64", "@platforms//os:linux", "//platforms:musl"],
-    target_triple = "aarch64-unknown-linux-musl",
-    versions = ["1.97.1"],
-)
-rust.repository_set(
-    name = "rust_musl_macos_x86_64",
-    target_compatible_with = ["@platforms//cpu:x86_64", "@platforms//os:linux", "//platforms:musl"],
-    target_triple = "x86_64-unknown-linux-musl",
-)
-rust.repository_set(
-    edition = "2024",
-    exec_triple = "aarch64-unknown-linux-gnu",
-    name = "rust_musl_linux_aarch64",
-    target_compatible_with = ["@platforms//cpu:aarch64", "@platforms//os:linux", "//platforms:musl"],
-    target_triple = "aarch64-unknown-linux-musl",
-    versions = ["1.97.1"],
-)
-rust.repository_set(
-    name = "rust_musl_linux_aarch64",
-    target_compatible_with = ["@platforms//cpu:x86_64", "@platforms//os:linux", "//platforms:musl"],
-    target_triple = "x86_64-unknown-linux-musl",
-)
-rust.repository_set(
-    edition = "2024",
-    exec_triple = "x86_64-unknown-linux-gnu",
-    name = "rust_musl_linux_x86_64",
-    target_compatible_with = ["@platforms//cpu:aarch64", "@platforms//os:linux", "//platforms:musl"],
-    target_triple = "aarch64-unknown-linux-musl",
-    versions = ["1.97.1"],
-)
-rust.repository_set(
-    name = "rust_musl_linux_x86_64",
-    target_compatible_with = ["@platforms//cpu:x86_64", "@platforms//os:linux", "//platforms:musl"],
-    target_triple = "x86_64-unknown-linux-musl",
-)
-rust.repository_set(
-    edition = "2024",
-    exec_triple = "aarch64-pc-windows-msvc",
-    name = "rust_musl_windows_aarch64",
-    target_compatible_with = ["@platforms//cpu:aarch64", "@platforms//os:linux", "//platforms:musl"],
-    target_triple = "aarch64-unknown-linux-musl",
-    versions = ["1.97.1"],
-)
-rust.repository_set(
-    name = "rust_musl_windows_aarch64",
-    target_compatible_with = ["@platforms//cpu:x86_64", "@platforms//os:linux", "//platforms:musl"],
-    target_triple = "x86_64-unknown-linux-musl",
-)
-rust.repository_set(
-    edition = "2024",
-    exec_triple = "x86_64-pc-windows-msvc",
-    name = "rust_musl_windows_x86_64",
-    target_compatible_with = ["@platforms//cpu:aarch64", "@platforms//os:linux", "//platforms:musl"],
-    target_triple = "aarch64-unknown-linux-musl",
-    versions = ["1.97.1"],
-)
-rust.repository_set(
-    name = "rust_musl_windows_x86_64",
-    target_compatible_with = ["@platforms//cpu:x86_64", "@platforms//os:linux", "//platforms:musl"],
-    target_triple = "x86_64-unknown-linux-musl",
-)
+# the requested Rust standard library. Each execution platform gets one set
+# with both musl targets: the first tag of a set names its execution triple,
+# edition and version, and the second adds the other target.
+RUST_VERSION = "1.97.1"
+
+[
+    [
+        rust.repository_set(
+            edition = "2024",
+            exec_triple = exec_triple,
+            name = name,
+            target_compatible_with = ["@platforms//cpu:aarch64", "@platforms//os:linux", "//platforms:musl"],
+            target_triple = "aarch64-unknown-linux-musl",
+            versions = [RUST_VERSION],
+        ),
+        rust.repository_set(
+            name = name,
+            target_compatible_with = ["@platforms//cpu:x86_64", "@platforms//os:linux", "//platforms:musl"],
+            target_triple = "x86_64-unknown-linux-musl",
+        ),
+    ]
+    for name, exec_triple in [
+        ("rust_musl_macos_aarch64", "aarch64-apple-darwin"),
+        ("rust_musl_macos_x86_64", "x86_64-apple-darwin"),
+        ("rust_musl_linux_aarch64", "aarch64-unknown-linux-gnu"),
+        ("rust_musl_linux_x86_64", "x86_64-unknown-linux-gnu"),
+        ("rust_musl_windows_aarch64", "aarch64-pc-windows-msvc"),
+        ("rust_musl_windows_x86_64", "x86_64-pc-windows-msvc"),
+    ]
+]
+
 rust.toolchain(
     edition = "2024",
     extra_target_triples = [
@@ -302,7 +254,7 @@ rust.toolchain(
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu",
     ],
-    versions = ["1.97.1"],
+    versions = [RUST_VERSION],
 )
 use_repo(
     rust,
