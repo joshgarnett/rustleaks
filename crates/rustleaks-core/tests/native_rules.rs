@@ -250,7 +250,31 @@ fn the_default_rules_alone_miss_what_the_extra_rules_find() {
             .findings()
             .is_empty()
     );
-    let findings = engine()
+    // The default rules, with their global allowlists, and then the rules of
+    // the extra rule file, as the built-in rules compose them.
+    let extra: toml::Value = toml::from_str(PACK).unwrap();
+    let ids = default
+        .config()
+        .ordered_rule_ids()
+        .iter()
+        .map(String::as_str)
+        .chain(
+            extra["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|rule| rule["id"].as_str().unwrap()),
+        )
+        .collect::<Vec<_>>();
+    let composed = ConfigLoader::new()
+        .load_default()
+        .unwrap()
+        .select_rules(ids)
+        .unwrap();
+    assert_eq!(composed.allowlists(), default.config().allowlists());
+    let findings = Engine::builder(composed)
+        .build()
+        .unwrap()
         .scan_fragment_controlled(
             &fragment,
             &ScanOptions::default(),
