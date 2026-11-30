@@ -12,11 +12,15 @@ filegroup(
 )
 
 # Checks that every first-party Go file is formatted as gofmt formats it,
-# and runs go vet with the pinned Go SDK on the Go package, the dry-run
-# program and the link test. See checks_test.go for the vet targets.
+# and runs go vet with the pinned Go SDK on the Go package and the dry-run
+# program. See checks_test.go for the vet targets. The cgo run uses the
+# host's C compiler `cc` on PATH. Each run starts with an empty Go build
+# cache and compiles the standard library once per target, so the test has
+# the long timeout.
 go_test(
     name = "go_checks_test",
     size = "medium",
+    timeout = "long",
     srcs = ["checks_test.go"],
     data = [
         ":go_files",
