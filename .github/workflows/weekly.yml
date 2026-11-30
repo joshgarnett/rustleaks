@@ -77,8 +77,8 @@ jobs:
   # request to every pinned download and reads the public release indexes.
   # A dead URL, a newer security release of a pinned Node line or a newer
   # patch of the pinned Go line fails the job. Other newer releases are
-  # listed in the job summary, and the stale-pins job lists them in an
-  # issue. See "Pinned tools and downloads" in docs/dev/dependencies.md.
+  # listed in the job summary, and after a passing check the stale-pins
+  # job lists them in an issue. See "Pinned tools and downloads" in docs/dev/dependencies.md.
   pinned-inputs:
     name: Pinned inputs
     runs-on: ubuntu-24.04
@@ -103,25 +103,23 @@ jobs:
           set -euo pipefail
           mkdir -p "${RUNNER_TEMP}/stale-pins"
           cargo xtask pins check --stale-report "${RUNNER_TEMP}/stale-pins/stale-pins.md" | tee -a "${GITHUB_STEP_SUMMARY}"
-      # The report is written before the check fails on a dead URL, so the
-      # issue lists the stale pins either way.
       - name: Keep the stale pins report
-        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stale-pins
           path: ${{ runner.temp }}/stale-pins
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 7
 
   # Opens or updates the one issue that lists the stale pins, and closes it
-  # when no pin is stale. It is the only job that can write issues, and it
-  # runs only the GitHub CLI on the report of the pinned-inputs job: it
-  # checks out no code.
+  # when no pin is stale. It runs only when the pinned-inputs job passed: a
+  # failed lookup leaves a pin out of the report, so the issue stays as it
+  # is until a check passes again. It is the only job that can write issues,
+  # and it runs only the GitHub CLI on the report of the pinned-inputs job:
+  # it checks out no code.
   stale-pins:
     name: Stale pins issue
     needs: pinned-inputs
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -135,11 +133,6 @@ jobs:
           TITLE: Stale pinned inputs
         run: |
           set -euo pipefail
-          artifacts="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "stale-pins")] | length')"
-          if [[ "${artifacts}" != 1 ]]; then
-            echo "The pinned-inputs job wrote no report, so the issue stays as it is."
-            exit 0
-          fi
           gh run download "${GITHUB_RUN_ID}" --repo "${GITHUB_REPOSITORY}" --name stale-pins --dir "${RUNNER_TEMP}/stale-pins"
           report="${RUNNER_TEMP}/stale-pins/stale-pins.md"
           number="$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open --label dependencies \

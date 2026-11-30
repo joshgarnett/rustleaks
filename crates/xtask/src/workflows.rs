@@ -2352,6 +2352,16 @@ mod tests {
     }
 
     #[test]
+    fn the_stale_pins_issue_waits_for_a_passing_check() {
+        rejects(
+            "weekly.yml",
+            "    needs: pinned-inputs\n",
+            "    needs: pinned-inputs\n    if: ${{ !cancelled() }}\n",
+            "must require needs.pinned-inputs.result == 'success'",
+        );
+    }
+
+    #[test]
     fn boundary_checks_stay_in_their_jobs() {
         for (file, needle) in [
             (
