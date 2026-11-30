@@ -249,6 +249,17 @@ impl RemoteMetadata {
         &self.url
     }
 
+    /// Returns the host of the remote URL in lowercase, without a user,
+    /// port or IPv6 brackets, as discovery reads it to infer the platform.
+    /// `None` when the URL has no host, such as a local path, or its host
+    /// cannot be read.
+    #[must_use]
+    pub fn host(&self) -> Option<ByteText> {
+        let url = self.url.as_bytes();
+        let range = authority_range(url).ok()??;
+        authority_host(&url[range]).ok()?.map(ByteText::new)
+    }
+
     /// Computes the exact link byte length without allocating.
     ///
     /// `None` has the same not-applicable meaning as [`Self::link_for`].
@@ -529,14 +540,9 @@ fn normalize_remote(remote: &[u8]) -> Result<ParsedRemote, ScmError> {
     validate_remote_bytes(&normalized)?;
 
     let authority = authority_range(&normalized)?;
-    let hostname = authority.as_ref().map_or(Ok(None), |range| {
-        let authority = &normalized[range.clone()];
-        let without_user = authority
-            .iter()
-            .rposition(|byte| *byte == b'@')
-            .map_or(authority, |index| &authority[index + 1..]);
-        remote_hostname(without_user)
-    })?;
+    let hostname = authority
+        .as_ref()
+        .map_or(Ok(None), |range| authority_host(&normalized[range.clone()]))?;
 
     if let Some(range) = authority
         && let Some(at) = normalized[range.clone()]
@@ -673,6 +679,15 @@ fn authority_range(remote: &[u8]) -> Result<Option<std::ops::Range<usize>>, ScmE
         ));
     }
     Ok(Some(start..end))
+}
+
+/// The lowercase host of a URL authority, after any user part.
+fn authority_host(authority: &[u8]) -> Result<Option<Vec<u8>>, ScmError> {
+    let without_user = authority
+        .iter()
+        .rposition(|byte| *byte == b'@')
+        .map_or(authority, |index| &authority[index + 1..]);
+    remote_hostname(without_user)
 }
 
 fn remote_hostname(authority: &[u8]) -> Result<Option<Vec<u8>>, ScmError> {

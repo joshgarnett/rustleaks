@@ -422,6 +422,30 @@ fn discovers_first_remote_and_normalizes_scp_syntax() {
     .expect("discover first remote");
     assert_eq!(remote.platform(), ScmPlatform::GitHub);
     assert_eq!(remote.url().as_bytes(), b"https://GitHub.com/example/first");
+    assert_eq!(remote.host().unwrap().as_bytes(), b"github.com");
+}
+
+#[test]
+fn remote_host_is_the_lowercase_host_without_user_port_or_brackets() {
+    let host = |url: &str| {
+        RemoteMetadata::new(ScmPlatform::Unknown, url)
+            .host()
+            .map(|host| String::from_utf8(host.as_bytes().to_vec()).unwrap())
+    };
+    for (url, expected) in [
+        ("https://Example.Invalid/o/r", Some("example.invalid")),
+        ("ssh://user@git.example.invalid:2222/o/r", Some("git.example.invalid")),
+        ("https://[2001:DB8::1]:8443/o/r", Some("2001:db8::1")),
+        ("https://example.invalid?query", Some("example.invalid")),
+        // No host, or one that cannot be read.
+        ("/srv/repositories/r", None),
+        ("file:///srv/repositories/r", None),
+        ("", None),
+        ("https://[2001:db8::1/o/r", None),
+        ("https://example.invalid:port/o/r", None),
+    ] {
+        assert_eq!(host(url).as_deref(), expected, "{url}");
+    }
 }
 
 #[test]
