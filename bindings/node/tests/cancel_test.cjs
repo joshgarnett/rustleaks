@@ -4,8 +4,9 @@
 // runs, a scan that completes first, close with waiting and running scans,
 // the abort listeners on a shared signal, a signal with an earlier
 // listener that stops the abort event, and one whose aborted or reason
-// getter throws. The test addon holds a scan on its worker, so that a scan
-// is running, or has finished in the engine, when the test acts on it.
+// getter throws. The test addon holds a scan on its worker or inside the
+// engine, so that a scan is known to wait, to run, or to have finished in
+// the engine when the test acts on it.
 
 const assert = require("node:assert/strict");
 const { getEventListeners } = require("node:events");
@@ -19,18 +20,26 @@ const hooks = require(testAddonPath);
 const { createEngine } = rustleaks;
 
 // The hold points of the test addon: on the worker, before the scan, and
-// after the scan, before its result is packed.
+// after the scan, before its result is packed. IN_SCAN holds the scan at
+// its third cancellation poll, inside the engine, after the engine has done
+// some of the scan's work.
 const BEFORE_SCAN = 1;
 const AFTER_SCAN = 2;
+const IN_SCAN = "in scan";
+const IN_SCAN_POLL = 3;
 
 /**
- * Runs `body` while every scan waits at `point` on its worker, and then
- * lets the scans go on, also when `body` throws. `body` returns the
- * Promises of held scans in an array: awaiting such a Promise itself
- * before the release would wait forever.
+ * Runs `body` while a scan waits at `point`, and then lets the scans go
+ * on, also when `body` throws. `body` returns the Promises of held scans in
+ * an array: awaiting such a Promise itself before the release would wait
+ * forever.
  */
 async function holding(point, body) {
-  hooks.testHold(point);
+  if (point === IN_SCAN) {
+    hooks.testHoldAtPoll(IN_SCAN_POLL);
+  } else {
+    hooks.testHold(point);
+  }
   try {
     return await body();
   } finally {
@@ -38,11 +47,36 @@ async function holding(point, body) {
   }
 }
 
-/** Resolves when `count` scans wait at the hold point. */
-async function held(count) {
+/**
+ * Resolves when `count` scans wait at the hold point. Fails if one of
+ * `scans` settles first, since a settled scan can no longer be held.
+ */
+async function held(count, ...scans) {
+  let settled = false;
+  for (const scan of scans) {
+    scan.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+  }
   while (hooks.testHeld() < count) {
+    assert.equal(settled, false, "a scan settled before the hold point");
     await tick();
   }
+}
+
+// Many keyword lines, so that a scan makes many cancellation polls.
+const lines = "MARK-ABCD\n".repeat(2_000);
+
+/** The work units of a complete scan of `text`. */
+async function fullWork(text) {
+  const { usage } = await engine.scanText(text);
+  assert.ok(usage.workUnits > 0);
+  return usage.workUnits;
 }
 
 let engine;
@@ -77,12 +111,14 @@ test("abort while waiting rejects without starting the scan", async () => {
   await single.close();
 });
 
-test("abort while running cancels the scan on its worker", async () => {
+test("abort while running stops the scan at the engine's next check", async () => {
+  const full = await fullWork(lines);
   const controller = new AbortController();
-  const [scan] = await holding(BEFORE_SCAN, async () => {
-    const scan = rejection(engine.scanText("MARK-ABCD", { signal: controller.signal }));
-    await held(1);
-    // The scan runs: it has a worker, and the engine sees the abort.
+  const [scan] = await holding(IN_SCAN, async () => {
+    const scan = rejection(engine.scanText(lines, { signal: controller.signal }));
+    await held(1, scan);
+    // The engine has done part of the scan and waits at a poll, which reads
+    // the cancel flag after the release.
     controller.abort();
     return [scan];
   });
@@ -91,16 +127,17 @@ test("abort while running cancels the scan on its worker", async () => {
   assert.equal(error.message, "the scan was cancelled");
   assert.ok(error.cause instanceof DOMException && error.cause.name === "AbortError");
   assert.equal(error.termination, "cancelled");
-  // The engine checks the flag before it starts and uses nothing.
-  assert.deepEqual({ ...error.usage }, { decodedBytes: 0, workUnits: 0, findingRecords: 0, findingPayloadBytes: 0, collectedSpans: 0, normalizationBytes: 0 });
+  assert.ok(error.usage.workUnits > 0 && error.usage.workUnits < full, `${error.usage.workUnits} of ${full} work units`);
 });
 
-test("a timeout while running stops the scan on its worker", async () => {
-  const timeoutMs = 1;
-  const [scan] = await holding(BEFORE_SCAN, async () => {
-    const scan = rejection(engine.scanText("MARK-ABCD", { timeoutMs }));
-    await held(1);
-    // The deadline passes while the scan has its worker.
+test("a timeout while running stops the scan and reports its usage", async () => {
+  const full = await fullWork(lines);
+  // Long enough that the scan reaches the hold point first.
+  const timeoutMs = 1_000;
+  const [scan] = await holding(IN_SCAN, async () => {
+    const scan = rejection(engine.scanText(lines, { timeoutMs }));
+    await held(1, scan);
+    // The deadline passes while the engine waits at a poll.
     await sleep(timeoutMs + 50);
     return [scan];
   });
@@ -109,14 +146,14 @@ test("a timeout while running stops the scan on its worker", async () => {
   assert.equal(error.name, "TimeoutError");
   assert.equal(error.termination, "timeout");
   assert.equal(error.message, `the scan did not finish within ${timeoutMs} ms`);
-  assert.equal(error.usage.workUnits, 0);
+  assert.ok(error.usage.workUnits > 0 && error.usage.workUnits < full, `${error.usage.workUnits} of ${full} work units`);
 });
 
 test("a timeout while waiting rejects without starting the scan", async () => {
   const single = await createEngine({ config: markerConfig, workers: 1 });
   const [running] = await holding(BEFORE_SCAN, async () => {
     const running = single.scanText("MARK-ABCD");
-    await held(1);
+    await held(1, running);
     const error = await rejection(single.scanText("MARK-EFGH", { timeoutMs: 1 }));
     assert.ok(error instanceof rustleaks.ScanTimeoutError);
     assert.equal(error.message, "the scan did not start within 1 ms");
@@ -137,7 +174,7 @@ test("a scan that completes before the abort or the deadline is seen returns its
     const late = pair.scanText("MARK-EFGH", { timeoutMs });
     // Both scans have finished in the engine. The abort and the deadline
     // come after its last check, before the results are read.
-    await held(2);
+    await held(2, aborted, late);
     controller.abort();
     await sleep(timeoutMs + 50);
     return [aborted, late];
@@ -180,7 +217,7 @@ test("an earlier listener that stops the abort event does not keep a running sca
   const reason = new Error("stop");
   const [scan] = await holding(BEFORE_SCAN, async () => {
     const scan = rejection(engine.scanText("MARK-ABCD", { signal: controller.signal }));
-    await held(1);
+    await held(1, scan);
     controller.abort(reason);
     return [scan];
   });
@@ -286,7 +323,7 @@ test("abort listeners on a shared signal return to their count on every path", a
   // scan that close waits for.
   const [running, closing] = await holding(BEFORE_SCAN, async () => {
     const running = single.scanText("MARK-ABCD", { signal });
-    await held(1);
+    await held(1, running);
     const timedOut = await rejection(single.scanText("x", { signal, timeoutMs: 1 }));
     assert.ok(timedOut instanceof rustleaks.ScanTimeoutError);
     const closedOut = rejection(single.scanText("x", { signal }));
@@ -306,7 +343,7 @@ test("close rejects waiting scans, waits for running ones and can be called agai
   const events = [];
   const [running, closing] = await holding(BEFORE_SCAN, async () => {
     const running = single.scanText("MARK-ABCD").then(() => events.push("running scan"));
-    await held(1);
+    await held(1, running);
     const waiting = rejection(single.scanText("MARK-EFGH"));
     const closing = single.close().then(() => events.push("close"));
     assert.equal(single.closed, true);

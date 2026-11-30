@@ -83,18 +83,21 @@ for (const thread of ["main", "worker"]) {
 }
 
 test("process.exit waits for the running scan to end", async () => {
-  // The program uses the test addon. It holds the first scan on the one
-  // worker until the scan has started there, lets it go and exits at once,
-  // while the second scan still waits. The addon writes a line to stderr
-  // when a scan finishes on its worker.
+  // The program uses the test addon. It holds the first scan, of about
+  // 20 MB, on the one worker until the scan has started there, lets it go
+  // and exits at once, while the second scan still waits. The addon writes
+  // a line to stderr when a scan finishes on its worker, after the scan
+  // and its packed result, so the line shows that the process waited for
+  // the whole scan.
   const program = `
 const hooks = require(process.env.RUSTLEAKS_PRELOAD_ADDON);
 const rustleaks = require(process.env.RUSTLEAKS_EXIT_PACKAGE + "/index.js");
-rustleaks.createEngine({ config: process.env.RUSTLEAKS_EXIT_CONFIG, workers: 1 }).then(async (engine) => {
+const large = "mark-abcd ".repeat(2_000_000);
+rustleaks.createEngine({ config: process.env.RUSTLEAKS_EXIT_CONFIG, workers: 1, maxInputBytes: Infinity }).then(async (engine) => {
   hooks.testNoteScans(1);
   hooks.testHold(1);
-  engine.scanText("MARK-ABCD");
-  engine.scanText("MARK-EFGH");
+  engine.scanText(large);
+  engine.scanText(large);
   while (hooks.testHeld() < 1) await new Promise(setImmediate);
   hooks.testRelease();
   process.exit(5);

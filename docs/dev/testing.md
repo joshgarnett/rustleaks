@@ -211,9 +211,11 @@ them natively:
 - Node uses the Node 24 and 26 builds that `MODULE.bazel` pins, on all
   eight lanes. `//bindings/node:all_tests` runs the package tests on both
   lines, through the compiled package and the addon that Bazel built. Some
-  of them use a test addon that can make a callback panic and hold a scan
-  on its worker, so that a cancel, timeout or exit test acts while the scan
-  runs without measuring time. `//crates/rustleaks-ffi:node_addon_test`
+  of them use a test addon that can make a callback panic and hold a scan:
+  on its worker before it starts, at a cancellation poll inside the engine,
+  or after the engine finishes. A cancel, timeout or exit test then acts at
+  a known point of the scan instead of after a measured time.
+  `//crates/rustleaks-ffi:node_addon_test`
   calls both addons directly, and
   `//crates/rustleaks-ffi:node_api_signature_test` compares `src/node/sys.rs`
   with the Node-API headers of both lines. The consumer type check of the

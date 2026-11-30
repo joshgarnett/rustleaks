@@ -43,7 +43,7 @@ test("the shipped addon exports the version constants and no test hook", () => {
   assert.equal(shipped.napiVersion, 8);
   assert.equal(typeof shipped.version, "string");
   assert.equal(shipped.version, addon.version);
-  for (const hook of ["testPanic", "testCopiedBytes", "testHold", "testHeld", "testRelease", "testNoteScans"]) {
+  for (const hook of ["testPanic", "testCopiedBytes", "testHold", "testHoldAtPoll", "testHeld", "testRelease", "testNoteScans"]) {
     assert.equal(shipped[hook], undefined, hook);
     assert.equal(typeof addon[hook], "function", hook);
   }

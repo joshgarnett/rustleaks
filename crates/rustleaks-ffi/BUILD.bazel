@@ -143,8 +143,9 @@ rust_shared_library(
 
 # The addon of the Node tests: the same, with the `node-test-hooks`
 # feature, which adds functions that make a callback panic, hold scans on
-# their workers, note finished scans and count copied bytes. Only tests use
-# it; the package ships the addon above, which has no hook.
+# their workers or at a cancellation poll inside the engine, note finished
+# scans and count copied bytes. Only tests use it; the package ships the
+# addon above, which has no hook.
 rust_shared_library(
     name = "rustleaks_node_test",
     crate_features = [

@@ -1238,6 +1238,8 @@ fn register(env: Env<'_>, exports: napi_value) -> Outcome<napi_value> {
         #[cfg(feature = "node-test-hooks")]
         method("testHold\0", Some(hooks::test_hold)),
         #[cfg(feature = "node-test-hooks")]
+        method("testHoldAtPoll\0", Some(hooks::test_hold_at_poll)),
+        #[cfg(feature = "node-test-hooks")]
         method("testHeld\0", Some(hooks::test_held)),
         #[cfg(feature = "node-test-hooks")]
         method("testRelease\0", Some(hooks::test_release)),
@@ -1304,6 +1306,13 @@ pub unsafe extern "C" fn napi_register_module_v1(env: napi_env, exports: napi_va
     .unwrap_or(ptr::null_mut())
 }
 
+/// Holds a scan at a cancellation poll that `testHoldAtPoll()` chose. The
+/// scan signal calls it in the test addon at the start of each poll.
+#[cfg(feature = "node-test-hooks")]
+pub(crate) fn test_poll() {
+    hooks::poll();
+}
+
 /// Test hooks that make a callback panic, hold scans on their pool threads,
 /// note finished scans, and count the bytes copied out of JavaScript
 /// values. They exist only in the test addon, which the `node-test-hooks`
@@ -1329,6 +1338,8 @@ mod hooks {
     pub(super) const SCAN_COMPLETE: u32 = 3;
     /// Panic in the engine build's work callback.
     pub(super) const BUILD_EXECUTE: u32 = 4;
+    /// Hold at a cancellation poll of the engine, inside the scan.
+    const SCAN_POLL: u32 = 5;
 
     /// The armed hook. It fires once.
     static ARMED: AtomicU32 = AtomicU32::new(OFF);
@@ -1370,27 +1381,50 @@ mod hooks {
     }
 
     /// The hold point and the scans that wait there. `releases` counts
-    /// `testRelease()` calls, so that a waiting scan sees its release.
+    /// `testRelease()` calls, so that a waiting scan sees its release. For
+    /// `SCAN_POLL`, `polls` counts the cancellation polls since
+    /// `testHoldAtPoll()`, and the scan holds at poll `target`.
     struct Gate {
         point: u32,
         held: u32,
         releases: u64,
+        polls: u64,
+        target: u64,
     }
 
     static GATE: Mutex<Gate> = Mutex::new(Gate {
         point: OFF,
         held: 0,
         releases: 0,
+        polls: 0,
+        target: 0,
     });
     static RELEASED: Condvar = Condvar::new();
 
     /// Waits on this pool thread while `point` is the hold point, until
     /// `testRelease()`.
     pub(super) fn hold(point: u32) {
+        let gate = GATE.lock().unwrap_or_else(PoisonError::into_inner);
+        if gate.point == point {
+            wait(gate);
+        }
+    }
+
+    /// Counts a cancellation poll and waits at the chosen one, until
+    /// `testRelease()`. The poll then reads the cancel flag and the deadline
+    /// as they are after the release.
+    pub(super) fn poll() {
         let mut gate = GATE.lock().unwrap_or_else(PoisonError::into_inner);
-        if gate.point != point {
+        if gate.point != SCAN_POLL {
             return;
         }
+        gate.polls += 1;
+        if gate.polls == gate.target {
+            wait(gate);
+        }
+    }
+
+    fn wait(mut gate: std::sync::MutexGuard<'_, Gate>) {
         let releases = gate.releases;
         gate.held += 1;
         while gate.releases == releases {
@@ -1424,6 +1458,36 @@ mod hooks {
                 .find(|known| f64::from(*known) == point)
                 .ok_or_else(|| super::Failure::invalid("unknown test hold point"))?;
             GATE.lock().unwrap_or_else(PoisonError::into_inner).point = point;
+            env.undefined()
+        })
+    }
+
+    /// `testHoldAtPoll(poll)`: makes the scan that polls its cancellation
+    /// signal for the `poll`-th time, counting from this call, wait inside
+    /// the engine until `testRelease()`.
+    pub(super) unsafe extern "C" fn test_hold_at_poll(
+        env: napi_env,
+        info: napi_callback_info,
+    ) -> napi_value {
+        sync_entry::<1>(env, info, |env, [poll]| -> Outcome<napi_value> {
+            let poll = env.number(poll)?;
+            if !(1.0..=1e6).contains(&poll) || poll.fract() != 0.0 {
+                return Err(super::Failure::invalid(
+                    "the poll must be a whole number from 1",
+                ));
+            }
+            let mut gate = GATE.lock().unwrap_or_else(PoisonError::into_inner);
+            gate.point = SCAN_POLL;
+            gate.polls = 0;
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "the poll is a whole number from 1 to 10^6"
+            )]
+            {
+                gate.target = poll as u64;
+            }
+            drop(gate);
             env.undefined()
         })
     }
