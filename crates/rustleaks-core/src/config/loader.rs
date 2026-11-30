@@ -130,6 +130,26 @@ impl ResolverError {
     ///
     /// [`FileSystemResolver`] sets it. A file that is too large or is not
     /// UTF-8 gives [`io::ErrorKind::InvalidData`].
+    ///
+    /// Load a configuration file, and use the default rules when the file
+    /// does not exist. Any other error, such as a file that cannot be read,
+    /// stays an error:
+    ///
+    /// ```
+    /// use std::io;
+    ///
+    /// use rustleaks_core::config::{ConfigError, ConfigLoader, FileSystemResolver};
+    ///
+    /// let loader = ConfigLoader::new().with_resolver(FileSystemResolver::new());
+    /// let config = match loader.load_resolved("no-such-folder/.rustleaks.toml") {
+    ///     Err(ConfigError::Resolve(error)) if error.io_kind() == Some(io::ErrorKind::NotFound) => {
+    ///         loader.load_default()?
+    ///     }
+    ///     result => result?,
+    /// };
+    /// assert!(config.rule("aws-access-token").is_some());
+    /// # Ok::<(), ConfigError>(())
+    /// ```
     #[must_use]
     pub const fn io_kind(&self) -> Option<io::ErrorKind> {
         self.io_kind
