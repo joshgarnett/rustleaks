@@ -22,9 +22,7 @@ repository root with the committed lockfiles unchanged.
 
 - `cargo-audit 0.23.0`, which reports its version as `cargo-audit-audit 0.23.0`
 - `cargo-deny 0.22.2`
-- `cargo-geiger 0.14.0`, built with `nightly-2026-08-21`, because it needs
-  rustc 1.97 or newer to build:
-  `cargo +nightly-2026-08-21 install cargo-geiger --locked --version 0.14.0`
+- `cargo-geiger 0.14.0`, which needs Rust 1.97 or newer to build
 - `cargo-vet 0.10.3`
 - Miri from `nightly-2026-08-21`
 
