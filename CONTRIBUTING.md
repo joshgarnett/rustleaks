@@ -103,7 +103,7 @@ Then run the broader command that fits the change:
 | Node package in `bindings/node/`, or Node or TypeScript build rules in `bazel/node/` | `just test-node`, then `just test` |
 | Go, Python or npm package contents: `release/go/`, `release/python/`, `release/node/` or `crates/xtask/src/bindings*` | `cargo xtask bindings npm-local WORK` for the npm packages on this host. A pull request that changes `bindings/`, `crates/rustleaks-ffi/`, these paths or `.github/workflows/bindings.yml` runs `Binding Packages` on the eight lanes; it is not a required check. To check another commit, dispatch `Binding Packages` with its full commit ID and the version that it names |
 | Dependencies, lockfiles, toolchains, `MODULE.bazel` or `.bazelrc` | `just deps-repin` and `cargo xtask release-artifact notices`. Then run the [clean-clone checks](#clean-clone-checks) |
-| Pinned tools or downloads, such as Node, Go, npm or Alpine pins | `cargo xtask pins check`, then `just ci`. See [Refreshing pins](docs/dev/dependencies.md#refreshing-pins) |
+| Pinned tools or downloads, such as Node, Go, npm or Alpine pins | `just pins`, which runs `cargo xtask pins check`, then `just ci`. See [Refreshing pins](docs/dev/dependencies.md#refreshing-pins) |
 | Timers, cancellation, subprocesses, directory traversal, temporary paths or concurrency | `just flake-check` (all ten runs must pass) |
 | Public API, manifests, features, packaged assets or release inputs | `just package-check` |
 | Publish metadata or package contents of `rustleaks-core` | `just release-dry-run`. It runs `just package-check` and a no-upload `cargo publish --dry-run` of `rustleaks-core`, and builds no Go, Python or npm package |

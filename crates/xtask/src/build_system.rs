@@ -801,6 +801,7 @@ const RECIPES: &[&str] = &[
     "fuzz-smoke",
     "package-check",
     "perf-run",
+    "pins",
     "quality-eval",
     "release-dry-run",
     "security",
