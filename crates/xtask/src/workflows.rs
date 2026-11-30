@@ -320,6 +320,10 @@ const CHECK_RELEASE_LINES: [&str; 12] = [
     "test \"$(jq -r '.object.sha' <<<\"${ref_json}\")\" = \"${CANDIDATE}\"",
 ];
 
+/// The one form of a release version that the release workflows accept:
+/// what PyPI, the Go module proxy and npm all take.
+const VERSION_PATTERN: &str = r"^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$";
+
 /// The first step of every job of a release workflow with a candidate
 /// input, before any checkout or local action: the candidate is the commit
 /// of this run, on `main`, so the code that the job checks out and runs is
@@ -750,6 +754,13 @@ fn validate_text(source: &str) -> Result<(), String> {
     if let Some(line) = checkout_without_persist_credentials_false(source) {
         return Err(format!(
             "line {line} checks out without persist-credentials: false"
+        ));
+    }
+    if let Some(line) = line_of(source, |line| {
+        line.contains("\"${EXPECTED_VERSION}\" =~") && !line.contains(VERSION_PATTERN)
+    }) {
+        return Err(format!(
+            "line {line} must match the release version with {VERSION_PATTERN:?}"
         ));
     }
     for (line, _, value) in run_keys(source) {
@@ -2327,6 +2338,16 @@ mod tests {
             "    if: needs.check.result == 'success' && !cancelled()\n",
             "    if: >-\n      !cancelled()\n",
             "must require needs.check.result == 'success'",
+        );
+    }
+
+    #[test]
+    fn release_versions_have_one_form() {
+        rejects(
+            "packages.yml",
+            "(-(alpha|beta|rc)\\.[0-9]+)?$ ]]",
+            "(-[0-9A-Za-z.-]+)?$ ]]",
+            "must match the release version",
         );
     }
 
