@@ -5,6 +5,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod actionlint;
 mod bindings;
 mod build_system;
 mod cargo_lock;
@@ -109,6 +110,9 @@ pub(crate) const COMMANDS: &[(&str, Usage, Handler)] = &[
     }),
     ("security-deep", Usage::Arguments, |arguments| {
         security_deep::run(&workspace_root()?, arguments)
+    }),
+    ("actionlint", Usage::Plain, |arguments| {
+        no_arguments(arguments, || actionlint::run(&workspace_root()?))
     }),
     ("docs-check", Usage::Plain, |arguments| {
         no_arguments(arguments, || docs_check::run(&workspace_root()?))

@@ -60,6 +60,7 @@ holds the pin. It reads only repository files.
 | --- | --- | --- |
 | Bazel modules, Rust toolchain | `MODULE.bazel`, `rust-toolchain.toml` | `pins check`, and Dependabot for the Rust toolchain. Dependabot's Bazel updater cannot evaluate the crate-universe extension, so it has no Bazel entry. Rust 1.97.1 also sets the MSRV, Rust 1.97, so it stays on purpose |
 | Bazel, Bazelisk, Cargo tools | `.bazelversion`, the setup action, workflows | `pins check` |
+| actionlint, ShellCheck | `crates/xtask/src/actionlint.rs`, which `just actionlint` downloads | `pins check` |
 | Node 24 and 26, with their Node-API headers | `MODULE.bazel` | `pins check`, which fails on a newer security release of a pinned line |
 | Go SDK | `MODULE.bazel` | `pins check`, which fails on a newer patch of the pinned line or when the line is no longer supported |
 | CPython 3.12 to 3.15 | `rules_python`, and the aarch64 musl override in `MODULE.bazel` | Follows `rules_python`. Change the override in the same pull request; `build-system-check` fails when its version, release or SHA-256 differs from the runtime manifest of the pinned `rules_python` |
@@ -181,6 +182,8 @@ counts in the `env` of each workflow.
    | npm packages | The `dist.integrity` field of the version in the npm registry |
    | CPython | The `SHA256SUMS` file of the python-build-standalone release |
    | Bazelisk | The `.sha256` file of each asset of the Bazelisk release |
+   | actionlint | The `actionlint_<version>_checksums.txt` file of the release |
+   | ShellCheck | ShellCheck publishes no checksum file, so take the SHA-256 digest that GitHub lists for each release asset, and check it against a download over HTTPS |
    | Alpine packages | Alpine publishes no file hash, so hash the `.apk` file downloaded over HTTPS from `dl-cdn.alpinelinux.org`, and check that `mirrors.edge.kernel.org` serves the same bytes |
 
 4. Change every copy of the version in the same pull request. Some pins

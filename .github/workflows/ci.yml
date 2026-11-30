@@ -47,6 +47,9 @@ jobs:
       - name: Run the acceptance gate
         working-directory: rustleaks
         run: just ci
+      - name: Lint the workflows and shell scripts
+        working-directory: rustleaks
+        run: just actionlint
       - name: Scan the worktree with redacted output
         working-directory: rustleaks
         run: |

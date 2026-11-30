@@ -870,6 +870,7 @@ const GATE_RECIPES: &[(&str, &[&str])] = &[
 
 /// The public recipe names.
 const RECIPES: &[&str] = &[
+    "actionlint",
     "check",
     "ci",
     "compare",

@@ -68,6 +68,7 @@ enum Family {
     Npm,
     Alpine,
     Bazelisk,
+    LintTool,
     CargoTool,
     ContainerImage,
     ScoopInstaller,
@@ -87,6 +88,7 @@ impl Family {
             Self::Npm => "npm package",
             Self::Alpine => "Alpine package",
             Self::Bazelisk => "Bazelisk",
+            Self::LintTool => "Lint tool",
             Self::CargoTool => "Cargo tool",
             Self::ContainerImage => "Container image",
             Self::ScoopInstaller => "Scoop installer",
@@ -162,6 +164,7 @@ fn inventory(root: &Path) -> Result<Vec<Pin>, String> {
     pins.extend(npm_pins(&tokens)?);
     pins.extend(alpine_pins(&tokens)?);
     pins.push(bazelisk_pin(&setup)?);
+    pins.extend(lint_tool_pins());
     let mut workflows = vec![(SETUP_ACTION.to_owned(), setup)];
     for file in crate::tooling::workflow_files(root)? {
         let relative = file.strip_prefix(root).map_err(|error| error.to_string())?;
@@ -864,6 +867,29 @@ fn bazelisk_pin(setup: &str) -> Result<Pin, String> {
         return Err("setup action lists no Bazelisk assets".into());
     }
     Ok(Pin::new(Family::Bazelisk, "bazelisk", version, SETUP_ACTION).with_urls(urls))
+}
+
+/// actionlint and ShellCheck, which `cargo xtask actionlint` downloads.
+fn lint_tool_pins() -> [Pin; 2] {
+    use crate::actionlint::{
+        ACTIONLINT_ASSETS, ACTIONLINT_VERSION, SHELLCHECK_ASSETS, SHELLCHECK_VERSION,
+        actionlint_url, shellcheck_url,
+    };
+    const FILE: &str = "crates/xtask/src/actionlint.rs";
+    [
+        Pin::new(Family::LintTool, "actionlint", ACTIONLINT_VERSION, FILE).with_urls(
+            ACTIONLINT_ASSETS
+                .iter()
+                .map(|asset| actionlint_url(asset.file))
+                .collect(),
+        ),
+        Pin::new(Family::LintTool, "shellcheck", SHELLCHECK_VERSION, FILE).with_urls(
+            SHELLCHECK_ASSETS
+                .iter()
+                .map(|asset| shellcheck_url(asset.file))
+                .collect(),
+        ),
+    ]
 }
 
 /// Finds `cargo install <name> --locked --version <version>` commands.
@@ -1570,6 +1596,18 @@ impl Lookups {
                     "",
                 ))
             }
+            Family::LintTool => {
+                let repository = match pin.name.as_str() {
+                    "actionlint" => "rhysd/actionlint",
+                    _ => "koalaman/shellcheck",
+                };
+                let tag = latest_github_tag(repository)?;
+                Ok(newer_or_current(
+                    &pin.version,
+                    Some(tag.trim_start_matches('v')),
+                    "",
+                ))
+            }
             Family::CargoTool => {
                 let index = fetch(&sparse_index_url(&pin.name), None)?;
                 Ok(newer_or_current(
@@ -1975,6 +2013,7 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
             Family::Npm,
             Family::Alpine,
             Family::Bazelisk,
+            Family::LintTool,
             Family::CargoTool,
             Family::ContainerImage,
             Family::ScoopInstaller,
