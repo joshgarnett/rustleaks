@@ -15,6 +15,7 @@ mod archive_seeds;
 mod support;
 
 use std::fmt::Write as _;
+#[cfg(unix)]
 use std::fs;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -317,7 +318,11 @@ fn findings_issues_and_order_do_not_depend_on_reader_threads() {
         }
     }
     let scan = first.unwrap();
+    // Only the Unix checks below take rows out.
+    #[cfg(unix)]
     let mut found = rows(&scan.findings);
+    #[cfg(not(unix))]
+    let found = rows(&scan.findings);
     #[cfg(unix)]
     {
         let link = found

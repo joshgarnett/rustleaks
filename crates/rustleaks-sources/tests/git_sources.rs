@@ -4,7 +4,9 @@
 mod support;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
 #[cfg(feature = "archives")]
 use rustleaks_sources::ArchiveOptions;

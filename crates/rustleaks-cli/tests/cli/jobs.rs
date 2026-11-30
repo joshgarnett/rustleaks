@@ -270,7 +270,11 @@ fn directory_findings_reports_and_warnings_do_not_depend_on_jobs() {
         None,
         7,
     );
+    // Only the Unix check below takes a row out.
+    #[cfg(unix)]
     let mut rows = sorted(rows);
+    #[cfg(not(unix))]
+    let rows = sorted(rows);
     #[cfg(unix)]
     {
         let link = rows

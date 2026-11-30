@@ -215,12 +215,12 @@ fn bytes_os(bytes: &[u8]) -> Result<std::ffi::OsString, String> {
     }
 }
 
-#[cfg(test)]
+// The test runs `true`, which only Unix has.
+#[cfg(all(test, unix))]
 mod tests {
     use super::exit_value;
 
     #[test]
-    #[cfg(unix)]
     fn successful_status_maps_to_zero() {
         let status = std::process::Command::new("true").status().unwrap();
         assert_eq!(exit_value(status), 0);
