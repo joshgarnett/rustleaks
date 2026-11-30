@@ -37,14 +37,13 @@
 //! ```
 
 mod compiled;
-mod eisel_lemire;
 mod loader;
 mod raw;
 
 pub use compiled::{CompiledAllowlist, CompiledConfig, CompiledRule, RuleSelectionError};
 pub use loader::{
-    ConfigError, ConfigLoader, ConfigOrigin, ConfigResolver, FileSystemResolver, NoIoResolver,
-    ResolvedConfig, ResolverError, VirtualResolver,
+    ConfigError, ConfigLoader, ConfigOrigin, ConfigResolver, FileSystemResolver,
+    MAX_CONFIG_FILE_BYTES, NoIoResolver, ResolvedConfig, ResolverError, TomlError, VirtualResolver,
 };
 pub use raw::{
     AllowlistSpec, Condition, ConfigExtension, RawConfig, RawGlobalAllowlist, RegexTarget,
@@ -54,8 +53,9 @@ pub use raw::{
 /// The rules in `gitleaks.toml`. They started from the Gitleaks default
 /// configuration; see `NOTICE` for attribution.
 ///
-/// [`ConfigLoader::load_default`] gives these rules plus the built-in rule
-/// files in [`crate::native`]. Use [`ConfigLoader::with_default_config`] with
+/// [`ConfigLoader::load_default`] gives these rules plus the rules of the
+/// built-in rule files [`EXTRA_RULES_V1`], [`PROVIDER_RULES_V1`] and
+/// [`CONNECTION_RULES_V1`]. Use [`ConfigLoader::with_default_config`] with
 /// this text for these rules alone.
 pub const DEFAULT_CONFIG: &str = include_str!("../../default/gitleaks.toml");
 
@@ -65,3 +65,18 @@ pub const DEFAULT_CONFIG_BYTES: &[u8] = DEFAULT_CONFIG.as_bytes();
 /// SHA-256 of [`DEFAULT_CONFIG_BYTES`].
 pub const DEFAULT_CONFIG_SHA256: &str =
     "35c17b31383953534b7e5769082564aab30a52606f32a310a217e99b341280b8";
+
+/// The `rustleaks-extra-v1` rule file. Not part of [`DEFAULT_CONFIG`];
+/// [`ConfigLoader`] adds its rules to the default.
+pub const EXTRA_RULES_V1: &str = include_str!("../../default/rustleaks-extra-v1.toml");
+
+/// The `rustleaks-providers-v1` rule file, adapted from MIT Betterleaks and
+/// Apache-2.0 Veles sources. Not part of [`DEFAULT_CONFIG`]; [`ConfigLoader`]
+/// adds its rules to the default, after the rules of [`EXTRA_RULES_V1`].
+pub const PROVIDER_RULES_V1: &str = include_str!("../../default/rustleaks-providers-v1.toml");
+
+/// The `rustleaks-connections-v1` rule file of ASCII connection credentials,
+/// adapted from Apache-2.0 Kingfisher and Veles and MIT Betterleaks sources.
+/// Not part of [`DEFAULT_CONFIG`]; [`ConfigLoader`] adds its rules to the
+/// default, after the rules of [`PROVIDER_RULES_V1`].
+pub const CONNECTION_RULES_V1: &str = include_str!("../../default/rustleaks-connections-v1.toml");

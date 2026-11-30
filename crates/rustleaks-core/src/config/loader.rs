@@ -10,7 +10,7 @@ use semver::{BuildMetadata, Version};
 use thiserror::Error;
 
 use crate::go_unicode::lowercase as go_lowercase;
-use crate::native::{BUILTIN_PACKS, NativeKeyword, NativePolicy};
+use crate::native::{NativeKeyword, compile_builtin_rules};
 use crate::regex::{GoRegex, NativeByteRegex, PatternCheck};
 
 use super::compiled::{CompiledAllowlist, CompiledConfig, CompiledRule};
@@ -94,6 +94,10 @@ pub struct ResolverError {
     from: String,
     message: String,
     io_kind: Option<io::ErrorKind>,
+    // Whether the path came from `[extend] path`. Only the loader sets it.
+    // It takes part in equality: the error of an `[extend] path` and that of
+    // a top-level path are different errors with different messages.
+    extension: bool,
 }
 
 impl ResolverError {
@@ -109,6 +113,22 @@ impl ResolverError {
             from: from.into(),
             message: message.into(),
             io_kind: None,
+            extension: false,
+        }
+    }
+
+    /// Marks the error as one for an `[extend] path`.
+    const fn for_extension(mut self) -> Self {
+        self.extension = true;
+        self
+    }
+
+    /// Names what failed to load, for [`ConfigError::Resolve`].
+    const fn loaded(&self) -> &'static str {
+        if self.extension {
+            "extended config"
+        } else {
+            "config"
         }
     }
 
@@ -130,6 +150,26 @@ impl ResolverError {
     ///
     /// [`FileSystemResolver`] sets it. A file that is too large or is not
     /// UTF-8 gives [`io::ErrorKind::InvalidData`].
+    ///
+    /// Load a configuration file, and use the default rules when the file
+    /// does not exist. Any other error, such as a file that cannot be read,
+    /// stays an error:
+    ///
+    /// ```
+    /// use std::io;
+    ///
+    /// use rustleaks_core::config::{ConfigError, ConfigLoader, FileSystemResolver};
+    ///
+    /// let loader = ConfigLoader::new().with_resolver(FileSystemResolver::new());
+    /// let config = match loader.load_resolved("no-such-folder/.rustleaks.toml") {
+    ///     Err(ConfigError::Resolve(error)) if error.io_kind() == Some(io::ErrorKind::NotFound) => {
+    ///         loader.load_default()?
+    ///     }
+    ///     result => result?,
+    /// };
+    /// assert!(config.rule("aws-access-token").is_some());
+    /// # Ok::<(), ConfigError>(())
+    /// ```
     #[must_use]
     pub const fn io_kind(&self) -> Option<io::ErrorKind> {
         self.io_kind
@@ -170,8 +210,8 @@ impl ConfigResolver for NoIoResolver {
 
 /// Explicit filesystem-backed resolver.
 ///
-/// It accepts files of at most 16 MiB, reading at most one extra byte to
-/// detect a larger file. An oversized file gives a [`ResolverError`], which
+/// It accepts files of at most [`MAX_CONFIG_FILE_BYTES`] (16 MiB), reading at
+/// most one extra byte to detect a larger file. An oversized file gives a [`ResolverError`], which
 /// loading reports as [`ConfigError::Resolve`].
 #[derive(Clone, Debug, Default)]
 pub struct FileSystemResolver {
@@ -229,12 +269,14 @@ impl ConfigResolver for FileSystemResolver {
     }
 }
 
-/// Largest configuration file, in bytes, that [`FileSystemResolver`] accepts.
+/// Largest configuration file, in bytes, that [`FileSystemResolver`] accepts:
+/// 16 MiB.
 ///
-/// The largest packaged configuration is under 1 MiB. A configuration can
+/// The largest built-in configuration is under 1 MiB. A configuration can
 /// come from the scanned folder. Reading at most one extra byte detects an
-/// oversized file before parsing.
-const MAX_CONFIG_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// oversized file before parsing. A caller that reads configuration files
+/// itself can use the same limit.
+pub const MAX_CONFIG_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Reads a UTF-8 configuration file of at most [`MAX_CONFIG_FILE_BYTES`].
 fn read_config_file(path: &Path) -> io::Result<String> {
@@ -377,6 +419,76 @@ impl ConfigResolver for VirtualResolver {
     }
 }
 
+/// A TOML parse or decode error, with its place in the text when known.
+///
+/// `Display` gives the message of the `toml` crate, which can quote the
+/// text. [`std::error::Error::source`] returns the `toml` error.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TomlError {
+    // Boxed, so that a `ConfigError` stays small.
+    source: Box<toml::de::Error>,
+    position: Option<(usize, usize)>,
+}
+
+impl TomlError {
+    /// Wraps `source` and finds its place in `text`, the text it came from.
+    pub(crate) fn new(source: toml::de::Error, text: Option<&str>) -> Self {
+        let position = text
+            .zip(source.span())
+            .map(|(text, span)| line_and_column(text, span.start));
+        Self {
+            source: Box::new(source),
+            position,
+        }
+    }
+
+    /// Returns what went wrong, without the place or the quoted text.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        self.source.message()
+    }
+
+    /// Returns the 1-based line of the error in the text, or `None` when the
+    /// place is not known. A decode error has no place.
+    #[must_use]
+    pub fn line(&self) -> Option<usize> {
+        self.position.map(|(line, _)| line)
+    }
+
+    /// Returns the 1-based column of the error in its line, counted in
+    /// characters, or `None` when the place is not known.
+    #[must_use]
+    pub fn column(&self) -> Option<usize> {
+        self.position.map(|(_, column)| column)
+    }
+}
+
+impl fmt::Display for TomlError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.source.fmt(formatter)
+    }
+}
+
+impl std::error::Error for TomlError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&*self.source)
+    }
+}
+
+/// Returns the 1-based line and column of byte `offset` in `text`. Lines end
+/// at a line feed, and columns count characters. An offset past the end is
+/// the end of the text.
+fn line_and_column(text: &str, offset: usize) -> (usize, usize) {
+    let offset = offset.min(text.len());
+    let before = &text.as_bytes()[..offset];
+    let line_start = memchr::memrchr(b'\n', before).map_or(0, |index| index + 1);
+    let line = 1 + memchr::memchr_iter(b'\n', before).count();
+    let column = 1 + text
+        .get(line_start..offset)
+        .map_or(offset - line_start, |line| line.chars().count());
+    (line, column)
+}
+
 /// Structured configuration loading and validation failures.
 ///
 /// Parse and decode errors can quote the configuration text. The other
@@ -389,9 +501,9 @@ pub enum ConfigError {
     Parse {
         /// ` at <origin>` when the configuration has an origin, else empty.
         at: String,
-        /// The TOML parse error.
+        /// The TOML parse error, with its line and column.
         #[source]
-        source: toml::de::Error,
+        source: TomlError,
     },
     /// The TOML does not decode as a configuration, for example because a
     /// value has the wrong type.
@@ -399,13 +511,14 @@ pub enum ConfigError {
     Decode {
         /// ` at <origin>` when the configuration has an origin, else empty.
         at: String,
-        /// The TOML decode error.
+        /// The TOML decode error. It has no line or column.
         #[source]
-        source: toml::de::Error,
+        source: TomlError,
     },
     /// The resolver could not give the text of a path, either an
     /// `[extend] path` or the path given to [`ConfigLoader::load_resolved`].
-    #[error("failed to load extended config, err: {0}")]
+    /// The message says "extended config" only for an `[extend] path`.
+    #[error("failed to load {loaded}, err: {0}", loaded = .0.loaded())]
     Resolve(#[source] ResolverError),
     /// A configuration named by `[extend]` failed to load.
     #[error("failed to load extended config, err: {0}")]
@@ -545,8 +658,8 @@ impl ConfigLoader {
     ///
     /// [`Self::load_default`] and `[extend] useDefault = true` give the
     /// default rules in [`DEFAULT_CONFIG`] plus all rules in the built-in rule
-    /// files (`EXTRA_RULES_V1`, `PROVIDER_RULES_V1` and `CONNECTION_RULES_V1`
-    /// in [`crate::native`]), as the CLI does.
+    /// files ([`super::EXTRA_RULES_V1`], [`super::PROVIDER_RULES_V1`] and
+    /// [`super::CONNECTION_RULES_V1`]), as the CLI does.
     ///
     /// The rules compile on first use and are shared by clones of this
     /// loader, so a configuration that does not extend the default does not
@@ -636,7 +749,7 @@ impl ConfigLoader {
         let value =
             toml::from_str::<toml::Value>(contents).map_err(|source| ConfigError::Parse {
                 at: origin_suffix(origin),
-                source,
+                source: TomlError::new(source, Some(contents)),
             })?;
         Self::parse_value(value, origin)
     }
@@ -650,7 +763,7 @@ impl ConfigLoader {
         normalize_weak_types(&mut value);
         value.try_into().map_err(|source| ConfigError::Decode {
             at: origin_suffix(origin),
-            source,
+            source: TomlError::new(source, None),
         })
     }
 
@@ -749,8 +862,9 @@ impl ConfigLoader {
         self.load_toml_at(&resolved.contents, Some(resolved.origin))
     }
 
-    // Native composition has already combined and validated all packs. This
-    // seam compiles each selected dialect directly, with one content matcher.
+    // The rule file compiler has already combined and validated the rule
+    // files. This seam compiles each selected dialect directly, with one
+    // content matcher.
     pub(crate) fn compile_native(
         &self,
         raw: RawConfig,
@@ -801,7 +915,7 @@ impl ConfigLoader {
                 let resolved = self
                     .resolver
                     .resolve(config.origin.as_ref(), &config.extension.path)
-                    .map_err(ConfigError::Resolve)?;
+                    .map_err(|error| ConfigError::Resolve(error.for_extension()))?;
                 let raw = self
                     .parse_toml(&resolved.contents, Some(&resolved.origin))
                     .map_err(|error| ConfigError::Extended(Box::new(error)))?;
@@ -879,7 +993,7 @@ impl ConfigLoader {
 
 /// Reuses compiled allowlist parts within one configuration compile.
 ///
-/// Rule packs repeat the same allowlist patterns across many rules. A pattern
+/// Rule files repeat the same allowlist patterns across many rules. A pattern
 /// that already validated, and a joined pattern or stopword set that already
 /// compiled, are reused instead of being built again. Compilation runs in
 /// configuration order, so an invalid pattern fails at its first occurrence
@@ -889,19 +1003,6 @@ struct AllowlistCache {
     validated: BTreeSet<String>,
     joined: BTreeMap<String, GoRegex>,
     stop_words: BTreeMap<Vec<String>, AhoCorasick>,
-}
-
-// The built-in rule text is fixed at compile time, and
-// `builtin_rules_pass_full_pattern_checks` compiles exactly this composition,
-// so this cannot fail at run time.
-fn compile_builtin_rules() -> CompiledConfig {
-    let mut policy = NativePolicy::builder();
-    for (id, contents) in BUILTIN_PACKS {
-        policy = policy
-            .with_pack(id, contents)
-            .expect("built-in rule files are valid");
-    }
-    policy.compile().expect("built-in rules compile").0
 }
 
 fn compile_rule(
@@ -1539,6 +1640,8 @@ fn parse_weak_float(value: &str) -> Option<f64> {
     }
 }
 
+// Adapted from `readFloat` in Go's strconv package (BSD-3-Clause); see
+// NOTICE.
 fn parse_hex_float(value: &str) -> Option<f64> {
     fn consume_digit(
         digit: u32,
@@ -1633,8 +1736,6 @@ fn parse_capped_go_exponent(value: &str) -> Option<i64> {
 }
 
 fn parse_go_decimal_float(value: &str) -> Option<f64> {
-    const STORED_DIGITS: usize = 800;
-
     let cleaned = clean_float_underscores(value, 10, false)?;
     let (mantissa, explicit_exponent) = match cleaned.find(['e', 'E']) {
         Some(index) => {
@@ -1647,85 +1748,29 @@ fn parse_go_decimal_float(value: &str) -> Option<f64> {
         }
         None => (cleaned.as_str(), 0),
     };
-
-    let mut digits = String::with_capacity(STORED_DIGITS + 1);
-    let mut decimal_point = 0_i64;
-    let mut total_digits = 0_i64;
-    let mut fast_decimal_point = 0_i64;
-    let mut fast_mantissa = 0_u64;
-    let mut fast_digits = 0_i64;
-    let mut fast_truncated = false;
+    // Go's grammar: decimal digits with at most one point, and at least one
+    // digit.
     let mut saw_dot = false;
     let mut saw_digit = false;
-    let mut truncated = false;
     for byte in mantissa.bytes() {
         match byte {
-            b'.' if !saw_dot => {
-                saw_dot = true;
-                decimal_point = i64::try_from(digits.len()).ok()?;
-                fast_decimal_point = total_digits;
-            }
-            b'0'..=b'9' => {
-                saw_digit = true;
-                if byte == b'0' && digits.is_empty() {
-                    decimal_point = decimal_point.saturating_sub(1);
-                    fast_decimal_point = fast_decimal_point.saturating_sub(1);
-                } else if digits.len() < STORED_DIGITS {
-                    digits.push(char::from(byte));
-                } else if byte != b'0' {
-                    truncated = true;
-                }
-                if byte != b'0' || total_digits != 0 {
-                    total_digits = total_digits.saturating_add(1);
-                    if fast_digits < 19 {
-                        fast_mantissa = fast_mantissa
-                            .saturating_mul(10)
-                            .saturating_add(u64::from(byte - b'0'));
-                        fast_digits += 1;
-                    } else if byte != b'0' {
-                        fast_truncated = true;
-                    }
-                }
-            }
+            b'.' if !saw_dot => saw_dot = true,
+            b'0'..=b'9' => saw_digit = true,
             _ => return None,
         }
     }
     if !saw_digit {
         return None;
     }
-    if !saw_dot {
-        decimal_point = i64::try_from(digits.len()).ok()?;
-        fast_decimal_point = total_digits;
-    }
-    decimal_point = decimal_point.saturating_add(explicit_exponent);
-    fast_decimal_point = fast_decimal_point.saturating_add(explicit_exponent);
-
-    if digits.is_empty() {
-        return Some(0.0);
-    }
-    let fast_exponent = fast_decimal_point.saturating_sub(fast_digits);
-    if let Some(lower) = super::eisel_lemire::parse_64(fast_mantissa, fast_exponent) {
-        if !fast_truncated {
-            return Some(lower);
-        }
-        if let Some(upper) = super::eisel_lemire::parse_64(fast_mantissa + 1, fast_exponent)
-            && lower.to_bits() == upper.to_bits()
-        {
-            return Some(lower);
-        }
-    }
-    if truncated {
-        // Go retains only whether the discarded tail was nonzero. A one in the
-        // next decimal place represents the same directed sticky remainder for
-        // binary64 rounding after 800 retained digits.
-        digits.push('1');
-    }
-    let exponent = decimal_point.saturating_sub(i64::try_from(digits.len()).ok()?);
-    let bounded = format!("{digits}e{exponent}");
-    let parsed = bounded.parse::<f64>().ok()?;
+    // `str::parse` rounds correctly for any number of digits.
+    let parsed = format!("{mantissa}e{explicit_exponent}")
+        .parse::<f64>()
+        .ok()?;
     (!parsed.is_infinite()).then_some(parsed)
 }
 
+// Adapted from `atofHex` in Go's strconv package (BSD-3-Clause); see
+// NOTICE.
 fn go_atof_hex(mut significand: u64, mut exponent: i64, truncated: bool) -> Option<f64> {
     const MANTISSA_BITS: u32 = 52;
     const BIAS: i64 = -1023;
@@ -1948,10 +1993,24 @@ mod tests {
 
         assert_eq!(parse_weak_float("1e999"), None);
         assert_eq!(parse_weak_float("1e-999"), Some(0.0));
-        let bounded_decimal = format!("1{}e-801", "0".repeat(801));
+        // 10^801 * 10^-801 is exactly one.
+        let long_one = format!("1{}e-801", "0".repeat(801));
         assert_eq!(
-            parse_weak_float(&bounded_decimal).unwrap().to_bits(),
-            0x3f84_7ae1_47ae_147b
+            parse_weak_float(&long_one).unwrap().to_bits(),
+            1.0_f64.to_bits()
+        );
+        // 1 + 2^-53 lies halfway between one and the next binary64 value, so
+        // it rounds to even, which is one. A nonzero digit after more than
+        // 800 significant digits puts it above halfway, so it rounds up.
+        let halfway = "1.00000000000000011102230246251565404236316680908203125";
+        assert_eq!(
+            parse_weak_float(halfway).unwrap().to_bits(),
+            1.0_f64.to_bits()
+        );
+        let above_halfway = format!("{halfway}{}1", "0".repeat(800));
+        assert_eq!(
+            parse_weak_float(&above_halfway).unwrap().to_bits(),
+            0x3ff0_0000_0000_0001
         );
         let certified_decimal = format!("{}e-800", "1".repeat(801));
         assert_eq!(

@@ -1,16 +1,16 @@
+//! The rule file format: composition, strict fields, byte entropy, buffer
+//! relations and byte regexes.
 #![forbid(unsafe_code)]
 #![allow(missing_docs)]
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use rustleaks_core::config::ConfigLoader;
-use rustleaks_core::explanation::{
-    ExplanationOptions, ExplanationReason, ValidationReason, ValidationState,
-};
 use rustleaks_core::model::{Finding, Fragment, ScanOptions};
-use rustleaks_core::native::{NativeExtension, NativePolicy, NativePolicyError};
-use rustleaks_core::validation::OfflineCheck;
+use rustleaks_core::native::{self, RuleFileError};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
+
+use super::{compile_rule_files, rule_file_engine};
 
 fn scan(engine: &Engine, bytes: &[u8], depth: usize) -> Vec<Finding> {
     let outcome = engine.scan_fragment(
@@ -43,7 +43,7 @@ fn composition_is_explicit_and_base_outcomes_remain_equal() {
     let plain = Engine::builder(default_rules_alone().load_default().unwrap())
         .build()
         .unwrap();
-    let native = NativePolicy::builder().build().unwrap();
+    let native = rule_file_engine(&[]);
     // An AWS access key shape, built from parts so that the source holds no
     // complete key.
     let fragment = Fragment::new([b"\xff AKIA".as_slice(), b"LALEMEL33243OLIB\n"].concat());
@@ -51,94 +51,25 @@ fn composition_is_explicit_and_base_outcomes_remain_equal() {
         let control =
             ScanControl::unlimited().with_budget(ScanBudget::unlimited().max_work_units(maximum));
         let left = plain.scan_fragment_controlled(&fragment, &ScanOptions::default(), &control);
-        for limit in [0, 1, 4_096] {
-            let right = native.scan_fragment_controlled(
-                &fragment,
-                &ScanOptions::default(),
-                &control,
-                ExplanationOptions::bounded(limit),
-            );
-            assert_eq!(left.findings(), right.scan().findings());
-            assert_eq!(left.usage(), right.scan().usage());
-            assert_eq!(left.termination(), right.scan().termination());
-            assert_eq!(
-                serde_json::to_value(left.findings()).unwrap(),
-                serde_json::to_value(right.scan().findings()).unwrap()
-            );
-        }
+        let right = native.scan_fragment_controlled(&fragment, &ScanOptions::default(), &control);
+        assert_eq!(left.findings(), right.findings());
+        assert_eq!(left.usage(), right.usage());
+        assert_eq!(left.termination(), right.termination());
+        assert_eq!(
+            serde_json::to_value(left.findings()).unwrap(),
+            serde_json::to_value(right.findings()).unwrap()
+        );
     }
-    let composed = NativePolicy::builder()
-        .with_pack("sample-v1", PACK)
-        .unwrap()
-        .build()
-        .unwrap();
+    let composed = rule_file_engine(&[PACK]);
     assert!(plain.config().rule("rustleaks.sample").is_none());
-    assert!(
-        composed
-            .engine()
-            .config()
-            .rule("rustleaks.sample")
-            .is_some()
-    );
-}
-
-#[test]
-fn exact_identity_detects_text_order_and_extension_changes_without_debug_disclosure() {
-    let first = NativePolicy::builder()
-        .with_pack("sample-v1", PACK)
-        .unwrap()
-        .build()
-        .unwrap();
-    let same = NativePolicy::builder()
-        .with_pack("sample-v1", PACK)
-        .unwrap()
-        .build()
-        .unwrap();
-    assert_eq!(first.identity(), same.identity());
-    let changed = NativePolicy::builder()
-        .with_pack("sample-v1", &format!("{PACK}\n# sentinel-private-config\n"))
-        .unwrap()
-        .build()
-        .unwrap();
-    assert_ne!(first.identity(), changed.identity());
-    assert!(!format!("{:?}", changed.identity()).contains("sentinel-private-config"));
-    assert_ne!(
-        first.identity().sensitive_exact_bytes(),
-        changed.identity().sensitive_exact_bytes()
-    );
-    let extended = NativePolicy::builder()
-        .with_pack("sample-v1", PACK)
-        .unwrap()
-        .with_extension(NativeExtension::GithubClassicPatV1)
-        .build()
-        .unwrap();
-    assert_ne!(first.identity(), extended.identity());
-    let a = NativePolicy::builder()
-        .with_pack("a-v1", "")
-        .unwrap()
-        .with_pack("b-v1", "")
-        .unwrap()
-        .build()
-        .unwrap();
-    let b = NativePolicy::builder()
-        .with_pack("b-v1", "")
-        .unwrap()
-        .with_pack("a-v1", "")
-        .unwrap()
-        .build()
-        .unwrap();
-    assert_ne!(a.identity(), b.identity());
+    assert!(composed.config().rule("rustleaks.sample").is_some());
 }
 
 #[test]
 fn empty_rule_tables_preserve_the_default_configuration() {
     let baseline = default_rules_alone().load_default().unwrap();
     for pack in ["rules = {}", "[rules]\n"] {
-        let (config, _) = NativePolicy::builder()
-            .with_pack("empty-v1", pack)
-            .unwrap()
-            .compile()
-            .unwrap();
+        let config = compile_rule_files(&[pack]);
         assert_eq!(config.ordered_rule_ids(), baseline.ordered_rule_ids());
         assert_eq!(config.rules().len(), baseline.rules().len());
         assert!(
@@ -153,36 +84,17 @@ fn empty_rule_tables_preserve_the_default_configuration() {
 #[test]
 fn replacements_and_implicit_base_mutations_are_rejected() {
     assert!(matches!(
-        NativePolicy::builder().with_pack("bad id", PACK),
-        Err(NativePolicyError::InvalidPackId)
-    ));
-    assert!(matches!(
-        NativePolicy::builder()
-            .with_pack("v1", PACK)
-            .unwrap()
-            .with_pack("v1", PACK),
-        Err(NativePolicyError::DuplicatePackId)
-    ));
-    assert!(matches!(
-        NativePolicy::builder()
-            .with_pack("v1", PACK)
-            .unwrap()
-            .with_pack("v2", PACK)
-            .unwrap()
-            .build(),
-        Err(NativePolicyError::RuleCollision)
+        native::compile_rule_files(&[PACK, PACK]),
+        Err(RuleFileError::RuleCollision)
     ));
     let duplicate = format!("{PACK}\n{PACK}");
     assert!(matches!(
-        NativePolicy::builder()
-            .with_pack("v1", &duplicate)
-            .unwrap()
-            .build(),
-        Err(NativePolicyError::RuleCollision)
+        native::compile_rule_files(&[&duplicate]),
+        Err(RuleFileError::RuleCollision)
     ));
     assert!(matches!(
-        NativePolicy::builder().with_pack("v1", &PACK.replace("rustleaks.sample", "github-pat")),
-        Err(NativePolicyError::InvalidRuleId)
+        native::compile_rule_files(&[&PACK.replace("rustleaks.sample", "github-pat")]),
+        Err(RuleFileError::InvalidRuleId)
     ));
     for directive in [
         "[extend]\nuseDefault = true",
@@ -192,314 +104,10 @@ fn replacements_and_implicit_base_mutations_are_rejected() {
         "minVersion = '99.0.0'",
     ] {
         assert!(matches!(
-            NativePolicy::builder().with_pack("v1", directive),
-            Err(NativePolicyError::UnsupportedPackDirective)
+            native::compile_rule_files(&[directive]),
+            Err(RuleFileError::UnsupportedPackDirective)
         ));
     }
-    assert!(matches!(
-        NativePolicy::builder().with_pack("v1", &" ".repeat(NativePolicy::MAX_PACK_BYTES + 1)),
-        Err(NativePolicyError::LimitExceeded)
-    ));
-}
-
-#[test]
-fn diagnostic_reasons_cover_positive_negative_allowlist_and_partial_decisions() {
-    let engine = NativePolicy::builder()
-        .with_pack("sample-v1", PACK)
-        .unwrap()
-        .build()
-        .unwrap();
-    let options = ScanOptions::default();
-    let cases: &[(&[u8], ExplanationReason)] = &[
-        (b"unrelated", ExplanationReason::KeywordMissed),
-        (b"marker=AB12CD34", ExplanationReason::KeywordMatched),
-        (b"marker=no", ExplanationReason::PatternMissed),
-        (b"marker=AB12CD34", ExplanationReason::PatternMatched),
-        (b"marker=AB12CD34", ExplanationReason::EntropyAccepted),
-        (b"marker=00000000", ExplanationReason::EntropyRejected),
-        (b"marker=ABCD0000", ExplanationReason::AllowlistMatched),
-        (
-            b"marker=AB12CD34 # gitleaks:allow",
-            ExplanationReason::AllowMarkerMatched,
-        ),
-    ];
-    let ordinal = engine
-        .engine()
-        .config()
-        .rules()
-        .keys()
-        .position(|id| id == "rustleaks.sample")
-        .unwrap();
-    for (bytes, reason) in cases {
-        let outcome = engine.scan_fragment_controlled(
-            &Fragment::new(*bytes),
-            &options,
-            &ScanControl::unlimited(),
-            ExplanationOptions::bounded(4_096),
-        );
-        assert!(
-            outcome
-                .explanations()
-                .events()
-                .iter()
-                .any(|event| event.rule_ordinal() == Some(ordinal) && event.reason() == *reason),
-            "missing {reason:?}"
-        );
-    }
-    let partial = engine.scan_fragment_controlled(
-        &Fragment::new(b"marker=AB12CD34"),
-        &options,
-        &ScanControl::unlimited().with_budget(ScanBudget::unlimited().max_work_units(0)),
-        ExplanationOptions::bounded(10),
-    );
-    assert!(!partial.scan().is_complete());
-    assert!(
-        partial
-            .explanations()
-            .events()
-            .iter()
-            .any(|event| event.reason() == ExplanationReason::WorkBudgetExceeded)
-    );
-}
-
-#[test]
-fn logs_are_bounded_and_never_copy_input_even_with_decoding_or_redaction() {
-    let engine = NativePolicy::builder()
-        .with_pack("sample-v1", PACK)
-        .unwrap()
-        .build()
-        .unwrap();
-    let raw = b"marker=ZX91QW82";
-    let encoded = STANDARD.encode(raw);
-    let options = ScanOptions::builder()
-        .max_decode_depth(2)
-        .redaction_percent(100)
-        .build();
-    let fragment = Fragment::builder(raw.repeat(200))
-        .file_path("private-source-name")
-        .build();
-    for cap in [0, 1, 7, 31] {
-        let outcome = engine.scan_fragment_controlled(
-            &fragment,
-            &options,
-            &ScanControl::unlimited(),
-            ExplanationOptions::bounded(cap),
-        );
-        assert!(outcome.explanations().events().len() <= cap);
-        assert_eq!(outcome.explanations().is_truncated(), cap != 0);
-        let serialized = serde_json::to_string(outcome.explanations()).unwrap();
-        for sensitive in ["ZX91QW82", "marker=", "private-source-name"] {
-            assert!(!serialized.contains(sensitive));
-        }
-    }
-    let decoded = engine.scan_fragment_controlled(
-        &Fragment::new(encoded.as_bytes()),
-        &options,
-        &ScanControl::unlimited(),
-        ExplanationOptions::bounded(4_096),
-    );
-    assert_eq!(decoded.options(), options);
-    assert_eq!(decoded.budget(), ScanBudget::unlimited());
-    assert!(decoded.explanations().is_enabled());
-    assert!(
-        decoded
-            .scan()
-            .findings()
-            .iter()
-            .any(|finding| finding.rule_id().as_bytes() == b"rustleaks.sample")
-    );
-    assert!(decoded.explanations().events().iter().any(
-        |event| event.decoded_pass() > 0 && event.reason() == ExplanationReason::PatternMatched
-    ));
-    let serialized = serde_json::to_string(decoded.explanations()).unwrap();
-    assert!(!serialized.contains("ZX91QW82"));
-    assert!(!serialized.contains(&encoded));
-    assert_eq!(
-        ExplanationOptions::bounded(usize::MAX).record_limit(),
-        ExplanationOptions::MAX_RECORDS
-    );
-}
-
-#[test]
-fn unsupported_or_unspecified_checksum_formats_remain_visible_and_unknown() {
-    let engine = NativePolicy::builder()
-        .with_extension(NativeExtension::GithubClassicPatV1)
-        .build()
-        .unwrap();
-    // Deliberately synthetic. No live token is created or contacted.
-    let token = format!("ghp_{}", "A1b2C3d4E5f6".repeat(3));
-    let fragment = Fragment::new(token.as_bytes());
-    let plain = engine
-        .engine()
-        .scan_fragment(&fragment, &ScanOptions::default());
-    let outcome = engine.scan_fragment_controlled(
-        &fragment,
-        &ScanOptions::default(),
-        &ScanControl::unlimited(),
-        ExplanationOptions::bounded(4_096),
-    );
-    assert!(!plain.findings().is_empty());
-    assert_eq!(outcome.scan().findings(), plain.findings());
-    assert!(
-        outcome
-            .explanations()
-            .events()
-            .iter()
-            .any(|event| event.reason()
-                == ExplanationReason::OfflineValidation {
-                    check: OfflineCheck::GithubClassicPatChecksumV1,
-                    state: ValidationState::Unknown,
-                    reason: ValidationReason::UnspecifiedChecksumContract
-                })
-    );
-    let disabled = engine.scan_fragment_controlled(
-        &fragment,
-        &ScanOptions::default(),
-        &ScanControl::unlimited(),
-        ExplanationOptions::disabled(),
-    );
-    assert!(disabled.explanations().events().is_empty());
-    assert!(!disabled.explanations().is_enabled());
-    assert!(!disabled.offline_annotations_enabled());
-    assert!(outcome.offline_annotations_enabled());
-    assert_eq!(outcome.scan().findings(), disabled.scan().findings());
-}
-
-#[test]
-fn captured_prefix_of_a_longer_token_has_unknown_structure() {
-    let engine = NativePolicy::builder()
-        .with_extension(NativeExtension::GithubClassicPatV1)
-        .build()
-        .unwrap();
-    let token = format!("ghp_{}EXTRA", "A1b2C3d4E5f6".repeat(3));
-    let outcome = engine.scan_fragment_controlled(
-        &Fragment::new(token.as_bytes()),
-        &ScanOptions::default(),
-        &ScanControl::unlimited(),
-        ExplanationOptions::bounded(4_096),
-    );
-    assert!(!outcome.scan().findings().is_empty());
-    assert!(
-        outcome
-            .explanations()
-            .events()
-            .iter()
-            .any(|event| event.reason()
-                == ExplanationReason::OfflineValidation {
-                    check: OfflineCheck::GithubClassicPatLayoutV1,
-                    state: ValidationState::Unknown,
-                    reason: ValidationReason::AmbiguousBoundary
-                })
-    );
-}
-
-#[test]
-fn persistent_builtin_reference_never_accepts_custom_pack_labels() {
-    let base = NativePolicy::builder().build().unwrap();
-    assert!(
-        base.identity()
-            .builtin_review_reference()
-            .unwrap()
-            .contains("extra-sha256:none")
-    );
-    let custom = NativePolicy::builder()
-        .with_pack("rustleaks-extra-v1", PACK)
-        .unwrap()
-        .build()
-        .unwrap();
-    assert!(custom.identity().builtin_review_reference().is_none());
-    let changed = NativePolicy::builder()
-        .with_extension(NativeExtension::GithubClassicPatV1)
-        .build()
-        .unwrap();
-    assert_ne!(
-        base.identity().builtin_review_reference(),
-        changed.identity().builtin_review_reference()
-    );
-}
-
-#[test]
-fn invalid_layout_annotation_preserves_findings_and_partial_results() {
-    let pack = r#"
-[[rules]]
-id = "rustleaks.pat-candidate"
-regex = '''ghp_.{36}'''
-keywords = ["ghp_"]
-"#;
-    let engine = NativePolicy::builder()
-        .with_pack("pat-candidate-v1", pack)
-        .unwrap()
-        .with_extension(NativeExtension::GithubClassicPatV1)
-        .build()
-        .unwrap();
-    let mut token = format!("ghp_{}", "A1b2C3d4E5f6".repeat(3)).into_bytes();
-    token[10] = b'!';
-    let fragment = Fragment::new(token);
-    let options = ScanOptions::builder().redaction_percent(100).build();
-    for control in [
-        ScanControl::unlimited(),
-        ScanControl::unlimited().with_budget(ScanBudget::unlimited().max_finding_records(0)),
-    ] {
-        let plain = engine
-            .engine()
-            .scan_fragment_controlled(&fragment, &options, &control);
-        let annotated = engine.scan_fragment_controlled(
-            &fragment,
-            &options,
-            &control,
-            ExplanationOptions::bounded(4_096),
-        );
-        assert_eq!(plain.findings(), annotated.scan().findings());
-        assert_eq!(plain.termination(), annotated.scan().termination());
-        assert!(
-            annotated
-                .explanations()
-                .events()
-                .iter()
-                .any(|event| event.reason()
-                    == ExplanationReason::OfflineValidation {
-                        check: OfflineCheck::GithubClassicPatLayoutV1,
-                        state: ValidationState::Invalid,
-                        reason: ValidationReason::HistoricalAlphabetMismatch
-                    })
-        );
-        let serialized = serde_json::to_string(annotated.explanations()).unwrap();
-        assert!(!serialized.contains("A1b2C3d4E5f6"));
-    }
-}
-
-#[test]
-fn native_objects_remain_send_sync() {
-    fn assert_send_sync<T: Send + Sync>() {}
-    assert_send_sync::<rustleaks_core::native::NativeEngine>();
-    assert_send_sync::<rustleaks_core::native::NativePolicyIdentity>();
-    assert_send_sync::<rustleaks_core::native::NativeScanOutcome>();
-}
-
-#[test]
-fn composition_and_diagnostic_limits_are_inclusive() {
-    use std::fmt::Write as _;
-
-    let mut policy = NativePolicy::builder();
-    for index in 0..NativePolicy::MAX_PACKS {
-        policy = policy.with_pack(&format!("pack-{index}"), "").unwrap();
-    }
-    assert!(matches!(
-        policy.with_pack("one-too-many", ""),
-        Err(NativePolicyError::LimitExceeded)
-    ));
-    let mut rules = String::new();
-    for index in 0..=NativePolicy::MAX_NATIVE_RULES {
-        writeln!(
-            rules,
-            "[[rules]]\nid = 'rustleaks.r{index}'\nregex = 'sample'"
-        )
-        .unwrap();
-    }
-    assert!(matches!(
-        NativePolicy::builder().with_pack("too-many-rules", &rules),
-        Err(NativePolicyError::LimitExceeded)
-    ));
 }
 
 #[test]
@@ -521,10 +129,8 @@ fn native_unknown_fields_fail_before_the_config_loader_can_discard_them() {
     ];
     for contents in cases {
         assert!(ConfigLoader::new().parse_toml(&contents, None).is_ok());
-        let error = NativePolicy::builder()
-            .with_pack("strict-v1", &contents)
-            .unwrap_err();
-        assert!(matches!(error, NativePolicyError::UnknownPackField));
+        let error = native::compile_rule_files(&[&contents]).unwrap_err();
+        assert!(matches!(error, RuleFileError::UnknownPackField));
         assert_eq!(error.to_string(), "unknown native pack field");
         assert!(!format!("{error:?}").contains("private_"));
     }
@@ -539,8 +145,8 @@ fn native_rejects_case_collisions_and_positional_structs() {
         "[[rules]]\nid = 'rustleaks.first'\nregex = 'marker'\n[rules.allowlist]\nregexTarget = 'secret'\nREGEXTARGET = 'line'\nregexes = ['ignored']",
     ] {
         assert!(matches!(
-            NativePolicy::builder().with_pack("ambiguous-v1", contents),
-            Err(NativePolicyError::AmbiguousPackField)
+            native::compile_rule_files(&[contents]),
+            Err(RuleFileError::AmbiguousPackField)
         ));
     }
     for contents in [
@@ -549,8 +155,8 @@ fn native_rejects_case_collisions_and_positional_structs() {
         "[[rules]]\nid = 'rustleaks.first'\nregex = 'marker'\nallowlists = [[]]",
     ] {
         assert!(matches!(
-            NativePolicy::builder().with_pack("positional-v1", contents),
-            Err(NativePolicyError::InvalidPackStructure)
+            native::compile_rule_files(&[contents]),
+            Err(RuleFileError::InvalidPackStructure)
         ));
     }
 }
@@ -591,16 +197,8 @@ regextarget = "line"
 regexes = ['ignored']
 stopwords = ["placeholder"]
 "#;
-    let engine = NativePolicy::builder()
-        .with_pack("aliases-v1", contents)
-        .unwrap()
-        .build()
-        .unwrap();
-    let main = engine
-        .engine()
-        .config()
-        .rule("rustleaks.alias-main")
-        .unwrap();
+    let engine = rule_file_engine(&[contents]);
+    let main = engine.config().rule("rustleaks.alias-main").unwrap();
     assert_eq!(main.secret_group(), 1);
     assert_eq!(main.entropy().to_bits(), 1.5_f64.to_bits());
     assert_eq!(main.required_rules()[0].within_lines, Some(1));
@@ -611,7 +209,6 @@ stopwords = ["placeholder"]
     );
     assert!(
         engine
-            .engine()
             .config()
             .rule("rustleaks.alias-aux")
             .unwrap()
@@ -619,13 +216,7 @@ stopwords = ["placeholder"]
     );
     // The compatibility loader's named-table shorthand remains supported.
     let shorthand = "[rules]\nid = 'rustleaks.shorthand'\nregex = 'sample'\n[rules.allowlists]\nregexes = ['ignored']";
-    assert!(
-        NativePolicy::builder()
-            .with_pack("shorthand-v1", shorthand)
-            .unwrap()
-            .build()
-            .is_ok()
-    );
+    assert!(native::compile_rule_files(&[shorthand]).is_ok());
     // Known but disallowed composition directives still receive their own error.
     for directive in [
         "[extend]\nuseDefault = true",
@@ -633,55 +224,9 @@ stopwords = ["placeholder"]
         "minVersion = '8.0.0'",
     ] {
         assert!(matches!(
-            NativePolicy::builder().with_pack("known-v1", directive),
-            Err(NativePolicyError::UnsupportedPackDirective)
+            native::compile_rule_files(&[directive]),
+            Err(RuleFileError::UnsupportedPackDirective)
         ));
-    }
-}
-
-#[test]
-fn omitted_final_annotations_mark_exact_cap_truncation() {
-    let engine = NativePolicy::builder()
-        .with_extension(NativeExtension::GithubClassicPatV1)
-        .build()
-        .unwrap();
-    assert_eq!(
-        engine.engine().config().rules().keys().next_back().unwrap(),
-        "zendesk-secret-key"
-    );
-    let input = format!("zendesk = {}", "ab12".repeat(10));
-    let fragment = Fragment::new(input.as_bytes());
-    let options = ScanOptions::builder().max_decode_depth(0).build();
-    let full = engine.scan_fragment_controlled(
-        &fragment,
-        &options,
-        &ScanControl::unlimited(),
-        ExplanationOptions::bounded(ExplanationOptions::MAX_RECORDS),
-    );
-    assert!(full.scan().is_complete());
-    assert_eq!(full.scan().findings().len(), 1);
-    assert!(!full.explanations().is_truncated());
-    let total = full.explanations().events().len();
-    assert!(
-        full.explanations().events()[total - 2..]
-            .iter()
-            .all(|event| { matches!(event.reason(), ExplanationReason::OfflineValidation { .. }) })
-    );
-    for cap in [0, total - 2, total - 1, total] {
-        let bounded = engine.scan_fragment_controlled(
-            &fragment,
-            &options,
-            &ScanControl::unlimited(),
-            ExplanationOptions::bounded(cap),
-        );
-        assert_eq!(bounded.explanations().events().len(), cap.min(total));
-        assert_eq!(
-            bounded.explanations().is_truncated(),
-            cap != 0 && cap < total
-        );
-        assert_eq!(bounded.scan().findings(), full.scan().findings());
-        assert_eq!(bounded.scan().usage(), full.scan().usage());
-        assert_eq!(bounded.scan().termination(), full.scan().termination());
     }
 }
 
@@ -701,12 +246,7 @@ mod byte_entropy {
     }
 
     fn compiled(entropy: &str) -> CompiledConfig {
-        NativePolicy::builder()
-            .with_pack("entropy-v1", &pack(entropy))
-            .unwrap()
-            .compile()
-            .unwrap()
-            .0
+        compile_rule_files(&[&pack(entropy)])
             .select_rules(["rustleaks.byte-entropy-test"])
             .unwrap()
     }
@@ -804,13 +344,9 @@ mod byte_entropy {
 
     #[test]
     fn native_compilation_projection_and_rebuilding_retain_typed_metadata() {
-        let policy = NativePolicy::builder()
-            .with_pack("entropy-v1", &pack(&table("lt", 3.5)))
-            .unwrap();
-        let (full, identity) = policy.clone().compile().unwrap();
-        let native = policy.build().unwrap();
-        assert_eq!(&identity, native.identity());
-        assert_eq!(full, *native.engine().config());
+        let full = compile_rule_files(&[&pack(&table("lt", 3.5))]);
+        let engine = Engine::builder(full.clone()).build().unwrap();
+        assert_eq!(full, *engine.config());
         for config in [
             full.clone(),
             full.select_rules(["rustleaks.byte-entropy-test"]).unwrap(),
@@ -833,13 +369,18 @@ mod byte_entropy {
                     .any(|finding| finding.rule_id().as_bytes() == b"rustleaks.byte-entropy-test")
             );
         }
-        for changed in [table("le", 3.5), table("lt", 3.0)] {
-            let (_, other) = NativePolicy::builder()
-                .with_pack("entropy-v1", &pack(&changed))
-                .unwrap()
-                .compile()
-                .unwrap();
-            assert_ne!(identity, other);
+        for (changed, expected) in [
+            (table("le", 3.5), ("byte-shannon-f64-v1", "le", 3.5)),
+            (table("lt", 3.0), ("byte-shannon-f64-v1", "lt", 3.0)),
+        ] {
+            let other = compile_rule_files(&[&pack(&changed)]);
+            assert_eq!(
+                other
+                    .rule("rustleaks.byte-entropy-test")
+                    .unwrap()
+                    .native_entropy(),
+                Some(expected)
+            );
         }
     }
 
@@ -883,12 +424,7 @@ mod byte_entropy {
             "{}\n[[rules]]\nid='rustleaks.generic-entropy-control'\nregex='''ent=([^\\n]+)'''\nsecretGroup=1\n",
             pack(&table("lt", 3.5))
         );
-        let config = NativePolicy::builder()
-            .with_pack("entropy-v1", &source)
-            .unwrap()
-            .compile()
-            .unwrap()
-            .0
+        let config = compile_rule_files(&[&source])
             .select_rules([
                 "rustleaks.byte-entropy-test",
                 "rustleaks.generic-entropy-control",
@@ -931,30 +467,24 @@ mod byte_entropy {
             "{ algorithm='byte-shannon-f64-v1', Algorithm='SECRET_MARKER', reject='lt', threshold=3.5 }",
         ] {
             let source = format!("{}\n# SECRET_MARKER\n", pack(entropy));
-            let error = NativePolicy::builder()
-                .with_pack("entropy-v1", &source)
-                .unwrap_err();
+            let error = native::compile_rule_files(&[&source]).unwrap_err();
             assert!(matches!(
                 error,
-                NativePolicyError::InvalidNativeEntropy | NativePolicyError::AmbiguousPackField
+                RuleFileError::InvalidNativeEntropy | RuleFileError::AmbiguousPackField
             ));
             assert!(!error.to_string().contains("SECRET_MARKER"));
             assert!(!format!("{error:?}").contains("SECRET_MARKER"));
         }
         let path_only = "[[rules]]\nid='rustleaks.entropy'\npath='x'\nentropy={algorithm='byte-shannon-f64-v1',reject='lt',threshold=0}\n";
         assert!(matches!(
-            NativePolicy::builder().with_pack("entropy-v1", path_only),
-            Err(NativePolicyError::InvalidNativeEntropy)
+            native::compile_rule_files(&[path_only]),
+            Err(RuleFileError::InvalidNativeEntropy)
         ));
         for threshold in ["0", "8", "0.0", "8.0"] {
             let source = pack(&format!(
                 "{{algorithm='byte-shannon-f64-v1',reject='lt',threshold={threshold}}}"
             ));
-            assert!(
-                NativePolicy::builder()
-                    .with_pack("entropy-v1", &source)
-                    .is_ok()
-            );
+            assert!(native::compile_rule_files(&[&source]).is_ok());
         }
     }
 
@@ -1018,7 +548,7 @@ mod byte_entropy {
                     .unwrap(),
             )
             .unwrap();
-        let native = NativePolicy::builder().compile().unwrap().0;
+        let native = compile_rule_files(&[]);
         assert_eq!(loaded, native);
     }
 }
@@ -1048,11 +578,7 @@ regexes = ['''^BAD$''']
 "#;
 
     fn selected(pack: &str) -> Engine {
-        let (config, _) = NativePolicy::builder()
-            .with_pack("buffer-test", pack)
-            .unwrap()
-            .compile()
-            .unwrap();
+        let config = compile_rule_files(&[pack]);
         let ids = config
             .ordered_rule_ids()
             .iter()
@@ -1110,7 +636,7 @@ skipReport = true
             TUPLES.replace("edges = [", "id = \"rustleaks.helper\"\nedges = ["),
             TUPLES.replace("relation = \"same-candidate\"", "relation = \"full-match-window\""),
         ] {
-            assert!(NativePolicy::builder().with_pack("malformed", &invalid).is_err());
+            assert!(native::compile_rule_files(&[&invalid]).is_err());
         }
         for invalid in [
             "",
@@ -1125,18 +651,10 @@ skipReport = true
             " 5L",
             "184467440737095516160L",
         ] {
-            assert!(
-                NativePolicy::builder()
-                    .with_pack("malformed", &window_pack("P", "H", invalid))
-                    .is_err()
-            );
+            assert!(native::compile_rule_files(&[&window_pack("P", "H", invalid)]).is_err());
         }
         for valid in ["0", "1L", "5L", "8L", "10L", "20L", "30L"] {
-            assert!(
-                NativePolicy::builder()
-                    .with_pack("valid", &window_pack("P", "H", valid))
-                    .is_ok()
-            );
+            assert!(native::compile_rule_files(&[&window_pack("P", "H", valid)]).is_ok());
         }
     }
 
@@ -1779,7 +1297,7 @@ skipReport = true
 
     #[test]
     fn two_unlimited_edges_list_helpers_by_edge_then_occurrence() {
-        // The pack contract orders required findings by edge and occurrence,
+        // The `buffer-v1` contract orders required findings by edge and occurrence,
         // also when the helpers of the two edges alternate in the input.
         let engine = selected(
             r#"
@@ -1881,11 +1399,7 @@ mod native_bytes {
     }
 
     fn selected(source: &str) -> Engine {
-        let (config, _) = NativePolicy::builder()
-            .with_pack("bytes-test", source)
-            .unwrap()
-            .compile()
-            .unwrap();
+        let config = compile_rule_files(&[source]);
         let ids = config
             .ordered_rule_ids()
             .iter()
@@ -1984,41 +1498,20 @@ mod native_bytes {
             "['bytes-v1','A']",
         ] {
             let source = format!("[[rules]]\nid='rustleaks.bytes'\nregex={regex}\n");
-            assert!(
-                NativePolicy::builder()
-                    .with_pack("invalid", &source)
-                    .and_then(NativePolicy::compile)
-                    .is_err(),
-                "{regex}"
-            );
+            assert!(native::compile_rule_files(&[&source]).is_err(), "{regex}");
         }
         for source in [
             pack("(", &[]),
             format!("{}secretGroup=2\n", pack("(A)", &[])),
         ] {
-            assert!(
-                NativePolicy::builder()
-                    .with_pack("invalid", &source)
-                    .unwrap()
-                    .compile()
-                    .is_err()
-            );
+            assert!(matches!(
+                native::compile_rule_files(&[&source]),
+                Err(RuleFileError::Config(_))
+            ));
         }
-        let byte = NativePolicy::builder()
-            .with_pack("identity", &pack("A", &[]))
-            .unwrap()
-            .compile()
-            .unwrap();
-        let string = NativePolicy::builder()
-            .with_pack("identity", "[[rules]]\nid='rustleaks.bytes'\nregex='A'\n")
-            .unwrap()
-            .compile()
-            .unwrap();
-        assert_ne!(byte.1, string.1);
-        assert_ne!(
-            byte.0.rule("rustleaks.bytes"),
-            string.0.rule("rustleaks.bytes")
-        );
+        let byte = compile_rule_files(&[&pack("A", &[])]);
+        let string = compile_rule_files(&["[[rules]]\nid='rustleaks.bytes'\nregex='A'\n"]);
+        assert_ne!(byte.rule("rustleaks.bytes"), string.rule("rustleaks.bytes"));
     }
 
     #[test]
@@ -2499,21 +1992,11 @@ fn the_library_default_is_the_default_rules_plus_every_rule_file() {
             .unwrap()
             .ordered_rule_ids()
     );
-    let (composed, _) = NativePolicy::builder()
-        .with_pack("rustleaks-extra-v1", rustleaks_core::native::EXTRA_RULES_V1)
-        .unwrap()
-        .with_pack(
-            "rustleaks-providers-v1",
-            rustleaks_core::native::PROVIDER_RULES_V1,
-        )
-        .unwrap()
-        .with_pack(
-            "rustleaks-connections-v1",
-            rustleaks_core::native::CONNECTION_RULES_V1,
-        )
-        .unwrap()
-        .compile()
-        .unwrap();
+    let composed = compile_rule_files(&[
+        rustleaks_core::config::EXTRA_RULES_V1,
+        rustleaks_core::config::PROVIDER_RULES_V1,
+        rustleaks_core::config::CONNECTION_RULES_V1,
+    ]);
     assert_eq!(builtin.ordered_rule_ids(), composed.ordered_rule_ids());
     for id in gitleaks.ordered_rule_ids() {
         assert!(builtin.rule(id).is_some(), "{id}");
@@ -2670,21 +2153,14 @@ fn a_selected_parent_keeps_its_helper_without_reporting_it() {
 }
 
 /// Scans `inputs` with `pack` and decoding, and checks that every input
-/// reports both rule IDs, with explanations off and at small and large
-/// explanation limits.
+/// reports both rule IDs.
 fn assert_composite_found(pack: &str, inputs: &[String]) {
-    let policy = NativePolicy::builder()
-        .with_pack("test-pack-v1", pack)
-        .unwrap()
-        .build()
-        .unwrap();
+    let engine = rule_file_engine(&[pack]);
     let options = ScanOptions::builder().max_decode_depth(2).build();
     let control = ScanControl::unlimited();
     for input in inputs {
         let fragment = Fragment::new(input.as_bytes());
-        let plain = policy
-            .engine()
-            .scan_fragment_controlled(&fragment, &options, &control);
+        let plain = engine.scan_fragment_controlled(&fragment, &options, &control);
         let mut ids = plain
             .findings()
             .iter()
@@ -2697,15 +2173,6 @@ fn assert_composite_found(pack: &str, inputs: &[String]) {
             ["rustleaks.test-helper", "rustleaks.test-primary"],
             "{input:?}"
         );
-        for limit in [0, 1, 4_096] {
-            let explained = policy.scan_fragment_controlled(
-                &fragment,
-                &options,
-                &control,
-                ExplanationOptions::bounded(limit),
-            );
-            assert_eq!(plain.findings(), explained.scan().findings(), "{input:?}");
-        }
     }
 }
 

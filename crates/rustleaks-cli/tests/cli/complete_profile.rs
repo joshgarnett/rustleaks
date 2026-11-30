@@ -623,6 +623,20 @@ const ARCHIVE_CASES: &[ArchiveCase] = &[
         files: &["half.tgz!leaf.txt"],
         diagnostic: "",
     },
+    // The whole decoded stream is scanned and reported before the bytes
+    // after it give their warning.
+    ArchiveCase {
+        name: "trailing.zz",
+        depth: "1",
+        code: 2,
+        state: "incomplete",
+        reason: "coverage_failure",
+        reports: "partial",
+        fragments: 1,
+        issues: 0,
+        files: &["trailing.zz"],
+        diagnostic: "zlib stream is followed by other data",
+    },
 ];
 
 fn assert_archive_case(case: &ArchiveCase, result: &Output) {
@@ -729,6 +743,9 @@ fn complete_archive_status_distinguishes_partial_members_and_depth_exclusions() 
     fixture.write("noend.zip", &leaf_zip[..leaf_zip.len() - 22]);
     let half = stored_gzip(&leaf_tar);
     fixture.write("half.tgz", &half[..half.len() / 2]);
+    let mut trailing = stored_zlib(b"token=AB12");
+    trailing.extend_from_slice(b"junk");
+    fixture.write("trailing.zz", trailing);
     for case in ARCHIVE_CASES {
         let command_args = ["dir", case.name, "--max-archive-depth", case.depth];
         let mut args = arguments(&command_args);

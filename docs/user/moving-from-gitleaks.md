@@ -97,7 +97,7 @@ See [Using Rustleaks in CI and Git hooks](ci.md) for examples.
 - `--scan-git-metadata` for `dir`, which also scans the text metadata files
   in `.git` folders. See [Git metadata](cli-reference.md#git-metadata).
 - [The rustleaks-core library](library.md): the detection engine as a Rust
-  crate, with budgets, cancellation, sessions and review records.
+  crate, with budgets, cancellation and sessions.
 
 ## Version
 
@@ -112,6 +112,10 @@ SARIF reports name the tool `rustleaks`, with the Rustleaks version as
 `semanticVersion` and the Rustleaks repository as `informationUri`. JUnit
 reports name the test suite `rustleaks`. Gitleaks uses `gitleaks`, `v8.0.0`
 and the Gitleaks project page.
+
+In SARIF, a finding of a rule that has only a `path` pattern, such as
+`pkcs12-file`, has its region at line 1, column 1. Gitleaks writes line and
+column 0, which SARIF does not allow. See [SARIF](reports.md#sarif).
 
 GitHub code scanning tracks alerts by tool name, so it treats Rustleaks as a
 new tool. Findings that already have alerts under `gitleaks` get new alerts
@@ -169,6 +173,10 @@ reasons for a difference:
   When `.gitattributes` marks a file with a NUL byte as text (`diff`),
   Gitleaks scans it and Rustleaks skips it as binary. With `--pre-commit`,
   both follow `.gitattributes`. See [git](cli-reference.md#git).
+- **Long entropy strings.** A rule `entropy` written as a TOML string with
+  more than 800 significant digits is read as the correctly rounded
+  number. Gitleaks can read another value, for example 0.01 for `1`
+  followed by 801 zeros and `e-801`.
 - **Unicode.** Rustleaks uses newer Unicode tables than the Go version that
   Gitleaks used (Unicode 15). For characters added to Unicode after version
   15, case folding and Unicode character classes in rules can give different

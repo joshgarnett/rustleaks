@@ -23,9 +23,10 @@ between them, and where to make common changes. For using the library, see
   files: `Baseline::load_go_json(path)` and `config::FileSystemResolver`,
   which reads configuration files named by `[extend] path`. Callers that
   read their own input, such as the CLI, pass bytes instead.
-- Regex types do not appear in the public API of `rustleaks-core`.
-  Configuration and baseline parse errors carry the `toml` and `serde_json`
-  error as their source.
+- Regex and TOML types do not appear in the public API of `rustleaks-core`.
+  A configuration parse or decode error holds a `config::TomlError`, which
+  gives the line and column and has the `toml` error as its source. Baseline
+  parse errors carry the `serde_json` error as their source.
 - Owned crates forbid unsafe Rust, except `rustleaks-ffi`, which holds the
   C ABI and the Node-API addon. See
   [Dependencies](dependencies.md#unsafe-code-in-rustleaks-ffi).
@@ -36,7 +37,7 @@ between them, and where to make common changes. For using the library, see
 
 | Crate | Responsibility | Published |
 | --- | --- | --- |
-| `rustleaks-core` | Configuration, regex, keywords, decoding, detection, findings, sessions, the Rustleaks rule files and review records | Yes, on crates.io |
+| `rustleaks-core` | Configuration, regex, keywords, decoding, detection, findings, sessions and the Rustleaks rule files | Yes, on crates.io |
 | `rustleaks-sources` | Files, directories, standard input, archives, Git, links to findings, cancellation and the bounded source runner | No |
 | `rustleaks-report` | JSON, CSV, JUnit, SARIF and safe template reports | No |
 | `rustleaks-cli` | The `rustleaks` command: arguments, configuration discovery, running a scan, output and exit codes | No |
@@ -100,9 +101,9 @@ configuration (`config` module). The built-in rules are built into the
 crate: the Gitleaks-based rules in
 `crates/rustleaks-core/default/gitleaks.toml`, which started from the
 Gitleaks default configuration, and the Rustleaks rule files beside it. The
-Rustleaks rule files load through `native::NativePolicy`, which adds stricter
-validation before the normal loader runs. `ConfigLoader` adds all of them to
-the Gitleaks-based rules. Regex types stay private.
+Rustleaks rule files load through the rule file loader in `native.rs`,
+which adds stricter validation before the normal loader runs. `ConfigLoader`
+adds all of them to the Gitleaks-based rules. Regex types stay private.
 
 ### Detection and decoding
 
@@ -257,10 +258,13 @@ identify the product.
    of a value changes. Raise the same number in `abiVersion` in
    `bindings/go/abi.go` and `ABI_VERSION` in
    `bindings/python/src/rustleaks/_native.py`.
-4. Use the change in the Go and Python packages. In Go, add a line for each
-   new field or constant to the compile-time checks in
-   `bindings/go/call_cgo.go`, and each new constant to `headerConstants` in
-   `bindings/go/abi_test.go`. Declare a new export or field in `_native.py`.
+4. Use the change in the Go and Python packages. In Go, add the
+   compile-time checks in `bindings/go/call_cgo.go`: an offset line, a size
+   line and a `sameTypes` line in `abiFieldTypes` for each new field, and a
+   line for each new constant. A Go test fails when a field has no offset,
+   size or type line. Add each new constant to `headerConstants` in
+   `bindings/go/abi_test.go`. Declare a new export or field in
+   `_native.py`.
    The Node addon is built from the same crate and
    may export these functions, but the Node package does not call them.
 5. Add unit tests, extend the fuzz harness in `harness.rs` and, for a

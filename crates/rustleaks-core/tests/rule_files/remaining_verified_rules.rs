@@ -6,25 +6,19 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 
-use rustleaks_core::config::CompiledConfig;
+use rustleaks_core::config::{CompiledConfig, PROVIDER_RULES_V1};
 use rustleaks_core::model::{Finding, Fragment, ScanOptions};
-use rustleaks_core::native::PROVIDER_RULES_V1;
 use rustleaks_core::{Engine, ScanBudget, ScanControl, ScanTermination};
 use serde::Deserialize;
 
-#[allow(dead_code)] // Each test uses part of the shared module.
-#[path = "support/native_harness.rs"]
-mod native_harness;
+use super::one_rule_engine as custom;
 
-use native_harness::{
+use super::native_harness::{
     base64_bytes as bytes, coordinates, optional_range as range, scan_with_depth, shipped_config,
     without_rules,
 };
 
-#[allow(dead_code)] // Each test uses part of the shared module.
-#[path = "support/rule_scan.rs"]
-mod rule_scan;
-use rule_scan::{byte_entropy, one_rule_engine as custom, ordinary_engine};
+use super::rule_scan::{byte_entropy, ordinary_engine};
 
 #[derive(Deserialize)]
 struct Fixture {
@@ -86,7 +80,7 @@ struct Entropy {
 fn fixture() -> &'static Fixture {
     static FIXTURE: OnceLock<Fixture> = OnceLock::new();
     FIXTURE.get_or_init(|| {
-        serde_json::from_str(include_str!("support/remaining_verified_rules.json")).unwrap()
+        serde_json::from_str(include_str!("../support/remaining_verified_rules.json")).unwrap()
     })
 }
 fn config() -> &'static CompiledConfig {
@@ -119,7 +113,7 @@ fn engines() -> &'static BTreeMap<String, Engine> {
     })
 }
 fn assert_case(case: &Case, findings: &[Finding]) {
-    let mut actual = native_harness::for_rule(findings, &case.rule);
+    let mut actual = super::native_harness::for_rule(findings, &case.rule);
     assert_eq!(actual.len(), case.expected.len(), "{}", case.name);
     for e in &case.expected {
         let index = actual

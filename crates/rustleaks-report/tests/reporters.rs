@@ -157,6 +157,66 @@ fn sarif_driver_names_rustleaks_and_its_version() {
 }
 
 #[test]
+fn sarif_points_a_path_only_finding_at_line_one_column_one() {
+    // A rule with only a `path` pattern reports line and column 0. SARIF
+    // 2.1.0 counts region lines and columns from 1, and GitHub code scanning
+    // requires all four region fields.
+    let path_only = Finding::builder()
+        .rule_id("pkcs12-file")
+        .location(Location::new(0, 0, 0, 0).unwrap())
+        .match_text("file detected: keys/store.p12")
+        .file("keys/store.p12")
+        .build()
+        .unwrap();
+    let with_line = simple_finding("", 3, "");
+    let reporter = SarifReporter::try_new([]).unwrap();
+    let report: serde_json::Value =
+        serde_json::from_slice(&render(&reporter, &[path_only.clone(), with_line])).unwrap();
+    let region = |index: usize| {
+        report["runs"][0]["results"][index]["locations"][0]["physicalLocation"]["region"].clone()
+    };
+    assert_eq!(
+        region(0),
+        serde_json::json!({
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 1,
+            "endColumn": 1,
+            "snippet": {"text": ""}
+        })
+    );
+    // A finding with a line keeps its own region.
+    assert_eq!(
+        region(1),
+        serde_json::json!({
+            "startLine": 3,
+            "startColumn": 1,
+            "endLine": 4,
+            "endColumn": 2,
+            "snippet": {"text": "a secret"}
+        })
+    );
+
+    // JSON, CSV and JUnit keep line and column 0.
+    let json: serde_json::Value =
+        serde_json::from_slice(&render(&JsonReporter, std::slice::from_ref(&path_only))).unwrap();
+    for field in ["StartLine", "EndLine", "StartColumn", "EndColumn"] {
+        assert_eq!(json[0][field], 0, "{field}");
+    }
+    let csv = render(&CsvReporter, std::slice::from_ref(&path_only));
+    let columns = b"file detected: keys/store.p12,0,0,0,0,";
+    assert!(
+        csv.windows(columns.len()).any(|window| window == columns),
+        "{}",
+        String::from_utf8_lossy(&csv)
+    );
+    let junit = String::from_utf8(render(&JunitReporter, &[path_only])).unwrap();
+    for field in ["StartLine", "EndLine", "StartColumn", "EndColumn"] {
+        assert!(junit.contains(&format!("&#34;{field}&#34;: 0,")), "{junit}");
+    }
+}
+
+#[test]
 fn csv_preserves_bytes_and_uses_first_finding_for_link_column() {
     let first = Finding::builder()
         .rule_id([0xff, b',', b'"'])

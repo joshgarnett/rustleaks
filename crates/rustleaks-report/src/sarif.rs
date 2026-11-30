@@ -210,12 +210,26 @@ fn write_location(writer: &mut dyn Write, finding: &Finding) -> Result<(), Repor
     writer.write_all(b"{")?;
     text_member(writer, 9, b"uri", uri.as_bytes(), false)?;
     close_object(writer, 8, true)?;
+    // A finding of a rule with only a `path` pattern has line and column 0.
+    // SARIF 2.1.0 counts lines and columns from 1, and GitHub code scanning
+    // requires all four region fields, so such a finding points at the start
+    // of the file.
+    let (start_line, start_column, end_line, end_column) = if location.start_line() == 0 {
+        (1, 1, 1, 1)
+    } else {
+        (
+            location.start_line(),
+            location.start_column(),
+            location.end_line(),
+            location.end_column(),
+        )
+    };
     field(writer, 8, b"region")?;
     writer.write_all(b"{")?;
-    number_member(writer, 9, b"startLine", location.start_line(), true)?;
-    number_member(writer, 9, b"startColumn", location.start_column(), true)?;
-    number_member(writer, 9, b"endLine", location.end_line(), true)?;
-    number_member(writer, 9, b"endColumn", location.end_column(), true)?;
+    number_member(writer, 9, b"startLine", start_line, true)?;
+    number_member(writer, 9, b"startColumn", start_column, true)?;
+    number_member(writer, 9, b"endLine", end_line, true)?;
+    number_member(writer, 9, b"endColumn", end_column, true)?;
     field(writer, 9, b"snippet")?;
     writer.write_all(b"{")?;
     text_member(writer, 10, b"text", finding.secret().as_bytes(), false)?;

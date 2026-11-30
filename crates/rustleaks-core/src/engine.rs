@@ -17,9 +17,6 @@ use crate::decoder::{
     DecodeCheckpoint, Decoder, EncodedSegment, adjust_match_index, current_line,
     segments_with_decoded_overlap, tags as decoder_tags,
 };
-use crate::explanation::{
-    ExplanationCollector, ExplanationLog, ExplanationOptions, ExplanationReason,
-};
 use crate::go_unicode::{chars as go_chars, lowercase_bytes as go_lowercase_bytes, lowercase_into};
 use crate::model::{
     ByteRange, ByteText, Finding, FindingBuilder, FindingRange, Fragment, Location,
@@ -436,9 +433,8 @@ pub struct Engine {
 
 /// The rules a pass must visit, by rule ordinal in `config.rules` order.
 ///
-/// Without explanations, a rule that a pass skips would only record
-/// explanation events, except a native fast-gate rule whose keywords are all
-/// absent. That rule charges what [`ScanContext::charge_native_keyword_miss`]
+/// A rule that a pass skips would find nothing, except a native fast-gate
+/// rule whose keywords are all absent. That rule charges what [`ScanContext::charge_native_keyword_miss`]
 /// charges, and a pass charges the same units in the same order without
 /// visiting it. Rules always run in ordinal order, so findings, usage and the
 /// point where a budget or cancellation stops a scan stay the same.
@@ -607,7 +603,7 @@ impl RuleIndex {
 
 /// For each rule with reviewed `[[overlaps]]` entries, the IDs of the rules
 /// whose finding replaces its finding of the same secret at the same place.
-/// Empty for configurations without native rule packs.
+/// Empty for configurations without the built-in rule files.
 #[derive(Clone, Debug, Default)]
 struct ReplacedBy {
     keepers: BTreeMap<RuleIdBytes, Box<[RuleIdBytes]>>,
@@ -917,21 +913,6 @@ struct DetectionPass<'a> {
     current_raw: &'a [u8],
     encoded_segments: &'a [EncodedSegment],
     original: &'a OriginalFragmentContext,
-    rule_ordinal: usize,
-    decoded_pass: usize,
-    candidate_ordinal: usize,
-}
-
-impl DetectionPass<'_> {
-    /// Records an explanation event for this rule, pass and candidate.
-    fn explain(self, context: &mut ScanContext<'_>, reason: ExplanationReason) {
-        context.explanations.record(
-            Some(self.rule_ordinal),
-            self.decoded_pass,
-            Some(self.candidate_ordinal),
-            reason,
-        );
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -948,63 +929,30 @@ struct RulePass<'a> {
 }
 
 impl RulePass<'_> {
-    /// Records an explanation event for this rule and pass.
-    fn explain(
-        self,
-        context: &mut ScanContext<'_>,
-        candidate: Option<usize>,
-        reason: ExplanationReason,
-    ) {
-        context.explanations.record(
-            Some(self.rule_ordinal),
-            self.decoded_pass,
-            candidate,
-            reason,
-        );
-    }
-
     /// Reports whether a commit or path allowlist of `rule` matches the
-    /// fragment, and records the result.
+    /// fragment.
+    #[allow(clippy::unused_self)] // Keeps the rule checks of a pass together.
     fn allowlisted(
         self,
         fragment: &Fragment,
         rule: &CompiledRule,
         context: &mut ScanContext<'_>,
     ) -> Result<bool, ScanTermination> {
-        let allowed = commit_or_path_allowed(fragment, &rule.allowlists, context)?;
-        self.explain(
-            context,
-            None,
-            if allowed {
-                ExplanationReason::AllowlistMatched
-            } else {
-                ExplanationReason::AllowlistNotMatched
-            },
-        );
-        Ok(allowed)
+        commit_or_path_allowed(fragment, &rule.allowlists, context)
     }
 
     /// Reports whether `path` matches the fragment's file path or its Windows
-    /// spelling, and records the result.
+    /// spelling.
+    #[allow(clippy::unused_self)] // Keeps the rule checks of a pass together.
     fn path_matches(
         self,
         path: &GoRegex,
         fragment: &Fragment,
         context: &mut ScanContext<'_>,
     ) -> Result<bool, ScanTermination> {
-        let matched = context.is_match(path, fragment.file_path().as_bytes())?
+        Ok(context.is_match(path, fragment.file_path().as_bytes())?
             || (!fragment.windows_file_path().is_empty()
-                && context.is_match(path, fragment.windows_file_path().as_bytes())?);
-        self.explain(
-            context,
-            None,
-            if matched {
-                ExplanationReason::PathMatched
-            } else {
-                ExplanationReason::PathMissed
-            },
-        );
-        Ok(matched)
+                && context.is_match(path, fragment.windows_file_path().as_bytes())?))
     }
 }
 
@@ -1179,7 +1127,6 @@ impl fmt::Debug for ScanScratch {
 struct ScanContext<'a> {
     control: ScanControl<'a>,
     usage: ScanUsage,
-    explanations: ExplanationCollector,
     /// Native patterns found in each native input of the current decode
     /// pass, by slot: 0 for the whole pass and `segment + 1` for a decoded
     /// segment. Rules run pass by pass, so a new pass clears the slots.
@@ -1188,10 +1135,14 @@ struct ScanContext<'a> {
     native_keyword_pass: usize,
     /// The caller's search caches, or `None` for each expression's pool.
     regex_caches: Caches<'a>,
-    /// Makes every pass visit every rule, as an explained scan does, so tests
-    /// can compare the [`RuleIndex`] path with it.
+    /// Makes every pass visit every rule, so tests can compare the
+    /// [`RuleIndex`] path with it.
     #[cfg(test)]
     visit_every_rule: bool,
+    /// Makes every native rule take its detection path instead of ending at
+    /// its fast keyword gate, so tests can compare the gate with that path.
+    #[cfg(test)]
+    skip_native_fast_gates: bool,
 }
 
 /// Native patterns found in one native input.
@@ -1228,12 +1179,13 @@ impl<'a> ScanContext<'a> {
         Self {
             control,
             usage: ScanUsage::default(),
-            explanations: ExplanationCollector::new(ExplanationOptions::disabled(), false),
             native_keyword_hits: Vec::new(),
             native_keyword_pass: 0,
             regex_caches: None,
             #[cfg(test)]
             visit_every_rule: false,
+            #[cfg(test)]
+            skip_native_fast_gates: false,
         }
     }
 
@@ -1247,13 +1199,23 @@ impl<'a> ScanContext<'a> {
     }
 
     /// Whether a pass may visit only the rules that [`RuleIndex`] selects.
-    /// Explained scans visit every rule to record its events.
+    #[allow(clippy::unused_self)] // Only test builds can visit every rule.
     fn uses_rule_index(&self) -> bool {
         #[cfg(test)]
         if self.visit_every_rule {
             return false;
         }
-        !self.explanations.is_enabled()
+        true
+    }
+
+    /// Whether a native rule may end at its fast keyword gate.
+    #[allow(clippy::unused_self)] // Only test builds can skip the gates.
+    fn uses_native_fast_gates(&self) -> bool {
+        #[cfg(test)]
+        if self.skip_native_fast_gates {
+            return false;
+        }
+        true
     }
 
     /// Returns whether native pattern `pattern` occurs in this input.
@@ -1657,45 +1619,6 @@ impl Engine {
         outcome
     }
 
-    pub(crate) fn scan_fragment_explained(
-        &self,
-        fragment: &Fragment,
-        options: &ScanOptions,
-        control: &ScanControl<'_>,
-        explanations: ExplanationOptions,
-        github_classic: bool,
-    ) -> (ScanOutcome, ExplanationLog) {
-        let mut context = ScanContext::new(*control);
-        context.explanations = ExplanationCollector::new(explanations, github_classic);
-        let outcome = self.scan_fragment_with_context(
-            fragment,
-            options,
-            &mut context,
-            &mut ScanBuffers::default(),
-        );
-        if let Some(termination) = outcome.termination() {
-            let reason = match termination {
-                ScanTermination::Cancelled => ExplanationReason::ScanCancelled,
-                ScanTermination::BudgetExceeded { kind, .. } => match kind {
-                    ScanBudgetKind::DecodedBytes => ExplanationReason::DecodedByteBudgetExceeded,
-                    ScanBudgetKind::WorkUnits => ExplanationReason::WorkBudgetExceeded,
-                    ScanBudgetKind::FindingRecords => ExplanationReason::FindingBudgetExceeded,
-                    ScanBudgetKind::FindingPayloadBytes => {
-                        ExplanationReason::FindingPayloadBudgetExceeded
-                    }
-                    ScanBudgetKind::CollectedSpans => {
-                        ExplanationReason::CollectedSpanBudgetExceeded
-                    }
-                    ScanBudgetKind::NormalizationBytes => {
-                        ExplanationReason::NormalizationBudgetExceeded
-                    }
-                },
-            };
-            context.explanations.record(None, 0, None, reason);
-        }
-        (outcome, context.explanations.log)
-    }
-
     fn scan_fragment_with_context(
         &self,
         fragment: &Fragment,
@@ -1713,14 +1636,8 @@ impl Engine {
             }
         };
         if allowed {
-            context
-                .explanations
-                .record(None, 0, None, ExplanationReason::AllowlistMatched);
             return ScanOutcome::complete(Vec::new(), context.usage);
         }
-        context
-            .explanations
-            .record(None, 0, None, ExplanationReason::AllowlistNotMatched);
 
         let mut findings = Vec::new();
         match self.scan_passes(fragment, options, context, buffers, &mut findings) {
@@ -1860,18 +1777,12 @@ impl Engine {
                     next_ordinal = rule_ordinal + 1;
                     let keyword_indexes = &self.rule_keyword_indexes[rule_ordinal];
                     let literal_anchor = &self.rule_literal_anchors[rule_ordinal];
-                    context.explanations.record(
-                        Some(rule_ordinal),
-                        decode_depth,
-                        None,
-                        ExplanationReason::RuleSelected,
-                    );
                     if rule.native_required.is_some() || rule.native_byte_matcher.is_some() {
                         // A keyword miss on the whole pass ends the rule here
                         // with the same charges as its detection path, which
-                        // would record only explanation events.
+                        // would find nothing.
                         if encoded_segments.is_empty()
-                            && !context.explanations.is_enabled()
+                            && context.uses_native_fast_gates()
                             && let Some(patterns) = &self.native_fast_gates[rule_ordinal]
                         {
                             let key = NativeHitKey::whole_pass(decode_depth, &current_raw);
@@ -1905,24 +1816,8 @@ impl Engine {
                         continue;
                     }
                     if !keyword_gate_open(rule, keyword_indexes, matched_keywords) {
-                        context.explanations.record(
-                            Some(rule_ordinal),
-                            decode_depth,
-                            None,
-                            ExplanationReason::KeywordMissed,
-                        );
                         continue;
                     }
-                    context.explanations.record(
-                        Some(rule_ordinal),
-                        decode_depth,
-                        None,
-                        if rule.keywords.is_empty() {
-                            ExplanationReason::KeywordNotRequired
-                        } else {
-                            ExplanationReason::KeywordMatched
-                        },
-                    );
                     findings.extend(self.detect_rule(
                         fragment,
                         options,
@@ -1993,7 +1888,6 @@ impl Engine {
         }
         context.work()?;
         if rule.skip_report && !rule_pass.inherited_from_finding {
-            rule_pass.explain(context, None, ExplanationReason::RuleReportSkipped);
             return Ok(Vec::new());
         }
         if rule_pass.allowlisted(fragment, rule, context)? {
@@ -2003,19 +1897,14 @@ impl Engine {
         if let Some(path) = &rule.path_matcher {
             let path_matches = rule_pass.path_matches(path, fragment, context)?;
             if rule.regex_matcher.is_none() {
-                let finding = if rule_pass.encoded_segments.is_empty() && path_matches {
-                    context.admit_finding(finding_base_payload(fragment, rule).chain([
-                        b"file detected: ".len(),
-                        fragment.file_path().as_bytes().len(),
-                    ]))?;
-                    path_finding(fragment, rule).into_iter().collect::<Vec<_>>()
-                } else {
-                    Vec::new()
-                };
-                if !finding.is_empty() {
-                    rule_pass.explain(context, None, ExplanationReason::CandidateAccepted);
+                if !(rule_pass.encoded_segments.is_empty() && path_matches) {
+                    return Ok(Vec::new());
                 }
-                return Ok(finding);
+                context.admit_finding(finding_base_payload(fragment, rule).chain([
+                    b"file detected: ".len(),
+                    fragment.file_path().as_bytes().len(),
+                ]))?;
+                return Ok(path_finding(fragment, rule).into_iter().collect());
             }
             if !path_matches {
                 return Ok(Vec::new());
@@ -2039,34 +1928,18 @@ impl Engine {
             current_raw: rule_pass.current_raw,
             encoded_segments: rule_pass.encoded_segments,
             original: rule_pass.original,
-            rule_ordinal: rule_pass.rule_ordinal,
-            decoded_pass: rule_pass.decoded_pass,
-            candidate_ordinal: 0,
         };
         let mut findings = Vec::new();
-        let mut any_match = false;
         let mut line_allowlists = LineAllowlistMemo::default();
         // One rule pass searches only this rule's expression.
         let mut capture_scratch = None;
-        for (candidate_ordinal, span) in Self::content_match_spans(regex, rule_pass, context)?
-            .into_iter()
-            .enumerate()
-        {
+        for span in Self::content_match_spans(regex, rule_pass, context)? {
             context.work()?;
-            any_match = true;
-            rule_pass.explain(
-                context,
-                Some(candidate_ordinal),
-                ExplanationReason::PatternMatched,
-            );
             if let Some(finding) = self.content_finding(
                 fragment,
                 options,
                 rule,
-                DetectionPass {
-                    candidate_ordinal,
-                    ..pass
-                },
+                pass,
                 span,
                 &mut line_allowlists,
                 &mut capture_scratch,
@@ -2075,9 +1948,6 @@ impl Engine {
             )? {
                 findings.push(finding);
             }
-        }
-        if !any_match {
-            rule_pass.explain(context, None, ExplanationReason::PatternMissed);
         }
         if rule_pass.inherited_from_finding || rule.required.is_empty() || findings.is_empty() {
             return Ok(findings);
@@ -2127,11 +1997,9 @@ impl Engine {
             .max_target_bytes()
             .is_some_and(|maximum| bytes.len() > maximum)
         {
-            pass.explain(context, None, ExplanationReason::TargetByteLimit);
             return Ok(false);
         }
         if !self.required_literals_present(pass.rule_ordinal, key, bytes, context)? {
-            pass.explain(context, None, ExplanationReason::PatternMissed);
             return Ok(false);
         }
         Ok(true)
@@ -2277,12 +2145,6 @@ impl Engine {
         for edge in &required.edges {
             context.work()?;
             let candidates = if let Some((rule_ordinal, helper)) = self.rule_by_id(&edge.id) {
-                context.explanations.record(
-                    Some(rule_ordinal),
-                    pass.decoded_pass,
-                    None,
-                    ExplanationReason::RuleSelected,
-                );
                 self.native_candidates(
                     fragment,
                     options,
@@ -2307,7 +2169,7 @@ impl Engine {
             .iter()
             .all(|edge| edge.relation == NativeRelation::FullMatchWindow(None))
         {
-            return attach_shared_helpers(primary, required, &helpers, pass, completed, context);
+            return attach_shared_helpers(primary, required, &helpers, completed, context);
         }
         // Helpers arrive in ascending, non-overlapping match order (see
         // `native_candidates`), so each relation selects one contiguous run
@@ -2333,15 +2195,6 @@ impl Engine {
                 }
                 has_all &= projected.len() > before;
             }
-            pass.explain(
-                context,
-                None,
-                if has_all {
-                    ExplanationReason::RequiredRulesMatched
-                } else {
-                    ExplanationReason::RequiredRulesMissing
-                },
-            );
             if has_all {
                 candidate.finding.add_required_findings(projected);
                 completed.push(candidate.finding);
@@ -2368,7 +2221,6 @@ impl Engine {
     ) -> Result<Vec<NativeCandidate>, ScanTermination> {
         context.work()?;
         if rule.skip_report && !helper {
-            pass.explain(context, None, ExplanationReason::RuleReportSkipped);
             return Ok(Vec::new());
         }
         let patterns = self
@@ -2386,17 +2238,6 @@ impl Engine {
             input: Some(NativeHitKey::new(&input)),
         };
         let matched = native_keyword_gate(rule, lookup, input.bytes, unicode_lower, context)?;
-        pass.explain(
-            context,
-            None,
-            if rule.keywords.is_empty() {
-                ExplanationReason::KeywordNotRequired
-            } else if matched {
-                ExplanationReason::KeywordMatched
-            } else {
-                ExplanationReason::KeywordMissed
-            },
-        );
         if !matched || pass.allowlisted(fragment, rule, context)? {
             return Ok(Vec::new());
         }
@@ -2428,9 +2269,6 @@ impl Engine {
             return Ok(Vec::new());
         };
         let spans = regex.find_all(input.bytes, context)?;
-        if spans.is_empty() {
-            pass.explain(context, None, ExplanationReason::PatternMissed);
-        }
         let mut candidates = Vec::new();
         let mut line_allowlists = LineAllowlistMemo::default();
         let mut capture_scratch = None;
@@ -2438,13 +2276,8 @@ impl Engine {
         // end. Spans arrive in ascending, non-overlapping order, so each
         // input byte is counted once for line coordinates.
         let mut line_cursor = (0_usize, 1_usize);
-        for (candidate_ordinal, whole) in spans.into_iter().enumerate() {
+        for whole in spans {
             context.work()?;
-            pass.explain(
-                context,
-                Some(candidate_ordinal),
-                ExplanationReason::PatternMatched,
-            );
             let Some(start) = input.pass_offset.checked_add(whole.start) else {
                 continue;
             };
@@ -2460,11 +2293,6 @@ impl Engine {
                 context.regex_caches.as_deref_mut(),
                 &mut capture_scratch,
             ) else {
-                pass.explain(
-                    context,
-                    Some(candidate_ordinal),
-                    ExplanationReason::SecretGroupUnavailable,
-                );
                 continue;
             };
             let secret = extracted.span;
@@ -2484,9 +2312,6 @@ impl Engine {
                     current_raw: pass.current_raw,
                     encoded_segments: pass.encoded_segments,
                     original: pass.original,
-                    rule_ordinal: pass.rule_ordinal,
-                    decoded_pass: pass.decoded_pass,
-                    candidate_ordinal,
                 },
                 ByteSpan { start, end },
                 &mut line_allowlists,
@@ -2587,16 +2412,10 @@ impl Engine {
         for required in &primary_rule.required {
             context.work()?;
             // The ordinal selects the rule's own keyword and literal data, so
-            // it must be the required rule's even without explanations.
+            // it must be the required rule's.
             let Some((rule_ordinal, rule)) = self.rule_by_id(&required.id) else {
                 continue;
             };
-            context.explanations.record(
-                Some(rule_ordinal),
-                rule_pass.decoded_pass,
-                None,
-                ExplanationReason::RuleSelected,
-            );
             let findings = self.detect_rule(
                 fragment,
                 options,
@@ -2636,10 +2455,8 @@ impl Engine {
                     .any(|finding| finding.rule_id().as_bytes() == required.id.as_bytes())
             });
             if projected.is_empty() || !has_all {
-                rule_pass.explain(context, None, ExplanationReason::RequiredRulesMissing);
                 continue;
             }
-            rule_pass.explain(context, None, ExplanationReason::RequiredRulesMatched);
             primary.add_required_findings(projected);
             completed.push(primary);
         }
@@ -2684,7 +2501,6 @@ impl Engine {
                 let overlapping =
                     segments_with_decoded_overlap(pass.encoded_segments, whole.start, whole.end);
                 if overlapping.is_empty() {
-                    pass.explain(context, ExplanationReason::DecodedMappingUnavailable);
                     return Ok(None);
                 }
                 let (start, end) =
@@ -2715,7 +2531,6 @@ impl Engine {
                 .original
                 .has_allow_marker(line, source.start_line_index, source.end_line_index)
         {
-            pass.explain(context, ExplanationReason::AllowMarkerMatched);
             return Ok(None);
         }
 
@@ -2735,7 +2550,6 @@ impl Engine {
                 context,
             )?
             else {
-                pass.explain(context, ExplanationReason::SecretGroupUnavailable);
                 return Ok(None);
             };
             secret
@@ -2752,17 +2566,8 @@ impl Engine {
             Some(policy) => policy.rejects(entropy),
             None => entropy <= rule.entropy,
         }) {
-            pass.explain(context, ExplanationReason::EntropyRejected);
             return Ok(None);
         }
-        pass.explain(
-            context,
-            if threshold_entropy.is_none() {
-                ExplanationReason::EntropyNotRequired
-            } else {
-                ExplanationReason::EntropyAccepted
-            },
-        );
         if let Some(predicate) = &rule.native_predicate {
             use crate::native::predicate::{MAX_DECODED_BYTES, NativePredicate, vercel};
             let accepted = match predicate {
@@ -2780,14 +2585,6 @@ impl Engine {
                     vercel::accepts(secret, &mut || context.work())?
                 }
             };
-            pass.explain(
-                context,
-                if accepted {
-                    ExplanationReason::NativePredicateAccepted
-                } else {
-                    ExplanationReason::NativePredicateRejected
-                },
-            );
             if !accepted {
                 return Ok(None);
             }
@@ -2810,34 +2607,7 @@ impl Engine {
             &mut line_allowlists.rule,
             context,
         )? {
-            pass.explain(context, ExplanationReason::AllowlistMatched);
             return Ok(None);
-        }
-        pass.explain(context, ExplanationReason::AllowlistNotMatched);
-        pass.explain(context, ExplanationReason::CandidateAccepted);
-        if context.explanations.github_classic && context.explanations.begin_annotation() {
-            let isolated = extracted_secret.span.is_some_and(|span| {
-                let start = secret_origin.checked_add(span.start);
-                let end = secret_origin.checked_add(span.end);
-                start.zip(end).is_some_and(|(start, end)| {
-                    let continues = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
-                    !start
-                        .checked_sub(1)
-                        .and_then(|index| pass.current_raw.get(index))
-                        .is_some_and(continues)
-                        && !pass.current_raw.get(end).is_some_and(continues)
-                })
-            });
-            for assessment in crate::validation::github_classic_pat_in_context(secret, isolated) {
-                pass.explain(
-                    context,
-                    ExplanationReason::OfflineValidation {
-                        check: assessment.check(),
-                        state: assessment.state(),
-                        reason: assessment.reason(),
-                    },
-                );
-            }
         }
 
         let location = Location::from_parts_unchecked(
@@ -3161,7 +2931,6 @@ fn attach_shared_helpers(
     primary: Vec<NativeCandidate>,
     required: &NativeRequired,
     helpers: &[Vec<NativeCandidate>],
-    pass: RulePass<'_>,
     completed: &mut Vec<Finding>,
     context: &mut ScanContext<'_>,
 ) -> Result<(), ScanTermination> {
@@ -3190,15 +2959,6 @@ fn attach_shared_helpers(
         } else {
             None
         };
-        pass.explain(
-            context,
-            None,
-            if has_all {
-                ExplanationReason::RequiredRulesMatched
-            } else {
-                ExplanationReason::RequiredRulesMissing
-            },
-        );
         if let Some(projected) = projected {
             candidate.finding.set_shared_required_findings(projected);
             completed.push(candidate.finding);

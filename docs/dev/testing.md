@@ -107,6 +107,16 @@ next to the code in `src/` and run in the crate's unit test target, for
 example `//crates/rustleaks-core:rustleaks_core_unit_test`. They need no
 registration.
 
+The `rustleaks-core` tests that compile changed rule file text are in
+`crates/rustleaks-core/tests/rule_files/`. Only the crate can compile rule
+file text, so `src/lib.rs` includes that folder in its unit tests. Bazel
+runs them as `//crates/rustleaks-core:rustleaks_core_rule_files_test`, and
+`rustleaks_core_unit_test` skips them, so each target stays within its
+test timeout. Add a file there as a module in `tests/rule_files/mod.rs`.
+The
+`rule_files_format_test` target checks the format of every file in the
+folder; it needs no other registration.
+
 To add an integration test file:
 
 1. Register it in the crate's `BUILD.bazel` with

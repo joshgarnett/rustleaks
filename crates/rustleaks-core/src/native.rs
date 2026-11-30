@@ -1,467 +1,137 @@
-//! Engines composed from rule files, and scans that record explanations.
+//! The compiler of the Rustleaks rule files.
 //!
-//! An [`Engine`] scans with only the configuration it is built from. Native
-//! composition starts from the rules in [`DEFAULT_CONFIG`] only and appends
-//! separately identified TOML packs, rejecting replacements. It does not add
-//! the built-in rule files that [`ConfigLoader::load_default`] includes; add
-//! them with [`NativePolicy::with_pack`]. Identity
-//! equality compares exact input bytes, including formatting, pack order and
-//! extension selection. It is not a hash and makes no cryptographic claim.
+//! The built-in rules are the rules in [`DEFAULT_CONFIG`] followed by the
+//! rules of [`EXTRA_RULES_V1`], [`PROVIDER_RULES_V1`] and
+//! [`CONNECTION_RULES_V1`], in that order. A rule file uses the
+//! configuration format plus fields that only rule files can use: typed byte
+//! regexes, byte entropy predicates, `buffer-v1` relations, secret
+//! predicates and reviewed `[[overlaps]]`. [`ConfigLoader`] rejects those
+//! fields. `docs/dev/rule-authoring.md` describes them.
 //!
-//! ```
-//! use rustleaks_core::native::NativePolicy;
-//! use rustleaks_core::explanation::ExplanationOptions;
-//! use rustleaks_core::model::{Fragment, ScanOptions};
-//! use rustleaks_core::{ScanBudget, ScanControl};
-//!
-//! let engine = NativePolicy::builder().with_pack("example-v1", r#"
-//! [[rules]]
-//! id = "rustleaks.example"
-//! regex = '''example=([A-Z]{4})'''
-//! keywords = ["example="]
-//! "#)?.build()?;
-//! let control = ScanControl::unlimited().with_budget(
-//!     ScanBudget::unlimited().max_work_units(10_000).max_finding_records(100),
-//! );
-//! let result = engine.scan_fragment_controlled(
-//!     &Fragment::new(b"example=ABCD"), &ScanOptions::default(), &control,
-//!     ExplanationOptions::bounded(1_024),
-//! );
-//! assert!(result.scan().is_complete());
-//! assert_eq!(result.scan().findings().len(), 1);
-//! assert_eq!(result.identity(), engine.identity());
-//! # Ok::<(), Box<dyn std::error::Error>>(())
-//! ```
+//! A rule file cannot replace a rule of [`DEFAULT_CONFIG`] or of another
+//! rule file, and cannot set `[extend]`, global allowlists or `minVersion`.
+//! Its rule IDs start with `rustleaks.`. Unknown fields and field names that
+//! differ only in ASCII case are rejected before the [`ConfigLoader`] parser
+//! could drop or merge them.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
-use std::sync::Arc;
 
 use crate::config::{
-    CompiledConfig, ConfigError, ConfigExtension, ConfigLoader, DEFAULT_CONFIG,
-    DEFAULT_CONFIG_SHA256, RawConfig,
+    CONNECTION_RULES_V1, CompiledConfig, ConfigError, ConfigExtension, ConfigLoader,
+    DEFAULT_CONFIG, EXTRA_RULES_V1, PROVIDER_RULES_V1, RawConfig, TomlError,
 };
-use crate::explanation::{ExplanationLog, ExplanationOptions};
-use crate::model::{Fragment, ScanOptions};
 use crate::regex::PatternCheck;
-use crate::{Engine, ScanBudget, ScanControl, ScanError, ScanOutcome};
 
 pub(crate) mod predicate;
 
-/// Version of native composition, identity and explanation semantics.
-pub const NATIVE_POLICY_VERSION: &str = "rustleaks-native-v1";
+/// The built-in rule files, in the order that [`ConfigLoader`] adds them to
+/// the default rules.
+const BUILTIN_RULE_FILES: [&str; 3] = [EXTRA_RULES_V1, PROVIDER_RULES_V1, CONNECTION_RULES_V1];
 
-/// The `rustleaks-extra-v1` rule file. Not part of [`DEFAULT_CONFIG`];
-/// [`ConfigLoader`] adds it to the default.
-pub const EXTRA_RULES_V1: &str = include_str!("../default/rustleaks-extra-v1.toml");
-
-/// SHA-256 of [`EXTRA_RULES_V1`].
-pub const EXTRA_RULES_V1_SHA256: &str = include_str!("../default/rustleaks-extra-v1.sha256");
-
-/// The `rustleaks-providers-v1` rule file, adapted from MIT Betterleaks and
-/// Apache-2.0 Veles sources. Not part of [`DEFAULT_CONFIG`]; [`ConfigLoader`]
-/// adds it to the default.
-pub const PROVIDER_RULES_V1: &str = include_str!("../default/rustleaks-providers-v1.toml");
-
-/// SHA-256 of [`PROVIDER_RULES_V1`].
-pub const PROVIDER_RULES_V1_SHA256: &str = include_str!("../default/rustleaks-providers-v1.sha256");
-
-/// The `rustleaks-connections-v1` rule file of ASCII connection credentials,
-/// adapted from Apache-2.0 Kingfisher and Veles and MIT Betterleaks sources.
-/// Not part of [`DEFAULT_CONFIG`]; [`ConfigLoader`] adds it to the default.
-pub const CONNECTION_RULES_V1: &str = include_str!("../default/rustleaks-connections-v1.toml");
-
-/// SHA-256 of [`CONNECTION_RULES_V1`].
-pub const CONNECTION_RULES_V1_SHA256: &str =
-    include_str!("../default/rustleaks-connections-v1.sha256");
-
-/// An explicitly enabled annotation extension.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[non_exhaustive]
-pub enum NativeExtension {
-    /// Historical GitHub classic PAT format assessment; see the validator's
-    /// documented checksum-specification limitation. Never suppresses findings.
-    GithubClassicPatV1,
-}
-
-/// The built-in rule files, in composition order, that [`ConfigLoader`] adds
-/// to the default rules.
-pub(crate) const BUILTIN_PACKS: [(&str, &str); 3] = [
-    ("rustleaks-extra-v1", EXTRA_RULES_V1),
-    ("rustleaks-providers-v1", PROVIDER_RULES_V1),
-    ("rustleaks-connections-v1", CONNECTION_RULES_V1),
-];
-
-/// Exact policy identity with configuration bytes omitted from diagnostics.
+/// Compiles the built-in rules: [`DEFAULT_CONFIG`] and every built-in rule
+/// file.
 ///
-/// Identity includes the policy and crate versions, the SHA-256 of
-/// [`DEFAULT_CONFIG`], the extension selection, and each pack ID with its
-/// exact TOML bytes, in order.
-/// Equal identities imply equal configuration inputs, not equal source input,
-/// scan options, budgets, or runtime results. Byte formatting changes produce
-/// a different identity deliberately. This type does not serialize implicitly:
-/// configurations can contain sensitive literals.
-#[derive(Clone, Eq, PartialEq)]
-pub struct NativePolicyIdentity {
-    exact: Arc<[u8]>,
-    builtin_review_reference: Option<Arc<str>>,
+/// The built-in rule text is fixed at compile time, and
+/// `builtin_rules_pass_full_pattern_checks` compiles exactly this
+/// composition with the full pattern check, so this cannot fail at run time.
+pub(crate) fn compile_builtin_rules() -> CompiledConfig {
+    compile_with(&BUILTIN_RULE_FILES, PatternCheck::BuiltIn).expect("built-in rules compile")
 }
 
-impl fmt::Debug for NativePolicyIdentity {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("NativePolicyIdentity")
-            .field("policy_version", &NATIVE_POLICY_VERSION)
-            .field("encoded_bytes", &self.exact.len())
-            .finish_non_exhaustive()
-    }
-}
-
-impl NativePolicyIdentity {
-    /// Returns a reference to a built-in composition, with the SHA-256 of each
-    /// rule file and the enabled extensions. It holds no rule text.
-    ///
-    /// Present for the default rules alone, and for any subset and order of
-    /// the unchanged built-in rule files `rustleaks-extra-v1`,
-    /// `rustleaks-providers-v1` and `rustleaks-connections-v1`. Custom packs
-    /// return `None` and require a caller-owned fingerprint bound to exact
-    /// identity.
-    #[must_use]
-    pub fn builtin_review_reference(&self) -> Option<&str> {
-        self.builtin_review_reference.as_deref()
-    }
-
-    /// Returns the identity as bytes, for the caller to store or hash.
-    /// Keep them under access control.
-    ///
-    /// This contains complete pack configuration, potentially sensitive
-    /// literals. Never publish it as a supposedly secret-free diagnostic.
-    /// Comparing these bytes across scans is equivalent to identity equality.
-    #[must_use]
-    pub fn sensitive_exact_bytes(&self) -> &[u8] {
-        &self.exact
-    }
-}
-
-/// A composition of the rules in [`DEFAULT_CONFIG`] and the packs that you
-/// add.
-#[derive(Clone, Default)]
-pub struct NativePolicy {
-    packs: Vec<(String, String)>,
-    // The validation result of each entry in `packs`, in the same order, so
-    // that `compile` does not parse and validate each pack a second time.
-    validated: Vec<Arc<ValidatedPack>>,
-    github_classic: bool,
-}
-
-impl fmt::Debug for NativePolicy {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("NativePolicy")
-            .field("pack_count", &self.packs.len())
-            .field("github_classic", &self.github_classic)
-            .finish_non_exhaustive()
-    }
-}
-
-impl NativePolicy {
-    /// Maximum explicitly appended packs.
-    pub const MAX_PACKS: usize = 32;
-    /// Maximum aggregate TOML source bytes across appended packs.
-    pub const MAX_PACK_BYTES: usize = 1_048_576;
-    /// Maximum aggregate native rules across appended packs.
-    pub const MAX_NATIVE_RULES: usize = 1_024;
-
-    /// Starts a policy with the rules in [`DEFAULT_CONFIG`] only.
-    ///
-    /// Add [`EXTRA_RULES_V1`], [`PROVIDER_RULES_V1`] and
-    /// [`CONNECTION_RULES_V1`], in that order, with [`Self::with_pack`] to
-    /// use the same rules as [`ConfigLoader::load_default`].
-    #[must_use]
-    pub fn builder() -> Self {
-        Self::default()
-    }
-
-    /// Appends a named, versioned rules pack through native TOML semantics.
-    ///
-    /// Scalar `entropy` works as in [`ConfigLoader`]. A native byte predicate uses
-    /// `entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }`.
-    /// The comparator is `lt` or `le`, and the finite threshold is in `0..=8`.
-    /// A structured entropy value requires this loader; [`ConfigLoader`]
-    /// rejects it instead of silently dropping the predicate.
-    ///
-    /// A typed `regex = { dialect = "bytes-v1", pattern = "..." }` opts into
-    /// raw-byte content matching with Unicode disabled by default. String
-    /// patterns retain Go semantics. Byte rules and `buffer-v1` relations use
-    /// original keyword classification and each decoded segment's own buffer.
-    ///
-    /// A rule-level `predicate` table selects `base64url-segment-go-regex-v1`
-    /// or `vercel-cl100k-ratio-v1`. These bounded secret predicates require a
-    /// nonempty typed `bytes-v1` regex, preserving ordinary-loader rejection.
-    /// They run after entropy and before finding admission and allowlists.
-    ///
-    /// IDs are 1 to 96 ASCII letters, digits, dots, underscores or hyphens.
-    /// Give a custom pack a new ID when its meaning changes; the built-in
-    /// rule files keep their IDs.
-    /// Exact bytes also participate in identity, so reusing an ID cannot hide
-    /// a configuration change. Native rule IDs start with `rustleaks.`.
-    /// Extension directives, global allowlists and advisory minimum versions
-    /// are rejected. Unknown fields and case-colliding aliases are rejected
-    /// before the [`ConfigLoader`] parser can discard or overwrite them.
-    /// Rule-local allowlists and composites remain supported.
-    ///
-    /// A top-level `[[overlaps]]` entry with `keep` and `drop` rule IDs, and
-    /// an optional `description`, names two rules that can report the same
-    /// secret. When both report the same file, commit, secret and exact
-    /// secret range, only the `keep` finding is reported. One of the two rules
-    /// must be in this pack. [`Self::build`] checks that both exist and report
-    /// findings, that no pair repeats, and that no rule is both kept and
-    /// dropped.
-    ///
-    /// # Errors
-    ///
-    /// Returns a structured error for invalid IDs, duplicate packs, limits,
-    /// unsupported composition directives, or malformed TOML. Rule collisions
-    /// and executable pattern errors are also checked by [`Self::build`].
-    pub fn with_pack(mut self, id: &str, contents: &str) -> Result<Self, NativePolicyError> {
-        if !valid_identifier(id) {
-            return Err(NativePolicyError::InvalidPackId);
-        }
-        if self.packs.iter().any(|(existing, _)| existing == id) {
-            return Err(NativePolicyError::DuplicatePackId);
-        }
-        if self.packs.len() == Self::MAX_PACKS
-            || contents.len() > Self::MAX_PACK_BYTES
-            || self.packs.iter().map(|(_, text)| text.len()).sum::<usize>()
-                > Self::MAX_PACK_BYTES - contents.len()
-        {
-            return Err(NativePolicyError::LimitExceeded);
-        }
-        let validated = validate_pack(contents)?;
-        self.packs.push((id.to_owned(), contents.to_owned()));
-        self.validated.push(Arc::new(validated));
-        Ok(self)
-    }
-
-    /// Enables an allowlisted annotation extension in the policy identity.
-    ///
-    /// Annotation work also requires a nonzero per-scan explanation limit.
-    #[must_use]
-    pub const fn with_extension(mut self, extension: NativeExtension) -> Self {
-        match extension {
-            NativeExtension::GithubClassicPatV1 => self.github_classic = true,
-        }
-        self
-    }
-
-    /// Compiles the immutable composed engine without I/O or downloads.
-    ///
-    /// # Errors
-    ///
-    /// Returns errors for collisions, resource ceilings, unsupported pack
-    /// directives or existing loader/engine compilation failures.
-    pub fn build(self) -> Result<NativeEngine, NativePolicyError> {
-        let github_classic = self.github_classic;
-        let (config, identity) = self.compile()?;
-        Ok(NativeEngine {
-            engine: Engine::builder(config).build()?,
-            identity,
-            github_classic,
-        })
-    }
-
-    /// Compiles detection policy and exact identity without building an engine.
-    ///
-    /// Native predicates remain attached to the compiled rules, including after
-    /// cloning or selection. Engines built from this config enforce detection
-    /// policy but omit the native envelope and annotation extensions. Identity
-    /// describes the full composition; callers must also bind selected rule IDs
-    /// and scan options when using a projection.
-    ///
-    /// # Errors
-    ///
-    /// Returns errors for collisions, resource ceilings, unsupported pack
-    /// directives or configuration compilation failures.
-    pub fn compile(self) -> Result<(CompiledConfig, NativePolicyIdentity), NativePolicyError> {
-        self.compile_with(false)
-    }
-
-    // `force_full_check` is for the test that checks the built-in patterns in
-    // full.
-    #[allow(clippy::too_many_lines)] // Pack composition, collision checks and identity binding share one ordered flow.
-    fn compile_with(
-        self,
-        force_full_check: bool,
-    ) -> Result<(CompiledConfig, NativePolicyIdentity), NativePolicyError> {
-        let loader = ConfigLoader::new();
-        let mut raw = loader.parse_toml(DEFAULT_CONFIG, None)?;
-        let mut ids = raw
-            .rules
-            .iter()
-            .map(|rule| rule.id.clone())
-            .collect::<BTreeSet<_>>();
-        let mut native_count = 0usize;
-        let mut native_entropy = BTreeMap::new();
-        let mut native_predicates = BTreeMap::new();
-        let mut native_required = BTreeMap::new();
-        let mut native_bytes = BTreeSet::new();
-        let mut overlaps = Vec::new();
-        let builtin_review_reference = builtin_pack_reference(&self.packs).map(|packs| Arc::<str>::from(format!(
-            "{NATIVE_POLICY_VERSION}|core:{}|default-sha256:{DEFAULT_CONFIG_SHA256}|{packs}|github-classic-pat-v1:{}",
-            env!("CARGO_PKG_VERSION"), self.github_classic,
-        )));
-        let mut identity = Vec::new();
-        for component in [
-            NATIVE_POLICY_VERSION,
-            env!("CARGO_PKG_VERSION"),
-            DEFAULT_CONFIG_SHA256,
-        ] {
-            frame(&mut identity, component.as_bytes());
-        }
-        frame(
-            &mut identity,
-            if self.github_classic {
-                b"github-classic-pat-v1"
-            } else {
-                b""
-            },
-        );
-        for ((id, contents), pack) in self.packs.into_iter().zip(self.validated) {
-            let pack = Arc::unwrap_or_clone(pack);
-            native_count += pack.raw.rules.len();
-            if native_count > Self::MAX_NATIVE_RULES {
-                return Err(NativePolicyError::LimitExceeded);
-            }
-            for rule in &pack.raw.rules {
-                if !ids.insert(rule.id.clone()) {
-                    return Err(NativePolicyError::RuleCollision);
-                }
-            }
-            frame(&mut identity, id.as_bytes());
-            frame(&mut identity, contents.as_bytes());
-            native_entropy.extend(pack.native_entropy);
-            native_predicates.extend(pack.native_predicates);
-            native_required.extend(pack.native_required);
-            native_bytes.extend(pack.native_bytes);
-            overlaps.extend(pack.overlaps);
-            raw.rules.extend(pack.raw.rules);
-        }
-        // Classify original keywords before `ConfigLoader` compilation applies
-        // Go lowercase. A Unicode keyword can lowercase to ASCII (for example
-        // Kelvin sign), so its original category cannot be recovered later.
-        let mut keyword_rules = native_bytes.clone();
-        for (id, required) in &native_required {
-            keyword_rules.insert(id.clone());
-            keyword_rules.extend(required.edges.iter().map(|edge| edge.id.clone()));
-        }
-        let mut native_keywords = BTreeMap::new();
-        for rule in &raw.rules {
-            if keyword_rules.contains(&rule.id) {
-                native_keywords.insert(
-                    rule.id.clone(),
-                    rule.keywords
-                        .iter()
-                        .map(|keyword| NativeKeyword::new(keyword))
-                        .collect(),
-                );
-            }
-        }
-        // Only the embedded default rules with exact built-in packs skip the
-        // temporary load-time NFA; custom packs get the full check.
-        let check = if builtin_review_reference.is_some() && !force_full_check {
-            PatternCheck::BuiltIn
-        } else {
-            PatternCheck::Full
-        };
-        let mut config = loader.compile_native(raw, &native_bytes, check)?;
-        for (id, keywords) in native_keywords {
-            if let Some(rule) = config.rules.get_mut(&id) {
-                rule.native_keywords = Some(keywords);
-            }
-        }
-        for (id, predicate) in native_entropy {
-            let rule = config
-                .rules
-                .get_mut(&id)
-                .ok_or(NativePolicyError::InvalidNativeEntropy)?;
-            if rule.id != id || rule.entropy != 0.0 || rule.native_entropy.is_some() {
-                return Err(NativePolicyError::InvalidNativeEntropy);
-            }
-            rule.native_entropy = Some(predicate);
-        }
-        for (id, relations) in native_required {
-            let rule = config
-                .rules
-                .get_mut(&id)
-                .ok_or(NativePolicyError::InvalidNativeRequired)?;
-            rule.native_required = Some(relations);
-        }
-        for (id, predicate) in native_predicates {
-            let rule = config
-                .rules
-                .get_mut(&id)
-                .ok_or(NativePolicyError::invalid_predicate())?;
-            rule.native_predicate = Some(predicate);
-        }
-        attach_native_overlaps(&mut config, overlaps)?;
-        Ok((
-            config,
-            NativePolicyIdentity {
-                exact: identity.into(),
-                builtin_review_reference,
-            },
-        ))
-    }
-}
-
-fn builtin_pack_reference(packs: &[(String, String)]) -> Option<String> {
-    let mut extra = "none";
-    let mut providers = false;
-    let mut connections = false;
-    let mut order = Vec::new();
-    for (id, contents) in packs {
-        match (id.as_str(), contents.as_str()) {
-            ("rustleaks-extra-v1", bytes) if bytes == EXTRA_RULES_V1 => {
-                extra = EXTRA_RULES_V1_SHA256;
-                order.push("extra");
-            }
-            ("rustleaks-providers-v1", bytes) if bytes == PROVIDER_RULES_V1 => {
-                providers = true;
-                order.push("providers");
-            }
-            ("rustleaks-connections-v1", bytes) if bytes == CONNECTION_RULES_V1 => {
-                connections = true;
-                order.push("connections");
-            }
-            _ => return None,
-        }
-    }
-    // Each composition of the built-in rule files has its own reference. Do
-    // not change these strings: stored review records hold them.
-    Some(if connections {
-        format!(
-            "extra-sha256:{extra}|providers-sha256:{}|connections-sha256:{CONNECTION_RULES_V1_SHA256}|pack-order:{}",
-            if providers {
-                PROVIDER_RULES_V1_SHA256
-            } else {
-                "none"
-            },
-            order.join(",")
-        )
-    } else if providers {
-        format!(
-            "extra-sha256:{extra}|providers-sha256:{PROVIDER_RULES_V1_SHA256}|pack-order:{}",
-            order.join(",")
-        )
+/// Compiles [`DEFAULT_CONFIG`] followed by `files`, each the text of a rule
+/// file, in order.
+///
+/// Built-in rule text skips the temporary load-time NFA, as in
+/// [`compile_builtin_rules`]. Any other text gets the full pattern check.
+#[cfg(test)]
+pub(crate) fn compile_rule_files(files: &[&str]) -> Result<CompiledConfig, RuleFileError> {
+    let check = if files.iter().all(|file| BUILTIN_RULE_FILES.contains(file)) {
+        PatternCheck::BuiltIn
     } else {
-        format!("extra-sha256:{extra}")
-    })
+        PatternCheck::Full
+    };
+    compile_with(files, check)
 }
 
-fn frame(output: &mut Vec<u8>, bytes: &[u8]) {
-    // Inputs have explicit small ceilings; u64 framing is platform-independent.
-    output.extend_from_slice(&(bytes.len() as u64).to_be_bytes());
-    output.extend_from_slice(bytes);
+fn compile_with(files: &[&str], check: PatternCheck) -> Result<CompiledConfig, RuleFileError> {
+    let loader = ConfigLoader::new();
+    let mut raw = loader.parse_toml(DEFAULT_CONFIG, None)?;
+    let mut ids = raw
+        .rules
+        .iter()
+        .map(|rule| rule.id.clone())
+        .collect::<BTreeSet<_>>();
+    let mut native_entropy = BTreeMap::new();
+    let mut native_predicates = BTreeMap::new();
+    let mut native_required = BTreeMap::new();
+    let mut native_bytes = BTreeSet::new();
+    let mut overlaps = Vec::new();
+    for contents in files {
+        let file = validate_rule_file(contents)?;
+        for rule in &file.raw.rules {
+            if !ids.insert(rule.id.clone()) {
+                return Err(RuleFileError::RuleCollision);
+            }
+        }
+        native_entropy.extend(file.native_entropy);
+        native_predicates.extend(file.native_predicates);
+        native_required.extend(file.native_required);
+        native_bytes.extend(file.native_bytes);
+        overlaps.extend(file.overlaps);
+        raw.rules.extend(file.raw.rules);
+    }
+    // Classify original keywords before `ConfigLoader` compilation applies
+    // Go lowercase. A Unicode keyword can lowercase to ASCII (for example
+    // Kelvin sign), so its original category cannot be recovered later.
+    let mut keyword_rules = native_bytes.clone();
+    for (id, required) in &native_required {
+        keyword_rules.insert(id.clone());
+        keyword_rules.extend(required.edges.iter().map(|edge| edge.id.clone()));
+    }
+    let mut native_keywords = BTreeMap::new();
+    for rule in &raw.rules {
+        if keyword_rules.contains(&rule.id) {
+            native_keywords.insert(
+                rule.id.clone(),
+                rule.keywords
+                    .iter()
+                    .map(|keyword| NativeKeyword::new(keyword))
+                    .collect(),
+            );
+        }
+    }
+    let mut config = loader.compile_native(raw, &native_bytes, check)?;
+    for (id, keywords) in native_keywords {
+        if let Some(rule) = config.rules.get_mut(&id) {
+            rule.native_keywords = Some(keywords);
+        }
+    }
+    for (id, predicate) in native_entropy {
+        let rule = config
+            .rules
+            .get_mut(&id)
+            .ok_or(RuleFileError::InvalidNativeEntropy)?;
+        if rule.id != id || rule.entropy != 0.0 || rule.native_entropy.is_some() {
+            return Err(RuleFileError::InvalidNativeEntropy);
+        }
+        rule.native_entropy = Some(predicate);
+    }
+    for (id, relations) in native_required {
+        let rule = config
+            .rules
+            .get_mut(&id)
+            .ok_or(RuleFileError::InvalidNativeRequired)?;
+        rule.native_required = Some(relations);
+    }
+    for (id, predicate) in native_predicates {
+        let rule = config
+            .rules
+            .get_mut(&id)
+            .ok_or(RuleFileError::invalid_predicate())?;
+        rule.native_predicate = Some(predicate);
+    }
+    attach_native_overlaps(&mut config, overlaps)?;
+    Ok(config)
 }
 
 fn valid_identifier(id: &str) -> bool {
@@ -472,8 +142,7 @@ fn valid_identifier(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
 }
 
-#[derive(Clone)]
-struct ValidatedPack {
+struct ValidatedRuleFile {
     raw: RawConfig,
     native_entropy: BTreeMap<String, NativeEntropy>,
     native_predicates: BTreeMap<String, predicate::NativePredicate>,
@@ -482,15 +151,15 @@ struct ValidatedPack {
     overlaps: Vec<NativeOverlap>,
 }
 
-fn validate_pack(contents: &str) -> Result<ValidatedPack, NativePolicyError> {
+fn validate_rule_file(contents: &str) -> Result<ValidatedRuleFile, RuleFileError> {
     let mut value =
         toml::from_str::<toml::Value>(contents).map_err(|source| ConfigError::Parse {
             at: String::new(),
-            source,
+            source: TomlError::new(source, Some(contents)),
         })?;
     validate_pack_table(&value, PackTable::Config)?;
-    // These private transforms retain native metadata outside the
-    // `ConfigLoader` raw structs. Exact caller-supplied bytes remain in policy identity.
+    // These transforms keep the rule file fields outside the `ConfigLoader`
+    // raw structs.
     let predicates = extract_native_entropy(&mut value)?;
     let relations = extract_native_required(&mut value)?;
     let structural = predicate::extract(&mut value)?;
@@ -500,24 +169,21 @@ fn validate_pack(contents: &str) -> Result<ValidatedPack, NativePolicyError> {
     // and parsing that text would give the same value.
     let raw = ConfigLoader::parse_value(value, None)?;
     if raw.rules.len() != predicates.len() {
-        return Err(NativePolicyError::InvalidPackStructure);
+        return Err(RuleFileError::InvalidPackStructure);
     }
     if raw.extend != ConfigExtension::default()
         || raw.allowlist.is_some()
         || !raw.allowlists.is_empty()
         || !raw.min_version.is_empty()
     {
-        return Err(NativePolicyError::UnsupportedPackDirective);
-    }
-    if raw.rules.len() > NativePolicy::MAX_NATIVE_RULES {
-        return Err(NativePolicyError::LimitExceeded);
+        return Err(RuleFileError::UnsupportedPackDirective);
     }
     for rule in &raw.rules {
         if !rule.id.starts_with("rustleaks.")
             || rule.id.len() == "rustleaks.".len()
             || !valid_identifier(&rule.id)
         {
-            return Err(NativePolicyError::InvalidRuleId);
+            return Err(RuleFileError::InvalidRuleId);
         }
     }
     let native_bytes = raw
@@ -531,10 +197,10 @@ fn validate_pack(contents: &str) -> Result<ValidatedPack, NativePolicyError> {
     for (rule, predicate) in raw.rules.iter().zip(predicates) {
         if let Some(predicate) = predicate {
             if rule.regex.is_empty() && !native_bytes.contains(&rule.id) {
-                return Err(NativePolicyError::InvalidNativeEntropy);
+                return Err(RuleFileError::InvalidNativeEntropy);
             }
             if native_entropy.insert(rule.id.clone(), predicate).is_some() {
-                return Err(NativePolicyError::RuleCollision);
+                return Err(RuleFileError::RuleCollision);
             }
         }
     }
@@ -542,10 +208,10 @@ fn validate_pack(contents: &str) -> Result<ValidatedPack, NativePolicyError> {
     for (rule, relations) in raw.rules.iter().zip(relations) {
         if let Some(relations) = relations {
             if rule.regex.is_empty() && !native_bytes.contains(&rule.id) {
-                return Err(NativePolicyError::InvalidNativeRequired);
+                return Err(RuleFileError::InvalidNativeRequired);
             }
             if native_required.insert(rule.id.clone(), relations).is_some() {
-                return Err(NativePolicyError::RuleCollision);
+                return Err(RuleFileError::RuleCollision);
             }
         }
     }
@@ -556,7 +222,7 @@ fn validate_pack(contents: &str) -> Result<ValidatedPack, NativePolicyError> {
                 .insert(rule.id.clone(), predicate)
                 .is_some()
         {
-            return Err(NativePolicyError::RuleCollision);
+            return Err(RuleFileError::RuleCollision);
         }
     }
     let overlaps = overlaps.unwrap_or_default();
@@ -570,10 +236,10 @@ fn validate_pack(contents: &str) -> Result<ValidatedPack, NativePolicyError> {
         if !(own.contains(overlap.keep.as_str()) || own.contains(overlap.drop.as_str()))
             || !pairs.insert((overlap.keep.as_str(), overlap.drop.as_str()))
         {
-            return Err(NativePolicyError::InvalidNativeOverlap);
+            return Err(RuleFileError::InvalidNativeOverlap);
         }
     }
-    Ok(ValidatedPack {
+    Ok(ValidatedRuleFile {
         raw,
         native_entropy,
         native_predicates,
@@ -596,15 +262,15 @@ enum PackTable {
     Extension,
 }
 
-fn validate_pack_table(value: &toml::Value, scope: PackTable) -> Result<(), NativePolicyError> {
+fn validate_pack_table(value: &toml::Value, scope: PackTable) -> Result<(), RuleFileError> {
     let table = value
         .as_table()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
+        .ok_or(RuleFileError::InvalidPackStructure)?;
     let mut names = BTreeSet::new();
     for (key, value) in table {
         let key = key.to_ascii_lowercase();
         if !names.insert(key.clone()) {
-            return Err(NativePolicyError::AmbiguousPackField);
+            return Err(RuleFileError::AmbiguousPackField);
         }
         match (scope, key.as_str()) {
             (PackTable::Rule, "regex") if value.is_table() => {
@@ -639,13 +305,13 @@ fn validate_pack_table(value: &toml::Value, scope: PackTable) -> Result<(), Nati
                 parse_native_required(value)?;
             }
             (PackTable::Rule, "required") => validate_pack_tables(value, PackTable::Required)?,
-            _ => return Err(NativePolicyError::UnknownPackField),
+            _ => return Err(RuleFileError::UnknownPackField),
         }
     }
     Ok(())
 }
 
-fn validate_pack_tables(value: &toml::Value, scope: PackTable) -> Result<(), NativePolicyError> {
+fn validate_pack_tables(value: &toml::Value, scope: PackTable) -> Result<(), RuleFileError> {
     if let toml::Value::Array(values) = value {
         for value in values {
             validate_pack_table(value, scope)?;
@@ -685,37 +351,37 @@ impl NativeKeyword {
     }
 }
 
-fn parse_native_regex(value: &toml::Value) -> Result<&str, NativePolicyError> {
+fn parse_native_regex(value: &toml::Value) -> Result<&str, RuleFileError> {
     let fields = native_fields(value, &["dialect", "pattern"])?;
     if fields.get("dialect").and_then(|value| value.as_str()) != Some("bytes-v1") {
-        return Err(NativePolicyError::InvalidNativeRegex);
+        return Err(RuleFileError::InvalidNativeRegex);
     }
     fields
         .get("pattern")
         .and_then(|value| value.as_str())
-        .ok_or(NativePolicyError::InvalidNativeRegex)
+        .ok_or(RuleFileError::InvalidNativeRegex)
 }
 
-/// Calls `rule` on each rule table of a pack, in order: each entry of a
-/// `rules` array, or a single `rules` table. A pack without `rules`, or with
+/// Calls `rule` on each rule table of a rule file, in order: each entry of a
+/// `rules` array, or a single `rules` table. A rule file without `rules`, or with
 /// an empty `rules` table, has no rules.
 ///
-/// Returns `InvalidPackStructure` when the pack or a rule is not a table,
+/// Returns `InvalidPackStructure` when the rule file or a rule is not a table,
 /// or the first error from `rule`.
 fn map_pack_rules<T>(
     value: &mut toml::Value,
-    mut rule: impl FnMut(&mut toml::Table) -> Result<T, NativePolicyError>,
-) -> Result<Vec<T>, NativePolicyError> {
+    mut rule: impl FnMut(&mut toml::Table) -> Result<T, RuleFileError>,
+) -> Result<Vec<T>, RuleFileError> {
     let mut apply = |value: &mut toml::Value| {
         rule(
             value
                 .as_table_mut()
-                .ok_or(NativePolicyError::InvalidPackStructure)?,
+                .ok_or(RuleFileError::InvalidPackStructure)?,
         )
     };
     let table = value
         .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
+        .ok_or(RuleFileError::InvalidPackStructure)?;
     match field_mut(table, "rules") {
         None => Ok(Vec::new()),
         Some(toml::Value::Array(rules)) => rules.iter_mut().map(apply).collect(),
@@ -733,7 +399,7 @@ fn field_mut<'a>(table: &'a mut toml::Table, name: &str) -> Option<&'a mut toml:
         .map(|(_, value)| value)
 }
 
-fn extract_native_regexes(value: &mut toml::Value) -> Result<Vec<bool>, NativePolicyError> {
+fn extract_native_regexes(value: &mut toml::Value) -> Result<Vec<bool>, RuleFileError> {
     map_pack_rules(value, |table| {
         let Some(regex) = field_mut(table, "regex") else {
             return Ok(false);
@@ -771,18 +437,18 @@ pub(crate) enum NativeRelation {
 fn native_fields<'a>(
     value: &'a toml::Value,
     permitted: &[&str],
-) -> Result<BTreeMap<String, &'a toml::Value>, NativePolicyError> {
+) -> Result<BTreeMap<String, &'a toml::Value>, RuleFileError> {
     let table = value
         .as_table()
-        .ok_or(NativePolicyError::InvalidNativeRequired)?;
+        .ok_or(RuleFileError::InvalidNativeRequired)?;
     let mut fields = BTreeMap::new();
     for (key, value) in table {
         let key = key.to_ascii_lowercase();
         if !permitted.contains(&key.as_str()) {
-            return Err(NativePolicyError::UnknownPackField);
+            return Err(RuleFileError::UnknownPackField);
         }
         if fields.insert(key, value).is_some() {
-            return Err(NativePolicyError::AmbiguousPackField);
+            return Err(RuleFileError::AmbiguousPackField);
         }
     }
     Ok(fields)
@@ -796,16 +462,16 @@ fn native_required_table(value: &toml::Value) -> bool {
     })
 }
 
-fn parse_native_required(value: &toml::Value) -> Result<NativeRequired, NativePolicyError> {
+fn parse_native_required(value: &toml::Value) -> Result<NativeRequired, RuleFileError> {
     let fields = native_fields(value, &["contract", "edges"])?;
     if fields.get("contract").and_then(|value| value.as_str()) != Some("buffer-v1") {
-        return Err(NativePolicyError::InvalidNativeRequired);
+        return Err(RuleFileError::InvalidNativeRequired);
     }
     let edges = fields
         .get("edges")
         .and_then(|value| value.as_array())
         .filter(|edges| !edges.is_empty())
-        .ok_or(NativePolicyError::InvalidNativeRequired)?;
+        .ok_or(RuleFileError::InvalidNativeRequired)?;
     let mut ids = BTreeSet::new();
     let mut compiled = Vec::new();
     for edge in edges {
@@ -814,9 +480,9 @@ fn parse_native_required(value: &toml::Value) -> Result<NativeRequired, NativePo
             .get("id")
             .and_then(|value| value.as_str())
             .filter(|id| !id.is_empty())
-            .ok_or(NativePolicyError::InvalidNativeRequired)?;
+            .ok_or(RuleFileError::InvalidNativeRequired)?;
         if !ids.insert(id) {
-            return Err(NativePolicyError::InvalidNativeRequired);
+            return Err(RuleFileError::InvalidNativeRequired);
         }
         let relation = match fields.get("relation").and_then(|value| value.as_str()) {
             Some("same-candidate") if !fields.contains_key("window") => {
@@ -826,7 +492,7 @@ fn parse_native_required(value: &toml::Value) -> Result<NativeRequired, NativePo
                 let window = fields
                     .get("window")
                     .and_then(|value| value.as_str())
-                    .ok_or(NativePolicyError::InvalidNativeRequired)?;
+                    .ok_or(RuleFileError::InvalidNativeRequired)?;
                 let expansion = if window == "0" {
                     None
                 } else {
@@ -837,18 +503,18 @@ fn parse_native_required(value: &toml::Value) -> Result<NativeRequired, NativePo
                                 && !digits.starts_with('0')
                                 && digits.bytes().all(|byte| byte.is_ascii_digit())
                         })
-                        .ok_or(NativePolicyError::InvalidNativeRequired)?;
+                        .ok_or(RuleFileError::InvalidNativeRequired)?;
                     Some(
                         digits
                             .parse::<usize>()
                             .ok()
                             .and_then(|lines| lines.checked_sub(1))
-                            .ok_or(NativePolicyError::InvalidNativeRequired)?,
+                            .ok_or(RuleFileError::InvalidNativeRequired)?,
                     )
                 };
                 NativeRelation::FullMatchWindow(expansion)
             }
-            _ => return Err(NativePolicyError::InvalidNativeRequired),
+            _ => return Err(RuleFileError::InvalidNativeRequired),
         };
         compiled.push(NativeRequiredEdge {
             id: id.to_owned(),
@@ -860,13 +526,11 @@ fn parse_native_required(value: &toml::Value) -> Result<NativeRequired, NativePo
 
 fn extract_native_required(
     value: &mut toml::Value,
-) -> Result<Vec<Option<NativeRequired>>, NativePolicyError> {
+) -> Result<Vec<Option<NativeRequired>>, RuleFileError> {
     map_pack_rules(value, extract_rule_required)
 }
 
-fn extract_rule_required(
-    table: &mut toml::Table,
-) -> Result<Option<NativeRequired>, NativePolicyError> {
+fn extract_rule_required(table: &mut toml::Table) -> Result<Option<NativeRequired>, RuleFileError> {
     let Some(required) = field_mut(table, "required") else {
         return Ok(None);
     };
@@ -896,14 +560,14 @@ struct NativeOverlap {
     drop: String,
 }
 
-/// Removes the top-level `overlaps` array from a pack and parses it. Returns
-/// `None` when the pack has no such key.
+/// Removes the top-level `overlaps` array from a rule file and parses it.
+/// Returns `None` when the rule file has no such key.
 fn extract_native_overlaps(
     value: &mut toml::Value,
-) -> Result<Option<Vec<NativeOverlap>>, NativePolicyError> {
+) -> Result<Option<Vec<NativeOverlap>>, RuleFileError> {
     let table = value
         .as_table_mut()
-        .ok_or(NativePolicyError::InvalidPackStructure)?;
+        .ok_or(RuleFileError::InvalidPackStructure)?;
     let Some(key) = table
         .keys()
         .find(|key| key.eq_ignore_ascii_case("overlaps"))
@@ -912,7 +576,7 @@ fn extract_native_overlaps(
         return Ok(None);
     };
     let Some(toml::Value::Array(entries)) = table.remove(&key) else {
-        return Err(NativePolicyError::InvalidNativeOverlap);
+        return Err(RuleFileError::InvalidNativeOverlap);
     };
     entries
         .iter()
@@ -921,10 +585,10 @@ fn extract_native_overlaps(
         .map(Some)
 }
 
-fn parse_native_overlap(value: &toml::Value) -> Result<NativeOverlap, NativePolicyError> {
+fn parse_native_overlap(value: &toml::Value) -> Result<NativeOverlap, RuleFileError> {
     let table = value
         .as_table()
-        .ok_or(NativePolicyError::InvalidNativeOverlap)?;
+        .ok_or(RuleFileError::InvalidNativeOverlap)?;
     let mut names = BTreeSet::new();
     let mut keep = None;
     let mut drop = None;
@@ -935,16 +599,12 @@ fn parse_native_overlap(value: &toml::Value) -> Result<NativeOverlap, NativePoli
             "keep" => &mut keep,
             "drop" => &mut drop,
             "description" => &mut description,
-            _ => return Err(NativePolicyError::UnknownPackField),
+            _ => return Err(RuleFileError::UnknownPackField),
         };
         if !names.insert(key) {
-            return Err(NativePolicyError::AmbiguousPackField);
+            return Err(RuleFileError::AmbiguousPackField);
         }
-        *slot = Some(
-            value
-                .as_str()
-                .ok_or(NativePolicyError::InvalidNativeOverlap)?,
-        );
+        *slot = Some(value.as_str().ok_or(RuleFileError::InvalidNativeOverlap)?);
     }
     match (keep, drop) {
         (Some(keep), Some(drop))
@@ -958,7 +618,7 @@ fn parse_native_overlap(value: &toml::Value) -> Result<NativeOverlap, NativePoli
                 drop: drop.to_owned(),
             })
         }
-        _ => Err(NativePolicyError::InvalidNativeOverlap),
+        _ => Err(RuleFileError::InvalidNativeOverlap),
     }
 }
 
@@ -968,11 +628,11 @@ fn parse_native_overlap(value: &toml::Value) -> Result<NativeOverlap, NativePoli
 fn attach_native_overlaps(
     config: &mut CompiledConfig,
     overlaps: Vec<NativeOverlap>,
-) -> Result<(), NativePolicyError> {
+) -> Result<(), RuleFileError> {
     let mut pairs = BTreeSet::new();
     for overlap in &overlaps {
         if !pairs.insert((overlap.keep.as_str(), overlap.drop.as_str())) {
-            return Err(NativePolicyError::InvalidNativeOverlap);
+            return Err(RuleFileError::InvalidNativeOverlap);
         }
     }
     let kept = overlaps
@@ -985,7 +645,7 @@ fn attach_native_overlaps(
             || !reports(&overlap.keep)
             || !reports(&overlap.drop)
         {
-            return Err(NativePolicyError::InvalidNativeOverlap);
+            return Err(RuleFileError::InvalidNativeOverlap);
         }
     }
     for overlap in overlaps {
@@ -1053,55 +713,53 @@ impl NativeEntropy {
     }
 }
 
-fn parse_native_entropy(value: &toml::Value) -> Result<NativeEntropy, NativePolicyError> {
+fn parse_native_entropy(value: &toml::Value) -> Result<NativeEntropy, RuleFileError> {
     let table = value
         .as_table()
-        .ok_or(NativePolicyError::InvalidNativeEntropy)?;
+        .ok_or(RuleFileError::InvalidNativeEntropy)?;
     let mut names = BTreeSet::new();
     for key in table.keys() {
         if !names.insert(key.to_ascii_lowercase()) {
-            return Err(NativePolicyError::AmbiguousPackField);
+            return Err(RuleFileError::AmbiguousPackField);
         }
     }
     if table
         .keys()
         .any(|key| !matches!(key.as_str(), "algorithm" | "reject" | "threshold"))
     {
-        return Err(NativePolicyError::InvalidNativeEntropy);
+        return Err(RuleFileError::InvalidNativeEntropy);
     }
     if table.len() != 3
         || table.get("algorithm").and_then(toml::Value::as_str) != Some("byte-shannon-f64-v1")
     {
-        return Err(NativePolicyError::InvalidNativeEntropy);
+        return Err(RuleFileError::InvalidNativeEntropy);
     }
     let reject = match table.get("reject").and_then(toml::Value::as_str) {
         Some("lt") => EntropyRejection::Less,
         Some("le") => EntropyRejection::LessOrEqual,
-        _ => return Err(NativePolicyError::InvalidNativeEntropy),
+        _ => return Err(RuleFileError::InvalidNativeEntropy),
     };
     let threshold = match table.get("threshold") {
         Some(toml::Value::Float(value)) => *value,
         // Byte entropy cannot exceed eight; range-check before converting.
         Some(toml::Value::Integer(value)) if (0..=8).contains(value) => {
-            f64::from(u8::try_from(*value).map_err(|_| NativePolicyError::InvalidNativeEntropy)?)
+            f64::from(u8::try_from(*value).map_err(|_| RuleFileError::InvalidNativeEntropy)?)
         }
-        _ => return Err(NativePolicyError::InvalidNativeEntropy),
+        _ => return Err(RuleFileError::InvalidNativeEntropy),
     };
     if !threshold.is_finite() || !(0.0..=8.0).contains(&threshold) {
-        return Err(NativePolicyError::InvalidNativeEntropy);
+        return Err(RuleFileError::InvalidNativeEntropy);
     }
     Ok(NativeEntropy { reject, threshold })
 }
 
 fn extract_native_entropy(
     value: &mut toml::Value,
-) -> Result<Vec<Option<NativeEntropy>>, NativePolicyError> {
+) -> Result<Vec<Option<NativeEntropy>>, RuleFileError> {
     map_pack_rules(value, extract_rule_entropy)
 }
 
-fn extract_rule_entropy(
-    table: &mut toml::Table,
-) -> Result<Option<NativeEntropy>, NativePolicyError> {
+fn extract_rule_entropy(table: &mut toml::Table) -> Result<Option<NativeEntropy>, RuleFileError> {
     let Some(entropy) = field_mut(table, "entropy") else {
         return Ok(None);
     };
@@ -1113,152 +771,44 @@ fn extract_rule_entropy(
     Ok(Some(predicate))
 }
 
-/// A composed engine and the identity of its rules and extensions.
-#[derive(Clone, Debug)]
-pub struct NativeEngine {
-    engine: Engine,
-    identity: NativePolicyIdentity,
-    github_classic: bool,
-}
-
-impl NativeEngine {
-    /// Returns the engine. Its scans record no explanations and give a plain
-    /// [`ScanOutcome`].
-    #[must_use]
-    pub const fn engine(&self) -> &Engine {
-        &self.engine
-    }
-
-    /// Returns the exact composition and extension identity.
-    #[must_use]
-    pub const fn identity(&self) -> &NativePolicyIdentity {
-        &self.identity
-    }
-
-    /// Scans like [`Engine::scan_fragment_controlled`] and also records
-    /// bounded explanations, kept separate from the findings.
-    #[must_use]
-    pub fn scan_fragment_controlled(
-        &self,
-        fragment: &Fragment,
-        options: &ScanOptions,
-        control: &ScanControl<'_>,
-        explanations: ExplanationOptions,
-    ) -> NativeScanOutcome {
-        let offline_annotations_enabled = self.github_classic && explanations.record_limit() != 0;
-        let (scan, explanations) = self.engine.scan_fragment_explained(
-            fragment,
-            options,
-            control,
-            explanations,
-            self.github_classic,
-        );
-        NativeScanOutcome {
-            scan,
-            identity: self.identity.clone(),
-            explanations,
-            options: *options,
-            budget: control.budget(),
-            offline_annotations_enabled,
-        }
-    }
-}
-
-/// A scan outcome together with the policy identity, options and
-/// explanations.
-#[derive(Clone, Debug)]
-pub struct NativeScanOutcome {
-    scan: ScanOutcome,
-    identity: NativePolicyIdentity,
-    explanations: ExplanationLog,
-    options: ScanOptions,
-    budget: ScanBudget,
-    offline_annotations_enabled: bool,
-}
-
-impl NativeScanOutcome {
-    /// Returns the actual detection options used for this scan. Review and
-    /// cache consumers must bind these as well as configuration identity.
-    #[must_use]
-    pub const fn options(&self) -> ScanOptions {
-        self.options
-    }
-
-    /// Returns the actual aggregate resource limits for this scan. Completion
-    /// and termination remain authoritative even when these limits are equal.
-    #[must_use]
-    pub const fn budget(&self) -> ScanBudget {
-        self.budget
-    }
-
-    /// Whether the selected policy and nonzero diagnostic budget enabled
-    /// offline annotations. This is not evidence that any candidate was checked;
-    /// inspect check events and diagnostic truncation for that evidence.
-    #[must_use]
-    pub const fn offline_annotations_enabled(&self) -> bool {
-        self.offline_annotations_enabled
-    }
-
-    /// Returns the scan outcome. Check completion or termination before use.
-    #[must_use]
-    pub const fn scan(&self) -> &ScanOutcome {
-        &self.scan
-    }
-
-    /// Returns the exact policy identity used for this scan.
-    #[must_use]
-    pub const fn identity(&self) -> &NativePolicyIdentity {
-        &self.identity
-    }
-
-    /// Returns the explanation log.
-    #[must_use]
-    pub const fn explanations(&self) -> &ExplanationLog {
-        &self.explanations
-    }
-}
-
-/// Structured native composition failure.
+/// Why a rule file does not compile.
+///
+/// Only the built-in rule files are compiled, and they compile, so these
+/// errors reach only rule authors and tests.
 #[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum NativePolicyError {
-    /// The pack ID is not within the bounded ASCII grammar.
-    #[error("invalid native pack identifier")]
-    InvalidPackId,
-    /// The requested pack ID already exists in this composition.
-    #[error("duplicate native pack identifier")]
-    DuplicatePackId,
-    /// A rule lacks the native namespace or bounded ASCII grammar.
+pub(crate) enum RuleFileError {
+    /// A rule lacks the `rustleaks.` namespace or the bounded ASCII grammar.
     #[error("invalid native rule identifier")]
     InvalidRuleId,
     /// Two definitions claim the same rule ID.
     #[error("native rule identifier collision")]
     RuleCollision,
-    /// A pack requests a directive that could change the default rules.
+    /// A rule file sets a directive that could change the default rules.
     #[error("unsupported native pack composition directive")]
     UnsupportedPackDirective,
-    /// A native table contains an unsupported field. The name and value are
-    /// deliberately omitted because caller-supplied configuration can be sensitive.
+    /// A table contains an unsupported field. The name and value are left
+    /// out, like configuration text in the other messages.
     #[error("unknown native pack field")]
     UnknownPackField,
-    /// Two field spellings collide under the loader's ASCII case normalization.
+    /// Two field spellings collide under the loader's ASCII case
+    /// normalization.
     #[error("ambiguous native pack field spelling")]
     AmbiguousPackField,
-    /// A native struct destination is not a named TOML table.
+    /// A struct destination is not a named TOML table.
     #[error("invalid native pack table structure")]
     InvalidPackStructure,
-    /// A native entropy predicate has invalid fields, values or a missing
-    /// content pattern. Configuration text is omitted from this diagnostic.
+    /// A byte entropy predicate has invalid fields, values or a missing
+    /// content pattern.
     #[error("invalid native entropy predicate")]
     InvalidNativeEntropy,
-    /// A typed native regex has invalid fields or an unknown dialect.
+    /// A typed regex has invalid fields or an unknown dialect.
     #[error("invalid native regex dialect")]
     InvalidNativeRegex,
-    /// A native required contract, relation or window is malformed.
+    /// A `buffer-v1` contract, relation or window is malformed.
     #[error("invalid native required relation")]
     InvalidNativeRequired,
-    /// A bounded native predicate has malformed or unsupported parameters,
-    /// or lacks the required nonempty typed byte regex.
+    /// A secret predicate has malformed or unsupported parameters, or lacks
+    /// the required nonempty typed byte regex.
     #[error("invalid native predicate")]
     InvalidNativePredicate {
         /// The regex error when the predicate's own regex did not compile,
@@ -1267,70 +817,19 @@ pub enum NativePolicyError {
         source: Option<Box<dyn std::error::Error + Send + Sync>>,
     },
     /// An `[[overlaps]]` entry is malformed, repeated, names no rule of its
-    /// pack, names a rule with `generic` in its ID, names a missing or
+    /// file, names a rule with `generic` in its ID, names a missing or
     /// non-reporting rule, or chains with another entry.
     #[error("invalid native rule overlap")]
     InvalidNativeOverlap,
-    /// A source-byte, pack-count or rule-count limit was exceeded.
-    #[error("native composition safety limit exceeded")]
-    LimitExceeded,
-    /// A configuration parse or compile error. Its message can include
-    /// configuration text supplied by the caller.
+    /// A configuration parse or compile error.
     #[error(transparent)]
     Config(#[from] ConfigError),
-    /// The engine could not build its keyword prefilter.
-    #[error(transparent)]
-    Engine(#[from] ScanError),
 }
 
-impl NativePolicyError {
+impl RuleFileError {
     /// An invalid predicate without a regex error.
     pub(crate) const fn invalid_predicate() -> Self {
         Self::InvalidNativePredicate { source: None }
-    }
-}
-
-#[cfg(test)]
-mod identity_regressions {
-    use super::{
-        EXTRA_RULES_V1, EXTRA_RULES_V1_SHA256, PROVIDER_RULES_V1, PROVIDER_RULES_V1_SHA256,
-        builtin_pack_reference,
-    };
-
-    #[test]
-    fn builtin_review_reference_strings_are_stable() {
-        let extra = ("rustleaks-extra-v1".to_owned(), EXTRA_RULES_V1.to_owned());
-        let providers = (
-            "rustleaks-providers-v1".to_owned(),
-            PROVIDER_RULES_V1.to_owned(),
-        );
-        for (packs, expected) in [
-            (vec![], "extra-sha256:none".to_owned()),
-            (
-                vec![extra.clone()],
-                format!("extra-sha256:{EXTRA_RULES_V1_SHA256}"),
-            ),
-            (
-                vec![providers.clone()],
-                format!(
-                    "extra-sha256:none|providers-sha256:{PROVIDER_RULES_V1_SHA256}|pack-order:providers"
-                ),
-            ),
-            (
-                vec![extra.clone(), providers.clone()],
-                format!(
-                    "extra-sha256:{EXTRA_RULES_V1_SHA256}|providers-sha256:{PROVIDER_RULES_V1_SHA256}|pack-order:extra,providers"
-                ),
-            ),
-            (
-                vec![providers, extra],
-                format!(
-                    "extra-sha256:{EXTRA_RULES_V1_SHA256}|providers-sha256:{PROVIDER_RULES_V1_SHA256}|pack-order:providers,extra"
-                ),
-            ),
-        ] {
-            assert_eq!(builtin_pack_reference(&packs), Some(expected));
-        }
     }
 }
 
@@ -1370,9 +869,10 @@ mod byte_entropy_arithmetic {
 #[cfg(test)]
 mod native_metadata_tests {
     use super::*;
+    use crate::Engine;
 
     #[test]
-    fn original_keywords_cover_cross_pack_and_base_helpers_after_selection() {
+    fn original_keywords_cover_helpers_of_other_files_and_the_base_after_selection() {
         let parent = "
 [[rules]]
 id='rustleaks.parent'
@@ -1384,13 +884,7 @@ edges=[{id='github-pat',relation='full-match-window',window='0'}, {id='rustleaks
 ";
         let helper =
             "[[rules]]\nid='rustleaks.helper'\nregex='(A)'\nkeywords=['', 'accesskey', 'İ']\n";
-        let (config, _) = NativePolicy::builder()
-            .with_pack("parent", parent)
-            .unwrap()
-            .with_pack("helper", helper)
-            .unwrap()
-            .compile()
-            .unwrap();
+        let config = compile_rule_files(&[parent, helper]).unwrap();
         let selected = config
             .clone()
             .select_rules(["rustleaks.parent", "github-pat", "rustleaks.helper"])
@@ -1488,6 +982,7 @@ edges=[{id='github-pat',relation='full-match-window',window='0'}, {id='rustleaks
 #[cfg(test)]
 mod builtin_pattern_checks {
     use super::*;
+    use crate::model::{Fragment, ScanOptions};
 
     // Built-in rule text skips the temporary load-time NFA. This runs the
     // full check on all of it, so the skip cannot hide a pattern over a limit.
@@ -1503,17 +998,9 @@ mod builtin_pattern_checks {
         assert_eq!(full_default.rules, default.rules);
         assert_eq!(full_default.allowlists, default.allowlists);
 
-        let mut policy = NativePolicy::builder();
-        for (id, contents) in BUILTIN_PACKS {
-            policy = policy.with_pack(id, contents).unwrap();
-        }
-        let (full, full_identity) = policy
-            .clone()
-            .compile_with(true)
-            .expect("built-in packs pass the full pattern check");
-        let (fast, fast_identity) = policy.compile().unwrap();
-        assert_eq!(full, fast);
-        assert_eq!(full_identity, fast_identity);
+        let full = compile_with(&BUILTIN_RULE_FILES, PatternCheck::Full)
+            .expect("built-in rule files pass the full pattern check");
+        assert_eq!(full, compile_builtin_rules());
     }
 
     // Ten `\pL{1000}` in a row parse, but exceed the PikeVM working-set limit.
@@ -1525,12 +1012,8 @@ mod builtin_pattern_checks {
     }
 
     #[test]
-    fn custom_packs_keep_the_full_pattern_check() {
-        let error = NativePolicy::builder()
-            .with_pack("custom-v1", &over_limit_rule("rustleaks.over-limit"))
-            .unwrap()
-            .compile()
-            .unwrap_err();
+    fn other_rule_files_keep_the_full_pattern_check() {
+        let error = compile_rule_files(&[&over_limit_rule("rustleaks.over-limit")]).unwrap_err();
         assert!(error.to_string().contains("working set"), "{error}");
     }
 
@@ -1550,11 +1033,7 @@ mod builtin_pattern_checks {
         let pack = "[[rules]]\nid = \"rustleaks.bytes-sample\"\n\
                     regex = { dialect = \"bytes-v1\", pattern = \"marker=([A-Z]{8})\" }\n\
                     keywords = [\"marker=\"]\n";
-        let (base, _) = NativePolicy::builder()
-            .with_pack("bytes-sample-v1", pack)
-            .unwrap()
-            .compile()
-            .unwrap();
+        let base = compile_rule_files(&[pack]).unwrap();
         assert!(
             base.rules["rustleaks.bytes-sample"]
                 .native_byte_matcher

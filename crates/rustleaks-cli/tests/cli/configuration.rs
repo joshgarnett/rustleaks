@@ -79,17 +79,19 @@ fn config_file_errors_show_position_but_not_file_text() {
     fixture.write("nested.toml", "[extend]\npath = 'extends.toml'\n");
     fixture.write("decode.toml", format!("title = ['{marker}']\n"));
 
+    // A parse error shows the line and column that core gives, also for a
+    // file read through `[extend]`. A decode error has no position.
     let cases = [
-        ("broken.toml", "parse error at ", "at line 2, column"),
+        ("broken.toml", "parse error at ", "at line 2, column "),
         (
             "extends.toml",
             "extended config error: parse error at ",
-            "at line 1, column",
+            "at line 1, column ",
         ),
         (
             "nested.toml",
             "extended config error: extended config error: parse error at ",
-            "at line 1, column",
+            "at line 1, column ",
         ),
         ("decode.toml", "decode error at ", "decode.toml"),
     ];
@@ -108,6 +110,9 @@ fn config_file_errors_show_position_but_not_file_text() {
         );
         assert!(stderr.contains(kind), "{config}: {stderr}");
         assert!(stderr.contains(position), "{config}: {stderr}");
+        if config == "decode.toml" {
+            assert!(!stderr.contains(" column "), "{config}: {stderr}");
+        }
     }
 }
 

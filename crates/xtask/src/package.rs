@@ -61,20 +61,16 @@ fn package_attribution_check(root: &Path) -> Result<(), String> {
         "LICENSE",
         "NOTICE",
         "README.md",
-        "src/config/eisel_lemire.rs",
         "src/go_lowercase_tables.rs",
         "default/rustleaks-extra-v1.toml",
         "default/rustleaks-extra-v1.md",
-        "default/rustleaks-extra-v1.sha256",
         "default/rustleaks-providers-v1.toml",
         "default/rustleaks-providers-v1.md",
-        "default/rustleaks-providers-v1.sha256",
         "default/rustleaks-providers-v1.provenance.json",
         "default/LICENSE.betterleaks",
         "default/NOTICE",
         "default/rustleaks-connections-v1.toml",
         "default/rustleaks-connections-v1.md",
-        "default/rustleaks-connections-v1.sha256",
         "default/rustleaks-connections-v1.provenance.json",
         "default/LICENSE.kingfisher",
         "default/LICENSE.veles",
@@ -147,11 +143,12 @@ fn validate_core_repository_metadata(metadata: &str) -> Result<(), String> {
     {
         return Err("rustleaks-core package keywords or categories changed".into());
     }
-    let docs = &package["metadata"]["docs"]["rs"];
-    if docs["all-features"] != true
-        || docs["rustdoc-args"] != json_array(&["--cfg", "docsrs", "-D", "warnings"])
-    {
-        return Err("rustleaks-core docs.rs metadata changed".into());
+    // docs.rs builds the crate with its defaults. The crate has no features
+    // and no `cfg(docsrs)` code, and a warning that a newer docs.rs nightly
+    // denies would fail the published documentation. The release dry run
+    // builds the documentation with warnings denied.
+    if !package["metadata"]["docs"]["rs"].is_null() {
+        return Err("rustleaks-core must not set docs.rs metadata".into());
     }
     Ok(())
 }
@@ -349,9 +346,6 @@ fn consumer_source() -> &'static str {
     r#"use rustleaks_core::config::{ConfigError, ConfigLoader};
 use rustleaks_core::model::{Fragment, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
-use rustleaks_core::explanation::ExplanationOptions;
-use rustleaks_core::native::{CONNECTION_RULES_V1, EXTRA_RULES_V1, NativePolicy, PROVIDER_RULES_V1};
-use rustleaks_core::triage::{ReviewPolicy, ReviewSource};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     ConfigLoader::new().load_toml(
@@ -387,49 +381,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     assert!(outcome.is_complete());
     assert_eq!(outcome.findings()[0].rule_id().as_str()?, "aws-access-token");
-    let native = NativePolicy::builder()
-        .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)?.build()?;
-    let scan = native.scan_fragment_controlled(
+    // One rule of each built-in rule file.
+    let extra = engine.scan_fragment_controlled(
         &Fragment::new(b"mongodb://synthetic:password123@db.example.invalid/"),
-        &ScanOptions::default(), &control, ExplanationOptions::bounded(32),
+        &ScanOptions::default(), &control,
     );
-    assert!(scan.scan().is_complete());
-    assert!(scan.scan().findings().iter().any(|finding|
+    assert!(extra.is_complete());
+    assert!(extra.findings().iter().any(|finding|
         finding.rule_id().as_bytes() == b"rustleaks.mongodb-password"));
-    let policy = ReviewPolicy::for_builtin(native.identity())?;
-    let source = ReviewSource::caller_bound("synthetic-snapshot-v1")?;
-    let review = policy.review(&scan, &source, &[], 1_700_000_000)?;
-    assert!(review.is_complete());
-    assert_eq!(review.occurrences().len(), scan.scan().findings().len());
-    let partial = native.scan_fragment_controlled(
-        &Fragment::new(b"synthetic input"), &ScanOptions::default(),
-        &ScanControl::unlimited().with_budget(ScanBudget::unlimited().max_work_units(0)),
-        ExplanationOptions::disabled(),
-    );
-    assert!(!policy.review(&partial, &source, &[], 1_700_000_000)?.is_complete());
-    let providers = NativePolicy::builder()
-        .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)?.build()?;
     let provider_secret = format!("r8_{}", "Q7m2Z9v4L1c8R5s0N6b3X".chars().cycle().take(37).collect::<String>());
-    let provider_scan = providers.engine().scan_fragment(
+    let provider_scan = engine.scan_fragment(
         &Fragment::new(provider_secret.as_bytes()), &ScanOptions::default(),
     );
     assert!(provider_scan.is_complete());
     assert_eq!(provider_scan.findings().len(), 1);
     assert_eq!(provider_scan.findings()[0].rule_id().as_bytes(), b"rustleaks.replicate-api-token");
     assert_eq!(provider_scan.findings()[0].secret().as_bytes(), provider_secret.as_bytes());
-    assert!(providers.identity().builtin_review_reference().is_some());
-    let connections = NativePolicy::builder()
-        .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)?.build()?;
     let connection_secret = "Q7m2Z9v4L1c8R5s0N6b3X"; // gitleaks:allow
     let connection_input = format!("Server=localhost;PWD={connection_secret};");
-    let connection_scan = connections.engine().scan_fragment(
+    let connection_scan = engine.scan_fragment(
         &Fragment::new(connection_input.as_bytes()), &ScanOptions::default(),
     );
     assert!(connection_scan.is_complete());
     assert_eq!(connection_scan.findings().len(), 1);
     assert_eq!(connection_scan.findings()[0].rule_id().as_bytes(), b"rustleaks.connection-string.password.unquoted");
     assert_eq!(connection_scan.findings()[0].secret().as_bytes(), connection_secret.as_bytes());
-    assert!(connections.identity().builtin_review_reference().is_some());
+    let partial = engine.scan_fragment_controlled(
+        &Fragment::new(b"synthetic input"), &ScanOptions::default(),
+        &ScanControl::unlimited().with_budget(ScanBudget::unlimited().max_work_units(0)),
+    );
+    assert!(!partial.is_complete());
     Ok(())
 }
 "#
@@ -718,14 +699,16 @@ mod tests {
                 "rust_version": "1.97",
                 "keywords": ["gitleaks", "secret-detection", "security", "scanner"],
                 "categories": ["development-tools"],
-                "metadata": {"docs": {"rs": {
-                    "all-features": true,
-                    "rustdoc-args": ["--cfg", "docsrs", "-D", "warnings"]
-                }}}
+                "metadata": null
             }]
-        })
-        .to_string();
-        assert!(validate_core_repository_metadata(&independent).is_ok());
+        });
+        assert!(validate_core_repository_metadata(&independent.to_string()).is_ok());
+
+        let mut with_docs_rs = independent;
+        with_docs_rs["packages"][0]["metadata"] = serde_json::json!({"docs": {"rs": {
+            "rustdoc-args": ["-D", "warnings"]
+        }}});
+        assert!(validate_core_repository_metadata(&with_docs_rs.to_string()).is_err());
     }
 
     #[test]

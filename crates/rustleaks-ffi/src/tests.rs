@@ -666,6 +666,40 @@ fn cancel_and_deadline_stop_a_scan_and_a_complete_scan_stays_complete() {
 }
 
 #[test]
+fn a_scan_that_is_cancelled_or_past_its_deadline_does_not_start() {
+    // A scan that waits for a scan thread can be cancelled, or pass its
+    // deadline, before it gets one. Such a scan returns a stopped result
+    // with zero usage and does not start: the input that makes a scan panic
+    // gives no panic, and no scan takes a scratch value.
+    let stopped = |termination| StatusView {
+        termination,
+        ..StatusView::default()
+    };
+    for caller_thread in [0, 1] {
+        let engine = engine_with(TOKEN_CONFIG, |options| {
+            options
+                .set_bool(OPTION_SCAN_ON_CALLER_THREAD, caller_thread)
+                .unwrap();
+        })
+        .unwrap();
+        assert_eq!(engine.handle().has_scan_threads(), caller_thread == 0);
+        let cancel = Cancel::new();
+        cancel.set();
+        let outcome = engine.scan(PANIC_INPUT, None, Some(&cancel)).unwrap();
+        assert_eq!(outcome.status, stopped(TERMINATION_CANCELLED));
+        assert!(outcome.findings.is_empty());
+
+        let mut args = scan_args(b"");
+        args.overrides = SCAN_SET_DEADLINE;
+        args.deadline_ns = 0;
+        let outcome = engine.scan(PANIC_INPUT, Some(&args), None).unwrap();
+        assert_eq!(outcome.status, stopped(TERMINATION_DEADLINE));
+        assert!(outcome.findings.is_empty());
+        assert_eq!(engine.handle().pooled_scratch(), 0);
+    }
+}
+
+#[test]
 #[cfg_attr(miri, ignore = "scans many inputs")]
 fn cancel_set_from_another_thread_stops_later_scans() {
     let engine = token_engine();

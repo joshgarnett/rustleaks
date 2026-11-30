@@ -6,10 +6,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rustleaks_core::config::ConfigLoader;
-use rustleaks_core::explanation::{ExplanationOptions, ExplanationReason};
 use rustleaks_core::model::{ByteRange, Fragment, ScanOptions};
-use rustleaks_core::native::{NativePolicy, NativePolicyError};
+use rustleaks_core::native::{self, RuleFileError};
 use rustleaks_core::{Engine, ScanBudget, ScanBudgetKind, ScanControl, ScanTermination};
+
+use super::compile_rule_files;
 
 const MAPBOX: &str = r#"
 [[rules]]
@@ -28,15 +29,27 @@ entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }
 predicate = { algorithm = "vercel-cl100k-ratio-v1" }
 "#;
 
-const REJECT_24: &[u8] = b"vck_0123456789012a45678901234567B901234567890123456789012345";
-const ACCEPT_25: &[u8] = b"vck_0123456789012a45678901234567B90123456789012d456789012345";
+/// A Vercel AI Gateway shaped value that the ratio predicate rejects. These
+/// values are built at run time, so that no source line holds a whole value.
+fn reject_24() -> Vec<u8> {
+    [
+        b"vck_".as_slice(),
+        b"0123456789012a45678901234567B901234567890123456789012345",
+    ]
+    .concat()
+}
+
+/// A Vercel AI Gateway shaped value that the ratio predicate accepts.
+fn accept_25() -> Vec<u8> {
+    [
+        b"vck_".as_slice(),
+        b"0123456789012a45678901234567B90123456789012d456789012345",
+    ]
+    .concat()
+}
 
 fn selected(pack: &str) -> Engine {
-    let (config, _) = NativePolicy::builder()
-        .with_pack("predicate-test-v1", pack)
-        .unwrap()
-        .compile()
-        .unwrap();
+    let config = compile_rule_files(&[pack]);
     let ids = config
         .ordered_rule_ids()
         .iter()
@@ -83,17 +96,14 @@ fn native_descriptors_fail_closed_and_reject_invalid_parameters() {
         VERCEL.replace("vercel-cl100k-ratio-v1", "vercel-cl100k-ratio-v2"),
         VERCEL.replace("predicate = { algorithm = \"vercel-cl100k-ratio-v1\" }", "predicate = true"),
     ] {
-        assert!(NativePolicy::builder().with_pack("invalid", &invalid).is_err());
+        assert!(native::compile_rule_files(&[&invalid]).is_err());
     }
     assert!(matches!(
-        NativePolicy::builder().with_pack(
-            "invalid",
-            &VERCEL.replace(
-                "predicate = { algorithm = \"vercel-cl100k-ratio-v1\" }",
-                "predicate = true"
-            )
-        ),
-        Err(NativePolicyError::InvalidNativePredicate { source: None })
+        native::compile_rule_files(&[&VERCEL.replace(
+            "predicate = { algorithm = \"vercel-cl100k-ratio-v1\" }",
+            "predicate = true"
+        )]),
+        Err(RuleFileError::InvalidNativePredicate { source: None })
     ));
 }
 
@@ -162,12 +172,8 @@ fn mapbox_preserves_raw_findings_and_rejects_malformed_candidates_then_continues
 }
 
 #[test]
-fn vercel_boundary_clone_projection_and_exact_identity_remain_bound() {
-    let (config, identity) = NativePolicy::builder()
-        .with_pack("ratio-v1", VERCEL)
-        .unwrap()
-        .compile()
-        .unwrap();
+fn vercel_boundary_clone_and_projection_remain_bound() {
+    let config = compile_rule_files(&[VERCEL]);
     assert_eq!(
         config
             .rule("rustleaks.vercel-predicate-test")
@@ -189,32 +195,25 @@ fn vercel_boundary_clone_projection_and_exact_identity_remain_bound() {
     let engine = Engine::builder(projection).build().unwrap();
     assert!(
         engine
-            .scan_fragment(&Fragment::new(REJECT_24), &ScanOptions::default())
+            .scan_fragment(&Fragment::new(reject_24()), &ScanOptions::default())
             .findings()
             .is_empty()
     );
-    let scan = engine.scan_fragment(&Fragment::new(ACCEPT_25), &ScanOptions::default());
+    let scan = engine.scan_fragment(&Fragment::new(accept_25()), &ScanOptions::default());
     assert!(scan.is_complete());
     assert_eq!(scan.findings().len(), 1);
-    assert_eq!(scan.findings()[0].secret().as_bytes(), ACCEPT_25);
+    assert_eq!(scan.findings()[0].secret().as_bytes(), accept_25());
     assert_eq!(
         scan.findings()[0].secret_range().exact(),
         Some(ByteRange::new(0, 60).unwrap())
     );
-    let different = NativePolicy::builder()
-        .with_pack("ratio-v1", &format!("{VERCEL}\n"))
-        .unwrap()
-        .compile()
-        .unwrap()
-        .1;
-    assert_ne!(identity, different);
     std::thread::scope(|scope| {
         for _ in 0..4 {
             let engine = &engine;
             scope.spawn(move || {
                 assert_eq!(
                     engine
-                        .scan_fragment(&Fragment::new(ACCEPT_25), &ScanOptions::default())
+                        .scan_fragment(&Fragment::new(accept_25()), &ScanOptions::default())
                         .findings()
                         .len(),
                     1
@@ -238,7 +237,7 @@ impl rustleaks_core::ScanCancellation for CancelAt {
 fn predicate_work_and_cancel_limits_keep_completed_rule_prefixes() {
     for (pack, secret) in [
         (MAPBOX, mapbox(br#"{"u":"audit-user","a":"Az09"}"#)),
-        (VERCEL, ACCEPT_25.to_vec()),
+        (VERCEL, accept_25()),
     ] {
         let first = "[[rules]]\nid = \"rustleaks.aaa-first\"\nregex = '''FIRST123'''\n";
         let engine = selected(&format!("{first}\n{pack}"));
@@ -308,12 +307,12 @@ fn predicates_keep_rule_and_global_allowlists() {
     ));
     assert!(
         allowed
-            .scan_fragment(&Fragment::new(ACCEPT_25), &ScanOptions::default())
+            .scan_fragment(&Fragment::new(accept_25()), &ScanOptions::default())
             .findings()
             .is_empty()
     );
     let engine = selected(VERCEL);
-    let excluded = Fragment::builder(ACCEPT_25)
+    let excluded = Fragment::builder(accept_25())
         .file_path("node_modules/settings.txt")
         .build();
     assert!(
@@ -332,7 +331,7 @@ fn rejected_predicates_do_not_consume_finding_admission_budgets() {
             mapbox(br#"{"u":"audit-user","a":"bad-value"}"#),
             mapbox(br#"{"u":"audit-user","a":"Az09"}"#),
         ),
-        (VERCEL, REJECT_24.to_vec(), ACCEPT_25.to_vec()),
+        (VERCEL, reject_24(), accept_25()),
     ] {
         let engine = selected(pack);
         for (budget, kind) in [
@@ -368,93 +367,37 @@ fn rejected_predicates_do_not_consume_finding_admission_budgets() {
     }
 }
 
+/// Predicates run after the entropy check. The Vercel predicate charges
+/// work when it runs, so a candidate that entropy rejects costs exactly what
+/// it costs for the same rule without the predicate.
 #[test]
-fn predicate_explanations_are_bounded_source_omitting_and_follow_entropy() {
-    // A custom prefix isolates this mechanism test from the default rules.
-    let pack = MAPBOX.replace("(pk\\.", "(zz\\.");
-    let native = NativePolicy::builder()
-        .with_pack("explanation-v1", &pack)
-        .unwrap()
-        .build()
-        .unwrap();
-    let ordinal = native
-        .engine()
-        .config()
-        .rules()
-        .keys()
-        .position(|id| id == "rustleaks.mapbox-predicate-test")
-        .unwrap();
-    for (payload, expected) in [
-        (
-            br#"{"u":"DECODED_SENTINEL_719","a":"Az09"}"#.as_slice(),
-            ExplanationReason::NativePredicateAccepted,
-        ),
-        (
-            br#"{"u":"DECODED_SENTINEL_719","a":"bad-value"}"#,
-            ExplanationReason::NativePredicateRejected,
-        ),
-    ] {
-        let secret = format!("zz.{}.RAW_SENTINEL_382", URL_SAFE_NO_PAD.encode(payload));
-        let fragment = Fragment::new(secret.as_bytes());
-        let complete = native.scan_fragment_controlled(
-            &fragment,
-            &ScanOptions::default(),
-            &ScanControl::unlimited(),
-            ExplanationOptions::bounded(4096),
-        );
-        assert!(complete.scan().is_complete());
-        assert!(
-            complete
-                .explanations()
-                .events()
-                .iter()
-                .any(|event| event.rule_ordinal() == Some(ordinal) && event.reason() == expected)
-        );
-        let debug = format!("{complete:?}");
-        let serialized = serde_json::to_string(complete.explanations()).unwrap();
-        for sentinel in ["DECODED_SENTINEL_719", "RAW_SENTINEL_382", secret.as_str()] {
-            assert!(!debug.contains(sentinel));
-            assert!(!serialized.contains(sentinel));
-        }
-        let bounded = native.scan_fragment_controlled(
-            &fragment,
-            &ScanOptions::default(),
-            &ScanControl::unlimited(),
-            ExplanationOptions::bounded(1),
-        );
-        assert_eq!(bounded.scan(), complete.scan());
-        assert_eq!(bounded.explanations().events().len(), 1);
-        assert!(bounded.explanations().is_truncated());
-    }
-    let native = NativePolicy::builder()
-        .with_pack(
-            "entropy-first-v1",
-            &VERCEL.replace("threshold = 3.5", "threshold = 8.0"),
+fn entropy_rejects_a_candidate_before_the_predicate_runs() {
+    let without_predicate = |pack: &str| {
+        pack.replace(
+            "predicate = { algorithm = \"vercel-cl100k-ratio-v1\" }\n",
+            "",
         )
-        .unwrap()
-        .build()
-        .unwrap();
-    let ordinal = native
-        .engine()
-        .config()
-        .rules()
-        .keys()
-        .position(|id| id == "rustleaks.vercel-predicate-test")
-        .unwrap();
-    let result = native.scan_fragment_controlled(
-        &Fragment::new(ACCEPT_25),
-        &ScanOptions::default(),
-        &ScanControl::unlimited(),
-        ExplanationOptions::bounded(4096),
-    );
-    let reasons = result
-        .explanations()
-        .events()
-        .iter()
-        .filter(|event| event.rule_ordinal() == Some(ordinal))
-        .map(|event| event.reason())
-        .collect::<Vec<_>>();
-    assert!(reasons.contains(&ExplanationReason::EntropyRejected));
-    assert!(!reasons.contains(&ExplanationReason::NativePredicateAccepted));
-    assert!(!reasons.contains(&ExplanationReason::NativePredicateRejected));
+    };
+    let scan = |pack: &str| {
+        let outcome =
+            selected(pack).scan_fragment(&Fragment::new(accept_25()), &ScanOptions::default());
+        assert!(outcome.is_complete());
+        (outcome.findings().len(), outcome.usage().work_units())
+    };
+    assert_ne!(without_predicate(VERCEL), VERCEL);
+
+    // At threshold 3.5 the candidate passes entropy and the predicate runs
+    // and accepts it.
+    let (found, with_predicate) = scan(VERCEL);
+    let (found_without, without) = scan(&without_predicate(VERCEL));
+    assert_eq!((found, found_without), (1, 1));
+    assert!(with_predicate > without, "{with_predicate} <= {without}");
+
+    // No 60-byte value reaches 8 bits of entropy, so threshold 8.0 rejects
+    // the candidate, and the predicate does not run.
+    let high = VERCEL.replace("threshold = 3.5", "threshold = 8.0");
+    let (found, with_predicate) = scan(&high);
+    let (found_without, without) = scan(&without_predicate(&high));
+    assert_eq!((found, found_without), (0, 0));
+    assert_eq!(with_predicate, without);
 }

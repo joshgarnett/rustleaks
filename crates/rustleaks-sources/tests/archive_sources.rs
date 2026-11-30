@@ -132,6 +132,85 @@ fn single_stream_matrix_retains_outer_name() {
     assert_eq!(fragments[0].file_path().as_bytes(), b"archives/payload.zz");
 }
 
+/// A Brotli stream of one stored meta-block that holds `payload` (1 to
+/// 65,536 bytes), then an empty last meta-block.
+fn brotli_stored(payload: &[u8]) -> Vec<u8> {
+    let length = u32::try_from(payload.len() - 1).expect("small payload");
+    assert!(
+        length < 1 << 16,
+        "a stored meta-block holds up to 65,536 bytes"
+    );
+    // A 16-bit window, not last, four length nibbles, then uncompressed.
+    let header = (length << 4) | (1 << 20);
+    [&header.to_le_bytes()[..3], payload, b"\x03"].concat()
+}
+
+#[test]
+fn bytes_after_a_zlib_or_brotli_stream_give_a_warning_after_the_scan() {
+    // A Brotli stream that ends in its first 512 bytes, with other bytes
+    // after it, is read as text, so this one is longer.
+    let long = [vec![b'.'; 600], b"brotli payload\n".to_vec()].concat();
+    let cases = [
+        (
+            "payload.zz",
+            miniz_oxide::deflate::compress_to_vec_zlib(b"zlib payload\n", 6),
+            b"zlib payload\n".to_vec(),
+            "zlib",
+        ),
+        (
+            "empty.zz",
+            miniz_oxide::deflate::compress_to_vec_zlib(b"", 6),
+            Vec::new(),
+            "zlib",
+        ),
+        ("payload.br", brotli_stored(&long), long, "brotli"),
+    ];
+    for (name, stream, payload, format) in cases {
+        let mut source = ArchiveSource::new(
+            Cursor::new([stream.as_slice(), b"other bytes\n"].concat()),
+            name,
+        );
+        let mut content = Vec::new();
+        let mut issues = Vec::new();
+        source
+            .visit(&CancellationToken::new(), &mut |event| {
+                match event {
+                    SourceEvent::Fragment { fragment, issue } => {
+                        assert_eq!(fragment.file_path().as_bytes(), name.as_bytes());
+                        assert!(issues.is_empty(), "{name}: a fragment after the warning");
+                        assert!(issue.is_none(), "{name}");
+                        content.extend_from_slice(fragment.content().as_bytes());
+                    }
+                    SourceEvent::Issue(issue) => {
+                        issues.push((issue.kind(), issue.message().to_owned()));
+                    }
+                    _ => unreachable!("future source event"),
+                }
+                Ok(SourceControl::Continue)
+            })
+            .expect("a decode failure is recoverable");
+        // The decoded bytes are scanned; the bytes after the stream are not.
+        assert_eq!(content, payload, "{name}");
+        assert_eq!(issues.len(), 1, "{name}: {issues:?}");
+        assert_eq!(issues[0].0, SourceIssueKind::Decode, "{name}");
+        let message = format!("{format} stream is followed by other data");
+        assert!(issues[0].1.ends_with(&message), "{name}: {issues:?}");
+
+        // Without other bytes, there is no warning.
+        let mut source = ArchiveSource::new(Cursor::new(stream), name);
+        let (fragments, issues) = collect(&mut source).expect(name);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        assert_eq!(
+            fragments
+                .iter()
+                .flat_map(|fragment| fragment.content().as_bytes().to_vec())
+                .collect::<Vec<_>>(),
+            payload,
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn concatenated_gzip_members_are_decoded_in_order() {
     let member = fs::read(fixture("files/main.go.gz")).expect("gzip fixture");
@@ -660,6 +739,68 @@ fn gnu_long_names_name_the_next_member_and_long_link_names_name_none() {
             (b"after".to_vec(), b"outer.tar!after.txt".to_vec()),
         ]
     );
+}
+
+/// `entry` with `field` as the size field of its header, and the header
+/// checksum written again.
+fn with_size_field(mut entry: Vec<u8>, field: [u8; 12]) -> Vec<u8> {
+    entry[124..136].copy_from_slice(&field);
+    entry[148..156].fill(b' ');
+    let checksum: usize = entry[..512].iter().map(|&byte| usize::from(byte)).sum();
+    entry[148..156].copy_from_slice(format!("{checksum:06o}\0 ").as_bytes());
+    entry
+}
+
+/// A size field in the GNU base-256 form: the high bit of the first byte
+/// is set, and the field is a big-endian number.
+fn base_256(size: u64) -> [u8; 12] {
+    let mut field = [0_u8; 12];
+    field[4..].copy_from_slice(&size.to_be_bytes());
+    field[0] = 0x80;
+    field
+}
+
+#[test]
+fn gnu_base_256_tar_sizes_are_read() {
+    let members = tar_members(&[
+        with_size_field(tar_entry(b"first.txt", b'0', 0, b"first"), base_256(5)),
+        tar_entry(b"second.txt", b'0', 6, b"second"),
+    ]);
+    assert_eq!(
+        members,
+        [
+            (b"first".to_vec(), b"outer.tar!first.txt".to_vec()),
+            (b"second".to_vec(), b"outer.tar!second.txt".to_vec()),
+        ]
+    );
+
+    let limits = ArchiveLimits::new(1, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits");
+    let scan = |size_field: [u8; 12]| {
+        let mut bytes = [
+            with_size_field(tar_entry(b"large.txt", b'0', 0, b"large"), size_field),
+            tar_entry(b"after.txt", b'0', 5, b"after"),
+        ]
+        .concat();
+        bytes.resize(bytes.len() + 1024, 0);
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(bytes),
+            "outer.tar",
+            FileOptions::default(),
+            ArchiveOptions::new(limits),
+        );
+        collect(&mut source).expect("TAR issues are recoverable")
+    };
+    // A member of 8 GiB is over the member limit, like any large member, and
+    // the rest of the TAR is skipped.
+    let (fragments, issues) = scan(base_256(8 << 30));
+    assert!(fragments.is_empty());
+    assert_eq!(issues, [SourceIssueKind::Limit]);
+    // A second-highest bit that is set makes the size negative.
+    let mut negative = base_256(5);
+    negative[0] = 0xc0;
+    let (fragments, issues) = scan(negative);
+    assert!(fragments.is_empty());
+    assert_eq!(issues, [SourceIssueKind::CorruptArchive]);
 }
 
 /// The recorded RAR3 fixture, whose one member is a PPMd block, with the

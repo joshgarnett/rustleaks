@@ -36,13 +36,12 @@ and fail when that boundary changes.
 | --- | --- | --- | --- |
 | Engine and findings | `rustleaks-core/src/engine.rs`, `model.rs` | Byte input, checked locations, scan budgets, cooperative cancellation, `Debug` without content | Engine, model, controlled-scan, disclosure, property, detection corpus, `fragment_scan` fuzz |
 | Configuration and rules | `rustleaks-core/src/config/`, `regex/` | Per-expression regex limits, extension depth 2, 4,096 selected rules, 8 MiB selected rule source, structured errors | Configuration, extension, regex corpus, property, `config` and `go_regex` fuzz |
-| Rustleaks rule files and diagnostics | `rustleaks-core/src/native.rs`, `explanation.rs`, `validation.rs` | Built-in rule files or rule files the caller adds, exact identity, strict fields, no rule collisions, 32 rule files, 1 MiB TOML, 1,024 rules, 65,536 explanation records | Native policy, native rules, disclosure, offline layout |
-| Review records | `rustleaks-core/src/triage.rs` | Policy, options and completion binding; finite reasons and expiry; 4,096 records, 100,000 findings, 8 MiB JSON | Core triage tests, examples |
+| Rustleaks rule files | `rustleaks-core/src/native.rs`, `native/` | Only the built-in rule files, strict fields, no rule collisions | Rule file format, rule file and overlap tests |
 | Decoders and locations | `rustleaks-core/src/decoder/`, `model.rs` | Caller decode depth, decoded bytes and work in budgets, checked offsets | Decoder, arbitrary bytes, locations, decoder corpus, `fragment_scan` fuzz |
 | Files and directories | `rustleaks-sources/src/file.rs`, `directory.rs`, `path.rs`, `runner.rs`, `runner/budget.rs` | Bounded chunks and queue, optional complete targets, symlink hop limit 64, path normalization, optional budgets, workers joined | File, directory, path, symlink escape, chunking, complete-target, cancellation, budget and panic cleanup tests |
 | Archives | `rustleaks-sources/src/archive.rs`, `archive/`, codec forks, selected decoders | Streamed members, no member extraction to disk, no link following, checked coder graphs, depth 8, 1,000,000 entries, 4 GiB member, 16 GiB total, 1 GiB spool, 64 MiB parts in memory, temporary spools unlinked on Unix or held exclusively on Windows | Format fixtures, traversal, link, bomb, nesting, streaming equivalence and spool cleanup tests, panic policy example, `archive` fuzz |
 | Git and links | `rustleaks-sources/src/git.rs`, `git/`, `scm.rs` | No shell, commit names checked before `--stdin`, no network commands, repository textconv, external diff, fsmonitor and signature programs turned off, streamed output with limits for each commit, child killed and reaped | Hostile revision and path tests, command vector properties, temporary repositories, Git corpus, `git_patch` fuzz |
-| Reports and CLI | `rustleaks-report/src/`, `rustleaks-cli/src/args.rs`, `config.rs`, `output.rs`, `report_file.rs`, `run.rs` | JSON and XML escaping, bounded templates, `--redact` before output, escaped terminal control characters, counts instead of values in diagnostics, new report files with mode `0600` on Unix, no symbolic link followed at the report path, 256 MiB baseline file | Report and CLI corpora, invalid byte, terminal control and redaction tests, report file and baseline limit tests, template properties and fuzz |
+| Reports and CLI | `rustleaks-report/src/`, `rustleaks-cli/src/args.rs`, `config.rs`, `output.rs`, `report_file.rs`, `run.rs` | JSON and XML escaping, bounded templates, `--redact` before output, escaped terminal control characters, counts instead of values in diagnostics, new report files with mode `0600` on Unix, no symbolic link followed at the report path, a folder at the report path fails before the scan, 256 MiB baseline file | Report and CLI corpora, invalid byte, terminal control and redaction tests, report file and baseline limit tests, template properties and fuzz |
 | C ABI and bindings | `rustleaks-ffi/src/` except `src/node/`, `rustleaks-ffi/include/rustleaks.h`, and the Go `unsafe`, cgo and `syscall` code and Python ctypes code under `bindings/` | Exact ABI number check, null and alignment checks, null accepted only with length 0, inputs copied before a call returns, out parameters cleared first, `catch_unwind` on every export, scratch dropped after a panic, the default input, finding record and path limits and the scan threads of [C ABI threads and limits](engine-internals.md#c-abi-threads-and-limits), no file access so `[extend] path` fails | FFI unit tests, header test, binding contract cases, selected Miri cases, 128 KiB caller stack test, `exports` fuzz |
 | Node addon and package | `rustleaks-ffi/src/node/`, `rustleaks-ffi/node_api.bzl`, and the TypeScript code under `bindings/node/src/` | Options checked in TypeScript, inputs copied at the boundary, type-tagged handles, no Node call on pool threads, `catch_unwind` in every callback, bounded input, result and queue, finding values kept out of inspection and serialization. See [Node addon and package](#node-addon-and-package) | Packer and option unit tests, the packer tests under Miri, `node_options` and `node_pack` fuzz, addon tests with a panic hook, the Node-API signature test, the Node package tests on Node 24 and 26 with the binding contract cases and the reference test, lifetime, cancel, queue and exit tests |
 | Dependencies | `Cargo.lock`, `deny.toml`, `supply-chain/`, `supply-chain-exceptions.toml` | Locked versions and sources, cargo-vet audits, license, advisory, ban, build script, native code and unsafe policy | `just security`, cargo-deny, RustSec, cargo-vet, cargo-geiger, Miri |
@@ -96,14 +95,10 @@ meta engine, its caches and the reverse NFA fallback.
   and step counts, and the full keyword DFA is used only within the keyword
   size and depth limits.
 
-### Rustleaks rule files and diagnostics
+### Rustleaks rule files
 
-- Exact identity bytes contain rule file sources and need a deliberate
-  export.
-- Parse errors can contain input details.
-- Explanation counts reveal scan activity.
-- Checksums and unsupported formats stay `Unknown`.
-- Rule file limits do not bound total compile memory.
+- Only the built-in rule files use the rule file fields. A configuration
+  cannot use them, so a scanned folder cannot add a rule file.
 - `buffer-v1` relations search each decoded segment as its own buffer, so one
   carrier cannot satisfy another's required predicate. Unfinished native
   rules publish no partial results.
@@ -115,16 +110,6 @@ meta engine, its caches and the reverse NFA fallback.
   cannot supply a vocabulary.
 
 See [Rule authoring](rule-authoring.md).
-
-### Review records
-
-- Callers must bind source references to immutable bytes and metadata.
-- The core cannot authenticate an external registry.
-- An acknowledgement does not prove safety or completion.
-- Identifiers are sensitive metadata. The output store owns atomic
-  replacement and access control.
-
-See [Using rustleaks-core](../user/library.md#review-records).
 
 ### Decoders and locations
 

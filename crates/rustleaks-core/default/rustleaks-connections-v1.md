@@ -16,9 +16,9 @@ connection. They do not check whether a credential is active.
 - The rule file uses native byte entropy and `buffer-v1` association tables.
   The normal configuration loader (`ConfigLoader`, `--config`, inline
   configuration or joined TOML files) rejects these tables.
-- To add it to a `NativePolicy` yourself, use
-  `NativePolicy::builder().with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)`.
-  `CONNECTION_RULES_V1` is in `rustleaks_core::native`.
+- `ConfigLoader::load_default` adds its rules after the rules of the
+  provider rule file. Its text is
+  `rustleaks_core::config::CONNECTION_RULES_V1`.
 
 See [Using
 rustleaks-core](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/library.md#built-in-rules)
@@ -316,8 +316,7 @@ Exclusions:
   it cannot match any of the 4 `database-uri` schemes.
 - A real password that contains a listed marker can be suppressed. Unlisted
   markers and percent-encoded forms can still be reported. There is no switch
-  to turn off only these exclusions. Changed TOML creates a different policy
-  identity.
+  to turn off only these exclusions.
 - With the other built-in rules loaded, the global allowlists, path rules,
   inline allow comments, decoding and resource controls still apply.
 

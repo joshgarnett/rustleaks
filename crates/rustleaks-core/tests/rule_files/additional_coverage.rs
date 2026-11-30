@@ -8,22 +8,16 @@ use std::sync::OnceLock;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use rustleaks_core::config::CompiledConfig;
+use rustleaks_core::config::{CONNECTION_RULES_V1, CompiledConfig, PROVIDER_RULES_V1};
 use rustleaks_core::model::{Finding, Fragment, Location, ScanOptions};
-use rustleaks_core::native::{CONNECTION_RULES_V1, NativePolicy, PROVIDER_RULES_V1};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
 use serde::Deserialize;
 
-#[allow(dead_code)] // Each test uses part of the shared module.
-#[path = "support/native_harness.rs"]
-mod native_harness;
+use super::compile_rule_files;
 
-use native_harness::{exact_range as range, scan, shipped_config, without_rules};
+use super::native_harness::{exact_range as range, scan, shipped_config, without_rules};
 
-#[allow(dead_code)] // Each test uses part of the shared module.
-#[path = "support/rule_scan.rs"]
-mod rule_scan;
-use rule_scan::cycle as repeated;
+use super::rule_scan::cycle as repeated;
 
 #[derive(Deserialize)]
 #[allow(clippy::struct_field_names)] // Field names mirror fixture JSON keys.
@@ -62,7 +56,7 @@ struct Position {
 fn cases() -> &'static Cases {
     static CASES: OnceLock<Cases> = OnceLock::new();
     CASES.get_or_init(|| {
-        serde_json::from_str(include_str!("support/additional_coverage.json")).unwrap()
+        serde_json::from_str(include_str!("../support/additional_coverage.json")).unwrap()
     })
 }
 
@@ -362,11 +356,7 @@ fn engine_with_allowlist(specification: &toml::Value) -> Engine {
     }
     let mut pack = toml::Table::new();
     pack.insert("rules".into(), toml::Value::Array(rules));
-    let (compiled, _) = NativePolicy::builder()
-        .with_pack("allowlist-controls-v1", &toml::to_string(&pack).unwrap())
-        .unwrap()
-        .compile()
-        .unwrap();
+    let compiled = compile_rule_files(&[&toml::to_string(&pack).unwrap()]);
     Engine::builder(
         compiled
             .select_rules(cases().primary.iter().map(|case| case.rule.as_str()))
@@ -445,11 +435,7 @@ fn strict_and_inclusive_byte_entropy_keep_their_equality_boundary() {
         let source = format!(
             "[[rules]]\nid='rustleaks.byte-boundary-control'\nregex='probe=([0-3]{{8}})'\nsecretGroup=1\nentropy={{algorithm='byte-shannon-f64-v1',reject='{reject}',threshold={threshold:?}}}\n"
         );
-        let (compiled, _) = NativePolicy::builder()
-            .with_pack("byte-boundary-control-v1", &source)
-            .unwrap()
-            .compile()
-            .unwrap();
+        let compiled = compile_rule_files(&[&source]);
         let compiled = compiled
             .select_rules(["rustleaks.byte-boundary-control"])
             .unwrap();

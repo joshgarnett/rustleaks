@@ -21,7 +21,7 @@ use crate::{
 
 mod history;
 mod patch;
-mod process;
+pub(crate) mod process;
 mod text;
 
 #[cfg(feature = "fuzzing")]
@@ -278,12 +278,15 @@ const DIFF_OPTIONS: [&str; 3] = ["--no-textconv", "--no-ext-diff", "--no-color"]
 pub(super) const DEFAULT_DIFF_FILTER: &str = "--diff-filter=tuxdb";
 
 impl GitSource {
-    /// Creates a Git source using the default history command.
+    /// Creates a Git source using the default history command. The
+    /// repository path is cleaned with [`crate::clean_path`], and kept as
+    /// given when it cannot be cleaned.
     #[must_use]
     pub fn new(repository: impl Into<PathBuf>) -> Self {
+        let repository = repository.into();
         Self {
             executable: OsString::from("git"),
-            repository: crate::path::clean_native_path(&repository.into()),
+            repository: crate::path::clean_path(&repository).unwrap_or(repository),
             mode: GitMode::default(),
             limits: GitLimits::default(),
             environment: Vec::new(),
@@ -404,6 +407,7 @@ impl GitSource {
                 stderr: &OutputBudget::new(self.limits.stderr_bytes()),
                 clear_attribute_source: true,
                 buffers: None,
+                directory: None,
             },
             &self.environment,
             cancellation,
@@ -514,6 +518,7 @@ impl Source for GitSource {
                 stderr: &OutputBudget::new(this.limits.stderr_bytes()),
                 clear_attribute_source: this.reads_empty_attributes(),
                 buffers: None,
+                directory: None,
             },
             &this.environment,
             cancellation,

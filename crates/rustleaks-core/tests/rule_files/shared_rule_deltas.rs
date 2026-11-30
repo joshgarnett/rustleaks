@@ -5,64 +5,41 @@
 
 use std::sync::OnceLock;
 
-use rustleaks_core::config::{ConfigLoader, RawConfig};
+use rustleaks_core::config::{ConfigLoader, EXTRA_RULES_V1, PROVIDER_RULES_V1, RawConfig};
 use rustleaks_core::model::{Fragment, Location, ScanOptions};
-use rustleaks_core::native::{EXTRA_RULES_V1, NativeEngine, NativePolicy, PROVIDER_RULES_V1};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
 
-#[allow(dead_code)] // `positives` serves the all-rules precedence test.
-#[path = "support/shared_delta_cases.rs"]
-mod shared_delta_cases;
-use shared_delta_cases::{CASES, Case, RULE_IDS as IDS, secret};
+use super::{compile_rule_files, one_rule_engine as one_rule, rule_file_engine};
+
+use super::shared_delta_cases::{CASES, Case, RULE_IDS as IDS, secret};
 // CASES is inserted from an independently authored fixture table, not regexes
 // or a scanner's findings. The source grammar is the specification.
 
-#[allow(dead_code)] // Each test uses part of the shared module.
-#[path = "support/rule_scan.rs"]
-mod rule_scan;
-use rule_scan::{exact, one_rule_engine as one_rule, pack_rule, scan};
+use super::rule_scan::{exact, pack_rule, scan};
 
 fn selected() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        let (config, _) = NativePolicy::builder()
-            .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-            .unwrap()
-            .compile()
-            .unwrap();
+        let config = compile_rule_files(&[PROVIDER_RULES_V1]);
         Engine::builder(config.select_rules(IDS).unwrap())
             .build()
             .unwrap()
     })
 }
 
-fn base() -> &'static NativeEngine {
-    static ENGINE: OnceLock<NativeEngine> = OnceLock::new();
-    ENGINE.get_or_init(|| NativePolicy::builder().build().unwrap())
+fn base() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| rule_file_engine(&[]))
 }
 
-fn composed() -> &'static NativeEngine {
-    static ENGINE: OnceLock<NativeEngine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        NativePolicy::builder()
-            .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-            .unwrap()
-            .build()
-            .unwrap()
-    })
+fn composed() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| rule_file_engine(&[PROVIDER_RULES_V1]))
 }
 
-fn both_packs() -> &'static NativeEngine {
-    static ENGINE: OnceLock<NativeEngine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        NativePolicy::builder()
-            .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
-            .unwrap()
-            .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-            .unwrap()
-            .build()
-            .unwrap()
-    })
+fn both_packs() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| rule_file_engine(&[EXTRA_RULES_V1, PROVIDER_RULES_V1]))
 }
 
 fn rule_value(id: &str) -> toml::Value {
@@ -78,12 +55,8 @@ fn delimiter_increments_have_exact_independent_bytes_spans_and_locations() {
                 let input = format!("lead\nx {}{secret}{delimiter}", case.context);
                 // No assignment label is present. Every expected occurrence is
                 // missing from the unchanged base, not just new attribution.
-                assert!(
-                    scan(base().engine(), input.as_bytes()).is_empty(),
-                    "{}",
-                    case.id
-                );
-                for engine in [selected(), composed().engine(), both_packs().engine()] {
+                assert!(scan(base(), input.as_bytes()).is_empty(), "{}", case.id);
+                for engine in [selected(), composed(), both_packs()] {
                     let findings = scan(engine, input.as_bytes());
                     assert_eq!(findings.len(), 1, "{}, {length}, {delimiter:?}", case.id);
                     let finding = &findings[0];
@@ -128,11 +101,11 @@ fn ordinary_delimiters_remain_with_the_base_without_companion_duplicates() {
                 "{}, {delimiter:?}",
                 case.id
             );
-            let before = scan(base().engine(), input.as_bytes());
+            let before = scan(base(), input.as_bytes());
             assert_eq!(before.len(), 1, "{}, {delimiter:?}", case.id);
             assert_eq!(before[0].secret().as_bytes(), secret.as_bytes());
-            assert_eq!(scan(composed().engine(), input.as_bytes()), before);
-            assert_eq!(scan(both_packs().engine(), input.as_bytes()), before);
+            assert_eq!(scan(composed(), input.as_bytes()), before);
+            assert_eq!(scan(both_packs(), input.as_bytes()), before);
         }
     }
 }
@@ -304,7 +277,7 @@ fn repeated_and_adjacent_occurrences_preserve_raw_byte_geometry() {
         let collision = format!("api_key = '{value}\\\"'");
         // Compare occurrence geometry rather than treating any attribution as
         // a new secret. The companion and inherited generic may cover one span.
-        let composed_findings = scan(composed().engine(), collision.as_bytes());
+        let composed_findings = scan(composed(), collision.as_bytes());
         if case.context.is_empty() {
             assert!(
                 composed_findings
@@ -323,11 +296,7 @@ fn repeated_and_adjacent_occurrences_preserve_raw_byte_geometry() {
 
 #[test]
 fn source_le_entropy_rejects_exact_threshold_and_preserves_selected_metadata() {
-    let (config, _) = NativePolicy::builder()
-        .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-        .unwrap()
-        .compile()
-        .unwrap();
+    let config = compile_rule_files(&[PROVIDER_RULES_V1]);
     for id in IDS {
         let mut rule = rule_value(id);
         let threshold = rule["entropy"]["threshold"].as_float().unwrap();

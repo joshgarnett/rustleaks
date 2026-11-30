@@ -177,6 +177,10 @@ or one read from Git, is first copied to temporary storage: in memory up to
 1 MiB, and otherwise to a temporary file.
 Zstandard and LZ4 streams that are not files on disk are copied in the same
 way, because Rustleaks checks their frame structure before it decodes them.
+A member named like a ZIP whose content does not start like one, such as a
+text member, is copied too, also at the depth limit, so that Rustleaks can
+look for a ZIP end record. Such a member over the temporary storage limit
+gives a limit warning and is not scanned as a plain file.
 TAR and the other compressed formats need no temporary storage.
 
 Temporary files:
@@ -238,7 +242,8 @@ The defaults are high because they mostly bound work and disk use, not memory.
 The member and total limits bound the work that one archive, such as a
 decompression bomb, can cause. The temporary storage limit bounds the disk
 space of nested ZIP and 7z archives and of archives from Git. A scan reads one
-archive at a time.
+archive at a time, also a Git history scan with several Git processes,
+because one thread reads their output in order and opens each archive file.
 
 ### Limits on input you give Rustleaks
 
@@ -308,9 +313,6 @@ The `rustleaks-core` engine sets no limits by default. Your program sets
 them with the [scan budgets](#scan-budgets) below. See [Budgets and
 cancellation](library.md#budgets-and-cancellation) for the Rust API and for
 what your program must do.
-
-A `NativePolicy` can hold at most 32 rule files, 1 MiB of rule file TOML and
-1,024 rules in those files.
 
 The Go, Python and Node.js packages set an input size limit, a finding
 record limit and a path length limit by default. See Options and defaults

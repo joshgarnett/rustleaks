@@ -220,6 +220,20 @@ pub(crate) fn stored_gzip(payload: &[u8]) -> Vec<u8> {
     bytes
 }
 
+pub(crate) fn stored_zlib(payload: &[u8]) -> Vec<u8> {
+    let length = u16::try_from(payload.len()).expect("small synthetic zlib payload");
+    let mut bytes = vec![0x78, 0x01, 1];
+    bytes.extend_from_slice(&length.to_le_bytes());
+    bytes.extend_from_slice(&(!length).to_le_bytes());
+    bytes.extend_from_slice(payload);
+    let (low, high) = payload.iter().fold((1_u32, 0_u32), |(low, high), &byte| {
+        let low = (low + u32::from(byte)) % 65_521;
+        (low, (high + low) % 65_521)
+    });
+    bytes.extend_from_slice(&((high << 16) | low).to_be_bytes());
+    bytes
+}
+
 fn crc32(bytes: &[u8]) -> u32 {
     !bytes.iter().fold(!0_u32, |state, &byte| {
         (0..8).fold(state ^ u32::from(byte), |value, _| {

@@ -3,8 +3,10 @@
 use std::path::PathBuf;
 
 use rustleaks_core::Engine;
-use rustleaks_core::config::{ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_SHA256};
-use rustleaks_core::native::{CONNECTION_RULES_V1, EXTRA_RULES_V1, PROVIDER_RULES_V1};
+use rustleaks_core::config::{
+    CONNECTION_RULES_V1, ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_SHA256, EXTRA_RULES_V1,
+    PROVIDER_RULES_V1,
+};
 
 use super::model::{Case, Positive, Span, fingerprint};
 use super::score::{Counts, Observation, Rates, score};

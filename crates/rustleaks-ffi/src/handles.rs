@@ -506,6 +506,19 @@ pub(crate) struct ScanJob {
     cancel: Option<Arc<CancelFlag>>,
 }
 
+impl ScanJob {
+    /// The termination of a scan that must not start: its cancel flag is
+    /// set or its deadline has passed.
+    fn stopped_before_start(&self) -> Option<i32> {
+        if self.cancel.as_deref().is_some_and(CancelFlag::is_set) {
+            return Some(TERMINATION_CANCELLED);
+        }
+        self.deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+            .then_some(TERMINATION_DEADLINE)
+    }
+}
+
 impl EngineInner {
     /// Loads the configuration, selects the rules and builds the engine.
     fn build(options: &Options) -> Result<Self, FfiError> {
@@ -582,9 +595,17 @@ impl EngineInner {
 
     /// Runs one scan on the current thread.
     ///
+    /// When the cancel flag is already set or the deadline has passed, for
+    /// example after the scan waited for a scan thread, it returns a
+    /// cancelled or deadline result with zero usage and does not start the
+    /// scan.
+    ///
     /// A scan that panics drops the scratch value it took instead of
     /// returning it to the pool, because its caches may be half updated.
     pub(crate) fn run(&self, job: ScanJob) -> ResultHandle {
+        if let Some(termination) = job.stopped_before_start() {
+            return ResultHandle::stopped(job.path, termination);
+        }
         let options = job.detection.scan_options();
         let signal = ScanSignal::new(job.cancel.as_deref(), job.deadline);
         let control = if signal.is_active() {
@@ -899,16 +920,6 @@ impl PreparedScan {
     /// start the scan.
     #[must_use]
     pub fn run(self) -> ResultHandle {
-        if self.job.cancel.as_deref().is_some_and(CancelFlag::is_set) {
-            return ResultHandle::stopped(self.job.path, TERMINATION_CANCELLED);
-        }
-        if self
-            .job
-            .deadline
-            .is_some_and(|deadline| Instant::now() >= deadline)
-        {
-            return ResultHandle::stopped(self.job.path, TERMINATION_DEADLINE);
-        }
         self.engine.run(self.job)
     }
 }

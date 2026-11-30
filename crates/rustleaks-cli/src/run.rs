@@ -579,7 +579,7 @@ fn discover_remote(
                         stderr,
                         format_args!(
                             "unknown SCM platform for host {}; use --platform to include links in findings",
-                            remote_host(metadata.url())
+                            remote_host(&metadata)
                         ),
                     ),
                     ScmPlatform::NoPlatform => log_level.debug(
@@ -590,7 +590,7 @@ fn discover_remote(
                         stderr,
                         format_args!(
                             "SCM platform {resolved} parsed from host {}",
-                            remote_host(metadata.url())
+                            remote_host(&metadata)
                         ),
                     ),
                 }
@@ -872,32 +872,12 @@ impl std::fmt::Display for JoinedRules<'_> {
     }
 }
 
-fn remote_host(url: &rustleaks_core::model::ByteText) -> std::borrow::Cow<'_, str> {
-    let bytes = url.as_bytes();
-    let authority = bytes
-        .split(|byte| *byte == b'/')
-        .nth(if bytes.windows(3).any(|part| part == b"://") {
-            2
-        } else {
-            0
-        })
-        .unwrap_or_default();
-    let without_user = authority
-        .rsplit(|byte| *byte == b'@')
-        .next()
-        .unwrap_or_default();
-    let host = if without_user.first() == Some(&b'[') {
-        without_user[1..]
-            .split(|byte| *byte == b']')
-            .next()
-            .unwrap_or_default()
-    } else {
-        without_user
-            .split(|byte| *byte == b':')
-            .next()
-            .unwrap_or_default()
-    };
-    String::from_utf8_lossy(host)
+/// The remote host for a log line, or nothing when the remote has none.
+fn remote_host(metadata: &RemoteMetadata) -> String {
+    metadata
+        .host()
+        .map(|host| String::from_utf8_lossy(host.as_bytes()).into_owned())
+        .unwrap_or_default()
 }
 
 /// Cancels the scan when its timeout passes. Dropping the timer stops it.
