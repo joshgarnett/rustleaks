@@ -24,7 +24,8 @@ use serde_json::Value;
 use sha2::{Digest, Sha512};
 
 use super::{
-    Os, PLATFORMS, Platform, check_version, platform_for_config, read, read_text, render, write,
+    LlvmTools, Os, PLATFORMS, Platform, bazel, bazel_files, check_version, needed_libraries, one,
+    platform_for_config, read, read_text, render, write,
 };
 use crate::tooling::command_output;
 
@@ -819,18 +820,6 @@ const WINDOWS_SYSTEM_DLLS: &[&str] = &[
     "ws2_32.dll",
 ];
 
-/// The `NeededLibraries` list of `llvm-readobj --needed-libs`.
-fn needed_libraries(output: &str) -> Vec<String> {
-    output
-        .lines()
-        .skip_while(|line| !line.trim_start().starts_with("NeededLibraries ["))
-        .skip(1)
-        .take_while(|line| line.trim() != "]")
-        .map(|line| line.trim().to_owned())
-        .filter(|line| !line.is_empty())
-        .collect()
-}
-
 /// The symbol names of `llvm-nm --just-symbol-name` output.
 fn symbol_names(output: &str) -> BTreeSet<String> {
     output
@@ -1075,8 +1064,7 @@ pub(super) fn node_addon_check(
     root: &Path,
     config: &str,
     addon: &Path,
-    nm: &Path,
-    readobj: &Path,
+    tools: &LlvmTools,
 ) -> Result<(), String> {
     let platform = platform_for_config(config)?;
     let expected = REGISTRATION
@@ -1085,8 +1073,6 @@ pub(super) fn node_addon_check(
         .chain(header_functions(root)?)
         .collect::<BTreeSet<_>>();
     let declared = declared_node_api(root)?;
-    let tool =
-        |program: &Path, args: &[&str]| command_output(Command::new(program).args(args).arg(addon));
     let mut problems = Vec::new();
     let exports;
     match node_os(platform) {
@@ -1098,48 +1084,48 @@ pub(super) fn node_addon_check(
                     "loads {dylibs:?}, not only /usr/lib/libSystem.B.dylib once"
                 ));
             }
-            exports = symbol_names(&tool(
-                nm,
+            exports = symbol_names(&tools.nm(
                 &["--extern-only", "--defined-only", "--just-symbol-name"],
+                addon,
             )?)
             .into_iter()
             .map(|name| name.strip_prefix('_').unwrap_or(&name).to_owned())
             .collect::<BTreeSet<_>>();
-            let imports = mach_o_imports(&tool(nm, &["-m", "--undefined-only"])?)?;
+            let imports = mach_o_imports(&tools.nm(&["-m", "--undefined-only"], addon)?)?;
             problems.extend(import_problems(platform, &imports, &declared));
             problems.extend(runtime_problems(
                 platform,
-                &defined_symbols(&tool(nm, &["--defined-only"])?),
+                &defined_symbols(&tools.nm(&["--defined-only"], addon)?),
             ));
         }
         "linux" => {
-            let needed = needed_libraries(&tool(readobj, &["--needed-libs"])?);
+            let needed = needed_libraries(&tools.readobj(&["--needed-libs"], addon)?);
             for library in &needed {
                 if !super::linux_needed_libraries(platform).contains(&library.as_str()) {
                     problems.push(format!("needs {library}"));
                 }
             }
-            let dynamic = tool(readobj, &["--dynamic-table"])?;
+            let dynamic = tools.readobj(&["--dynamic-table"], addon)?;
             if !dynamic.contains("BIND_NOW") {
                 problems.push("does not bind its symbols at load".to_owned());
             }
             if !platform.musl && !dynamic.contains("NODELETE") {
                 problems.push("is not marked never to be unloaded (-z nodelete)".to_owned());
             }
-            exports = symbol_names(&tool(
-                nm,
+            exports = symbol_names(&tools.nm(
                 &[
                     "--dynamic",
                     "--extern-only",
                     "--defined-only",
                     "--just-symbol-name",
                 ],
+                addon,
             )?);
-            let imports = elf_imports(&tool(nm, &["--dynamic", "--undefined-only"])?);
+            let imports = elf_imports(&tools.nm(&["--dynamic", "--undefined-only"], addon)?);
             problems.extend(import_problems(platform, &imports, &declared));
             problems.extend(runtime_problems(
                 platform,
-                &defined_symbols(&tool(nm, &["--defined-only"])?),
+                &defined_symbols(&tools.nm(&["--defined-only"], addon)?),
             ));
         }
         _ => {
@@ -1150,11 +1136,10 @@ pub(super) fn node_addon_check(
             // that the addon links (`+crt-static` in
             // crates/rustleaks-ffi/BUILD.bazel), and on this import check,
             // which rejects any C runtime DLL.
-            exports = coff_exports(&tool(readobj, &["--coff-exports"])?);
-            problems.extend(coff_import_problems(&coff_imports(&tool(
-                readobj,
-                &["--coff-imports"],
-            )?)));
+            exports = coff_exports(&tools.readobj(&["--coff-exports"], addon)?);
+            problems.extend(coff_import_problems(&coff_imports(
+                &tools.readobj(&["--coff-imports"], addon)?,
+            )));
         }
     }
     let missing = expected.difference(&exports).collect::<Vec<_>>();
@@ -1208,55 +1193,6 @@ fn host_platform() -> Result<&'static Platform, String> {
     platform_for_config(&config)
 }
 
-fn bazel(root: &Path, args: &[&str]) -> Result<String, String> {
-    command_output(Command::new("bazelisk").current_dir(root).args(args))
-}
-
-/// The absolute output files of a target, as `bazelisk cquery` names them.
-fn bazel_files(root: &Path, config: Option<&str>, target: &str) -> Result<Vec<PathBuf>, String> {
-    let config = config.map(|config| format!("--config={config}"));
-    let mut args = vec!["build"];
-    args.extend(config.as_deref());
-    args.push(target);
-    bazel(root, &args)?;
-    args[0] = "info";
-    args.pop();
-    let info = |key: &'static str| {
-        let mut args = args.clone();
-        args.push(key);
-        bazel(root, &args).map(|output| PathBuf::from(output.lines().last().unwrap_or_default()))
-    };
-    let exec_root = info("execution_root")?;
-    // Files of external repositories are below the output base, not the
-    // execution root.
-    let output_base = info("output_base")?;
-    let mut args = vec!["cquery", "--output=files"];
-    args.extend(config.as_deref());
-    args.push(target);
-    Ok(bazel(root, &args)?
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(|line| {
-            if line.starts_with("external/") {
-                output_base.join(line)
-            } else {
-                exec_root.join(line)
-            }
-        })
-        .collect())
-}
-
-fn one(files: Vec<PathBuf>, target: &str) -> Result<PathBuf, String> {
-    match files.as_slice() {
-        [file] => Ok(file.clone()),
-        _ => Err(format!(
-            "{target} has {} output files, not one",
-            files.len()
-        )),
-    }
-}
-
 /// Builds this host's addon in release config and checks it, packs the
 /// nine packages with placeholders for the other targets' addons, unless
 /// `libraries` already holds them, and runs the consumer test on Node 24 and
@@ -1272,15 +1208,7 @@ pub(super) fn npm_local(root: &Path, work: &Path, libraries: Option<&Path>) -> R
         bazel_files(root, Some(&release), "//release/node:addon")?,
         "//release/node:addon",
     )?;
-    let nm = one(
-        bazel_files(root, None, "//release/node:llvm_nm")?,
-        "llvm-nm",
-    )?;
-    let readobj = one(
-        bazel_files(root, None, "//release/node:llvm_readobj")?,
-        "llvm-readobj",
-    )?;
-    node_addon_check(root, config, &addon, &nm, &readobj)?;
+    node_addon_check(root, config, &addon, &LlvmTools::build(root)?)?;
 
     let collected = work.join("libraries");
     for other in PLATFORMS {

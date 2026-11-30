@@ -235,7 +235,9 @@ the release dry run sets its `attest` input.
   notices. It checks the PyPI upload form with `release/python/upload.py
   check`, installs the wheel into new virtual environments of each
   supported CPython with `pip --no-index`, and checks the library against
-  its wheel tag.
+  its wheel tag. On Linux and macOS it reads the Go archive, the musl Go
+  program and the wheel's library with the toolchain's `llvm-nm` and
+  `llvm-readobj`, which it builds with Bazel, and no host binary tool.
 - Each native lane runs `//release/node:consumer_test` on Node 24 and 26. A
   registry on 127.0.0.1 serves the nine tarballs, and the npm of each Node
   line installs `rustleaks@VERSION` from it with `--ignore-scripts`. npm

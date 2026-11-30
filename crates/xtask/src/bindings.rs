@@ -316,12 +316,15 @@ pub(crate) const COMMANDS: &[(&str, &str, crate::Subcommand)] = &[
             let [config, addon, nm, readobj] = arguments else {
                 return None;
             };
+            let tools = LlvmTools {
+                nm: PathBuf::from(nm),
+                readobj: PathBuf::from(readobj),
+            };
             Some(npm::node_addon_check(
                 root,
                 config,
                 Path::new(addon),
-                Path::new(nm),
-                Path::new(readobj),
+                &tools,
             ))
         },
     ),
@@ -412,6 +415,90 @@ pub(crate) fn python_version(version: &str) -> Result<String, String> {
         return Err(unsupported());
     }
     Ok(format!("{release}{kind}{number}"))
+}
+
+/// The pinned `llvm-nm` and `llvm-readobj` of the host, which
+/// `//release/node:llvm_nm` and `//release/node:llvm_readobj` name. The
+/// checks of the Go archive, the wheel's library and the Node addon read
+/// binaries with them, so that every lane reads them with the same tools.
+struct LlvmTools {
+    nm: PathBuf,
+    readobj: PathBuf,
+}
+
+impl LlvmTools {
+    /// Builds the tools with Bazel in the checkout at `root`.
+    fn build(root: &Path) -> Result<Self, String> {
+        Ok(Self {
+            nm: one(
+                bazel_files(root, None, "//release/node:llvm_nm")?,
+                "llvm-nm",
+            )?,
+            readobj: one(
+                bazel_files(root, None, "//release/node:llvm_readobj")?,
+                "llvm-readobj",
+            )?,
+        })
+    }
+
+    /// Runs `llvm-nm` with `args` on `file`.
+    fn nm(&self, args: &[&str], file: &Path) -> Result<String, String> {
+        command_output(Command::new(&self.nm).args(args).arg(file))
+    }
+
+    /// Runs `llvm-readobj` with `args` on `file`.
+    fn readobj(&self, args: &[&str], file: &Path) -> Result<String, String> {
+        command_output(Command::new(&self.readobj).args(args).arg(file))
+    }
+}
+
+fn bazel(root: &Path, args: &[&str]) -> Result<String, String> {
+    command_output(Command::new("bazelisk").current_dir(root).args(args))
+}
+
+/// The absolute output files of a target, as `bazelisk cquery` names them.
+fn bazel_files(root: &Path, config: Option<&str>, target: &str) -> Result<Vec<PathBuf>, String> {
+    let config = config.map(|config| format!("--config={config}"));
+    let mut args = vec!["build"];
+    args.extend(config.as_deref());
+    args.push(target);
+    bazel(root, &args)?;
+    args[0] = "info";
+    args.pop();
+    let info = |key: &'static str| {
+        let mut args = args.clone();
+        args.push(key);
+        bazel(root, &args).map(|output| PathBuf::from(output.lines().last().unwrap_or_default()))
+    };
+    let exec_root = info("execution_root")?;
+    // Files of external repositories are below the output base, not the
+    // execution root.
+    let output_base = info("output_base")?;
+    let mut args = vec!["cquery", "--output=files"];
+    args.extend(config.as_deref());
+    args.push(target);
+    Ok(bazel(root, &args)?
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            if line.starts_with("external/") {
+                output_base.join(line)
+            } else {
+                exec_root.join(line)
+            }
+        })
+        .collect())
+}
+
+fn one(files: Vec<PathBuf>, target: &str) -> Result<PathBuf, String> {
+    match files.as_slice() {
+        [file] => Ok(file.clone()),
+        _ => Err(format!(
+            "{target} has {} output files, not one",
+            files.len()
+        )),
+    }
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
@@ -1002,10 +1089,24 @@ fn dry_run(
     fs::create_dir_all(work)
         .map_err(|error| format!("cannot create {}: {error}", work.display()))?;
     let work = crate::tooling::absolute_path(work)?;
-    go_dry_run(root, platform, go_root, proxy, &work)?;
+    // The Linux and macOS checks read the Go archive, the Go program and the
+    // wheel's library with the pinned LLVM tools. Windows has no such check.
+    let tools = if platform.os == Os::Windows {
+        None
+    } else {
+        Some(LlvmTools::build(root)?)
+    };
+    go_dry_run(root, platform, go_root, proxy, &work, tools.as_ref())?;
     for (index, python) in pythons.iter().enumerate() {
         let venv = work.join(format!("venv-{index}"));
-        python_dry_run(root, platform, Path::new(python), wheel, &venv)?;
+        python_dry_run(
+            root,
+            platform,
+            Path::new(python),
+            wheel,
+            &venv,
+            tools.as_ref(),
+        )?;
     }
     println!("binding dry run passed for {}", platform.name);
     Ok(())
@@ -1017,6 +1118,7 @@ fn go_dry_run(
     go_root: &Path,
     proxy: &Path,
     work: &Path,
+    tools: Option<&LlvmTools>,
 ) -> Result<(), String> {
     let hashes = read_text(&proxy.join("hashes.txt"))?;
     let version = hashes
@@ -1122,7 +1224,7 @@ fn go_dry_run(
         }
     }
     if platform.musl {
-        check_static(&program)?;
+        check_static(required(tools)?, &program)?;
     }
 
     // The published examples build and pass from the module cache, as
@@ -1200,10 +1302,7 @@ fn go_dry_run(
         if !archive.is_file() {
             return Err(format!("go mod vendor did not copy {}", archive.display()));
         }
-        check_archive_members(platform, &archive)?;
-        if platform.os != Os::Macos {
-            check_linux_archive(&archive)?;
-        }
+        check_archive(platform, required(tools)?, &archive)?;
     }
     let vendored_output = if platform.os == Os::Windows {
         "dryrun-vendored.exe"
@@ -1228,19 +1327,42 @@ fn go_dry_run(
     Ok(())
 }
 
-/// Checks the member names of a Unix Go archive against the runtime
-/// components that its notices list, so that a runtime that the build
-/// starts to copy into the archive fails here instead of being left out of
-/// `THIRD_PARTY_NOTICES.txt`. `ar t` is GNU ar on the Linux runners and the
-/// Xcode ar on the macOS runners.
-fn check_archive_members(platform: &Platform, archive: &Path) -> Result<(), String> {
-    let members = command_output(Command::new("ar").arg("t").arg(archive))?;
-    let problems = member_problems(platform, &members);
+/// Checks a Unix Go archive with `llvm-nm --defined-only`, so that its
+/// notices stay true.
+///
+/// Its member names must match the runtime components that its notices
+/// list, so that a runtime that the build starts to copy into the archive
+/// fails here instead of being left out of `THIRD_PARTY_NOTICES.txt`. On
+/// Linux its symbols must also pass [`archive_problems`].
+fn check_archive(platform: &Platform, tools: &LlvmTools, archive: &Path) -> Result<(), String> {
+    let symbols = tools.nm(&["--defined-only"], archive)?;
+    let mut problems = member_problems(platform, &archive_members(&symbols));
+    if platform.os == Os::Linux {
+        problems.extend(archive_problems(&symbols));
+    }
     if problems.is_empty() {
         Ok(())
     } else {
         Err(format!("{}: {}", archive.display(), problems.join("; ")))
     }
+}
+
+/// The member names of `llvm-nm` output for an archive. llvm-nm starts the
+/// symbols of each member with a blank line and `<member>:`, also for a
+/// member without symbols, and lists no symbol table member.
+fn archive_members(output: &str) -> Vec<&str> {
+    let mut members = Vec::new();
+    let mut after_blank = true;
+    for line in output.lines() {
+        if after_blank
+            && let Some(member) = line.strip_suffix(':')
+            && !member.is_empty()
+        {
+            members.push(member);
+        }
+        after_blank = line.is_empty();
+    }
+    members
 }
 
 /// The objects of the LLVM unwinder, by name without the suffix.
@@ -1256,7 +1378,7 @@ const UNWINDER_OBJECTS: &[&str] = &[
     "libunwind",
 ];
 
-/// Lists the members of an `ar t` listing that no notice component of the
+/// Lists the members of an archive that no notice component of the
 /// platform's Go library covers.
 ///
 /// - One object of the library crate holds Rustleaks, its crates and the
@@ -1267,15 +1389,12 @@ const UNWINDER_OBJECTS: &[&str] = &[
 ///   and on musl the unwinder of Rust's LLVM runtime.
 /// - `<name>.pic.o` objects are the hermetic toolchain's LLVM unwinder on
 ///   GNU Linux.
-fn member_problems(platform: &Platform, members: &str) -> Vec<String> {
+fn member_problems(platform: &Platform, members: &[&str]) -> Vec<String> {
     let runtimes = go_library_runtimes(platform);
     let covered = |prefix: &str| runtimes.contains(&prefix);
     let mut library_objects = 0;
     let mut problems = BTreeSet::new();
-    for member in members.lines().map(str::trim).filter(|m| !m.is_empty()) {
-        if member.starts_with("__.SYMDEF") {
-            continue;
-        }
+    for &member in members {
         let hashed = member
             .split_once('-')
             .filter(|(hash, _)| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -1321,23 +1440,6 @@ fn member_problems(platform: &Platform, members: &str) -> Vec<String> {
 /// `native` package, which a build without cgo reports.
 const NOCGO_IDENTIFIER: &str = "rustleaks_needs_cgo_on_linux_and_macos_set_CGO_ENABLED_1";
 
-/// Checks the symbols of a Linux Go archive, so that its notices stay true.
-///
-/// It must define the unwinder once. Two copies, as when the toolchain and
-/// a Bazel dependency both bundle one, make a consumer's link depend on
-/// which member the linker pulls first. It must define no C library symbol,
-/// because the consumer's C toolchain supplies the C library, and no C++
-/// library symbol, because the Rust code needs no C++ library.
-fn check_linux_archive(archive: &Path) -> Result<(), String> {
-    let symbols = command_output(Command::new("nm").arg("--defined-only").arg(archive))?;
-    let problems = archive_problems(&symbols);
-    if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("{}: {}", archive.display(), problems.join("; ")))
-    }
-}
-
 /// C library functions that a C library defines and no Rust archive should.
 const C_LIBRARY_SYMBOLS: &[&str] = &[
     "_start",
@@ -1371,7 +1473,14 @@ const CXX_LIBRARY_PREFIXES: &[&str] = &[
     "__gxx_personality",
 ];
 
-/// Lists what is wrong with the `nm --defined-only` output of an archive.
+/// Lists what is wrong with the `llvm-nm --defined-only` output of a Linux
+/// Go archive.
+///
+/// It must define the unwinder once. Two copies, as when the toolchain and
+/// a Bazel dependency both bundle one, make a consumer's link depend on
+/// which member the linker pulls first. It must define no C library symbol,
+/// because the consumer's C toolchain supplies the C library, and no C++
+/// library symbol, because the Rust code needs no C++ library.
 fn archive_problems(symbols: &str) -> Vec<String> {
     let mut unwinders = 0;
     let mut problems = BTreeSet::new();
@@ -1410,16 +1519,22 @@ fn archive_problems(symbols: &str) -> Vec<String> {
     problems
 }
 
-fn check_static(program: &Path) -> Result<(), String> {
-    let headers = command_output(
-        Command::new("readelf")
-            .arg("--program-headers")
-            .arg(program),
-    )?;
-    if headers.contains(" INTERP ") {
+/// Checks that a musl Go program is static: it has no program interpreter.
+fn check_static(tools: &LlvmTools, program: &Path) -> Result<(), String> {
+    let headers = tools.readobj(&["--program-headers"], program)?;
+    if headers
+        .lines()
+        .any(|line| line.trim().starts_with("Type: PT_INTERP"))
+    {
         return Err(format!("{} has a dynamic interpreter", program.display()));
     }
     Ok(())
+}
+
+/// The LLVM tools of a dry run on Linux or macOS, where every library check
+/// reads binaries with them.
+fn required(tools: Option<&LlvmTools>) -> Result<&LlvmTools, String> {
+    tools.ok_or_else(|| "the Linux and macOS library checks need the LLVM tools".to_owned())
 }
 
 /// Installs the wheel into a new virtual environment at `venv` made by
@@ -1430,6 +1545,7 @@ fn python_dry_run(
     python: &Path,
     wheel: &Path,
     venv: &Path,
+    tools: Option<&LlvmTools>,
 ) -> Result<(), String> {
     let work = venv
         .parent()
@@ -1513,7 +1629,7 @@ fn python_dry_run(
                 ])
                 .current_dir(work),
         )?;
-        check_library_dependencies(platform, Path::new(library.trim()))?;
+        check_library_dependencies(platform, required(tools)?, Path::new(library.trim()))?;
     }
     Ok(())
 }
@@ -1521,76 +1637,59 @@ fn python_dry_run(
 /// Checks that the installed shared library needs only system libraries:
 /// glibc 2.28 or older symbols on GNU Linux, only `libc.so` on musl, and
 /// only system libraries and an `LC_UUID` load command on macOS.
-fn check_library_dependencies(platform: &Platform, library: &Path) -> Result<(), String> {
+fn check_library_dependencies(
+    platform: &Platform,
+    tools: &LlvmTools,
+    library: &Path,
+) -> Result<(), String> {
     if platform.os == Os::Macos {
-        let bytes = fs::read(library)
-            .map_err(|error| format!("cannot read {}: {error}", library.display()))?;
+        let bytes = read(library)?;
         crate::release_artifact::check_mach_o_library(platform.target, &bytes)?;
         // The wheel tag names the oldest macOS the library runs on; the
         // library's own deployment target must not be newer.
-        let load_commands = command_output(Command::new("otool").arg("-l").arg(library))?;
-        let minimum = load_commands
-            .lines()
-            .find_map(|line| line.trim().strip_prefix("minos "))
+        let minimum = minimum_macos(&tools.readobj(&["--macho-version-min"], library)?)
             .ok_or("the library names no minimum macOS version")?
-            .trim();
+            .to_owned();
         let tag = platform
             .wheel_tag
             .strip_prefix("macosx_")
             .and_then(|rest| rest.rsplit_once('_'))
             .map(|(version, _)| version.replace('_', "."))
             .ok_or("the macOS wheel tag has no version")?;
-        if version_tuple(minimum) > version_tuple(&tag) {
+        if version_tuple(&minimum) > version_tuple(&tag) {
             return Err(format!(
                 "{} needs macOS {minimum}, newer than its wheel tag {}",
                 library.display(),
                 platform.wheel_tag
             ));
         }
-        let output = command_output(Command::new("otool").arg("-L").arg(library))?;
-        for line in output.lines().skip(1) {
-            let dependency = line.trim().split(' ').next().unwrap_or_default();
-            let allowed = dependency.starts_with("/usr/lib/")
-                || dependency.starts_with("/System/Library/")
-                || dependency.ends_with("librustleaks_ffi.dylib");
-            if !allowed {
+        for dependency in crate::release_artifact::mach_o_dylibs(&bytes)? {
+            if !dependency.starts_with("/usr/lib/") && !dependency.starts_with("/System/Library/") {
                 return Err(format!("{} needs {dependency}", library.display()));
             }
         }
         return Ok(());
     }
-    let dynamic = command_output(Command::new("readelf").arg("--dynamic").arg(library))?;
-    let needed = dynamic
-        .lines()
-        .filter(|line| line.contains("(NEEDED)"))
-        .filter_map(|line| line.split('[').nth(1)?.split(']').next())
-        .collect::<Vec<_>>();
+    let needed = needed_libraries(&tools.readobj(&["--needed-libs"], library)?);
     let allowed = linux_needed_libraries(platform);
-    if let Some(extra) = needed.iter().find(|name| !allowed.contains(name)) {
+    if let Some(extra) = needed.iter().find(|name| !allowed.contains(&name.as_str())) {
         return Err(format!("{} needs {extra}", library.display()));
     }
     // With immediate binding, loading the library resolves every C library
     // symbol it uses. The dry run loads it under the host's musl 1.2, so a
     // symbol newer than the musllinux_1_2 tag allows fails there.
-    if platform.musl && !dynamic.contains("BIND_NOW") {
+    if platform.musl
+        && !tools
+            .readobj(&["--dynamic-table"], library)?
+            .contains("BIND_NOW")
+    {
         return Err(format!(
             "{} does not bind its symbols at load",
             library.display()
         ));
     }
     if !platform.musl {
-        let versions = command_output(Command::new("readelf").arg("--version-info").arg(library))?;
-        let newest = versions
-            .split_whitespace()
-            .filter_map(|word| word.strip_prefix("GLIBC_"))
-            .filter_map(|version| {
-                let mut parts = version.split('.').map(str::parse::<u32>);
-                Some((
-                    parts.next()?.ok()?,
-                    parts.next().and_then(Result::ok).unwrap_or(0),
-                ))
-            })
-            .max()
+        let newest = newest_glibc(&tools.readobj(&["--version-info"], library)?)
             .ok_or("the library names no glibc symbol version")?;
         let floor = platform
             .wheel_tag
@@ -1610,6 +1709,45 @@ fn check_library_dependencies(platform: &Platform, library: &Path) -> Result<(),
         }
     }
     Ok(())
+}
+
+/// The minimum macOS version in `llvm-readobj --macho-version-min` output:
+/// the `Version` of its `MinVersion` block, which comes from the
+/// `LC_BUILD_VERSION` or `LC_VERSION_MIN_MACOSX` load command.
+fn minimum_macos(output: &str) -> Option<&str> {
+    output
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| *line != "MinVersion {")
+        .find_map(|line| line.strip_prefix("Version: "))
+}
+
+/// The newest glibc symbol version, as (major, minor), that the version
+/// requirements in `llvm-readobj --version-info` output name.
+fn newest_glibc(output: &str) -> Option<(u32, u32)> {
+    output
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("Name: GLIBC_"))
+        .filter_map(|version| {
+            let mut parts = version.split('.').map(str::parse::<u32>);
+            Some((
+                parts.next()?.ok()?,
+                parts.next().and_then(Result::ok).unwrap_or(0),
+            ))
+        })
+        .max()
+}
+
+/// The `NeededLibraries` list of `llvm-readobj --needed-libs`.
+fn needed_libraries(output: &str) -> Vec<String> {
+    output
+        .lines()
+        .skip_while(|line| !line.trim_start().starts_with("NeededLibraries ["))
+        .skip(1)
+        .take_while(|line| line.trim() != "]")
+        .map(|line| line.trim().to_owned())
+        .filter(|line| !line.is_empty())
+        .collect()
 }
 
 /// The shared libraries that the wheel's library and the Node addon of a
@@ -1920,41 +2058,65 @@ mod tests {
                         45c91108d938afe8-absvdi2.o\n45c91108d938afe8-int_util.o\n";
         let gnu_unwinder = "UnwindLevel1.pic.o\nlibunwind.pic.o\nUnwindRegistersSave.pic.o\n";
         let rust_unwinder = "84445457d4afd1cb-UnwindLevel1.o\n86638c09e3108cba-libunwind.o\n";
-        let darwin = format!("__.SYMDEF SORTED\n{library}{builtins}");
-        assert!(member_problems(platform("darwin-arm64"), &darwin).is_empty());
+        let problems = |name: &str, members: &str| {
+            member_problems(platform(name), &members.lines().collect::<Vec<_>>())
+        };
+        let darwin = format!("{library}{builtins}");
+        assert!(problems("darwin-arm64", &darwin).is_empty());
         let gnu = format!("{library}{builtins}{gnu_unwinder}");
-        assert!(member_problems(platform("linux-amd64"), &gnu).is_empty());
+        assert!(problems("linux-amd64", &gnu).is_empty());
         let musl = format!("{library}{builtins}{rust_unwinder}");
-        assert!(member_problems(platform("linux-arm64-musl"), &musl).is_empty());
+        assert!(problems("linux-arm64-musl", &musl).is_empty());
         // libc++ objects, or an unwinder that the notices do not list, fail.
         assert_eq!(
-            member_problems(platform("linux-amd64"), &format!("{gnu}locale.pic.o\n")),
+            problems("linux-amd64", &format!("{gnu}locale.pic.o\n")),
             ["member locale.pic.o is not covered by the notices of linux-amd64"]
         );
         assert_eq!(
-            member_problems(
-                platform("linux-arm64-musl"),
-                &format!("{musl}{gnu_unwinder}")
-            )
-            .len(),
+            problems("linux-arm64-musl", &format!("{musl}{gnu_unwinder}")).len(),
             3
         );
         assert_eq!(
-            member_problems(
-                platform("darwin-amd64"),
-                &format!("{darwin}{rust_unwinder}")
-            )
-            .len(),
+            problems("darwin-amd64", &format!("{darwin}{rust_unwinder}")).len(),
             2
         );
         assert_eq!(
-            member_problems(platform("darwin-arm64"), &format!("{darwin}malloc.o\n")),
+            problems("darwin-arm64", &format!("{darwin}malloc.o\n")),
             ["member malloc.o is not covered by the notices of darwin-arm64"]
         );
         assert_eq!(
-            member_problems(platform("darwin-arm64"), builtins),
+            problems("darwin-arm64", builtins),
             ["has 0 objects of the library crate, not one"]
         );
+    }
+
+    #[test]
+    fn llvm_listings_name_members_versions_and_interpreters() {
+        // llvm-nm --defined-only of an archive with a member without
+        // symbols. A GNU archive lists its symbol table as no member.
+        let archive = "\na.o:\n0000000000000000 T foo\n\nempty.o:\n\nb.pic.o:\n\
+                       0000000000000000 T bar\n0000000000000000 b x\n";
+        assert_eq!(archive_members(archive), ["a.o", "empty.o", "b.pic.o"]);
+        assert_eq!(archive_members("\nonly.o:\n"), ["only.o"]);
+        // The member lines are not symbols.
+        assert_eq!(
+            archive_problems(archive),
+            ["defines _Unwind_Resume 0 times, not once"]
+        );
+
+        let macos = "File: librustleaks_ffi.dylib\nFormat: Mach-O arm64\nArch: aarch64\n\
+                     AddressSize: 64bit\nMinVersion {\n  Cmd: LC_BUILD_VERSION\n  Size: 32\n\
+                     Platform: macos\n  Version: 13.5\n  SDK: 15.0\n}\n";
+        assert_eq!(minimum_macos(macos), Some("13.5"));
+        assert_eq!(minimum_macos("File: x\nFormat: Mach-O arm64\n"), None);
+
+        let versions = "VersionSymbols [\n  Symbol {\n    Version: 2\n    Name: stat64@GLIBC_2.33\n  }\n\
+                        ]\nVersionRequirements [\n  Dependency {\n    FileName: libc.so.6\n\
+                        Entries [\n      Entry {\n        Index: 3\n        Name: GLIBC_2.2.5\n\
+                        }\n      Entry {\n        Index: 2\n        Name: GLIBC_2.28\n      }\n\
+                        Entry {\n        Name: GLIBC_PRIVATE\n      }\n    ]\n  }\n]\n";
+        assert_eq!(newest_glibc(versions), Some((2, 28)));
+        assert_eq!(newest_glibc("VersionRequirements [\n]\n"), None);
     }
 
     #[test]
