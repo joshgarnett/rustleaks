@@ -11,8 +11,8 @@ use flate2::read::GzDecoder;
 use serde_json::{Value, json};
 
 use super::{
-    CargoGraph, TARGETS, cargo_lock_checksums, cargo_metadata, identity, is_registry, purl,
-    sha256_bytes,
+    CargoGraph, TARGETS, cargo_lock_checksums, cargo_metadata, check_digest, identity, is_registry,
+    purl, sha256_bytes, string,
 };
 
 const CATALOG: &str = "release/licenses/index.json";
@@ -315,7 +315,7 @@ fn registry_documents(
                 return Err("package notice supplement has an unexpected input root".into());
             }
             let bytes = read(input)?;
-            verify_digest(&bytes, string(document, "sha256")?, input)?;
+            check_digest(&bytes, string(document, "sha256")?, input)?;
             if documents.insert(path.to_owned(), (bytes, json!({"kind":"source-supplement","repository":supplement["repository"],"revision":supplement["revision"],"vcs_path":supplement["vcs_path"],"archive_sha256":checksum,"url":document["url"]}))).is_some() {
                 return Err(format!("supplement duplicates archive notice {path}"));
             }
@@ -577,7 +577,7 @@ fn runtime_records(
                 .ok_or("runtime notice input escapes its component input root")?;
             portable_path(stored_path)?;
             let bytes = read(input)?;
-            verify_digest(&bytes, string(document, "sha256")?, input)?;
+            check_digest(&bytes, string(document, "sha256")?, input)?;
             if documents
                 .insert(stored_path.to_owned(), (bytes, document.clone()))
                 .is_some()
@@ -721,7 +721,11 @@ pub(super) fn load(root: &Path, target: &str, commit: Option<&str>) -> Result<Bu
                     .ok_or_else(|| format!("runtime notice {path} has no reviewed input"))?,
                 None => read(&format!("release/{path}"))?,
             };
-            verify_digest(&bytes, string(document, "sha256")?, path)?;
+            // Generation writes no empty notice, so an empty one was changed.
+            if bytes.is_empty() {
+                return Err(format!("notice {path} is empty"));
+            }
+            check_digest(&bytes, string(document, "sha256")?, path)?;
             files.insert(path.to_owned(), bytes);
         }
         if array(component, "documents")?.is_empty() {
@@ -1022,13 +1026,6 @@ fn array<'a>(value: &'a Value, key: &str) -> Result<&'a Vec<Value>, String> {
         .ok_or_else(|| format!("notice record omits array {key}"))
 }
 
-fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
-    value[key]
-        .as_str()
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| format!("notice record omits string {key}"))
-}
-
 pub(super) fn portable_path(path: &str) -> Result<(), String> {
     if path.is_empty()
         || path.contains(['\\', ':', '\0', '<', '>', '"', '|', '?', '*'])
@@ -1076,17 +1073,8 @@ fn read_regular(root: &Path, relative: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 fn read_verified(root: &Path, path: &str, expected: &str) -> Result<Vec<u8>, String> {
     let bytes = read_regular(root, path)?;
-    verify_digest(&bytes, expected, path)?;
+    check_digest(&bytes, expected, path)?;
     Ok(bytes)
-}
-
-fn verify_digest(bytes: &[u8], expected: &str, path: &str) -> Result<(), String> {
-    if bytes.is_empty() || sha256_bytes(bytes) != expected {
-        return Err(format!(
-            "notice input {path} is empty or has changed; regenerate only after reviewing its source identity"
-        ));
-    }
-    Ok(())
 }
 
 fn read_json(root: &Path, path: &str) -> Result<Value, String> {

@@ -2177,6 +2177,25 @@ fn read_trimmed(path: &Path) -> Result<String, String> {
         .map_err(|error| format!("cannot read {}: {error}", path.display()))
 }
 
+/// The non-empty string `key` of a JSON record.
+fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
+    value[key]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| format!("record omits the non-empty string {key}"))
+}
+
+/// Fails unless `bytes` have the SHA-256 digest `expected`. `what` names
+/// the file in the error.
+fn check_digest(bytes: &[u8], expected: &str, what: &str) -> Result<(), String> {
+    if sha256_bytes(bytes) != expected {
+        return Err(format!(
+            "{what}: SHA-256 digest differs from the reviewed one"
+        ));
+    }
+    Ok(())
+}
+
 fn required_pointer<'a>(value: &'a Value, pointer: &str) -> Result<&'a str, String> {
     value
         .pointer(pointer)
