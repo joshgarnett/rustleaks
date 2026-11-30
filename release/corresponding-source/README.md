@@ -170,7 +170,10 @@ read the symbols of each glibc object and of the library with the pinned
 object that `crates/xtask/src/bindings/glibc.rs` does not list as built
 from a source with the exception. The startup objects are never listed.
 Each listed source must have the exception text in its notice, which a
-unit test checks.
+unit test checks. A check also fails when the library links other glibc
+objects than its table above, even ones with the exception, so that a new
+object is reviewed and recorded before it ships. The file records the same
+objects as the tables, and a unit test compares the two.
 
 ## Relink the Python package library
 

@@ -1756,7 +1756,7 @@ fn python_dry_run(
         let library = Path::new(library.trim());
         check_library_dependencies(platform, required(tools)?, library)?;
         if let Some(glibc) = glibc {
-            glibc.check(required(tools)?, library)?;
+            glibc.check(required(tools)?, library, glibc::Artifact::WheelLibrary)?;
         }
     }
     Ok(())

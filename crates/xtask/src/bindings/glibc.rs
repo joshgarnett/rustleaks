@@ -16,10 +16,13 @@
 //! [`GlibcObjects::problems`] fails when a binary defines an external symbol
 //! of a glibc object of its target, unless [`EXCEPTED`] lists that object.
 //! The startup objects are never listed, because each one holds code from
-//! `csu/init.c`. A unit test checks that the runtime notice of each listed
-//! source holds the exception text. `node-addon-check` and the binding dry
-//! run apply the check; `release/corresponding-source/README.md` records
-//! the objects that each file links.
+//! `csu/init.c`. It also fails when the glibc objects of the binary differ
+//! from the ones that [`Artifact::recorded`] names, so a new object, even
+//! one with the exception, is reviewed and recorded before it ships. Unit
+//! tests check that the runtime notice of each listed source holds the
+//! exception text, and that the tables of
+//! `release/corresponding-source/README.md` list the recorded objects.
+//! `node-addon-check` and the binding dry run apply the check.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -85,6 +88,46 @@ fn excepted_source(object: &str) -> Option<&'static str> {
         .map(|(_, _, source)| *source)
 }
 
+/// The `stat64` and `fstat64` wrappers of `libc_nonshared.a`.
+const STAT_WRAPPERS: &[&str] = &[
+    "libc_nonshared.a(fstat64.pic.o)",
+    "libc_nonshared.a(stat64.pic.o)",
+];
+
+/// A binding file that links glibc objects on GNU Linux.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Artifact {
+    /// `librustleaks_ffi.so` in the `manylinux_2_28` wheels.
+    WheelLibrary,
+    /// `rustleaks.node` in the GNU Linux npm platform packages.
+    NodeAddon,
+}
+
+impl Artifact {
+    #[cfg(test)]
+    const ALL: [Self; 2] = [Self::WheelLibrary, Self::NodeAddon];
+
+    /// The file name, which starts the line above its table in
+    /// `release/corresponding-source/README.md`.
+    fn file(self) -> &'static str {
+        match self {
+            Self::WheelLibrary => "librustleaks_ffi.so",
+            Self::NodeAddon => "rustleaks.node",
+        }
+    }
+
+    /// The glibc objects that the file links, on x86_64 and on AArch64.
+    /// This is the record: the tables of
+    /// `release/corresponding-source/README.md` must list the same objects,
+    /// which a unit test checks, and the check fails when a file links
+    /// other objects.
+    fn recorded(self) -> &'static [&'static str] {
+        match self {
+            Self::WheelLibrary | Self::NodeAddon => STAT_WRAPPERS,
+        }
+    }
+}
+
 /// The glibc objects that the GNU toolchain of one target can link, with
 /// the external symbols that each defines, by object name, such as
 /// `Scrt1.o` or `libc_nonshared.a(stat64.pic.o)`.
@@ -136,14 +179,16 @@ impl GlibcObjects {
         Ok(Self(objects))
     }
 
-    /// Lists what is wrong with the glibc objects of a binary that defines
-    /// `defined`, the names of `llvm-nm --defined-only`.
+    /// Lists what is wrong with the glibc objects of `artifact`, a binary
+    /// that defines `defined`, the names of `llvm-nm --defined-only`. It
+    /// must link exactly the objects that [`Artifact::recorded`] names, and
+    /// no object that [`EXCEPTED`] does not list.
     ///
     /// The linker turns the hidden symbols of `libc_nonshared.a` into local
     /// symbols, so `defined` must come from the symbol table, not only the
     /// dynamic one. A binary without a symbol table fails, because the
     /// check cannot see its objects.
-    pub(super) fn problems(&self, defined: &BTreeSet<String>) -> Vec<String> {
+    pub(super) fn problems(&self, defined: &BTreeSet<String>, artifact: Artifact) -> Vec<String> {
         let mut problems = Vec::new();
         if defined.is_empty() {
             problems.push("has no symbol table, so its glibc objects cannot be checked".into());
@@ -162,27 +207,48 @@ impl GlibcObjects {
                 ));
             }
         }
+        let linked = self.linked(defined);
+        let recorded = artifact.recorded().iter().copied().collect::<BTreeSet<_>>();
+        let file = artifact.file();
+        for object in linked.difference(&recorded) {
+            // An object without the exception has its problem above.
+            if excepted_source(object).is_some() {
+                problems.push(format!(
+                    "links the glibc object {object}, which is not recorded for {file}. Review \
+                     its source and record it in crates/xtask/src/bindings/glibc.rs and \
+                     release/corresponding-source/README.md"
+                ));
+            }
+        }
+        for object in recorded.difference(&linked) {
+            problems.push(format!(
+                "does not link the glibc object {object}, which is recorded for {file}. Review \
+                 the link and update the record in crates/xtask/src/bindings/glibc.rs and \
+                 release/corresponding-source/README.md"
+            ));
+        }
         problems
     }
 
-    /// The glibc objects of a binary that defines `defined`, each with its
-    /// source, such as `libc_nonshared.a(stat64.pic.o) from io/stat64.c`.
-    pub(super) fn linked(&self, defined: &BTreeSet<String>) -> Vec<String> {
+    /// The glibc objects of a binary that defines `defined`.
+    fn linked(&self, defined: &BTreeSet<String>) -> BTreeSet<&str> {
         self.0
             .iter()
             .filter(|(_, symbols)| symbols.iter().any(|symbol| defined.contains(symbol)))
-            .map(|(object, _)| match excepted_source(object) {
-                Some(source) => format!("{object} from {source}"),
-                None => object.clone(),
-            })
+            .map(|(object, _)| object.as_str())
             .collect()
     }
 
-    /// Checks the glibc objects of the shared library at `binary` and
-    /// prints them.
-    pub(super) fn check(&self, tools: &LlvmTools, binary: &Path) -> Result<(), String> {
+    /// Checks the glibc objects of `artifact`, the shared library at
+    /// `binary`, and prints them.
+    pub(super) fn check(
+        &self,
+        tools: &LlvmTools,
+        binary: &Path,
+        artifact: Artifact,
+    ) -> Result<(), String> {
         let defined = defined_symbols(&tools.nm(&["--defined-only"], binary)?);
-        let problems = self.problems(&defined);
+        let problems = self.problems(&defined, artifact);
         if !problems.is_empty() {
             return Err(format!("{}: {}", binary.display(), problems.join("; ")));
         }
@@ -190,14 +256,23 @@ impl GlibcObjects {
         Ok(())
     }
 
-    /// One line that names the glibc objects of a binary that passed.
+    /// One line that names the glibc objects of a binary that passed, each
+    /// with its source, such as
+    /// `libc_nonshared.a(stat64.pic.o) from io/stat64.c`.
     pub(super) fn summary(&self, defined: &BTreeSet<String>) -> String {
-        let linked = self.linked(defined);
+        let linked = self
+            .linked(defined)
+            .into_iter()
+            .map(|object| match excepted_source(object) {
+                Some(source) => format!("{object} from {source}"),
+                None => object.to_owned(),
+            })
+            .collect::<Vec<_>>();
         if linked.is_empty() {
             "links no glibc object".to_owned()
         } else {
             format!(
-                "links only glibc objects with glibc's linking exception: {}",
+                "links the recorded glibc objects, each with glibc's linking exception: {}",
                 linked.join(", ")
             )
         }
@@ -238,10 +313,10 @@ mod tests {
     }
 
     /// The glibc objects of a GNU target, as the hermetic toolchain builds
-    /// them, with a member that no table lists.
+    /// them, with a member that [`EXCEPTED`] does not list.
     fn objects() -> GlibcObjects {
         let mut objects = member_symbols(
-            "\nstat64.pic.o:\n0000000000000000 T stat64\n\nfstat64.pic.o:\n0000000000000000 T fstat64\n\nnew.pic.o:\n0000000000000000 T new_wrapper\n",
+            "\nstat64.pic.o:\n0000000000000000 T stat64\n\nfstat64.pic.o:\n0000000000000000 T fstat64\n\natexit.pic.o:\n0000000000000000 T atexit\n\nnew.pic.o:\n0000000000000000 T new_wrapper\n",
         )
         .into_iter()
         .map(|(member, symbols)| (format!("{NONSHARED}({member})"), symbols))
@@ -264,17 +339,25 @@ mod tests {
         assert_eq!(members.len(), 2);
     }
 
+    /// The names that a binding library defines today: its own symbols and
+    /// those of the recorded glibc objects.
+    fn library(extra: &[&str]) -> BTreeSet<String> {
+        let mut defined = names(&["stat64", "fstat64", "rustleaks_scan"]);
+        defined.extend(names(extra));
+        defined
+    }
+
     #[test]
-    fn excepted_objects_pass_and_are_named_with_their_source() {
+    fn recorded_objects_pass_and_are_named_with_their_source() {
         let objects = objects();
-        let defined = names(&["stat64", "fstat64", "rustleaks_scan"]);
-        assert!(objects.problems(&defined).is_empty());
+        for artifact in Artifact::ALL {
+            assert!(objects.problems(&library(&[]), artifact).is_empty());
+        }
         assert_eq!(
-            objects.linked(&defined),
-            [
-                "libc_nonshared.a(fstat64.pic.o) from io/fstat64.c",
-                "libc_nonshared.a(stat64.pic.o) from io/stat64.c",
-            ]
+            objects.summary(&library(&[])),
+            "links the recorded glibc objects, each with glibc's linking exception: \
+             libc_nonshared.a(fstat64.pic.o) from io/fstat64.c, \
+             libc_nonshared.a(stat64.pic.o) from io/stat64.c"
         );
         assert_eq!(
             objects.summary(&names(&["rustleaks_scan"])),
@@ -286,7 +369,7 @@ mod tests {
     fn a_planted_init_c_symbol_fails() {
         // csu/init.c defines _IO_stdin_used, and its notice grants no
         // linking exception, so neither startup object is excepted.
-        let problems = objects().problems(&names(&["stat64", "_IO_stdin_used"]));
+        let problems = objects().problems(&library(&["_IO_stdin_used"]), Artifact::NodeAddon);
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(problems[0].contains("\"_IO_stdin_used\""));
         assert!(problems[0].contains("glibc object Scrt1.o"));
@@ -294,13 +377,76 @@ mod tests {
     }
 
     #[test]
+    fn an_unrecorded_member_with_the_exception_fails() {
+        // atexit.c grants the exception, but no file records its object.
+        let problems = objects().problems(&library(&["atexit"]), Artifact::WheelLibrary);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].starts_with(
+            "links the glibc object libc_nonshared.a(atexit.pic.o), which is not recorded for \
+             librustleaks_ffi.so. Review its source and record it"
+        ));
+        let problems = objects().problems(&names(&["stat64"]), Artifact::NodeAddon);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].starts_with(
+            "does not link the glibc object libc_nonshared.a(fstat64.pic.o), which is recorded \
+             for rustleaks.node. Review"
+        ));
+    }
+
+    #[test]
     fn unlisted_members_and_missing_symbol_tables_fail() {
-        let problems = objects().problems(&names(&["new_wrapper"]));
+        let problems = objects().problems(&library(&["new_wrapper"]), Artifact::NodeAddon);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("libc_nonshared.a(new.pic.o)"));
-        let problems = objects().problems(&BTreeSet::new());
-        assert_eq!(problems.len(), 1, "{problems:?}");
+        let problems = objects().problems(&BTreeSet::new(), Artifact::NodeAddon);
+        assert_eq!(problems.len(), 3, "{problems:?}");
         assert!(problems[0].contains("no symbol table"));
+    }
+
+    #[test]
+    fn the_readme_tables_list_the_recorded_objects() {
+        let root = crate::workspace_root().unwrap();
+        let readme =
+            std::fs::read_to_string(root.join("release/corresponding-source/README.md")).unwrap();
+        // The rows of the table after the line that starts with each file.
+        let mut tables = BTreeMap::<&str, Vec<Vec<&str>>>::new();
+        let mut current = None;
+        for line in readme.lines() {
+            if let Some(artifact) = Artifact::ALL
+                .iter()
+                .find(|artifact| line.starts_with(&format!("`{}` ", artifact.file())))
+            {
+                current = Some(artifact.file());
+                tables.entry(artifact.file()).or_default();
+            } else if line.starts_with("## ")
+                || (line.is_empty() && current.is_some_and(|file| !tables[file].is_empty()))
+            {
+                current = None;
+            } else if let (Some(file), Some(row)) = (current, line.strip_prefix("| `")) {
+                let cells = row.split('|').map(str::trim).collect::<Vec<_>>();
+                tables.get_mut(file).unwrap().push(cells);
+            }
+        }
+        for artifact in Artifact::ALL {
+            let rows = &tables[artifact.file()];
+            let objects = rows
+                .iter()
+                .map(|cells| cells[0].trim_end_matches('`'))
+                .collect::<BTreeSet<_>>();
+            assert_eq!(
+                objects,
+                artifact.recorded().iter().copied().collect(),
+                "{}",
+                artifact.file()
+            );
+            assert_eq!(rows.len(), objects.len(), "{}", artifact.file());
+            for cells in rows {
+                let object = cells[0].trim_end_matches('`');
+                let source = excepted_source(object).unwrap();
+                assert_eq!(cells[1], format!("glibc `{source}`"), "{object}");
+                assert_eq!(cells[2], "Yes", "{object}");
+            }
+        }
     }
 
     /// The document of `source` in the one runtime component whose ID

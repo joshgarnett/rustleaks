@@ -186,9 +186,11 @@ linking exception. Every glibc object in the wheel's library and the addon
 is built from a source with glibc's linking exception, and the instructions
 list them. `node-addon-check` and the wheel check of the bindings dry run
 fail when the library holds a glibc object that is not listed as built
-from such a source (see `crates/xtask/src/bindings/glibc.rs`). The binding
-publish workflows require the GitHub release with this archive first (see
-[Publishing the Go and Python
+from such a source. They also fail when its glibc objects differ from the
+ones that the instructions record for it (see
+`crates/xtask/src/bindings/glibc.rs`).
+The binding publish workflows require the GitHub release with this
+archive first (see [Publishing the Go and Python
 packages](releasing.md#publishing-the-go-and-python-packages) and
 [Publishing the npm packages](releasing.md#publishing-the-npm-packages)).
 Source download is an
@@ -221,7 +223,8 @@ release dry run sets its `attest` input.
   links, and that each runtime component that its
   `THIRD_PARTY_NOTICES.txt` lists matches the symbols it defines. On GNU
   Linux it also builds `//bazel:glibc_objects` and fails when the addon
-  holds a glibc object whose source has no linking exception. The rules
+  holds a glibc object whose source has no linking exception, or other
+  glibc objects than the recorded ones. The rules
   are in the doc comments of `crates/xtask/src/bindings/npm.rs` and
   `crates/xtask/src/bindings/glibc.rs`.
 - `cargo xtask bindings finish-wheel` adds the target's third-party license
