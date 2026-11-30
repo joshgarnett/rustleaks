@@ -1345,6 +1345,7 @@ fn parse_errors_give_the_line_and_column_of_the_error() {
         );
         assert!(!source.message().is_empty());
         assert!(source.to_string().contains(source.message()));
+        assert_eq!(source.clone(), source);
         let cause = std::error::Error::source(&source).expect("the toml error is the source");
         assert!(cause.downcast_ref::<toml::de::Error>().is_some());
     }

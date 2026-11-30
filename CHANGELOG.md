@@ -40,17 +40,23 @@ Check these changes before you upgrade:
   kinds, and `NATIVE_POLICY_VERSION`. No Rustleaks command or package used
   it. To scan with every built-in rule, use
   `ConfigLoader::new().load_default()` and `Engine::builder`. To scan with
-  some of them, call `select_rules` on the loaded configuration. The rule
-  file texts are now `config::EXTRA_RULES_V1`, `config::PROVIDER_RULES_V1`
-  and `config::CONNECTION_RULES_V1`, and the `*_RULES_V1_SHA256` constants
-  are removed. Findings do not change.
+  some of them, call `select_rules` on the loaded configuration. A caller
+  can no longer add a rule file of its own with the fields that only the
+  built-in rule files use (`bytes-v1` regexes, byte entropy tables,
+  `buffer-v1` relations, secret predicates and `[[overlaps]]`). Its own
+  rules stay possible in the Gitleaks configuration format, alone or on top
+  of the built-in rules with `[extend] useDefault = true`. The rule file
+  texts are now `config::EXTRA_RULES_V1`, `config::PROVIDER_RULES_V1` and
+  `config::CONNECTION_RULES_V1`, and the `*_RULES_V1_SHA256` constants are
+  removed. Findings do not change.
 - Breaking change in `rustleaks-core`: the `source` field of
   `ConfigError::Parse` and `ConfigError::Decode` is a `config::TomlError`
   instead of a `toml::de::Error`. Its `line()` and `column()` give the
   1-based place of a parse error in the text, also for a file read through
   `[extend]`, and its `message()` gives the error without the place or the
   quoted text. `source()` returns the `toml` error, and `Display` does not
-  change. A decode error has no line or column.
+  change. A decode error has no line or column. Like `toml::de::Error`,
+  `TomlError` implements `Clone`, `PartialEq` and `Eq`.
 - Breaking change in `rustleaks-core`: public items that nothing used are
   removed. Use `config::AllowlistSpec` instead of `config::RawAllowlist`,
   `config::Condition` instead of `config::AllowlistCondition`, and

@@ -121,6 +121,13 @@ memory instead.
 The CLI is different: it reads a relative `extend.path` from the current
 working folder.
 
+A `ConfigError::Parse` error holds a `config::TomlError`. Its `line()` and
+`column()` give the 1-based place of the error in the text that failed,
+also for a file read through `[extend]`, and its `message()` gives the
+error without the quoted text. The `Display` text of a parse or decode
+error can quote the configuration. A `ConfigError::Decode` error has no
+line or column.
+
 `minVersion` in a configuration names a Gitleaks version. The loader ignores
 it unless you set a current version. To check it as the CLI does, call
 `ConfigLoader::new().with_current_version("8.30.0")?`: 8.30.0 is the Gitleaks

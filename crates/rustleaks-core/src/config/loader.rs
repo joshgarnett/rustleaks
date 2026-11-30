@@ -423,7 +423,7 @@ impl ConfigResolver for VirtualResolver {
 ///
 /// `Display` gives the message of the `toml` crate, which can quote the
 /// text. [`std::error::Error::source`] returns the `toml` error.
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TomlError {
     // Boxed, so that a `ConfigError` stays small.
     source: Box<toml::de::Error>,
