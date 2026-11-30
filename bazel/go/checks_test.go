@@ -62,10 +62,16 @@ func TestGoVet(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The runfiles tree links each SDK file; the SDK folder has them all.
-	if sdk, err = filepath.EvalSymlinks(sdk); err != nil {
-		t.Fatal(err)
-	}
+	// Only the ROOT link is read: on Windows, filepath.EvalSymlinks also
+	// normalizes every folder of the runfiles path and fails there. Where
+	// the runfiles are copies, not links, the runfiles folder is the SDK.
 	goRoot := filepath.Dir(sdk)
+	if target, err := os.Readlink(sdk); err == nil {
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(goRoot, target)
+		}
+		goRoot = filepath.Dir(target)
+	}
 	goTool := filepath.Join(goRoot, "bin", "go")
 	if runtime.GOOS == "windows" {
 		goTool += ".exe"
