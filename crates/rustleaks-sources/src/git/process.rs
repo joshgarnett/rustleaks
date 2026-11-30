@@ -605,12 +605,13 @@ pub(super) fn read_bounded_and_drain(
     let mut buffer = [0_u8; 8192];
     let mut limited = false;
     loop {
-        let read = reader
-            .read(&mut buffer)
-            .map_err(|error| ProcessError::Pipe(Pipe::Stderr, error))?;
-        if read == 0 {
-            break;
-        }
+        // An interrupted read is retried, as `Read::read_to_end` does.
+        let read = match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(ProcessError::Pipe(Pipe::Stderr, error)),
+        };
         let keep = budget.take(read);
         if keep > 0 {
             retained
