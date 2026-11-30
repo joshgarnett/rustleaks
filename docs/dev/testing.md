@@ -143,7 +143,7 @@ tools.
 
 | Code | Check |
 | --- | --- |
-| Rust | `//:format` checks rustfmt formatting. `//:clippy` runs Clippy on the targets in `_RUST_TARGETS` and their first-party dependencies, and fails on any warning |
+| Rust | `//:format` checks rustfmt formatting. `//:clippy` runs Clippy on the targets in `_RUST_TARGETS` and their first-party dependencies for the host, and fails on any warning. `//:platform_matrix` also runs Clippy on the Node module and `xtask` for each of the eight targets |
 
 The `[workspace.lints]` table of the root `Cargo.toml` sets the Rust lint
 levels: `missing_docs`, `clippy::all` and `clippy::pedantic` warn, and
@@ -304,8 +304,11 @@ Alpine does. See [Binding packages](release-checks.md#binding-packages).
 Other CI jobs, such as `just ci` and the Cargo stable and MSRV checks, run
 on `ubuntu-24.04` (`x86_64`) only.
 
-Cross-compilation of the eight targets proves only that the code compiles. It
-is not used to claim runtime support. The native lanes run the tests; they do
+`//:platform_matrix`, part of `just check`, compiles the libraries, the Node
+module and `xtask` for each of the eight targets, and runs Clippy on the
+Node module and `xtask` for each target, so that their code for the other
+systems is linted too. Cross-compilation of the eight targets proves only
+that the code compiles. It is not used to claim runtime support. The native lanes run the tests; they do
 not measure performance or memory on each platform.
 
 A support claim for a target needs native build, test, feature, example and

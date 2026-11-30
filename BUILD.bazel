@@ -106,6 +106,7 @@ filegroup(
     name = "platform_compile_inputs",
     srcs = [
         ":libraries",
+        "//crates/rustleaks-ffi:rustleaks_node_clippy_check",
         "//crates/rustleaks-ffi:rustleaks_node_compile_check",
         "//crates/xtask:xtask_compile_check",
     ],
