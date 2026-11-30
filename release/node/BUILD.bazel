@@ -50,7 +50,8 @@ py_test(
 # run on Windows, where the script never runs either.
 py_test(
     name = "verify_public_test",
-    size = "small",
+    # About 23 s on a quiet host; the small 60 s limit timed out under load.
+    size = "medium",
     srcs = ["verify_public_test.py"],
     data = ["verify_public.sh"],
     env = {"RUSTLEAKS_TEST_SCRIPT": "$(rlocationpath verify_public.sh)"},
