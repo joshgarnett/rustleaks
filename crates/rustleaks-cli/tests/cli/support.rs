@@ -6,6 +6,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[allow(dead_code, reason = "each includer uses one Git fallback")]
+#[path = "../../../../bazel/runfiles.rs"]
+mod runfiles;
+
+use runfiles::GitFallback;
+
 #[allow(dead_code, reason = "the CLI tests use part of the builders")]
 #[path = "../../../rustleaks-sources/fuzz/support/archive_builders.rs"]
 mod archive_builders;
@@ -64,37 +70,9 @@ pub(crate) fn git_executable() -> PathBuf {
     resolve_runfile(runfile, "Git")
 }
 
-pub(crate) fn resolve_runfile(runfile: PathBuf, label: &str) -> PathBuf {
-    if runfile.is_absolute() {
-        return runfile;
-    }
-    for root in ["RUNFILES_DIR", "TEST_SRCDIR"] {
-        if let Some(root) = std::env::var_os(root) {
-            let root = PathBuf::from(root);
-            for candidate in [root.join(&runfile), root.join("_main").join(&runfile)] {
-                if candidate.exists() {
-                    return candidate;
-                }
-            }
-        }
-    }
-    if let Some(manifest) = std::env::var_os("RUNFILES_MANIFEST_FILE") {
-        let key = runfile.to_string_lossy();
-        let contents = fs::read_to_string(manifest).expect("read Bazel runfiles manifest");
-        let workspace_key = format!("_main/{key}");
-        let external_key = key.strip_prefix("../");
-        if let Some((_, resolved)) = contents.lines().find_map(|line| {
-            let (entry, resolved) = line.split_once(' ')?;
-            (entry == key || entry == workspace_key || external_key == Some(entry))
-                .then_some((entry, resolved))
-        }) {
-            return PathBuf::from(resolved);
-        }
-    }
-    if runfile == Path::new("git") {
-        return runfile;
-    }
-    panic!("cannot resolve {label} runfile {}", runfile.display());
+fn resolve_runfile(runfile: PathBuf, label: &str) -> PathBuf {
+    runfiles::resolve_runfile(&runfile, GitFallback::CommandName)
+        .unwrap_or_else(|error| panic!("cannot resolve the {label} runfile: {error}"))
 }
 
 pub(crate) fn output(cwd: &Path, arguments: &[&str]) -> Output {

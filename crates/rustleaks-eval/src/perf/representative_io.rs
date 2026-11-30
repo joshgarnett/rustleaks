@@ -26,6 +26,12 @@ use serde_json::{Value, json};
 use super::Scratch;
 use super::representative::{Phase, fingerprint};
 
+#[allow(dead_code, reason = "each includer uses one Git fallback")]
+#[path = "../../../../bazel/runfiles.rs"]
+mod runfiles;
+
+use runfiles::GitFallback;
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub const WORKLOADS: &[&str] = &[
@@ -441,50 +447,11 @@ pub(super) fn executable(name: &str) -> Result<PathBuf> {
     }
     let runfile = std::env::var_os(format!("{name}_RUNFILE"))
         .ok_or_else(|| format!("missing bound executable {name}"))?;
-    // `bazel run` sets neither variable, so also try the runfiles folder and
-    // manifest that Bazel writes beside the executable.
-    let beside = std::env::current_exe()?.into_os_string();
-    let with_suffix = |suffix: &str| {
-        let mut path = beside.clone();
-        path.push(suffix);
-        path
-    };
-    let roots = ["RUNFILES_DIR", "TEST_SRCDIR"]
-        .into_iter()
-        .filter_map(std::env::var_os)
-        .chain([with_suffix(".runfiles")]);
-    for root in roots {
-        for path in [
-            PathBuf::from(&root).join(&runfile),
-            PathBuf::from(root).join("_main").join(&runfile),
-        ] {
-            if path.is_file() {
-                return Ok(path);
-            }
-        }
-    }
-    let manifests = std::env::var_os("RUNFILES_MANIFEST_FILE")
-        .into_iter()
-        .chain([with_suffix(".runfiles_manifest")])
-        .filter(|manifest| Path::new(manifest).is_file());
-    for manifest in manifests {
-        for line in fs::read_to_string(manifest)?.lines() {
-            if let Some((key, path)) = line.split_once(' ')
-                && key == runfile.to_string_lossy()
-            {
-                return Ok(PathBuf::from(path));
-            }
-        }
-    }
-    if cfg!(windows) && runfile == "git" {
-        for parent in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
-            let path = parent.join("git.exe");
-            if path.is_file() {
-                return Ok(fs::canonicalize(path)?);
-            }
-        }
-    }
-    Err(format!("cannot resolve {name} runfile").into())
+    // `bazel run` sets neither runfiles variable, so the resolver also tries
+    // the runfiles folder and manifest that Bazel writes beside the
+    // executable.
+    runfiles::resolve_runfile(Path::new(&runfile), GitFallback::WindowsPath)
+        .map_err(|error| format!("cannot resolve {name}: {error}").into())
 }
 
 pub(super) fn git_environment(root: &Path) -> Vec<(OsString, OsString)> {
