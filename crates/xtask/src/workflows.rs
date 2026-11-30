@@ -176,12 +176,13 @@ struct PublishJob {
     actions: &'static [(&'static str, usize)],
     /// Where the job first uses its credential.
     first_use: &'static str,
-    /// The command that publishes. It runs once and ends its line.
+    /// The command that publishes, with single spaces and its continued
+    /// lines joined. It runs once, as a whole command.
     command: &'static str,
 }
 
 /// The npm command of both publish jobs of `publish-node.yml`.
-const NPM_PUBLISH: &str = "\"${node}\" \"${npm_cli}\" publish --tag \"${TAG}\" --access public --provenance \\\n              --registry https://registry.npmjs.org/ \"${tarball}\"";
+const NPM_PUBLISH: &str = "\"${node}\" \"${npm_cli}\" publish --tag \"${TAG}\" --access public --provenance --registry https://registry.npmjs.org/ \"${tarball}\"";
 
 const PUBLISH_JOBS: [PublishJob; 6] = [
     PublishJob {
@@ -202,33 +203,38 @@ const PUBLISH_JOBS: [PublishJob; 6] = [
         file: "publish-node.yml",
         job: "publish-platforms",
         actions: &[],
-        first_use: NPM_PUBLISH,
+        first_use: "\"${npm_cli}\" publish",
         command: NPM_PUBLISH,
     },
     PublishJob {
         file: "publish-node.yml",
         job: "publish-root",
         actions: &[],
-        first_use: NPM_PUBLISH,
+        first_use: "\"${npm_cli}\" publish",
         command: NPM_PUBLISH,
     },
     PublishJob {
         file: "publish-python.yml",
         job: "publish",
-        actions: &[("actions/attest", 8), ("actions/checkout", 1)],
+        actions: &[
+            ("./.github/actions/check-release", 1),
+            ("actions/attest", 8),
+            ("actions/checkout", 1),
+        ],
         first_use: "audience=pypi",
-        command: "PYPI_TOKEN=\"${token}\" python3 -I release/python/upload.py upload \\\n              \"${wheel}\" bindings/python/pyproject.toml https://upload.pypi.org/legacy/ \"${!bundle}\"",
+        command: "PYPI_TOKEN=\"${token}\" python3 -I release/python/upload.py upload \"${wheel}\" bindings/python/pyproject.toml https://upload.pypi.org/legacy/ \"${!bundle}\"",
     },
     PublishJob {
         file: "publish.yml",
         job: "publish",
         actions: &[
+            ("./.github/actions/check-release", 1),
             ("./.github/actions/setup", 1),
             ("actions/checkout", 1),
             ("rust-lang/crates-io-auth-action", 1),
         ],
         first_use: "rust-lang/crates-io-auth-action@",
-        command: "run: cargo publish --locked -p rustleaks-core",
+        command: "cargo publish --locked -p rustleaks-core",
     },
 ];
 
@@ -260,21 +266,32 @@ const RELEASE_RECHECK: [&str; 2] = [
     "          ref_json=\"$(gh api \"repos/${GITHUB_REPOSITORY}/git/ref/tags/v${EXPECTED_VERSION}\")\"\n          test \"$(jq -r '.object.type' <<<\"${ref_json}\")\" = commit\n          test \"$(jq -r '.object.sha' <<<\"${ref_json}\")\" = \"${CANDIDATE}\"\n",
 ];
 
-/// The checks of a candidate input: it is the commit that started the run,
-/// from `main`, and still the tip of `main`.
-const CANDIDATE_CHECKS: [&str; 3] = [
+/// The local action that checks a release candidate.
+const CHECK_RELEASE: &str = "uses: ./.github/actions/check-release\n";
+
+/// The checks of the release candidate action, one per line: the candidate
+/// is the commit that started the run, from `main`, still the tip of `main`
+/// and clean, and names the version; the dry run is a successful
+/// dispatched release dry run of the candidate; and the release of the
+/// version is published, and its tag names the candidate.
+const CHECK_RELEASE_LINES: [&str; 12] = [
     "test \"${TRIGGER_COMMIT}\" = \"${CANDIDATE}\"",
     "test \"${TRIGGER_REF}\" = refs/heads/main",
     "test \"$(git rev-parse origin/main)\" = \"${CANDIDATE}\"",
+    "test -z \"${status}\"",
+    "test \"${cargo_version}\" = \"${EXPECTED_VERSION}\"",
+    "test \"$(jq -r '.path' <<<\"${run_json}\")\" = .github/workflows/release-dry-run.yml",
+    "test \"$(jq -r '.event' <<<\"${run_json}\")\" = workflow_dispatch",
+    "test \"$(jq -r '.head_sha' <<<\"${run_json}\")\" = \"${CANDIDATE}\"",
+    "test \"$(jq -r '.conclusion' <<<\"${run_json}\")\" = success",
+    "test \"$(jq -r '.draft' <<<\"${release_json}\")\" = false",
+    "test \"$(jq -r '.prerelease' <<<\"${release_json}\")\" = \"${prerelease}\"",
+    "test \"$(jq -r '.object.sha' <<<\"${ref_json}\")\" = \"${CANDIDATE}\"",
 ];
 
-/// The checks of a dry run ID input: a successful dispatched release dry
-/// run of the candidate.
-const DRY_RUN_CHECKS: [&str; 3] = [
-    ".github/workflows/release-dry-run.yml",
-    "test \"$(jq -r '.head_sha' <<<\"${run_json}\")\" = \"${CANDIDATE}\"",
-    "test \"$(jq -r '.conclusion' <<<\"${run_json}\")\" = ",
-];
+/// The binding publish workflows, whose gate also requires the published
+/// GitHub release of the candidate.
+const RELEASED: [&str; 3] = ["publish-go.yml", "publish-node.yml", "publish-python.yml"];
 
 /// The checks of the package manager workflow, which has no candidate
 /// input: it runs from `main`, and the tag of the published release names
@@ -410,6 +427,8 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
     }
     validate_setup_action(&read(&root.join(".github/actions/setup/action.yml"))?)
         .map_err(|error| format!(".github/actions/setup/action.yml: {error}"))?;
+    validate_check_release(&read(&root.join(".github/actions/check-release/action.yml"))?)
+        .map_err(|error| format!(".github/actions/check-release/action.yml: {error}"))?;
     validate_secret_scanning(&read(&root.join(".github/secret_scanning.yml"))?)
         .map_err(|error| format!(".github/secret_scanning.yml: {error}"))?;
     validate_dependabot(&read(&root.join(".github/dependabot.yml"))?)
@@ -900,32 +919,48 @@ fn validate_targets(workflows: &BTreeMap<String, String>) -> Result<(), String> 
     Ok(())
 }
 
-/// Checks the gate job of a release workflow: it runs the candidate, dry
-/// run or release checks of the workflow's inputs, and every other job
-/// needs it.
+/// Checks the gate job of a release workflow: it checks the candidate, the
+/// dry run and the release of the workflow's inputs with the release
+/// candidate action, and every other job needs it.
 fn validate_gate(policy: &Policy, source: &str, jobs: &[Job<'_>], gate: &str) -> Result<(), String> {
     let job = jobs
         .iter()
         .find(|job| job.name == gate)
         .ok_or_else(|| format!("the workflow has no gate job {gate}"))?;
     let inputs = top_level_block(source, "on")?.join("\n");
-    let mut required = Vec::new();
     if inputs.contains("\n      candidate:") {
-        required.extend(CANDIDATE_CHECKS);
-    }
-    if inputs.contains("\n      dry_run_id:") {
-        required.extend(DRY_RUN_CHECKS);
-    }
-    if policy.file == "packages.yml" {
-        required.extend(PACKAGES_CHECKS);
-    }
-    if required.is_empty() {
-        return Err(format!("the gate job {gate} checks no input"));
-    }
-    for needle in required {
-        if !job.text.contains(needle) {
-            return Err(format!("the gate job {gate} omits the check {needle:?}"));
+        let step = job
+            .steps()
+            .into_iter()
+            .find(|step| step.text.contains(CHECK_RELEASE))
+            .ok_or_else(|| {
+                format!("the gate job {gate} must check the candidate with {CHECK_RELEASE:?}")
+            })?;
+        let mut required = vec![
+            "candidate: ${{ inputs.candidate }}",
+            "version: ${{ inputs.version }}",
+        ];
+        if inputs.contains("\n      dry_run_id:") {
+            required.push("dry-run-id: ${{ inputs.dry_run_id }}");
         }
+        if RELEASED.contains(&policy.file) {
+            required.push("released: \"true\"");
+        }
+        for needle in required {
+            if !step.text.contains(needle) {
+                return Err(format!(
+                    "the release candidate check of the gate job {gate} omits {needle:?}"
+                ));
+            }
+        }
+    } else if policy.file == "packages.yml" {
+        for needle in PACKAGES_CHECKS {
+            if !job.text.contains(needle) {
+                return Err(format!("the gate job {gate} omits the check {needle:?}"));
+            }
+        }
+    } else {
+        return Err(format!("the gate job {gate} checks no input"));
     }
     let needs = jobs
         .iter()
@@ -944,6 +979,20 @@ fn validate_gate(policy: &Policy, source: &str, jobs: &[Job<'_>], gate: &str) ->
                 "job {} does not need the gate job {gate}, directly or through another job",
                 job.name
             ));
+        }
+    }
+    Ok(())
+}
+
+/// Checks the release candidate action: every check of
+/// [`CHECK_RELEASE_LINES`] is one of its script lines.
+fn validate_check_release(source: &str) -> Result<(), String> {
+    let lines = run_lines(source)
+        .map(|line| line.trim().to_owned())
+        .collect::<BTreeSet<_>>();
+    for needle in CHECK_RELEASE_LINES {
+        if !lines.contains(needle) {
+            return Err(format!("the action omits the check {needle:?}"));
         }
     }
     Ok(())
@@ -1011,7 +1060,13 @@ fn validate_publish_job(policy: &Policy, source: &str, rules: &PublishJob) -> Re
         .text
         .find(rules.first_use)
         .ok_or_else(|| format!("{context} omits {:?}", rules.first_use))?;
-    if policy.gate != Some(rules.job) {
+    if policy.gate == Some(rules.job) {
+        if job.text.find(CHECK_RELEASE).is_none_or(|check| check > first_use) {
+            return Err(format!(
+                "{context} must check the candidate before it uses its credential"
+            ));
+        }
+    } else {
         for needle in RELEASE_RECHECK {
             if !job.text[..first_use].contains(needle) {
                 return Err(format!(
@@ -1020,9 +1075,12 @@ fn validate_publish_job(policy: &Policy, source: &str, rules: &PublishJob) -> Re
             }
         }
     }
-    if job.text.matches(rules.command).count() != 1
-        || !job.text.contains(&format!("{}\n", rules.command))
-    {
+    let commands = commands(job.text);
+    let runs = commands
+        .iter()
+        .filter(|command| command.contains(rules.command))
+        .collect::<Vec<_>>();
+    if runs.len() != 1 || !runs[0].ends_with(rules.command) {
         return Err(format!(
             "{context} must run {:?} once, with nothing after it",
             rules.command
@@ -1087,7 +1145,7 @@ fn validate_bindings(source: &str) -> Result<(), String> {
 /// the dist-tag with [`NPM_TAG_RULE`].
 fn validate_npm(source: &str) -> Result<(), String> {
     let jobs = jobs(source)?;
-    for (name, indent) in [("check", 10), ("publish-platforms", 12), ("publish-root", 12)] {
+    for (name, indent) in [("check", 10), ("publish-platforms", 12), ("publish-root", 10)] {
         let job = jobs
             .iter()
             .find(|job| job.name == name)
@@ -1465,7 +1523,8 @@ fn run_lines(source: &str) -> impl Iterator<Item = String> {
 }
 
 /// The commands of the scripts of `source`: each line that is not a
-/// comment, joined with the lines that a trailing backslash continues.
+/// comment, joined with the lines that a trailing backslash continues, with
+/// single spaces.
 fn commands(source: &str) -> Vec<String> {
     let mut commands = Vec::new();
     let mut current = String::new();
@@ -1476,13 +1535,18 @@ fn commands(source: &str) -> Vec<String> {
             current.push(' ');
         } else {
             current.push_str(line);
-            commands.push(std::mem::take(&mut current));
+            commands.push(normalized(&std::mem::take(&mut current)));
         }
     }
     if !current.is_empty() {
-        commands.push(current);
+        commands.push(normalized(&current));
     }
     commands
+}
+
+/// `text` with each run of white space replaced by one space.
+fn normalized(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Whether `text` names an image as `name:tag@sha256:<64 hex digits>`.
@@ -1771,9 +1835,15 @@ mod tests {
     fn release_jobs_must_wait_for_the_gate() {
         rejects(
             "publish-go.yml",
-            "test \"${TRIGGER_REF}\" = refs/heads/main\n",
-            "\n",
-            "omits the check",
+            "          released: \"true\"\n",
+            "",
+            "omits \"released",
+        );
+        rejects(
+            "release.yml",
+            "        uses: ./.github/actions/check-release\n",
+            "        uses: ./.github/actions/other\n",
+            "must check the candidate",
         );
         rejects("publish-go.yml", "    needs: publish\n", "", "does not need the gate job");
         rejects(
@@ -1782,6 +1852,16 @@ mod tests {
             "    needs:\n      - check\n",
             "must need check-platforms",
         );
+    }
+
+    #[test]
+    fn the_release_candidate_action_keeps_its_checks() {
+        let root = crate::workspace_root().unwrap();
+        let action =
+            std::fs::read_to_string(root.join(".github/actions/check-release/action.yml")).unwrap();
+        super::validate_check_release(&action).unwrap();
+        let weakened = action.replacen("        test \"${TRIGGER_REF}\" = refs/heads/main\n", "", 1);
+        assert!(super::validate_check_release(&weakened).is_err());
     }
 
     #[test]
@@ -1796,7 +1876,7 @@ mod tests {
         rejects(
             "publish-go.yml",
             "git -C \"${checkout}\" push --atomic origin \"${refs[@]}\"\n",
-            "git -C \"${checkout}\" push --atomic origin \"${refs[@]}\" && true\n",
+            "git -C \"${checkout}\" push --atomic origin \"${refs[@]}\" && echo pushed\n",
             "with nothing after it",
         );
         rejects(

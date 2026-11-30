@@ -215,12 +215,10 @@ the release dry run sets its `attest` input.
   `files/rustleaks-bindings-<version>.SHA256SUMS` lists the 25 files that
   users get: the 8 wheels, the 8 Go libraries and the 9 npm tarballs. With
   `attest`, the job attests each of those files with
-  `actions/attest-build-provenance`, signs each wheel with the PyPI publish
-  predicate for the [check before
-  publishing](releasing.md#checking-the-pep-740-attestations-before-publishing),
-  and attests `SHA256SUMS` last, so that it covers the bundles. It is the
-  only job of the workflow with `id-token: write` and `attestations:
-  write`, and it runs no Bazel or Cargo build.
+  `actions/attest-build-provenance`, and attests `SHA256SUMS` last, so that
+  it covers the bundle. It is the only job of the workflow with
+  `id-token: write` and `attestations: write`, and it checks out no code
+  and runs no Bazel or Cargo build.
 - Each native lane then runs `cargo xtask bindings dry-run`. It builds and
   runs a Go program from the proxy, also vendored and with no module proxy,
   and checks the `go.sum` lines and that the vendored archive matches its
@@ -286,6 +284,11 @@ credential, it requires that:
 - the packages artifact holds only the files that its `SHA256SUMS` lists,
   and the attestation of `SHA256SUMS` names `bindings.yml`, the candidate,
   `refs/heads/main` and a hosted runner, as `release.yml` requires.
+
+The first job of each workflow checks the candidate, the dry run and the
+release with the local action `.github/actions/check-release`, and every
+other job needs that job. The release dry run and `release.yml` use the same
+action for the candidate.
 
 Each job that holds a credential runs in the protected `release`
 environment, so it waits for its own approval. A publish job that follows a

@@ -67,52 +67,14 @@ jobs:
           ref: ${{ inputs.candidate }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Require the current protected branch version
-        env:
-          CANDIDATE: ${{ inputs.candidate }}
-          EXPECTED_VERSION: ${{ inputs.version }}
-          TRIGGER_COMMIT: ${{ github.sha }}
-          TRIGGER_REF: ${{ github.ref }}
-        run: |
-          set -euo pipefail
-          [[ "${CANDIDATE}" =~ ^[0-9a-f]{40}$ ]]
-          [[ "${EXPECTED_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.-]+)?$ ]]
-          test "${TRIGGER_COMMIT}" = "${CANDIDATE}"
-          test "${TRIGGER_REF}" = refs/heads/main
-          test "$(git rev-parse HEAD)" = "${CANDIDATE}"
-          git fetch --no-tags origin main
-          test "$(git rev-parse origin/main)" = "${CANDIDATE}"
-          status="$(git status --short)"
-          test -z "${status}"
-          cargo_version="$(python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["workspace"]["package"]["version"])' Cargo.toml)"
-          test "${cargo_version}" = "${EXPECTED_VERSION}"
-      - name: Require the GitHub release of this commit
-        env:
-          CANDIDATE: ${{ inputs.candidate }}
-          EXPECTED_VERSION: ${{ inputs.version }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          # A package version names one released commit. The GNU addons
-          # link glibc support code, so the release that offers its
-          # corresponding source must exist before any package does.
-          release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${EXPECTED_VERSION}")"
-          test "$(jq -r '.draft' <<<"${release_json}")" = false
-          # release.yml publishes a version with a pre-release suffix as a
-          # GitHub pre-release, and any other version as a normal release.
-          if [[ "${EXPECTED_VERSION}" = *-* ]]; then
-            prerelease=true
-          else
-            prerelease=false
-          fi
-          test "$(jq -r '.prerelease' <<<"${release_json}")" = "${prerelease}"
-          source_archive="rustleaks-${EXPECTED_VERSION}-corresponding-source.tar.gz"
-          test "$(jq --arg name "${source_archive}" '[.assets[] | select(.name == $name and .state == "uploaded")] | length' <<<"${release_json}")" = 1
-          # release.yml creates a lightweight tag; the tag is what users fetch.
-          ref_json="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v${EXPECTED_VERSION}")"
-          test "$(jq -r '.object.type' <<<"${ref_json}")" = commit
-          test "$(jq -r '.object.sha' <<<"${ref_json}")" = "${CANDIDATE}"
-      - name: Require the successful dry run and its npm tarballs
+      - name: Require the current main commit, the dry run and the release
+        uses: ./.github/actions/check-release
+        with:
+          candidate: ${{ inputs.candidate }}
+          version: ${{ inputs.version }}
+          dry-run-id: ${{ inputs.dry_run_id }}
+          released: "true"
+      - name: Require the dry run's npm tarballs
         env:
           CANDIDATE: ${{ inputs.candidate }}
           DRY_RUN_ID: ${{ inputs.dry_run_id }}
@@ -120,13 +82,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "${DRY_RUN_ID}" =~ ^[0-9]+$ ]]
-          run_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${DRY_RUN_ID}")"
-          test "$(jq -r '.path' <<<"${run_json}")" = ".github/workflows/release-dry-run.yml"
-          test "$(jq -r '.event' <<<"${run_json}")" = "workflow_dispatch"
-          test "$(jq -r '.head_sha' <<<"${run_json}")" = "${CANDIDATE}"
-          test "$(jq -r '.status' <<<"${run_json}")" = "completed"
-          test "$(jq -r '.conclusion' <<<"${run_json}")" = "success"
           packages="${RUNNER_TEMP}/packages"
           gh run download "${DRY_RUN_ID}" --repo "${GITHUB_REPOSITORY}" \
             --name "rustleaks-bindings-${EXPECTED_VERSION}-packages" --dir "${packages}"
@@ -444,71 +399,59 @@ jobs:
           TAG: ${{ needs.check.outputs.tag }}
         run: |
           set -euo pipefail
-          names=(rustleaks)
+          name=rustleaks
           node="${RUNNER_TEMP}/node/bin/node"
           npm_cli="${RUNNER_TEMP}/node/lib/node_modules/npm/bin/npm-cli.js"
-          # Every package is checked before the first one is published, so
-          # a package that fails a check leaves all of them unpublished.
-          publish=()
-          for name in "${names[@]}"; do
-            file="${name#@}"
-            tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
-            test "$(tar -xOzf "${tarball}" package/package.json | jq -r '.name + "@" + .version')" = "${name}@${EXPECTED_VERSION}"
-            integrity="sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 -w 0)"
-            # The package document, as verify_public.sh reads it. Each
-            # package exists before any release, so it must answer. A
-            # version that a run before this one published with the tested
-            # bytes is skipped; one with other bytes stops the run.
-            document="${RUNNER_TEMP}/document.json"
-            rm -f "${document}"
-            curl --fail --silent --show-error --globoff --connect-timeout 20 --max-time 120 \
-              --header 'Accept: application/json' --output "${document}" \
-              "https://registry.npmjs.org/${name/\//%2f}"
-            # The dist-tag: next for a pre-release. A stable version gets latest
-            # only when it is not older than the version that latest names, so a
-            # back-port never moves latest back: it gets latest-MAJOR.MINOR.
-            if [[ "${EXPECTED_VERSION}" = *-* ]]; then
-              tag=next
+          tarball="${RUNNER_TEMP}/packages/npm/rustleaks-${EXPECTED_VERSION}.tgz"
+          test "$(tar -xOzf "${tarball}" package/package.json | jq -r '.name + "@" + .version')" = "${name}@${EXPECTED_VERSION}"
+          integrity="sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 -w 0)"
+          # The package document, as verify_public.sh reads it. The package
+          # exists before any release, so it must answer. A version that a
+          # run before this one published with the tested bytes is skipped;
+          # one with other bytes stops the run.
+          document="${RUNNER_TEMP}/document.json"
+          rm -f "${document}"
+          curl --fail --silent --show-error --globoff --connect-timeout 20 --max-time 120 \
+            --header 'Accept: application/json' --output "${document}" \
+            "https://registry.npmjs.org/${name/\//%2f}"
+          # The dist-tag: next for a pre-release. A stable version gets latest
+          # only when it is not older than the version that latest names, so a
+          # back-port never moves latest back: it gets latest-MAJOR.MINOR.
+          if [[ "${EXPECTED_VERSION}" = *-* ]]; then
+            tag=next
+          else
+            latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
+            if ! [[ "${latest}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              printf '%s: dist-tag latest names %s, not a stable version\n' "${name}" \
+                "$(printf '%s' "${latest}" | LC_ALL=C tr -c '[:print:]' '?')" >&2
+              exit 1
+            fi
+            newest="$(printf '%s\n' "${latest}" "${EXPECTED_VERSION}" | sort -V | tail -n 1)"
+            if [[ "${newest}" = "${EXPECTED_VERSION}" ]]; then
+              tag=latest
             else
-              latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
-              if ! [[ "${latest}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                printf '%s: dist-tag latest names %s, not a stable version\n' "${name}" \
-                  "$(printf '%s' "${latest}" | LC_ALL=C tr -c '[:print:]' '?')" >&2
-                exit 1
-              fi
-              newest="$(printf '%s\n' "${latest}" "${EXPECTED_VERSION}" | sort -V | tail -n 1)"
-              if [[ "${newest}" = "${EXPECTED_VERSION}" ]]; then
-                tag=latest
-              else
-                tag="latest-${EXPECTED_VERSION%.*}"
-              fi
+              tag="latest-${EXPECTED_VERSION%.*}"
             fi
-            if [[ "${tag}" != "${TAG}" ]]; then
-              printf '%s: the registry gives the dist-tag %s, the check job gave %s\n' "${name}" "${tag}" "${TAG}" >&2
-              exit 1
-            fi
-            published="$(jq -r --arg version "${EXPECTED_VERSION}" '.versions[$version].dist.integrity // ""' "${document}")"
-            if [[ "${published}" = "${integrity}" ]]; then
-              printf '%s@%s was published already, with the tested integrity %s\n' \
-                "${name}" "${EXPECTED_VERSION}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
-              continue
-            fi
-            if [[ -n "${published}" ]]; then
-              printf '%s@%s is published with integrity %s, not the tested %s\n' "${name}" "${EXPECTED_VERSION}" \
-                "$(printf '%s' "${published}" | LC_ALL=C tr -c '[:print:]' '?')" "${integrity}" >&2
-              exit 1
-            fi
-            publish+=("${name}")
-          done
-          for name in "${publish[@]}"; do
-            file="${name#@}"
-            tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
-            integrity="sha512-$(openssl dgst -sha512 -binary "${tarball}" | base64 -w 0)"
-            "${node}" "${npm_cli}" publish --tag "${TAG}" --access public --provenance \
-              --registry https://registry.npmjs.org/ "${tarball}"
-            printf 'npm publish %s@%s with the dist-tag %s: integrity %s\n' \
-              "${name}" "${EXPECTED_VERSION}" "${TAG}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
-          done
+          fi
+          if [[ "${tag}" != "${TAG}" ]]; then
+            printf '%s: the registry gives the dist-tag %s, the check job gave %s\n' "${name}" "${tag}" "${TAG}" >&2
+            exit 1
+          fi
+          published="$(jq -r --arg version "${EXPECTED_VERSION}" '.versions[$version].dist.integrity // ""' "${document}")"
+          if [[ "${published}" = "${integrity}" ]]; then
+            printf '%s@%s was published already, with the tested integrity %s\n' \
+              "${name}" "${EXPECTED_VERSION}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          if [[ -n "${published}" ]]; then
+            printf '%s@%s is published with integrity %s, not the tested %s\n' "${name}" "${EXPECTED_VERSION}" \
+              "$(printf '%s' "${published}" | LC_ALL=C tr -c '[:print:]' '?')" "${integrity}" >&2
+            exit 1
+          fi
+          "${node}" "${npm_cli}" publish --tag "${TAG}" --access public --provenance \
+            --registry https://registry.npmjs.org/ "${tarball}"
+          printf 'npm publish %s@%s with the dist-tag %s: integrity %s\n' \
+            "${name}" "${EXPECTED_VERSION}" "${TAG}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
 
   verify:
     name: Check all nine public packages against the tested tarballs

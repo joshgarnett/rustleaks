@@ -63,40 +63,19 @@ jobs:
           rust-components: ""
           install-just: "false"
           install-bazelisk: "false"
-      - name: Require the current protected branch version
+      - name: Require the current main commit and the successful dry run
+        uses: ./.github/actions/check-release
+        with:
+          candidate: ${{ inputs.candidate }}
+          version: ${{ inputs.version }}
+          dry-run-id: ${{ inputs.dry_run_id }}
+      - name: Require the dry run's artifact set
         env:
-          CANDIDATE: ${{ inputs.candidate }}
-          EXPECTED_VERSION: ${{ inputs.version }}
-          TRIGGER_COMMIT: ${{ github.sha }}
-          TRIGGER_REF: ${{ github.ref }}
-        run: |
-          set -euo pipefail
-          [[ "${CANDIDATE}" =~ ^[0-9a-f]{40}$ ]]
-          [[ "${EXPECTED_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
-          test "${TRIGGER_COMMIT}" = "${CANDIDATE}"
-          test "${TRIGGER_REF}" = refs/heads/main
-          test "$(git rev-parse HEAD)" = "${CANDIDATE}"
-          git fetch --no-tags origin main
-          test "$(git rev-parse origin/main)" = "${CANDIDATE}"
-          status="$(git status --short)"
-          test -z "${status}"
-          actual_version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "rustleaks-core") | .version')"
-          test "${actual_version}" = "${EXPECTED_VERSION}"
-      - name: Require the successful dry run and artifact set
-        env:
-          CANDIDATE: ${{ inputs.candidate }}
           DRY_RUN_ID: ${{ inputs.dry_run_id }}
           EXPECTED_VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "${DRY_RUN_ID}" =~ ^[0-9]+$ ]]
-          run_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${DRY_RUN_ID}")"
-          test "$(jq -r '.path' <<<"${run_json}")" = ".github/workflows/release-dry-run.yml"
-          test "$(jq -r '.event' <<<"${run_json}")" = workflow_dispatch
-          test "$(jq -r '.head_sha' <<<"${run_json}")" = "${CANDIDATE}"
-          test "$(jq -r '.status' <<<"${run_json}")" = completed
-          test "$(jq -r '.conclusion' <<<"${run_json}")" = success
           artifacts="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs/${DRY_RUN_ID}/artifacts" -f per_page=100)"
           read -ra targets <<<"${RELEASE_TARGETS}"
           test "${#targets[@]}" = 8

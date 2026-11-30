@@ -35,31 +35,11 @@ jobs:
           ref: ${{ inputs.candidate }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Set up the Rust toolchain
-        uses: ./.github/actions/setup
+      - name: Require the current main commit and its version
+        uses: ./.github/actions/check-release
         with:
-          rust-components: ""
-          install-just: "false"
-          install-bazelisk: "false"
-      - name: Require the current protected branch commit
-        env:
-          CANDIDATE: ${{ inputs.candidate }}
-          EXPECTED_VERSION: ${{ inputs.version }}
-          TRIGGER_COMMIT: ${{ github.sha }}
-          TRIGGER_REF: ${{ github.ref }}
-        run: |
-          set -euo pipefail
-          [[ "${CANDIDATE}" =~ ^[0-9a-f]{40}$ ]]
-          [[ "${EXPECTED_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
-          test "${TRIGGER_COMMIT}" = "${CANDIDATE}"
-          test "${TRIGGER_REF}" = refs/heads/main
-          test "$(git rev-parse HEAD)" = "${CANDIDATE}"
-          git fetch --no-tags origin main
-          test "$(git rev-parse origin/main)" = "${CANDIDATE}"
-          status="$(git status --short)"
-          test -z "${status}"
-          actual_version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "rustleaks-core") | .version')"
-          test "${actual_version}" = "${EXPECTED_VERSION}"
+          candidate: ${{ inputs.candidate }}
+          version: ${{ inputs.version }}
       - name: Confirm no publication credentials are present
         run: |
           test -z "${CARGO_REGISTRY_TOKEN:-}"

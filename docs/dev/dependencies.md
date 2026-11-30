@@ -44,7 +44,7 @@ dependency. A semver-compatible update needs normal review. The release
 workflows use
 `actions/attest-build-provenance` for build provenance and `actions/attest`
 for the PyPI publish attestations of the wheels (PEP 740), in
-`publish-python.yml` and in the release dry run. `actions/attest` is the
+`publish-python.yml`. `actions/attest` is the
 action that `actions/attest-build-provenance` wraps. `release/python/upload.py`
 turns its Sigstore bundles into PyPI's attestation format with the Python
 standard library, without `pypi-attestations` or `sigstore`.

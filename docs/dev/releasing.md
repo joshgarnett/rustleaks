@@ -171,8 +171,6 @@ finding counts that changed.
       and the version.
 - [ ] Every job passes. See
       [Non-publishing release candidate](#non-publishing-release-candidate).
-- [ ] The PEP 740 attestations of the dry run's wheels pass the [check
-      before publishing](#checking-the-pep-740-attestations-before-publishing).
 - [ ] The CodeQL run for the candidate's push to `main` is green.
 
 ### 4. Ask for approval
@@ -380,51 +378,12 @@ VERSION` prints it, and the xtask checks use the same mapping:
 | `X.Y.Z-rc.N` | `X.Y.ZrcN` |
 
 Any other pre-release suffix, and build metadata, has no Python version, and
-the checks fail on it. So `0.3.0-alpha.1` is `0.3.0a1` on PyPI and in
-`rustleaks-0.3.0a1-py3-none-<platform>.whl`. The native library reports the
+the checks fail on it. The release workflows accept only these four forms,
+in `.github/actions/check-release`. So `0.3.0-alpha.1` is `0.3.0a1` on PyPI
+and in `rustleaks-0.3.0a1-py3-none-<platform>.whl`. The native library reports the
 release version, and the package compares the PEP 440 form of it with
 `__version__`. The Go module, its tags and the GitHub release use the
 release version itself, such as `v0.3.0-alpha.1`.
-
-#### Checking the PEP 740 attestations before publishing
-
-PyPI verifies an attestation only at upload, and rejects a wheel whose
-attestation fails, which can leave a release with only some of its files.
-So check the dry run's attestations before you ask for the PyPI approval.
-The dry run signs them with the identity of `bindings.yml`, not
-`publish-python.yml`, so this checks the bundle format, the conversion and
-the signature, not PyPI's publisher match. The check needs network access:
-it downloads the dry run artifact, and the verifier fetches the Sigstore
-trust root.
-
-Run the verifier from a scratch virtual environment outside the
-repository. It is not a repository dependency. From the repository root,
-with the dry run ID and versions of the candidate:
-
-```sh
-DRY_RUN_ID=12345678901
-VERSION=0.3.0-alpha.1
-PYTHON_VERSION=0.3.0a1
-SCRATCH="$(mktemp -d)"
-gh run download "${DRY_RUN_ID}" --repo joshgarnett/rustleaks \
-  --name "rustleaks-bindings-${VERSION}-packages" --dir "${SCRATCH}/packages"
-IDENTITY=https://github.com/joshgarnett/rustleaks/.github/workflows/bindings.yml@refs/heads/main
-for wheel in "${SCRATCH}"/packages/wheels/rustleaks-"${PYTHON_VERSION}"-*.whl; do
-  python3 -I release/python/upload.py attestation "${wheel}" \
-    "${SCRATCH}/packages/pypi-attestations/$(basename "${wheel}").sigstore.json" \
-    "${IDENTITY}" > "${wheel}.publish.attestation"
-done
-python3 -m venv "${SCRATCH}/venv"
-"${SCRATCH}/venv/bin/python" -m pip install pypi-attestations==0.0.31
-"${SCRATCH}/venv/bin/pypi-attestations" verify attestation \
-  --identity "${IDENTITY}" "${SCRATCH}"/packages/wheels/*.whl
-```
-
-`upload.py` needs Python 3.11 or later. The verifier must print `OK` for
-all eight wheels. It checks the Sigstore signature, certificate and
-transparency log entry, and that the statement names the wheel's file name
-and SHA-256 with the PyPI publish predicate. If it fails, fix the conversion
-or the signing before any upload.
 
 ### Publishing the Go and Python packages
 
