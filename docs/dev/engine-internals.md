@@ -592,7 +592,7 @@ Python bindings, and the Node addon uses the same code:
 | Workers | `RUSTLEAKS_OPTION_WORKERS`, or one per available CPU up to 12, or 1 when that fails | `default_workers` |
 | Search caches | 128 MiB divided by the workers, at least 8 MiB, for each pooled scratch value. The pool keeps one value for each worker. | `cache_limit` |
 | Threads | One thread for each engine build, and one scan thread for each worker unless `RUSTLEAKS_OPTION_SCAN_ON_CALLER_THREAD` is set, each with an 8 MiB stack | `SCAN_STACK_BYTES` in `src/threads.rs` |
-| Deadline and cancel handle | Checked at every poll, between engine work units. The deadline reads the clock at each poll. | `ScanSignal` in `src/cancel.rs` |
+| Deadline and cancel handle | Checked before the scan starts, also after it waited for a scan thread, and at every poll, between engine work units. A scan that is cancelled or past its deadline before it starts returns that termination with zero usage. The deadline reads the clock at each poll. | `EngineInner::run` in `src/handles.rs`, `ScanSignal` in `src/cancel.rs` |
 | Scan path | At most 32,768 bytes. A longer path is an error before the scan. | `MAX_PATH_BYTES` in `src/abi.rs` |
 
 The Node addon changes these:

@@ -43,8 +43,11 @@ emits:
 The source package is built twice into separate Cargo target folders,
 compared byte for byte, and gets the same signed provenance check. The
 package sets no docs.rs metadata, so docs.rs builds the documentation with
-its defaults. The dry run builds the same documentation with warnings
-denied, and keeps the exact `.crate` archive and its file list.
+its defaults. The dry run builds the documentation with `--all-features`
+and `RUSTDOCFLAGS="--cfg docsrs -D warnings"`, which give the same
+documentation because the crate has no features and no `cfg(docsrs)` code,
+and fails on any warning. It keeps the exact `.crate` archive and its file
+list.
 
 ### Licenses and notices
 
