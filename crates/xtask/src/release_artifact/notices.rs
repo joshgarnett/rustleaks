@@ -607,6 +607,7 @@ fn runtime_records(
             portable_path(stored_path)?;
             let bytes = read(input)?;
             check_digest(&bytes, string(document, "sha256")?, input)?;
+            validate_linking_exception(id, document, &bytes)?;
             if documents
                 .insert(stored_path.to_owned(), (bytes, document.clone()))
                 .is_some()
@@ -626,6 +627,57 @@ fn runtime_records(
         return Err("runtime notice catalog does not cover all eight release targets".into());
     }
     Ok(records)
+}
+
+/// The runtime components, as ID prefixes, whose documents are glibc
+/// license texts and source notices.
+const GLIBC_COMPONENTS: &[&str] = &["glibc-", "hermetic-glibc-support-"];
+
+/// The grant of glibc's linking exception, as one line with single spaces.
+/// Every glibc source file with the exception holds this sentence in its
+/// license comment.
+const GLIBC_LINKING_EXCEPTION: &str = "In addition to the permissions in the GNU Lesser General Public License, the Free Software Foundation gives you unlimited permission to link the compiled version of this file with other programs, and to distribute those programs without any restriction coming from the use of this file.";
+
+/// Whether a glibc source notice grants glibc's linking exception. The
+/// line breaks, indentation and comment markers of the source do not
+/// matter.
+pub(crate) fn grants_linking_exception(notice: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(notice);
+    let words = text
+        .lines()
+        .map(|line| {
+            let line = line.trim_start();
+            ["/*", "*", "#", "//"]
+                .iter()
+                .find_map(|marker| line.strip_prefix(marker))
+                .unwrap_or(line)
+        })
+        .flat_map(str::split_whitespace)
+        .collect::<Vec<_>>()
+        .join(" ");
+    words.contains(GLIBC_LINKING_EXCEPTION)
+}
+
+/// Checks the `linking_exception` field of a runtime document of component
+/// `id`. Every document of a glibc component must have it, and it must be
+/// true exactly when the notice grants glibc's linking exception. Other
+/// components must not have it. The field stays in the document's `origin`
+/// in the generated index, so the signed native archive records it too.
+fn validate_linking_exception(id: &str, document: &Value, notice: &[u8]) -> Result<(), String> {
+    let glibc = GLIBC_COMPONENTS.iter().any(|prefix| id.starts_with(prefix));
+    let field = &document["linking_exception"];
+    let input = string(document, "input_path")?;
+    match (glibc, field.as_bool()) {
+        (false, _) if field.is_null() => Ok(()),
+        (true, Some(recorded)) if recorded == grants_linking_exception(notice) => Ok(()),
+        (true, Some(recorded)) => Err(format!(
+            "runtime notice {input} records linking_exception {recorded}, but its text {} glibc's linking exception",
+            if recorded { "does not grant" } else { "grants" }
+        )),
+        _ => Err(format!(
+            "runtime notice {input}: linking_exception must be a boolean on each glibc notice and absent elsewhere"
+        )),
+    }
 }
 
 fn validate_target_coverage(runtime: &Value, selected: Option<&str>) -> Result<(), String> {
@@ -1690,6 +1742,46 @@ mod tests {
         remove_empty_folders(&root).unwrap();
         assert!(root.is_dir());
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn glibc_notices_record_whether_they_grant_the_linking_exception() {
+        let grant = "/* Copyright (C) 2018 Free Software Foundation, Inc.\n\n   In addition to the permissions in the GNU Lesser General Public\n   License, the Free Software Foundation gives you unlimited\n   permission to link the compiled version of this file with other\n   programs, and to distribute those programs without any restriction\n   coming from the use of this file.  (The Lesser General Public\n   License restrictions do apply in other respects.)  */";
+        let starred = grant.replace("\n   ", "\n * ");
+        let plain = "/* Copyright (C) 2018 Free Software Foundation, Inc.\n   This file is part of the GNU C Library.  */";
+        assert!(grants_linking_exception(grant.as_bytes()));
+        assert!(grants_linking_exception(starred.as_bytes()));
+        assert!(!grants_linking_exception(plain.as_bytes()));
+        assert!(!grants_linking_exception(
+            &grant.as_bytes()[..grant.len() - 120]
+        ));
+
+        let document = |field: Value| {
+            let mut document = json!({"input_path": "release/notice-inputs/runtime/x/a.c.notice"});
+            if !field.is_null() {
+                document["linking_exception"] = field;
+            }
+            document
+        };
+        let check = |id: &str, field: Value, text: &str| {
+            validate_linking_exception(id, &document(field), text.as_bytes())
+        };
+        check("glibc-2.28", json!(true), grant).unwrap();
+        check("hermetic-glibc-support-0.8.27", json!(false), plain).unwrap();
+        check("musl-1.2.5", Value::Null, grant).unwrap();
+        assert!(
+            check("glibc-2.28", json!(true), plain)
+                .unwrap_err()
+                .contains("does not grant")
+        );
+        assert!(
+            check("glibc-2.28", json!(false), grant)
+                .unwrap_err()
+                .contains("but its text grants")
+        );
+        assert!(check("glibc-2.28", Value::Null, grant).is_err());
+        assert!(check("glibc-2.28", json!("yes"), grant).is_err());
+        assert!(check("musl-1.2.5", json!(false), plain).is_err());
     }
 
     #[test]

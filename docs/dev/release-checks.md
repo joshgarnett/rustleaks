@@ -82,6 +82,10 @@ check that its Rust components name the Rust version that
 `rust-toolchain.toml` pins and share one Rust revision, and that its components from Bazel modules name
 the versions in `MODULE.bazel` and the registry hashes in `MODULE.bazel.lock`.
 So a toolchain or module update fails until those notices are reviewed again.
+Each document of the two glibc components records `linking_exception`,
+which generation requires to be true exactly when the notice text grants
+glibc's linking exception. The field stays in the document's `origin` in
+`index.json`.
 
 Notice collection is attribution evidence only. Any other source or
 redistribution requirement stays part of the release checks.
@@ -177,8 +181,14 @@ packages of the version. Both link the glibc nonshared `stat64` and
 `fstat64` wrappers. The
 [reconstruction instructions](../../release/corresponding-source/README.md)
 describe the materials and also show how to relink them. The relink proof
-covers the executables only. The binding publish workflows require the
-GitHub release with this archive first (see [Publishing the Go and Python
+covers the executables only, which link glibc startup code without the
+linking exception. Every glibc object in the wheel's library and the addon
+is built from a source with glibc's linking exception, and the instructions
+list them. `node-addon-check` and the wheel check of the bindings dry run
+fail when the library holds a glibc object that is not listed as built
+from such a source (see `crates/xtask/src/bindings/glibc.rs`). The binding
+publish workflows require the GitHub release with this archive first (see
+[Publishing the Go and Python
 packages](releasing.md#publishing-the-go-and-python-packages) and
 [Publishing the npm packages](releasing.md#publishing-the-npm-packages)).
 Source download is an
@@ -209,8 +219,11 @@ release dry run sets its `attest` input.
 - `cargo xtask bindings node-addon-check` reads each addon with the
   toolchain's `llvm-nm` and `llvm-readobj`: what it exports, imports and
   links, and that each runtime component that its
-  `THIRD_PARTY_NOTICES.txt` lists matches the symbols it defines. The rules
-  are in the doc comment of `crates/xtask/src/bindings/npm.rs`.
+  `THIRD_PARTY_NOTICES.txt` lists matches the symbols it defines. On GNU
+  Linux it also builds `//bazel:glibc_objects` and fails when the addon
+  holds a glibc object whose source has no linking exception. The rules
+  are in the doc comments of `crates/xtask/src/bindings/npm.rs` and
+  `crates/xtask/src/bindings/glibc.rs`.
 - `cargo xtask bindings finish-wheel` adds the target's third-party license
   texts and notices from the native notice catalog to the wheel and writes
   core metadata 2.4 with `License-Expression` and one `License-File` per
@@ -244,7 +257,9 @@ release dry run sets its `attest` input.
   supported CPython with `pip --no-index`, and checks the library against
   its wheel tag. On Linux and macOS it reads the Go archive, the musl Go
   program and the wheel's library with the toolchain's `llvm-nm` and
-  `llvm-readobj`, which it builds with Bazel, and no host binary tool.
+  `llvm-readobj`, which it builds with Bazel, and no host binary tool. On
+  GNU Linux it checks the glibc objects of the wheel's library as
+  `node-addon-check` does for the addon.
 - Each native lane runs `//release/node:consumer_test` on Node 24 and 26. A
   registry on 127.0.0.1 serves the nine tarballs, and the npm of each Node
   line installs `rustleaks@VERSION` from it with `--ignore-scripts`. npm

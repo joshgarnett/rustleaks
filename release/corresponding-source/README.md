@@ -21,8 +21,18 @@ The signed native archive records the SHA-256 digest of the source archive
 in `corresponding_source` in `licenses/index.json`. Before you extract the
 source archive, verify the GitHub attestation of the native archive and
 check that digest. The release also keeps the relink proof for each GNU
-target. The proof covers the executables only, not the Python library or
-the Node.js addon.
+target. The proof covers the executables only. The executables link glibc
+startup code from `csu/init.c`, and on AArch64 from
+`sysdeps/aarch64/start.S`, whose license notices have no linking
+exception. The Python library and the Node.js addon link no glibc startup
+code. Every glibc object in them is built from a source file whose notice
+grants glibc's linking exception. The exception permits linking the
+compiled file with other programs and distributing those programs without
+any restriction that comes from the use of the file. So the release keeps
+no relink proof for them. [glibc objects in the Python library and the
+Node.js addon](#glibc-objects-in-the-python-library-and-the-nodejs-addon)
+lists the objects, and the binding release checks fail when a glibc object
+without the exception appears.
 
 ## Contents and provenance
 
@@ -119,16 +129,58 @@ rebuilt from source, so no separate application object files are needed.
 You can make other ABI-compatible changes to the supplied glibc source or the
 module's support source with the same overrides.
 
+## glibc objects in the Python library and the Node.js addon
+
+The hermetic GNU toolchain can link these glibc objects into a binary: the
+startup objects `Scrt1.o` and `crt1.o`, built from `csu/init.c`, the
+architecture's `start.S` and the module's `csu/abi-note-2.31.S`, and the
+members of `libc_nonshared.a`, each built from one source file. Only the
+startup objects hold code from a source without the linking exception.
+
+The linker maps of the binding release builds of both architectures list
+the input sections of each library. In them, the Python library and the
+Node.js addon each hold two glibc objects, and no glibc startup object.
+Their other static inputs are the Rust code, Rust's compiler-builtins, the
+LLVM unwinder and `crtbeginS.o` of the LLVM compiler runtime. The notices
+are in the runtime catalog, `release/notice-inputs/runtime/catalog.json`,
+where each glibc document records `linking_exception`. The signed native
+archive of a GNU target carries the same records in `licenses/index.json`.
+
+`librustleaks_ffi.so` in the `manylinux_2_28` wheels, on x86_64 and
+AArch64:
+
+| Object | Source file | Linking exception |
+| --- | --- | --- |
+| `libc_nonshared.a(stat64.pic.o)` | glibc `io/stat64.c` | Yes |
+| `libc_nonshared.a(fstat64.pic.o)` | glibc `io/fstat64.c` | Yes |
+
+`rustleaks.node` in `@rustleaks/binding-linux-x64-gnu` and
+`@rustleaks/binding-linux-arm64-gnu`:
+
+| Object | Source file | Linking exception |
+| --- | --- | --- |
+| `libc_nonshared.a(stat64.pic.o)` | glibc `io/stat64.c` | Yes |
+| `libc_nonshared.a(fstat64.pic.o)` | glibc `io/fstat64.c` | Yes |
+
+`cargo xtask bindings node-addon-check` and the wheel check of
+`cargo xtask bindings dry-run` enforce this on the GNU Linux lanes. They
+build `//bazel:glibc_objects` with the lane's binding release config and
+read the symbols of each glibc object and of the library with the pinned
+`llvm-nm`. A check fails when the library defines a symbol of a glibc
+object that `crates/xtask/src/bindings/glibc.rs` does not list as built
+from a source with the exception. The startup objects are never listed.
+Each listed source must have the exception text in its notice, which a
+unit test checks.
+
 ## Relink the Python package library
 
 The `manylinux_2_28` wheels hold `rustleaks/_native/librustleaks_ffi.so`,
-built from the same candidate with the same GNU link configuration. The
-linker maps of both architectures show that it links two members of the
-glibc `libc_nonshared.a`, from `io/stat64.c` and `io/fstat64.c`, and no
-glibc startup object. Its `crtbeginS.o` comes from the LLVM compiler
-runtime. Prepare the sources as above. Then, for example, insert
-this line in `io/stat64.c` of the glibc source, right before
-`return __xstat64 (_STAT_VER, file, buf);`:
+built from the same candidate with the same GNU link configuration. It
+links the glibc objects in its table above, which have the linking
+exception, so the release keeps no relink proof for it. These steps relink
+it with a changed glibc source. Prepare the sources as above. Then, for
+example, insert this line in `io/stat64.c` of the glibc source, right
+before `return __xstat64 (_STAT_VER, file, buf);`:
 
 ```c
   __asm__ volatile (".rept 16\n\tnop\n\t.endr");
@@ -152,8 +204,10 @@ change, the build gives the library of the wheel.
 
 The GNU Linux npm platform packages hold `rustleaks.node`, built from the
 same candidate with the same GNU link configuration. It links the glibc
-nonshared `stat64` and `fstat64` wrappers and no glibc startup object.
-Prepare the sources and change `io/stat64.c` as for the Python library.
+objects in its table above, which have the linking exception, so the
+release keeps no relink proof for it. These steps relink it with a changed
+glibc source. Prepare the sources and change `io/stat64.c` as for the
+Python library.
 Then build the addon with the binding configuration and the same overrides,
 on a native host of the package's architecture:
 
@@ -201,3 +255,17 @@ marker and the `--help` and `--version` results. It holds no local paths or
 timestamps. The release keeps the proof and records it in the signed native
 archive. Building the source archive alone does not show that the proof
 passed.
+
+To list the glibc objects of the Python library again, build it with a
+linker map, on a Linux or macOS host. Both binding libraries are built from
+`crates/rustleaks-ffi/src/lib.rs`, so build one of them per command, and
+use `//release/node:addon` for the Node.js addon:
+
+```sh
+bazelisk build --config=release-bindings-linux-x86_64-gnu --strategy=Rustc=local '--@rules_rust//rust/settings:experimental_per_crate_rustc_flag=crates/rustleaks-ffi/src/lib.rs@-Clink-arg=-Wl,-Map=/tmp/rustleaks-ffi.map' //crates/rustleaks-ffi:rustleaks_ffi_shared
+grep -E 'libc_nonshared|crt1|Scrt1' /tmp/rustleaks-ffi.map
+```
+
+The map is written outside the Bazel sandbox, so the command runs the
+Rust actions locally. The map does not change the library: the result is
+byte-identical to the build without it.
