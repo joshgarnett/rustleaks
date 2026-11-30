@@ -194,9 +194,11 @@ malicious processes of the same user.
 
 ## Deep security profile
 
-`just security-deep` is an optional local review. It is not part of the release
-checks, pull request CI or a hosted schedule. It keeps its report and
-private evidence on success and failure.
+`just security-deep` is a local review. It is not part of the release
+checks or pull request CI. The weekly workflow runs it with the smoke
+profile, so that the ignored security stress drivers run at least once a
+week. It keeps its report and private evidence on success and failure, on
+the runner in CI.
 
 ```sh
 just security-deep --output /private/tmp/rustleaks-deep-review
@@ -446,7 +448,7 @@ Untrusted pull request code never runs from `pull_request_target`,
 | --- | --- |
 | Pull request | `just ci`, the worktree self-scan, `just security` (cargo-deny, RustSec, locked cargo-vet, unsafe policy and inventory, foreign declarations, Miri and panic policy), `just fuzz-smoke` (builds and runs the fuzz targets), `just release-dry-run`, dependency review on graph changes, current stable and MSRV, and the native platform lanes. No pull request job gets secrets |
 | Nightly | Longer fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 120 seconds), newest allowed dependency resolution in a checkout that is not committed, and the worktree and history self-scan |
-| Weekly | The CI workflow on its weekly schedule runs every CI job, including `just security` and all native target lanes. `weekly.yml` runs slower fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 600 seconds), which keep the smoke input limits and do not run the deep profile, a Bazel coverage review, which measures ordinary tests, not fuzz coverage, `cargo xtask pins check` (see [Pinned tools and downloads](dependencies.md#pinned-tools-and-downloads)), and the installed [binding package checks](release-checks.md#binding-packages), without attestations. |
+| Weekly | The CI workflow on its weekly schedule runs every CI job, including `just security` and all native target lanes. `weekly.yml` runs slower fuzz campaigns (`RUSTLEAKS_FUZZ_RUNS=1000000`, 600 seconds), which keep the smoke input limits, `just security-deep --profile smoke`, a Bazel coverage review, which measures ordinary tests, not fuzz coverage, `cargo xtask pins check` with the stale pins issue (see [Pinned tools and downloads](dependencies.md#pinned-tools-and-downloads)), and the installed [binding package checks](release-checks.md#binding-packages), without attestations. |
 | CodeQL and Scorecard | CodeQL runs on every pull request, on each push to `main` and weekly. OpenSSF Scorecard runs on each push to `main` and weekly |
 | Release candidate | A manual dry run without secrets for the exact `main` commit and version. See [Releasing](releasing.md) |
 

@@ -369,7 +369,13 @@ const REQUIRED_RUNS: [(&str, &[&str]); 3] = [
             "run: just security",
         ],
     ),
-    ("weekly.yml", &["cargo xtask pins check --stale-report"]),
+    (
+        "weekly.yml",
+        &[
+            "cargo xtask pins check --stale-report",
+            "just security-deep --profile smoke",
+        ],
+    ),
 ];
 
 /// Jobs that must wait for another job, beyond the gate.

@@ -154,6 +154,30 @@ jobs:
             gh issue close "${number}" --repo "${GITHUB_REPOSITORY}" --comment "The weekly pins check finds no stale pin."
           fi
 
+  # The deep security pass with the smoke profile: security-check, the
+  # ignored security stress drivers, the Miri subset and short fuzz
+  # campaigns. Nothing else in CI runs the stress drivers. Its report and
+  # private evidence stay on the runner.
+  deep-security:
+    name: Deep security smoke profile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Check out Rustleaks
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: rustleaks
+          persist-credentials: false
+      - name: Set up tools
+        uses: ./rustleaks/.github/actions/setup
+        with:
+          install-fuzz: "true"
+          install-miri: "true"
+          install-security-tools: "true"
+      - name: Run the deep security pass with the smoke profile
+        working-directory: rustleaks
+        run: just security-deep --profile smoke --deadline-seconds 5400 --output "${RUNNER_TEMP}/security-deep"
+
   # Builds the Go, Python and npm packages on the eight native lanes and
   # installs them as a user would: the wheels with CPython 3.12, 3.13, 3.14
   # and 3.15, and the npm tarballs with the npm of Node 24 and 26. Pull
