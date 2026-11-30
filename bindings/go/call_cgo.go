@@ -23,8 +23,10 @@ const libraryPathUsed = false
 // so it compiles only when that length is 0: a negative length does not
 // compile, and a positive one does not fit [0]struct{}. A field size check
 // catches a wrong field type that alignment padding hides, such as a last
-// field that grew from one byte to four. TestABIStructFieldsHaveChecks
-// fails when a Go field, such as one added in tail padding, has no lines.
+// field that grew from one byte to four. abiFieldTypes below checks the
+// field types themselves. TestABIStructFieldsHaveChecks fails when a Go
+// field, such as one added in tail padding, has no offset, size or type
+// check.
 var (
 	_ [0]struct{} = [unsafe.Sizeof(nativeBytes{}) - unsafe.Sizeof(C.rustleaks_bytes{})]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(nativeBytes{}.ptr) - unsafe.Offsetof(C.rustleaks_bytes{}.ptr)]struct{}{}
@@ -190,6 +192,83 @@ var (
 	_ [0]struct{} = [BudgetCollectedSpans - C.RUSTLEAKS_BUDGET_COLLECTED_SPANS]struct{}{}
 	_ [0]struct{} = [BudgetNormalizationBytes - C.RUSTLEAKS_BUDGET_NORMALIZATION_BYTES]struct{}{}
 )
+
+// sameTypes compiles only when its first argument has the type CType and
+// its second the type GoType.
+func sameTypes[CType, GoType any](CType, GoType) {}
+
+// abiFieldTypes is never called. Each line names the C type of a field and
+// the Go type of the Go field that mirrors it, and compiles only when the
+// two fields have those types. It catches a type change that keeps the
+// size, such as int32_t to uint32_t or double to uint64_t, which the size
+// and offset checks above miss.
+func abiFieldTypes(
+	cBytes *C.rustleaks_bytes, goBytes *nativeBytes,
+	cArgs *C.rustleaks_scan_args, goArgs *scanArgs,
+	cRule *C.rustleaks_rule_view, goRule *ruleView,
+	cFinding *C.rustleaks_finding_view, goFinding *findingView,
+	cStatus *C.rustleaks_status_view, goStatus *statusView,
+) {
+	sameTypes[*C.uint8_t, unsafe.Pointer](cBytes.ptr, goBytes.ptr)
+	sameTypes[C.size_t, uintptr](cBytes.len, goBytes.len)
+
+	sameTypes[*C.uint8_t, unsafe.Pointer](cArgs.path, goArgs.path)
+	sameTypes[C.size_t, uintptr](cArgs.path_len, goArgs.pathLen)
+	sameTypes[C.uint64_t, uint64](cArgs.overrides, goArgs.overrides)
+	sameTypes[C.uint64_t, uint64](cArgs.decode_depth, goArgs.decodeDepth)
+	sameTypes[C.uint64_t, uint64](cArgs.base64_mode, goArgs.base64Mode)
+	sameTypes[C.uint64_t, uint64](cArgs.redaction_percent, goArgs.redactionPercent)
+	sameTypes[C.uint64_t, uint64](cArgs.max_decoded_bytes, goArgs.maxDecodedBytes)
+	sameTypes[C.uint64_t, uint64](cArgs.max_work_units, goArgs.maxWorkUnits)
+	sameTypes[C.uint64_t, uint64](cArgs.max_finding_records, goArgs.maxFindingRecords)
+	sameTypes[C.uint64_t, uint64](cArgs.max_finding_payload_bytes, goArgs.maxFindingPayloadBytes)
+	sameTypes[C.uint64_t, uint64](cArgs.max_collected_spans, goArgs.maxCollectedSpans)
+	sameTypes[C.uint64_t, uint64](cArgs.max_normalization_bytes, goArgs.maxNormalizationBytes)
+	sameTypes[C.uint64_t, uint64](cArgs.deadline_ns, goArgs.deadlineNS)
+	sameTypes[C.uint8_t, uint8](cArgs.allow_comments, goArgs.allowComments)
+
+	sameTypes[C.rustleaks_bytes, nativeBytes](cRule.id, goRule.id)
+	sameTypes[C.rustleaks_bytes, nativeBytes](cRule.description, goRule.description)
+	sameTypes[*C.rustleaks_bytes, unsafe.Pointer](cRule.tags, goRule.tags)
+	sameTypes[C.size_t, uintptr](cRule.tag_count, goRule.tagCount)
+	sameTypes[*C.rustleaks_bytes, unsafe.Pointer](cRule.keywords, goRule.keywords)
+	sameTypes[C.size_t, uintptr](cRule.keyword_count, goRule.keywordCount)
+
+	sameTypes[C.rustleaks_bytes, nativeBytes](cFinding.rule_id, goFinding.ruleID)
+	sameTypes[C.rustleaks_bytes, nativeBytes](cFinding.description, goFinding.description)
+	sameTypes[*C.rustleaks_bytes, unsafe.Pointer](cFinding.tags, goFinding.tags)
+	sameTypes[C.size_t, uintptr](cFinding.tag_count, goFinding.tagCount)
+	sameTypes[C.rustleaks_bytes, nativeBytes](cFinding.secret, goFinding.secret)
+	sameTypes[C.rustleaks_bytes, nativeBytes](cFinding.match_text, goFinding.matchText)
+	sameTypes[C.rustleaks_bytes, nativeBytes](cFinding.line, goFinding.line)
+	sameTypes[C.rustleaks_bytes, nativeBytes](cFinding.path, goFinding.path)
+	sameTypes[C.uint64_t, uint64](cFinding.start_line, goFinding.startLine)
+	sameTypes[C.uint64_t, uint64](cFinding.end_line, goFinding.endLine)
+	sameTypes[C.uint64_t, uint64](cFinding.start_column, goFinding.startColumn)
+	sameTypes[C.uint64_t, uint64](cFinding.end_column, goFinding.endColumn)
+	sameTypes[C.uint64_t, uint64](cFinding.secret_start, goFinding.secretStart)
+	sameTypes[C.uint64_t, uint64](cFinding.secret_end, goFinding.secretEnd)
+	sameTypes[C.uint64_t, uint64](cFinding.match_start, goFinding.matchStart)
+	sameTypes[C.uint64_t, uint64](cFinding.match_end, goFinding.matchEnd)
+	sameTypes[C.double, float64](cFinding.entropy, goFinding.entropy)
+	sameTypes[C.uint8_t, uint8](cFinding.secret_range_exact, goFinding.secretRangeExact)
+	sameTypes[C.uint8_t, uint8](cFinding.match_range_exact, goFinding.matchRangeExact)
+
+	sameTypes[C.int32_t, int32](cStatus.termination, goStatus.termination)
+	sameTypes[C.int32_t, int32](cStatus.budget, goStatus.budget)
+	sameTypes[C.uint64_t, uint64](cStatus.limit, goStatus.limit)
+	sameTypes[C.uint64_t, uint64](cStatus.consumed, goStatus.consumed)
+	sameTypes[C.uint64_t, uint64](cStatus.requested, goStatus.requested)
+	sameTypes[C.uint64_t, uint64](cStatus.decoded_bytes, goStatus.decodedBytes)
+	sameTypes[C.uint64_t, uint64](cStatus.work_units, goStatus.workUnits)
+	sameTypes[C.uint64_t, uint64](cStatus.finding_records, goStatus.findingRecords)
+	sameTypes[C.uint64_t, uint64](cStatus.finding_payload_bytes, goStatus.findingPayloadBytes)
+	sameTypes[C.uint64_t, uint64](cStatus.collected_spans, goStatus.collectedSpans)
+	sameTypes[C.uint64_t, uint64](cStatus.normalization_bytes, goStatus.normalizationBytes)
+}
+
+// The type checks compile with the package; nothing calls them.
+var _ = abiFieldTypes
 
 func bytePtr(p unsafe.Pointer) *C.uint8_t { return (*C.uint8_t)(p) }
 

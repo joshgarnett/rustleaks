@@ -258,11 +258,12 @@ identify the product.
    `bindings/go/abi.go` and `ABI_VERSION` in
    `bindings/python/src/rustleaks/_native.py`.
 4. Use the change in the Go and Python packages. In Go, add the
-   compile-time checks in `bindings/go/call_cgo.go`: an offset line and a
-   size line for each new field, and a line for each new constant. A Go
-   test fails when a field has no offset or size line. Add each new
-   constant to `headerConstants` in `bindings/go/abi_test.go`. Declare a new
-   export or field in `_native.py`.
+   compile-time checks in `bindings/go/call_cgo.go`: an offset line, a size
+   line and a `sameTypes` line in `abiFieldTypes` for each new field, and a
+   line for each new constant. A Go test fails when a field has no offset,
+   size or type line. Add each new constant to `headerConstants` in
+   `bindings/go/abi_test.go`. Declare a new export or field in
+   `_native.py`.
    The Node addon is built from the same crate and
    may export these functions, but the Node package does not call them.
 5. Add unit tests, extend the fuzz harness in `harness.rs` and, for a
