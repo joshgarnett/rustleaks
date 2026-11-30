@@ -118,7 +118,10 @@ Check these changes before you upgrade:
   path, the `ConfigError::Resolve` message starts with "failed to load
   config" instead of "failed to load extended config". An `[extend] path`
   that cannot be resolved keeps "failed to load extended config". The kind
-  does not change.
+  does not change. The loader marks the `ResolverError` of an
+  `[extend] path`, so it is no longer equal to a `ResolverError::new` with
+  the same path, origin and message, and its `Debug` output shows
+  `extension: true`.
 - `ResolverError::io_kind` in `rustleaks-core` returns the
   `std::io::ErrorKind` of the I/O error that caused the error, and
   `ResolverError::with_io_kind` sets it. `FileSystemResolver` and the CLI

@@ -95,6 +95,8 @@ pub struct ResolverError {
     message: String,
     io_kind: Option<io::ErrorKind>,
     // Whether the path came from `[extend] path`. Only the loader sets it.
+    // It takes part in equality: the error of an `[extend] path` and that of
+    // a top-level path are different errors with different messages.
     extension: bool,
 }
 

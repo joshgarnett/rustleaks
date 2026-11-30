@@ -26,8 +26,8 @@ use base64::Engine as _;
 use rustleaks_core::config::{
     AllowlistSpec, CompiledAllowlist, CompiledConfig, Condition, ConfigError, ConfigExtension,
     ConfigLoader, ConfigOrigin, DEFAULT_CONFIG, DEFAULT_CONFIG_BYTES, DEFAULT_CONFIG_SHA256,
-    FileSystemResolver, RawConfig, RawGlobalAllowlist, RegexTarget, RequiredRuleSpec, RuleSpec,
-    VirtualResolver,
+    FileSystemResolver, RawConfig, RawGlobalAllowlist, RegexTarget, RequiredRuleSpec,
+    ResolverError, RuleSpec, VirtualResolver,
 };
 
 fn fixture_root() -> PathBuf {
@@ -1397,4 +1397,15 @@ fn resolve_errors_say_whether_the_config_was_extended() {
         "failed to load extended config, err: unable to resolve config path \
          'missing.toml' from <memory>: virtual config was not found"
     );
+
+    // The resolver errors have the same path, origin and message, but the one
+    // for the `[extend] path` is a different error.
+    let same = ResolverError::new("missing.toml", "<memory>", "virtual config was not found");
+    let (ConfigError::Resolve(top_level), ConfigError::Resolve(extended)) = (top_level, extended)
+    else {
+        unreachable!("both are resolve errors");
+    };
+    assert_eq!(top_level, same);
+    assert_ne!(extended, same);
+    assert!(format!("{extended:?}").contains("extension: true"));
 }
