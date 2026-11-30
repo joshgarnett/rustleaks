@@ -38,6 +38,7 @@ const MODULE_DOWNLOAD_PREFIXES: &[(&str, Family)] = &[
     ),
     ("registry.npmjs.org/", Family::Npm),
     ("dl-cdn.alpinelinux.org/alpine/", Family::Alpine),
+    ("mirrors.edge.kernel.org/alpine/", Family::Alpine),
     (
         "github.com/astral-sh/python-build-standalone/releases/download/",
         Family::CPython,
@@ -308,13 +309,18 @@ struct Comprehension<'a> {
 impl Comprehension<'_> {
     /// The one `https://` template among the call's strings.
     fn template(&self) -> Result<&str, String> {
-        let templates = strings(self.arguments)
-            .filter(|value| value.starts_with("https://"))
-            .collect::<Vec<_>>();
-        match templates[..] {
+        match self.templates()[..] {
             [template] => Ok(template),
-            _ => Err(format!("expected one URL template, found {templates:?}")),
+            ref templates => Err(format!("expected one URL template, found {templates:?}")),
         }
+    }
+
+    /// The `https://` templates among the call's strings: the URL and its
+    /// mirrors.
+    fn templates(&self) -> Vec<&str> {
+        strings(self.arguments)
+            .filter(|value| value.starts_with("https://"))
+            .collect()
     }
 
     fn rows(&self, width: usize, context: &str) -> Result<&[Vec<String>], String> {
@@ -708,21 +714,41 @@ fn npm_pins(tokens: &[Token]) -> Result<Vec<Pin>, String> {
 
 fn alpine_pins(tokens: &[Token]) -> Result<Vec<Pin>, String> {
     let table = comprehension(tokens, "http_archive", "alpinelinux.org")?;
-    let template = table.template()?;
-    let branch = template
-        .split('/')
-        .find(|part| part.starts_with('v') && part[1..].contains('.'))
-        .ok_or("the Alpine URL template names no branch")?;
-    let revision = template
-        .rsplit_once("{}-")
-        .and_then(|(_, rest)| rest.strip_suffix(".apk"))
-        .ok_or("the Alpine URL template names no package revision")?;
+    let templates = table.templates();
+    let mut release = None;
+    for template in &templates {
+        let branch = template
+            .split('/')
+            .find(|part| part.starts_with('v') && part[1..].contains('.'))
+            .ok_or("the Alpine URL template names no branch")?;
+        let revision = template
+            .rsplit_once("{}-")
+            .and_then(|(_, rest)| rest.strip_suffix(".apk"))
+            .ok_or("the Alpine URL template names no package revision")?;
+        let path = template
+            .split_once("/alpine/")
+            .map(|(_, path)| path)
+            .ok_or("the Alpine URL template has no /alpine/ path")?;
+        // A mirror must serve the same branch, revision and path.
+        match release {
+            None => release = Some((branch, revision, path)),
+            Some(first) if first == (branch, revision, path) => {}
+            Some(_) => {
+                return Err(format!(
+                    "the Alpine URL templates {templates:?} name different files"
+                ));
+            }
+        }
+    }
+    let (branch, revision, _) = release.ok_or("the Alpine table has no URL template")?;
     let mut packages = BTreeMap::<String, Vec<String>>::new();
     for row in table.rows(3, "Alpine package")? {
-        packages
-            .entry(row[1].clone())
-            .or_default()
-            .push(fill(template, &[&row[0], &row[1]])?);
+        for template in &templates {
+            packages
+                .entry(row[1].clone())
+                .or_default()
+                .push(fill(template, &[&row[0], &row[1]])?);
+        }
     }
     Ok(packages
         .into_iter()
@@ -1675,13 +1701,14 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
             .filter(|pin| pin.family == Family::Alpine)
             .map(|pin| pin.urls.len())
             .sum::<usize>();
-        assert_eq!(alpine, 6);
+        // Six packages, each from the Alpine CDN and the kernel.org mirror.
+        assert_eq!(alpine, 12);
         let module = std::fs::read_to_string(root.join("MODULE.bazel")).unwrap();
         check_module_downloads(&module).unwrap();
         let list = render_list(&pins);
         assert_eq!(list.lines().count(), pins.len() + 2);
         assert!(list.contains(
-            "| Alpine package | libgcc | v3.21 14.2.0-r4 | dl-cdn.alpinelinux.org | 2 |"
+            "| Alpine package | libgcc | v3.21 14.2.0-r4 | dl-cdn.alpinelinux.org, mirrors.edge.kernel.org | 4 |"
         ));
     }
 

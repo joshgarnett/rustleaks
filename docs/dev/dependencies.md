@@ -130,7 +130,7 @@ the runner image, from the Ubuntu `musl` package.
    | npm packages | The `dist.integrity` field of the version in the npm registry |
    | CPython | The `SHA256SUMS` file of the python-build-standalone release |
    | Bazelisk | The `.sha256` file of each asset of the Bazelisk release |
-   | Alpine packages | Alpine publishes no file hash, so hash the `.apk` file downloaded over HTTPS from `dl-cdn.alpinelinux.org` |
+   | Alpine packages | Alpine publishes no file hash, so hash the `.apk` file downloaded over HTTPS from `dl-cdn.alpinelinux.org`, and check that `mirrors.edge.kernel.org` serves the same bytes |
 
 4. Change every copy of the version in the same pull request. Some pins
    are copied outside the file that `pins list` names:
