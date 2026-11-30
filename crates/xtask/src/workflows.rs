@@ -691,6 +691,15 @@ fn validate_text(source: &str) -> Result<(), String> {
             "line {line} checks out without persist-credentials: false"
         ));
     }
+    for (line, _, value) in run_keys(source) {
+        let quoted = value.starts_with('"') || value.starts_with('\'');
+        let indicator = value.starts_with(['|', '>']) && !BLOCK_INDICATORS.contains(&value);
+        if quoted || indicator {
+            return Err(format!(
+                "the script at line {line} must be a plain value or a block scalar with one of {BLOCK_INDICATORS:?}"
+            ));
+        }
+    }
     // An expression in a script is expanded before the shell reads it, so
     // a value such as a branch name could run as code. Pass it in `env:`.
     for (line, text) in run_blocks(source) {
@@ -832,7 +841,7 @@ fn validate_job(policy: &Policy, job: &Job<'_>) -> Result<(), String> {
         }
     }
     let release = policy.release_jobs.contains(&job.name);
-    match job.value("environment") {
+    match job.environment() {
         Some("release") if release => {}
         None if !release => {}
         Some(environment) => {
@@ -1485,6 +1494,42 @@ impl<'a> Job<'a> {
         })
     }
 
+    /// The environment of the job: `environment: NAME`, or the `name:` of
+    /// an `environment:` mapping, which is empty when it has no name.
+    fn environment(&self) -> Option<&'a str> {
+        self.value("environment").or_else(|| {
+            let block = self.block("environment");
+            (!block.is_empty()).then(|| {
+                block
+                    .iter()
+                    .find_map(|line| line.trim().strip_prefix("name: "))
+                    .unwrap_or_default()
+            })
+        })
+    }
+
+    /// The `if:` of the job, on one line or as a block scalar.
+    fn condition(&self) -> Option<String> {
+        match self.value("if") {
+            Some(value) if !BLOCK_INDICATORS.contains(&value) => Some(value.to_owned()),
+            _ => {
+                let header = self
+                    .text
+                    .lines()
+                    .position(|line| line.starts_with("    if:"))?;
+                Some(
+                    self.text
+                        .lines()
+                        .skip(header + 1)
+                        .take_while(|line| line.starts_with("     "))
+                        .map(str::trim)
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                )
+            }
+        }
+    }
+
     /// The lines of a block key of the job, such as `permissions:`.
     fn block(&self, key: &str) -> Vec<&'a str> {
         let header = format!("    {key}:");
@@ -1639,33 +1684,51 @@ fn matrix_entries(job: &str) -> Vec<BTreeMap<&str, &str>> {
     entries
 }
 
-/// Each `run:` script, with the line number of its key: the indented block
-/// below `run: |`, or the value of a one-line `run:`.
+/// The block scalar indicators that a `run:` may use: literal or folded,
+/// with any chomping indicator. [`validate_text`] rejects an indentation
+/// indicator and a quoted value, which this reader would not follow.
+const BLOCK_INDICATORS: [&str; 6] = ["|", "|-", "|+", ">", ">-", ">+"];
+
+/// The `run:` keys of `source`: the line number, the indentation of the key
+/// and its value.
+fn run_keys(source: &str) -> Vec<(usize, usize, &str)> {
+    source
+        .lines()
+        .enumerate()
+        .filter_map(|(index, line)| {
+            let item = line.trim_start();
+            let key = line.len() - item.len() + if item.starts_with("- ") { 2 } else { 0 };
+            let value = item.trim_start_matches("- ").strip_prefix("run:")?;
+            Some((index + 1, key, value.trim()))
+        })
+        .collect()
+}
+
+/// Each `run:` script, with the line number of its key: the lines below a
+/// block scalar indicator, or a plain value with the lines that continue
+/// it, which are indented more than the key.
 fn run_blocks(source: &str) -> Vec<(usize, String)> {
     let lines = source.lines().collect::<Vec<_>>();
-    let mut blocks = Vec::new();
-    for (index, line) in lines.iter().enumerate() {
-        let item = line.trim_start();
-        let key = line.len() - item.len() + if item.starts_with("- ") { 2 } else { 0 };
-        let Some(value) = item.trim_start_matches("- ").strip_prefix("run:") else {
-            continue;
-        };
-        let value = value.trim();
-        if value == "|" || value == "|-" {
-            let text = lines[index + 1..]
+    run_keys(source)
+        .into_iter()
+        .map(|(line, key, value)| {
+            let continued = lines[line..]
                 .iter()
                 .take_while(|next| {
                     next.trim().is_empty() || next.len() - next.trim_start().len() > key
                 })
-                .copied()
-                .collect::<Vec<_>>()
-                .join("\n");
-            blocks.push((index + 1, text));
-        } else {
-            blocks.push((index + 1, value.to_owned()));
-        }
-    }
-    blocks
+                .copied();
+            let text = if BLOCK_INDICATORS.contains(&value) {
+                continued.collect::<Vec<_>>().join("\n")
+            } else {
+                std::iter::once(value)
+                    .chain(continued)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            (line, text)
+        })
+        .collect()
 }
 
 /// The script lines of `source` that are not comments.
@@ -2076,6 +2139,47 @@ mod tests {
         let weakened =
             action.replacen("        test \"${TRIGGER_REF}\" = refs/heads/main\n", "", 1);
         assert!(super::validate_check_release(&weakened).is_err());
+    }
+
+    #[test]
+    fn scripts_and_environments_must_use_forms_that_the_policy_reads() {
+        let step = "        run: just security\n";
+        for (script, expected) in [
+            (
+                "        run: >\n          echo ${{ github.head_ref }}\n",
+                "pass the value through env:",
+            ),
+            (
+                "        run: |+\n          echo ${{ github.head_ref }}\n",
+                "pass the value through env:",
+            ),
+            (
+                "        run: echo a\n          ${{ github.head_ref }}\n",
+                "pass the value through env:",
+            ),
+            (
+                "        run: \"just security\"\n",
+                "plain value or a block scalar",
+            ),
+            (
+                "        run: |2\n          just security\n",
+                "plain value or a block scalar",
+            ),
+        ] {
+            rejects("ci.yml", step, script, expected);
+        }
+        rejects(
+            "publish-node.yml",
+            "    timeout-minutes: 15\n    permissions:\n      actions: read",
+            "    timeout-minutes: 15\n    environment:\n      name: release\n    permissions:\n      actions: read",
+            "does not allow",
+        );
+        check_with(
+            "publish-go.yml",
+            "    environment: release\n",
+            "    environment:\n      name: release\n",
+        )
+        .unwrap();
     }
 
     #[test]
