@@ -40,7 +40,11 @@
  *
  * Run at most rustleaks_engine_workers scans with one engine at once. A
  * scan beyond that waits in a queue for a free scan thread, and while it
- * waits neither its deadline nor its cancel handle is checked.
+ * waits neither its deadline nor its cancel handle is checked. A scan whose
+ * cancel handle is set, or whose deadline has passed, when it would start,
+ * such as after that wait, does not start. Its termination is
+ * RUSTLEAKS_TERMINATION_CANCELLED or RUSTLEAKS_TERMINATION_DEADLINE, with
+ * no findings and zero usage.
  *
  * Fork: a forked child has none of the parent's scan threads, and the
  * engine's locks may have been held at the fork. In the child, every engine

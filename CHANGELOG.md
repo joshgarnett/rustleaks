@@ -138,6 +138,11 @@ Check these changes before you upgrade:
 - When the native library rejects a call as an invalid argument, the
   Python package raises `LibraryError` with `kind == "engine"`, as the Go
   and Node.js packages do, instead of the base `Error`.
+- In the Go and Python packages, a scan whose context, token or timeout
+  stops it while it waits for a scan thread of the native library does not
+  start. It stops as cancelled or past its deadline, with no findings and
+  zero usage, as in the Node.js package. Before, it started and ran until
+  the engine's first check.
 - After a failed addon load, the next `createEngine()` of the Node.js
   package tries to load the addon again, so a program can recover after
   the platform package is installed.
