@@ -288,8 +288,9 @@ credential, it requires that:
   `refs/heads/main` and a hosted runner, as `release.yml` requires.
 
 Each job that holds a credential runs in the protected `release`
-environment, so it waits for its own approval. A binding publish job checks
-the release again after its approval and when it runs again. The jobs that
+environment, so it waits for its own approval. A publish job that follows a
+separate check job checks the release again after its approval and when it
+runs again. The jobs that
 hold the packaging App key or an npm identity token check out no Rustleaks
 code and run no setup action, so no build code shares the runner with the
 credential. The unit test `repository_workflows_follow_the_policy` of

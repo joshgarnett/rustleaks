@@ -138,17 +138,16 @@ the runner image, from the Ubuntu `musl` package.
    | Pin | Copies |
    | --- | --- |
    | Rust nightly | The `nightly-toolchain` default in `.github/actions/setup/action.yml`, `FUZZ_TOOLCHAIN` in `crates/xtask/src/fuzzing.rs` (the Miri and public API commands use it too), `testdata/public-api/README.md` and the tool list in [Security checks](security-checks.md) |
-   | Bazelisk | The version and asset hashes in `.github/actions/setup/action.yml` and in the setup action check of `crates/xtask/src/workflows.rs` |
-   | cargo-fuzz | `.github/actions/setup/action.yml`, `CARGO_FUZZ_VERSION` in `crates/xtask/src/fuzzing.rs`, `crates/xtask/src/workflows.rs` and [Security checks](security-checks.md) |
-   | cargo-audit, cargo-deny, cargo-vet, cargo-geiger | `.github/actions/setup/action.yml`, the `CARGO_*_VERSION` constants in `crates/xtask/src/security.rs` and [Security checks](security-checks.md). cargo-geiger is built with the pinned nightly, so check that the nightly still builds it after a nightly change |
-   | cargo-public-api | `.github/workflows/release-dry-run.yml`, `crates/xtask/src/qualify.rs`, `crates/xtask/src/workflows.rs` and `testdata/public-api/README.md` |
-   | Bazel | `.bazelversion`, `crates/xtask/src/build_system.rs` and `crates/xtask/src/release_artifact.rs` |
+   | Bazelisk | The version and asset hashes in `.github/actions/setup/action.yml` |
+   | cargo-fuzz | `.github/actions/setup/action.yml`, `CARGO_FUZZ_VERSION` in `crates/xtask/src/fuzzing.rs` and [Security checks](security-checks.md) |
+   | cargo-audit, cargo-deny, cargo-vet, cargo-geiger | `.github/actions/setup/action.yml`, the `CARGO_*_VERSION` constants in `crates/xtask/src/security.rs` and [Security checks](security-checks.md) |
+   | cargo-public-api | `.github/workflows/release-dry-run.yml`, `crates/xtask/src/qualify.rs` and `testdata/public-api/README.md` |
+   | Bazel | `.bazelversion` and `crates/xtask/src/release_artifact.rs` |
    | Rust toolchain | `rust-toolchain.toml`, `MODULE.bazel`, `rust-version` in the root `Cargo.toml` (the MSRV), and `build_system.rs`, `package.rs`, `qualify.rs`, `release_artifact.rs` and `release_artifact/notices/library.rs` in `crates/xtask/src/` |
-   | `rules_rust` | `MODULE.bazel`, `crates/xtask/src/build_system.rs`, `crates/xtask/src/release_artifact.rs` and `crates/xtask/src/package.rs` |
-   | `git` and `llvm` Bazel modules | `MODULE.bazel` and `crates/xtask/src/build_system.rs`. The `llvm` version is also in `crates/xtask/src/release_artifact/corresponding_source.rs` and `release/corresponding-source/README.md` |
+   | `rules_rust` | `MODULE.bazel`, `crates/xtask/src/release_artifact.rs` and `crates/xtask/src/package.rs` |
+   | `llvm` Bazel module | `MODULE.bazel`, `crates/xtask/src/release_artifact/corresponding_source.rs` and `release/corresponding-source/README.md` |
    | TypeScript | `MODULE.bazel`, the `_TYPESCRIPT` table in `bazel/node/defs.bzl`, the type check versions in `bindings/node/BUILD.bazel` and `bazel/node/testdata/BUILD.bazel`, and `consumer_tools` in `release/node/BUILD.bazel` |
    | CPython | The aarch64 musl override in `MODULE.bazel`, which changes with `rules_python` |
-   | GitHub actions | The workflow checks in `crates/xtask/src/workflows.rs` repeat some action SHAs and tags, such as the CodeQL and `actions/attest` pins |
 
 5. Run `just deps-repin` when a Bazel module changed. Run
    `cargo xtask release-artifact notices` when a crate changed. A Rust
