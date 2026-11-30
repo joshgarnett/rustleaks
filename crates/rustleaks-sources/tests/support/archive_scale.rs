@@ -26,7 +26,7 @@ use rustleaks_sources::{
 };
 use serde_json::{Value, json};
 
-use super::archive_seeds::{gzip_stored, synthetic_tar};
+use super::archive_seeds::{crc32, gzip_stored, synthetic_tar};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -328,36 +328,6 @@ fn gzip_zero_stream(zeros: usize) -> Vec<u8> {
     let size = u64::try_from(zeros).expect("a size fits 64 bits") & u64::from(u32::MAX);
     output.extend_from_slice(&u32::try_from(size).expect("32 bits").to_le_bytes());
     output
-}
-
-fn crc32(bytes: &[u8]) -> u32 {
-    const fn table() -> [u32; 256] {
-        let mut table = [0_u32; 256];
-        let mut index = 0;
-        while index < 256 {
-            #[allow(
-                clippy::cast_possible_truncation,
-                reason = "table indices are below 256"
-            )]
-            let mut crc = index as u32;
-            let mut bit = 0;
-            while bit < 8 {
-                crc = if crc & 1 == 1 {
-                    (crc >> 1) ^ 0xedb8_8320
-                } else {
-                    crc >> 1
-                };
-                bit += 1;
-            }
-            table[index] = crc;
-            index += 1;
-        }
-        table
-    }
-    static TABLE: [u32; 256] = table();
-    !bytes.iter().fold(!0_u32, |crc, byte| {
-        (crc >> 8) ^ TABLE[((crc ^ u32::from(*byte)) & 0xff) as usize]
-    })
 }
 
 /// Window exponent whose size fits the decoder history: `min(limit, 8 MiB)`.

@@ -218,18 +218,18 @@ fn directory_findings_reports_and_warnings_do_not_depend_on_jobs() {
     expected.push(token("input/bundle.tar!sub/b.txt", 3, "TAR00002", ""));
     fixture.write(
         "input/bundle.zip",
-        stored_zip(&[(b"c.txt", b"token=ZIP00001\n")]),
+        stored_zip(&[(b"c.txt", b"token=ZIP00001\n", false)]),
     );
     expected.push(token("input/bundle.zip!c.txt", 1, "ZIP00001", ""));
     fixture.write(
         "input/bundle.tar.gz",
-        stored_gzip(&tar(&[(b"e.txt", b"token=TGZ00001\n")])),
+        gzip_stored(&tar(&[(b"e.txt", b"token=TGZ00001\n")])),
     );
     expected.push(token("input/bundle.tar.gz!e.txt", 1, "TGZ00001", ""));
     // A final `.tgz` suffix is a gzip TAR archive without a profile too.
     fixture.write(
         "input/bundle.tgz",
-        stored_gzip(&tar(&[(b"f.txt", b"token=TGZ00002\n")])),
+        gzip_stored(&tar(&[(b"f.txt", b"token=TGZ00002\n")])),
     );
     expected.push(token("input/bundle.tgz!f.txt", 1, "TGZ00002", ""));
     // A `.tgz` file that is not gzip is scanned as a plain file.
@@ -239,7 +239,7 @@ fn directory_findings_reports_and_warnings_do_not_depend_on_jobs() {
         "input/nested.tar",
         tar(&[(
             b"inner.zip",
-            &stored_zip(&[(b"d.txt", b"x\ntoken=NEST0001\n")]),
+            &stored_zip(&[(b"d.txt", b"x\ntoken=NEST0001\n", false)]),
         )]),
     );
     expected.push(token("input/nested.tar!inner.zip!d.txt", 2, "NEST0001", ""));

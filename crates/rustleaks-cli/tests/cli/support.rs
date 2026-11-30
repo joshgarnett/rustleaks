@@ -6,6 +6,18 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[allow(dead_code, reason = "each includer uses one Git fallback")]
+#[path = "../../../../bazel/runfiles.rs"]
+mod runfiles;
+
+use runfiles::GitFallback;
+
+#[allow(dead_code, reason = "the CLI tests use part of the builders")]
+#[path = "../../../rustleaks-sources/fuzz/support/archive_builders.rs"]
+mod archive_builders;
+
+pub(crate) use archive_builders::{gzip_stored, stored_zip, synthetic_tar, zlib_stored};
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) struct Fixture(pub(crate) PathBuf);
@@ -58,37 +70,9 @@ pub(crate) fn git_executable() -> PathBuf {
     resolve_runfile(runfile, "Git")
 }
 
-pub(crate) fn resolve_runfile(runfile: PathBuf, label: &str) -> PathBuf {
-    if runfile.is_absolute() {
-        return runfile;
-    }
-    for root in ["RUNFILES_DIR", "TEST_SRCDIR"] {
-        if let Some(root) = std::env::var_os(root) {
-            let root = PathBuf::from(root);
-            for candidate in [root.join(&runfile), root.join("_main").join(&runfile)] {
-                if candidate.exists() {
-                    return candidate;
-                }
-            }
-        }
-    }
-    if let Some(manifest) = std::env::var_os("RUNFILES_MANIFEST_FILE") {
-        let key = runfile.to_string_lossy();
-        let contents = fs::read_to_string(manifest).expect("read Bazel runfiles manifest");
-        let workspace_key = format!("_main/{key}");
-        let external_key = key.strip_prefix("../");
-        if let Some((_, resolved)) = contents.lines().find_map(|line| {
-            let (entry, resolved) = line.split_once(' ')?;
-            (entry == key || entry == workspace_key || external_key == Some(entry))
-                .then_some((entry, resolved))
-        }) {
-            return PathBuf::from(resolved);
-        }
-    }
-    if runfile == Path::new("git") {
-        return runfile;
-    }
-    panic!("cannot resolve {label} runfile {}", runfile.display());
+fn resolve_runfile(runfile: PathBuf, label: &str) -> PathBuf {
+    runfiles::resolve_runfile(&runfile, GitFallback::CommandName)
+        .unwrap_or_else(|error| panic!("cannot resolve the {label} runfile: {error}"))
 }
 
 pub(crate) fn output(cwd: &Path, arguments: &[&str]) -> Output {
@@ -188,102 +172,9 @@ pub(crate) fn no_match_config() -> &'static str {
     "title='fixture'\n[[rules]]\nid='never'\ndescription='never'\nregex='''NEVER_MATCH_THIS_VALUE'''\n"
 }
 
+/// A TAR archive with one member, followed by the two empty end blocks.
 pub(crate) fn tar_named_leaf(name: &[u8], bytes: &[u8]) -> Vec<u8> {
-    assert!(name.len() <= 100);
-    let mut header = [0_u8; 512];
-    header[..name.len()].copy_from_slice(name);
-    header[100..108].copy_from_slice(b"0000644\0");
-    header[108..116].copy_from_slice(b"0000000\0");
-    header[116..124].copy_from_slice(b"0000000\0");
-    header[124..136].copy_from_slice(format!("{:011o}\0", bytes.len()).as_bytes());
-    header[136..148].copy_from_slice(b"00000000000\0");
-    header[148..156].fill(b' ');
-    header[156] = b'0';
-    header[257..263].copy_from_slice(b"ustar\0");
-    header[263..265].copy_from_slice(b"00");
-    let checksum = header.iter().map(|byte| usize::from(*byte)).sum::<usize>();
-    header[148..156].copy_from_slice(format!("{checksum:06o}\0 ").as_bytes());
-    let mut archive = header.to_vec();
-    archive.extend_from_slice(bytes);
-    archive.resize(512 + bytes.len().div_ceil(512) * 512 + 1024, 0);
-    archive
-}
-
-pub(crate) fn stored_gzip(payload: &[u8]) -> Vec<u8> {
-    let length = u16::try_from(payload.len()).expect("small synthetic gzip payload");
-    let mut bytes = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255, 1];
-    bytes.extend_from_slice(&length.to_le_bytes());
-    bytes.extend_from_slice(&(!length).to_le_bytes());
-    bytes.extend_from_slice(payload);
-    bytes.extend_from_slice(&crc32(payload).to_le_bytes());
-    bytes.extend_from_slice(&u32::from(length).to_le_bytes());
-    bytes
-}
-
-pub(crate) fn stored_zlib(payload: &[u8]) -> Vec<u8> {
-    let length = u16::try_from(payload.len()).expect("small synthetic zlib payload");
-    let mut bytes = vec![0x78, 0x01, 1];
-    bytes.extend_from_slice(&length.to_le_bytes());
-    bytes.extend_from_slice(&(!length).to_le_bytes());
-    bytes.extend_from_slice(payload);
-    let (low, high) = payload.iter().fold((1_u32, 0_u32), |(low, high), &byte| {
-        let low = (low + u32::from(byte)) % 65_521;
-        (low, (high + low) % 65_521)
-    });
-    bytes.extend_from_slice(&((high << 16) | low).to_be_bytes());
-    bytes
-}
-
-fn crc32(bytes: &[u8]) -> u32 {
-    !bytes.iter().fold(!0_u32, |state, &byte| {
-        (0..8).fold(state ^ u32::from(byte), |value, _| {
-            (value >> 1) ^ (0xedb8_8320 & 0_u32.wrapping_sub(value & 1))
-        })
-    })
-}
-
-// Minimal stored ZIP writer: a local header, name and data per entry, then
-// the central directory and the end of central directory record.
-pub(crate) fn stored_zip(entries: &[(&[u8], &[u8])]) -> Vec<u8> {
-    let mut data = Vec::new();
-    let mut central = Vec::new();
-    for &(name, body) in entries {
-        let crc = crc32(body).to_le_bytes();
-        let size = u32::try_from(body.len()).unwrap().to_le_bytes();
-        let name_size = u16::try_from(name.len()).unwrap().to_le_bytes();
-        let offset = u32::try_from(data.len()).unwrap().to_le_bytes();
-        let mut local = [0_u8; 30];
-        local[..4].copy_from_slice(b"PK\x03\x04");
-        local[4..6].copy_from_slice(&20_u16.to_le_bytes());
-        local[14..18].copy_from_slice(&crc);
-        local[18..22].copy_from_slice(&size);
-        local[22..26].copy_from_slice(&size);
-        local[26..28].copy_from_slice(&name_size);
-        data.extend_from_slice(&local);
-        data.extend_from_slice(name);
-        data.extend_from_slice(body);
-        let mut entry = [0_u8; 46];
-        entry[..4].copy_from_slice(b"PK\x01\x02");
-        entry[4..6].copy_from_slice(&20_u16.to_le_bytes());
-        entry[6..8].copy_from_slice(&20_u16.to_le_bytes());
-        entry[16..20].copy_from_slice(&crc);
-        entry[20..24].copy_from_slice(&size);
-        entry[24..28].copy_from_slice(&size);
-        entry[28..30].copy_from_slice(&name_size);
-        entry[42..46].copy_from_slice(&offset);
-        central.extend_from_slice(&entry);
-        central.extend_from_slice(name);
-    }
-    let mut end = [0_u8; 22];
-    end[..4].copy_from_slice(b"PK\x05\x06");
-    let count = u16::try_from(entries.len()).unwrap().to_le_bytes();
-    end[8..10].copy_from_slice(&count);
-    end[10..12].copy_from_slice(&count);
-    end[12..16].copy_from_slice(&u32::try_from(central.len()).unwrap().to_le_bytes());
-    end[16..20].copy_from_slice(&u32::try_from(data.len()).unwrap().to_le_bytes());
-    data.extend_from_slice(&central);
-    data.extend_from_slice(&end);
-    data
+    synthetic_tar(&[(std::str::from_utf8(name).unwrap(), bytes)])
 }
 
 pub(super) const COMPLETE_PROFILE: &str = "version=1\ntarget_bytes=65536\noperation_original_bytes=1048576\noperation_fragments=100\noperation_issues=10\nworkers=1\nqueue_capacity=1\nfragment_decoded_bytes=1048576\noperation_decoded_bytes=1048576\nfragment_work_units=1000000\noperation_work_units=1000000\nfragment_finding_records=100\noperation_finding_records=100\nfragment_finding_payload_bytes=1048576\noperation_finding_payload_bytes=1048576\nfragment_collected_spans=1000\noperation_collected_spans=1000\nfragment_normalization_bytes=1048576\noperation_normalization_bytes=1048576\narchive_entries=100\narchive_member_bytes=65536\narchive_total_bytes=1048576\narchive_spool_bytes=65536\ngit_patch_bytes=1048576\ngit_patch_lines=10000\ngit_stderr_bytes=65536\ngit_blob_bytes=65536\ngit_metadata_bytes=65536\ngit_path_bytes=4096\ngit_files=100\ngit_hunks=100\nscm_link_bytes=4096\noperation_scm_link_bytes=8192\n";

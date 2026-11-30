@@ -89,6 +89,9 @@ impl<'a> ScanSignal<'a> {
 
 impl ScanCancellation for ScanSignal<'_> {
     fn is_cancelled(&self) -> bool {
+        // The Node test addon can hold a scan here, inside the engine.
+        #[cfg(feature = "node-test-hooks")]
+        crate::node::test_poll();
         if self.flag_set() || self.deadline_expired() {
             return true;
         }

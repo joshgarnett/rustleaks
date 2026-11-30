@@ -12,6 +12,8 @@ use rustleaks_core::config::CompiledConfig;
 #[allow(dead_code)]
 #[path = "../support/contextual_delta_cases.rs"]
 mod contextual_delta_cases;
+#[path = "../support/coverage_cases/mod.rs"]
+mod coverage_cases;
 #[allow(dead_code)]
 #[path = "../support/native_harness.rs"]
 mod native_harness;

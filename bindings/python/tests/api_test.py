@@ -81,17 +81,33 @@ class PublicNamesTest(unittest.TestCase):
                     self.assertEqual(pickle.loads(pickle.dumps(value, protocol)), value)
         errors = [
             rustleaks.ConfigError("bad", "config"),
+            rustleaks.ConfigError("bad", "rule_selection"),
+            rustleaks.LibraryError("bad", "panic"),
             rustleaks.InputTooLargeError("long", 5, 4),
             rustleaks.TextEncodingError("text", 2, "path"),
             rustleaks.ClosedError("closed"),
             rustleaks.ScanTimeoutError("late", termination="timeout", usage=rustleaks.Usage()),
+            rustleaks.BudgetExceededError(
+                "budget",
+                termination="budget",
+                usage=rustleaks.Usage(work_units=3),
+                budget="work_units",
+                limit=1,
+                consumed=1,
+                requested=2,
+            ),
         ]
         for error in errors:
-            with self.subTest(type(error).__name__):
+            with self.subTest(type(error).__name__, args=error.args):
                 copied = pickle.loads(pickle.dumps(error))
                 self.assertIs(type(copied), type(error))
                 self.assertEqual(vars(copied), vars(error))
                 self.assertEqual(str(copied), str(error))
+        budget = pickle.loads(pickle.dumps(errors[-1]))
+        self.assertEqual(budget.usage, rustleaks.Usage(work_units=3))
+        self.assertEqual((budget.limit, budget.consumed, budget.requested), (1, 1, 2))
+        self.assertEqual(pickle.loads(pickle.dumps(errors[1])).kind, "rule_selection")
+        self.assertEqual(pickle.loads(pickle.dumps(errors[2])).kind, "panic")
 
     def test_engine_and_token_reprs(self) -> None:
         with rustleaks.Engine(config=support.MARKER_CONFIG) as engine:

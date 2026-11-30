@@ -9,6 +9,18 @@
 
 use std::io::Write;
 
+// A crate that includes this file and another support file that includes the
+// builders loads them twice; both copies are the same pure functions.
+#[allow(
+    dead_code,
+    clippy::duplicate_mod,
+    reason = "the 7z seeds use only the CRC"
+)]
+#[path = "archive_builders.rs"]
+mod archive_builders;
+
+use archive_builders::crc32;
+
 #[derive(Clone, Copy, Debug)]
 pub enum Method {
     Copy,
@@ -194,17 +206,6 @@ fn number(output: &mut Vec<u8>, value: usize) {
         output.push(0xff);
         output.extend_from_slice(&u64::try_from(value).expect("bounded number").to_le_bytes());
     }
-}
-
-fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = u32::MAX;
-    for &byte in bytes {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xedb8_8320 & 0_u32.wrapping_sub(crc & 1));
-        }
-    }
-    !crc
 }
 
 /// A synthetic folder containing one or more file streams and a linear coder graph.

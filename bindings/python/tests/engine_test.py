@@ -769,26 +769,6 @@ class ErrorTest(unittest.TestCase):
         # A status that this version does not name is the base class.
         self.assertIs(type(_engine._status_error(99, "m")), rustleaks.Error)
 
-    def test_errors_can_be_pickled(self) -> None:
-        original = rustleaks.BudgetExceededError(
-            "budget",
-            termination="budget",
-            usage=rustleaks.Usage(work_units=3),
-            budget="work_units",
-            limit=1,
-            consumed=1,
-            requested=2,
-        )
-        copied = pickle.loads(pickle.dumps(original))
-        self.assertIs(type(copied), rustleaks.BudgetExceededError)
-        self.assertEqual(str(copied), "budget")
-        self.assertEqual(copied.usage, original.usage)
-        self.assertEqual((copied.limit, copied.consumed, copied.requested), (1, 1, 2))
-        config = pickle.loads(pickle.dumps(rustleaks.ConfigError("bad", "rule_selection")))
-        self.assertEqual(config.kind, "rule_selection")
-        library = pickle.loads(pickle.dumps(rustleaks.LibraryError("bad", "panic")))
-        self.assertEqual(library.kind, "panic")
-
 
 if __name__ == "__main__":
     unittest.main()

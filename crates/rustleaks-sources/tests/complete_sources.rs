@@ -1100,52 +1100,14 @@ mod excluded_archive_members {
     use super::*;
     use rustleaks_sources::{ArchiveLimits, ArchiveOptions, ArchiveSource};
 
-    // Independent minimal stored-ZIP writer. Both headers describe the same
-    // body; the test can deliberately corrupt only its payload CRC.
+    // Stored ZIP archives with `&str` names; the third field corrupts the
+    // payload CRC of its entry.
     pub(super) fn stored_zip(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
-        let mut data = Vec::new();
-        let mut central = Vec::new();
-        for &(name, body, corrupt_crc) in entries {
-            let crc = !body.iter().fold(!0_u32, |state, &byte| {
-                (0..8).fold(state ^ u32::from(byte), |value, _| {
-                    (value >> 1) ^ (0xedb8_8320_u32 & 0_u32.wrapping_sub(value & 1))
-                })
-            }) ^ u32::from(corrupt_crc);
-            let size = u32::try_from(body.len()).unwrap().to_le_bytes();
-            let name_size = u16::try_from(name.len()).unwrap().to_le_bytes();
-            let offset = u32::try_from(data.len()).unwrap().to_le_bytes();
-            let mut local = [0_u8; 30];
-            local[..4].copy_from_slice(b"PK\x03\x04");
-            local[4..6].copy_from_slice(&20_u16.to_le_bytes());
-            local[14..18].copy_from_slice(&crc.to_le_bytes());
-            local[18..22].copy_from_slice(&size);
-            local[22..26].copy_from_slice(&size);
-            local[26..28].copy_from_slice(&name_size);
-            data.extend_from_slice(&local);
-            data.extend_from_slice(name.as_bytes());
-            data.extend_from_slice(body);
-            let mut entry = [0_u8; 46];
-            entry[..4].copy_from_slice(b"PK\x01\x02");
-            entry[4..6].copy_from_slice(&20_u16.to_le_bytes());
-            entry[6..8].copy_from_slice(&20_u16.to_le_bytes());
-            entry[16..20].copy_from_slice(&crc.to_le_bytes());
-            entry[20..24].copy_from_slice(&size);
-            entry[24..28].copy_from_slice(&size);
-            entry[28..30].copy_from_slice(&name_size);
-            entry[42..46].copy_from_slice(&offset);
-            central.extend_from_slice(&entry);
-            central.extend_from_slice(name.as_bytes());
-        }
-        let mut end = [0_u8; 22];
-        end[..4].copy_from_slice(b"PK\x05\x06");
-        let entries = u16::try_from(entries.len()).unwrap().to_le_bytes();
-        end[8..10].copy_from_slice(&entries);
-        end[10..12].copy_from_slice(&entries);
-        end[12..16].copy_from_slice(&u32::try_from(central.len()).unwrap().to_le_bytes());
-        end[16..20].copy_from_slice(&u32::try_from(data.len()).unwrap().to_le_bytes());
-        data.extend_from_slice(&central);
-        data.extend_from_slice(&end);
-        data
+        let entries: Vec<(&[u8], &[u8], bool)> = entries
+            .iter()
+            .map(|&(name, body, corrupt_crc)| (name.as_bytes(), body, corrupt_crc))
+            .collect();
+        super::archive_seeds::stored_zip(&entries)
     }
 
     fn source(
