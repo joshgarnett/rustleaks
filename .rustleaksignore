@@ -85,6 +85,8 @@ bdce80ddb61a647dbae5cd752f0812672d24cf59:crates/rustleaks-sources/tests/complete
 bdce80ddb61a647dbae5cd752f0812672d24cf59:crates/xtask/src/main.rs:generic-api-key:670
 655ece6c058402109c66661d1511d0cbec13f4af:crates/rustleaks-core/tests/special_coverage.rs:generic-api-key:1200
 655ece6c058402109c66661d1511d0cbec13f4af:crates/rustleaks-core/tests/special_coverage.rs:generic-api-key:1211
+90ac22e54c9591446b09973879a503ac337e35c7:crates/rustleaks-sources/tests/complete_sources.rs:github-pat:392
+90ac22e54c9591446b09973879a503ac337e35c7:crates/rustleaks-sources/tests/complete_sources.rs:github-pat:393
 90ac22e54c9591446b09973879a503ac337e35c7:crates/rustleaks-core/tests/connection_rules.rs:generic-api-key:596
 90ac22e54c9591446b09973879a503ac337e35c7:crates/rustleaks-core/tests/special_coverage.rs:generic-api-key:1201
 90ac22e54c9591446b09973879a503ac337e35c7:crates/rustleaks-core/tests/special_coverage.rs:generic-api-key:1212
