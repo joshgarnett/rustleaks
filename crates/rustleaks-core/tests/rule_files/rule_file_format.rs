@@ -131,7 +131,7 @@ fn native_unknown_fields_fail_before_the_config_loader_can_discard_them() {
         assert!(ConfigLoader::new().parse_toml(&contents, None).is_ok());
         let error = native::compile_rule_files(&[&contents]).unwrap_err();
         assert!(matches!(error, RuleFileError::UnknownPackField));
-        assert_eq!(error.to_string(), "unknown native pack field");
+        assert_eq!(error.to_string(), "unknown rule file field");
         assert!(!format!("{error:?}").contains("private_"));
     }
 }
