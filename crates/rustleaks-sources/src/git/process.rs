@@ -147,7 +147,11 @@ const STDOUT_QUEUE_CHUNKS: usize = 16;
 const FILLED_QUEUE_CHUNKS: usize = 1;
 
 /// Gives the standard output reader an empty buffer to fill.
-pub(crate) type OutputBuffers<'a> = &'a (dyn Fn() -> io::Result<Vec<u8>> + Sync);
+pub(crate) type OutputBuffers<'a> = &'a (dyn Fn() -> Result<Vec<u8>, TryReserveError> + Sync);
+
+/// What the standard output reader sends: a chunk of output, or the
+/// failure that ended it.
+pub(super) type StdoutMessage = Result<Vec<u8>, ProcessError>;
 
 /// A started Git child with its output pipes, and its input pipe when the
 /// command reads standard input.
@@ -381,7 +385,7 @@ pub(crate) fn run_command(
 
 fn drive_stream(
     child: &mut Child,
-    receiver: &mpsc::Receiver<io::Result<Vec<u8>>>,
+    receiver: &mpsc::Receiver<StdoutMessage>,
     stderr: &OutputBudget,
     cancellation: &dyn Cancellation,
     on_chunk: &mut dyn FnMut(Vec<u8>) -> Result<SourceControl, SourceError>,
@@ -399,9 +403,7 @@ fn drive_stream(
                 Ok(SourceControl::Stop) => return StreamEnd::Stopped,
                 Err(error) => return StreamEnd::Failed(StreamError::Consumer(error)),
             },
-            Ok(Err(error)) => {
-                return StreamEnd::Failed(ProcessError::Pipe(Pipe::Stdout, error).into());
-            }
+            Ok(Err(error)) => return StreamEnd::Failed(error.into()),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
@@ -423,11 +425,11 @@ fn drive_stream(
 
 /// Sends standard output in chunks until end of file, a read error, or a
 /// closed receiver. Each chunk is the output of one read.
-pub(super) fn read_chunks(mut reader: impl Read, sender: &SyncSender<io::Result<Vec<u8>>>) {
+pub(super) fn read_chunks(mut reader: impl Read, sender: &SyncSender<StdoutMessage>) {
     let reserve = |chunk: &mut Vec<u8>, bytes| {
         chunk
             .try_reserve_exact(bytes)
-            .map_err(|error| io::Error::other(format!("could not reserve command output: {error}")))
+            .map_err(ProcessError::Allocation)
     };
     // One read buffer is reused, and each chunk holds only the bytes read.
     let mut buffer = Vec::new();
@@ -452,7 +454,7 @@ pub(super) fn read_chunks(mut reader: impl Read, sender: &SyncSender<io::Result<
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => {
-                let _ = sender.send(Err(error));
+                let _ = sender.send(Err(ProcessError::Pipe(Pipe::Stdout, error)));
                 return;
             }
         }
@@ -464,20 +466,21 @@ pub(super) fn read_chunks(mut reader: impl Read, sender: &SyncSender<io::Result<
 /// closed receiver. Bytes read before an error are sent before the error.
 pub(super) fn fill_chunks(
     mut reader: impl Read,
-    sender: &SyncSender<io::Result<Vec<u8>>>,
+    sender: &SyncSender<StdoutMessage>,
     buffers: OutputBuffers<'_>,
 ) {
     loop {
         let mut chunk = match buffers() {
             Ok(chunk) => chunk,
             Err(error) => {
-                let _ = sender.send(Err(error));
+                let _ = sender.send(Err(ProcessError::Allocation(error)));
                 return;
             }
         };
         let room = chunk.capacity() - chunk.len();
         if room == 0 {
-            let _ = sender.send(Err(io::Error::other("command output buffer has no space")));
+            let error = io::Error::other("command output buffer has no space");
+            let _ = sender.send(Err(ProcessError::Pipe(Pipe::Stdout, error)));
             return;
         }
         // `read_to_end` reads into the spare capacity, so the buffer is not
@@ -491,7 +494,7 @@ pub(super) fn fill_chunks(
             return;
         }
         if let Err(error) = result {
-            let _ = sender.send(Err(error));
+            let _ = sender.send(Err(ProcessError::Pipe(Pipe::Stdout, error)));
             return;
         }
         if ended {

@@ -16,9 +16,8 @@
 //! list has succeeded, so a list that fails late still leaves one process to
 //! read the history with nothing published.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, TryReserveError, VecDeque};
 use std::ffi::{OsStr, OsString};
-use std::io;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -342,14 +341,12 @@ impl ReorderBuffer {
     }
 
     /// Returns an empty piece from the pool, or a new one.
-    fn piece(&self) -> io::Result<Vec<u8>> {
+    fn piece(&self) -> Result<Vec<u8>, TryReserveError> {
         if let Some(piece) = self.lock().spare.pop() {
             return Ok(piece);
         }
         let mut piece = Vec::new();
-        piece.try_reserve_exact(MESSAGE_BYTES).map_err(|error| {
-            io::Error::other(format!("could not reserve Git history output: {error}"))
-        })?;
+        piece.try_reserve_exact(MESSAGE_BYTES)?;
         Ok(piece)
     }
 
