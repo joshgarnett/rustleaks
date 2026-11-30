@@ -366,3 +366,38 @@ fn rejected_predicates_do_not_consume_finding_admission_budgets() {
         }
     }
 }
+
+/// Predicates run after the entropy check. The Vercel predicate charges
+/// work when it runs, so a candidate that entropy rejects costs exactly what
+/// it costs for the same rule without the predicate.
+#[test]
+fn entropy_rejects_a_candidate_before_the_predicate_runs() {
+    let without_predicate = |pack: &str| {
+        pack.replace(
+            "predicate = { algorithm = \"vercel-cl100k-ratio-v1\" }\n",
+            "",
+        )
+    };
+    let scan = |pack: &str| {
+        let outcome =
+            selected(pack).scan_fragment(&Fragment::new(accept_25()), &ScanOptions::default());
+        assert!(outcome.is_complete());
+        (outcome.findings().len(), outcome.usage().work_units())
+    };
+    assert_ne!(without_predicate(VERCEL), VERCEL);
+
+    // At threshold 3.5 the candidate passes entropy and the predicate runs
+    // and accepts it.
+    let (found, with_predicate) = scan(VERCEL);
+    let (found_without, without) = scan(&without_predicate(VERCEL));
+    assert_eq!((found, found_without), (1, 1));
+    assert!(with_predicate > without, "{with_predicate} <= {without}");
+
+    // No 60-byte value reaches 8 bits of entropy, so threshold 8.0 rejects
+    // the candidate, and the predicate does not run.
+    let high = VERCEL.replace("threshold = 3.5", "threshold = 8.0");
+    let (found, with_predicate) = scan(&high);
+    let (found_without, without) = scan(&without_predicate(&high));
+    assert_eq!((found, found_without), (0, 0));
+    assert_eq!(with_predicate, without);
+}
