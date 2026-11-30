@@ -475,15 +475,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # glibc_objects is the target with the glibc objects that the wheel
+        # check of a GNU dry run reads. Only the GNU lanes can build it.
         include:
           - runner: ubuntu-24.04
             config: linux-x86_64-gnu
             platform: linux-amd64
             wheel: manylinux_2_28_x86_64
+            glibc_objects: //bazel:glibc_objects
           - runner: ubuntu-24.04-arm
             config: linux-aarch64-gnu
             platform: linux-arm64
             wheel: manylinux_2_28_aarch64
+            glibc_objects: //bazel:glibc_objects
           - runner: ubuntu-24.04
             config: linux-x86_64-musl
             platform: linux-amd64-musl
@@ -530,7 +534,7 @@ jobs:
         uses: ./rustleaks/.github/actions/fetch
         with:
           working-directory: rustleaks
-          arguments: --config=${{ matrix.config }} @rules_go//go //release/python:interpreter //release/node:consumer_test
+          arguments: --config=${{ matrix.config }} @rules_go//go //release/python:interpreter //release/node:consumer_test ${{ matrix.glibc_objects }}
       - name: Build and run a Go program and install the wheel
         working-directory: rustleaks
         env:
