@@ -699,6 +699,68 @@ fn gnu_long_names_name_the_next_member_and_long_link_names_name_none() {
     );
 }
 
+/// `entry` with `field` as the size field of its header, and the header
+/// checksum written again.
+fn with_size_field(mut entry: Vec<u8>, field: [u8; 12]) -> Vec<u8> {
+    entry[124..136].copy_from_slice(&field);
+    entry[148..156].fill(b' ');
+    let checksum: usize = entry[..512].iter().map(|&byte| usize::from(byte)).sum();
+    entry[148..156].copy_from_slice(format!("{checksum:06o}\0 ").as_bytes());
+    entry
+}
+
+/// A size field in the GNU base-256 form: the high bit of the first byte
+/// is set, and the field is a big-endian number.
+fn base_256(size: u64) -> [u8; 12] {
+    let mut field = [0_u8; 12];
+    field[4..].copy_from_slice(&size.to_be_bytes());
+    field[0] = 0x80;
+    field
+}
+
+#[test]
+fn gnu_base_256_tar_sizes_are_read() {
+    let members = tar_members(&[
+        with_size_field(tar_entry(b"first.txt", b'0', 0, b"first"), base_256(5)),
+        tar_entry(b"second.txt", b'0', 6, b"second"),
+    ]);
+    assert_eq!(
+        members,
+        [
+            (b"first".to_vec(), b"outer.tar!first.txt".to_vec()),
+            (b"second".to_vec(), b"outer.tar!second.txt".to_vec()),
+        ]
+    );
+
+    let limits = ArchiveLimits::new(1, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits");
+    let scan = |size_field: [u8; 12]| {
+        let mut bytes = [
+            with_size_field(tar_entry(b"large.txt", b'0', 0, b"large"), size_field),
+            tar_entry(b"after.txt", b'0', 5, b"after"),
+        ]
+        .concat();
+        bytes.resize(bytes.len() + 1024, 0);
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(bytes),
+            "outer.tar",
+            FileOptions::default(),
+            ArchiveOptions::new(limits),
+        );
+        collect(&mut source).expect("TAR issues are recoverable")
+    };
+    // A member of 8 GiB is over the member limit, like any large member, and
+    // the rest of the TAR is skipped.
+    let (fragments, issues) = scan(base_256(8 << 30));
+    assert!(fragments.is_empty());
+    assert_eq!(issues, [SourceIssueKind::Limit]);
+    // A second-highest bit that is set makes the size negative.
+    let mut negative = base_256(5);
+    negative[0] = 0xc0;
+    let (fragments, issues) = scan(negative);
+    assert!(fragments.is_empty());
+    assert_eq!(issues, [SourceIssueKind::CorruptArchive]);
+}
+
 /// The recorded RAR3 fixture, whose one member is a PPMd block, with the
 /// model size byte of that block set to `model_byte` (the size in MiB minus
 /// one). The member holds a short text, so the model size does not change the

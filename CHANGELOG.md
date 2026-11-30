@@ -88,6 +88,11 @@ Check these changes before you upgrade:
   a decode warning, so a `--complete-profile` scan of such a file is
   incomplete. Before, they were skipped without one. The decoded bytes are
   still scanned. DEFLATE data in ZIP members does not change.
+- A TAR member size in the GNU base-256 form, which GNU tar writes for
+  members of 8 GiB or more, is read. Before, it was read as 0, and the
+  member body gave an invalid TAR header checksum warning. Such a member is
+  above the default 4 GiB member limit, so it gives a limit warning, unless
+  a complete profile sets a larger `archive_member_bytes`.
 - In a `--complete-profile` scan with an `operation_issues` limit, the
   warning for a worker panic is no longer dropped when source warnings fill
   the limit.

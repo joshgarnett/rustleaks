@@ -327,7 +327,9 @@ A file inside an archive is reported with `!` between the archive path and the
 path inside it, for example `bundle.zip!config/app.env`. For a TAR member,
 Rustleaks takes the path from the PAX `path` record, then from the GNU long
 name, and otherwise from the TAR header, so long and non-ASCII paths are
-reported in full. A PAX `size` record sets the size of the member.
+reported in full. A PAX `size` record sets the size of the member. Rustleaks
+also reads the size in the GNU base-256 form, which GNU tar writes for a
+member of 8 GiB or more.
 
 Rustleaks reads most archives as streams. Some formats keep parts in memory.
 Archive size, entry and temporary storage limits apply. See

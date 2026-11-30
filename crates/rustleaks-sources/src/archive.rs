@@ -1115,7 +1115,7 @@ impl<'a> ArchiveState<'a> {
                     emit,
                 );
             }
-            let Some(size) = parse_tar_octal(&header[124..136]) else {
+            let Some(size) = parse_tar_size(&header[124..136]) else {
                 return emit_issue(corrupt(self.physical_path, "invalid TAR member size"), emit);
             };
             let typeflag = header[156];
@@ -2529,6 +2529,23 @@ fn nul_terminated(bytes: &[u8]) -> &[u8] {
         .iter()
         .position(|byte| *byte == 0)
         .unwrap_or(bytes.len())]
+}
+
+/// Reads the size field of a TAR header: octal digits, or the GNU base-256
+/// form that GNU tar writes for members of 8 GiB or more. In that form the
+/// high bit of the first byte is set, the next bit is the sign, and the
+/// other bits of the field are a big-endian number. A negative size, or one
+/// that does not fit in `usize`, is invalid.
+fn parse_tar_size(bytes: &[u8]) -> Option<usize> {
+    match bytes.split_first() {
+        Some((&first, _)) if first & 0xc0 == 0xc0 => None,
+        Some((&first, rest)) if first & 0x80 != 0 => {
+            rest.iter().try_fold(usize::from(first & 0x3f), |value, byte| {
+                value.checked_mul(256)?.checked_add(usize::from(*byte))
+            })
+        }
+        _ => parse_tar_octal(bytes),
+    }
 }
 
 fn parse_tar_octal(bytes: &[u8]) -> Option<usize> {
