@@ -12,17 +12,9 @@ doctor:
 format:
     bazelisk test //:format
 
-# The rules_rust runner finds the Rust sources with a query by BAZEL_REAL.
 # Format the Rust sources in place with the pinned rustfmt.
-[unix]
 fmt:
-    BAZEL_REAL=bazelisk bazelisk run @rules_rust//:rustfmt
-
-# The rules_rust runner finds the Rust sources with a query by BAZEL_REAL.
-# Format the Rust sources in place with the pinned rustfmt.
-[windows]
-fmt:
-    $env:BAZEL_REAL = "bazelisk"; bazelisk run @rules_rust//:rustfmt
+    bazelisk run //crates/xtask:xtask -- fmt
 
 # Run every first-party test represented in Bazel.
 test:
