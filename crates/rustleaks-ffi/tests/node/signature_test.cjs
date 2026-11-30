@@ -9,7 +9,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const root = process.env.RUNFILES_DIR || process.env.TEST_SRCDIR;
+const root = process.env.RUNFILES_DIR || process.env.TEST_SRCDIR || "";
 const file = (runfilesPath) => path.join(root, ...runfilesPath.split("/"));
 
 // The Rust type for each C parameter type of the headers.
@@ -152,7 +152,7 @@ function rustStruct(name) {
 
 for (const line of ["24", "26"]) {
   test(`sys.rs matches the Node ${line} Node-API headers`, () => {
-    const paths = process.env[`NODE${line}_API_HEADERS`].split(" ");
+    const paths = (process.env[`NODE${line}_API_HEADERS`] ?? "").split(" ");
     const headers = headerFunctions(paths);
     const rust = declared();
     assert.ok(rust.size > 20);

@@ -96,7 +96,11 @@ const scanSlots = (values) => slots(10, values);
 // The addon file named by an environment variable, as a runfiles path.
 function addonPath(variable) {
   const root = process.env.RUNFILES_DIR || process.env.TEST_SRCDIR;
-  return require("node:path").join(root, ...process.env[variable].split("/"));
+  const runfilesPath = process.env[variable];
+  if (!root || !runfilesPath) {
+    throw new Error(`RUNFILES_DIR or TEST_SRCDIR, and ${variable}, must be set`);
+  }
+  return require("node:path").join(root, ...runfilesPath.split("/"));
 }
 
 module.exports = { addonPath, engineSlots, read, scanSlots };

@@ -1,9 +1,10 @@
 load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
-load(":defs.bzl", "NODE_LINES")
+load(":defs.bzl", "NODE_LINES", "js_typecheck_test")
 
 package(default_visibility = ["//visibility:public"])
 
 exports_files([
+    "javascript.tsconfig.json",
     "runfiles.cjs",
     "test_launcher.cjs",
     "typecheck.cjs",
@@ -157,7 +158,17 @@ filegroup(
 
 test_suite(
     name = "all_tests",
-    tests = ["//bazel/node/testdata:all_tests"],
+    tests = [
+        ":javascript_typecheck",
+        "//bazel/node/testdata:all_tests",
+    ],
+)
+
+# Type checks the JavaScript of the Node rules.
+js_typecheck_test(
+    name = "javascript_typecheck",
+    size = "small",
+    srcs = glob(["*.cjs"]),
 )
 
 filegroup(

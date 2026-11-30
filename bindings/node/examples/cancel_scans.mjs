@@ -23,7 +23,7 @@ try {
     console.log("the scan completed before the abort");
   } catch (error) {
     if (!(error instanceof ScanCancelledError)) throw error;
-    console.log(`cancelled: ${error.cause.message}`);
+    console.log(`cancelled: ${/** @type {Error} */ (error.cause).message}`);
   }
   try {
     await engine.scanText(input, { timeoutMs: 10 });

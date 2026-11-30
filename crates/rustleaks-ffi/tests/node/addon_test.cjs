@@ -83,6 +83,7 @@ test("the built-in rules scan text and bytes", async () => {
   const text = read(await addon.scan(engine, keyLine, "config/app.env"));
   assert.equal(text.termination, 0);
   const finding = text.findings.find((each) => each.ruleId === "aws-access-token");
+  assert.ok(finding);
   assert.equal(finding.secret, key);
   assert.equal(finding.line, keyLine.trimEnd());
   assert.deepEqual([finding.startLine, finding.startColumn], [1, 21]);

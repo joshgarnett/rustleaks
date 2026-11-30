@@ -315,6 +315,8 @@ test_suite(
         "//crates/rustleaks-ffi:node_addon_test",
         "//crates/rustleaks-ffi:node_api_signature_test",
         "//crates/rustleaks-ffi:node_fuzz_test",
+        "//crates/rustleaks-ffi:node_javascript_typecheck",
+        "//release/node:consumer_javascript_typecheck",
         "//release/node:dist_tag_test",
         "//release/node:verify_public_test",
     ],

@@ -1,0 +1,16 @@
+// Type checks JavaScript files in ts_typecheck_test. Strict mode applies,
+// except that unannotated parameters and caught values are `any`, as
+// JavaScript treats them; calls into typed code are still checked.
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "lib": ["es2024", "esnext.disposable"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "noImplicitAny": false,
+    "strict": true,
+    "target": "es2024",
+    "useUnknownInCatchVariables": false
+  }
+}

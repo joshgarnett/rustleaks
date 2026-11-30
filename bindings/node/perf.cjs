@@ -141,6 +141,7 @@ async function readLatency(packageDir, addonPath) {
     }
     return latencies;
   };
+  /** @type {{ workers: number, idle: number[], busy: number[] }} */
   const results = { workers: engine.workers, idle: [], busy: [] };
   for (let run = 0; run < WARMUP + RUNS; run += 1) {
     const idle = await sample(READS);
@@ -179,8 +180,12 @@ function child(args) {
 
 function main() {
   const root = process.env.RUNFILES_DIR || path.dirname(process.cwd());
-  const packageDir = path.dirname(path.join(root, ...process.env.RUSTLEAKS_PERF_PACKAGE.split("/")));
-  const addonPath = path.join(root, ...process.env.RUSTLEAKS_PERF_ADDON.split("/"));
+  const { RUSTLEAKS_PERF_ADDON, RUSTLEAKS_PERF_PACKAGE } = process.env;
+  if (!RUSTLEAKS_PERF_ADDON || !RUSTLEAKS_PERF_PACKAGE) {
+    throw new Error("run this script with bazelisk run //bindings/node:perf");
+  }
+  const packageDir = path.dirname(path.join(root, ...RUSTLEAKS_PERF_PACKAGE.split("/")));
+  const addonPath = path.join(root, ...RUSTLEAKS_PERF_ADDON.split("/"));
   console.log(`Node ${process.versions.node}, ${os.availableParallelism()} CPUs, ${os.cpus()[0]?.model ?? "unknown CPU"}, ${os.platform()} ${os.arch()}`);
   console.log(`${WARMUP} warmup and ${RUNS} runs per case, each case in its own process.\n`);
   console.log("| Case | Median | Runs (ms) | Max event-loop delay | Peak RSS |");

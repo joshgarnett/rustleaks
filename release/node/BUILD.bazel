@@ -5,7 +5,7 @@
 # section of docs/dev/releasing.md.
 
 load("@rules_python//python:py_test.bzl", "py_test")
-load("//bazel/node:defs.bzl", "TYPESCRIPT_VERSIONS", "node_test", "tool_locations", "typescript_tools")
+load("//bazel/node:defs.bzl", "TYPESCRIPT_VERSIONS", "js_typecheck_test", "node_test", "tool_locations", "typescript_tools")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -134,4 +134,13 @@ node_test(
         "external",
         "manual",
     ],
+)
+
+# Type checks the JavaScript of the consumer test.
+js_typecheck_test(
+    name = "consumer_javascript_typecheck",
+    size = "small",
+    srcs = glob(["consumer/*.cjs"]),
+    data = ["//bazel/node:runfiles.cjs"],
+    modules = {"//bindings/node:package_ts": "rustleaks"},
 )
