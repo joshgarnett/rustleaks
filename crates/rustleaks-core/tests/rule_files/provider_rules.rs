@@ -1,6 +1,5 @@
 //! Cases for the rules in rustleaks-providers-v1.toml.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::sync::OnceLock;
 

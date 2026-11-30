@@ -2,7 +2,6 @@
 //! the Packagist rules, with the cases in
 //! `support/coverage_cases/association_coverage.rs`.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;

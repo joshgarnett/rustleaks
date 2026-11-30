@@ -1,7 +1,6 @@
 //! Every reviewed positive rule case keeps its exact finding when all
 //! built-in rules are active.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

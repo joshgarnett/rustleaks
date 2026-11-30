@@ -2,7 +2,6 @@
 //! place, only one finding is reported. Covers the `[[overlaps]]` loader
 //! checks, the engine filter, and each reviewed pair in the built-in rules.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;

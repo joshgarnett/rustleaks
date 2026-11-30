@@ -1,7 +1,6 @@
 //! Cases for the provider delimiter rules that share a prefix with a default
 //! rule.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::sync::OnceLock;
 

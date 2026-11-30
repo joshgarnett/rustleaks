@@ -1,7 +1,6 @@
 //! The rule file format: composition, strict fields, byte entropy, buffer
 //! relations and byte regexes.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
