@@ -26,12 +26,16 @@ the metadata, package, and named-tooling interface.
 - Keep Just recipes small and cross-platform. Put nontrivial logic in tested
   Rust `xtask` code rather than Just or Bazel command strings.
 
-Dependency, toolchain and `rules_rust` changes are listed under [Approval
-boundaries](../../../AGENTS.md#approval-boundaries) and need maintainer
-approval before the edit. The crate-universe dependency input counts as a
-dependency change. Ordinary first-party Bazel target and feature maintenance
-needs no approval, but it must keep and check the graph contract. After
-approval, regenerate the lockfiles only with:
+A new dependency, pin, download or download host, a semver-incompatible
+update, and a change of the Rust toolchain, `rules_rust` or the Bazel minor
+version need maintainer approval before the edit, as [Approval
+boundaries](../../../AGENTS.md#approval-boundaries) says. A semver-compatible
+update of an existing pin or crate needs only normal review: the same major
+version, and for a 0.x version the same minor version. A crate update also
+needs `cargo vet` to pass. The crate-universe dependency input counts as a
+dependency. Ordinary first-party Bazel target and feature maintenance needs
+no approval, but it must keep and check the graph contract.
+Regenerate the lockfiles only with:
 
 ```sh
 just deps-repin
@@ -44,10 +48,11 @@ Cargo command to hide a Bazel or lock error.
 
 ## Dependabot pull requests
 
-A Dependabot pull request is a dependency update, so it needs approval like
-any other. It changes only `Cargo.lock`, `MODULE.bazel`,
-`rust-toolchain.toml` or a workflow, and its checks fail until the files
-generated from them follow. After approval, on its branch or a new one, run
+A Dependabot pull request is a dependency update. A semver-compatible
+update needs normal review, and for a crate `cargo vet` must pass. A
+semver-incompatible update needs approval. It changes only `Cargo.lock`,
+`MODULE.bazel`, `rust-toolchain.toml` or a workflow, and its checks fail
+until the files generated from them follow. On its branch or a new one, run
 `just deps-repin` and `cargo xtask release-artifact notices`. For a crate
 update, `just security` must pass `cargo vet --locked`. Commit the results
 with the update. Dependabot does not cover the four fuzz lockfiles; check whether the
@@ -56,8 +61,10 @@ same update applies to them.
 ## Refresh pinned tools and downloads
 
 [Refreshing pins](../../../docs/dev/dependencies.md#refreshing-pins) has the
-procedure. Every pin change, including a bump of an existing pin, needs
-maintainer approval first.
+procedure and the checklist for the pull request body. A semver-compatible
+update of an existing pin needs normal review. A new pin, line, download or
+download host, a semver-incompatible update, the Rust toolchain,
+`rules_rust` and the Bazel minor version need maintainer approval first.
 
 ## Check
 

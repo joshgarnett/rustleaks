@@ -285,7 +285,7 @@ pub fn deep_seed(target: &str) -> Option<Vec<u8>> {
             // most of them past the smoke input limit.
             let mut bytes = vec![0; 3 + 9];
             bytes.extend_from_slice(&[0, 1, b'r']);
-            for fill in [b'a', b'b'] {
+            for fill in *b"ab" {
                 bytes.extend_from_slice(&[0x0f, 0xff]);
                 bytes.extend(std::iter::repeat_n(fill, 4095));
             }

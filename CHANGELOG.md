@@ -4,6 +4,8 @@
 
 Check these changes before you upgrade:
 
+- `rustleaks-core` needs Rust 1.97 or later. Release builds use Rust
+  1.97.1.
 - The native library of the Go, Python and Node.js packages has ABI number
   3, so a package works only with the library of its own release. More
   than 4,096 rule IDs still give a rule selection error

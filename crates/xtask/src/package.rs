@@ -134,7 +134,7 @@ fn validate_core_repository_metadata(metadata: &str) -> Result<(), String> {
         ("homepage", "https://github.com/joshgarnett/rustleaks"),
         ("documentation", "https://docs.rs/rustleaks-core"),
         ("readme", "README.md"),
-        ("rust_version", "1.95"),
+        ("rust_version", "1.97"),
     ] {
         if package[field].as_str() != Some(expected) {
             return Err(format!(
@@ -448,6 +448,15 @@ fn write_external_consumer(root: &Path, package: &Path) -> Result<(), String> {
         .map_err(|error| format!("cannot write external Cargo manifest: {error}"))?;
     std::fs::write(root.join("src/main.rs"), consumer_source())
         .map_err(|error| format!("cannot write external consumer source: {error}"))?;
+    // The consumer is outside the checkout, so without its own copy rustup
+    // would use the host's default toolchain instead of the pinned one.
+    std::fs::copy(
+        workspace_root()?.join("rust-toolchain.toml"),
+        root.join("rust-toolchain.toml"),
+    )
+    .map_err(|error| {
+        format!("cannot copy rust-toolchain.toml to the external consumer: {error}")
+    })?;
     Ok(())
 }
 
@@ -521,7 +530,7 @@ fn run_external_bazel_consumer(staging: &Path, package: &Path) -> Result<(), Str
 bazel_dep(name = "rules_rust", version = "0.72.0")
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
-rust.toolchain(edition = "2024", versions = ["1.95.0"])
+rust.toolchain(edition = "2024", versions = ["1.97.1"])
 use_repo(rust, "rust_toolchains")
 register_toolchains("@rust_toolchains//:all")
 
@@ -706,7 +715,7 @@ mod tests {
                 "homepage": "https://github.com/joshgarnett/rustleaks",
                 "documentation": "https://docs.rs/rustleaks-core",
                 "readme": "README.md",
-                "rust_version": "1.95",
+                "rust_version": "1.97",
                 "keywords": ["gitleaks", "secret-detection", "security", "scanner"],
                 "categories": ["development-tools"],
                 "metadata": {"docs": {"rs": {

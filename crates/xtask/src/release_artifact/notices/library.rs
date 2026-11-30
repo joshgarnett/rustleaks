@@ -530,7 +530,7 @@ mod tests {
         temp
     }
 
-    const STD_HTML: &str = "release/notice-inputs/runtime/rust-standard-library-1.95.0/share/doc/rust/COPYRIGHT-library.html";
+    const STD_HTML: &str = "release/notice-inputs/runtime/rust-standard-library-1.97.1/share/doc/rust/COPYRIGHT-library.html";
 
     /// Decodes the references that the reviewed HTML uses, independently of
     /// `decode`.
@@ -558,7 +558,7 @@ mod tests {
         }
 
         let blocks = html.split("<pre>").skip(1).collect::<Vec<_>>();
-        assert_eq!(blocks.len(), 69);
+        assert_eq!(blocks.len(), 47);
         for block in &blocks {
             let content = simple_decode(block.split("</pre>").next().unwrap());
             assert!(rendered.contains(content.trim()), "lost a license block");

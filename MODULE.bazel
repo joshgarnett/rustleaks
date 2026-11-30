@@ -215,7 +215,7 @@ rust.repository_set(
     name = "rust_musl_macos_aarch64",
     target_compatible_with = ["@platforms//cpu:aarch64", "@platforms//os:linux", "//platforms:musl"],
     target_triple = "aarch64-unknown-linux-musl",
-    versions = ["1.95.0"],
+    versions = ["1.97.1"],
 )
 rust.repository_set(
     name = "rust_musl_macos_aarch64",
@@ -228,7 +228,7 @@ rust.repository_set(
     name = "rust_musl_macos_x86_64",
     target_compatible_with = ["@platforms//cpu:aarch64", "@platforms//os:linux", "//platforms:musl"],
     target_triple = "aarch64-unknown-linux-musl",
-    versions = ["1.95.0"],
+    versions = ["1.97.1"],
 )
 rust.repository_set(
     name = "rust_musl_macos_x86_64",
@@ -241,7 +241,7 @@ rust.repository_set(
     name = "rust_musl_linux_aarch64",
     target_compatible_with = ["@platforms//cpu:aarch64", "@platforms//os:linux", "//platforms:musl"],
     target_triple = "aarch64-unknown-linux-musl",
-    versions = ["1.95.0"],
+    versions = ["1.97.1"],
 )
 rust.repository_set(
     name = "rust_musl_linux_aarch64",
@@ -254,7 +254,7 @@ rust.repository_set(
     name = "rust_musl_linux_x86_64",
     target_compatible_with = ["@platforms//cpu:aarch64", "@platforms//os:linux", "//platforms:musl"],
     target_triple = "aarch64-unknown-linux-musl",
-    versions = ["1.95.0"],
+    versions = ["1.97.1"],
 )
 rust.repository_set(
     name = "rust_musl_linux_x86_64",
@@ -267,7 +267,7 @@ rust.repository_set(
     name = "rust_musl_windows_aarch64",
     target_compatible_with = ["@platforms//cpu:aarch64", "@platforms//os:linux", "//platforms:musl"],
     target_triple = "aarch64-unknown-linux-musl",
-    versions = ["1.95.0"],
+    versions = ["1.97.1"],
 )
 rust.repository_set(
     name = "rust_musl_windows_aarch64",
@@ -280,7 +280,7 @@ rust.repository_set(
     name = "rust_musl_windows_x86_64",
     target_compatible_with = ["@platforms//cpu:aarch64", "@platforms//os:linux", "//platforms:musl"],
     target_triple = "aarch64-unknown-linux-musl",
-    versions = ["1.95.0"],
+    versions = ["1.97.1"],
 )
 rust.repository_set(
     name = "rust_musl_windows_x86_64",
@@ -297,7 +297,7 @@ rust.toolchain(
         "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu",
     ],
-    versions = ["1.95.0"],
+    versions = ["1.97.1"],
 )
 use_repo(
     rust,
