@@ -380,7 +380,9 @@ Known limits:
 - The release dry run installs `rpm` from the Ubuntu archive without a
   version pin, in the glibc jobs that can request attestations. The job log
   records `rpmbuild --version`. The `.rpm` check compares the package with
-  the archive, but does not prove which `rpmbuild` wrote it.
+  the archive, but does not prove which `rpmbuild` wrote it. The check uses
+  rpm 4.14 of AlmaLinux 8, which does not know the scriptlet tags that later
+  rpm versions added, such as `%preuntrans`.
 - Each release still needs a hosted run, an approved publication path and an
   explicit decision.
 

@@ -424,35 +424,26 @@ jobs:
           grep -q REDACTED "${packaged_smoke}"
       - name: Install the Linux packages on glibc 2.28
         if: matrix.libc == 'gnu'
+        working-directory: rustleaks
         env:
           EXPECTED_VERSION: ${{ inputs.version }}
           RELEASE_TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           bundle="${RUNNER_TEMP}/release-work/bundle"
+          expected="${RUNNER_TEMP}/release-work/package-contents"
           stem="rustleaks-${EXPECTED_VERSION}-${RELEASE_TARGET}"
-          binary_sha256="$(jq -r '.artifact.binarySha256' "${bundle}/manifest.json")"
-          check='rustleaks --version
-          test "$(sha256sum /usr/bin/rustleaks | cut -d " " -f 1)" = "${BINARY_SHA256}"
-          test -f /usr/share/doc/rustleaks/LICENSE
-          test -f /usr/share/doc/rustleaks/licenses/index.json
-          printf "%s%s\n" "string AWSToken = \"AKIA" "LALEMEL33243OLIB\";" | rustleaks stdin --redact --no-banner --exit-code=0 --report-format=json --report-path=/tmp/smoke.json
-          grep -q REDACTED /tmp/smoke.json'
+          cargo xtask release-artifact package-contents "${bundle}" "${expected}"
           # Debian 10 and AlmaLinux 8 have glibc 2.28, the oldest supported.
-          docker run --rm --network none -e BINARY_SHA256="${binary_sha256}" -v "${bundle}:/bundle:ro" \
+          # Their dpkg-deb and rpm read each package before it is installed.
+          mounts=(-v "${bundle}:/bundle:ro" -v "${expected}:/expected:ro"
+            -v "${PWD}/release/linux-packages/check_package.sh:/check_package.sh:ro")
+          docker run --rm --network none "${mounts[@]}" \
             debian:10@sha256:58ce6f1271ae1c8a2006ff7d3e54e9874d839f573d8009c20154ad0f2fb0a225 \
-            sh -euc "dpkg -i /bundle/${stem}.deb
-          ${check}
-          dpkg -r rustleaks
-          test ! -e /usr/bin/rustleaks
-          test ! -e /usr/share/doc/rustleaks"
-          docker run --rm --network none -e BINARY_SHA256="${binary_sha256}" -v "${bundle}:/bundle:ro" \
+            sh /check_package.sh deb "/bundle/${stem}.deb" /expected
+          docker run --rm --network none "${mounts[@]}" \
             almalinux:8@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342 \
-            sh -euc "rpm -i /bundle/${stem}.rpm
-          ${check}
-          rpm -e rustleaks
-          test ! -e /usr/bin/rustleaks
-          test ! -e /usr/share/doc/rustleaks"
+            sh /check_package.sh rpm "/bundle/${stem}.rpm" /expected
       - name: Attest the release archive
         id: attest
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

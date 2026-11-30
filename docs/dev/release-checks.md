@@ -115,17 +115,27 @@ with Bazel `rules_pkg` (`//release/linux-packages`). The packages hold the
 archive's bytes and nothing else. `release-artifact package-input` writes
 the verified archive's binary, documents and the Debian `Depends` value
 (`libc6 (>= X.Y)` from the measured glibc baseline), and Bazel packages
-them. `release-artifact add-packages` then requires that the packages
-install exactly the archive's binary at `/usr/bin/rustleaks` and its
-documents under `/usr/share/doc/rustleaks`, owned by root, with fixed modes
-and no maintainer scripts. The `.rpm` uses the host `rpmbuild` with stripping,
-debug packages, build-ID links and other post-install changes turned off.
+them. The `.rpm` uses the host `rpmbuild` with stripping, debug packages,
+build-ID links and other post-install changes turned off.
+`release-artifact add-packages` adds both packages to the bundle and binds
+their SHA-256 in `SHA256SUMS`, the provenance subjects and the manifest.
+`release-artifact verify` checks only these checksums of the packages,
+because it also runs where `dpkg-deb` and `rpm` are missing.
 
 Each Bazel root packages its own bundle, so the bundle comparison also
-proves both packages reproducible. The lane then installs, runs and removes
-the `.deb` on Debian 10 and the `.rpm` on AlmaLinux 8, which have glibc 2.28.
-A package version is the release version with `~` in place of `-`, so that
-a pre-release sorts before its release.
+proves both packages reproducible. The lane then checks the `.deb` on
+Debian 10 and the `.rpm` on AlmaLinux 8, which have glibc 2.28.
+`release-artifact package-contents` writes what the packages must hold from
+the verified bundle, and `release/linux-packages/check_package.sh` reads
+each package with `dpkg-deb` or `rpm` before it installs it. A package must
+install exactly the archive's binary at `/usr/bin/rustleaks` and its
+documents under `/usr/share/doc/rustleaks`, owned by root, with fixed modes.
+It must have no maintainer scripts, triggers or file capabilities, and no
+relations other than the libc `Depends` of the `.deb` and, for the `.rpm`,
+its own `Provides` and the `Requires` that `rpmbuild` adds. The script then
+installs the package, checks the SHA-256 of every installed file, runs the
+binary, and removes the package. A package version is the release version
+with `~` in place of `-`, so that a pre-release sorts before its release.
 
 ### Windows runtime providers
 

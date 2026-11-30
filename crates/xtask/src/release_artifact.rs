@@ -238,6 +238,12 @@ pub(crate) const COMMANDS: &[(&str, &str, crate::Subcommand)] = &[
         };
         Some(package_input(root, Path::new(bundle), Path::new(output)))
     }),
+    ("package-contents", "BUNDLE OUTPUT", |root, arguments| {
+        let [bundle, output] = arguments else {
+            return None;
+        };
+        Some(package_contents(root, Path::new(bundle), Path::new(output)))
+    }),
     ("add-packages", "BUNDLE DEB RPM", |root, arguments| {
         let [bundle, deb, rpm] = arguments else {
             return None;
@@ -920,13 +926,9 @@ fn verify(root: &Path, output: &Path, packages: LinuxPackages) -> Result<Verifie
     // ELF type and dynamic linking on Linux, the Mach-O shape and LC_UUID
     // on macOS.
     executable::validate(target, &binary)?;
-    if let Some(identity) = &package_identity
-        && !package_files.is_empty()
-    {
-        let contents = linux_packages::contents(&documents, binary_sha256, binary_size)?;
-        linux_packages::verify_deb(&output.join(&package_files[0].0), &contents, identity)?;
-        linux_packages::verify_rpm(&output.join(&package_files[1].0), &contents, identity)?;
-    }
+    // The .deb and .rpm are bound above by their checksums only, because
+    // this check also runs where dpkg-deb and rpm are missing. The release
+    // dry run reads them with those tools; see `package_contents`.
     println!("verified release bundle checksums, SBOM, provenance, and archive contents");
     Ok(VerifiedBundle {
         stem: stem.to_owned(),
@@ -993,19 +995,11 @@ fn add_packages(root: &Path, output: &Path, deb: &Path, rpm: &Path) -> Result<()
     if verified.has_packages {
         return Err("release bundle already has its Linux packages".into());
     }
-    let contents = linux_packages::contents(
-        &verified.documents,
-        &verified.binary_sha256,
-        verified.binary_size,
-    )?;
-    linux_packages::verify_deb(deb, &contents, identity)?;
-    linux_packages::verify_rpm(rpm, &contents, identity)?;
     let mut files = Vec::new();
     for (source, extension) in [(deb, "deb"), (rpm, "rpm")] {
         let name = format!("{}.{extension}", verified.stem);
         let destination = output.join(&name);
-        let bytes = fs::read(source)
-            .map_err(|error| format!("cannot read package {}: {error}", source.display()))?;
+        let bytes = linux_packages::read_package(source)?;
         fs::write(&destination, &bytes)
             .map_err(|error| format!("cannot add package {name}: {error}"))?;
         files.push((name, sha256_bytes(&bytes)));
@@ -1049,6 +1043,23 @@ fn add_packages(root: &Path, output: &Path, deb: &Path, rpm: &Path) -> Result<()
         .map_err(|error| format!("cannot write release checksums: {error}"))?;
     verify(root, output, LinuxPackages::Required)?;
     println!("added and verified {} and {}", files[0].0, files[1].0);
+    Ok(())
+}
+
+/// Writes what the .deb and .rpm of a finished GNU bundle must hold, from
+/// the verified bundle, for `release/linux-packages/check_package.sh`.
+fn package_contents(root: &Path, bundle: &Path, output: &Path) -> Result<(), String> {
+    let verified = verify(root, bundle, LinuxPackages::Required)?;
+    let identity = verified
+        .package_identity
+        .as_ref()
+        .ok_or("only GNU release bundles have Linux packages")?;
+    let contents = linux_packages::contents(&verified.documents, &verified.binary_sha256)?;
+    linux_packages::write_expected(output, &contents, identity)?;
+    println!(
+        "wrote the expected Linux package contents to {}",
+        output.display()
+    );
     Ok(())
 }
 
