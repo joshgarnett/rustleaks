@@ -9,6 +9,19 @@ use serde_json::Value;
 
 use super::archive_frame::{HEADER_BYTES, MAX_INPUT_BYTES};
 
+// A crate that includes this file and another support file that includes the
+// builders loads them twice; both copies are the same pure functions.
+#[allow(
+    dead_code,
+    clippy::duplicate_mod,
+    reason = "each includer uses part of the builders"
+)]
+#[path = "archive_builders.rs"]
+mod archive_builders;
+
+#[allow(unused_imports, reason = "each includer uses part of the builders")]
+pub use archive_builders::{crc32, gzip_stored, stored_zip, synthetic_tar, zlib_stored};
+
 pub const CODEC_PAYLOAD: &[u8] = b"portable safe codec payload\n";
 const RAR_PAYLOAD: &[u8] = b"portable safe RAR payload\n";
 const RAR2_PAYLOAD: &[u8] = b"Hello, RAR2 world!\nThis is a test of the RAR 2.x decoder.\nLine three with some repetition: ABCABCABCABC.\n";
@@ -247,72 +260,6 @@ fn decode(encoded: &str) -> Result<Vec<u8>, String> {
         .map_err(|error| format!("invalid archive seed encoding: {error}"))
 }
 
-pub fn synthetic_tar(entries: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut output = Vec::new();
-    for &(name, body) in entries {
-        assert!(name.len() <= 100);
-        let mut header = [0_u8; 512];
-        header[..name.len()].copy_from_slice(name.as_bytes());
-        header[100..108].copy_from_slice(b"0000644\0");
-        header[108..116].copy_from_slice(b"0000000\0");
-        header[116..124].copy_from_slice(b"0000000\0");
-        header[124..136].copy_from_slice(format!("{:011o}\0", body.len()).as_bytes());
-        header[136..148].copy_from_slice(b"00000000000\0");
-        header[148..156].fill(b' ');
-        header[156] = b'0';
-        header[257..263].copy_from_slice(b"ustar\0");
-        header[263..265].copy_from_slice(b"00");
-        let checksum: usize = header.iter().map(|&byte| usize::from(byte)).sum();
-        header[148..156].copy_from_slice(format!("{checksum:06o}\0 ").as_bytes());
-        output.extend_from_slice(&header);
-        output.extend_from_slice(body);
-        output.resize(output.len().div_ceil(512) * 512, 0);
-    }
-    output.resize(output.len() + 1024, 0);
-    output
-}
-
-pub fn gzip_stored(payload: &[u8]) -> Vec<u8> {
-    let mut bytes = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
-    bytes.extend_from_slice(&stored_deflate(payload));
-    bytes.extend_from_slice(&crc32(payload).to_le_bytes());
-    bytes.extend_from_slice(
-        &u32::try_from(payload.len())
-            .expect("small payload")
-            .to_le_bytes(),
-    );
-    bytes
-}
-
-fn zlib_stored(payload: &[u8]) -> Vec<u8> {
-    let mut bytes = vec![0x78, 0x01];
-    bytes.extend_from_slice(&stored_deflate(payload));
-    let (mut a, mut b) = (1_u32, 0_u32);
-    for byte in payload {
-        a = (a + u32::from(*byte)) % 65_521;
-        b = (b + a) % 65_521;
-    }
-    bytes.extend_from_slice(&((b << 16) | a).to_be_bytes());
-    bytes
-}
-
-fn stored_deflate(payload: &[u8]) -> Vec<u8> {
-    if payload.is_empty() {
-        return vec![1, 0, 0, 255, 255];
-    }
-    let mut bytes = Vec::new();
-    for (index, chunk) in payload.chunks(usize::from(u16::MAX)).enumerate() {
-        bytes.push(u8::from(
-            index + 1 == payload.len().div_ceil(usize::from(u16::MAX)),
-        ));
-        let len = u16::try_from(chunk.len()).expect("bounded stored block");
-        bytes.extend_from_slice(&len.to_le_bytes());
-        bytes.extend_from_slice(&(!len).to_le_bytes());
-        bytes.extend_from_slice(chunk);
-    }
-    bytes
-}
-
 fn synthetic_sevenz(payload: &[u8]) -> Vec<u8> {
     let size = u8::try_from(payload.len()).expect("tiny stored 7z seed");
     assert!(size < 128);
@@ -338,15 +285,4 @@ fn synthetic_sevenz(payload: &[u8]) -> Vec<u8> {
     bytes.extend_from_slice(payload);
     bytes.extend_from_slice(&next);
     bytes
-}
-
-fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = u32::MAX;
-    for &byte in bytes {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xedb8_8320 & (0_u32.wrapping_sub(crc & 1)));
-        }
-    }
-    !crc
 }

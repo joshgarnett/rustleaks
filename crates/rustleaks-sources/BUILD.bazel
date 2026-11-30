@@ -69,6 +69,14 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# The synthetic archive writers, which the CLI tests and the core fuzz profile
+# also include.
+filegroup(
+    name = "archive_builders",
+    srcs = ["fuzz/support/archive_builders.rs"],
+    visibility = ["//visibility:public"],
+)
+
 rustleaks_integration_test(
     name = "archive_fuzz_test",
     src = "tests/archive_fuzz.rs",

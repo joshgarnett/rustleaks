@@ -5,7 +5,10 @@ rustleaks_build_contract_files()
 
 filegroup(
     name = "fuzz_profile_support",
-    srcs = ["tests/support/fuzz_profile.rs"],
+    srcs = [
+        "tests/support/fuzz_profile.rs",
+        "//crates/rustleaks-sources:archive_builders",
+    ],
     visibility = ["//visibility:public"],
 )
 

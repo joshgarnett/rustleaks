@@ -32,7 +32,7 @@ rust_binary(
 rustleaks_integration_test(
     name = "cli_test",
     src = "tests/cli.rs",
-    srcs = glob(["tests/cli/*.rs"]),
+    srcs = glob(["tests/cli/*.rs"]) + ["//crates/rustleaks-sources:archive_builders"],
     data = [":rustleaks"] + GIT_TEST_DATA,
     deps = [
         "//crates/rustleaks-core:rustleaks_core",
