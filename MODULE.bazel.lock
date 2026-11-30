@@ -367,7 +367,7 @@
     "@@rules_pkg+//toolchains/rpm:rpmbuild_configure.bzl%find_system_rpmbuild_bzlmod": {
       "general": {
         "bzlTransitiveDigest": "9HVW2/lqcIJQiRN0QXRBEEEu4X5577GLCxN3ifPnx1I=",
-        "usagesDigest": "g6/T7IZfETaqJZrl4SFoHF6LqmOsC40gfJDGAYhwiXQ=",
+        "usagesDigest": "0Z/lkNDE9S9h0CSkQsFRigIeh1Yg+BOxWb2LoiD1UM4=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "rules_pkg_rpmbuild": {

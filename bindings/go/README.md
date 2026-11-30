@@ -11,18 +11,17 @@ Git history, and it has no baselines, ignore files or fingerprints. For
 those, use the `rustleaks` command or
 [the Rust library](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/library.md).
 
-The package has no stable release yet, so its API can still change. Pin the
-version you install.
+Before 1.0, a minor release, such as v0.4.0, can change the package API. A
+patch release, such as v0.3.1, does not. Pin the version you install.
 
 ## Install
 
 ```sh
-go get github.com/joshgarnett/rustleaks-go@v0.3.0-alpha.3
+go get github.com/joshgarnett/rustleaks-go@v0.3.0
 ```
 
-Pin the version as above. `go get` without a version also gives this
-pre-release, and a later stable release would replace it. The package needs
-Go 1.27 or later.
+`go get` without a version gives the newest release, which can be a later
+minor release. The package needs Go 1.27 or later.
 
 To check the native library that Go downloads, see [Verifying
 releases](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/verifying-releases.md#python-wheels-and-go-libraries).

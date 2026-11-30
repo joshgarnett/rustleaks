@@ -1,6 +1,6 @@
 {
   "name": "rustleaks",
-  "version": "0.3.0-alpha.3",
+  "version": "0.3.0",
   "description": "Scan text and bytes for secrets in process, with the rules of the rustleaks command",
   "keywords": [
     "secrets",
@@ -48,13 +48,13 @@
     }
   },
   "optionalDependencies": {
-    "@rustleaks/binding-darwin-arm64": "0.3.0-alpha.3",
-    "@rustleaks/binding-darwin-x64": "0.3.0-alpha.3",
-    "@rustleaks/binding-linux-arm64-gnu": "0.3.0-alpha.3",
-    "@rustleaks/binding-linux-arm64-musl": "0.3.0-alpha.3",
-    "@rustleaks/binding-linux-x64-gnu": "0.3.0-alpha.3",
-    "@rustleaks/binding-linux-x64-musl": "0.3.0-alpha.3",
-    "@rustleaks/binding-win32-arm64-msvc": "0.3.0-alpha.3",
-    "@rustleaks/binding-win32-x64-msvc": "0.3.0-alpha.3"
+    "@rustleaks/binding-darwin-arm64": "0.3.0",
+    "@rustleaks/binding-darwin-x64": "0.3.0",
+    "@rustleaks/binding-linux-arm64-gnu": "0.3.0",
+    "@rustleaks/binding-linux-arm64-musl": "0.3.0",
+    "@rustleaks/binding-linux-x64-gnu": "0.3.0",
+    "@rustleaks/binding-linux-x64-musl": "0.3.0",
+    "@rustleaks/binding-win32-arm64-msvc": "0.3.0",
+    "@rustleaks/binding-win32-x64-msvc": "0.3.0"
   }
 }

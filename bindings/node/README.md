@@ -8,8 +8,8 @@ Rust. It scans data that you give it; it does not read files, run Git or
 write reports. It does not install the `rustleaks` command; [Getting
 started](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/getting-started.md) shows how to install that.
 
-The package has a pre-release API that can still change. Pin
-the version you install.
+Before 1.0, a minor release, such as 0.4.0, can change the package API. A
+patch release, such as 0.3.1, does not. Pin the version you install.
 
 ## Requirements
 
@@ -35,8 +35,18 @@ but nothing checks that it works there.
 
 ## Install
 
-Pre-releases are published under the npm dist-tag `next`, so `latest` never
-moves to a pre-release:
+Pin the exact version in your `package.json`:
+
+```sh
+npm install --save-exact rustleaks@0.3.0
+```
+
+With pnpm or Yarn: `pnpm add rustleaks@0.3.0` or
+`yarn add rustleaks@0.3.0`. Only npm is tested.
+
+The npm dist-tag `latest` names the newest stable release. Pre-releases are
+published under the dist-tag `next`, so `latest` never moves to a
+pre-release:
 
 ```sh
 npm install rustleaks@next
@@ -47,16 +57,6 @@ for an older minor version, is published under the dist-tag
 `latest-MAJOR.MINOR`, such as `latest-0.3`. In the same way, a pre-release
 that is older than the one `next` names is published under
 `next-MAJOR.MINOR`.
-
-Pin the exact version in your `package.json`, because there is no stable
-release yet:
-
-```sh
-npm install --save-exact rustleaks@0.3.0-alpha.3
-```
-
-With pnpm or Yarn: `pnpm add rustleaks@0.3.0-alpha.3` or
-`yarn add rustleaks@0.3.0-alpha.3`. Only npm is tested.
 Do not install with `--omit=optional`, `--no-optional` or
 `--ignore-optional`: those leave the addon out.
 
@@ -657,7 +657,7 @@ again. Each message starts as below.
 
 | Message | Cause and fix |
 | --- | --- |
-| `rustleaks needs @rustleaks/binding-linux-x64-gnu, which is not installed.` (with your system's package) | The platform package was left out, by `--omit=optional`, `--no-optional`, `--ignore-optional` or a lockfile made without it, or a bundler replaced the `require`. Install again with optional dependencies: `npm install rustleaks@0.3.0-alpha.3`. Mark the package external in a bundler. |
+| `rustleaks needs @rustleaks/binding-linux-x64-gnu, which is not installed.` (with your system's package) | The platform package was left out, by `--omit=optional`, `--no-optional`, `--ignore-optional` or a lockfile made without it, or a bundler replaced the `require`. Install again with optional dependencies: `npm install rustleaks@0.3.0`. Mark the package external in a bundler. |
 | `rustleaks needs @rustleaks/binding-linux-x64-gnu on this system, but found only @rustleaks/binding-darwin-arm64: node_modules was installed on another system and copied here.` | `node_modules` came from another system, such as a Mac build copied into a Linux container. Run the install on the target system, or install for it as in [Bundlers, Next.js and serverless](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#bundlers-nextjs-and-serverless). |
 | `... This Node uses musl, and the package found is for glibc.` | `node_modules` was installed on a glibc system, such as Debian, and runs on musl, such as Alpine, or the other way round. Install in the same image that runs the program. |
 | `rustleaks needs Node.js 24 or later, and this is Node.js 22.12.0` (with your version) | The `LibraryError` has `kind` `"unsupportedPlatform"`. Upgrade Node to 24 or later. |
@@ -667,7 +667,7 @@ again. Each message starts as below.
 | `@rustleaks/binding-win32-x64-msvc cannot run on this Node, which does not export the Node-API function napi_create_external that the addon needs.` (with the function's name) | On Windows, a Node that is not an official Node.js build can lack a Node-API function that the addon needs. Use an official Node.js build. |
 | `@rustleaks/binding-win32-x64-msvc has no exports:` | On Windows, this Node lacks a Node-API function and the addon could not name it, or a bundler replaced the addon with a stub. Use an official Node.js build, and mark `rustleaks` as external in a bundler. |
 | `@rustleaks/binding-linux-x64-gnu is installed but its addon cannot load:` | Node could not load the addon file. The rest of the message is Node's error, also in `error.cause`. |
-| `@rustleaks/binding-linux-x64-gnu is version 0.3.0-alpha.1 (native ABI 1, result format 1), but the rustleaks package is version 0.3.0-alpha.3 (native ABI 1, result format 1).` | The two packages come from different versions, as after a partial upgrade or with a lockfile that pins one of them. Install the same version of both: `npm install rustleaks@0.3.0-alpha.3`. |
+| `@rustleaks/binding-linux-x64-gnu is version 0.3.0-alpha.1 (native ABI 1, result format 1), but the rustleaks package is version 0.3.0 (native ABI 1, result format 1).` | The two packages come from different versions, as after a partial upgrade or with a lockfile that pins one of them. Install the same version of both: `npm install rustleaks@0.3.0`. |
 
 ## License
 

@@ -72,7 +72,7 @@ py_wheel(
     name = "wheel",
     abi = "none",
     classifiers = [
-        "Development Status :: 3 - Alpha",
+        "Development Status :: 4 - Beta",
         "Intended Audience :: Developers",
         "Intended Audience :: Information Technology",
         "Operating System :: MacOS",
