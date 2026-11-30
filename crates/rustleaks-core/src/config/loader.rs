@@ -170,8 +170,8 @@ impl ConfigResolver for NoIoResolver {
 
 /// Explicit filesystem-backed resolver.
 ///
-/// It accepts files of at most 16 MiB, reading at most one extra byte to
-/// detect a larger file. An oversized file gives a [`ResolverError`], which
+/// It accepts files of at most [`MAX_CONFIG_FILE_BYTES`] (16 MiB), reading at
+/// most one extra byte to detect a larger file. An oversized file gives a [`ResolverError`], which
 /// loading reports as [`ConfigError::Resolve`].
 #[derive(Clone, Debug, Default)]
 pub struct FileSystemResolver {
@@ -229,12 +229,14 @@ impl ConfigResolver for FileSystemResolver {
     }
 }
 
-/// Largest configuration file, in bytes, that [`FileSystemResolver`] accepts.
+/// Largest configuration file, in bytes, that [`FileSystemResolver`] accepts:
+/// 16 MiB.
 ///
-/// The largest packaged configuration is under 1 MiB. A configuration can
+/// The largest built-in configuration is under 1 MiB. A configuration can
 /// come from the scanned folder. Reading at most one extra byte detects an
-/// oversized file before parsing.
-const MAX_CONFIG_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// oversized file before parsing. A caller that reads configuration files
+/// itself can use the same limit.
+pub const MAX_CONFIG_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Reads a UTF-8 configuration file of at most [`MAX_CONFIG_FILE_BYTES`].
 fn read_config_file(path: &Path) -> io::Result<String> {

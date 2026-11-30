@@ -42,8 +42,8 @@ mod raw;
 
 pub use compiled::{CompiledAllowlist, CompiledConfig, CompiledRule, RuleSelectionError};
 pub use loader::{
-    ConfigError, ConfigLoader, ConfigOrigin, ConfigResolver, FileSystemResolver, NoIoResolver,
-    ResolvedConfig, ResolverError, TomlError, VirtualResolver,
+    ConfigError, ConfigLoader, ConfigOrigin, ConfigResolver, FileSystemResolver,
+    MAX_CONFIG_FILE_BYTES, NoIoResolver, ResolvedConfig, ResolverError, TomlError, VirtualResolver,
 };
 pub use raw::{
     AllowlistSpec, Condition, ConfigExtension, RawConfig, RawGlobalAllowlist, RegexTarget,

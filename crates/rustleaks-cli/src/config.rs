@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustleaks_core::config::{
-    CompiledConfig, ConfigError, ConfigLoader, ConfigOrigin, ConfigResolver, ResolvedConfig,
-    ResolverError,
+    CompiledConfig, ConfigError, ConfigLoader, ConfigOrigin, ConfigResolver, MAX_CONFIG_FILE_BYTES,
+    ResolvedConfig, ResolverError,
 };
 use rustleaks_core::model::ByteText;
 use rustleaks_core::session::{Baseline, BaselineLoadError, IgnoreIssue, IgnoreSet, SessionPolicy};
@@ -20,14 +20,6 @@ use crate::args::{CommandKind, Invocation};
 /// was written for. A `minVersion` above this version produces an advisory
 /// warning.
 const IMPLEMENTED_GITLEAKS_VERSION: &str = "8.30.0";
-
-/// Largest accepted configuration file, in bytes.
-///
-/// The largest packaged configuration is under 1 MiB. A configuration can
-/// come from the scanned folder. Metadata rejects a file already over the
-/// limit; bounded reads use at most one extra byte to detect growth.
-/// `FileSystemResolver` in `rustleaks-core` uses the same size limit.
-const MAX_CONFIG_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Largest accepted baseline file, in bytes.
 ///
@@ -78,7 +70,10 @@ impl ConfigResolver for CwdResolver {
     }
 }
 
-/// Reads a UTF-8 configuration file of at most [`MAX_CONFIG_FILE_BYTES`].
+/// Reads a UTF-8 configuration file of at most [`MAX_CONFIG_FILE_BYTES`], the
+/// limit of `FileSystemResolver` in `rustleaks-core`. Metadata rejects a file
+/// already over the limit; the bounded read uses at most one extra byte to
+/// detect growth.
 ///
 /// Errors other than the size limit are the errors of `fs::read_to_string`.
 fn read_config_file(path: &Path) -> io::Result<String> {

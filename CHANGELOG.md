@@ -109,6 +109,9 @@ Check these changes before you upgrade:
   required finding as `Finding::redacted` masks the primary secret, also in
   its match and line. `Finding::redacted` still leaves required findings
   unchanged.
+- `config::MAX_CONFIG_FILE_BYTES` in `rustleaks-core` is the 16 MiB size
+  limit of `FileSystemResolver`, for a caller that reads configuration
+  files itself. The CLI uses it.
 - `ResolverError::io_kind` in `rustleaks-core` returns the
   `std::io::ErrorKind` of the I/O error that caused the error, and
   `ResolverError::with_io_kind` sets it. `FileSystemResolver` and the CLI
