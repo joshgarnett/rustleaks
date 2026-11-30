@@ -1,10 +1,13 @@
 package rustleaks
 
 import (
+	"fmt"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -75,6 +78,61 @@ var unusedDefines = []string{
 	"OPTION_SCAN_ON_CALLER_THREAD",
 	"TERMINATION_OTHER",
 	"BUDGET_NONE",
+}
+
+// TestABIStructFieldsHaveChecks reads call_cgo.go as text and checks that
+// every field of each struct that the package shares with the library has
+// an offset check, a size check and a type check there. The checks compile
+// only when Go and C agree, so a Go field without them, such as one added
+// in the tail padding of a struct, would go unchecked. It runs on every
+// system.
+func TestABIStructFieldsHaveChecks(t *testing.T) {
+	data, err := os.ReadFile(repoFile(t, "bindings/go/call_cgo.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := string(data)
+	// The parameter of abiFieldTypes that holds each Go struct.
+	parameters := map[string]string{
+		"nativeBytes": "goBytes",
+		"scanArgs":    "goArgs",
+		"ruleView":    "goRule",
+		"findingView": "goFinding",
+		"statusView":  "goStatus",
+	}
+	for _, value := range []any{nativeBytes{}, scanArgs{}, ruleView{}, findingView{}, statusView{}} {
+		kind := reflect.TypeOf(value)
+		for index := range kind.NumField() {
+			field := kind.Field(index)
+			for _, measure := range []string{"Offsetof", "Sizeof"} {
+				check := fmt.Sprintf("[unsafe.%s(%s{}.%s) - unsafe.%s(C.", measure, kind.Name(), field.Name, measure)
+				if !strings.Contains(checks, check) {
+					t.Errorf("call_cgo.go has no %s check of %s.%s", measure, kind.Name(), field.Name)
+				}
+			}
+			// The type check names the Go type as the source spells it,
+			// such as uint64, nativeBytes or unsafe.Pointer.
+			goType := field.Type.Name()
+			if field.Type.PkgPath() == "unsafe" {
+				goType = "unsafe." + goType
+			}
+			check := fmt.Sprintf(", %s](", goType)
+			argument := fmt.Sprintf(", %s.%s)", parameters[kind.Name()], field.Name)
+			if !lineHasBoth(checks, check, argument) {
+				t.Errorf("call_cgo.go has no type check of %s.%s as %s", kind.Name(), field.Name, goType)
+			}
+		}
+	}
+}
+
+// lineHasBoth reports whether one line of text holds both parts.
+func lineHasBoth(text, first, second string) bool {
+	for line := range strings.Lines(text) {
+		if strings.Contains(line, first) && strings.Contains(line, second) {
+			return true
+		}
+	}
+	return false
 }
 
 func headerText(t *testing.T) string {

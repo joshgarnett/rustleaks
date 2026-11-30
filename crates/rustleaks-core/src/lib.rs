@@ -6,25 +6,25 @@
 //! - [`config`]: load and compile configurations.
 //! - [`model`]: fragments, scan options and findings.
 //! - [`session`]: fingerprints, ignore files and baselines across fragments.
-//! - [`native`]: custom compositions of rule files.
-//! - [`triage`]: review records for findings.
-//! - [`explanation`]: scan explanation records from a
-//!   [`native::NativeEngine`].
-//! - [`validation`]: offline format checks that never remove a finding.
 
 pub mod config;
 mod decoder;
 mod engine;
-pub mod explanation;
 mod go_unicode;
 pub mod model;
-pub mod native;
+mod native;
 mod regex;
 pub mod session;
-pub mod triage;
-pub mod validation;
 
 pub use engine::{
     Engine, EngineBuilder, ScanBudget, ScanBudgetKind, ScanCancellation, ScanControl, ScanError,
     ScanOutcome, ScanScratch, ScanTermination, ScanUsage,
 };
+
+// The rule file tests compile rule file text, which only this crate can do.
+// They name the crate `rustleaks_core`, as the integration tests do.
+#[cfg(test)]
+extern crate self as rustleaks_core;
+#[cfg(test)]
+#[path = "../tests/rule_files/mod.rs"]
+mod rule_files;

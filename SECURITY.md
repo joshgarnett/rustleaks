@@ -5,9 +5,15 @@ or who want to know what Rustleaks protects.
 
 ## Supported versions
 
-Security fixes target the current development line and the latest published
-release. Older releases, including the 0.1.0 alpha releases, and source
-snapshots are not supported unless a release advisory says otherwise.
+Security fixes go to two release lines:
+
+- the latest stable line, as a patch release, such as 0.2.1 while 0.2 is
+  the latest stable line;
+- the newest pre-release line, as its next pre-release.
+
+Older lines, earlier pre-releases and source snapshots get no fixes, unless
+a release advisory says otherwise. The Go, Python and npm packages get fixes
+in the releases of the lines that publish them.
 
 ## Reporting
 

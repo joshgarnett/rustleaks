@@ -32,33 +32,41 @@ Check these changes before you upgrade:
   `code`, and each `IncompleteScanError` class its `termination`.
   `RustleaksError.code` has the new exported type `RustleaksErrorCode`
   instead of `string`.
+- Breaking change in `rustleaks-core`: the rule file composition, scan
+  explanation, review record and offline validation API is removed: the
+  `native`, `explanation`, `triage` and `validation` modules, with
+  `NativePolicy`, `NativeEngine`, `NativeScanOutcome`,
+  `NativePolicyIdentity`, `NativeExtension`, `NativePolicyError` and its
+  kinds, and `NATIVE_POLICY_VERSION`. No Rustleaks command or package used
+  it. To scan with every built-in rule, use
+  `ConfigLoader::new().load_default()` and `Engine::builder`. To scan with
+  some of them, call `select_rules` on the loaded configuration. A caller
+  can no longer add a rule file of its own with the fields that only the
+  built-in rule files use (`bytes-v1` regexes, byte entropy tables,
+  `buffer-v1` relations, secret predicates and `[[overlaps]]`). Its own
+  rules stay possible in the Gitleaks configuration format, alone or on top
+  of the built-in rules with `[extend] useDefault = true`. The rule file
+  texts are now `config::EXTRA_RULES_V1`, `config::PROVIDER_RULES_V1` and
+  `config::CONNECTION_RULES_V1`, and the `*_RULES_V1_SHA256` constants are
+  removed. Findings do not change.
+- Breaking change in `rustleaks-core`: the `source` field of
+  `ConfigError::Parse` and `ConfigError::Decode` is a `config::TomlError`
+  instead of a `toml::de::Error`. Its `line()` and `column()` give the
+  1-based place of a parse error in the text, also for a file read through
+  `[extend]`, and its `message()` gives the error without the place or the
+  quoted text. `source()` returns the `toml` error, and `Display` does not
+  change. A decode error has no line or column. Like `toml::de::Error`,
+  `TomlError` implements `Clone`, `PartialEq` and `Eq`.
 - Breaking change in `rustleaks-core`: public items that nothing used are
-  removed. Use `NativeScanOutcome::scan` instead of `into_scan`,
-  `config::AllowlistSpec` instead of `config::RawAllowlist`,
+  removed. Use `config::AllowlistSpec` instead of `config::RawAllowlist`,
   `config::Condition` instead of `config::AllowlistCondition`, and
   `rustleaks_core::model::Base64Mode` instead of
-  `rustleaks_core::Base64Mode`. `triage::REVIEW_SCHEMA_VERSION` is
-  removed. `triage::validate_records` is removed; `ReviewPolicy::review`
-  runs the same checks. `validation::github_classic_pat` and
-  `validation::OfflineAssessment` are removed; scans with
-  `NativeExtension::GithubClassicPatV1` report the same results as
-  `ExplanationReason::OfflineValidation` events.
+  `rustleaks_core::Base64Mode`.
 - Breaking change in `rustleaks-core`: `ConfigError`, `ConfigOrigin`,
   `BaselineParseError`, `BaselineLoadError`, `IgnoreIssue` and `Base64Mode`
   are `#[non_exhaustive]`, so a later release can add a variant. A `match`
-  on them outside the crate needs a wildcard arm. Their variants and fields
-  do not change.
-- Breaking change in `rustleaks-core`:
-  `NativePolicyError::InvalidNativePredicate` is a struct variant with a
-  `source` field. Match it as `InvalidNativePredicate { .. }`. When the
-  regex of a predicate does not compile, `source()` returns the regex
-  error.
-- The provider and connection rule files lose stale comment text, so
-  `PROVIDER_RULES_V1_SHA256` and `CONNECTION_RULES_V1_SHA256` in
-  `rustleaks-core` change, and so does the identity of a policy that holds
-  either file. Review records made with the old identity report
-  `RecordState::StalePolicy`; review the findings again to renew them. The
-  rules and their findings do not change.
+  on them outside the crate needs a wildcard arm. Their variants do not
+  change.
 - TAR members whose path is in a PAX extended header, such as paths longer
   than 100 bytes or paths that are not ASCII, are reported under their full
   path. Python's `tarfile`, bsdtar and Go write such paths. The file path
@@ -67,6 +75,11 @@ Check these changes before you upgrade:
   record sets the size of the member. A GNU long link (`K`) entry holds the
   target of a link, and is no longer scanned as a file.
 
+- A rule `entropy` written as a TOML string with more than 800 significant
+  digits is read as the correctly rounded number. Before, it was read as
+  Go's `strconv.ParseFloat` reads it, which can differ: `1` followed by 801
+  zeros and `e-801` gave 0.01 instead of 1. Shorter values, hexadecimal
+  values, `inf` and `nan` read as before.
 - With `--max-archive-depth` above 0, a file whose name contains an
   archive or compressed-file suffix, but whose content does not start like
   that format, is scanned as a plain file at every archive depth. Examples
@@ -84,11 +97,37 @@ Check these changes before you upgrade:
   error, and a cancelled scan of one stops as cancelled. Before, both gave
   a corrupt archive warning. An LZ4 file that cannot be read also gives a
   read warning with the system error, instead of a decode warning.
+- Other bytes after the end of a zlib stream, such as in a `.zz` file, give
+  a decode warning. Before, they were skipped without one. The decoded
+  bytes are still scanned and their findings reported, also in a
+  `--complete-profile` scan, which the warning makes incomplete. The
+  warning for other bytes after a Brotli stream works the same way.
+  DEFLATE data in ZIP members does not change.
+- A TAR member size in the GNU base-256 form, which GNU tar writes for
+  members of 8 GiB or more, is read. Before, it was read as 0, and the
+  member body gave an invalid TAR header checksum warning. Such a member is
+  above the default 4 GiB member limit, so it gives a limit warning, unless
+  a complete profile sets a larger `archive_member_bytes`.
 - In a `--complete-profile` scan with an `operation_issues` limit, the
   warning for a worker panic is no longer dropped when source warnings fill
   the limit.
-- `ReviewPolicy::review` in `rustleaks-core` no longer rejects two review
-  records as duplicates when they differ only in base64 mode.
+- `RequiredFinding::redacted` in `rustleaks-core` masks the secret of a
+  required finding as `Finding::redacted` masks the primary secret, also in
+  its match and line. For a required finding from decoded text, it replaces
+  the whole line, which holds the secret in encoded form.
+  `RequiredFinding::redacted_secret` returns only the masked secret.
+  `Finding::redacted` still leaves required findings unchanged.
+- `config::MAX_CONFIG_FILE_BYTES` in `rustleaks-core` is the 16 MiB size
+  limit of `FileSystemResolver`, for a caller that reads configuration
+  files itself. The CLI uses it.
+- When `ConfigLoader::load_resolved` in `rustleaks-core` cannot resolve its
+  path, the `ConfigError::Resolve` message starts with "failed to load
+  config" instead of "failed to load extended config". An `[extend] path`
+  that cannot be resolved keeps "failed to load extended config". The kind
+  does not change. The loader marks the `ResolverError` of an
+  `[extend] path`, so it is no longer equal to a `ResolverError::new` with
+  the same path, origin and message, and its `Debug` output shows
+  `extension: true`.
 - `ResolverError::io_kind` in `rustleaks-core` returns the
   `std::io::ErrorKind` of the I/O error that caused the error, and
   `ResolverError::with_io_kind` sets it. `FileSystemResolver` and the CLI
@@ -106,6 +145,16 @@ Check these changes before you upgrade:
   failed with "report format must be template".
 - A `--report-path` that names a folder fails before the scan starts, with
   exit code 1. Before, it failed after the whole scan.
+- When a write to the `--report-path` file fails, the CLI no longer tries
+  to write the rest of the buffered report to the file again before it
+  reports the error. Writes to standard output already worked this way.
+  When a template fails for another reason, such as its output limit, the
+  part that it rendered stays in the file, as on standard output.
+- In a SARIF report, a finding of a rule that has only a `path` pattern,
+  such as `pkcs12-file`, has `startLine`, `startColumn`, `endLine` and
+  `endColumn` set to 1. Before, they were 0, which SARIF 2.1.0 does not
+  allow. JSON, CSV, JUnit and template reports still give line and column
+  0. See [SARIF](docs/user/reports.md#sarif).
 - Clearer CLI errors. A template that cannot be read names the file and
   the reason (`could not read template report.tmpl: ...`), and a template
   over 1 MiB fails with `template file is larger than the 1 MiB limit`. An
@@ -121,6 +170,11 @@ Check these changes before you upgrade:
 - When the native library rejects a call as an invalid argument, the
   Python package raises `LibraryError` with `kind == "engine"`, as the Go
   and Node.js packages do, instead of the base `Error`.
+- In the Go and Python packages, a scan whose context, token or timeout
+  stops it while it waits for a scan thread of the native library does not
+  start. It stops as cancelled or past its deadline, with no findings and
+  zero usage, as in the Node.js package. Before, it started and ran until
+  the engine's first check.
 - After a failed addon load, the next `createEngine()` of the Node.js
   package tries to load the addon again, so a program can recover after
   the platform package is installed.

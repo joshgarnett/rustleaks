@@ -7,24 +7,20 @@ use std::sync::OnceLock;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use rustleaks_core::config::{CompiledConfig, ConfigError, ConfigLoader, RawConfig};
+use rustleaks_core::config::{
+    CONNECTION_RULES_V1, CompiledConfig, ConfigError, ConfigLoader, PROVIDER_RULES_V1, RawConfig,
+};
 use rustleaks_core::model::{ByteText, Finding, Fragment, ScanOptions};
-use rustleaks_core::native::{CONNECTION_RULES_V1, NativePolicy, PROVIDER_RULES_V1};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
 use serde::Deserialize;
 
-#[allow(dead_code)] // Each test uses part of the shared module.
-#[path = "support/native_harness.rs"]
-mod native_harness;
+use super::compile_rule_files;
 
-use native_harness::{
+use super::native_harness::{
     coordinates, for_rule, optional_range as range, scan, shipped_config, without_rules,
 };
 
-#[allow(dead_code)] // Each test uses part of the shared module.
-#[path = "support/rule_scan.rs"]
-mod rule_scan;
-use rule_scan::ordinary_engine as ordinary_single_rule;
+use super::rule_scan::ordinary_engine as ordinary_single_rule;
 
 #[derive(Deserialize)]
 #[allow(clippy::struct_field_names)] // Field names mirror fixture JSON keys.
@@ -113,7 +109,7 @@ impl Position {
 fn cases() -> &'static Cases {
     static CASES: OnceLock<Cases> = OnceLock::new();
     CASES.get_or_init(|| {
-        serde_json::from_str(include_str!("support/special_coverage.json")).unwrap()
+        serde_json::from_str(include_str!("../support/special_coverage.json")).unwrap()
     })
 }
 
@@ -410,14 +406,7 @@ fn local_allowlist(predicate: &toml::Value) -> Engine {
     }
     let mut source = toml::Table::new();
     source.insert("rules".into(), toml::Value::Array(rules));
-    let (config, _) = NativePolicy::builder()
-        .with_pack(
-            "special-allowlist-controls",
-            &toml::to_string(&source).unwrap(),
-        )
-        .unwrap()
-        .compile()
-        .unwrap();
+    let config = compile_rule_files(&[&toml::to_string(&source).unwrap()]);
     Engine::builder(
         config
             .select_rules(cases().selected_rule_ids.iter().map(String::as_str))
@@ -523,7 +512,7 @@ fn local_allowlists_preserve_targets_stopwords_commit_neighbors_and_markers() {
 
 #[test]
 fn global_target_and_commit_controls_keep_their_unrelated_positive_cases() {
-    // Native packs cannot add global predicates. This ordinary-config control
+    // Rule files cannot add global predicates. This ordinary-config control
     // retains each reporting expression and local filters while removing
     // native entropy/association metadata. It isolates global semantics; the
     // native tuple and entropy contracts are checked separately above.
@@ -774,14 +763,7 @@ fn mongodb_whole_tuple_entropy_rejection_is_not_masked_by_source_filters() {
     assert!(tuple.as_table_mut().unwrap().remove("entropy").is_some());
     let mut source = toml::Table::new();
     source.insert("rules".into(), toml::Value::Array(rules));
-    let (config, _) = NativePolicy::builder()
-        .with_pack(
-            "special-entropy-control",
-            &toml::to_string(&source).unwrap(),
-        )
-        .unwrap()
-        .compile()
-        .unwrap();
+    let config = compile_rule_files(&[&toml::to_string(&source).unwrap()]);
     assert_eq!(config.rule(helper).unwrap().native_entropy(), None);
     let engine = Engine::builder(config.select_rules([rule, helper]).unwrap())
         .build()
@@ -826,14 +808,7 @@ fn yaml_source_and_inherited_paths_are_independent_of_its_required_suffix() {
         "rules".into(),
         toml::Value::Array(vec![without_local_paths]),
     );
-    let (config, _) = NativePolicy::builder()
-        .with_pack(
-            "special-yaml-path-control",
-            &toml::to_string(&source).unwrap(),
-        )
-        .unwrap()
-        .compile()
-        .unwrap();
+    let config = compile_rule_files(&[&toml::to_string(&source).unwrap()]);
     let inherited = Engine::builder(config.select_rules([id]).unwrap())
         .build()
         .unwrap();
@@ -869,7 +844,7 @@ fn yaml_source_and_inherited_paths_are_independent_of_its_required_suffix() {
 
 #[test]
 fn kubernetes_long_context_location_is_the_whole_match_and_decoding_adds_a_finding() {
-    // The provider pack documents the secret as the data item, while report
+    // The provider rule file documents the secret as the data item, while report
     // lines and columns describe the whole match (docs/user/reports.md). The
     // match starts at `kind`, so it starts on line 0 at column 1, not on the
     // line of the data item. A fragment without a start line counts from 0.

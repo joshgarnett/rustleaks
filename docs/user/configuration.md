@@ -302,21 +302,38 @@ is scanned for secrets. Binary content is still skipped, as at depth 0.
   bytes follow it. Some single bytes, such as `;`, are a whole Brotli
   stream, so a text file that starts with one is still scanned as text.
   Other bytes after a longer Brotli stream give a decode warning.
+- Other bytes after the end of a zlib stream, such as in a `.zz` file, give
+  a decode warning and are not scanned. For zlib and Brotli, the decoded
+  bytes are scanned and reported before the warning, also in a complete
+  scan, which the warning makes incomplete.
 - A ZIP or RAR file whose signature comes after other data, such as a
   self-extracting program, is still opened. It is scanned as a plain file
   only when it cannot be opened. At the depth limit, a file that opens is
-  skipped like any other archive.
+  skipped like any other archive. A damaged self-extracting ZIP, a program
+  with no ZIP end record after it, is a plain file, and the binary check
+  skips a Windows program (`MZ`) without a warning.
 - A compressed TAR name, such as `x.tar.gz`, whose decompressed content does
   not start like a TAR is scanned as one decompressed file, as `x.gz` is.
 - A file that starts like its format and is damaged later, or that ends
   inside the signature, gives a corrupt archive or decode warning.
 - An empty file gives no warning.
 
+In a Git scan, Git shows no text for a blob that it takes as binary, such as
+a file with a NUL byte near its start. With `--max-archive-depth` above 0, a
+binary blob whose path contains an archive name, in the file name or in a
+folder name such as `site.zip/config.dat`, goes to the archive reader, which
+picks the format from the file name alone. A blob whose file name is an
+archive name and whose content starts like that format is opened. Every
+other blob that the reader gets is scanned as a plain file, with the same
+binary check as other files. All other binary blobs are skipped.
+
 A file inside an archive is reported with `!` between the archive path and the
 path inside it, for example `bundle.zip!config/app.env`. For a TAR member,
 Rustleaks takes the path from the PAX `path` record, then from the GNU long
 name, and otherwise from the TAR header, so long and non-ASCII paths are
-reported in full. A PAX `size` record sets the size of the member.
+reported in full. A PAX `size` record sets the size of the member. Rustleaks
+also reads the size in the GNU base-256 form, which GNU tar writes for a
+member of 8 GiB or more.
 
 Rustleaks reads most archives as streams. Some formats keep parts in memory.
 Archive size, entry and temporary storage limits apply. See

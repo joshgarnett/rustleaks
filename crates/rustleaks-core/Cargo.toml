@@ -19,15 +19,12 @@ include = [
     "default/gitleaks.toml",
     "default/rustleaks-extra-v1.toml",
     "default/rustleaks-extra-v1.md",
-    "default/rustleaks-extra-v1.sha256",
     "default/rustleaks-providers-v1.toml",
     "default/rustleaks-providers-v1.md",
-    "default/rustleaks-providers-v1.sha256",
     "default/rustleaks-providers-v1.provenance.json",
     "default/LICENSE.betterleaks",
     "default/rustleaks-connections-v1.toml",
     "default/rustleaks-connections-v1.md",
-    "default/rustleaks-connections-v1.sha256",
     "default/rustleaks-connections-v1.provenance.json",
     "default/LICENSE.kingfisher",
     "default/LICENSE.veles",
@@ -37,10 +34,6 @@ include = [
     "/NOTICE",
     "/README.md",
 ]
-
-[package.metadata.docs.rs]
-all-features = true
-rustdoc-args = ["--cfg", "docsrs", "-D", "warnings"]
 
 [dependencies]
 aho-corasick = "1"

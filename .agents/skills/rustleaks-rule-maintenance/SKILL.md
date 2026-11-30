@@ -20,8 +20,7 @@ file](../../../docs/dev/rule-authoring.md#changing-a-rule-file). Edit a
 rule file and its records in `<id>.provenance.json` in place, as [Rule files
 and provenance
 records](../../../docs/dev/rule-authoring.md#rule-files-and-provenance-records)
-says. Never edit a `.sha256` file; `cargo xtask generate core-assets` writes
-it. See [Approval boundaries](../../../AGENTS.md#approval-boundaries) for a
+says, and run `cargo xtask generate core-assets --check`. See [Approval boundaries](../../../AGENTS.md#approval-boundaries) for a
 change that makes Rustleaks miss a secret.
 
 ## Build evidence
@@ -39,7 +38,7 @@ For each rule behavior, add or find:
 - extension and composite behavior when the rule participates in either;
 - for a Rustleaks rule file, overlap with the Gitleaks-based rules and the other
   rule files, with an `[[overlaps]]` entry and a case in
-  `tests/rule_overlaps.rs` when two rules report the same secret; and
+  `tests/rule_files/rule_overlaps.rs` when two rules report the same secret; and
 - a synthetic value or reviewed upstream fixture, never a live credential.
 
 Keep Go regex translation and dependency types private. Do not alter matching

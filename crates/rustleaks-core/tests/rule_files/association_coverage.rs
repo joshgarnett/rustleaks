@@ -6,25 +6,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-use rustleaks_core::config::{CompiledConfig, ConfigLoader, ConfigOrigin};
+use rustleaks_core::config::{CompiledConfig, ConfigLoader, ConfigOrigin, PROVIDER_RULES_V1};
 use rustleaks_core::model::{Finding, FindingRange, Fragment, RequiredFinding, ScanOptions};
-use rustleaks_core::native::{NativePolicy, PROVIDER_RULES_V1};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
 use serde::Deserialize;
 
-#[allow(dead_code)] // Each test uses part of the shared module.
-#[path = "support/native_harness.rs"]
-mod native_harness;
+use super::compile_rule_files;
 
-use native_harness::{
+use super::native_harness::{
     base64_bytes as bytes, coordinates, for_rule, optional_range as range, scan_with_depth,
     shipped_config, without_rules,
 };
 
-#[allow(dead_code)] // Each test uses part of the shared module.
-#[path = "support/rule_scan.rs"]
-mod rule_scan;
-use rule_scan::byte_entropy;
+use super::rule_scan::byte_entropy;
 
 #[derive(Deserialize)]
 struct Fixture {
@@ -106,7 +100,7 @@ struct HelperEntropy {
 fn fixture() -> &'static Fixture {
     static FIXTURE: OnceLock<Fixture> = OnceLock::new();
     FIXTURE.get_or_init(|| {
-        serde_json::from_str(include_str!("support/association_coverage.json")).unwrap()
+        serde_json::from_str(include_str!("../support/association_coverage.json")).unwrap()
     })
 }
 
@@ -481,16 +475,12 @@ fn custom<'a>(mut rules: Vec<toml::Value>, ids: impl IntoIterator<Item = &'a str
     let ids: Vec<_> = ids.into_iter().collect();
     // Mutation cases select one complete graph. Exclude unrelated native
     // rules before compilation, retaining original IDs, edges and fields.
-    // NativePolicy still supplies the same embedded default/global policy.
+    // The default rules and global allowlists are compiled before them.
     rules.retain(|rule| ids.contains(&rule["id"].as_str().unwrap()));
     let mut source = toml::Table::new();
     source.insert("rules".into(), toml::Value::Array(rules));
     let text = toml::to_string(&source).unwrap();
-    let (compiled, _) = NativePolicy::builder()
-        .with_pack("association-contract-v1", &text)
-        .unwrap()
-        .compile()
-        .unwrap();
+    let compiled = compile_rule_files(&[&text]);
     Engine::builder(compiled.select_rules(ids).unwrap())
         .build()
         .unwrap()
@@ -503,6 +493,9 @@ fn custom<'a>(mut rules: Vec<toml::Value>, ids: impl IntoIterator<Item = &'a str
 /// embedded default/global policy. The projection is checked against
 /// [`custom`] by `batched_mutation_compilation_matches_isolated_compilation`.
 fn custom_batch(variants: Vec<(Vec<toml::Value>, Vec<&str>)>) -> Vec<Engine> {
+    // The largest rule file text and rule count of one shared compilation.
+    const GROUP_BYTES: usize = 512 * 1024;
+    const GROUP_RULES: usize = 1_024;
     struct Group<'a> {
         ids: BTreeSet<String>,
         bytes: usize,
@@ -521,11 +514,10 @@ fn custom_batch(variants: Vec<(Vec<toml::Value>, Vec<&str>)>) -> Vec<Engine> {
         let mut source = toml::Table::new();
         source.insert("rules".into(), toml::Value::Array(rules.clone()));
         let bytes = toml::to_string(&source).unwrap().len();
-        // Half the aggregate limit leaves room for combined table framing.
         let group = groups.iter_mut().find(|group| {
             group.ids.is_disjoint(&rule_ids)
-                && group.bytes + bytes <= NativePolicy::MAX_PACK_BYTES / 2
-                && group.ids.len() + rule_ids.len() <= NativePolicy::MAX_NATIVE_RULES
+                && group.bytes + bytes <= GROUP_BYTES
+                && group.ids.len() + rule_ids.len() <= GROUP_RULES
         });
         let group = if let Some(group) = group {
             group
@@ -548,11 +540,7 @@ fn custom_batch(variants: Vec<(Vec<toml::Value>, Vec<&str>)>) -> Vec<Engine> {
         let mut source = toml::Table::new();
         source.insert("rules".into(), toml::Value::Array(group.rules));
         let text = toml::to_string(&source).unwrap();
-        let (compiled, _) = NativePolicy::builder()
-            .with_pack("association-contract-v1", &text)
-            .unwrap()
-            .compile()
-            .unwrap();
+        let compiled = compile_rule_files(&[&text]);
         for (index, ids) in group.members {
             engines[index] = Some(
                 Engine::builder(compiled.select_rules(ids).unwrap())

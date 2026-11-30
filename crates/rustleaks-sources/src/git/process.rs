@@ -1,5 +1,9 @@
+use std::collections::TryReserveError;
+use std::error::Error;
 use std::ffi::{OsStr, OsString};
+use std::fmt;
 use std::io::{self, Read, Write};
+use std::path::Path;
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
@@ -8,6 +12,134 @@ use std::thread;
 use crate::process::CHILD_POLL;
 use crate::{Cancellation, SourceControl, SourceError, SourceStage};
 
+/// A pipe between this process and a Git child.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Pipe {
+    Stdin,
+    Stdout,
+    Stderr,
+}
+
+impl Pipe {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Stdin => "stdin",
+            Self::Stdout => "stdout",
+            Self::Stderr => "stderr",
+        }
+    }
+}
+
+/// A failure to run a Git child or to move bytes through its pipes. The
+/// Git source turns it into a [`SourceError`], and remote discovery into a
+/// [`crate::ScmError`] that keeps it as its cause.
+#[derive(Debug)]
+pub(crate) enum ProcessError {
+    /// Git could not be started.
+    Spawn(io::Error),
+    /// A pipe that the command needs was not set up.
+    MissingPipe(Pipe),
+    /// A pipe could not be read, or standard input could not be written.
+    Pipe(Pipe, io::Error),
+    /// The thread that reads or writes a pipe panicked.
+    Panicked(Pipe),
+    /// Memory for retained output could not be reserved.
+    Allocation(TryReserveError),
+    /// Waiting for Git to exit failed.
+    Wait(io::Error),
+    /// Git could not be stopped or reaped.
+    Cleanup {
+        context: &'static str,
+        kill: Option<io::Error>,
+        wait: Option<io::Error>,
+    },
+}
+
+impl ProcessError {
+    /// The terminal source error for this failure at `stage`.
+    pub(crate) fn into_source_error(self, stage: SourceStage) -> SourceError {
+        SourceError::terminal(stage, None, self.to_string())
+    }
+}
+
+impl fmt::Display for ProcessError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Spawn(error) => write!(formatter, "could not start Git: {error}"),
+            Self::MissingPipe(pipe) => {
+                let name = match pipe {
+                    Pipe::Stdin => "input",
+                    Pipe::Stdout => "output",
+                    Pipe::Stderr => "error",
+                };
+                write!(formatter, "Git standard {name} pipe was unavailable")
+            }
+            Self::Pipe(Pipe::Stdin, error) => {
+                write!(formatter, "could not write Git stdin: {error}")
+            }
+            Self::Pipe(pipe, error) => {
+                write!(formatter, "could not read Git {}: {error}", pipe.name())
+            }
+            Self::Panicked(Pipe::Stdin) => formatter.write_str("Git stdin writer panicked"),
+            Self::Panicked(pipe) => write!(formatter, "Git {} reader panicked", pipe.name()),
+            Self::Allocation(error) => {
+                write!(formatter, "could not reserve command output: {error}")
+            }
+            Self::Wait(error) => write!(formatter, "could not wait for Git: {error}"),
+            Self::Cleanup {
+                context,
+                kill,
+                wait,
+            } => write!(
+                formatter,
+                "could not clean up Git {context}: kill={kill:?}; wait={wait:?}"
+            ),
+        }
+    }
+}
+
+impl Error for ProcessError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Spawn(error) | Self::Pipe(_, error) | Self::Wait(error) => Some(error),
+            Self::Allocation(error) => Some(error),
+            Self::Cleanup { kill, wait, .. } => kill
+                .as_ref()
+                .or(wait.as_ref())
+                .map(|error| error as &(dyn Error + 'static)),
+            Self::MissingPipe(_) | Self::Panicked(_) => None,
+        }
+    }
+}
+
+/// Why a streamed command gave no output.
+#[derive(Debug)]
+pub(crate) enum StreamError {
+    /// The caller cancelled the command; Git was stopped and reaped.
+    Cancelled,
+    /// The consumer of standard output failed.
+    Consumer(SourceError),
+    /// Git or one of its pipes failed.
+    Process(ProcessError),
+}
+
+impl StreamError {
+    /// The source error for this failure at `stage`.
+    fn into_source_error(self, stage: SourceStage) -> SourceError {
+        match self {
+            Self::Cancelled => SourceError::Cancelled,
+            Self::Consumer(error) => error,
+            Self::Process(error) => error.into_source_error(stage),
+        }
+    }
+}
+
+impl From<ProcessError> for StreamError {
+    fn from(error: ProcessError) -> Self {
+        Self::Process(error)
+    }
+}
+
 pub(super) const STDOUT_CHUNK_BYTES: usize = 64 * 1024;
 const STDOUT_QUEUE_CHUNKS: usize = 16;
 /// Filled buffers that can wait for the consumer. Each is large, and the
@@ -15,7 +147,11 @@ const STDOUT_QUEUE_CHUNKS: usize = 16;
 const FILLED_QUEUE_CHUNKS: usize = 1;
 
 /// Gives the standard output reader an empty buffer to fill.
-pub(super) type OutputBuffers<'a> = &'a (dyn Fn() -> io::Result<Vec<u8>> + Sync);
+pub(crate) type OutputBuffers<'a> = &'a (dyn Fn() -> Result<Vec<u8>, TryReserveError> + Sync);
+
+/// What the standard output reader sends: a chunk of output, or the
+/// failure that ended it.
+pub(super) type StdoutMessage = Result<Vec<u8>, ProcessError>;
 
 /// A started Git child with its output pipes, and its input pipe when the
 /// command reads standard input.
@@ -47,11 +183,10 @@ fn spawn_git(
     program: &OsStr,
     arguments: &[OsString],
     environment: &[(OsString, OsString)],
-    stage: SourceStage,
-    with_input: bool,
-    clear_attribute_source: bool,
-) -> Result<GitChild, SourceError> {
-    let mut command = git_command(program, arguments, environment, clear_attribute_source);
+    io: &CommandIo<'_>,
+) -> Result<GitChild, ProcessError> {
+    let with_input = io.input.is_some();
+    let mut command = git_command(program, arguments, environment, io.clear_attribute_source);
     command
         .stdin(if with_input {
             Stdio::piped()
@@ -60,33 +195,22 @@ fn spawn_git(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = crate::process::spawn(&mut command).map_err(|error| {
-        SourceError::terminal(stage, None, format!("could not start Git: {error}"))
-    })?;
+    if let Some(directory) = io.directory {
+        command.current_dir(directory);
+    }
+    let mut child = crate::process::spawn(&mut command).map_err(ProcessError::Spawn)?;
     let stdin = child.stdin.take();
     if with_input && stdin.is_none() {
-        stop_and_reap(&mut child, stage, "after a missing stdin pipe")?;
-        return Err(SourceError::terminal(
-            stage,
-            None,
-            "Git standard input pipe was unavailable",
-        ));
+        stop_and_reap(&mut child, "after a missing stdin pipe")?;
+        return Err(ProcessError::MissingPipe(Pipe::Stdin));
     }
     let Some(stdout) = child.stdout.take() else {
-        stop_and_reap(&mut child, stage, "after a missing stdout pipe")?;
-        return Err(SourceError::terminal(
-            stage,
-            None,
-            "Git standard output pipe was unavailable",
-        ));
+        stop_and_reap(&mut child, "after a missing stdout pipe")?;
+        return Err(ProcessError::MissingPipe(Pipe::Stdout));
     };
     let Some(stderr) = child.stderr.take() else {
-        stop_and_reap(&mut child, stage, "after a missing stderr pipe")?;
-        return Err(SourceError::terminal(
-            stage,
-            None,
-            "Git standard error pipe was unavailable",
-        ));
+        stop_and_reap(&mut child, "after a missing stderr pipe")?;
+        return Err(ProcessError::MissingPipe(Pipe::Stderr));
     };
     Ok(GitChild {
         child,
@@ -97,12 +221,12 @@ fn spawn_git(
 }
 
 /// Output of a streamed Git command after its standard output closed.
-pub(super) struct StreamedOutput {
-    pub(super) stderr: Vec<u8>,
-    pub(super) stderr_limited: bool,
+pub(crate) struct StreamedOutput {
+    pub(crate) stderr: Vec<u8>,
+    pub(crate) stderr_limited: bool,
     /// The consumer stopped the stream; Git was stopped and reaped.
-    pub(super) stopped: bool,
-    pub(super) status: Option<ExitStatus>,
+    pub(crate) stopped: bool,
+    pub(crate) status: Option<ExitStatus>,
 }
 
 enum StreamEnd {
@@ -110,7 +234,7 @@ enum StreamEnd {
     Stopped,
     Cancelled,
     StderrLimited,
-    Failed(SourceError),
+    Failed(StreamError),
 }
 
 /// Runs Git and passes its standard output to `on_chunk` while Git runs.
@@ -136,6 +260,7 @@ pub(super) fn stream_command(
             stderr: &OutputBudget::new(stderr_limit),
             clear_attribute_source: false,
             buffers: None,
+            directory: None,
         },
         environment,
         cancellation,
@@ -146,19 +271,22 @@ pub(super) fn stream_command(
 
 /// Standard input and the standard error budget of one streamed command.
 #[derive(Clone, Copy)]
-pub(super) struct CommandIo<'a> {
+pub(crate) struct CommandIo<'a> {
     /// Bytes written to standard input, which is then closed. Without input,
     /// standard input is empty.
-    pub(super) input: Option<&'a [u8]>,
+    pub(crate) input: Option<&'a [u8]>,
     /// Can be shared with other Git processes of the same scan.
-    pub(super) stderr: &'a OutputBudget,
+    pub(crate) stderr: &'a OutputBudget,
     /// Removes `GIT_ATTR_SOURCE` from the environment of a command that sets
     /// `attr.tree`, since the variable takes precedence over the setting.
-    pub(super) clear_attribute_source: bool,
+    pub(crate) clear_attribute_source: bool,
     /// With buffers, each chunk fills the capacity of one buffer unless the
     /// output ends first, so a consumer that only collects output takes
     /// fewer chunks. Without them, each chunk is the output of one read.
-    pub(super) buffers: Option<OutputBuffers<'a>>,
+    pub(crate) buffers: Option<OutputBuffers<'a>>,
+    /// The working folder of Git. Without one, Git runs in the current
+    /// folder of this process.
+    pub(crate) directory: Option<&'a Path>,
 }
 
 /// Runs Git like [`stream_command`], with optional standard input and a
@@ -173,19 +301,25 @@ pub(super) fn stream_command_with(
     stage: SourceStage,
     on_chunk: &mut dyn FnMut(Vec<u8>) -> Result<SourceControl, SourceError>,
 ) -> Result<StreamedOutput, SourceError> {
+    run_command(program, arguments, io, environment, cancellation, on_chunk)
+        .map_err(|error| error.into_source_error(stage))
+}
+
+/// Runs Git like [`stream_command_with`] and gives a typed error.
+pub(crate) fn run_command(
+    program: &OsStr,
+    arguments: &[OsString],
+    io: CommandIo<'_>,
+    environment: &[(OsString, OsString)],
+    cancellation: &dyn Cancellation,
+    on_chunk: &mut dyn FnMut(Vec<u8>) -> Result<SourceControl, SourceError>,
+) -> Result<StreamedOutput, StreamError> {
     let GitChild {
         mut child,
         stdin,
         stdout,
         stderr,
-    } = spawn_git(
-        program,
-        arguments,
-        environment,
-        stage,
-        io.input.is_some(),
-        io.clear_attribute_source,
-    )?;
+    } = spawn_git(program, arguments, environment, &io)?;
     let budget = io.stderr;
     thread::scope(|scope| {
         // A separate writer never blocks the stdout reader. Dropping the pipe
@@ -205,33 +339,30 @@ pub(super) fn stream_command_with(
             None => read_chunks(stdout, &sender),
         });
         let stderr_reader = scope.spawn(move || read_bounded_and_drain(stderr, budget));
-        let end = drive_stream(&mut child, &receiver, budget, cancellation, stage, on_chunk);
+        let end = drive_stream(&mut child, &receiver, budget, cancellation, on_chunk);
         // Dropping the receiver wakes a reader that waits on a full queue.
         drop(receiver);
         match &end {
             StreamEnd::Exited(_) => {}
-            StreamEnd::Cancelled => stop_and_reap(&mut child, stage, "after cancellation")?,
-            StreamEnd::StderrLimited => stop_and_reap(&mut child, stage, "after an output limit")?,
-            StreamEnd::Stopped => stop_and_reap(&mut child, stage, "after the consumer stopped")?,
-            StreamEnd::Failed(_) => stop_and_reap(&mut child, stage, "after a stream failure")?,
+            StreamEnd::Cancelled => stop_and_reap(&mut child, "after cancellation")?,
+            StreamEnd::StderrLimited => stop_and_reap(&mut child, "after an output limit")?,
+            StreamEnd::Stopped => stop_and_reap(&mut child, "after the consumer stopped")?,
+            StreamEnd::Failed(_) => stop_and_reap(&mut child, "after a stream failure")?,
         }
         let written = writer.map(|writer| {
             writer
                 .join()
-                .map_err(|_| SourceError::terminal(stage, None, "Git stdin writer panicked"))
+                .map_err(|_| ProcessError::Panicked(Pipe::Stdin))
         });
         stdout_reader
             .join()
-            .map_err(|_| SourceError::terminal(stage, None, "Git stdout reader panicked"))?;
+            .map_err(|_| ProcessError::Panicked(Pipe::Stdout))?;
         let (stderr, stderr_limited) = stderr_reader
             .join()
-            .map_err(|_| SourceError::terminal(stage, None, "Git stderr reader panicked"))?
-            .map_err(|error| {
-                SourceError::terminal(stage, None, format!("could not read Git stderr: {error}"))
-            })?;
+            .map_err(|_| ProcessError::Panicked(Pipe::Stderr))??;
         let (status, stopped) = match end {
             StreamEnd::Exited(status) => (Some(status), false),
-            StreamEnd::Cancelled => return Err(SourceError::Cancelled),
+            StreamEnd::Cancelled => return Err(StreamError::Cancelled),
             StreamEnd::Failed(error) => return Err(error),
             StreamEnd::StderrLimited => (None, false),
             StreamEnd::Stopped => (None, true),
@@ -241,9 +372,7 @@ pub(super) fn stream_command_with(
         if let Some(written) = written
             && status.is_some_and(|status| status.success())
         {
-            written?.map_err(|error| {
-                SourceError::terminal(stage, None, format!("could not write Git stdin: {error}"))
-            })?;
+            written?.map_err(|error| ProcessError::Pipe(Pipe::Stdin, error))?;
         }
         Ok(StreamedOutput {
             stderr,
@@ -256,10 +385,9 @@ pub(super) fn stream_command_with(
 
 fn drive_stream(
     child: &mut Child,
-    receiver: &mpsc::Receiver<io::Result<Vec<u8>>>,
+    receiver: &mpsc::Receiver<StdoutMessage>,
     stderr: &OutputBudget,
     cancellation: &dyn Cancellation,
-    stage: SourceStage,
     on_chunk: &mut dyn FnMut(Vec<u8>) -> Result<SourceControl, SourceError>,
 ) -> StreamEnd {
     loop {
@@ -273,15 +401,9 @@ fn drive_stream(
             Ok(Ok(chunk)) => match on_chunk(chunk) {
                 Ok(SourceControl::Continue) => {}
                 Ok(SourceControl::Stop) => return StreamEnd::Stopped,
-                Err(error) => return StreamEnd::Failed(error),
+                Err(error) => return StreamEnd::Failed(StreamError::Consumer(error)),
             },
-            Ok(Err(error)) => {
-                return StreamEnd::Failed(SourceError::terminal(
-                    stage,
-                    None,
-                    format!("could not read Git stdout: {error}"),
-                ));
-            }
+            Ok(Err(error)) => return StreamEnd::Failed(error.into()),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
@@ -296,24 +418,18 @@ fn drive_stream(
         match child.try_wait() {
             Ok(Some(status)) => return StreamEnd::Exited(status),
             Ok(None) => thread::sleep(CHILD_POLL),
-            Err(error) => {
-                return StreamEnd::Failed(SourceError::terminal(
-                    stage,
-                    None,
-                    format!("could not wait for Git: {error}"),
-                ));
-            }
+            Err(error) => return StreamEnd::Failed(ProcessError::Wait(error).into()),
         }
     }
 }
 
 /// Sends standard output in chunks until end of file, a read error, or a
 /// closed receiver. Each chunk is the output of one read.
-pub(super) fn read_chunks(mut reader: impl Read, sender: &SyncSender<io::Result<Vec<u8>>>) {
+pub(super) fn read_chunks(mut reader: impl Read, sender: &SyncSender<StdoutMessage>) {
     let reserve = |chunk: &mut Vec<u8>, bytes| {
         chunk
             .try_reserve_exact(bytes)
-            .map_err(|error| io::Error::other(format!("could not reserve command output: {error}")))
+            .map_err(ProcessError::Allocation)
     };
     // One read buffer is reused, and each chunk holds only the bytes read.
     let mut buffer = Vec::new();
@@ -338,7 +454,7 @@ pub(super) fn read_chunks(mut reader: impl Read, sender: &SyncSender<io::Result<
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => {
-                let _ = sender.send(Err(error));
+                let _ = sender.send(Err(ProcessError::Pipe(Pipe::Stdout, error)));
                 return;
             }
         }
@@ -350,20 +466,21 @@ pub(super) fn read_chunks(mut reader: impl Read, sender: &SyncSender<io::Result<
 /// closed receiver. Bytes read before an error are sent before the error.
 pub(super) fn fill_chunks(
     mut reader: impl Read,
-    sender: &SyncSender<io::Result<Vec<u8>>>,
+    sender: &SyncSender<StdoutMessage>,
     buffers: OutputBuffers<'_>,
 ) {
     loop {
         let mut chunk = match buffers() {
             Ok(chunk) => chunk,
             Err(error) => {
-                let _ = sender.send(Err(error));
+                let _ = sender.send(Err(ProcessError::Allocation(error)));
                 return;
             }
         };
         let room = chunk.capacity() - chunk.len();
         if room == 0 {
-            let _ = sender.send(Err(io::Error::other("command output buffer has no space")));
+            let error = io::Error::other("command output buffer has no space");
+            let _ = sender.send(Err(ProcessError::Pipe(Pipe::Stdout, error)));
             return;
         }
         // `read_to_end` reads into the spare capacity, so the buffer is not
@@ -377,7 +494,7 @@ pub(super) fn fill_chunks(
             return;
         }
         if let Err(error) = result {
-            let _ = sender.send(Err(error));
+            let _ = sender.send(Err(ProcessError::Pipe(Pipe::Stdout, error)));
             return;
         }
         if ended {
@@ -388,9 +505,8 @@ pub(super) fn fill_chunks(
 
 pub(super) fn stop_and_reap(
     child: &mut impl GitChildLifecycle,
-    stage: SourceStage,
-    context: &str,
-) -> Result<(), SourceError> {
+    context: &'static str,
+) -> Result<(), ProcessError> {
     let kill_error = child.terminate().err().filter(|error| {
         !matches!(
             error.kind(),
@@ -400,11 +516,11 @@ pub(super) fn stop_and_reap(
     let wait_error = child.reap().err();
     match (kill_error, wait_error) {
         (None, None) => Ok(()),
-        (kill, wait) => Err(SourceError::terminal(
-            stage,
-            None,
-            format!("could not clean up Git {context}: kill={kill:?}; wait={wait:?}"),
-        )),
+        (kill, wait) => Err(ProcessError::Cleanup {
+            context,
+            kill,
+            wait,
+        }),
     }
 }
 
@@ -439,13 +555,13 @@ pub(super) fn git_exit_message(status: Option<ExitStatus>, stderr: &[u8]) -> Str
 ///
 /// Readers take bytes from the budget as they read. Bytes beyond it are read
 /// and dropped, and the budget is marked exceeded.
-pub(super) struct OutputBudget {
+pub(crate) struct OutputBudget {
     remaining: AtomicUsize,
     exceeded: AtomicBool,
 }
 
 impl OutputBudget {
-    pub(super) const fn new(limit: usize) -> Self {
+    pub(crate) const fn new(limit: usize) -> Self {
         Self {
             remaining: AtomicUsize::new(limit),
             exceeded: AtomicBool::new(false),
@@ -476,26 +592,30 @@ impl OutputBudget {
     }
 }
 
+/// Reads standard error to its end, and keeps the bytes that `budget`
+/// allows. Returns them and whether any were dropped.
 pub(super) fn read_bounded_and_drain(
     mut reader: impl Read,
     budget: &OutputBudget,
-) -> io::Result<(Vec<u8>, bool)> {
+) -> Result<(Vec<u8>, bool), ProcessError> {
     let mut retained = Vec::new();
     retained
         .try_reserve_exact(budget.remaining().min(64 * 1024))
-        .map_err(|error| io::Error::other(format!("could not reserve command output: {error}")))?;
+        .map_err(ProcessError::Allocation)?;
     let mut buffer = [0_u8; 8192];
     let mut limited = false;
     loop {
-        let read = reader.read(&mut buffer)?;
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|error| ProcessError::Pipe(Pipe::Stderr, error))?;
         if read == 0 {
             break;
         }
         let keep = budget.take(read);
         if keep > 0 {
-            retained.try_reserve(keep).map_err(|error| {
-                io::Error::other(format!("could not grow command output: {error}"))
-            })?;
+            retained
+                .try_reserve(keep)
+                .map_err(ProcessError::Allocation)?;
             retained.extend_from_slice(&buffer[..keep]);
         }
         limited |= keep < read;

@@ -2035,3 +2035,89 @@ mod tgz_targets {
         assert!(limited.findings().is_empty());
     }
 }
+
+#[cfg(feature = "archives")]
+mod trailing_stream_bytes {
+    use super::*;
+    use rustleaks_sources::{ArchiveLimits, ArchiveOptions, ArchiveSource};
+
+    /// A Brotli stream of one stored meta-block that holds `payload` (1 to
+    /// 65,536 bytes), then an empty last meta-block.
+    fn brotli_stored(payload: &[u8]) -> Vec<u8> {
+        let length = u32::try_from(payload.len() - 1).expect("small payload");
+        assert!(
+            length < 1 << 16,
+            "a stored meta-block holds up to 65,536 bytes"
+        );
+        // A 16-bit window, not last, four length nibbles, then uncompressed.
+        let header = (length << 4) | (1 << 20);
+        [&header.to_le_bytes()[..3], payload, b"\x03"].concat()
+    }
+
+    /// Other bytes after a zlib or Brotli stream give a decode warning after
+    /// the decoded bytes are published. In a complete scan the warning makes
+    /// the scan incomplete, as other decode warnings do, and the findings of
+    /// the decoded bytes are still reported.
+    #[test]
+    fn bytes_after_a_stream_keep_its_findings_and_make_the_scan_incomplete() {
+        // A Brotli stream that ends in its first 512 bytes, with other bytes
+        // after it, is read as text, so this one is longer.
+        let mut long = vec![b'.'; 600];
+        long.extend_from_slice(b"token=A001\n");
+        let cases = [
+            (
+                "payload.zz",
+                miniz_oxide::deflate::compress_to_vec_zlib(b"token=A001\n", 6),
+                "zlib",
+            ),
+            ("payload.br", brotli_stored(&long), "brotli"),
+        ];
+        for (name, stream, format) in cases {
+            let options =
+                ArchiveOptions::new(ArchiveLimits::new(1, 20, 1 << 20, 4 << 20, 1 << 20).unwrap());
+            let scan = |bytes: Vec<u8>, complete: bool| {
+                let file_options = if complete {
+                    FileOptions::complete(4096).unwrap()
+                } else {
+                    FileOptions::default()
+                };
+                let mut source = ArchiveSource::with_options(
+                    Cursor::new(bytes),
+                    name,
+                    file_options,
+                    options.clone(),
+                );
+                run(&mut source, &token_detector(), ScanOptions::default())
+            };
+            let followed = [stream.as_slice(), b"junk"].concat();
+
+            let complete = scan(followed.clone(), true);
+            assert_eq!(complete.findings().len(), 1, "{name}");
+            assert_eq!(complete.findings()[0].file().as_bytes(), name.as_bytes());
+            assert_eq!(complete.findings()[0].secret().as_bytes(), b"A001");
+            let SourceTermination::SourceError(SourceError::Terminal { stage, message, .. }) =
+                complete.termination()
+            else {
+                panic!("{name}: {:?}", complete.termination());
+            };
+            assert_eq!(*stage, SourceStage::Decode, "{name}");
+            assert!(
+                message.ends_with(&format!("{format} stream is followed by other data")),
+                "{name}: {message}"
+            );
+
+            // A normal scan reports the finding and the warning.
+            let normal = scan(followed, false);
+            assert_eq!(normal.termination(), &SourceTermination::Completed);
+            assert_eq!(normal.findings().len(), 1, "{name}");
+            assert_eq!(normal.issues().len(), 1, "{name}");
+            assert_eq!(normal.issues()[0].kind(), SourceIssueKind::Decode);
+
+            // Without other bytes, the complete scan is complete.
+            let clean = scan(stream, true);
+            assert_eq!(clean.termination(), &SourceTermination::Completed);
+            assert_eq!(clean.findings().len(), 1, "{name}");
+            assert!(clean.issues().is_empty(), "{name}");
+        }
+    }
+}

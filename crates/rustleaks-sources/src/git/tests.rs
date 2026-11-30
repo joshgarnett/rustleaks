@@ -90,10 +90,28 @@ fn cleanup_attempts_reap_after_kill_failure_and_fails_closed() {
             fail_reap,
             ..LifecycleProbe::default()
         };
-        let error = stop_and_reap(&mut child, SourceStage::GitCommand, "injected")
-            .expect_err("cleanup failure must be terminal");
+        let error = stop_and_reap(&mut child, "injected").expect_err("cleanup failure");
+        let ProcessError::Cleanup {
+            context,
+            kill,
+            wait,
+        } = &error
+        else {
+            panic!("not a cleanup failure: {error:?}");
+        };
+        assert_eq!(*context, "injected");
+        assert_eq!(kill.is_some(), fail_terminate);
+        assert_eq!(wait.is_some(), fail_reap);
+        // The first failure is the cause.
+        let cause = std::error::Error::source(&error).expect("cleanup cause");
+        let expected = if fail_terminate {
+            "injected terminate failure"
+        } else {
+            "injected reap failure"
+        };
+        assert_eq!(cause.to_string(), expected);
         assert!(matches!(
-            error,
+            error.into_source_error(SourceStage::GitCommand),
             SourceError::Terminal {
                 stage: SourceStage::GitCommand,
                 ..
@@ -1717,11 +1735,11 @@ impl Read for ScriptedReader {
     }
 }
 
-/// Collects what a stdout reader sends: chunks, then an error message if
-/// one ended the output.
+/// Collects what a stdout reader sends: chunks, then the failure if one
+/// ended the output.
 fn collect_chunks(
-    read: impl FnOnce(&std::sync::mpsc::SyncSender<io::Result<Vec<u8>>>),
-) -> (Vec<Vec<u8>>, Option<String>) {
+    read: impl FnOnce(&std::sync::mpsc::SyncSender<StdoutMessage>),
+) -> (Vec<Vec<u8>>, Option<ProcessError>) {
     let (sender, receiver) = std::sync::mpsc::sync_channel(64);
     read(&sender);
     drop(sender);
@@ -1729,10 +1747,15 @@ fn collect_chunks(
     for message in receiver {
         match message {
             Ok(chunk) => chunks.push(chunk),
-            Err(error) => return (chunks, Some(error.to_string())),
+            Err(error) => return (chunks, Some(error)),
         }
     }
     (chunks, None)
+}
+
+/// Whether `error` is a failed stdout read with `message`.
+fn is_stdout_read(error: Option<&ProcessError>, message: &str) -> bool {
+    matches!(error, Some(ProcessError::Pipe(Pipe::Stdout, cause)) if cause.to_string() == message)
 }
 
 fn interrupted() -> io::Result<&'static [u8]> {
@@ -1744,7 +1767,7 @@ fn stdout_reads_are_sent_one_chunk_for_each_read() {
     let reader = ScriptedReader::new([Ok(b"abc".as_slice()), interrupted(), Ok(b"defg")]);
     let (chunks, error) = collect_chunks(|sender| read_chunks(reader, sender));
     assert_eq!(chunks, [b"abc".to_vec(), b"defg".to_vec()]);
-    assert_eq!(error, None);
+    assert!(error.is_none(), "{error:?}");
     for chunk in &chunks {
         assert_eq!(chunk.capacity(), chunk.len());
     }
@@ -1755,14 +1778,17 @@ fn stdout_reads_are_sent_one_chunk_for_each_read() {
     ]);
     let (chunks, error) = collect_chunks(|sender| read_chunks(reader, sender));
     assert_eq!(chunks, [b"ab".to_vec()]);
-    assert_eq!(error.as_deref(), Some("injected pipe read failure"));
+    assert!(
+        is_stdout_read(error.as_ref(), "injected pipe read failure"),
+        "{error:?}"
+    );
 }
 
 #[test]
 fn filled_stdout_chunks_keep_every_byte_in_order() {
     let buffers = || {
         let mut buffer = Vec::new();
-        buffer.try_reserve_exact(8).map_err(io::Error::other)?;
+        buffer.try_reserve_exact(8)?;
         Ok(buffer)
     };
     // 3 + 4 + 6 + 2 bytes fill one 8-byte buffer and part of a second.
@@ -1775,7 +1801,7 @@ fn filled_stdout_chunks_keep_every_byte_in_order() {
     ]);
     let (chunks, error) = collect_chunks(|sender| fill_chunks(reader, sender, &buffers));
     assert_eq!(chunks, [b"abcdefgh".to_vec(), b"ijklmno".to_vec()]);
-    assert_eq!(error, None);
+    assert!(error.is_none(), "{error:?}");
     for chunk in &chunks {
         assert_eq!(chunk.capacity(), 8, "a filled chunk keeps its buffer");
     }
@@ -1784,12 +1810,12 @@ fn filled_stdout_chunks_keep_every_byte_in_order() {
     let reader = ScriptedReader::new([Ok(b"abcdefgh".as_slice())]);
     let (chunks, error) = collect_chunks(|sender| fill_chunks(reader, sender, &buffers));
     assert_eq!(chunks, [b"abcdefgh".to_vec()]);
-    assert_eq!(error, None);
+    assert!(error.is_none(), "{error:?}");
 
     let reader = ScriptedReader::new([]);
     let (chunks, error) = collect_chunks(|sender| fill_chunks(reader, sender, &buffers));
     assert!(chunks.is_empty());
-    assert_eq!(error, None);
+    assert!(error.is_none(), "{error:?}");
 
     // Bytes read before an error are sent before it.
     let reader = ScriptedReader::new([
@@ -1798,13 +1824,25 @@ fn filled_stdout_chunks_keep_every_byte_in_order() {
     ]);
     let (chunks, error) = collect_chunks(|sender| fill_chunks(reader, sender, &buffers));
     assert_eq!(chunks, [b"abcdefgh".to_vec(), b"ij".to_vec()]);
-    assert_eq!(error.as_deref(), Some("injected pipe read failure"));
+    assert!(
+        is_stdout_read(error.as_ref(), "injected pipe read failure"),
+        "{error:?}"
+    );
 
-    let failing = || Err(io::Error::other("injected buffer failure"));
+    // A buffer that cannot be reserved is an allocation failure, which
+    // remote discovery reports as `ScmErrorKind::Allocation`.
+    let failing = || {
+        Vec::<u8>::new()
+            .try_reserve(usize::MAX)
+            .map(|()| Vec::new())
+    };
     let reader = ScriptedReader::new([Ok(b"abc".as_slice())]);
     let (chunks, error) = collect_chunks(|sender| fill_chunks(reader, sender, &failing));
     assert!(chunks.is_empty());
-    assert_eq!(error.as_deref(), Some("injected buffer failure"));
+    assert!(
+        matches!(error, Some(ProcessError::Allocation(_))),
+        "{error:?}"
+    );
 }
 
 #[test]

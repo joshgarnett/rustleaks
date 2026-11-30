@@ -47,8 +47,9 @@ use crate::handles::{
 /// The Node-API version that the addon declares.
 const NAPI_VERSION: i32 = 8;
 
-/// The version of this native contract: the functions, their arguments and
-/// the result buffer. The TypeScript code refuses an addon with another.
+/// The version of this native contract: the functions and their arguments.
+/// The result buffer has its own version, [`pack::FORMAT_VERSION`]. The
+/// TypeScript code refuses an addon with another value of either.
 const NATIVE_ABI: u32 = 1;
 
 /// The library version, the same as the `rustleaks-core` version.

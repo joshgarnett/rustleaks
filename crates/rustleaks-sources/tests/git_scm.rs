@@ -393,6 +393,59 @@ fn cancellation_after_spawn_reaps_and_joins_the_git_child() {
 }
 
 #[test]
+fn a_git_that_cannot_start_is_a_spawn_error_with_its_cause() {
+    let error = RemoteMetadata::discover_with_executable(
+        ScmPlatform::Unknown,
+        Path::new("."),
+        "rustleaks-deliberately-missing-git-executable",
+        &CancellationToken::new(),
+    )
+    .expect_err("missing Git executable");
+    assert_eq!(error.kind(), ScmErrorKind::Spawn);
+    let cause = std::error::Error::source(&error).expect("the start failure");
+    let system = std::error::Error::source(cause)
+        .and_then(|error| error.downcast_ref::<std::io::Error>())
+        .expect("the system error");
+    assert_eq!(system.kind(), std::io::ErrorKind::NotFound);
+}
+
+/// Each output of Git may hold 1 MiB; more is an output limit error.
+#[cfg(unix)]
+#[test]
+fn remote_discovery_output_over_one_mebibyte_is_an_output_limit_error() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    const LIMIT: usize = 1024 * 1024;
+    let directory = TestRepository::new(&[]);
+    let stand_in = |name: &str, body: String| {
+        let path = directory.path().join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("write Git stand-in");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+            .expect("make script executable");
+        path
+    };
+    let letters = |count: usize| format!("head -c {count} /dev/zero | tr '\\0' a");
+    let discover = |git: &Path| {
+        RemoteMetadata::discover_with_executable(
+            ScmPlatform::Unknown,
+            directory.path(),
+            git,
+            &CancellationToken::new(),
+        )
+    };
+    let at_limit = stand_in("at-limit-git", letters(LIMIT));
+    let remote = discover(&at_limit).expect("output at the limit");
+    assert_eq!(remote.url().len(), LIMIT);
+    for git in [
+        stand_in("stdout-git", letters(LIMIT + 1)),
+        stand_in("stderr-git", format!("{} >&2\nexit 1", letters(LIMIT + 1))),
+    ] {
+        let error = discover(&git).expect_err("output over the limit");
+        assert_eq!(error.kind(), ScmErrorKind::OutputLimit);
+    }
+}
+
+#[test]
 fn dot_source_uses_the_callers_current_repository_without_a_directory_override() {
     let result = support::discover_remote(
         ScmPlatform::Unknown,
@@ -422,6 +475,33 @@ fn discovers_first_remote_and_normalizes_scp_syntax() {
     .expect("discover first remote");
     assert_eq!(remote.platform(), ScmPlatform::GitHub);
     assert_eq!(remote.url().as_bytes(), b"https://GitHub.com/example/first");
+    assert_eq!(remote.host().unwrap().as_bytes(), b"github.com");
+}
+
+#[test]
+fn remote_host_is_the_lowercase_host_without_user_port_or_brackets() {
+    let host = |url: &str| {
+        RemoteMetadata::new(ScmPlatform::Unknown, url)
+            .host()
+            .map(|host| String::from_utf8(host.as_bytes().to_vec()).unwrap())
+    };
+    for (url, expected) in [
+        ("https://Example.Invalid/o/r", Some("example.invalid")),
+        (
+            "ssh://user@git.example.invalid:2222/o/r",
+            Some("git.example.invalid"),
+        ),
+        ("https://[2001:DB8::1]:8443/o/r", Some("2001:db8::1")),
+        ("https://example.invalid?query", Some("example.invalid")),
+        // No host, or one that cannot be read.
+        ("/srv/repositories/r", None),
+        ("file:///srv/repositories/r", None),
+        ("", None),
+        ("https://[2001:db8::1/o/r", None),
+        ("https://example.invalid:port/o/r", None),
+    ] {
+        assert_eq!(host(url).as_deref(), expected, "{url}");
+    }
 }
 
 #[test]

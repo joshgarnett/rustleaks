@@ -26,8 +26,8 @@ use base64::Engine as _;
 use rustleaks_core::config::{
     AllowlistSpec, CompiledAllowlist, CompiledConfig, Condition, ConfigError, ConfigExtension,
     ConfigLoader, ConfigOrigin, DEFAULT_CONFIG, DEFAULT_CONFIG_BYTES, DEFAULT_CONFIG_SHA256,
-    FileSystemResolver, RawConfig, RawGlobalAllowlist, RegexTarget, RequiredRuleSpec, RuleSpec,
-    VirtualResolver,
+    FileSystemResolver, RawConfig, RawGlobalAllowlist, RegexTarget, RequiredRuleSpec,
+    ResolverError, RuleSpec, VirtualResolver,
 };
 
 fn fixture_root() -> PathBuf {
@@ -1319,4 +1319,94 @@ fn condition_aliases_normalize() {
             .to_string()
             .contains("unknown allowlist |condition| 'xor'")
     );
+}
+
+/// The line and column of a parse error are those of the first character
+/// that the TOML grammar does not allow there. Columns count characters.
+#[test]
+fn parse_errors_give_the_line_and_column_of_the_error() {
+    let loader = ConfigLoader::new();
+    for (text, line, column) in [
+        // A value must follow `=`.
+        ("a = 1\nb = ]\n", 2, 5),
+        ("a = 1\r\nb = ]\r\n", 2, 5),
+        ("]\n", 1, 1),
+        // After a value only a comment or the end of the line may follow.
+        // `é` is one character and two bytes.
+        ("title = 'é' ]\n", 1, 13),
+    ] {
+        let Err(ConfigError::Parse { source, .. }) = loader.load_toml(text) else {
+            panic!("{text:?} parses");
+        };
+        assert_eq!(
+            (source.line(), source.column()),
+            (Some(line), Some(column)),
+            "{text:?}"
+        );
+        assert!(!source.message().is_empty());
+        assert!(source.to_string().contains(source.message()));
+        assert_eq!(source.clone(), source);
+        let cause = std::error::Error::source(&source).expect("the toml error is the source");
+        assert!(cause.downcast_ref::<toml::de::Error>().is_some());
+    }
+
+    // A file read through `[extend]` gives the place in its own text. After
+    // the key `first`, only `=` or `.` may follow.
+    let extended = ConfigLoader::new()
+        .with_resolver(VirtualResolver::new().with_file("base.toml", "first line\n"))
+        .load_toml("[extend]\npath = 'base.toml'\n")
+        .unwrap_err();
+    let ConfigError::Extended(inner) = extended else {
+        panic!("not an extension error: {extended}");
+    };
+    let ConfigError::Parse { at, source } = *inner else {
+        panic!("not a parse error: {inner}");
+    };
+    assert_eq!(at, " at base.toml");
+    assert_eq!((source.line(), source.column()), (Some(1), Some(7)));
+
+    // A decode error has no place: the decoded value has no spans.
+    let Err(ConfigError::Decode { source, .. }) = loader.load_toml("title = ['x']\n") else {
+        panic!("a list title decodes");
+    };
+    assert_eq!((source.line(), source.column()), (None, None));
+    assert!(!source.message().is_empty());
+}
+
+/// A path that the resolver cannot give is a `Resolve` error for the path
+/// given to `load_resolved` and for an `[extend] path`. Only the second says
+/// "extended config".
+#[test]
+fn resolve_errors_say_whether_the_config_was_extended() {
+    let loader = ConfigLoader::new().with_resolver(VirtualResolver::new());
+    let top_level = loader.load_resolved("missing.toml").unwrap_err();
+    assert!(
+        matches!(top_level, ConfigError::Resolve(_)),
+        "{top_level:?}"
+    );
+    assert_eq!(
+        top_level.to_string(),
+        "failed to load config, err: unable to resolve config path 'missing.toml' \
+         from <memory>: virtual config was not found"
+    );
+    let extended = loader
+        .load_toml("[extend]\npath = 'missing.toml'\n")
+        .unwrap_err();
+    assert!(matches!(extended, ConfigError::Resolve(_)), "{extended:?}");
+    assert_eq!(
+        extended.to_string(),
+        "failed to load extended config, err: unable to resolve config path \
+         'missing.toml' from <memory>: virtual config was not found"
+    );
+
+    // The resolver errors have the same path, origin and message, but the one
+    // for the `[extend] path` is a different error.
+    let same = ResolverError::new("missing.toml", "<memory>", "virtual config was not found");
+    let (ConfigError::Resolve(top_level), ConfigError::Resolve(extended)) = (top_level, extended)
+    else {
+        unreachable!("both are resolve errors");
+    };
+    assert_eq!(top_level, same);
+    assert_ne!(extended, same);
+    assert!(format!("{extended:?}").contains("extension: true"));
 }

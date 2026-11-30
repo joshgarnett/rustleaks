@@ -49,8 +49,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The value is synthetic test data, not a credential. The guide [Using
 rustleaks-core](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/library.md)
-covers configuration, sessions, ignore files, baselines, built-in rules and
-review records.
+covers configuration, sessions, ignore files, baselines and built-in rules.
 
 ## Rules
 

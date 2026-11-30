@@ -2,7 +2,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 use super::{MAX_DECODED_BYTES, NativePredicate, parse};
-use crate::native::NativePolicyError;
+use crate::native::RuleFileError;
 use crate::regex::GoRegex;
 
 fn make_predicate(decoded_max: usize) -> super::Base64UrlSegment {
@@ -43,7 +43,7 @@ regex = "("
     let error = parse(&value).expect_err("the regex does not compile");
     assert!(matches!(
         error,
-        NativePolicyError::InvalidNativePredicate { source: Some(_) }
+        RuleFileError::InvalidNativePredicate { source: Some(_) }
     ));
     assert_eq!(error.to_string(), "invalid native predicate");
     let expected = GoRegex::compile_whole("(").err().unwrap().to_string();

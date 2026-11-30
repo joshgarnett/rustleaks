@@ -1,3 +1,6 @@
+use std::collections::TryReserveError;
+use std::ffi::OsStr;
+use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
 use rustleaks_core::model::ByteText;
@@ -102,41 +105,101 @@ fn native_path_bytes(path: &Path) -> Vec<u8> {
     path.to_string_lossy().into_owned().into_bytes()
 }
 
-pub(crate) fn clean_native_path(path: &Path) -> PathBuf {
-    let mut prefix = None;
-    let mut rooted = false;
-    let mut parts = Vec::new();
+/// The most parts that [`clean_path`] keeps in a path.
+pub const MAX_PATH_COMPONENTS: usize = 4_096;
 
-    for component in path.components() {
-        match component {
-            Component::Prefix(value) => prefix = Some(value.as_os_str().to_os_string()),
-            Component::RootDir => rooted = true,
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if parts.last().is_some_and(|part| part != "..") {
-                    parts.pop();
-                } else if !rooted {
-                    parts.push(std::ffi::OsString::from(".."));
-                }
+/// Why [`clean_path`] could not clean a path.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum CleanPathError {
+    /// More than [`MAX_PATH_COMPONENTS`] parts are left after cleaning.
+    TooManyComponents,
+    /// Memory for the clean path could not be reserved.
+    Allocation(TryReserveError),
+}
+
+impl fmt::Display for CleanPathError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooManyComponents => write!(
+                formatter,
+                "path exceeds the {MAX_PATH_COMPONENTS}-component safety limit"
+            ),
+            Self::Allocation(error) => {
+                write!(formatter, "not enough memory for clean path: {error}")
             }
-            Component::Normal(value) => parts.push(value.to_os_string()),
         }
     }
+}
 
-    let mut result = PathBuf::new();
+impl std::error::Error for CleanPathError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::TooManyComponents => None,
+            Self::Allocation(error) => Some(error),
+        }
+    }
+}
+
+/// Cleans `path` by its text alone, without reading the file system. It
+/// drops `.` parts, removes each `..` part together with the part before
+/// it, keeps the leading `..` parts of a relative path, and drops a `..`
+/// right after the root. A path with no parts left is `.`.
+///
+/// Archive member names follow the same rule on bytes.
+///
+/// # Errors
+///
+/// Returns [`CleanPathError::TooManyComponents`] when more than
+/// [`MAX_PATH_COMPONENTS`] parts are left, and
+/// [`CleanPathError::Allocation`] when memory cannot be reserved.
+pub fn clean_path(path: &Path) -> Result<PathBuf, CleanPathError> {
+    let mut prefix = None;
+    let mut rooted = false;
+    let mut parts: Vec<&OsStr> = Vec::new();
+    for component in path.components() {
+        let part = match component {
+            Component::Prefix(value) => {
+                prefix = Some(value.as_os_str());
+                continue;
+            }
+            Component::RootDir => {
+                rooted = true;
+                continue;
+            }
+            Component::CurDir => continue,
+            Component::ParentDir if parts.last().is_some_and(|part| *part != "..") => {
+                parts.pop();
+                continue;
+            }
+            Component::ParentDir if rooted => continue,
+            Component::ParentDir => component.as_os_str(),
+            Component::Normal(value) => value,
+        };
+        if parts.len() == MAX_PATH_COMPONENTS {
+            return Err(CleanPathError::TooManyComponents);
+        }
+        parts.try_reserve(1).map_err(CleanPathError::Allocation)?;
+        parts.push(part);
+    }
+
+    let mut cleaned = PathBuf::new();
+    cleaned
+        .try_reserve(path.as_os_str().len())
+        .map_err(CleanPathError::Allocation)?;
     if let Some(prefix) = prefix {
-        result.push(prefix);
+        cleaned.push(prefix);
     }
     if rooted {
-        result.push(std::path::MAIN_SEPARATOR_STR);
+        cleaned.push(std::path::MAIN_SEPARATOR_STR);
     }
     for part in parts {
-        result.push(part);
+        cleaned.push(part);
     }
-    if result.as_os_str().is_empty() {
-        result.push(".");
+    if cleaned.as_os_str().is_empty() {
+        cleaned.push(".");
     }
-    result
+    Ok(cleaned)
 }
 
 #[cfg(test)]
@@ -145,10 +208,39 @@ mod tests {
 
     #[test]
     fn lexical_clean_preserves_leading_parent() {
+        let clean = |path: &str| clean_path(Path::new(path)).unwrap();
+        assert_eq!(clean("../a/./b/../c"), Path::new("../a/c"));
+        assert_eq!(clean("a/../../b"), Path::new("../b"));
+        assert_eq!(clean("/../a/.."), Path::new("/"));
+        assert_eq!(clean("a/.."), Path::new("."));
+        assert_eq!(clean(""), Path::new("."));
+    }
+
+    #[test]
+    fn clean_paths_keep_at_most_the_component_limit() {
+        let parts = |count: usize| vec!["a"; count].join("/");
+        let at_limit = parts(MAX_PATH_COMPONENTS);
         assert_eq!(
-            clean_native_path(Path::new("../a/./b/../c")),
-            Path::new("../a/c")
+            clean_path(Path::new(&at_limit)).unwrap(),
+            Path::new(&at_limit)
         );
+        // Parts that a later `..` removes do not count.
+        let removed = format!("{}/..", parts(MAX_PATH_COMPONENTS));
+        assert_eq!(
+            clean_path(Path::new(&removed)).unwrap(),
+            Path::new(&parts(MAX_PATH_COMPONENTS - 1))
+        );
+        for over in [
+            parts(MAX_PATH_COMPONENTS + 1),
+            vec![".."; MAX_PATH_COMPONENTS + 1].join("/"),
+        ] {
+            let error = clean_path(Path::new(&over)).unwrap_err();
+            assert!(matches!(error, CleanPathError::TooManyComponents));
+            assert_eq!(
+                error.to_string(),
+                "path exceeds the 4096-component safety limit"
+            );
+        }
     }
 
     #[cfg(unix)]

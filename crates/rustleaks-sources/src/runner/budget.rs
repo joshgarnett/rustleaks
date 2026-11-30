@@ -1,6 +1,7 @@
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{MutexGuard, PoisonError};
+use std::sync::{Condvar, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use rustleaks_core::{ScanBudget, ScanBudgetKind, ScanScratch, ScanTermination, ScanUsage};
 
@@ -391,7 +392,13 @@ struct Operation<'a> {
     cancellation: &'a CancellationToken,
     stopped: AtomicBool,
     accounting: Mutex<Accounting>,
+    /// Notified when a reservation settles or the operation stops.
+    changed: Condvar,
 }
+
+/// The longest wait for a reservation before the worker checks the
+/// cancellation token again, since a cancelled token notifies no one.
+const RESERVATION_WAIT: Duration = Duration::from_millis(1);
 
 impl Cancellation for Operation<'_> {
     fn is_cancelled(&self) -> bool {
@@ -411,7 +418,17 @@ impl rustleaks_core::ScanCancellation for Operation<'_> {
     }
 }
 
-impl Operation<'_> {
+impl<'a> Operation<'a> {
+    fn new(budget: SourceBudget, cancellation: &'a CancellationToken) -> Self {
+        Self {
+            budget,
+            cancellation,
+            stopped: AtomicBool::new(false),
+            accounting: Mutex::new(Accounting::default()),
+            changed: Condvar::new(),
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, Accounting> {
         self.accounting
             .lock()
@@ -421,6 +438,7 @@ impl Operation<'_> {
     fn stop(&self, accounting: &mut Accounting, exceeded: SourceBudgetExceeded) {
         accounting.exceeded.get_or_insert(exceeded);
         self.stopped.store(true, Ordering::Release);
+        self.changed.notify_all();
     }
 
     fn admit(&self, bytes: usize) -> bool {
@@ -494,11 +512,11 @@ impl Operation<'_> {
     fn reserve(&self) -> Option<Reservation<'_>> {
         let fragment = limits(self.budget.fragment);
         let aggregate = limits(self.budget.operation);
+        let mut state = self.lock();
         loop {
             if self.is_cancelled() {
                 return None;
             }
-            let mut state = self.lock();
             let available = std::array::from_fn::<_, 6, _>(|index| {
                 aggregate[index]
                     .map(|limit| limit - state.usage.engine[index] - state.reserved[index])
@@ -509,8 +527,13 @@ impl Operation<'_> {
                         .is_some_and(|remaining| remaining < fragment[index].unwrap_or(0))
                 });
             if must_wait {
-                drop(state);
-                thread::yield_now();
+                // A scan that settles, or a stop, wakes the wait. The timeout
+                // lets the loop see a cancelled token.
+                state = self
+                    .changed
+                    .wait_timeout(state, RESERVATION_WAIT)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
                 continue;
             }
             let mut budget = self.budget.fragment;
@@ -621,6 +644,7 @@ impl Reservation<'_> {
             );
         }
         state.active -= 1;
+        self.operation.changed.notify_all();
         self.settled = true;
     }
 }
@@ -636,6 +660,7 @@ impl Drop for Reservation<'_> {
             state.active -= 1;
             state.usage.inexact = true;
             self.operation.stopped.store(true, Ordering::Release);
+            self.operation.changed.notify_all();
         }
     }
 }
@@ -740,12 +765,7 @@ fn run_with_scan_setup(
     queue_wait: &QueueWait,
     before_spawn: impl Fn(usize) -> std::io::Result<()>,
 ) -> SourceOutcome {
-    let operation = Operation {
-        budget,
-        cancellation,
-        stopped: AtomicBool::new(false),
-        accounting: Mutex::new(Accounting::default()),
-    };
+    let operation = Operation::new(budget, cancellation);
     let run = run_scheduled(
         runner,
         source,
@@ -839,12 +859,7 @@ mod tests {
     }
 
     fn unlimited_operation(cancellation: &CancellationToken) -> Operation<'_> {
-        Operation {
-            budget: SourceBudget::unlimited(),
-            cancellation,
-            stopped: AtomicBool::new(false),
-            accounting: Mutex::new(Accounting::default()),
-        }
+        Operation::new(SourceBudget::unlimited(), cancellation)
     }
 
     #[test]
@@ -1172,12 +1187,7 @@ mod tests {
     fn last_worker_budget_stop_between_check_and_send_preserves_stop() {
         let detector = engine();
         let cancellation = CancellationToken::new();
-        let operation = Operation {
-            budget: policy(0, 1),
-            cancellation: &cancellation,
-            stopped: AtomicBool::new(false),
-            accounting: Mutex::new(Accounting::default()),
-        };
+        let operation = Operation::new(policy(0, 1), &cancellation);
         let (sender, receiver) = mpsc::sync_channel(1);
         let mut receiver = Some(receiver);
         let scheduled = schedule(&operation, job(), &QueueWait::default(), |pending| {
@@ -1211,12 +1221,7 @@ mod tests {
     #[test]
     fn disconnection_without_an_internal_stop_remains_a_callback_error() {
         let cancellation = CancellationToken::new();
-        let operation = Operation {
-            budget: SourceBudget::unlimited(),
-            cancellation: &cancellation,
-            stopped: AtomicBool::new(false),
-            accounting: Mutex::new(Accounting::default()),
-        };
+        let operation = Operation::new(SourceBudget::unlimited(), &cancellation);
         let (sender, receiver) = mpsc::sync_channel(1);
         drop(receiver);
         let error = schedule(&operation, job(), &QueueWait::default(), |pending| {
@@ -1225,6 +1230,43 @@ mod tests {
         .unwrap_err();
         assert_eq!(error.message(), "all source runner workers disconnected");
         assert!(operation.lock().exceeded.is_none());
+    }
+
+    #[test]
+    fn a_waiting_reservation_proceeds_after_a_settle_and_ends_on_cancellation() {
+        let detector = engine();
+        // Four work units: a reservation of three leaves one, less than a
+        // fragment's three, so a second reservation waits while the first
+        // is active.
+        let cancellation = CancellationToken::new();
+        let operation = Operation::new(policy(4, 2), &cancellation);
+        let first = operation.reserve().unwrap();
+        assert_eq!(first.reserved[1], 3);
+        let waited = thread::scope(|scope| {
+            let waiter = scope.spawn(|| operation.reserve().map(|second| second.reserved[1]));
+            // The scan of `A` uses all three units, and the settle wakes the
+            // waiter, which gets the one unit left.
+            let outcome = detector.scan_fragment_controlled(
+                &Fragment::new("A"),
+                &ScanOptions::default(),
+                &ScanControl::unlimited().with_budget(first.budget),
+            );
+            first.settle(&outcome);
+            waiter.join().unwrap()
+        });
+        assert_eq!(waited, Some(1));
+
+        // A cancelled token sends no notification; the wait still ends.
+        let cancellation = CancellationToken::new();
+        let operation = Operation::new(policy(4, 2), &cancellation);
+        let first = operation.reserve().unwrap();
+        let waited = thread::scope(|scope| {
+            let waiter = scope.spawn(|| operation.reserve().map(|second| second.reserved[1]));
+            cancellation.cancel();
+            waiter.join().unwrap()
+        });
+        assert_eq!(waited, None);
+        drop(first);
     }
 
     #[test]

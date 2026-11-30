@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustleaks_core::config::{
-    CompiledConfig, ConfigError, ConfigLoader, ConfigOrigin, ConfigResolver, ResolvedConfig,
-    ResolverError,
+    CompiledConfig, ConfigError, ConfigLoader, ConfigOrigin, ConfigResolver, MAX_CONFIG_FILE_BYTES,
+    ResolvedConfig, ResolverError,
 };
 use rustleaks_core::model::ByteText;
 use rustleaks_core::session::{Baseline, BaselineLoadError, IgnoreIssue, IgnoreSet, SessionPolicy};
-use rustleaks_sources::LogicalPath;
+use rustleaks_sources::{LogicalPath, MAX_PATH_COMPONENTS, clean_path};
 
 use crate::args::{CommandKind, Invocation};
 
@@ -20,14 +20,6 @@ use crate::args::{CommandKind, Invocation};
 /// was written for. A `minVersion` above this version produces an advisory
 /// warning.
 const IMPLEMENTED_GITLEAKS_VERSION: &str = "8.30.0";
-
-/// Largest accepted configuration file, in bytes.
-///
-/// The largest packaged configuration is under 1 MiB. A configuration can
-/// come from the scanned folder. Metadata rejects a file already over the
-/// limit; bounded reads use at most one extra byte to detect growth.
-/// `FileSystemResolver` in `rustleaks-core` uses the same size limit.
-const MAX_CONFIG_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Largest accepted baseline file, in bytes.
 ///
@@ -78,7 +70,10 @@ impl ConfigResolver for CwdResolver {
     }
 }
 
-/// Reads a UTF-8 configuration file of at most [`MAX_CONFIG_FILE_BYTES`].
+/// Reads a UTF-8 configuration file of at most [`MAX_CONFIG_FILE_BYTES`], the
+/// limit of `FileSystemResolver` in `rustleaks-core`. Metadata rejects a file
+/// already over the limit; the bounded read uses at most one extra byte to
+/// detect growth.
 ///
 /// Errors other than the size limit are the errors of `fs::read_to_string`.
 fn read_config_file(path: &Path) -> io::Result<String> {
@@ -376,8 +371,10 @@ fn load_path(
 fn config_error_summary(error: &ConfigError) -> String {
     match error {
         ConfigError::Parse { at, source } | ConfigError::Decode { at, source } => {
-            let position = toml_position(&source.to_string())
-                .map(|position| format!(" at {position}"))
+            let position = source
+                .line()
+                .zip(source.column())
+                .map(|(line, column)| format!(" at line {line}, column {column}"))
                 .unwrap_or_default();
             format!("{}{at}{position}", config_error_category(error))
         }
@@ -388,18 +385,6 @@ fn config_error_summary(error: &ConfigError) -> String {
         ),
         _ => error.to_string(),
     }
-}
-
-/// Returns `line L, column C` from the first line of a TOML error, which is
-/// `TOML parse error at line L, column C` when the error has a position.
-fn toml_position(message: &str) -> Option<String> {
-    let rest = message
-        .lines()
-        .next()?
-        .strip_prefix("TOML parse error at line ")?;
-    let (line, column) = rest.split_once(", column ")?;
-    let digits = |value: &str| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit());
-    (digits(line) && digits(column)).then(|| format!("line {line}, column {column}"))
 }
 
 /// Loads ignore files and reports each physical file at most once.
@@ -555,65 +540,9 @@ fn logical_native(path: &Path) -> ByteText {
     LogicalPath::from_native(path).normalized().clone()
 }
 
-/// Most components in a path that the path helpers accept.
-const MAX_PATH_COMPONENTS: usize = 4_096;
-
+/// [`clean_path`] with its error as text.
 fn clean_native_path(path: &Path) -> Result<PathBuf, String> {
-    use std::path::Component;
-
-    let mut prefix = None;
-    let mut rooted = false;
-    let mut parts = Vec::new();
-    for component in path.components() {
-        match component {
-            Component::Prefix(value) => prefix = Some(value.as_os_str().to_os_string()),
-            Component::RootDir => rooted = true,
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if parts.last().is_some_and(|part| part != "..") {
-                    parts.pop();
-                } else if !rooted {
-                    if parts.len() == MAX_PATH_COMPONENTS {
-                        return Err(format!(
-                            "path exceeds the {MAX_PATH_COMPONENTS}-component safety limit"
-                        ));
-                    }
-                    parts
-                        .try_reserve(1)
-                        .map_err(|error| format!("not enough memory for clean path: {error}"))?;
-                    parts.push(OsString::from(".."));
-                }
-            }
-            Component::Normal(value) => {
-                if parts.len() == MAX_PATH_COMPONENTS {
-                    return Err(format!(
-                        "path exceeds the {MAX_PATH_COMPONENTS}-component safety limit"
-                    ));
-                }
-                parts
-                    .try_reserve(1)
-                    .map_err(|error| format!("not enough memory for clean path: {error}"))?;
-                parts.push(value.to_os_string());
-            }
-        }
-    }
-    let mut cleaned = PathBuf::new();
-    cleaned
-        .try_reserve(path.as_os_str().as_encoded_bytes().len())
-        .map_err(|error| format!("could not allocate clean path: {error}"))?;
-    if let Some(prefix) = prefix {
-        cleaned.push(prefix);
-    }
-    if rooted {
-        cleaned.push(std::path::MAIN_SEPARATOR_STR);
-    }
-    for part in parts {
-        cleaned.push(part);
-    }
-    if cleaned.as_os_str().is_empty() {
-        cleaned.push(".");
-    }
-    Ok(cleaned)
+    clean_path(path).map_err(|error| error.to_string())
 }
 
 fn relative_native_path(from: &Path, to: &Path) -> Result<PathBuf, String> {

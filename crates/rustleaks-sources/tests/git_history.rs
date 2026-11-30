@@ -598,6 +598,94 @@ fn batches_match_one_process_with_archives_and_rename_warnings() {
     )));
 }
 
+/// The paths and contents of the fragments of `outcome`, sorted by path.
+fn fragments_by_path(outcome: &Outcome) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut fragments = outcome
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Fragment { path, content, .. } => Some((path.clone(), content.clone())),
+            Event::Issue { .. } => None,
+        })
+        .collect::<Vec<_>>();
+    fragments.sort();
+    fragments
+}
+
+/// The rule in the Archives section of `docs/user/configuration.md`: a blob
+/// that Git takes as binary goes to the archive reader when its whole path
+/// contains an archive name, and the reader picks the format from the file
+/// name alone. A blob named like an archive and in its format is opened, the
+/// reader scans every other blob it gets as a plain file with the binary
+/// check, and all other binary blobs are skipped.
+#[test]
+fn binary_blobs_reach_the_archive_reader_by_their_whole_path() {
+    let sandbox = Sandbox::new("binary-blobs");
+    // Git takes a blob with a NUL byte near its start as binary. The value is
+    // built at run time, so no committed line holds it whole.
+    let value = format!("{}={}", "service_value", "SYNTHETIC".repeat(3));
+    let binary_text = format!("settings\0\n{value}\n").into_bytes();
+    let inner_text = format!("{value}\n").into_bytes();
+    let mut history = History::new();
+    let mut parent = Vec::new();
+    for (step, change) in [
+        write(b"notes.txt", lines("T", 2)),
+        // A folder named like an archive: a plain file for the reader.
+        write(b"site.zip/config.dat", &binary_text),
+        // No archive name anywhere in the path: skipped.
+        write(b"config.dat", &binary_text),
+        // An archive name without the format's content: a plain file.
+        write(b"named.zip", &binary_text),
+        // A plain file for the reader that the binary check skips.
+        write(b"site.zip/module.wasm", b"\0asm\x01\0\0\0settings\n"),
+        // An archive name with the format's content: opened.
+        write(
+            b"bundle.tar",
+            synthetic_tar(&[("inner.txt", inner_text.as_slice())]),
+        ),
+        write(b"notes.txt", lines("U", 2)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let time = 1_600_000_000 + i64::try_from(step).unwrap() * 600;
+        let mark = history.commit("main", &parent, time, &format!("step {step}"), &[change]);
+        parent = vec![mark];
+    }
+    let repository = sandbox.import(&history);
+
+    let limits = ArchiveLimits::new(2, 1_000, 1 << 20, 1 << 22, 1 << 22).expect("archive limits");
+    let outcome = assert_splits_match(&sandbox, &repository, Plan::Batches, |source| {
+        source.archives(ArchiveOptions::new(limits))
+    });
+    assert_eq!(outcome.result, Ok(SourceControl::Continue));
+    assert!(
+        outcome
+            .events
+            .iter()
+            .all(|event| matches!(event, Event::Fragment { .. })),
+        "no issue: {:?}",
+        outcome.events
+    );
+    let text = |label: &str| (b"notes.txt".to_vec(), lines(label, 2));
+    assert_eq!(
+        fragments_by_path(&outcome),
+        [
+            (b"bundle.tar!inner.txt".to_vec(), inner_text),
+            (b"named.zip".to_vec(), binary_text.clone()),
+            text("T"),
+            text("U"),
+            (b"site.zip/config.dat".to_vec(), binary_text),
+        ]
+    );
+
+    // With archives off, every binary blob is skipped.
+    let outcome = assert_splits_match(&sandbox, &repository, Plan::Batches, |source| source);
+    assert_eq!(outcome.result, Ok(SourceControl::Continue));
+    assert_eq!(fragments_by_path(&outcome), [text("T"), text("U")]);
+    assert_eq!(fragment_count(&outcome), outcome.events.len());
+}
+
 #[test]
 fn shallow_clones_match_one_process() {
     let sandbox = Sandbox::new("shallow");

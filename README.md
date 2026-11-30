@@ -114,7 +114,6 @@ For people who use the `rustleaks` command:
 For Rust developers who use the library:
 
 - [Using rustleaks-core](docs/user/library.md)
-- [Review records](docs/user/review-records.md)
 
 For Go, Python and Node.js developers who scan from their own programs:
 

@@ -181,7 +181,7 @@ pub struct CompiledRule {
     pub(crate) skip_report: bool,
     /// IDs of the rules whose finding replaces a finding of this rule with
     /// the same file, commit, secret and exact secret range. Set only from
-    /// the reviewed `[[overlaps]]` entries of native rule packs.
+    /// the reviewed `[[overlaps]]` entries of the built-in rule files.
     pub(crate) native_replaced_by: Vec<String>,
 }
 
@@ -237,7 +237,6 @@ impl CompiledRule {
     }
 
     /// Returns the versioned bounded predicate algorithm, when configured.
-    /// The complete descriptor remains part of the native policy's exact identity.
     #[must_use]
     pub fn native_predicate_algorithm(&self) -> Option<&'static str> {
         self.native_predicate

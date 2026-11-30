@@ -5,12 +5,11 @@
 use std::fmt::Write as _;
 use std::sync::OnceLock;
 
-use rustleaks_core::config::{ConfigLoader, RawConfig};
-use rustleaks_core::model::{Finding, FindingRange, Fragment, Location, ScanOptions};
-use rustleaks_core::native::{
-    CONNECTION_RULES_V1, CONNECTION_RULES_V1_SHA256, EXTRA_RULES_V1, NativePolicy,
-    PROVIDER_RULES_V1,
+use rustleaks_core::config::{
+    CONNECTION_RULES_V1, CompiledConfig, ConfigLoader, DEFAULT_CONFIG, EXTRA_RULES_V1,
+    PROVIDER_RULES_V1, RawConfig,
 };
+use rustleaks_core::model::{Finding, FindingRange, Fragment, Location, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
 
 #[allow(dead_code)] // `positives` serves the all-rules precedence test.
@@ -24,6 +23,40 @@ use connection_cases::{
 #[path = "support/rule_scan.rs"]
 mod rule_scan;
 use rule_scan::{exact as range, scan};
+
+/// The default rules followed by the rules of `files`, each a built-in rule
+/// file, in order, taken from the built-in rules. Without `files`, the
+/// default rules alone.
+fn builtin_rules(files: &[&str]) -> CompiledConfig {
+    let default = ConfigLoader::new()
+        .with_default_config(DEFAULT_CONFIG)
+        .load_default()
+        .unwrap();
+    if files.is_empty() {
+        return default;
+    }
+    let mut ids = default.ordered_rule_ids().to_vec();
+    for file in files {
+        let value: toml::Value = toml::from_str(file).unwrap();
+        ids.extend(
+            value["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|rule| rule["id"].as_str().unwrap().to_owned()),
+        );
+    }
+    ConfigLoader::new()
+        .load_default()
+        .unwrap()
+        .select_rules(ids.iter().map(String::as_str))
+        .unwrap()
+}
+
+/// An engine with the rules of [`builtin_rules`].
+fn builtin_engine(files: &[&str]) -> Engine {
+    Engine::builder(builtin_rules(files)).build().unwrap()
+}
 
 const FORMS: [(&str, &str, &str); 4] = [
     ("unquoted", "", ""),
@@ -657,31 +690,22 @@ fn custom_global_rule_and_targeted_allowlists_suppress_connection_findings() {
 }
 
 #[test]
-fn native_policy_adds_only_named_rule_files_and_specific_rules_replace_generic() {
-    let base = NativePolicy::builder().build().unwrap();
-    let connections = NativePolicy::builder()
-        .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)
-        .unwrap()
-        .build()
-        .unwrap();
-    assert!(
-        base.engine()
-            .config()
-            .rule(&format!("{PREFIX}unquoted"))
-            .is_none()
-    );
-    assert!(scan(base.engine(), b"Host=d;Pwd=weak;").is_empty());
-    assert_eq!(scan(connections.engine(), b"Host=d;Pwd=weak;").len(), 1);
+fn only_the_named_rule_files_are_added_and_specific_rules_replace_generic() {
+    let base = builtin_engine(&[]);
+    let connections = builtin_engine(&[CONNECTION_RULES_V1]);
+    assert!(base.config().rule(&format!("{PREFIX}unquoted")).is_none());
+    assert!(scan(&base, b"Host=d;Pwd=weak;").is_empty());
+    assert_eq!(scan(&connections, b"Host=d;Pwd=weak;").len(), 1);
     // An already detected generic occurrence receives specific attribution.
     let input = ["Host=d;Password=", "Q7m2Z9v4L1c8R5s0N6b3X;"].concat();
     let input = input.as_bytes();
-    let without_connections = scan(base.engine(), input);
+    let without_connections = scan(&base, input);
     assert!(
         without_connections
             .iter()
             .any(|finding| finding.rule_id().as_bytes() == b"generic-api-key")
     );
-    let with_connections = scan(connections.engine(), input);
+    let with_connections = scan(&connections, input);
     assert!(
         with_connections
             .iter()
@@ -693,29 +717,22 @@ fn native_policy_adds_only_named_rule_files_and_specific_rules_replace_generic()
             .any(|finding| finding.rule_id().as_bytes() == b"generic-api-key")
     );
     for extra in [false, true] {
-        let providers_policy = if extra {
-            NativePolicy::builder()
-                .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
-                .unwrap()
+        let mut files = if extra {
+            vec![EXTRA_RULES_V1]
         } else {
-            NativePolicy::builder()
+            Vec::new()
         };
-        let providers_policy = providers_policy
-            .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-            .unwrap();
-        let without_connections = providers_policy.clone().build().unwrap();
-        let with_connections = providers_policy
-            .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)
-            .unwrap()
-            .build()
-            .unwrap();
+        files.push(PROVIDER_RULES_V1);
+        let without_connections = builtin_engine(&files);
+        files.push(CONNECTION_RULES_V1);
+        let with_connections = builtin_engine(&files);
         for input in [
             b"mongodb://synthetic:weak@db.example.invalid/".as_slice(),
             b"r8_Q7m2Z9v4L1c8R5s0N6b3XQ7m2Z9v4L1c8R5s0N;".as_slice(),
         ] {
             assert_eq!(
-                scan(with_connections.engine(), input),
-                scan(without_connections.engine(), input)
+                scan(&with_connections, input),
+                scan(&without_connections, input)
             );
         }
     }
@@ -727,15 +744,9 @@ fn native_policy_adds_only_named_rule_files_and_specific_rules_replace_generic()
             .take(37)
             .collect::<String>()
     );
-    let both = NativePolicy::builder()
-        .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-        .unwrap()
-        .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)
-        .unwrap()
-        .build()
-        .unwrap();
+    let both = builtin_engine(&[PROVIDER_RULES_V1, CONNECTION_RULES_V1]);
     let input = format!("Host=d;Pwd={token};");
-    let findings = scan(both.engine(), input.as_bytes());
+    let findings = scan(&both, input.as_bytes());
     assert_eq!(findings.len(), 2);
     for id in [
         "rustleaks.replicate-api-token",
@@ -770,58 +781,6 @@ fn existing_decoding_keeps_raw_spelling_and_marks_ranges_unavailable() {
         result.findings()[0].match_range(),
         FindingRange::Unavailable
     );
-}
-
-#[test]
-fn builtin_identity_names_each_rule_file_order() {
-    let pack = NativePolicy::builder()
-        .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)
-        .unwrap()
-        .build()
-        .unwrap();
-    assert!(
-        pack.identity()
-            .builtin_review_reference()
-            .unwrap()
-            .contains(CONNECTION_RULES_V1_SHA256)
-    );
-    let mut identities = Vec::new();
-    for order in [
-        [0, 1, 2],
-        [0, 2, 1],
-        [1, 0, 2],
-        [1, 2, 0],
-        [2, 0, 1],
-        [2, 1, 0],
-    ] {
-        let packs = [
-            ("rustleaks-extra-v1", EXTRA_RULES_V1),
-            ("rustleaks-providers-v1", PROVIDER_RULES_V1),
-            ("rustleaks-connections-v1", CONNECTION_RULES_V1),
-        ];
-        let mut policy = NativePolicy::builder();
-        for index in order {
-            policy = policy.with_pack(packs[index].0, packs[index].1).unwrap();
-        }
-        let engine = policy.build().unwrap();
-        assert!(engine.identity().builtin_review_reference().is_some());
-        assert!(!identities.contains(engine.identity()));
-        identities.push(engine.identity().clone());
-    }
-    for (name, contents) in [
-        ("custom-connections", CONNECTION_RULES_V1.to_owned()),
-        (
-            "rustleaks-connections-v1",
-            format!("{CONNECTION_RULES_V1}\n"),
-        ),
-    ] {
-        let engine = NativePolicy::builder()
-            .with_pack(name, &contents)
-            .unwrap()
-            .build()
-            .unwrap();
-        assert!(engine.identity().builtin_review_reference().is_none());
-    }
 }
 
 #[test]
@@ -1118,26 +1077,19 @@ fn database_uri_multiple_occurrences_and_provider_overlap_keep_distinct_findings
     );
     let input = format!("postgres://app:{token}@db.invalid/");
     for extra in [false, true] {
-        let mut policy = NativePolicy::builder()
-            .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-            .unwrap();
+        let mut files = vec![PROVIDER_RULES_V1];
         if extra {
-            policy = policy
-                .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
-                .unwrap();
+            files.push(EXTRA_RULES_V1);
         }
-        let before = policy.clone().build().unwrap();
-        let after = policy
-            .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)
-            .unwrap()
-            .build()
-            .unwrap();
+        let before = builtin_engine(&files);
+        files.push(CONNECTION_RULES_V1);
+        let after = builtin_engine(&files);
         assert!(
-            scan(before.engine(), input.as_bytes())
+            scan(&before, input.as_bytes())
                 .iter()
                 .any(|f| f.rule_id().as_bytes() == b"github-pat")
         );
-        let findings = scan(after.engine(), input.as_bytes());
+        let findings = scan(&after, input.as_bytes());
         for id in [
             "github-pat",
             "rustleaks.connection-string.password.database-uri",
@@ -1308,28 +1260,24 @@ fn database_uri_independent_predicates_preserve_printf_case_and_exact_spans() {
 
 #[test]
 fn composed_database_uri_rule_retains_the_default_global_suppression_policy() {
-    let native = NativePolicy::builder()
-        .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)
-        .unwrap()
-        .build()
-        .unwrap();
+    let native = builtin_engine(&[CONNECTION_RULES_V1]);
     // The pack's independent predicates preserve source case. Composition
     // also applies the default global allowlist, whose flag scope
     // makes its formatting-placeholder expression case-insensitive.
-    for secret in ["%B", "%C", "%D", "%P", "%Q", "%S", "%u", "%V"] {
-        let input = format!("mysql://app:{secret}@db.invalid");
-        assert_eq!(scan(isolated(), input.as_bytes()).len(), 1, "{secret}");
-        assert!(
-            scan(native.engine(), input.as_bytes()).is_empty(),
-            "{secret}"
-        );
+    for placeholder in ["%B", "%C", "%D", "%P", "%Q", "%S", "%u", "%V"] {
+        let input = format!("mysql://app:{placeholder}@db.invalid");
+        assert_eq!(scan(isolated(), input.as_bytes()).len(), 1, "{placeholder}");
+        assert!(scan(&native, input.as_bytes()).is_empty(), "{placeholder}");
     }
-    for secret in ["%Z", "%B0"] {
-        let input = format!("mysql://app:{secret}@db.invalid");
-        let findings = scan(native.engine(), input.as_bytes());
-        assert_eq!(findings.len(), 1, "{secret}");
-        assert_eq!(findings[0].secret().as_bytes(), secret.as_bytes());
-        assert_eq!(findings[0].secret_range(), range(12, 12 + secret.len()));
+    for placeholder in ["%Z", "%B0"] {
+        let input = format!("mysql://app:{placeholder}@db.invalid");
+        let findings = scan(&native, input.as_bytes());
+        assert_eq!(findings.len(), 1, "{placeholder}");
+        assert_eq!(findings[0].secret().as_bytes(), placeholder.as_bytes());
+        assert_eq!(
+            findings[0].secret_range(),
+            range(12, 12 + placeholder.len())
+        );
         assert_eq!(findings[0].match_range(), range(0, input.len()));
     }
 }
@@ -1367,11 +1315,7 @@ fn database_uri_detector_and_rejection_predicates_keep_distinct_whitespace() {
 fn libpq_engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        let (config, _) = NativePolicy::builder()
-            .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)
-            .unwrap()
-            .compile()
-            .unwrap();
+        let config = builtin_rules(&[CONNECTION_RULES_V1]);
         Engine::builder(
             config
                 .select_rules([
@@ -1510,24 +1454,16 @@ fn libpq_occurrences_and_global_path_suppression_remain_distinct() {
 
 #[test]
 fn libpq_full_composition_has_explicit_attribution_and_negative_multisets() {
-    let base = NativePolicy::builder().build().unwrap();
-    let composed = NativePolicy::builder()
-        .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
-        .unwrap()
-        .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-        .unwrap()
-        .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)
-        .unwrap()
-        .build()
-        .unwrap();
+    let base = builtin_engine(&[]);
+    let composed = builtin_engine(&[EXTRA_RULES_V1, PROVIDER_RULES_V1, CONNECTION_RULES_V1]);
     let secret = ["Q7v9R2m8K4p6", "T1w3Z5s0N2h4"].concat();
     for (suffix, left, right, start) in [("quoted", "'", "'", 26), ("unquoted", "", "", 25)] {
         let input = format!("host=db.invalid password={left}{secret}{right}");
-        let generic = scan(base.engine(), input.as_bytes());
+        let generic = scan(&base, input.as_bytes());
         assert_eq!(generic.len(), 1);
         assert_eq!(generic[0].rule_id().as_bytes(), b"generic-api-key");
         assert_eq!(generic[0].secret().as_bytes(), secret.as_bytes());
-        let specific = scan(composed.engine(), input.as_bytes());
+        let specific = scan(&composed, input.as_bytes());
         // The generic rule's finding for the same secret is suppressed, so it
         // is not counted.
         assert_eq!(specific.len(), 1);
@@ -1540,7 +1476,7 @@ fn libpq_full_composition_has_explicit_attribution_and_negative_multisets() {
     }
     // Invalid libpq syntax remains eligible for a generic assignment rule.
     let malformed = format!("host=db.invalid password:'{secret}'");
-    let findings = scan(composed.engine(), malformed.as_bytes());
+    let findings = scan(&composed, malformed.as_bytes());
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0].rule_id().as_bytes(), b"generic-api-key");
     assert_eq!(findings[0].secret().as_bytes(), secret.as_bytes());
@@ -1550,7 +1486,7 @@ fn libpq_full_composition_has_explicit_attribution_and_negative_multisets() {
         "host=db.invalid password=''",
         "https://db.invalid/password/Q7v9R2",
     ] {
-        assert!(scan(composed.engine(), input.as_bytes()).is_empty());
+        assert!(scan(&composed, input.as_bytes()).is_empty());
     }
 }
 
@@ -1626,24 +1562,12 @@ fn libpq_explicit_allowlists_keep_targets_and_fragment_context() {
 
 fn default_rules() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| NativePolicy::builder().build().unwrap().engine().clone())
+    ENGINE.get_or_init(|| builtin_engine(&[]))
 }
 
 fn all_rules() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        NativePolicy::builder()
-            .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
-            .unwrap()
-            .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-            .unwrap()
-            .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)
-            .unwrap()
-            .build()
-            .unwrap()
-            .engine()
-            .clone()
-    })
+    ENGINE.get_or_init(|| builtin_engine(&[EXTRA_RULES_V1, PROVIDER_RULES_V1, CONNECTION_RULES_V1]))
 }
 
 /// One expected finding: rule ID, secret and exact secret range, or `None`
@@ -2020,11 +1944,7 @@ const OTHER_SERVICE_URI: &str = "rustleaks.other-service-uri-password";
 fn other_form_engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        let (config, _) = NativePolicy::builder()
-            .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)
-            .unwrap()
-            .compile()
-            .unwrap();
+        let config = builtin_rules(&[CONNECTION_RULES_V1]);
         Engine::builder(config.select_rules(OTHER_FORM_IDS).unwrap())
             .build()
             .unwrap()
@@ -2035,23 +1955,20 @@ fn other_form_engine() -> &'static Engine {
 fn all_rules_without_other_forms() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        let mut value: toml::Value = toml::from_str(CONNECTION_RULES_V1).unwrap();
-        let rules = value["rules"].as_array_mut().unwrap();
-        let count = rules.len();
-        rules.retain(|rule| !OTHER_FORM_IDS.contains(&rule["id"].as_str().unwrap()));
-        assert_eq!(rules.len() + OTHER_FORM_IDS.len(), count);
-        let connections = toml::to_string(&value).unwrap();
-        NativePolicy::builder()
-            .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
-            .unwrap()
-            .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-            .unwrap()
-            .with_pack("rustleaks-connections-v1", &connections)
-            .unwrap()
+        let all = ConfigLoader::new().load_default().unwrap();
+        let kept = all
+            .ordered_rule_ids()
+            .iter()
+            .map(String::as_str)
+            .filter(|id| !OTHER_FORM_IDS.contains(id))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            kept.len() + OTHER_FORM_IDS.len(),
+            all.ordered_rule_ids().len()
+        );
+        Engine::builder(all.select_rules(kept).unwrap())
             .build()
             .unwrap()
-            .engine()
-            .clone()
     })
 }
 

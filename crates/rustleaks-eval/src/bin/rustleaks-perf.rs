@@ -480,9 +480,9 @@ fn default_rules() -> &'static DeclaredRules {
     static RULES: LazyLock<DeclaredRules> = LazyLock::new(|| {
         DeclaredRules::of(&[
             rustleaks_core::config::DEFAULT_CONFIG,
-            rustleaks_core::native::EXTRA_RULES_V1,
-            rustleaks_core::native::PROVIDER_RULES_V1,
-            rustleaks_core::native::CONNECTION_RULES_V1,
+            rustleaks_core::config::EXTRA_RULES_V1,
+            rustleaks_core::config::PROVIDER_RULES_V1,
+            rustleaks_core::config::CONNECTION_RULES_V1,
         ])
     });
     &RULES
@@ -501,9 +501,9 @@ fn default_rule_text() -> &'static [u8] {
     static TEXT: LazyLock<Vec<u8>> = LazyLock::new(|| {
         [
             rustleaks_core::config::DEFAULT_CONFIG,
-            rustleaks_core::native::EXTRA_RULES_V1,
-            rustleaks_core::native::PROVIDER_RULES_V1,
-            rustleaks_core::native::CONNECTION_RULES_V1,
+            rustleaks_core::config::EXTRA_RULES_V1,
+            rustleaks_core::config::PROVIDER_RULES_V1,
+            rustleaks_core::config::CONNECTION_RULES_V1,
         ]
         .concat()
         .into_bytes()
