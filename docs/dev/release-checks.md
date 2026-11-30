@@ -301,10 +301,14 @@ credential, it requires that:
   and the attestation of `SHA256SUMS` names `bindings.yml`, the candidate,
   `refs/heads/main` and a hosted runner, as `release.yml` requires.
 
-The first job of each workflow checks the candidate, the dry run and the
-release with the local action `.github/actions/check-release`, and every
-other job needs that job. The release dry run and `release.yml` use the same
-action for the candidate.
+Every job of these workflows, of `release.yml` and of the release dry run
+starts with an inline check, before any checkout or local action, that the
+run started on `main` and that the candidate is the run's own commit. So
+the code that a job checks out and runs is the code of the workflow that
+was dispatched. The first job then checks the candidate, the dry run and
+the release with the local action `.github/actions/check-release`, and
+every other job needs that job. A job that holds a credential and follows
+that job checks the release again before it checks out any code.
 
 Each job that holds a credential runs in the protected `release`
 environment, so it waits for its own approval. A publish job that follows a

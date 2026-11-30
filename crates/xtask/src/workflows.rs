@@ -320,6 +320,18 @@ const CHECK_RELEASE_LINES: [&str; 12] = [
     "test \"$(jq -r '.object.sha' <<<\"${ref_json}\")\" = \"${CANDIDATE}\"",
 ];
 
+/// The first step of every job of a release workflow with a candidate
+/// input, before any checkout or local action: the candidate is the commit
+/// of this run, on `main`, so the code that the job checks out and runs is
+/// the code of the workflow itself.
+const INLINE_CANDIDATE_CHECK: [&str; 5] = [
+    "CANDIDATE: ${{ inputs.candidate }}",
+    "TRIGGER_COMMIT: ${{ github.sha }}",
+    "TRIGGER_REF: ${{ github.ref }}",
+    "test \"${TRIGGER_REF}\" = refs/heads/main",
+    "test \"${CANDIDATE}\" = \"${TRIGGER_COMMIT}\"",
+];
+
 /// The binding publish workflows, whose gate also requires the published
 /// GitHub release of the candidate.
 const RELEASED: [&str; 3] = ["publish-go.yml", "publish-node.yml", "publish-python.yml"];
@@ -1101,6 +1113,9 @@ fn validate_gate(
         .ok_or_else(|| format!("the workflow has no gate job {gate}"))?;
     let inputs = top_level_block(source, "on")?.join("\n");
     if inputs.contains("\n      candidate:") {
+        for job in jobs {
+            validate_inline_candidate_check(job)?;
+        }
         let step = job
             .steps()
             .into_iter()
@@ -1154,6 +1169,37 @@ fn validate_gate(
         }
     }
     Ok(())
+}
+
+/// Requires the first step of `job` to be [`INLINE_CANDIDATE_CHECK`], a
+/// script with no action. A job that calls a workflow has no steps.
+fn validate_inline_candidate_check(job: &Job<'_>) -> Result<(), String> {
+    // The first list item of `steps:`, named or not.
+    let Some(steps) = job.text.find("\n    steps:\n") else {
+        return Ok(());
+    };
+    let Some(first) = job.text[steps + 1..]
+        .find("\n      - ")
+        .map(|offset| steps + 1 + offset)
+    else {
+        return Ok(());
+    };
+    let step = job.steps().into_iter().next();
+    let checks = step.as_ref().is_some_and(|step| {
+        job.text[first + 1..].starts_with(step.text)
+            && !step.text.contains("uses:")
+            && INLINE_CANDIDATE_CHECK
+                .iter()
+                .all(|needle| step.text.contains(needle))
+    });
+    if checks {
+        Ok(())
+    } else {
+        Err(format!(
+            "the first step of job {} must check, with no action, that the candidate is this run's commit on main: {INLINE_CANDIDATE_CHECK:?}",
+            job.name
+        ))
+    }
 }
 
 /// Checks the release candidate action: every check of
@@ -1264,10 +1310,15 @@ fn validate_publish_job(policy: &Policy, source: &str, rules: &PublishJob) -> Re
             ));
         }
     } else {
+        // Before the credential, and before any checked out code runs.
+        let checkout = job
+            .text
+            .find("uses: actions/checkout@")
+            .unwrap_or(first_use);
         for needle in RELEASE_RECHECK {
-            if !job.text[..first_use].contains(needle) {
+            if !job.text[..first_use.min(checkout)].contains(needle) {
                 return Err(format!(
-                    "{context} must check the release again before it uses its credential: {needle:?}"
+                    "{context} must check the release again before it checks out code or uses its credential: {needle:?}"
                 ));
             }
         }
@@ -2095,8 +2146,8 @@ mod tests {
         );
         rejects(
             "publish-go.yml",
-            "    steps:\n      - name: Check out the candidate",
-            "    env:\n      KEY: ${{ secrets.PACKAGING_APP_PRIVATE_KEY }}\n    steps:\n      - name: Check out the candidate",
+            "    steps:\n      # Before any checkout",
+            "    env:\n      KEY: ${{ secrets.PACKAGING_APP_PRIVATE_KEY }}\n    steps:\n      # Before any checkout",
             "only the App token step",
         );
     }
@@ -2199,6 +2250,55 @@ mod tests {
         let weakened =
             action.replacen("        test \"${TRIGGER_REF}\" = refs/heads/main\n", "", 1);
         assert!(super::validate_check_release(&weakened).is_err());
+    }
+
+    #[test]
+    fn release_jobs_check_the_candidate_before_any_code() {
+        let check = "      - name: Require the candidate to be this run's commit on main\n";
+        rejects(
+            "publish-python.yml",
+            check,
+            "      - name: Check nothing\n        run: true\n      - name: Still a check\n",
+            "must check, with no action, that the candidate is this run's commit",
+        );
+        rejects(
+            "release-dry-run.yml",
+            "          test \"${CANDIDATE}\" = \"${TRIGGER_COMMIT}\"\n",
+            "\n",
+            "must check, with no action",
+        );
+        // A step without a name before the check.
+        rejects(
+            "publish-go.yml",
+            "    steps:\n      # Before any checkout",
+            "    steps:\n      - uses: ./.github/actions/check-release\n      # Before any checkout",
+            "must check, with no action",
+        );
+    }
+
+    #[test]
+    fn npm_publish_jobs_check_the_release_before_their_checkout() {
+        let mut workflows = repository();
+        let source = workflows.get_mut("publish-node.yml").unwrap();
+        let recheck_start = source
+            .find("      # The release checks of the check job again")
+            .unwrap();
+        let recheck_end = source[recheck_start..]
+            .find("      - name: Download and check the dry run tarballs")
+            .unwrap()
+            + recheck_start;
+        let recheck = source[recheck_start..recheck_end].to_owned();
+        source.replace_range(recheck_start..recheck_end, "");
+        let checkout = source
+            .find("      # Only the dist-tag script of the candidate")
+            .unwrap();
+        let publish = source[checkout..]
+            .find("      # npm trusted publishing")
+            .unwrap()
+            + checkout;
+        source.insert_str(publish, &recheck);
+        let error = validate_workflows(&workflows).unwrap_err();
+        assert!(error.contains("before it checks out code"), "{error}");
     }
 
     #[test]

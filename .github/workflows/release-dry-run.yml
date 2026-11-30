@@ -30,6 +30,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,6 +69,19 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -133,6 +159,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -162,6 +201,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -190,6 +242,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -214,6 +279,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -237,6 +315,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -297,6 +388,19 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -502,6 +606,19 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -617,6 +734,19 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -770,6 +900,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Require every non-publishing boundary
         env:
           CANDIDATE: ${{ needs.candidate.result }}

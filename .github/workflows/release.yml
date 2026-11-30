@@ -52,6 +52,19 @@ jobs:
         x86_64-pc-windows-msvc
         aarch64-pc-windows-msvc
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -326,6 +339,19 @@ jobs:
       RELEASE_TARGET: ${{ matrix.target }}
       EXPECTED_ARCHITECTURE: ${{ matrix.architecture }}
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the verified candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

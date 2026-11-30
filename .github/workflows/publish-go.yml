@@ -41,6 +41,19 @@ jobs:
     outputs:
       head: ${{ steps.remote.outputs.head }}
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Check out the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -114,6 +127,19 @@ jobs:
     # It checks out no Rustleaks code and runs no setup action or Cargo, so
     # no build code shares the runner with the App key or token.
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       # The release checks of the check job again, after the approval and on
       # a rerun.
       - name: Require the GitHub release of this commit again
@@ -226,6 +252,19 @@ jobs:
       actions: read
       contents: read
     steps:
+      # Before any checkout or local action: the candidate is this run's
+      # commit on main, so the code that the job checks out and runs is the
+      # code of this workflow.
+      - name: Require the candidate to be this run's commit on main
+        shell: bash
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          TRIGGER_COMMIT: ${{ github.sha }}
+          TRIGGER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "${TRIGGER_REF}" = refs/heads/main
+          test "${CANDIDATE}" = "${TRIGGER_COMMIT}"
       - name: Compare the checksum database with the dry run hashes
         env:
           CANDIDATE: ${{ inputs.candidate }}
