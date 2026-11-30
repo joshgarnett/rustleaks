@@ -12,6 +12,7 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# The case modules of all rule files, for rule_precedence_test.
 filegroup(
     name = "rule_file_case_support",
     srcs = [
@@ -105,11 +106,14 @@ _PLAIN_TESTS = [
     "scan_semantics",
 ]
 
-# Tests that include the rule file case modules.
-_RULE_FILE_TESTS = [
-    "connection_rules",
-    "native_rules",
-]
+# Tests of one rule file, each with only the case module of its rule file.
+_RULE_FILE_TESTS = {
+    "connection_rules": [
+        "tests/support/connection_cases.rs",
+        ":rule_scan_support",
+    ],
+    "native_rules": ["tests/support/extra_rule_cases.rs"],
+}
 
 # Tests that include only the shared rule scan module.
 _RULE_SCAN_TESTS = [
@@ -145,12 +149,9 @@ _CORPUS_TESTS = [
         name = test + "_test",
         src = "tests/" + test + ".rs",
         deps = [":rustleaks_core"],
-        srcs = [
-            ":rule_file_case_support",
-            ":rule_scan_support",
-        ],
+        srcs = support,
     )
-    for test in _RULE_FILE_TESTS
+    for test, support in _RULE_FILE_TESTS.items()
 ]
 
 [
@@ -206,7 +207,7 @@ test_suite(
     name = "all_tests",
     tests = [
         ":" + test + "_test"
-        for test in _PLAIN_TESTS + _RULE_FILE_TESTS + _RULE_SCAN_TESTS + _TESTDATA_TESTS + _CORPUS_TESTS
+        for test in _PLAIN_TESTS + list(_RULE_FILE_TESTS) + _RULE_SCAN_TESTS + _TESTDATA_TESTS + _CORPUS_TESTS
     ] + [
         ":guides_doc_test",
         ":rule_files_format_test",
