@@ -769,6 +769,10 @@ pub struct RequiredFinding {
     line: ByteText,
     match_text: ByteText,
     secret: ByteText,
+    // Whether the engine found it in decoded text. Its line then holds the
+    // secret in encoded form, as the line of a finding with a `decoded:`
+    // tag does.
+    decoded: bool,
 }
 
 impl fmt::Debug for RequiredFinding {
@@ -782,6 +786,7 @@ impl fmt::Debug for RequiredFinding {
             .field("line_len", &self.line.len())
             .field("match_len", &self.match_text.len())
             .field("secret_len", &self.secret.len())
+            .field("decoded", &self.decoded)
             .finish()
     }
 }
@@ -793,17 +798,26 @@ impl RequiredFinding {
         RequiredFindingBuilder::default()
     }
 
+    /// Returns the secret masked as [`Self::redacted`] masks it, without
+    /// copying the match or the line.
+    #[must_use]
+    pub fn redacted_secret(&self, percent: usize) -> ByteText {
+        redacted_secret(self.secret.as_bytes(), percent).into()
+    }
+
     /// Returns a copy with its secret masked as [`Finding::redacted`] masks
     /// the primary secret. Values at or above 100 replace the secret with
     /// `REDACTED`. The secret is also replaced in the match and the line.
+    /// The whole line of a required finding that the engine found in decoded
+    /// text is replaced, since it holds the secret in encoded form.
     #[must_use]
     pub fn redacted(mut self, percent: usize) -> Self {
-        let replacement = if percent >= 100 {
-            b"REDACTED".to_vec()
+        let replacement = redacted_secret(self.secret.as_bytes(), percent);
+        self.line = if self.decoded {
+            replacement.clone().into()
         } else {
-            mask_secret(self.secret.as_bytes(), percent)
+            replace_all_bytes(self.line.as_bytes(), self.secret.as_bytes(), &replacement)
         };
-        self.line = replace_all_bytes(self.line.as_bytes(), self.secret.as_bytes(), &replacement);
         self.match_text = replace_all_bytes(
             self.match_text.as_bytes(),
             self.secret.as_bytes(),
@@ -864,6 +878,7 @@ impl RequiredFinding {
             line: finding.line.clone_shared(),
             match_text: finding.match_text.clone(),
             secret: finding.secret.clone(),
+            decoded: has_decoded_tag(&finding.tags),
         }
     }
 }
@@ -983,6 +998,7 @@ impl RequiredFindingBuilder {
             line: self.line,
             match_text: self.match_text,
             secret: self.secret,
+            decoded: false,
         })
     }
 }
@@ -1252,19 +1268,11 @@ impl Finding {
     /// Required findings are left unchanged.
     #[must_use]
     pub fn redacted(mut self, percent: usize) -> Self {
-        let replacement = if percent >= 100 {
-            b"REDACTED".to_vec()
-        } else {
-            mask_secret(self.secret.as_bytes(), percent)
-        };
+        let replacement = redacted_secret(self.secret.as_bytes(), percent);
         // The line of a decoded finding holds the secret in encoded form, so
         // replacing the decoded bytes would leave it there. The whole line
         // is replaced instead.
-        let decoded = self
-            .tags
-            .iter()
-            .any(|tag| tag.as_bytes().starts_with(b"decoded:"));
-        self.line = if !decoded {
+        self.line = if !has_decoded_tag(&self.tags) {
             replace_all_bytes(self.line.as_bytes(), self.secret.as_bytes(), &replacement)
         } else {
             replacement.clone().into()
@@ -1375,6 +1383,23 @@ fn remove_detected_secrets(value: &mut ByteText, secrets: &[Vec<u8>]) {
         }
     }
     *value = output.into();
+}
+
+/// Whether `tags` hold a `decoded:` tag, which the engine gives a finding
+/// in decoded text.
+fn has_decoded_tag(tags: &[ByteText]) -> bool {
+    tags.iter()
+        .any(|tag| tag.as_bytes().starts_with(b"decoded:"))
+}
+
+/// The replacement of `secret` at `percent`: `REDACTED` at 100 and above,
+/// else the masked secret.
+fn redacted_secret(secret: &[u8], percent: usize) -> Vec<u8> {
+    if percent >= 100 {
+        b"REDACTED".to_vec()
+    } else {
+        mask_secret(secret, percent)
+    }
 }
 
 fn mask_secret(secret: &[u8], percent: usize) -> Vec<u8> {

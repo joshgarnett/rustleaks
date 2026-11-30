@@ -107,8 +107,10 @@ Check these changes before you upgrade:
   the limit.
 - `RequiredFinding::redacted` in `rustleaks-core` masks the secret of a
   required finding as `Finding::redacted` masks the primary secret, also in
-  its match and line. `Finding::redacted` still leaves required findings
-  unchanged.
+  its match and line. For a required finding from decoded text, it replaces
+  the whole line, which holds the secret in encoded form.
+  `RequiredFinding::redacted_secret` returns only the masked secret.
+  `Finding::redacted` still leaves required findings unchanged.
 - `config::MAX_CONFIG_FILE_BYTES` in `rustleaks-core` is the 16 MiB size
   limit of `FileSystemResolver`, for a caller that reads configuration
   files itself. The CLI uses it.

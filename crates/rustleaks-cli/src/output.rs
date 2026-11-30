@@ -303,8 +303,8 @@ fn normalize_format(value: &str) -> String {
 
 /// Prints each finding for `--verbose`. A `redact` percent above zero also
 /// masks the helper values on `Required:` lines, with
-/// `RequiredFinding::redacted`. `Finding::redacted` masks only the primary
-/// secret of a finding.
+/// `RequiredFinding::redacted_secret`. `Finding::redacted` masks only the
+/// primary secret of a finding.
 pub(crate) fn verbose(
     writer: &mut dyn Write,
     findings: &[Finding],
@@ -371,8 +371,8 @@ fn required(writer: &mut dyn Write, finding: &Finding, redact: usize) -> io::Res
     for (index, value) in finding.required_findings().iter().enumerate() {
         let masked;
         let secret = if redact > 0 {
-            masked = value.clone().redacted(redact);
-            masked.secret().as_bytes()
+            masked = value.redacted_secret(redact);
+            masked.as_bytes()
         } else {
             value.secret().as_bytes()
         };

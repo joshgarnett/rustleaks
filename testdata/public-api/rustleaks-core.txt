@@ -442,6 +442,7 @@ pub const fn rustleaks_core::model::RequiredFinding::location(&self) -> rustleak
 pub const fn rustleaks_core::model::RequiredFinding::match_range(&self) -> rustleaks_core::model::FindingRange
 pub const fn rustleaks_core::model::RequiredFinding::match_text(&self) -> &rustleaks_core::model::ByteText
 pub fn rustleaks_core::model::RequiredFinding::redacted(self, usize) -> Self
+pub fn rustleaks_core::model::RequiredFinding::redacted_secret(&self, usize) -> rustleaks_core::model::ByteText
 pub const fn rustleaks_core::model::RequiredFinding::rule_id(&self) -> &rustleaks_core::model::ByteText
 pub const fn rustleaks_core::model::RequiredFinding::secret(&self) -> &rustleaks_core::model::ByteText
 pub const fn rustleaks_core::model::RequiredFinding::secret_range(&self) -> rustleaks_core::model::FindingRange

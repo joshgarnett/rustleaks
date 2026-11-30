@@ -767,3 +767,74 @@ fn required_findings_are_masked_like_the_primary_secret() {
         assert_eq!(redacted.location(), location);
     }
 }
+
+/// A required finding from a decoded pass has the line of the encoded text,
+/// which holds its secret only in encoded form. Masking replaces that whole
+/// line, as `Finding::redacted` does for a finding with a `decoded:` tag.
+#[test]
+fn required_findings_from_decoded_text_mask_the_whole_line() {
+    use base64::Engine as _;
+
+    let config = ConfigLoader::new()
+        .load_toml(
+            r#"
+[[rules]]
+id = "primary"
+regex = '''password=([A-Za-z0-9]{9})'''
+secretGroup = 1
+[[rules.required]]
+id = "helper"
+[[rules]]
+id = "helper"
+regex = '''client=([a-z0-9]{14})'''
+secretGroup = 1
+skipReport = true
+"#,
+        )
+        .unwrap();
+    let engine = Engine::builder(config).build().unwrap();
+    let helper = ["helper", "client", "42"].concat();
+    let decoded = format!("client={helper} password={}", "Primary9Z");
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&decoded);
+    let line = format!("value: {encoded}");
+    let outcome = engine.scan_fragment(
+        &Fragment::new(line.as_bytes()),
+        &ScanOptions::builder().max_decode_depth(1).build(),
+    );
+    assert!(outcome.is_complete());
+    assert_eq!(outcome.findings().len(), 1);
+    let finding = &outcome.findings()[0];
+    assert!(
+        finding
+            .tags()
+            .iter()
+            .any(|tag| tag.as_bytes() == b"decoded:base64")
+    );
+    let required = finding.required_findings()[0].clone();
+    assert_eq!(required.secret().as_bytes(), helper.as_bytes());
+    assert_eq!(required.line().as_bytes(), line.as_bytes());
+
+    for (percent, expected) in [(50, "helperc..."), (100, "REDACTED")] {
+        assert_eq!(
+            required.redacted_secret(percent).as_bytes(),
+            expected.as_bytes()
+        );
+        let redacted = required.clone().redacted(percent);
+        assert_eq!(redacted.secret().as_bytes(), expected.as_bytes());
+        assert_eq!(redacted.line().as_bytes(), expected.as_bytes());
+        // The primary finding masks its own line the same way.
+        assert_eq!(
+            finding.clone().redacted(percent).line().as_bytes(),
+            finding.clone().redacted(percent).secret().as_bytes()
+        );
+    }
+
+    // The same input without encoding keeps the line and masks the secret
+    // in it.
+    let plain = engine.scan_fragment(&Fragment::new(decoded.as_bytes()), &ScanOptions::default());
+    let required = plain.findings()[0].required_findings()[0].clone();
+    assert_eq!(
+        required.redacted(50).line().as_bytes(),
+        b"client=helperc... password=Primary9Z"
+    );
+}

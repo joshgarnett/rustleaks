@@ -304,7 +304,9 @@ scanned bytes. Do not guess a range that is `Unavailable`.
 
 Findings keep secret bytes in memory and are not cleared when dropped. Their
 `Debug` output leaves the contents out. `Finding::redacted(percent)` masks the
-main secret only. It does not change `required_findings()`.
+main secret only. It does not change `required_findings()`; mask each of them
+with `RequiredFinding::redacted(percent)`, which follows the same rule, or
+take only its masked secret with `RequiredFinding::redacted_secret(percent)`.
 `Finding::without_detected_secrets()` removes every detected secret,
 including the values of required findings. `Finding` also implements
 `serde::Serialize` with the JSON report field names. That output includes the
