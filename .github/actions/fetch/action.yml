@@ -34,6 +34,6 @@ runs:
         STARTUP: ${{ inputs.startup }}
       run: |
         set -euo pipefail
-        read -ra arguments <<<"${ARGUMENTS}"
-        read -ra startup <<<"${STARTUP}"
-        bash "${RETRY}" bazelisk ${startup[@]+"${startup[@]}"} build --nobuild "${arguments[@]}"
+        read -ra bazel_arguments <<<"${ARGUMENTS}"
+        read -ra startup_options <<<"${STARTUP}"
+        bash "${RETRY}" bazelisk ${startup_options[@]+"${startup_options[@]}"} build --nobuild "${bazel_arguments[@]}"

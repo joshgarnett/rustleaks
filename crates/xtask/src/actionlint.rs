@@ -1,6 +1,7 @@
 //! `cargo xtask actionlint`: checks the workflows with the pinned
 //! actionlint, which runs the pinned ShellCheck on their `run:` blocks, and
-//! checks the shell scripts with the same ShellCheck.
+//! checks the shell scripts and the bash `run:` blocks of the local actions
+//! with the same ShellCheck. actionlint does not read local actions.
 //!
 //! Both tools are downloaded from their GitHub releases into
 //! `target/xtask-tools/` and run only after their SHA-256 matches the table
@@ -159,17 +160,211 @@ pub(crate) fn run(root: &Path) -> Result<(), String> {
         .args(&scripts)
         .status()
         .map_err(|error| format!("cannot run {}: {error}", shellcheck.display()))?;
-    match (workflows.success(), shell.success()) {
-        (true, true) => {
-            println!(
-                "actionlint {ACTIONLINT_VERSION} and ShellCheck {SHELLCHECK_VERSION} found no problem in the workflows and {} shell scripts",
-                scripts.len()
-            );
-            Ok(())
-        }
-        (false, _) => Err("actionlint found problems in the workflows".into()),
-        (true, false) => Err("ShellCheck found problems in the shell scripts".into()),
+    let action_scripts = write_action_scripts(root, &tools.join("action-scripts"))?;
+    let actions = Command::new(&shellcheck)
+        .current_dir(root)
+        .args(ACTION_SHELLCHECK_ARGUMENTS)
+        .args(&action_scripts)
+        .status()
+        .map_err(|error| format!("cannot run {}: {error}", shellcheck.display()))?;
+    if !workflows.success() {
+        return Err("actionlint found problems in the workflows".into());
     }
+    if !shell.success() {
+        return Err("ShellCheck found problems in the shell scripts".into());
+    }
+    if !actions.success() {
+        return Err(format!(
+            "ShellCheck found problems in the run: blocks of the local actions; each file in {} is named after its action and the line of its run: key",
+            tools.join("action-scripts").display()
+        ));
+    }
+    println!(
+        "actionlint {ACTIONLINT_VERSION} and ShellCheck {SHELLCHECK_VERSION} found no problem in the workflows, {} shell scripts and {} bash steps of the local actions",
+        scripts.len(),
+        action_scripts.len()
+    );
+    Ok(())
+}
+
+/// The local actions, whose bash steps ShellCheck checks.
+const ACTIONS: &str = ".github/actions";
+
+/// The options with which actionlint runs ShellCheck on a `run:` block: no
+/// rc file, bash, and without the checks that a workflow expression or an
+/// `env:` variable of the step sets off.
+const ACTION_SHELLCHECK_ARGUMENTS: &[&str] = &[
+    "--norc",
+    "--shell=bash",
+    "--exclude=SC1091,SC2050,SC2154,SC2157,SC2194",
+];
+
+/// A `run:` block of a local action step that runs in bash.
+#[derive(Debug, PartialEq, Eq)]
+struct ActionScript {
+    /// The 1-based line of its `run:` key.
+    line: usize,
+    /// The script, with each `${{ ... }}` expression replaced by as many
+    /// underscores, as actionlint does.
+    script: String,
+}
+
+/// Writes the bash `run:` blocks of every local action into `directory`,
+/// one file each, named after the action folder and the line of the `run:`
+/// key, and returns their paths.
+fn write_action_scripts(root: &Path, directory: &Path) -> Result<Vec<PathBuf>, String> {
+    if directory.exists() {
+        fs::remove_dir_all(directory)
+            .map_err(|error| format!("cannot remove {}: {error}", directory.display()))?;
+    }
+    fs::create_dir_all(directory)
+        .map_err(|error| format!("cannot create {}: {error}", directory.display()))?;
+    let actions = root.join(ACTIONS);
+    let mut folders = fs::read_dir(&actions)
+        .map_err(|error| format!("cannot read {}: {error}", actions.display()))?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("cannot read {}: {error}", actions.display()))?;
+    folders.sort();
+    let mut written = Vec::new();
+    for folder in folders {
+        let Some(name) = folder.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        for file in ["action.yml", "action.yaml"] {
+            let path = folder.join(file);
+            if !path.is_file() {
+                continue;
+            }
+            let source = fs::read_to_string(&path)
+                .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+            for script in
+                action_scripts(&source).map_err(|error| format!("{}: {error}", path.display()))?
+            {
+                let output = directory.join(format!("{name}-{file}-line-{}.sh", script.line));
+                fs::write(&output, &script.script)
+                    .map_err(|error| format!("cannot write {}: {error}", output.display()))?;
+                written.push(output);
+            }
+        }
+    }
+    if written.is_empty() {
+        return Err(format!("{ACTIONS} holds no bash step"));
+    }
+    Ok(written)
+}
+
+/// The number of leading spaces of `line`.
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+/// The key and value of `line` when it holds a mapping key at column
+/// `column`, either alone or as the first key of a sequence item.
+fn key_at(line: &str, column: usize) -> Option<(&str, &str)> {
+    let rest = if indent(line) == column {
+        line.trim_start()
+    } else if column >= 2 && indent(line) == column - 2 {
+        line.trim_start().strip_prefix("- ")?
+    } else {
+        return None;
+    };
+    let (key, value) = rest.split_once(':')?;
+    (!key.is_empty()
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'))
+    .then_some((key, value.trim()))
+}
+
+/// Finds the `run:` blocks of the steps of a composite action whose
+/// `shell:` is `bash`. Only the YAML forms that the local actions use are
+/// read: block mappings, and `run:` as a literal block (`|`) or a plain
+/// one-line value.
+fn action_scripts(source: &str) -> Result<Vec<ActionScript>, String> {
+    let lines = source.lines().collect::<Vec<_>>();
+    let mut scripts = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let column = if line.trim_start().starts_with("- ") {
+            indent(line) + 2
+        } else {
+            indent(line)
+        };
+        let Some(("run", value)) = key_at(line, column) else {
+            continue;
+        };
+        let (body, end) = if let Some(style) = value.strip_prefix('|') {
+            if !matches!(style, "" | "-" | "+") {
+                return Err(format!("line {}: run: {value} is not read", index + 1));
+            }
+            let mut end = index + 1;
+            while end < lines.len() && (lines[end].trim().is_empty() || indent(lines[end]) > column)
+            {
+                end += 1;
+            }
+            let block = &lines[index + 1..end];
+            let margin = block
+                .iter()
+                .filter(|line| !line.trim().is_empty())
+                .map(|line| indent(line))
+                .min()
+                .unwrap_or(0);
+            let text = block
+                .iter()
+                .map(|line| line.get(margin..).unwrap_or(""))
+                .collect::<Vec<_>>()
+                .join("\n");
+            (format!("{}\n", text.trim_end()), end)
+        } else if value.starts_with('>') {
+            return Err(format!(
+                "line {}: a folded run: block is not read",
+                index + 1
+            ));
+        } else {
+            (format!("{value}\n"), index + 1)
+        };
+        // The step's keys sit at `column`, from its `- ` line to the line
+        // before the next item or a line left of the step.
+        let mut start = index;
+        while start > 0
+            && !(indent(lines[start]) + 2 == column && lines[start].trim_start().starts_with("- "))
+        {
+            start -= 1;
+        }
+        let mut stop = end;
+        while stop < lines.len() && (lines[stop].trim().is_empty() || indent(lines[stop]) >= column)
+        {
+            stop += 1;
+        }
+        let shell = lines[start..stop]
+            .iter()
+            .filter_map(|line| key_at(line, column))
+            .find_map(|(key, value)| (key == "shell").then_some(value));
+        if shell == Some("bash") {
+            scripts.push(ActionScript {
+                line: index + 1,
+                script: without_expressions(&body),
+            });
+        }
+    }
+    Ok(scripts)
+}
+
+/// Replaces each `${{ ... }}` expression with as many underscores, so that
+/// ShellCheck sees a word of the same length.
+fn without_expressions(script: &str) -> String {
+    let mut output = String::with_capacity(script.len());
+    let mut rest = script;
+    while let Some(start) = rest.find("${{") {
+        let Some(length) = rest[start..].find("}}").map(|end| end + 2) else {
+            break;
+        };
+        output.push_str(&rest[..start]);
+        output.push_str(&"_".repeat(length));
+        rest = &rest[start + length..];
+    }
+    output.push_str(rest);
+    output
 }
 
 /// The asset of `assets` for the host.
@@ -280,8 +475,82 @@ fn shell_scripts(root: &Path, directory: &Path, scripts: &mut Vec<String>) -> Re
 #[cfg(test)]
 mod tests {
     use super::{
-        ACTIONLINT_ASSETS, ACTIONLINT_VERSION, SHELLCHECK_ASSETS, SHELLCHECK_VERSION, host_asset,
+        ACTIONLINT_ASSETS, ACTIONLINT_VERSION, ACTIONS, ActionScript, SHELLCHECK_ASSETS,
+        SHELLCHECK_VERSION, action_scripts, host_asset,
     };
+
+    #[test]
+    fn action_scripts_are_the_bash_run_blocks_of_each_step() {
+        let source = "\
+runs:
+  using: composite
+  steps:
+    - name: One
+      shell: bash
+      env:
+        VALUE: ${{ inputs.value }}
+      run: |
+        set -euo pipefail
+
+        echo \"${VALUE}\" ${{ github.sha }}
+    - name: Two
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        Write-Output one
+    - run: echo two
+      shell: bash
+    - shell: bash
+      run: |-
+          indented
+            more
+";
+        assert_eq!(
+            action_scripts(source).unwrap(),
+            [
+                ActionScript {
+                    line: 8,
+                    script: format!(
+                        "set -euo pipefail\n\necho \"${{VALUE}}\" {}\n",
+                        "_".repeat("${{ github.sha }}".len())
+                    ),
+                },
+                ActionScript {
+                    line: 17,
+                    script: "echo two\n".into(),
+                },
+                ActionScript {
+                    line: 20,
+                    script: "indented\n  more\n".into(),
+                },
+            ]
+        );
+        for unread in [
+            "      run: >\n        echo\n",
+            "      run: |2\n        echo\n",
+        ] {
+            let source = format!("    - shell: bash\n{unread}");
+            assert!(action_scripts(&source).is_err(), "{unread}");
+        }
+    }
+
+    #[test]
+    fn every_local_action_bash_step_is_checked() {
+        let root = crate::workspace_root().unwrap();
+        let mut steps = 0;
+        let mut found = 0;
+        for name in ["check-release", "fetch", "setup"] {
+            let source =
+                std::fs::read_to_string(root.join(ACTIONS).join(name).join("action.yml")).unwrap();
+            steps += source
+                .lines()
+                .filter(|line| line.trim() == "shell: bash")
+                .count();
+            found += action_scripts(&source).unwrap().len();
+        }
+        assert!(steps >= 12, "{steps} bash steps");
+        assert_eq!(found, steps);
+    }
 
     #[test]
     fn every_host_has_one_asset_of_each_pinned_release() {
