@@ -15,9 +15,12 @@
 #   field;
 # - for the .rpm: the name, version, release and architecture of
 #   `rpm-identity`; no scriptlets, scriptlet programs, triggers or file
-#   triggers; no relation other than its own `Provides` and the `Requires`
-#   that rpmbuild adds; no file capabilities; and no file flag other than
-#   documentation and license;
+#   triggers, by `rpm --scripts` and the like and also by header tag
+#   number, because rpm 4.14 does not know the tags of later rpm versions,
+#   such as `%preuntrans`; no Conflicts, Obsoletes, Recommends, Suggests,
+#   Supplements or Enhances, and no `Provides` other than its own (the
+#   `Requires` that rpmbuild writes are not checked); no file capabilities;
+#   and no file flag other than documentation and license;
 # - exactly the files and documentation directories of `entries`, with
 #   their modes, owned by root, and no other entry except the directories of
 #   `ancestors`.
@@ -107,8 +110,58 @@ check_deb() {
   dpkg -r rustleaks
 }
 
+# Requires that the main header of the package holds no tag that runs code,
+# by number, with the Python of AlmaLinux 8.
+check_rpm_tags() {
+  /usr/libexec/platform-python -I - "${package}" <<'PYTHON'
+import struct
+import sys
+
+# The RPM header tags that run code at install, erase, verify or
+# transaction time, from rpmtag.h: scripts, their interpreters (*PROG),
+# triggers and file triggers, by number.
+SCRIPT_TAGS = {
+    1023, 1024, 1025, 1026,  # PREIN, POSTIN, PREUN, POSTUN
+    1065, 1066, 1079,  # TRIGGERSCRIPTS, TRIGGERNAME, VERIFYSCRIPT
+    1085, 1086, 1087, 1088,  # PREINPROG, POSTINPROG, PREUNPROG, POSTUNPROG
+    1091, 1092,  # VERIFYSCRIPTPROG, TRIGGERSCRIPTPROG
+    1151, 1152, 1153, 1154,  # PRETRANS, POSTTRANS and their PROG tags
+    5066, 5067, 5069,  # FILETRIGGERSCRIPTS, FILETRIGGERSCRIPTPROG, FILETRIGGERNAME
+    5076, 5077, 5079,  # the same for transaction file triggers
+    5104, 5105, 5106, 5107,  # PREUNTRANS, POSTUNTRANS and their PROG tags
+}
+
+with open(sys.argv[1], "rb") as package:
+    data = package.read()
+if data[:4] != b"\xed\xab\xee\xdb":
+    sys.exit("not an RPM package")
+
+
+def header(offset):
+    """The tag numbers of the header at offset, and the offset after it."""
+    if data[offset:offset + 4] != b"\x8e\xad\xe8\x01":
+        sys.exit("no RPM header at byte %d" % offset)
+    count, size = struct.unpack(">II", data[offset + 8:offset + 16])
+    index = data[offset + 16:offset + 16 + 16 * count]
+    if len(index) != 16 * count:
+        sys.exit("the RPM header at byte %d is cut off" % offset)
+    tags = [struct.unpack(">I", index[16 * i:16 * i + 4])[0] for i in range(count)]
+    return tags, offset + 16 + 16 * count + size
+
+
+# The lead is 96 bytes; the signature header is padded to 8 bytes.
+_, end = header(96)
+end += (8 - end % 8) % 8
+tags, _ = header(end)
+found = sorted(SCRIPT_TAGS.intersection(tags))
+if found:
+    sys.exit("RPM package has the script, interpreter or trigger tags %s" % found)
+PYTHON
+}
+
 check_rpm() {
   rpm -qpi "${package}"
+  check_rpm_tags
   rpm -qp --qf '%{NAME} %{VERSION} %{RELEASE} %{ARCH}\n' "${package}" > "${work}/identity"
   same "${expected}/rpm-identity" "${work}/identity" "RPM name, version, release and architecture"
   # Each of these aliases is one query format, so each needs its own call.
