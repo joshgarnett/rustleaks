@@ -38,10 +38,6 @@ include = [
     "/README.md",
 ]
 
-[package.metadata.docs.rs]
-all-features = true
-rustdoc-args = ["--cfg", "docsrs", "-D", "warnings"]
-
 [dependencies]
 aho-corasick = "1"
 base64 = { version = "0.23", default-features = false, features = ["alloc"] }

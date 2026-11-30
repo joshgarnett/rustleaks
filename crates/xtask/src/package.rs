@@ -147,11 +147,12 @@ fn validate_core_repository_metadata(metadata: &str) -> Result<(), String> {
     {
         return Err("rustleaks-core package keywords or categories changed".into());
     }
-    let docs = &package["metadata"]["docs"]["rs"];
-    if docs["all-features"] != true
-        || docs["rustdoc-args"] != json_array(&["--cfg", "docsrs", "-D", "warnings"])
-    {
-        return Err("rustleaks-core docs.rs metadata changed".into());
+    // docs.rs builds the crate with its defaults. The crate has no features
+    // and no `cfg(docsrs)` code, and a warning that a newer docs.rs nightly
+    // denies would fail the published documentation. The release dry run
+    // builds the documentation with warnings denied.
+    if !package["metadata"]["docs"]["rs"].is_null() {
+        return Err("rustleaks-core must not set docs.rs metadata".into());
     }
     Ok(())
 }
@@ -718,14 +719,16 @@ mod tests {
                 "rust_version": "1.97",
                 "keywords": ["gitleaks", "secret-detection", "security", "scanner"],
                 "categories": ["development-tools"],
-                "metadata": {"docs": {"rs": {
-                    "all-features": true,
-                    "rustdoc-args": ["--cfg", "docsrs", "-D", "warnings"]
-                }}}
+                "metadata": null
             }]
-        })
-        .to_string();
-        assert!(validate_core_repository_metadata(&independent).is_ok());
+        });
+        assert!(validate_core_repository_metadata(&independent.to_string()).is_ok());
+
+        let mut with_docs_rs = independent;
+        with_docs_rs["packages"][0]["metadata"] = serde_json::json!({"docs": {"rs": {
+            "rustdoc-args": ["-D", "warnings"]
+        }}});
+        assert!(validate_core_repository_metadata(&with_docs_rs.to_string()).is_err());
     }
 
     #[test]
