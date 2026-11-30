@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 #![no_main]
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "shared fuzz support; this binary uses part of it")]
 #[path = "../../../rustleaks-core/tests/support/fuzz_profile.rs"]
 mod fuzz_profile;
 

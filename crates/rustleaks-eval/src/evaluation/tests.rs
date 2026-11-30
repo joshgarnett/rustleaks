@@ -1,5 +1,3 @@
-#![allow(clippy::float_cmp)] // Golden rates use exact, hand-calculated fractions.
-
 use std::path::PathBuf;
 
 use rustleaks_core::Engine;

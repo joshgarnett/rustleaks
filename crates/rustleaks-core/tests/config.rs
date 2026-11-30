@@ -1,19 +1,19 @@
+//! Loading, extending and validating configurations.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
-#![allow(clippy::float_cmp, reason = "entropy values are compared exactly")]
-#![allow(
+#![expect(clippy::float_cmp, reason = "entropy values are compared exactly")]
+#![expect(
     clippy::format_collect,
     reason = "the SHA-256 helper builds a short hex string"
 )]
-#![allow(
+#![expect(
     clippy::many_single_char_names,
     reason = "the SHA-256 helper uses the standard names a to h"
 )]
-#![allow(
+#![expect(
     clippy::too_many_lines,
     reason = "some tests check one corpus in one function"
 )]
-#![allow(
+#![expect(
     clippy::unreadable_literal,
     reason = "SHA-256 constants are written as in the standard"
 )]

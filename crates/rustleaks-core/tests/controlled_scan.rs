@@ -1,5 +1,5 @@
+//! Budgets, cancellation and termination of controlled scans.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 

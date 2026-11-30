@@ -754,7 +754,10 @@ fn run_with_scan(
     )
 }
 
-#[allow(clippy::too_many_arguments)] // Keep setup failure injection beside the production arguments.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "keep setup failure injection beside the production arguments"
+)]
 fn run_with_scan_setup(
     runner: &SourceRunner,
     source: &mut dyn Source,
@@ -827,7 +830,10 @@ fn run_with_scan_setup(
 }
 
 #[cfg(test)]
-#[allow(clippy::result_large_err)] // Scheduling tests return the unsent job from their send closures.
+#[expect(
+    clippy::result_large_err,
+    reason = "scheduling tests return the unsent job from their send closures"
+)]
 mod tests {
     use std::sync::atomic::AtomicUsize;
     use std::sync::{Condvar, mpsc};

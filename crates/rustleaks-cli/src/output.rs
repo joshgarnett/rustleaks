@@ -504,7 +504,7 @@ pub(crate) fn summary(
     Ok(())
 }
 
-#[allow(
+#[expect(
     clippy::cast_precision_loss,
     reason = "byte units are rounded through f32, as in Gitleaks"
 )]

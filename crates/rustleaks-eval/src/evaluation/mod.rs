@@ -251,7 +251,10 @@ fn assess<'a>(
             rates: scored.counts.into(),
         });
     }
-    #[allow(clippy::cast_precision_loss)] // Validated corpora contain at most 256 cases.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "validated corpora contain at most 256 cases"
+    )]
     let completion_rate = completed as f64 / results.len() as f64;
     Assessment {
         selection: selection.into(),

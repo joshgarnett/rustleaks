@@ -356,7 +356,7 @@ impl UnitParser {
         Ok(None)
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "the record state machine is intentionally linear"
     )]

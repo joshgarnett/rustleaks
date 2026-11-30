@@ -8,7 +8,10 @@ use serde_json::json;
 use super::artifacts::GeneratedTree;
 use super::support::{sha256_bytes, sha256_file};
 
-#[allow(dead_code)] // Parsing and controls are used by the fuzz target and source tests.
+#[allow(
+    dead_code,
+    reason = "parsing and controls are used by the fuzz target and source tests"
+)]
 #[path = "../../../rustleaks-sources/fuzz/support/archive_frame.rs"]
 mod archive_frame;
 #[path = "../../../rustleaks-sources/fuzz/support/archive_seeds.rs"]

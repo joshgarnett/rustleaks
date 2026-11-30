@@ -77,7 +77,7 @@ pub const WORKLOADS: &[&str] = &[
 
 /// Counts and identities describe one complete operation, never a byte estimate.
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[allow(
+#[expect(
     clippy::struct_field_names,
     reason = "phase is part of the versioned serialized phase contract"
 )]
@@ -326,7 +326,10 @@ struct Fixture {
 }
 
 impl Fixture {
-    #[allow(clippy::too_many_lines)] // Keep fixed fixture construction and expected spans together.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "keep fixed fixture construction and expected spans together"
+    )]
     fn new(id: &str) -> Result<Self, Box<dyn Error>> {
         if edge_workloads::WORKLOADS.contains(&id) {
             return edge_workloads::fixture(id);
@@ -521,7 +524,7 @@ impl Fixture {
 }
 
 /// The fixture has known literal matches; this does not call a regex or the detector.
-#[allow(
+#[expect(
     clippy::naive_bytecount,
     reason = "keep the bounded fixture oracle independent and outside measurement timers"
 )]
@@ -597,7 +600,10 @@ fn elapsed(start: Instant) -> Result<u64, Box<dyn Error>> {
     Ok(u64::try_from(start.elapsed().as_nanos())?)
 }
 
-#[allow(clippy::too_many_lines)] // The first/steady timer ordering is part of the protocol.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the first/steady timer ordering is part of the protocol"
+)]
 pub fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Error>> {
     if id == "session-merge-10000" {
         return run_session(iterations);

@@ -1274,7 +1274,7 @@ mod excluded_archive_members {
     type Found = &'static [(&'static [u8], &'static [u8])];
 
     #[test]
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one table covers every corruption case"
     )]

@@ -1,8 +1,7 @@
 //! Optional larger templates and exact resource boundaries.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "shared fuzz support; this binary uses part of it")]
 #[path = "../../rustleaks-core/tests/support/fuzz_profile.rs"]
 mod fuzz_profile;
 

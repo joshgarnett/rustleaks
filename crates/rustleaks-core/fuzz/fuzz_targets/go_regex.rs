@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 #![no_main]
 
-#[allow(dead_code)] // Each target uses part of the shared module.
+#[allow(dead_code, reason = "each target uses part of the shared module")]
 #[path = "../../tests/support/fuzz_profile.rs"]
 mod fuzz_profile;
 
@@ -12,8 +12,10 @@ use std::hint::black_box;
 
 use libfuzzer_sys::fuzz_target;
 
-// The library calls items in this module that this target does not.
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "the library calls items in this module that this target does not"
+)]
 #[path = "../../src/regex/mod.rs"]
 mod regex;
 

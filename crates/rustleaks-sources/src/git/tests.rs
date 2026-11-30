@@ -51,7 +51,7 @@ impl Read for FailingReader {
 }
 
 #[derive(Default)]
-#[allow(
+#[expect(
     clippy::struct_excessive_bools,
     reason = "independent injected lifecycle outcomes"
 )]

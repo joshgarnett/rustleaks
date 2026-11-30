@@ -1,5 +1,5 @@
+//! Building engines, scanning fragments and reusing scratch space.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::sync::Arc;
 

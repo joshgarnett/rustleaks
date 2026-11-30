@@ -631,7 +631,10 @@ fn finish(mut run: Run<'_>, identity: Value) -> Result<(), String> {
     }
 }
 
-#[allow(clippy::too_many_arguments)] // All child limits and environment additions are explicit at the call site.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "all child limits and environment additions are explicit at the call site"
+)]
 fn command(
     root: &Path,
     directory: &Path,

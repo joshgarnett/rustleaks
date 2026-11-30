@@ -1,5 +1,5 @@
+//! Rendering, escaping and limits of the template reporter.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::io::{self, Write};
 

@@ -76,7 +76,7 @@ fn piece_end(secret: &[u8], start: usize) -> usize {
     end
 }
 
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "validated pieces are at most 57 bytes"
 )]

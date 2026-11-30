@@ -1,5 +1,5 @@
+//! The recorded findings of every built-in rule sample.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::collections::BTreeMap;
 use std::fs;

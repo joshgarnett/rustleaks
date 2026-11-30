@@ -716,7 +716,6 @@ impl Held {
 /// Queues batches in list order as the list grows, and parses their output
 /// in the same order. Returns `Ok(None)`, having published nothing, when
 /// one process must read the history; see [`visit`].
-#[allow(clippy::too_many_arguments)] // The visit state and the list are passed apart.
 fn parse_batches(
     source: &GitSource,
     shared: &Shared<'_>,
@@ -792,7 +791,11 @@ fn one_process(cancellation: &dyn Cancellation) -> Result<Option<SourceControl>,
     Ok(None)
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // One ordered parse loop.
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "one ordered parse loop"
+)]
 fn parse_listed(
     source: &GitSource,
     shared: &Shared<'_>,

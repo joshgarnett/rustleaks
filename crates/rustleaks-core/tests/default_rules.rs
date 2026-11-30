@@ -13,7 +13,6 @@
 //! Values are built at run time from a seeded generator or from pieces, so
 //! this source file holds no credential-shaped string.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::collections::BTreeSet;
 

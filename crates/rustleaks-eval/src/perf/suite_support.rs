@@ -122,7 +122,10 @@ pub(super) fn go_entropy(secret: &[u8]) -> Result<f64> {
     for byte in secret {
         counts[usize::from(*byte)] += 1;
     }
-    #[allow(clippy::cast_precision_loss)] // Secret lengths are far below 2^52.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "secret lengths are far below 2^52"
+    )]
     let inverse_length = 1.0 / secret.len() as f64;
     Ok(counts
         .iter()

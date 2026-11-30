@@ -279,7 +279,7 @@ fn lines(label: &str, count: usize) -> Vec<u8> {
 /// a symbolic link, mode and delete-only commits, an empty commit, two roots,
 /// several branches, a tag that only `--all` reaches, and commit dates out of
 /// order.
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "one table of commits keeps the planted shapes in history order"
 )]

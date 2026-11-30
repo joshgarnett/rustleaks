@@ -495,7 +495,10 @@ pub enum BaselineLoadError {
     },
 }
 
-#[allow(clippy::float_cmp)] // Baseline equality compares float32 entropy with exact `==`.
+#[expect(
+    clippy::float_cmp,
+    reason = "baseline equality compares float32 entropy with exact `==`"
+)]
 fn baseline_equal(entry: &BaselineFinding, finding: &Finding, redact: usize) -> bool {
     let location = finding.location();
     entry.rule_id == *finding.rule_id()
@@ -628,7 +631,7 @@ struct PolicyData {
     baseline_index: Vec<usize>,
 }
 
-#[allow(
+#[expect(
     clippy::missing_fields_in_debug,
     reason = "the derived index is not part of the observable Debug output"
 )]
@@ -1346,7 +1349,10 @@ mod tests {
 
     /// Restates the compared fields through public accessors only, so the index
     /// is checked against a definition it does not share.
-    #[allow(clippy::float_cmp)] // Baseline equality compares float32 with `==`.
+    #[expect(
+        clippy::float_cmp,
+        reason = "baseline equality compares float32 with `==`"
+    )]
     fn oracle_equal(entry: &BaselineFinding, candidate: &Finding, redact: usize) -> bool {
         let location = candidate.location();
         let same_match = redact > 0

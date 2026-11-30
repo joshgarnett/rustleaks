@@ -478,7 +478,10 @@ enum Random<'a> {
 }
 
 impl<'a> Random<'a> {
-    #[allow(clippy::needless_pass_by_value)] // Input holds borrows; it is moved like one.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "input holds borrows; it is moved like one"
+    )]
     fn open(input: Input<'a>) -> Result<Self, Failure> {
         match input {
             Input::Memory(bytes) => Ok(Self::Memory(Cursor::new(bytes))),
@@ -558,7 +561,7 @@ impl<'a> ArchiveState<'a> {
 
     /// Reads a file whose name gives `format`, as its first bytes show it;
     /// see [`ArchiveState::read_as`].
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "the archive walk passes its position, limits and callbacks explicitly"
     )]
@@ -877,7 +880,7 @@ impl<'a> ArchiveState<'a> {
         }
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "the archive walk passes its position, limits and callbacks explicitly"
     )]
@@ -965,7 +968,7 @@ impl<'a> ArchiveState<'a> {
     }
 
     /// Decompresses a stream, then scans it as a TAR or as one member.
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "the archive walk passes its position, limits and callbacks explicitly"
     )]
@@ -999,7 +1002,7 @@ impl<'a> ArchiveState<'a> {
         }
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_arguments,
         reason = "the archive walk passes its position, limits and callbacks explicitly"
     )]
@@ -1090,7 +1093,10 @@ impl<'a> ArchiveState<'a> {
         self.not_archive(Input::Stream(&mut prefixed), logical, cancellation, emit)
     }
 
-    #[allow(clippy::too_many_lines)] // One TAR header, body and padding loop.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one TAR header, body and padding loop"
+    )]
     fn extract_tar(
         &mut self,
         reader: &mut dyn Read,
@@ -1326,7 +1332,10 @@ impl<'a> ArchiveState<'a> {
         }
     }
 
-    #[allow(clippy::needless_pass_by_value)] // Input holds borrows; it is moved like one.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "input holds borrows; it is moved like one"
+    )]
     fn open_zip(
         &mut self,
         input: Input<'_>,
@@ -1387,7 +1396,6 @@ impl<'a> ArchiveState<'a> {
         }
     }
 
-    #[allow(clippy::too_many_lines)] // One ZIP directory, member and check loop.
     fn extract_zip<R: rawzip::ReaderAt>(
         &mut self,
         archive: &rawzip::ZipArchive<R>,
@@ -1503,7 +1511,7 @@ impl<'a> ArchiveState<'a> {
         }
     }
 
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "the 7z decoder calls and their error mapping stay in one function"
     )]
@@ -3226,7 +3234,7 @@ mod tests {
     type ZstdCase<'a> = (&'a str, &'a [u8], usize, Result<Vec<u8>, String>);
 
     #[test]
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "one table of crafted frames and expected outcomes"
     )]

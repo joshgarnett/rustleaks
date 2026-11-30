@@ -68,7 +68,7 @@ const fn kinds() -> [u8; 256] {
     let mut kinds = [0; 256];
     let mut index = 0;
     while index < 256 {
-        #[allow(clippy::cast_possible_truncation)] // `index` is below 256.
+        #[expect(clippy::cast_possible_truncation, reason = "`index` is below 256")]
         let byte = index as u8;
         if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'/' | b'+' | b'-') {
             kinds[index] = BASE64;

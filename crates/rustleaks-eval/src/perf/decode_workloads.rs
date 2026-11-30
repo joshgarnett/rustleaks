@@ -236,10 +236,6 @@ fn unicode_escape(input: &[u8]) -> Vec<u8> {
 }
 
 /// Deterministic bytes that the decoder's printable filter always rejects.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "the eight high state bits are the deterministic byte"
-)]
 fn non_printable(seed: u32, length: usize) -> Vec<u8> {
     let mut state = seed;
     (0..length)
@@ -280,7 +276,11 @@ fn require_base64_plant(encoded: &[u8]) -> Result<(), Box<dyn Error>> {
 
 // The histogram is independent of the engine's rune walk. Frequencies here are
 // exact binary fractions because every secret has exactly 16 bytes.
-#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "the entropy is computed in f64 and reported as f32, as findings report it"
+)]
 fn secret_entropy(secret: &[u8]) -> f32 {
     let mut counts = [0_usize; 256];
     for byte in secret {
@@ -464,7 +464,7 @@ fn identifier(index: usize) -> Vec<u8> {
 /// Each record plants exactly three rejected candidates. The `sha512-` prefix
 /// joins the base64 alphabet run, so neither alphabet accepts that span; the
 /// digest and identifier reject at the printable filter and alphabet gate.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "record indices are bounded by the 4 MiB fixture"
 )]

@@ -1,12 +1,11 @@
 //! Cases for the rules in rustleaks-extra-v1.toml.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use rustleaks_core::config::{ConfigLoader, RawConfig};
 use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, Location, ScanOptions};
 use rustleaks_core::{Engine, ScanControl};
 
-#[allow(dead_code)] // `positives` serves the all-rules precedence test.
+#[allow(dead_code, reason = "`positives` serves the all-rules precedence test")]
 #[path = "support/extra_rule_cases.rs"]
 mod extra_rule_cases;
 use extra_rule_cases::{KEY, MONGODB_URIS, azure_fields};

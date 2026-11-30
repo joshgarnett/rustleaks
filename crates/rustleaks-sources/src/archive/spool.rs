@@ -121,7 +121,7 @@ fn open_new(path: &Path) -> io::Result<File> {
 }
 
 #[cfg(windows)]
-#[allow(clippy::unnecessary_wraps)] // Matches the Unix signature.
+#[expect(clippy::unnecessary_wraps, reason = "matches the Unix signature")]
 fn finish_create(file: File, _path: &Path) -> io::Result<TempFile> {
     Ok(TempFile { file })
 }
@@ -273,7 +273,10 @@ pub(super) fn spool<'b>(
     })
 }
 
-#[allow(clippy::needless_pass_by_value)] // Used as a `map_err` function.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "used as a `map_err` function"
+)]
 fn write_failure(error: io::Error) -> SpoolError {
     SpoolError::Failure(Failure::Read(format!(
         "could not write the archive spool: {error}"

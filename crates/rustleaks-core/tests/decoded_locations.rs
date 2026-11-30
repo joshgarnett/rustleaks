@@ -1,7 +1,6 @@
 //! Locations and byte ranges of findings in synthetic fragments, computed from
 //! how each fragment is built.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -364,7 +363,10 @@ fn target_and_decoded_byte_limits_count_pass_bytes_before_utf8_normalization() {
 }
 
 #[test]
-#[allow(clippy::too_many_lines)] // Keep the finite geometry/encoding matrix and its independent location assertions together.
+#[expect(
+    clippy::too_many_lines,
+    reason = "keep the finite geometry/encoding matrix and its independent location assertions together"
+)]
 fn decoded_match_overlap_geometries_keep_original_envelopes_under_budgets() {
     use rustleaks_core::{ScanBudget, ScanBudgetKind, ScanControl, ScanTermination};
     for encoding in Encoding::ALL {

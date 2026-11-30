@@ -146,7 +146,7 @@ fn keyword_input(config: &CompiledConfig, size: usize) -> Result<Input> {
     })
 }
 
-#[allow(
+#[expect(
     clippy::naive_bytecount,
     reason = "bounded fixture count outside timers"
 )]

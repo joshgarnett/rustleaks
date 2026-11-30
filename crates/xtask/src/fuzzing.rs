@@ -5,10 +5,16 @@ pub(crate) mod process;
 pub(crate) mod profiles;
 
 #[path = "../../rustleaks-core/tests/support/fuzz_profile.rs"]
-#[allow(dead_code)] // Shared harness policy also contains target-only helpers.
+#[allow(
+    dead_code,
+    reason = "shared harness policy also contains target-only helpers"
+)]
 mod fuzz_profile;
 #[path = "../../rustleaks-sources/fuzz/support/source_frame.rs"]
-#[allow(dead_code)] // Frame decoders also serve the fuzz targets and ordinary proofs.
+#[allow(
+    dead_code,
+    reason = "frame decoders also serve the fuzz targets and ordinary proofs"
+)]
 mod source_frame;
 #[cfg(test)]
 mod tests;

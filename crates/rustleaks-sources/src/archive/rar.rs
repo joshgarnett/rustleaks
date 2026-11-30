@@ -616,7 +616,10 @@ fn read_v5_header(input: &mut RarInput<'_>, limit: usize) -> Result<V5Header, Ra
     })
 }
 
-#[allow(clippy::too_many_lines)] // Keep the mutually exclusive unwind/abort decode policies adjacent.
+#[expect(
+    clippy::too_many_lines,
+    reason = "keep the mutually exclusive unwind/abort decode policies adjacent"
+)]
 fn parse_v5_file(
     block_flags: u64,
     mut header: &[u8],

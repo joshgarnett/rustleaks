@@ -1412,10 +1412,11 @@ fn mask_secret(secret: &[u8], percent: usize) -> Vec<u8> {
     masked
 }
 
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
-    clippy::cast_sign_loss
+    clippy::cast_sign_loss,
+    reason = "the length is computed in binary64, as the comment below says"
 )]
 fn go_redaction_retained_len(byte_len: usize, percent: usize) -> usize {
     // The casts and binary64 arithmetic are intentional: Gitleaks converts

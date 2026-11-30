@@ -1585,7 +1585,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(
+    #[expect(
         clippy::items_after_statements,
         reason = "the token table reads best beside the grid that uses it"
     )]
@@ -2127,7 +2127,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::too_many_lines)]
     fn matches_all_upstream_decode_table_values_and_wrappers() {
         let cases: &[(&[u8], &[u8])] = &[
             (
@@ -2218,7 +2217,10 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::too_many_lines)]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass over the corpus checks every recorded field"
+    )]
     fn decoder_pass_corpus_matches_expected_outcomes() {
         let requests = include_str!("../../../../testdata/decoder-corpus/requests-v1.jsonl")
             .lines()

@@ -146,7 +146,7 @@ fn is_excluded(excluded: &[ByteText], fragment: &Fragment) -> bool {
     excluded.iter().any(|path| path == fragment.file_path())
 }
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "each argument is a separate input that the scan command has already built"
 )]

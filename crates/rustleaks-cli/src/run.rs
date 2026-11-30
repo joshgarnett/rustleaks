@@ -60,7 +60,7 @@ impl RunEnvironment {
 /// This function never calls `process::exit`, changes the process current
 /// directory, changes environment variables, or closes caller-owned output.
 #[must_use]
-#[allow(
+#[expect(
     clippy::needless_pass_by_value,
     reason = "one run owns a stable snapshot of its injected process context"
 )]
@@ -197,7 +197,7 @@ fn run_scan_inner<R: Read + Send + 'static>(
 
 /// Builds what a scan needs before it reads input. The timer stops when it
 /// is dropped, so every early return stops it.
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "setup runs its steps in one order that decides which error is printed first"
 )]

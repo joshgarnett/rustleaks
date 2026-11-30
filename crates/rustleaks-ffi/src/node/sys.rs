@@ -13,7 +13,7 @@
 //! addresses it stored. On every system the functions are
 //! called the same way, as `sys::napi_create_object(env, &mut value)`.
 
-#![allow(
+#![expect(
     non_camel_case_types,
     reason = "the types keep the names of the Node-API headers"
 )]
@@ -144,7 +144,7 @@ macro_rules! node_api {
         }
 
         #[cfg(windows)]
-        #[allow(non_upper_case_globals, reason = "each address has its function's name")]
+        #[expect(non_upper_case_globals, reason = "each address has its function's name")]
         mod address {
             use std::ffi::c_void;
             use std::sync::atomic::AtomicPtr;

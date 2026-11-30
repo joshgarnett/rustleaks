@@ -378,19 +378,19 @@ fn run_workload(id: &str, iterations: usize) -> Result<(u128, Metric), Box<dyn E
         "default-positive" => run_default_positive(iterations),
         "regex-hostile-miss" => run_scan(
             iterations,
-            engine(HOSTILE_CONFIG)?,
-            Fragment::builder(vec![b'a'; HOSTILE_INPUT_BYTES])
+            &engine(HOSTILE_CONFIG)?,
+            &Fragment::builder(vec![b'a'; HOSTILE_INPUT_BYTES])
                 .start_line(0)
                 .build(),
-            ScanOptions::default(),
+            &ScanOptions::default(),
         ),
         "regex-capture-entropy" => run_capture_entropy(iterations),
         "decode-five-level" => run_decode_five(iterations),
         "decode-large-base64-like" => run_scan(
             iterations,
-            engine(SIMPLE_CONFIG)?,
-            Fragment::builder(base64_like_input()).start_line(0).build(),
-            ScanOptions::builder().max_decode_depth(5).build(),
+            &engine(SIMPLE_CONFIG)?,
+            &Fragment::builder(base64_like_input()).start_line(0).build(),
+            &ScanOptions::builder().max_decode_depth(5).build(),
         ),
         "source-directory-1" => run_source(iterations, 1),
         "source-directory-4" => run_source(iterations, 4),
@@ -572,9 +572,9 @@ fn run_default_keyword(
     let detector = Engine::builder(config).build()?;
     let fragment = Fragment::builder(input).start_line(0).build();
     if matches!(case, KeywordCase::None) {
-        run_controlled_scan(iterations, detector, fragment, ScanOptions::default())
+        run_controlled_scan(iterations, &detector, &fragment, &ScanOptions::default())
     } else {
-        run_scan(iterations, detector, fragment, ScanOptions::default())
+        run_scan(iterations, &detector, &fragment, &ScanOptions::default())
     }
 }
 
@@ -615,11 +615,11 @@ fn run_default_positive(iterations: usize) -> Result<(u128, Metric), Box<dyn Err
     let config = default_config()?.select_rules(["private-key"])?;
     run_scan(
         iterations,
-        Engine::builder(config).build()?,
-        Fragment::builder(PRIVATE_KEY_SAMPLE.as_bytes())
+        &Engine::builder(config).build()?,
+        &Fragment::builder(PRIVATE_KEY_SAMPLE.as_bytes())
             .start_line(0)
             .build(),
-        ScanOptions::default(),
+        &ScanOptions::default(),
     )
 }
 
@@ -632,9 +632,9 @@ fn run_capture_entropy(iterations: usize) -> Result<(u128, Metric), Box<dyn Erro
     input.resize(64 * 1024, b'!');
     run_scan(
         iterations,
-        engine(CAPTURE_ENTROPY_CONFIG)?,
-        Fragment::builder(input).start_line(0).build(),
-        ScanOptions::default(),
+        &engine(CAPTURE_ENTROPY_CONFIG)?,
+        &Fragment::builder(input).start_line(0).build(),
+        &ScanOptions::default(),
     )
 }
 
@@ -648,9 +648,9 @@ fn run_decode_five(iterations: usize) -> Result<(u128, Metric), Box<dyn Error>> 
     }
     run_scan(
         iterations,
-        engine(SIMPLE_CONFIG)?,
-        Fragment::builder(input).start_line(0).build(),
-        ScanOptions::builder().max_decode_depth(5).build(),
+        &engine(SIMPLE_CONFIG)?,
+        &Fragment::builder(input).start_line(0).build(),
+        &ScanOptions::builder().max_decode_depth(5).build(),
     )
 }
 
@@ -664,17 +664,16 @@ fn base64_like_input() -> Vec<u8> {
     input
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn run_scan(
     iterations: usize,
-    detector: Engine,
-    fragment: Fragment,
-    options: ScanOptions,
+    detector: &Engine,
+    fragment: &Fragment,
+    options: &ScanOptions,
 ) -> Result<(u128, Metric), Box<dyn Error>> {
     let mut last = None;
     let start = Instant::now();
     for _ in 0..iterations {
-        let outcome = detector.scan_fragment(black_box(&fragment), &options);
+        let outcome = detector.scan_fragment(black_box(fragment), options);
         if !outcome.is_complete() {
             return Err("performance workload terminated early".into());
         }
@@ -688,12 +687,11 @@ fn run_scan(
     Ok((start.elapsed().as_nanos(), last.ok_or("no scan iteration")?))
 }
 
-#[allow(clippy::needless_pass_by_value)]
 fn run_controlled_scan(
     iterations: usize,
-    detector: Engine,
-    fragment: Fragment,
-    options: ScanOptions,
+    detector: &Engine,
+    fragment: &Fragment,
+    options: &ScanOptions,
 ) -> Result<(u128, Metric), Box<dyn Error>> {
     // A safety bound, not an expected count. The built-in rules include
     // rules without keywords, which cost about one work unit per input byte.
@@ -705,7 +703,7 @@ fn run_controlled_scan(
     let mut last = None;
     let start = Instant::now();
     for _ in 0..iterations {
-        let outcome = detector.scan_fragment_controlled(black_box(&fragment), &options, &control);
+        let outcome = detector.scan_fragment_controlled(black_box(fragment), options, &control);
         if !outcome.is_complete() {
             return Err("controlled performance workload terminated early".into());
         }
@@ -1138,7 +1136,10 @@ fn base64(input: &[u8]) -> Vec<u8> {
     output
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one table of the expected outcome of each workload"
+)]
 fn expected(id: &str) -> Expected {
     let empty = fnv_extend(FNV_OFFSET, &0u64.to_le_bytes());
     match id {

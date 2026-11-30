@@ -1511,7 +1511,10 @@ fn weak_string_slice(value: &mut toml::Value) {
     }
 }
 
-#[allow(clippy::cast_possible_truncation)] // Viper weak decoding truncates float64 toward zero.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "viper weak decoding truncates float64 toward zero"
+)]
 fn weak_integer(value: &mut toml::Value) {
     let converted = match value {
         toml::Value::Float(value) => Some(*value as i64),
@@ -1590,7 +1593,10 @@ fn clean_integer_digits(value: &str, radix: u32, prefix_underscore: bool) -> Opt
     (!cleaned.is_empty()).then_some(cleaned)
 }
 
-#[allow(clippy::cast_precision_loss)] // Viper weak decoding converts signed integers to float64.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "viper weak decoding converts signed integers to float64"
+)]
 fn weak_float(value: &mut toml::Value) {
     let converted = match value {
         toml::Value::Float(value) if value.is_nan() => Some(go_nan()),

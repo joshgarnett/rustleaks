@@ -357,7 +357,7 @@ fn planetscale_pairs(size: usize) -> Result<Shape> {
     Ok(shape)
 }
 
-#[allow(
+#[expect(
     clippy::naive_bytecount,
     reason = "bounded fixture count outside timers"
 )]
@@ -386,7 +386,7 @@ fn validate(outcome: &ScanOutcome, shape: &Shape, decoded: bool) -> Result<()> {
     Ok(())
 }
 
-#[allow(
+#[expect(
     clippy::needless_pass_by_value,
     reason = "the engine takes ownership of the compiled configuration"
 )]
@@ -596,10 +596,6 @@ impl<'de> Visitor<'de> for ReportCheck {
     }
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "keep the scan, report timers and their checks together"
-)]
 fn many_findings(id: &str, iterations: usize) -> Result<Vec<Phase>> {
     let mut input = Vec::with_capacity(MANY_FINDINGS * 17);
     for line in 1..=MANY_FINDINGS {

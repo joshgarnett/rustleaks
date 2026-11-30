@@ -1,5 +1,5 @@
+//! The cases of the detection corpus and their recorded findings.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,7 +11,7 @@ use rustleaks_core::model::{
 };
 use serde::Deserialize;
 
-#[allow(dead_code)] // Each test uses part of the shared module.
+#[allow(dead_code, reason = "each test uses part of the shared module")]
 #[path = "support/corpus.rs"]
 mod corpus;
 

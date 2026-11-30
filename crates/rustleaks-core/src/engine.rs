@@ -931,7 +931,10 @@ struct RulePass<'a> {
 impl RulePass<'_> {
     /// Reports whether a commit or path allowlist of `rule` matches the
     /// fragment.
-    #[allow(clippy::unused_self)] // Keeps the rule checks of a pass together.
+    #[expect(
+        clippy::unused_self,
+        reason = "keeps the rule checks of a pass together"
+    )]
     fn allowlisted(
         self,
         fragment: &Fragment,
@@ -943,7 +946,10 @@ impl RulePass<'_> {
 
     /// Reports whether `path` matches the fragment's file path or its Windows
     /// spelling.
-    #[allow(clippy::unused_self)] // Keeps the rule checks of a pass together.
+    #[expect(
+        clippy::unused_self,
+        reason = "keeps the rule checks of a pass together"
+    )]
     fn path_matches(
         self,
         path: &GoRegex,
@@ -1199,7 +1205,10 @@ impl<'a> ScanContext<'a> {
     }
 
     /// Whether a pass may visit only the rules that [`RuleIndex`] selects.
-    #[allow(clippy::unused_self)] // Only test builds can visit every rule.
+    #[cfg_attr(
+        not(test),
+        expect(clippy::unused_self, reason = "only test builds can visit every rule")
+    )]
     fn uses_rule_index(&self) -> bool {
         #[cfg(test)]
         if self.visit_every_rule {
@@ -1209,7 +1218,10 @@ impl<'a> ScanContext<'a> {
     }
 
     /// Whether a native rule may end at its fast keyword gate.
-    #[allow(clippy::unused_self)] // Only test builds can skip the gates.
+    #[cfg_attr(
+        not(test),
+        expect(clippy::unused_self, reason = "only test builds can skip the gates")
+    )]
     fn uses_native_fast_gates(&self) -> bool {
         #[cfg(test)]
         if self.skip_native_fast_gates {
@@ -1654,7 +1666,10 @@ impl Engine {
 
     /// Scans the fragment and then each decoded pass, adding findings in rule
     /// order. On a termination, `findings` holds those of the completed rules.
-    #[allow(clippy::too_many_lines)] // Keep pass ordering and accounting in one auditable flow.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "keep pass ordering and accounting in one auditable flow"
+    )]
     fn scan_passes(
         &self,
         fragment: &Fragment,
@@ -1866,7 +1881,6 @@ impl Engine {
         Ok(())
     }
 
-    #[allow(clippy::too_many_lines)] // Rule decisions and their bounded annotations share the same control flow.
     fn detect_rule<'a>(
         &'a self,
         fragment: &'a Fragment,
@@ -2042,7 +2056,10 @@ impl Engine {
 
     // Complete all accepted buffers before publishing this rule, preserving
     // completed-rule partial-result atomicity when a later buffer exhausts work.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the rule, its pass and the scan state stay separate arguments"
+    )]
     fn detect_native_rule<'a>(
         &'a self,
         fragment: &'a Fragment,
@@ -2108,7 +2125,10 @@ impl Engine {
         Ok(completed)
     }
 
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one ordered flow over the inputs of a native rule"
+    )]
     fn detect_native_input<'a>(
         &'a self,
         fragment: &'a Fragment,
@@ -2206,7 +2226,11 @@ impl Engine {
     // Helpers inherit only the buffer/coordinate contract, never a caller's
     // public inherited flag. As for any helper rule, their own required edges
     // are not run recursively; primary relations are always enforced.
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    #[expect(
+        clippy::too_many_arguments,
+        clippy::too_many_lines,
+        reason = "one ordered flow over the candidates of a native rule"
+    )]
     fn native_candidates<'a>(
         &'a self,
         fragment: &'a Fragment,
@@ -2463,7 +2487,11 @@ impl Engine {
         Ok(completed)
     }
 
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // Keep local caching separate from scan accounting and preserve decision order.
+    #[expect(
+        clippy::too_many_arguments,
+        clippy::too_many_lines,
+        reason = "keep local caching separate from scan accounting and preserve decision order"
+    )]
     fn content_finding<'a>(
         &'a self,
         fragment: &'a Fragment,
@@ -2737,7 +2765,6 @@ fn commit_or_path_allowed(
     Ok(false)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn finding_allowed_controlled<'a>(
     fragment: &Fragment,
     full_match: &[u8],
@@ -4104,12 +4131,18 @@ fn shannon_entropy(bytes: &[u8]) -> f64 {
     counts.into_values().fold(0.0, add_symbol)
 }
 
-#[allow(clippy::cast_precision_loss)]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "counts below 2^53 convert exactly"
+)]
 fn usize_to_f64(value: usize) -> f64 {
     value as f64
 }
 
-#[allow(clippy::cast_possible_truncation)]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "findings report the entropy as f32"
+)]
 fn entropy_to_f32(value: f64) -> f32 {
     value as f32
 }

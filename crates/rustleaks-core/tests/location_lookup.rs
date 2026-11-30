@@ -94,7 +94,10 @@ struct DirectCase {
 }
 
 #[test]
-#[allow(clippy::too_many_lines)] // Keep literal byte fixtures beside their complete expectations.
+#[expect(
+    clippy::too_many_lines,
+    reason = "keep literal byte fixtures beside their complete expectations"
+)]
 fn direct_locations_keep_byte_columns_line_slices_and_trimmed_ranges() {
     // Coordinates and ranges are literal fixture facts. In particular, a
     // last line without a final newline starts at the newline before it, and
