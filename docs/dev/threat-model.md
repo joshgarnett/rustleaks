@@ -383,7 +383,7 @@ Known limits:
   compares the package with the archive, but does not prove which
   `rpmbuild` wrote it. The check uses rpm 4.14 of AlmaLinux 8, which does
   not know the scriptlet tags that later rpm versions added, such as
-  `%preuntrans`, so it also reads the tag numbers of the package header and
+  `%preuntrans`. So it also reads the tag numbers of the package header and
   refuses every script, interpreter and trigger tag.
 - Each release still needs a hosted run, an approved publication path and an
   explicit decision.
