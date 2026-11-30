@@ -95,12 +95,14 @@ fn canonical_adapter_preserves_every_nested_protocol_field() {
         Some(CanonicalFragment {
             raw_base64: encode_base64(&[0xff, b'r', b'a', b'w']),
             bytes_base64: String::new(),
+            bytes_nil: None,
             file_base64: encode_base64(b"path/file"),
             windows_file_base64: encode_base64(b"path\\file"),
             symlink_file_base64: encode_base64(b"link"),
             commit_base64: encode_base64(b"commit"),
             start_line: 17,
             inherited_from_finding: true,
+            commit_info: None,
         })
     );
     assert_eq!(

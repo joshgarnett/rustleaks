@@ -1,242 +1,54 @@
-//! Cases for the connection, YAML and credential-context rules, with
-//! expectations in support/special_coverage.json.
+//! Cases for the connection, YAML and credential-context rules, with the
+//! cases in support/coverage_cases/special_coverage.rs.
 #![forbid(unsafe_code)]
 #![allow(missing_docs)]
 
 use std::sync::OnceLock;
 
 use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use rustleaks_core::config::{
-    CONNECTION_RULES_V1, CompiledConfig, ConfigError, ConfigLoader, PROVIDER_RULES_V1, RawConfig,
-};
-use rustleaks_core::model::{ByteText, Finding, Fragment, ScanOptions};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rustleaks_core::config::{CONNECTION_RULES_V1, ConfigError, ConfigLoader};
+use rustleaks_core::model::{ByteRange, ByteText, Finding, FindingRange, Fragment, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
-use serde::Deserialize;
 
 use super::compile_rule_files;
-
+use super::coverage_cases::special_coverage::{CASES, ENTROPY, PRIMARY, SELECTED_RULES, TUPLES};
+use super::coverage_cases::{Case, assert_expected, assert_found, reports};
 use super::native_harness::{
-    coordinates, for_rule, optional_range as range, scan, shipped_config, without_rules,
+    allowlisted_engine, assert_budgets_stop, assert_global_allowlists, coordinates, for_rule,
+    fragment, rule_tables, scan, scan_case, shipped, shipped_config, smallest_budgets,
+    within_target_size, without_rules,
 };
 
 use super::rule_scan::ordinary_engine as ordinary_single_rule;
 
-#[derive(Deserialize)]
-#[allow(clippy::struct_field_names)] // Field names mirror fixture JSON keys.
-struct Cases {
-    selected_rule_ids: Vec<String>,
-    primary: Vec<Case>,
-    cases: Vec<Case>,
-    tuples: Vec<TupleCase>,
-    entropy: Vec<Entropy>,
-}
-
-#[derive(Deserialize)]
-struct Entropy {
-    rule: String,
-    algorithm: String,
-    reject: String,
-    threshold: f64,
-}
-
-#[derive(Deserialize)]
-struct Case {
-    rule: String,
-    name: String,
-    input_base64: String,
-    path: String,
-    count: usize,
-    expected: Vec<Record>,
-    before_exact: Option<bool>,
-    before_required: Option<Prior>,
-}
-
-#[derive(Deserialize)]
-struct TupleCase {
-    rule: String,
-    helper: String,
-    name: String,
-    input_base64: String,
-    path: String,
-    max_decode_depth: usize,
-    expected: Vec<Record>,
-}
-
-#[derive(Clone, Deserialize)]
-struct Record {
-    secret: String,
-    #[serde(rename = "match")]
-    matched: String,
-    secret_range: Option<[usize; 2]>,
-    match_range: Option<[usize; 2]>,
-    location: Position,
-    nested_secret: Option<String>,
-    nested_match: Option<String>,
-    #[serde(default)]
-    nested_count: usize,
-    nested_secret_range: Option<[usize; 2]>,
-    nested_match_range: Option<[usize; 2]>,
-    nested_location: Option<Position>,
-}
-
-#[derive(Deserialize)]
-struct Prior {
-    rule: String,
-    secret: String,
-    secret_range: [usize; 2],
-}
-
-#[derive(Clone, Deserialize)]
-struct Position {
-    start_line: usize,
-    end_line: usize,
-    start_column: usize,
-    end_column: usize,
-}
-
-impl Position {
-    fn coordinates(&self) -> [usize; 4] {
-        [
-            self.start_line,
-            self.end_line,
-            self.start_column,
-            self.end_column,
-        ]
-    }
-}
-
-fn cases() -> &'static Cases {
-    static CASES: OnceLock<Cases> = OnceLock::new();
-    CASES.get_or_init(|| {
-        serde_json::from_str(include_str!("../support/special_coverage.json")).unwrap()
-    })
-}
-
-fn config() -> &'static CompiledConfig {
-    static CONFIG: OnceLock<CompiledConfig> = OnceLock::new();
-    CONFIG.get_or_init(shipped_config)
-}
-
 fn selected() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        Engine::builder(
-            config()
-                .select_rules(cases().selected_rule_ids.iter().map(String::as_str))
-                .unwrap(),
-        )
-        .build()
-        .unwrap()
-    })
-}
-
-fn shipped() -> &'static Engine {
-    static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| Engine::builder(config().clone()).build().unwrap())
+    ENGINE.get_or_init(|| super::native_harness::selected(SELECTED_RULES.iter().copied()))
 }
 
 /// The shipped rules without this file's selected rules.
 fn without_selected_rules() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        let selected = cases().selected_rule_ids.iter().map(String::as_str);
-        Engine::builder(without_rules(config(), selected))
-            .build()
-            .unwrap()
-    })
+    ENGINE.get_or_init(|| without_rules(SELECTED_RULES.iter().copied()))
 }
 
-fn assert_record(rule: &str, expected: &Record, finding: &Finding, name: &str) {
-    assert_eq!(
-        finding.secret().as_bytes(),
-        expected.secret.as_bytes(),
-        "{name}"
-    );
-    assert_eq!(
-        finding.match_text().as_bytes(),
-        expected.matched.as_bytes(),
-        "{name}"
-    );
-    assert_eq!(
-        finding.secret_range(),
-        range(expected.secret_range),
-        "{name}"
-    );
-    assert_eq!(finding.match_range(), range(expected.match_range), "{name}");
-    assert_eq!(
-        coordinates(finding.location()),
-        expected.location.coordinates(),
-        "{name}"
-    );
-    assert_eq!(
-        finding.required_findings().len(),
-        expected.nested_count,
-        "{name}"
-    );
-    if expected.nested_count == 1 {
-        let nested = &finding.required_findings()[0];
-        assert_eq!(
-            nested.rule_id().as_bytes(),
-            format!("{rule}-tuple").as_bytes(),
-            "{name}"
-        );
-        assert_eq!(
-            nested.secret().as_bytes(),
-            expected.nested_secret.as_ref().unwrap().as_bytes(),
-            "{name}"
-        );
-        assert_eq!(
-            nested.match_text().as_bytes(),
-            expected.nested_match.as_ref().unwrap().as_bytes(),
-            "{name}"
-        );
-        assert_eq!(
-            nested.secret_range(),
-            range(expected.nested_secret_range),
-            "{name}"
-        );
-        assert_eq!(
-            nested.match_range(),
-            range(expected.nested_match_range),
-            "{name}"
-        );
-        assert_eq!(
-            coordinates(nested.location()),
-            expected.nested_location.as_ref().unwrap().coordinates(),
-            "{name}"
-        );
-    }
+fn range(start: usize, end: usize) -> FindingRange {
+    FindingRange::Exact(ByteRange::new(start, end).unwrap())
 }
 
-fn assert_records(rule: &str, expected: &[Record], findings: &[Finding], name: &str) {
-    let mut actual = for_rule(findings, rule);
-    assert_eq!(actual.len(), expected.len(), "{name}");
-    for record in expected {
-        let index = actual
-            .iter()
-            .position(|finding| {
-                finding.secret().as_bytes() == record.secret.as_bytes()
-                    && finding.match_text().as_bytes() == record.matched.as_bytes()
-                    && finding.secret_range() == range(record.secret_range)
-                    && coordinates(finding.location()) == record.location.coordinates()
-            })
-            .unwrap_or_else(|| panic!("missing exact finding: {name}"));
-        assert_record(rule, record, actual.remove(index), name);
-    }
+/// The secret of the first expected finding of `case`.
+fn first_secret(case: &Case) -> Vec<u8> {
+    case.expected()[0].secret.clone().unwrap()
 }
 
 #[test]
-fn every_concrete_family_case_and_endpoint_has_exact_independent_expectations() {
-    assert_eq!(cases().primary.len(), 18);
-    for case in cases().primary.iter().chain(&cases().cases) {
-        assert_eq!(case.count, case.expected.len(), "{}", case.name);
-        let findings = scan(
-            selected(),
-            &STANDARD.decode(&case.input_base64).unwrap(),
-            &case.path,
-        );
-        assert_records(&case.rule, &case.expected, &findings, &case.name);
+fn every_concrete_family_case_and_endpoint_has_exact_expectations() {
+    assert_eq!(PRIMARY.len(), 18);
+    for case in PRIMARY.iter().chain(CASES) {
+        assert_eq!(case.count, case.found.len(), "{}", case.name);
+        let findings = scan_case(selected(), case);
+        assert_found(case, &[case.rule], &findings);
         assert!(
             findings
                 .iter()
@@ -247,36 +59,24 @@ fn every_concrete_family_case_and_endpoint_has_exact_independent_expectations() 
 
 #[test]
 fn native_tuple_identity_retains_each_parent_and_only_its_own_helper() {
-    assert_eq!(cases().tuples.len(), 22);
-    for case in &cases().tuples {
-        let input = STANDARD.decode(&case.input_base64).unwrap();
-        let fragment = Fragment::builder(input.as_slice())
-            .start_line(0)
-            .file_path(case.path.as_str())
-            .build();
-        let options = ScanOptions::builder()
-            .max_decode_depth(case.max_decode_depth)
-            .build();
+    assert_eq!(TUPLES.len(), 22);
+    for case in TUPLES {
+        let helper = format!("{}-tuple", case.rule);
         for engine in [selected(), shipped()] {
-            let result = engine.scan_fragment(&fragment, &options);
-            assert!(result.is_complete(), "{}", case.name);
-            assert_records(&case.rule, &case.expected, result.findings(), &case.name);
-            assert!(for_rule(result.findings(), &case.helper).is_empty());
+            let findings = scan_case(engine, case);
+            assert_found(case, &[case.rule], &findings);
+            assert!(for_rule(&findings, &helper).is_empty());
         }
     }
 }
 
 #[test]
 fn helper_selection_and_native_entropy_cannot_be_bypassed() {
-    assert_eq!(cases().entropy.len(), 5);
-    for expected in &cases().entropy {
+    assert_eq!(ENTROPY.len(), 5);
+    for (rule, algorithm, reject, threshold) in ENTROPY {
         assert_eq!(
-            config().rule(&expected.rule).unwrap().native_entropy(),
-            Some((
-                expected.algorithm.as_str(),
-                expected.reject.as_str(),
-                expected.threshold
-            ))
+            shipped_config().rule(rule).unwrap().native_entropy(),
+            Some((*algorithm, *reject, *threshold))
         );
     }
     for rule in [
@@ -284,33 +84,20 @@ fn helper_selection_and_native_entropy_cannot_be_bypassed() {
         "rustleaks.mongodb-password-comma",
     ] {
         let helper = format!("{rule}-tuple");
-        let case = cases()
-            .primary
+        let case = PRIMARY
             .iter()
             .find(|case| case.rule == rule)
             .unwrap_or_else(|| panic!("no primary case {rule}"));
-        let input = STANDARD.decode(&case.input_base64).unwrap();
         // A selected parent keeps its helper as a rule that does not report.
-        let parent_only = Engine::builder(config().select_rules([rule]).unwrap())
-            .build()
-            .unwrap();
-        let parent_findings = scan(&parent_only, &input, &case.path);
-        assert_records(rule, &case.expected, &parent_findings, &case.name);
+        let parent_only = super::native_harness::selected([rule]);
+        let parent_findings = scan_case(&parent_only, case);
+        assert_found(case, &[rule], &parent_findings);
         assert!(for_rule(&parent_findings, &helper).is_empty());
         assert_eq!(parent_only.config().ordered_rule_ids(), [rule]);
-        let helper_only = Engine::builder(config().select_rules([helper.as_str()]).unwrap())
-            .build()
-            .unwrap();
-        assert!(scan(&helper_only, &input, &case.path).is_empty());
-        let pair = Engine::builder(config().select_rules([rule, helper.as_str()]).unwrap())
-            .build()
-            .unwrap();
-        assert_records(
-            rule,
-            &case.expected,
-            &scan(&pair, &input, &case.path),
-            &case.name,
-        );
+        let helper_only = super::native_harness::selected([helper.as_str()]);
+        assert!(scan_case(&helper_only, case).is_empty());
+        let pair = super::native_harness::selected([rule, helper.as_str()]);
+        assert_found(case, &[rule], &scan_case(&pair, case));
     }
     assert!(matches!(
         ConfigLoader::new().load_toml(CONNECTION_RULES_V1),
@@ -320,40 +107,28 @@ fn helper_selection_and_native_entropy_cannot_be_bypassed() {
 
 #[test]
 fn shipped_rules_keep_what_other_rules_find_and_report_each_case() {
-    for case in cases().primary.iter().chain(
-        cases()
-            .cases
-            .iter()
-            .filter(|case| case.before_required.is_some()),
-    ) {
-        let input = STANDARD.decode(&case.input_base64).unwrap();
-        let prior = scan(without_selected_rules(), &input, &case.path);
-        let after = scan(shipped(), &input, &case.path);
-        assert_records(&case.rule, &case.expected, &after, &case.name);
-        if let Some(exact_before) = case.before_exact {
-            let expected = &case.expected[0];
-            let exact = |finding: &&Finding| {
-                finding.secret().as_bytes() == expected.secret.as_bytes()
-                    && finding.secret_range() == range(expected.secret_range)
-            };
-            assert_eq!(
-                prior.iter().filter(exact).count() > 0,
-                exact_before,
-                "{}",
-                case.name
-            );
-            assert_eq!(after.iter().filter(exact).count(), 1, "{}", case.name);
-        }
-        if let Some(required) = &case.before_required {
-            for findings in [&prior, &after] {
-                assert!(
-                    findings.iter().any(|finding| finding.rule_id().as_bytes()
-                        == required.rule.as_bytes()
-                        && finding.secret().as_bytes() == required.secret.as_bytes()
-                        && finding.secret_range() == range(Some(required.secret_range))),
-                    "{}",
-                    case.name
-                );
+    for case in PRIMARY
+        .iter()
+        .chain(CASES.iter().filter(|case| !case.before.is_empty()))
+    {
+        let prior = scan_case(without_selected_rules(), case);
+        let after = scan_case(shipped(), case);
+        assert_found(case, &[case.rule], &after);
+        for (present, record) in case.before {
+            if record.rule == "*" {
+                // The first expected finding, reported by another rule or not.
+                assert_eq!(reports(case, record, &prior), *present, "{}", case.name);
+                let expected = record.expected(case.rule, &case.bytes());
+                let reported = after
+                    .iter()
+                    .filter(|finding| expected.matches(*finding))
+                    .count();
+                assert_eq!(reported, 1, "{}", case.name);
+            } else {
+                assert!(*present, "{}", case.name);
+                for findings in [&prior, &after] {
+                    assert!(reports(case, record, findings), "{}", case.name);
+                }
             }
         }
         for finding in &prior {
@@ -372,58 +147,8 @@ fn shipped_rules_keep_what_other_rules_find_and_report_each_case() {
     }
 }
 
-fn selected_rules() -> Vec<toml::Value> {
-    [PROVIDER_RULES_V1, CONNECTION_RULES_V1]
-        .into_iter()
-        .flat_map(|source| {
-            let source: toml::Value = toml::from_str(source).unwrap();
-            source["rules"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|rule| {
-                    cases()
-                        .selected_rule_ids
-                        .iter()
-                        .any(|id| Some(id.as_str()) == rule["id"].as_str())
-                })
-                .cloned()
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
-fn local_allowlist(predicate: &toml::Value) -> Engine {
-    let mut rules = selected_rules();
-    for rule in &mut rules {
-        rule.as_table_mut()
-            .unwrap()
-            .entry("allowlists")
-            .or_insert_with(|| toml::Value::Array(Vec::new()))
-            .as_array_mut()
-            .unwrap()
-            .push(predicate.clone());
-    }
-    let mut source = toml::Table::new();
-    source.insert("rules".into(), toml::Value::Array(rules));
-    let config = compile_rule_files(&[&toml::to_string(&source).unwrap()]);
-    Engine::builder(
-        config
-            .select_rules(cases().selected_rule_ids.iter().map(String::as_str))
-            .unwrap(),
-    )
-    .build()
-    .unwrap()
-}
-
-fn exact_pattern(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut pattern = String::from("^");
-    for byte in value.bytes() {
-        write!(pattern, "\\x{byte:02x}").unwrap();
-    }
-    pattern.push('$');
-    pattern
+fn local_allowlist(allowlist: &toml::Value) -> Engine {
+    allowlisted_engine(&rule_tables(SELECTED_RULES), allowlist, SELECTED_RULES)
 }
 
 #[test]
@@ -432,30 +157,23 @@ fn local_allowlists_preserve_targets_stopwords_commit_neighbors_and_markers() {
         let engine = local_allowlist(
             &toml::from_str(&format!("regexTarget='{target}'\nregexes=['.']")).unwrap(),
         );
-        for case in &cases().primary {
-            assert!(
-                scan(
-                    &engine,
-                    &STANDARD.decode(&case.input_base64).unwrap(),
-                    &case.path
-                )
-                .is_empty()
-            );
+        for case in PRIMARY {
+            assert!(scan_case(&engine, case).is_empty());
         }
     }
-    for case in &cases().primary {
-        let expected = &case.expected[0];
-        let middle = expected.secret.len() / 2;
+    for case in PRIMARY {
+        let secret = String::from_utf8(first_secret(case)).unwrap();
+        let middle = secret.len() / 2;
         let mut predicate = toml::Table::new();
         predicate.insert(
             "stopwords".into(),
             toml::Value::Array(vec![toml::Value::String(
-                expected.secret[middle..middle + 4].to_ascii_uppercase(),
+                secret[middle..middle + 4].to_ascii_uppercase(),
             )]),
         );
         let engine = local_allowlist(&toml::Value::Table(predicate));
-        let input = STANDARD.decode(&case.input_base64).unwrap();
-        assert!(for_rule(&scan(&engine, &input, &case.path), &case.rule).is_empty());
+        let input = case.bytes();
+        assert!(for_rule(&scan_case(&engine, case), case.rule).is_empty());
         let engine =
             local_allowlist(&toml::from_str("commits=['synthetic-special-commit']").unwrap());
         for (commit, count) in [
@@ -464,13 +182,13 @@ fn local_allowlists_preserve_targets_stopwords_commit_neighbors_and_markers() {
         ] {
             let fragment = Fragment::builder(input.as_slice())
                 .start_line(0)
-                .file_path(case.path.as_str())
+                .file_path(case.path)
                 .commit(commit)
                 .build();
             let result = engine.scan_fragment(&fragment, &ScanOptions::default());
             assert!(result.is_complete());
             assert_eq!(
-                for_rule(result.findings(), &case.rule).len(),
+                for_rule(result.findings(), case.rule).len(),
                 count,
                 "{}",
                 case.name
@@ -481,31 +199,36 @@ fn local_allowlists_preserve_targets_stopwords_commit_neighbors_and_markers() {
         if !input.contains(&b'\n') {
             let mut marked = input.clone();
             marked.extend_from_slice(b" # rustleaks:allow");
-            let mut marker_expected = case.expected.clone();
+            let mut marker_expected = case.expected();
             if case.rule == "rustleaks.service-uri-password" {
                 // The source URI path greedily includes the final semicolon.
                 // Appending the marker replaces the EOF terminal with one
                 // consumed space; the password capture remains unchanged.
                 for expected in &mut marker_expected {
-                    let [start, end] = expected.match_range.unwrap();
-                    assert_eq!(end, input.len());
-                    assert!(expected.matched.ends_with(';'));
-                    expected.matched.push(' ');
-                    expected.match_range = Some([start, end + 1]);
-                    expected.location.end_column += 1;
+                    let Some(FindingRange::Exact(span)) = expected.match_range else {
+                        panic!("{} has no match range", case.name);
+                    };
+                    assert_eq!(span.end(), input.len());
+                    let matched = expected.matched.as_mut().unwrap();
+                    assert!(matched.ends_with(b";"));
+                    matched.push(b' ');
+                    expected.match_range = Some(range(span.start(), span.end() + 1));
+                    expected.location.as_mut().unwrap()[3] += 1;
                 }
             }
-            assert!(for_rule(&scan(selected(), &marked, &case.path), &case.rule).is_empty());
-            let fragment = Fragment::builder(marked.as_slice())
-                .start_line(0)
-                .file_path(case.path.as_str())
-                .build();
+            assert!(for_rule(&scan(selected(), &marked, case.path), case.rule).is_empty());
             let result = selected().scan_fragment(
-                &fragment,
+                &fragment(&marked, case.path),
                 &ScanOptions::builder().honor_allow_markers(false).build(),
             );
             assert!(result.is_complete());
-            assert_records(&case.rule, &marker_expected, result.findings(), &case.name);
+            assert_expected(
+                case.name,
+                &[case.rule],
+                case.count,
+                &marker_expected,
+                result.findings(),
+            );
         }
     }
 }
@@ -516,128 +239,45 @@ fn global_target_and_commit_controls_keep_their_unrelated_positive_cases() {
     // retains each reporting expression and local filters while removing
     // native entropy/association metadata. It isolates global semantics; the
     // native tuple and entropy contracts are checked separately above.
-    for case in &cases().primary {
-        let mut rule = selected_rules()
-            .into_iter()
-            .find(|rule| rule["id"].as_str() == Some(case.rule.as_str()))
-            .unwrap();
+    for case in PRIMARY {
+        let mut rule = rule_tables(&[case.rule]).remove(0);
         rule.as_table_mut().unwrap().remove("entropy");
         rule.as_table_mut().unwrap().remove("required");
-        for (target, count) in [(case.rule.as_str(), 0), ("unrelated-special-control", 1)] {
-            let mut source = toml::Table::new();
-            let neighbor: toml::Value = toml::from_str(
-                "id='unrelated-special-control'\nregex='NEVER_A_SPECIAL_CREDENTIAL'",
-            )
-            .unwrap();
-            source.insert(
-                "rules".into(),
-                toml::Value::Array(vec![rule.clone(), neighbor]),
-            );
-            let mut predicate = toml::Table::new();
-            predicate.insert(
-                "targetRules".into(),
-                toml::Value::Array(vec![toml::Value::String(target.into())]),
-            );
-            predicate.insert("regexTarget".into(), toml::Value::String("secret".into()));
-            predicate.insert(
-                "regexes".into(),
-                toml::Value::Array(vec![toml::Value::String(exact_pattern(
-                    &case.expected[0].secret,
-                ))]),
-            );
-            source.insert(
-                "allowlists".into(),
-                toml::Value::Array(vec![toml::Value::Table(predicate)]),
-            );
-            let raw: RawConfig = toml::from_str(&toml::to_string(&source).unwrap()).unwrap();
-            let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-                .build()
-                .unwrap();
-            assert_eq!(
-                scan(
-                    &engine,
-                    &STANDARD.decode(&case.input_base64).unwrap(),
-                    &case.path
-                )
-                .len(),
-                count,
-                "{}",
-                case.name
-            );
-        }
-        let mut source = toml::Table::new();
-        source.insert("rules".into(), toml::Value::Array(vec![rule]));
-        source.insert(
-            "allowlists".into(),
-            toml::Value::Array(vec![
-                toml::from_str("commits=['synthetic-special-commit']").unwrap(),
-            ]),
-        );
-        let raw: RawConfig = toml::from_str(&toml::to_string(&source).unwrap()).unwrap();
-        let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-            .build()
-            .unwrap();
-        let input = STANDARD.decode(&case.input_base64).unwrap();
-        for (commit, count) in [
-            ("synthetic-special-commit", 0),
-            ("synthetic-special-neighbor", 1),
-        ] {
-            let fragment = Fragment::builder(input.as_slice())
-                .start_line(0)
-                .file_path(case.path.as_str())
-                .commit(commit)
-                .build();
-            let result = engine.scan_fragment(&fragment, &ScanOptions::default());
-            assert!(result.is_complete());
-            assert_eq!(result.findings().len(), count);
-        }
+        assert_global_allowlists(&rule, case, &first_secret(case), "special");
     }
 }
 
 #[test]
 fn every_special_family_obeys_work_record_payload_and_target_limits() {
-    for case in &cases().primary {
-        let input = STANDARD.decode(&case.input_base64).unwrap();
-        let fragment = Fragment::builder(input.as_slice())
-            .start_line(0)
-            .file_path(case.path.as_str())
-            .build();
-        for budget in [
-            ScanBudget::unlimited().max_finding_payload_bytes(1),
-            ScanBudget::unlimited().max_finding_records(0),
-            ScanBudget::unlimited().max_work_units(0),
-        ] {
-            let result = selected().scan_fragment_controlled(
-                &fragment,
-                &ScanOptions::default(),
-                &ScanControl::unlimited().with_budget(budget),
-            );
-            assert!(!result.is_complete(), "{}", case.name);
-            assert!(result.findings().is_empty());
-        }
+    for case in PRIMARY {
+        let input = case.bytes();
+        let fragment = fragment(&input, case.path);
+        assert_budgets_stop(
+            selected(),
+            &fragment,
+            &ScanOptions::default(),
+            &smallest_budgets(),
+            case.name,
+        );
         for (size, count) in [(input.len() - 1, 0), (input.len(), 1)] {
-            let result = selected().scan_fragment(
-                &fragment,
-                &ScanOptions::builder().max_target_bytes(Some(size)).build(),
-            );
-            assert!(result.is_complete());
             assert_eq!(
-                for_rule(result.findings(), &case.rule).len(),
+                for_rule(&within_target_size(selected(), &fragment, size), case.rule).len(),
                 count,
                 "{}",
                 case.name
             );
         }
+        let expected = &case.expected()[0];
+        let Some(FindingRange::Exact(span)) = expected.secret_range else {
+            panic!("{} has no secret range", case.name);
+        };
         for repetitions in [100, 10_000] {
             let mut repeated = Vec::new();
             for _ in 0..repetitions {
                 repeated.extend_from_slice(&input);
                 repeated.push(b'\n');
             }
-            let fragment = Fragment::builder(repeated.as_slice())
-                .start_line(0)
-                .file_path(case.path.as_str())
-                .build();
+            let fragment = super::native_harness::fragment(&repeated, case.path);
             let result = selected().scan_fragment_controlled(
                 &fragment,
                 &ScanOptions::default(),
@@ -647,16 +287,17 @@ fn every_special_family_obeys_work_record_payload_and_target_limits() {
             if repetitions == 100 {
                 let result = selected().scan_fragment(&fragment, &ScanOptions::default());
                 assert!(result.is_complete());
-                let findings = for_rule(result.findings(), &case.rule);
+                let findings = for_rule(result.findings(), case.rule);
                 assert_eq!(findings.len(), repetitions, "{}", case.name);
-                let [start, end] = case.expected[0].secret_range.unwrap();
                 for index in 0..repetitions {
                     let offset = index * (input.len() + 1);
                     assert!(
-                        findings.iter().any(|finding| finding.secret().as_bytes()
-                            == case.expected[0].secret.as_bytes()
-                            && finding.secret_range()
-                                == range(Some([offset + start, offset + end]))),
+                        findings
+                            .iter()
+                            .any(|finding| Some(finding.secret().as_bytes())
+                                == expected.secret.as_deref()
+                                && finding.secret_range()
+                                    == range(offset + span.start(), offset + span.end())),
                         "{}",
                         case.name
                     );
@@ -706,22 +347,19 @@ fn long_valid_json_payloads_and_uri_tails_keep_exact_secrets_and_budget_failures
             assert_eq!(findings[0].secret().as_bytes(), expected_secret.as_bytes());
             assert_eq!(
                 findings[0].secret_range(),
-                range(Some([start, start + expected_secret.len()]))
+                range(start, start + expected_secret.len())
             );
-            assert_eq!(findings[0].match_range(), range(Some([0, input.len()])));
-            let fragment = Fragment::builder(input.as_bytes()).start_line(0).build();
-            for budget in [
-                ScanBudget::unlimited().max_finding_payload_bytes(1_024),
-                ScanBudget::unlimited().max_work_units(0),
-            ] {
-                let result = selected().scan_fragment_controlled(
-                    &fragment,
-                    &ScanOptions::default(),
-                    &ScanControl::unlimited().with_budget(budget),
-                );
-                assert!(!result.is_complete(), "{rule} {length}");
-                assert!(result.findings().is_empty());
-            }
+            assert_eq!(findings[0].match_range(), range(0, input.len()));
+            assert_budgets_stop(
+                selected(),
+                &Fragment::builder(input.as_bytes()).start_line(0).build(),
+                &ScanOptions::default(),
+                &[
+                    ScanBudget::unlimited().max_finding_payload_bytes(1_024),
+                    ScanBudget::unlimited().max_work_units(0),
+                ],
+                &format!("{rule} {length}"),
+            );
         }
     }
 }
@@ -730,32 +368,21 @@ fn long_valid_json_payloads_and_uri_tails_keep_exact_secrets_and_budget_failures
 fn mongodb_whole_tuple_entropy_rejection_is_not_masked_by_source_filters() {
     let rule = "rustleaks.mongodb-password-comma";
     let helper = "rustleaks.mongodb-password-comma-tuple";
-    let negative = cases()
-        .cases
+    let negative = CASES
         .iter()
         .find(|case| case.rule == rule && case.name.contains("entropy_reject"))
         .expect("entropy_reject case of rustleaks.mongodb-password-comma");
-    let positive = cases()
-        .cases
+    let positive = CASES
         .iter()
         .find(|case| case.name == "mongodb-tuple-entropy-positive-neighbor")
         .expect("case mongodb-tuple-entropy-positive-neighbor");
-    let input = STANDARD.decode(&negative.input_base64).unwrap();
-    assert!(for_rule(&scan(selected(), &input, &negative.path), rule).is_empty());
-    assert_records(
-        rule,
-        &positive.expected,
-        &scan(
-            selected(),
-            &STANDARD.decode(&positive.input_base64).unwrap(),
-            &positive.path,
-        ),
-        &positive.name,
-    );
+    let input = negative.bytes();
+    assert!(for_rule(&scan(selected(), &input, negative.path), rule).is_empty());
+    assert_found(positive, &[rule], &scan_case(selected(), positive));
 
     // Remove exactly the helper entropy predicate. All parent/helper regexes,
     // source filters, association and inherited policy remain active.
-    let mut rules = selected_rules();
+    let mut rules = rule_tables(SELECTED_RULES);
     let tuple = rules
         .iter_mut()
         .find(|value| value["id"].as_str() == Some(helper))
@@ -768,32 +395,29 @@ fn mongodb_whole_tuple_entropy_rejection_is_not_masked_by_source_filters() {
     let engine = Engine::builder(config.select_rules([rule, helper]).unwrap())
         .build()
         .unwrap();
-    let findings = scan(&engine, &input, &negative.path);
+    let findings = scan(&engine, &input, negative.path);
     assert_eq!(findings.len(), 1);
     let finding = &findings[0];
     assert_eq!(finding.rule_id().as_bytes(), rule.as_bytes());
     assert_eq!(finding.secret().as_bytes(), b"A7q2M9z4B6w8C3v5");
-    assert_eq!(finding.secret_range(), range(Some([16, 32])));
+    assert_eq!(finding.secret_range(), range(16, 32));
     assert_eq!(finding.match_text().as_bytes(), input.as_slice());
-    assert_eq!(finding.match_range(), range(Some([0, input.len()])));
+    assert_eq!(finding.match_range(), range(0, input.len()));
     assert_eq!(coordinates(finding.location()), [0, 0, 1, input.len()]);
     assert_eq!(finding.required_findings().len(), 1);
     let nested = &finding.required_findings()[0];
     assert_eq!(nested.rule_id().as_bytes(), helper.as_bytes());
     assert_eq!(nested.secret().as_bytes(), &input[..input.len() - 2]);
-    assert_eq!(nested.secret_range(), range(Some([0, input.len() - 2])));
+    assert_eq!(nested.secret_range(), range(0, input.len() - 2));
     assert_eq!(nested.match_text().as_bytes(), input.as_slice());
-    assert_eq!(nested.match_range(), range(Some([0, input.len()])));
+    assert_eq!(nested.match_range(), range(0, input.len()));
     assert_eq!(coordinates(nested.location()), [0, 0, 1, input.len()]);
 }
 
 #[test]
 fn yaml_source_and_inherited_paths_are_independent_of_its_required_suffix() {
     let id = "rustleaks.kubernetes-secret-yaml-long-context";
-    let original = selected_rules()
-        .into_iter()
-        .find(|rule| rule["id"].as_str() == Some(id))
-        .unwrap();
+    let original = rule_tables(&[id]).remove(0);
     let local = ordinary_single_rule(original.clone());
     let mut without_local_paths = original;
     let predicates = without_local_paths["allowlists"].as_array_mut().unwrap();
@@ -812,12 +436,11 @@ fn yaml_source_and_inherited_paths_are_independent_of_its_required_suffix() {
     let inherited = Engine::builder(config.select_rules([id]).unwrap())
         .build()
         .unwrap();
-    let case = cases()
-        .cases
+    let case = CASES
         .iter()
         .find(|case| case.name == "kubernetes-path-positive-neighbor")
         .expect("case kubernetes-path-positive-neighbor");
-    let input = STANDARD.decode(&case.input_base64).unwrap();
+    let input = case.bytes();
     for path in [
         "vendor/github.com/fixture/secret.yaml",
         "node_modules/runtime/service.yaml",
@@ -826,18 +449,25 @@ fn yaml_source_and_inherited_paths_are_independent_of_its_required_suffix() {
             scan(&local, &input, path).is_empty(),
             "local source filter: {path}"
         );
-        assert_records(id, &case.expected, &scan(&lexical, &input, path), path);
+        assert_expected(
+            path,
+            &[id],
+            case.count,
+            &case.expected(),
+            &scan(&lexical, &input, path),
+        );
         assert!(
             scan(&inherited, &input, path).is_empty(),
             "inherited global filter: {path}"
         );
     }
     for engine in [&local, &lexical, &inherited] {
-        assert_records(
-            id,
-            &case.expected,
-            &scan(engine, &input, "runtime/service.yaml"),
+        assert_expected(
             "path neighbor",
+            &[id],
+            case.count,
+            &case.expected(),
+            &scan(engine, &input, "runtime/service.yaml"),
         );
     }
 }
@@ -849,9 +479,7 @@ fn kubernetes_long_context_location_is_the_whole_match_and_decoding_adds_a_findi
     // match starts at `kind`, so it starts on line 0 at column 1, not on the
     // line of the data item. A fragment without a start line counts from 0.
     let id = "rustleaks.kubernetes-secret-yaml-long-context";
-    let engine = Engine::builder(config().select_rules([id]).unwrap())
-        .build()
-        .unwrap();
+    let engine = super::native_harness::selected([id]);
     let value = b"U3ludGhldGljVmFsdWUyMDI2"; // Base64 of "SyntheticValue2026".
     let mut body = b"kind: Secret\n#".to_vec();
     body.extend([b'x'; 230]);
@@ -877,8 +505,8 @@ fn kubernetes_long_context_location_is_the_whole_match_and_decoding_adds_a_findi
         let finding = &findings[0];
         assert_eq!(finding.secret().as_bytes(), secret, "{name}");
         assert_eq!(finding.match_text().as_bytes(), &body[..], "{name}");
-        assert_eq!(finding.secret_range(), range(Some([253, 285])), "{name}");
-        assert_eq!(finding.match_range(), range(Some([0, 285])), "{name}");
+        assert_eq!(finding.secret_range(), range(253, 285), "{name}");
+        assert_eq!(finding.match_range(), range(0, 285), "{name}");
         assert_eq!(
             coordinates(finding.location()),
             [0, end[0], 1, end[1]],
@@ -890,12 +518,8 @@ fn kubernetes_long_context_location_is_the_whole_match_and_decoding_adds_a_findi
     // Decoding also scans the decoded value, as for the default rules. The
     // decoded finding is reported next to the raw one, and its columns cover
     // the encoded text in the input.
-    let fragment = Fragment::builder(terminated.as_slice())
-        .start_line(0)
-        .file_path("deploy/secret.yaml")
-        .build();
     let options = ScanOptions::builder().max_decode_depth(1).build();
-    let outcome = engine.scan_fragment(&fragment, &options);
+    let outcome = engine.scan_fragment(&fragment(&terminated, "deploy/secret.yaml"), &options);
     assert!(outcome.is_complete());
     let (raw, decoded): (Vec<&Finding>, Vec<&Finding>) = outcome
         .findings()

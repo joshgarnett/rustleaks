@@ -366,7 +366,7 @@ entry and a case in `tests/rule_files/rule_overlaps.rs`; see
 | `native_rules.rs` | `rustleaks-extra-v1` |
 | `rule_files/provider_rules.rs` | `rustleaks-providers-v1` |
 | `connection_rules.rs` | `rustleaks-connections-v1` |
-| `rule_files/additional_coverage.rs`, `rule_files/format_coverage.rs`, `rule_files/special_coverage.rs`, `rule_files/association_coverage.rs`, `rule_files/remaining_verified_rules.rs` | Provider and connection rules added after the first import, with expectations in `tests/support/*.json` |
+| `rule_files/additional_coverage.rs`, `rule_files/format_coverage.rs`, `rule_files/special_coverage.rs`, `rule_files/association_coverage.rs`, `rule_files/remaining_verified_rules.rs` | Provider and connection rules added after the first import, with the cases in `tests/support/coverage_cases/` |
 | `rule_files/shared_rule_deltas.rs`, `rule_files/contextual_rule_deltas.rs` | Delimiter companion rules in the provider rule file |
 | `rule_files/rule_file_format.rs`, `rule_files/native_predicates.rs` | The rule file loader, byte regexes, relations, entropy and predicates |
 | `rule_files/rule_overlaps.rs` | `[[overlaps]]` checks, the overlap filter and each reviewed pair |

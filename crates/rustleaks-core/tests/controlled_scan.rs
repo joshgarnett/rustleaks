@@ -7,7 +7,9 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use rustleaks_core::config::ConfigLoader;
 use rustleaks_core::model::{Fragment, ScanOptions};
-use rustleaks_core::{Engine, ScanBudget, ScanBudgetKind, ScanControl, ScanTermination};
+use rustleaks_core::{
+    Engine, ScanBudget, ScanBudgetKind, ScanCancellation, ScanControl, ScanTermination,
+};
 
 fn engine(config: &str) -> Engine {
     Engine::builder(ConfigLoader::new().load_toml(config).unwrap())
@@ -246,6 +248,89 @@ fn cancellation_is_observed_before_allocation_and_between_rules() {
     assert_eq!(partial.termination(), Some(&ScanTermination::Cancelled));
     assert_eq!(partial.findings().len(), 1);
     assert_eq!(partial.findings()[0].rule_id().as_bytes(), b"a-first");
+}
+
+/// A signal that reads only its state, as the C ABI's flag and deadline do,
+/// and turns true at its `at`-th poll. It counts its polls.
+struct TurnsAtPoll {
+    polls: AtomicUsize,
+    at: usize,
+}
+
+impl TurnsAtPoll {
+    fn new(at: usize) -> Self {
+        Self {
+            polls: AtomicUsize::new(0),
+            at,
+        }
+    }
+
+    fn polls(&self) -> usize {
+        self.polls.load(Ordering::SeqCst)
+    }
+}
+
+impl ScanCancellation for TurnsAtPoll {
+    fn is_cancelled(&self) -> bool {
+        self.polls.fetch_add(1, Ordering::SeqCst) + 1 >= self.at
+    }
+
+    fn reads_state_only(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn state_only_cancellation_that_turns_during_a_scan_keeps_partial_usage() {
+    let engine = two_rule_engine();
+    let input = b"A B\n".repeat(64);
+    let fragment = Fragment::new(input);
+    let options = ScanOptions::default();
+    let never = TurnsAtPoll::new(usize::MAX);
+    let complete =
+        engine.scan_fragment_controlled(&fragment, &options, &ScanControl::cancellable(&never));
+    assert!(complete.is_complete());
+    let full = complete.usage().work_units();
+    let polls = never.polls();
+    assert!(polls > 3, "{polls} polls");
+    // The first poll comes before any work.
+    let first = TurnsAtPoll::new(1);
+    let stopped =
+        engine.scan_fragment_controlled(&fragment, &options, &ScanControl::cancellable(&first));
+    assert_eq!(stopped.termination(), Some(&ScanTermination::Cancelled));
+    assert_eq!(stopped.usage().work_units(), 0);
+    assert_eq!(first.polls(), 1);
+    // Each later poll stops the scan there, with the work done before it, so
+    // the work grows with the poll. The last polls come after the last work
+    // unit.
+    let mut previous = 0;
+    for at in 2..polls {
+        let signal = TurnsAtPoll::new(at);
+        let stopped = engine.scan_fragment_controlled(
+            &fragment,
+            &options,
+            &ScanControl::cancellable(&signal),
+        );
+        assert_eq!(
+            stopped.termination(),
+            Some(&ScanTermination::Cancelled),
+            "{at}"
+        );
+        assert_eq!(signal.polls(), at, "{at}");
+        let work = stopped.usage().work_units();
+        assert!(
+            work >= previous && work <= full,
+            "poll {at}: {work} of {full} work units after {previous}"
+        );
+        assert!(stopped.findings().len() <= complete.findings().len());
+        previous = work;
+    }
+    // Half way through, the engine has done part of the work.
+    let half = TurnsAtPoll::new(polls / 2);
+    let stopped =
+        engine.scan_fragment_controlled(&fragment, &options, &ScanControl::cancellable(&half));
+    let work = stopped.usage().work_units();
+    assert!(work > 0 && work < full, "{work} of {full} work units");
 }
 
 #[test]

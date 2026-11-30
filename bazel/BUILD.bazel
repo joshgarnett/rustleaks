@@ -3,6 +3,14 @@ load("@rules_cc//cc:cc_import.bzl", "cc_import")
 load("@rules_rust//rust:defs.bzl", "rust_proc_macro")
 load(":execution_tool.bzl", "execution_tool")
 
+# The Bazel runfile resolver that the CLI and source tests, the CLI corpus
+# replay and the perf runner include with `#[path]`.
+filegroup(
+    name = "runfiles_resolver",
+    srcs = ["runfiles.rs"],
+    visibility = ["//visibility:public"],
+)
+
 execution_tool(
     name = "git",
     tool = "@git//:git",

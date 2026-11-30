@@ -2,6 +2,9 @@
 #![cfg(feature = "archives")]
 #![forbid(unsafe_code)]
 
+#[allow(dead_code)] // Each test uses part of the shared module.
+#[path = "../../rustleaks-core/tests/support/corpus.rs"]
+mod corpus;
 mod support;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -9,10 +12,14 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use base64::Engine as _;
+use corpus::{
+    CanonicalFinding as FindingWire, CanonicalFragment as FragmentWire, canonical_finding,
+    canonical_fragment, decode_base64 as decode, encode_base64 as encode, json_lines,
+    windows_archive_path,
+};
 use rustleaks_core::Engine;
 use rustleaks_core::config::{CompiledConfig, ConfigLoader};
-use rustleaks_core::model::{Finding, Fragment, RequiredFinding, ScanOptions};
+use rustleaks_core::model::{Finding, Fragment, ScanOptions};
 use rustleaks_core::session::{IgnoreSet, ScanSession, SessionPolicy};
 use rustleaks_sources::{
     ArchiveLimits, ArchiveOptions, ArchiveSource, CallbackError, CancellationToken,
@@ -20,7 +27,7 @@ use rustleaks_sources::{
     ReadStatus, Source, SourceControl, SourceError, SourceEvent, SourceIssue, SourceIssueKind,
     SourceReader,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use support::TempTree;
 
 #[derive(Deserialize)]
@@ -90,57 +97,6 @@ struct Outcome {
     findings: Vec<FindingWire>,
     issues: Vec<IssueWire>,
     error: Option<ErrorWire>,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-struct FragmentWire {
-    raw_base64: String,
-    bytes_base64: String,
-    bytes_nil: bool,
-    file_base64: String,
-    windows_file_base64: String,
-    symlink_file_base64: String,
-    commit_base64: String,
-    start_line: usize,
-    inherited_from_finding: bool,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-struct FindingWire {
-    rule_id: String,
-    description_base64: String,
-    start_line: usize,
-    end_line: usize,
-    start_column: usize,
-    end_column: usize,
-    line_base64: String,
-    match_base64: String,
-    secret_base64: String,
-    file_base64: String,
-    symlink_file_base64: String,
-    commit_base64: String,
-    link_base64: String,
-    entropy_bits: u32,
-    author_base64: String,
-    email_base64: String,
-    date_base64: String,
-    message_base64: String,
-    tags_base64: Vec<String>,
-    fingerprint_base64: String,
-    fragment: Option<FragmentWire>,
-    required_findings: Vec<RequiredWire>,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-struct RequiredWire {
-    rule_id: String,
-    start_line: usize,
-    end_line: usize,
-    start_column: usize,
-    end_column: usize,
-    line_base64: String,
-    match_base64: String,
-    secret_base64: String,
 }
 
 #[derive(Deserialize)]
@@ -653,7 +609,7 @@ fn remap_path(value: &[u8], mapping: &PathMapping, windows: bool) -> Vec<u8> {
     let mut result = mapping.logical.clone();
     result.extend_from_slice(suffix);
     if windows {
-        result = windows_archive_path(&result);
+        result = windows_archive_path(&result, true);
     }
     result
 }
@@ -677,13 +633,14 @@ fn plain_text_fragments(request: &Request) -> Vec<FragmentWire> {
     let fragment = |path: String, content: &str| FragmentWire {
         raw_base64: content.to_owned(),
         bytes_base64: content.to_owned(),
-        bytes_nil: false,
+        bytes_nil: Some(false),
         file_base64: encode(path.as_bytes()),
         windows_file_base64: String::new(),
         symlink_file_base64: String::new(),
         commit_base64: String::new(),
         start_line: 1,
         inherited_from_finding: false,
+        commit_info: None,
     };
     if request.operation != "files" {
         return vec![fragment(
@@ -879,24 +836,18 @@ fn compare_fragments(
     native_outer_path: bool,
 ) -> Result<(), String> {
     let comparable = |wire: &FragmentWire| FragmentWire {
-        raw_base64: wire.raw_base64.clone(),
         bytes_base64: wire.raw_base64.clone(),
         // A fragment holds its content once, so the recorded flag for an
         // empty `Bytes` field is not compared.
-        bytes_nil: false,
-        file_base64: wire.file_base64.clone(),
-        windows_file_base64: wire.windows_file_base64.clone(),
-        symlink_file_base64: wire.symlink_file_base64.clone(),
-        commit_base64: wire.commit_base64.clone(),
-        start_line: wire.start_line,
-        inherited_from_finding: wire.inherited_from_finding,
+        bytes_nil: None,
+        ..wire.clone()
     };
     let actual = actual.iter().map(comparable).collect::<Vec<_>>();
     let expected = expected
         .iter()
         .map(|source| {
             // A zero-byte read-error fragment has no Windows path form.
-            let path_projected = !source.bytes_nil
+            let path_projected = source.bytes_nil == Some(false)
                 || !decode(&source.raw_base64).is_empty()
                 || source.start_line != 0;
             let mut wire = comparable(source);
@@ -913,7 +864,7 @@ fn compare_fragments(
                 wire.file_base64 = encode(&normalized);
                 if wire.windows_file_base64.is_empty() {
                     let windows = if normalized.contains(&b'!') || native_outer_path {
-                        windows_archive_path(&normalized)
+                        windows_archive_path(&normalized, true)
                     } else {
                         original
                     };
@@ -950,20 +901,6 @@ fn compare_fragments(
     }
 }
 
-fn windows_archive_path(value: &[u8]) -> Vec<u8> {
-    let mut result = value.to_vec();
-    let inner_start = result
-        .iter()
-        .rposition(|byte| *byte == b'!')
-        .map_or(0, |index| index + 1);
-    for byte in &mut result[inner_start..] {
-        if *byte == b'/' {
-            *byte = b'\\';
-        }
-    }
-    result
-}
-
 fn windows_representable(value: &[u8]) -> Vec<u8> {
     // A Windows PathBuf cannot represent the corpus's invalid UTF-8 byte path.
     // The adapter records the exact replacement-string disposition instead.
@@ -971,66 +908,18 @@ fn windows_representable(value: &[u8]) -> Vec<u8> {
 }
 
 fn fragment_wire(fragment: &Fragment) -> FragmentWire {
-    let content = encode(fragment.content().as_bytes());
+    let wire = canonical_fragment(fragment);
     FragmentWire {
-        raw_base64: content.clone(),
-        bytes_base64: content,
-        bytes_nil: false,
-        file_base64: encode(fragment.file_path().as_bytes()),
-        windows_file_base64: encode(fragment.windows_file_path().as_bytes()),
-        symlink_file_base64: encode(fragment.symlink_file().as_bytes()),
-        commit_base64: encode(fragment.commit().as_bytes()),
-        start_line: fragment.start_line(),
-        inherited_from_finding: fragment.inherited_from_finding(),
+        bytes_base64: wire.raw_base64.clone(),
+        bytes_nil: Some(false),
+        ..wire
     }
 }
 
 fn finding_wire(finding: &Finding) -> FindingWire {
-    FindingWire {
-        rule_id: finding.rule_id().to_string_lossy().into_owned(),
-        description_base64: encode(finding.description().as_bytes()),
-        start_line: finding.location().start_line(),
-        end_line: finding.location().end_line(),
-        start_column: finding.location().start_column(),
-        end_column: finding.location().end_column(),
-        line_base64: encode(finding.line().as_bytes()),
-        match_base64: encode(finding.match_text().as_bytes()),
-        secret_base64: encode(finding.secret().as_bytes()),
-        file_base64: encode(finding.file().as_bytes()),
-        symlink_file_base64: encode(finding.symlink_file().as_bytes()),
-        commit_base64: encode(finding.commit().as_bytes()),
-        link_base64: encode(finding.link().as_bytes()),
-        entropy_bits: finding.entropy().to_bits(),
-        author_base64: encode(finding.author().as_bytes()),
-        email_base64: encode(finding.email().as_bytes()),
-        date_base64: encode(finding.date().as_bytes()),
-        message_base64: encode(finding.message().as_bytes()),
-        tags_base64: finding
-            .tags()
-            .iter()
-            .map(|value| encode(value.as_bytes()))
-            .collect(),
-        fingerprint_base64: encode(finding.fingerprint().as_bytes()),
-        fragment: finding.fragment().map(fragment_wire),
-        required_findings: finding
-            .required_findings()
-            .iter()
-            .map(required_wire)
-            .collect(),
-    }
-}
-
-fn required_wire(finding: &RequiredFinding) -> RequiredWire {
-    RequiredWire {
-        rule_id: finding.rule_id().to_string_lossy().into_owned(),
-        start_line: finding.location().start_line(),
-        end_line: finding.location().end_line(),
-        start_column: finding.location().start_column(),
-        end_column: finding.location().end_column(),
-        line_base64: encode(finding.line().as_bytes()),
-        match_base64: encode(finding.match_text().as_bytes()),
-        secret_base64: encode(finding.secret().as_bytes()),
-    }
+    let mut wire = canonical_finding(finding);
+    wire.fragment = finding.fragment().map(fragment_wire);
+    wire
 }
 
 fn issue_class(kind: SourceIssueKind) -> &'static str {
@@ -1051,43 +940,26 @@ fn upstream_fixture(relative: &str) -> PathBuf {
     support::fixture_root().join(relative)
 }
 
-fn json_lines<T: for<'de> Deserialize<'de>>(path: &Path) -> Vec<T> {
-    fs::read_to_string(path)
-        .expect("read JSONL corpus")
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| serde_json::from_str(line).expect("valid JSONL row"))
-        .collect()
-}
-
-fn decode(value: &str) -> Vec<u8> {
-    base64::engine::general_purpose::STANDARD
-        .decode(value)
-        .expect("valid recorded base64")
-}
-
-fn encode(value: &[u8]) -> String {
-    base64::engine::general_purpose::STANDARD.encode(value)
-}
-
 #[test]
 fn corpus_comparators_reject_material_mutations() {
-    assert_eq!(windows_archive_path(b"tree/a"), br"tree\a");
+    assert_eq!(windows_archive_path(b"tree/a", true), br"tree\a");
+    assert_eq!(windows_archive_path(b"tree/a", false), b"tree/a");
     assert_eq!(
-        windows_archive_path(b"tree/outer.zip!middle/archive.tar!leaf/value"),
+        windows_archive_path(b"tree/outer.zip!middle/archive.tar!leaf/value", true),
         br"tree/outer.zip!middle/archive.tar!leaf\value"
     );
 
     let read_error = FragmentWire {
         raw_base64: String::new(),
         bytes_base64: String::new(),
-        bytes_nil: true,
+        bytes_nil: Some(true),
         file_base64: encode(b"error.txt"),
         windows_file_base64: String::new(),
         symlink_file_base64: String::new(),
         commit_base64: String::new(),
         start_line: 0,
         inherited_from_finding: false,
+        commit_info: None,
     };
     assert!(
         compare_fragments(
@@ -1101,7 +973,7 @@ fn corpus_comparators_reject_material_mutations() {
     let wire = FragmentWire {
         raw_base64: encode(b"first"),
         bytes_base64: encode(b"first"),
-        bytes_nil: false,
+        bytes_nil: Some(false),
         file_base64: encode(b"tree/a"),
         windows_file_base64: if cfg!(windows) {
             encode(br"tree\a")
@@ -1112,6 +984,7 @@ fn corpus_comparators_reject_material_mutations() {
         commit_base64: String::new(),
         start_line: 1,
         inherited_from_finding: false,
+        commit_info: None,
     };
     let mut changed_directory = wire.clone();
     changed_directory.file_base64 = encode(b"tree/b");

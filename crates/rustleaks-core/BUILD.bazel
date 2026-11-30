@@ -5,10 +5,14 @@ rustleaks_build_contract_files()
 
 filegroup(
     name = "fuzz_profile_support",
-    srcs = ["tests/support/fuzz_profile.rs"],
+    srcs = [
+        "tests/support/fuzz_profile.rs",
+        "//crates/rustleaks-sources:archive_builders",
+    ],
     visibility = ["//visibility:public"],
 )
 
+# The case modules of all rule files, for rule_precedence_test.
 filegroup(
     name = "rule_file_case_support",
     srcs = [
@@ -20,9 +24,17 @@ filegroup(
     ],
 )
 
+# The case tables of the rule file coverage tests. matrix.py in
+# //benchmarks/comparison/harness reads them too.
+filegroup(
+    name = "coverage_case_support",
+    srcs = glob(["tests/support/coverage_cases/*.rs"]),
+)
+
 filegroup(
     name = "corpus_support",
     srcs = ["tests/support/corpus.rs"],
+    visibility = ["//visibility:public"],
 )
 
 filegroup(
@@ -94,11 +106,14 @@ _PLAIN_TESTS = [
     "scan_semantics",
 ]
 
-# Tests that include the rule file case modules.
-_RULE_FILE_TESTS = [
-    "connection_rules",
-    "native_rules",
-]
+# Tests of one rule file, each with only the case module of its rule file.
+_RULE_FILE_TESTS = {
+    "connection_rules": [
+        "tests/support/connection_cases.rs",
+        ":rule_scan_support",
+    ],
+    "native_rules": ["tests/support/extra_rule_cases.rs"],
+}
 
 # Tests that include only the shared rule scan module.
 _RULE_SCAN_TESTS = [
@@ -134,12 +149,9 @@ _CORPUS_TESTS = [
         name = test + "_test",
         src = "tests/" + test + ".rs",
         deps = [":rustleaks_core"],
-        srcs = [
-            ":rule_file_case_support",
-            ":rule_scan_support",
-        ],
+        srcs = support,
     )
-    for test in _RULE_FILE_TESTS
+    for test, support in _RULE_FILE_TESTS.items()
 ]
 
 [
@@ -183,17 +195,19 @@ rustleaks_integration_test(
 rustleaks_integration_test(
     name = "rule_precedence_test",
     src = "tests/rule_precedence.rs",
-    compile_data = glob(["tests/support/*.json"]),
     data = ["//testdata:all"],
     deps = [":rustleaks_core"],
-    srcs = [":rule_file_case_support"],
+    srcs = [
+        ":coverage_case_support",
+        ":rule_file_case_support",
+    ],
 )
 
 test_suite(
     name = "all_tests",
     tests = [
         ":" + test + "_test"
-        for test in _PLAIN_TESTS + _RULE_FILE_TESTS + _RULE_SCAN_TESTS + _TESTDATA_TESTS + _CORPUS_TESTS
+        for test in _PLAIN_TESTS + list(_RULE_FILE_TESTS) + _RULE_SCAN_TESTS + _TESTDATA_TESTS + _CORPUS_TESTS
     ] + [
         ":guides_doc_test",
         ":rule_files_format_test",

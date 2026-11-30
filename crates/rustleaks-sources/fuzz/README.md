@@ -63,6 +63,9 @@ Notes on the seeds:
   header. The generator frames them with `archive_frame::migrate_legacy`,
   which uses their first byte as both the format selector and the control
   byte. The target does not run an input without the header.
+- `support/archive_builders.rs` writes the USTAR, stored ZIP, gzip and zlib
+  inputs and the CRC-32 that the seeds use. The CLI tests and the core fuzz
+  profile include the same file.
 - `support/sevenz_seeds.rs` builds the three coded 7z seeds. Each holds one
   `value.txt` member with `CODEC_PAYLOAD` repeated eight times. Deflate uses
   the pinned `miniz_oxide` raw compression at level 6. LZ4 uses the pinned

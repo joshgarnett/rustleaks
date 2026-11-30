@@ -101,50 +101,21 @@ fn newline_records<'a>(bytes: &'a [u8], label: &str) -> Result<Vec<&'a [u8]>, St
     Ok(records)
 }
 
+#[allow(dead_code, reason = "each includer uses one Git fallback")]
+#[path = "../../../../../bazel/runfiles.rs"]
+mod runfiles;
+
+use runfiles::GitFallback;
+
 fn git_executable() -> Result<PathBuf, String> {
     runfile("RUSTLEAKS_CLI_GIT_RUNFILE")
 }
 
 fn runfile(name: &str) -> Result<PathBuf, String> {
     let key = std::env::var_os(name).ok_or_else(|| format!("missing required {name}"))?;
-    if Path::new(&key).is_absolute() {
-        return executable_path(Path::new(&key), name);
-    }
-    for root in ["RUNFILES_DIR", "TEST_SRCDIR"] {
-        if let Some(root) = std::env::var_os(root) {
-            for path in [
-                PathBuf::from(&root).join(&key),
-                PathBuf::from(root).join("_main").join(&key),
-            ] {
-                if path.is_file() {
-                    return executable_path(&path, name);
-                }
-            }
-        }
-    }
-    if let Some(manifest) = std::env::var_os("RUNFILES_MANIFEST_FILE") {
-        for line in fs::read_to_string(manifest)
-            .map_err(|error| format!("cannot read runfile manifest: {error}"))?
-            .lines()
-        {
-            if let Some((candidate, path)) = line.split_once(' ')
-                && (candidate == key.to_string_lossy()
-                    || candidate == format!("_main/{}", key.to_string_lossy())
-                    || key.to_string_lossy().strip_prefix("../") == Some(candidate))
-            {
-                return executable_path(Path::new(path), name);
-            }
-        }
-    }
-    if cfg!(windows) && key == "git" {
-        for parent in std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()) {
-            let path = parent.join("git.exe");
-            if path.is_file() {
-                return executable_path(&path, name);
-            }
-        }
-    }
-    Err(format!("cannot resolve required runfile {name}"))
+    let path = runfiles::resolve_runfile(Path::new(&key), GitFallback::WindowsPath)
+        .map_err(|error| format!("cannot resolve required runfile {name}: {error}"))?;
+    executable_path(&path, name)
 }
 
 #[cfg(test)]

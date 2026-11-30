@@ -1,5 +1,5 @@
-//! Cases for the credential format rules, with expectations in
-//! support/format_coverage.json.
+//! Cases for the credential format rules, with the cases in
+//! support/coverage_cases/format_coverage.rs.
 #![forbid(unsafe_code)]
 #![allow(missing_docs)]
 
@@ -7,175 +7,50 @@ use std::sync::OnceLock;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use rustleaks_core::config::{CompiledConfig, ConfigLoader, PROVIDER_RULES_V1, RawConfig};
-use rustleaks_core::model::{Finding, FindingRange, Fragment, Location, ScanOptions};
+use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, Location, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
-use serde::Deserialize;
 
-use super::compile_rule_files;
-
-use super::native_harness::{exact_range as range, for_rule, scan, shipped_config, without_rules};
+use super::coverage_cases::format_coverage::{CASES, ENTROPY, KEYWORDS, PRIMARY};
+use super::coverage_cases::{Case, Expected, assert_found, reports};
+use super::native_harness::{
+    allowlisted_engine, assert_budgets_stop, assert_global_allowlists, exact_pattern, for_rule,
+    fragment, rule_tables, scan, scan_case, shipped, shipped_config, smallest_budgets,
+    within_target_size, without_rules,
+};
 
 use super::rule_scan::cycle;
 
-#[derive(Deserialize)]
-#[allow(clippy::struct_field_names)] // Field names mirror fixture JSON keys.
-struct Cases {
-    primary: Vec<Case>,
-    cases: Vec<Case>,
-    entropy: Vec<Entropy>,
-    contracts: Vec<RuleContract>,
-}
-
-#[derive(Deserialize)]
-struct RuleContract {
-    rule: String,
-    keywords: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct Entropy {
-    rule: String,
-    algorithm: String,
-    reject: String,
-    threshold: f64,
-}
-
-#[derive(Deserialize)]
-struct Case {
-    rule: String,
-    name: String,
-    input_base64: String,
-    path: String,
-    count: usize,
-    secret: Option<String>,
-    #[serde(rename = "match")]
-    matched: Option<String>,
-    secret_range: Option<[usize; 2]>,
-    match_range: Option<[usize; 2]>,
-    secret_ranges: Option<Vec<[usize; 2]>>,
-    location: Option<Position>,
-    before_occurrence: Option<bool>,
-    before_exact: Option<bool>,
-    before_required: Option<Required>,
-}
-
-#[derive(Deserialize)]
-struct Required {
-    rule: String,
-    secret: String,
-    secret_range: [usize; 2],
-    #[serde(rename = "match")]
-    matched: Option<String>,
-    match_range: Option<[usize; 2]>,
-    location: Option<Position>,
-}
-
-#[derive(Deserialize)]
-struct Position {
-    start_line: usize,
-    end_line: usize,
-    start_column: usize,
-    end_column: usize,
-}
-
-impl Position {
-    fn location(&self) -> Location {
-        Location::new(
-            self.start_line,
-            self.end_line,
-            self.start_column,
-            self.end_column,
-        )
-        .unwrap()
-    }
-}
-
-fn cases() -> &'static Cases {
-    static CASES: OnceLock<Cases> = OnceLock::new();
-    CASES.get_or_init(|| {
-        serde_json::from_str(include_str!("../support/format_coverage.json")).unwrap()
-    })
-}
-
-fn config() -> &'static CompiledConfig {
-    static CONFIG: OnceLock<CompiledConfig> = OnceLock::new();
-    CONFIG.get_or_init(shipped_config)
+fn primary_ids() -> Vec<&'static str> {
+    PRIMARY.iter().map(|case| case.rule).collect()
 }
 
 fn selected() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        Engine::builder(
-            config()
-                .select_rules(cases().primary.iter().map(|case| case.rule.as_str()))
-                .unwrap(),
-        )
-        .build()
-        .unwrap()
-    })
-}
-
-fn shipped() -> &'static Engine {
-    static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| Engine::builder(config().clone()).build().unwrap())
+    ENGINE.get_or_init(|| super::native_harness::selected(primary_ids()))
 }
 
 /// The shipped rules without this file's primary rules.
 fn without_primary_rules() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        let primary = cases().primary.iter().map(|case| case.rule.as_str());
-        Engine::builder(without_rules(config(), primary))
-            .build()
-            .unwrap()
-    })
+    ENGINE.get_or_init(|| without_rules(primary_ids()))
 }
 
-fn assert_case(case: &Case, findings: &[Finding]) {
-    let findings = for_rule(findings, &case.rule);
-    assert_eq!(findings.len(), case.count, "{}", case.name);
-    if let Some(ranges) = &case.secret_ranges {
-        assert_eq!(findings.len(), ranges.len(), "{}", case.name);
-        for expected in ranges {
-            assert!(
-                findings
-                    .iter()
-                    .any(|finding| finding.secret_range() == range(*expected)),
-                "{}",
-                case.name
-            );
-        }
-    }
-    if findings.len() != 1 {
-        return;
-    }
-    let finding = findings[0];
-    if let Some(secret) = &case.secret {
-        assert_eq!(
-            finding.secret().as_bytes(),
-            secret.as_bytes(),
-            "{}",
-            case.name
-        );
-    }
-    if let Some(matched) = &case.matched {
-        assert_eq!(
-            finding.match_text().as_bytes(),
-            matched.as_bytes(),
-            "{}",
-            case.name
-        );
-    }
-    if let Some(expected) = case.secret_range {
-        assert_eq!(finding.secret_range(), range(expected), "{}", case.name);
-    }
-    if let Some(expected) = case.match_range {
-        assert_eq!(finding.match_range(), range(expected), "{}", case.name);
-    }
-    if let Some(position) = &case.location {
-        assert_eq!(finding.location(), position.location(), "{}", case.name);
-    }
+fn range(start: usize, end: usize) -> FindingRange {
+    FindingRange::Exact(ByteRange::new(start, end).unwrap())
+}
+
+/// The first expected finding of a primary case.
+fn primary_finding(case: &Case) -> Expected {
+    case.found[0].expected(case.rule, &case.bytes())
+}
+
+/// The secret and its range of the first expected finding of `case`.
+fn secret(case: &Case) -> (Vec<u8>, [usize; 2]) {
+    let expected = primary_finding(case);
+    let FindingRange::Exact(span) = expected.secret_range.unwrap() else {
+        panic!("{} has no secret range", case.name);
+    };
+    (expected.secret.unwrap(), [span.start(), span.end()])
 }
 
 /// Reviewed `(drop, keep)` rule pairs of the provider rule file's
@@ -183,179 +58,81 @@ fn assert_case(case: &Case, findings: &[Finding]) {
 /// secret at the same range, only the `keep` finding is reported.
 const REPLACED: &[(&str, &str)] = &[("jwt", "rustleaks.monday-api-token")];
 
-/// Checks a required finding of another rule with the shipped rules. When the
-/// case rule reports the same secret at the same range and a reviewed
-/// overlap names the pair, the other rule's finding must be gone instead.
-fn assert_required_after(required: &Required, rule: &str, findings: &[Finding]) {
+/// Checks a finding of another rule that the shipped rules without this
+/// file's rules report, with the shipped rules. When the case rule reports
+/// the same secret at the same range and a reviewed overlap names the pair,
+/// the other rule's finding must be gone instead.
+fn assert_other_rule_after(case: &Case, other: &Expected, findings: &[Finding]) {
     let same = |finding: &&Finding| {
-        finding.secret().as_bytes() == required.secret.as_bytes()
-            && finding.secret_range() == range(required.secret_range)
+        Some(finding.secret().as_bytes()) == other.secret.as_deref()
+            && Some(finding.secret_range()) == other.secret_range
     };
-    if REPLACED.contains(&(required.rule.as_str(), rule))
-        && for_rule(findings, rule).iter().any(same)
+    if REPLACED.contains(&(other.rule.as_str(), case.rule))
+        && for_rule(findings, case.rule).iter().any(same)
     {
         assert!(
-            !for_rule(findings, &required.rule).iter().any(same),
-            "replaced prior occurrence remains"
+            !for_rule(findings, &other.rule).iter().any(same),
+            "replaced prior occurrence remains: {}",
+            case.name
         );
     } else {
-        assert_required(required, findings);
-    }
-}
-
-fn assert_required(required: &Required, findings: &[Finding]) {
-    let matches = for_rule(findings, &required.rule);
-    let finding = matches
-        .iter()
-        .find(|finding| {
-            finding.secret().as_bytes() == required.secret.as_bytes()
-                && finding.secret_range() == range(required.secret_range)
-        })
-        .expect("required prior occurrence remains");
-    if let Some(matched) = &required.matched {
-        assert_eq!(finding.match_text().as_bytes(), matched.as_bytes());
-    }
-    if let Some(expected) = required.match_range {
-        assert_eq!(finding.match_range(), range(expected));
-    }
-    if let Some(position) = &required.location {
-        assert_eq!(finding.location(), position.location());
+        assert!(
+            findings.iter().any(|finding| other.matches(finding)),
+            "prior occurrence remains: {}",
+            case.name
+        );
     }
 }
 
 #[test]
-fn primary_formats_and_every_authored_family_case_are_executable() {
-    assert_eq!(cases().primary.len(), 27);
-    for case in cases().primary.iter().chain(&cases().cases) {
-        let input = STANDARD.decode(&case.input_base64).unwrap();
-        assert_case(case, &scan(selected(), &input, &case.path));
+fn primary_formats_and_every_family_case_are_executable() {
+    assert_eq!(PRIMARY.len(), 27);
+    for case in PRIMARY.iter().chain(CASES) {
+        assert_found(case, &[case.rule], &scan_case(selected(), case));
     }
 }
 
 #[test]
 fn shipped_rules_report_each_format_and_keep_what_other_rules_find() {
-    for case in &cases().primary {
-        let input = STANDARD.decode(&case.input_base64).unwrap();
-        let prior = scan(without_primary_rules(), &input, &case.path);
-        let [start, end] = case.secret_range.unwrap();
-        let overlap = prior.iter().any(|finding| match finding.secret_range() {
-            FindingRange::Exact(span) => span.start() < end && start < span.end(),
-            FindingRange::Unavailable => false,
-        });
-        assert_eq!(overlap, case.before_occurrence.unwrap(), "{}", case.name);
-        let exact = prior.iter().any(|finding| {
-            finding.secret().as_bytes() == case.secret.as_ref().unwrap().as_bytes()
-                && finding.secret_range() == range([start, end])
-        });
-        assert_eq!(exact, case.before_exact.unwrap(), "{}", case.name);
-        let after = scan(shipped(), &input, &case.path);
-        assert_case(case, &after);
-        if let Some(required) = &case.before_required {
-            assert_required(required, &prior);
-            assert_required_after(required, &case.rule, &after);
-        }
-    }
-    for case in cases()
-        .cases
+    for case in PRIMARY
         .iter()
-        .filter(|case| case.before_required.is_some())
+        .chain(CASES)
+        .filter(|case| !case.before.is_empty() || case.overlap_before.is_some())
     {
-        let input = STANDARD.decode(&case.input_base64).unwrap();
-        assert_required(
-            case.before_required.as_ref().unwrap(),
-            &scan(without_primary_rules(), &input, &case.path),
-        );
-        let after = scan(shipped(), &input, &case.path);
-        assert_required_after(case.before_required.as_ref().unwrap(), &case.rule, &after);
-        assert_case(case, &after);
+        let prior = scan_case(without_primary_rules(), case);
+        if let Some(overlap_before) = case.overlap_before {
+            let (_, [start, end]) = secret(case);
+            let overlap = prior.iter().any(|finding| match finding.secret_range() {
+                FindingRange::Exact(span) => span.start() < end && start < span.end(),
+                FindingRange::Unavailable => false,
+            });
+            assert_eq!(overlap, overlap_before, "{}", case.name);
+        }
+        for (present, record) in case.before {
+            assert_eq!(reports(case, record, &prior), *present, "{}", case.name);
+        }
+        let after = scan_case(shipped(), case);
+        assert_found(case, &[case.rule], &after);
+        for (_, record) in case.before.iter().filter(|(_, record)| record.rule != "*") {
+            assert_other_rule_after(case, &record.expected(case.rule, &case.bytes()), &after);
+        }
     }
 }
 
 #[test]
-fn native_entropy_tuples_and_exact_comparator_boundaries_are_retained() {
-    assert_eq!(cases().entropy.len(), 17);
-    for expected in &cases().entropy {
+fn native_entropy_tuples_are_retained() {
+    assert_eq!(ENTROPY.len(), 17);
+    for (rule, algorithm, reject, threshold) in ENTROPY {
         assert_eq!(
-            config().rule(&expected.rule).unwrap().native_entropy(),
-            Some((
-                expected.algorithm.as_str(),
-                expected.reject.as_str(),
-                expected.threshold
-            ))
-        );
-    }
-    for (reject, threshold, count) in [
-        ("lt", 2.0_f64, 1),
-        ("le", 2.0_f64, 0),
-        ("lt", f64::from_bits(2.0_f64.to_bits() + 1), 0),
-        ("le", f64::from_bits(2.0_f64.to_bits() - 1), 1),
-    ] {
-        let source = format!(
-            "[[rules]]\nid='rustleaks.format-entropy-control'\nregex='probe=([0-3]{{8}})'\nsecretGroup=1\nentropy={{algorithm='byte-shannon-f64-v1',reject='{reject}',threshold={threshold:?}}}\n"
-        );
-        let compiled = compile_rule_files(&[&source]);
-        let engine = Engine::builder(
-            compiled
-                .select_rules(["rustleaks.format-entropy-control"])
-                .unwrap(),
-        )
-        .build()
-        .unwrap();
-        assert_eq!(
-            scan(&engine, b"probe=00112233", "credentials.txt").len(),
-            count
+            shipped_config().rule(rule).unwrap().native_entropy(),
+            Some((*algorithm, *reject, *threshold))
         );
     }
 }
 
-fn primary_rules() -> Vec<toml::Value> {
-    let pack: toml::Value = toml::from_str(PROVIDER_RULES_V1).unwrap();
-    pack["rules"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|rule| {
-            cases()
-                .primary
-                .iter()
-                .any(|case| Some(case.rule.as_str()) == rule["id"].as_str())
-        })
-        .cloned()
-        .collect()
-}
-
-fn engine_with_local_allowlist(specification: &toml::Value) -> Engine {
-    let mut rules = primary_rules();
-    for rule in &mut rules {
-        rule.as_table_mut()
-            .unwrap()
-            .entry("allowlists")
-            .or_insert_with(|| toml::Value::Array(Vec::new()))
-            .as_array_mut()
-            .unwrap()
-            .push(specification.clone());
-    }
-    let mut pack = toml::Table::new();
-    pack.insert("rules".into(), toml::Value::Array(rules));
-    let compiled = compile_rule_files(&[&toml::to_string(&pack).unwrap()]);
-    Engine::builder(
-        compiled
-            .select_rules(cases().primary.iter().map(|case| case.rule.as_str()))
-            .unwrap(),
-    )
-    .build()
-    .unwrap()
-}
-
-fn exact_pattern(text: &str) -> String {
-    // Independently encode every ASCII byte as a regex literal.
-    use std::fmt::Write as _;
-    let mut pattern = String::from("^");
-    for byte in text.bytes() {
-        write!(pattern, "\\x{byte:02x}").unwrap();
-    }
-    pattern.push('$');
-    pattern
+fn engine_with_local_allowlist(allowlist: &toml::Value) -> Engine {
+    let ids = primary_ids();
+    allowlisted_engine(&rule_tables(&ids), allowlist, &ids)
 }
 
 #[test]
@@ -368,26 +145,18 @@ fn native_local_allowlist_targets_stopwords_commits_and_marker_controls_hold() {
             toml::Value::Array(vec![toml::Value::String(".".into())]),
         );
         let engine = engine_with_local_allowlist(&toml::Value::Table(table));
-        for case in &cases().primary {
-            assert!(
-                scan(
-                    &engine,
-                    &STANDARD.decode(&case.input_base64).unwrap(),
-                    &case.path
-                )
-                .is_empty()
-            );
+        for case in PRIMARY {
+            assert!(scan_case(&engine, case).is_empty());
         }
     }
     let mut table = toml::Table::new();
     table.insert(
         "stopwords".into(),
         toml::Value::Array(
-            cases()
-                .primary
+            PRIMARY
                 .iter()
                 .map(|case| {
-                    let secret = case.secret.as_ref().unwrap();
+                    let secret = String::from_utf8(secret(case).0).unwrap();
                     let middle = secret.len() / 2;
                     toml::Value::String(secret[middle..middle + 4].to_ascii_uppercase())
                 })
@@ -395,34 +164,27 @@ fn native_local_allowlist_targets_stopwords_commits_and_marker_controls_hold() {
         ),
     );
     let engine = engine_with_local_allowlist(&toml::Value::Table(table));
-    for case in &cases().primary {
-        assert!(
-            scan(
-                &engine,
-                &STANDARD.decode(&case.input_base64).unwrap(),
-                &case.path
-            )
-            .is_empty()
-        );
+    for case in PRIMARY {
+        assert!(scan_case(&engine, case).is_empty());
     }
     let engine = engine_with_local_allowlist(
         &toml::from_str("commits=['synthetic-format-commit']").unwrap(),
     );
-    for case in &cases().primary {
-        let input = STANDARD.decode(&case.input_base64).unwrap();
+    for case in PRIMARY {
+        let input = case.bytes();
         for (commit, count) in [
             ("synthetic-format-commit", 0),
             ("synthetic-format-neighbor", 1),
         ] {
             let fragment = Fragment::builder(input.as_slice())
                 .start_line(0)
-                .file_path(case.path.as_str())
+                .file_path(case.path)
                 .commit(commit)
                 .build();
             let outcome = engine.scan_fragment(&fragment, &ScanOptions::default());
             assert!(outcome.is_complete());
             assert_eq!(
-                for_rule(outcome.findings(), &case.rule).len(),
+                for_rule(outcome.findings(), case.rule).len(),
                 count,
                 "{}",
                 case.name
@@ -430,10 +192,7 @@ fn native_local_allowlist_targets_stopwords_commits_and_marker_controls_hold() {
         }
         let mut marked = input;
         marked.extend_from_slice(b" # rustleaks:allow");
-        let fragment = Fragment::builder(marked.as_slice())
-            .start_line(0)
-            .file_path(case.path.as_str())
-            .build();
+        let fragment = fragment(&marked, case.path);
         assert!(
             selected()
                 .scan_fragment(&fragment, &ScanOptions::default())
@@ -445,19 +204,19 @@ fn native_local_allowlist_targets_stopwords_commits_and_marker_controls_hold() {
             &ScanOptions::builder().honor_allow_markers(false).build(),
         );
         assert!(enabled.is_complete());
-        assert_case(case, enabled.findings());
+        assert_found(case, &[case.rule], enabled.findings());
     }
 }
 
 #[test]
 fn native_exact_match_allowlists_do_not_confuse_secret_with_context() {
-    for case in &cases().primary {
-        let input = STANDARD.decode(&case.input_base64).unwrap();
+    for case in PRIMARY {
+        let expected = primary_finding(case);
         for (value, count) in [
-            (case.matched.as_ref().unwrap(), 0),
+            (expected.matched.as_ref().unwrap(), 0),
             (
-                case.secret.as_ref().unwrap(),
-                usize::from(case.match_range != case.secret_range),
+                expected.secret.as_ref().unwrap(),
+                usize::from(expected.match_range != expected.secret_range),
             ),
         ] {
             let mut table = toml::Table::new();
@@ -468,7 +227,7 @@ fn native_exact_match_allowlists_do_not_confuse_secret_with_context() {
             );
             let engine = engine_with_local_allowlist(&toml::Value::Table(table));
             assert_eq!(
-                for_rule(&scan(&engine, &input, &case.path), &case.rule).len(),
+                for_rule(&scan_case(&engine, case), case.rule).len(),
                 count,
                 "{}",
                 case.name
@@ -483,83 +242,18 @@ fn custom_global_target_rules_and_commit_allowlists_have_positive_controls() {
     // control uses the same lexical rules and local filters with entropy
     // removed, isolating global allowlist semantics. Native entropy and all
     // native primary outcomes are checked independently above.
-    for case in &cases().primary {
-        let mut rule = primary_rules()
-            .into_iter()
-            .find(|rule| rule["id"].as_str() == Some(case.rule.as_str()))
-            .unwrap();
+    for case in PRIMARY {
+        let mut rule = rule_tables(&[case.rule]).remove(0);
         rule.as_table_mut().unwrap().remove("entropy");
-        for (target, count) in [(case.rule.as_str(), 0), ("unrelated-format-control", 1)] {
-            let mut pack = toml::Table::new();
-            let neighbor: toml::Value =
-                toml::from_str("id='unrelated-format-control'\nregex='NEVER_A_FORMAT_CREDENTIAL'")
-                    .unwrap();
-            pack.insert(
-                "rules".into(),
-                toml::Value::Array(vec![rule.clone(), neighbor]),
-            );
-            let mut predicate = toml::Table::new();
-            predicate.insert(
-                "targetRules".into(),
-                toml::Value::Array(vec![toml::Value::String(target.into())]),
-            );
-            predicate.insert("regexTarget".into(), toml::Value::String("secret".into()));
-            predicate.insert(
-                "regexes".into(),
-                toml::Value::Array(vec![toml::Value::String(exact_pattern(
-                    case.secret.as_ref().unwrap(),
-                ))]),
-            );
-            pack.insert(
-                "allowlists".into(),
-                toml::Value::Array(vec![toml::Value::Table(predicate)]),
-            );
-            let raw: RawConfig = toml::from_str(&toml::to_string(&pack).unwrap()).unwrap();
-            let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-                .build()
-                .unwrap();
-            assert_eq!(
-                scan(
-                    &engine,
-                    &STANDARD.decode(&case.input_base64).unwrap(),
-                    &case.path
-                )
-                .len(),
-                count,
-                "{}",
-                case.name
-            );
-        }
-        let mut pack = toml::Table::new();
-        pack.insert("rules".into(), toml::Value::Array(vec![rule]));
-        let predicate: toml::Value = toml::from_str("commits=['synthetic-format-commit']").unwrap();
-        pack.insert("allowlists".into(), toml::Value::Array(vec![predicate]));
-        let raw: RawConfig = toml::from_str(&toml::to_string(&pack).unwrap()).unwrap();
-        let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-            .build()
-            .unwrap();
-        let input = STANDARD.decode(&case.input_base64).unwrap();
-        for (commit, count) in [
-            ("synthetic-format-commit", 0),
-            ("synthetic-format-neighbor", 1),
-        ] {
-            let fragment = Fragment::builder(input.as_slice())
-                .start_line(0)
-                .file_path(case.path.as_str())
-                .commit(commit)
-                .build();
-            let outcome = engine.scan_fragment(&fragment, &ScanOptions::default());
-            assert!(outcome.is_complete());
-            assert_eq!(outcome.findings().len(), count, "{}", case.name);
-        }
+        assert_global_allowlists(&rule, case, &secret(case).0, "format");
     }
 }
 
 #[test]
 fn ascii_secret_fields_reject_unicode_casefold_digits_and_invalid_bytes() {
-    for case in &cases().primary {
-        let original = STANDARD.decode(&case.input_base64).unwrap();
-        let [start, end] = case.secret_range.unwrap();
+    for case in PRIMARY {
+        let original = case.bytes();
+        let (_, [start, end]) = secret(case);
         for replacement in [
             "ſ".as_bytes(),
             "\u{212a}".as_bytes(),
@@ -573,7 +267,7 @@ fn ascii_secret_fields_reject_unicode_casefold_digits_and_invalid_bytes() {
             input.extend_from_slice(replacement);
             input.extend_from_slice(&original[index + 1..]);
             assert!(
-                for_rule(&scan(selected(), &input, &case.path), &case.rule).is_empty(),
+                for_rule(&scan(selected(), &input, case.path), case.rule).is_empty(),
                 "{} {replacement:?}",
                 case.name
             );
@@ -583,33 +277,19 @@ fn ascii_secret_fields_reject_unicode_casefold_digits_and_invalid_bytes() {
 
 #[test]
 fn every_format_obeys_explicit_resource_limits_and_exact_target_size() {
-    for case in &cases().primary {
-        let input = STANDARD.decode(&case.input_base64).unwrap();
-        let fragment = Fragment::builder(input.as_slice())
-            .start_line(0)
-            .file_path(case.path.as_str())
-            .build();
-        for budget in [
-            ScanBudget::unlimited().max_finding_payload_bytes(1),
-            ScanBudget::unlimited().max_finding_records(0),
-            ScanBudget::unlimited().max_work_units(0),
-        ] {
-            let result = selected().scan_fragment_controlled(
-                &fragment,
-                &ScanOptions::default(),
-                &ScanControl::unlimited().with_budget(budget),
-            );
-            assert!(!result.is_complete(), "{}", case.name);
-            assert!(result.findings().is_empty(), "{}", case.name);
-        }
+    for case in PRIMARY {
+        let input = case.bytes();
+        let fragment = fragment(&input, case.path);
+        assert_budgets_stop(
+            selected(),
+            &fragment,
+            &ScanOptions::default(),
+            &smallest_budgets(),
+            case.name,
+        );
         for (size, count) in [(input.len() - 1, 0), (input.len(), 1)] {
-            let result = selected().scan_fragment(
-                &fragment,
-                &ScanOptions::builder().max_target_bytes(Some(size)).build(),
-            );
-            assert!(result.is_complete());
             assert_eq!(
-                for_rule(result.findings(), &case.rule).len(),
+                for_rule(&within_target_size(selected(), &fragment, size), case.rule).len(),
                 count,
                 "{}",
                 case.name
@@ -620,26 +300,24 @@ fn every_format_obeys_explicit_resource_limits_and_exact_target_size() {
 
 #[test]
 fn repeated_formats_keep_all_exact_ranges_and_bounded_work_stops() {
-    for case in &cases().primary {
-        let original = STANDARD.decode(&case.input_base64).unwrap();
+    for case in PRIMARY {
+        let original = case.bytes();
         let mut input = Vec::new();
         for _ in 0..128 {
             input.extend_from_slice(&original);
             input.push(b'\n');
         }
-        let engine = Engine::builder(config().select_rules([case.rule.as_str()]).unwrap())
-            .build()
-            .unwrap();
-        let all = scan(&engine, &input, &case.path);
-        let findings = for_rule(&all, &case.rule);
+        let engine = super::native_harness::selected([case.rule]);
+        let all = scan(&engine, &input, case.path);
+        let findings = for_rule(&all, case.rule);
         assert_eq!(findings.len(), 128, "{}", case.name);
-        let [start, end] = case.secret_range.unwrap();
+        let (secret, [start, end]) = secret(case);
         for index in 0..128 {
             let offset = index * (original.len() + 1);
             assert!(
                 findings.iter().any(|finding| finding.secret_range()
-                    == range([start + offset, end + offset])
-                    && finding.secret().as_bytes() == case.secret.as_ref().unwrap().as_bytes()),
+                    == range(start + offset, end + offset)
+                    && finding.secret().as_bytes() == secret),
                 "{} {index}",
                 case.name
             );
@@ -657,20 +335,21 @@ fn repeated(length: usize) -> String {
     cycle("H7q2M9v4R1x8B5n3T6z0DkWcYpSgJfUa", length)
 }
 
+fn primary_case(rule: &str) -> &'static Case {
+    PRIMARY
+        .iter()
+        .find(|case| case.rule == rule)
+        .unwrap_or_else(|| panic!("no primary case {rule}"))
+}
+
 #[test]
 fn unbounded_gitlab_tokens_and_hcp_whitespace_keep_exact_bytes_and_limits() {
     for length in [8_192, 262_144] {
         let token = repeated(length);
         let prefix = "incoming+project-123-";
         let input = format!("{prefix}{token}-issue@");
-        let hcp_secret = cases()
-            .primary
-            .iter()
-            .find(|case| case.rule == "rustleaks.hcp-client-secret")
-            .expect("primary case rustleaks.hcp-client-secret")
-            .secret
-            .as_ref()
-            .unwrap();
+        let hcp_secret =
+            String::from_utf8(secret(primary_case("rustleaks.hcp-client-secret")).0).unwrap();
         let hcp_prefix = format!(
             "HCP_CLIENT_SECRET{}=",
             " \t\r\x0c".chars().cycle().take(length).collect::<String>()
@@ -690,60 +369,53 @@ fn unbounded_gitlab_tokens_and_hcp_whitespace_keep_exact_bytes_and_limits() {
                 hcp_prefix.len(),
             ),
         ] {
-            let engine = Engine::builder(config().select_rules([rule]).unwrap())
-                .build()
-                .unwrap();
+            let engine = super::native_harness::selected([rule]);
             let findings = scan(&engine, input.as_bytes(), "credentials.txt");
             assert_eq!(findings.len(), 1, "{rule} {length}");
             assert_eq!(findings[0].secret().as_bytes(), secret.as_bytes());
             assert_eq!(
                 findings[0].secret_range(),
-                range([start, start + secret.len()])
+                range(start, start + secret.len())
             );
-            let fragment = Fragment::builder(input.as_bytes()).start_line(0).build();
-            for budget in [
-                ScanBudget::unlimited().max_finding_payload_bytes(1_024),
-                ScanBudget::unlimited().max_work_units(0),
-            ] {
-                let result = engine.scan_fragment_controlled(
-                    &fragment,
-                    &ScanOptions::default(),
-                    &ScanControl::unlimited().with_budget(budget),
-                );
-                assert!(!result.is_complete(), "{rule} {length}");
-                assert!(result.findings().is_empty());
-            }
+            assert_budgets_stop(
+                &engine,
+                &Fragment::builder(input.as_bytes()).start_line(0).build(),
+                &ScanOptions::default(),
+                &[
+                    ScanBudget::unlimited().max_finding_payload_bytes(1_024),
+                    ScanBudget::unlimited().max_work_units(0),
+                ],
+                &format!("{rule} {length}"),
+            );
         }
     }
 }
 
 #[test]
 fn base64_and_nested_base64_preserve_source_projection_and_exact_decoded_secrets() {
-    for case in &cases().primary {
-        let original = STANDARD.decode(&case.input_base64).unwrap();
+    for case in PRIMARY {
+        let expected = primary_finding(case);
+        let original = case.bytes();
         for depth in [1, 2] {
             let mut encoded = original.clone();
             for _ in 0..depth {
                 encoded = STANDARD.encode(encoded).into_bytes();
             }
-            let fragment = Fragment::builder(encoded.as_slice())
-                .start_line(0)
-                .file_path(case.path.as_str())
-                .build();
+            let fragment = fragment(&encoded, case.path);
             let outcome = selected().scan_fragment(
                 &fragment,
                 &ScanOptions::builder().max_decode_depth(depth).build(),
             );
             assert!(outcome.is_complete());
-            let findings = for_rule(outcome.findings(), &case.rule);
+            let findings = for_rule(outcome.findings(), case.rule);
             assert_eq!(findings.len(), 1, "{} depth {depth}", case.name);
             assert_eq!(
-                findings[0].secret().as_bytes(),
-                case.secret.as_ref().unwrap().as_bytes()
+                Some(findings[0].secret().as_bytes()),
+                expected.secret.as_deref()
             );
             assert_eq!(
-                findings[0].match_text().as_bytes(),
-                case.matched.as_ref().unwrap().as_bytes()
+                Some(findings[0].match_text().as_bytes()),
+                expected.matched.as_deref()
             );
             assert_eq!(findings[0].secret_range(), FindingRange::Unavailable);
             assert_eq!(findings[0].match_range(), FindingRange::Unavailable);
@@ -756,7 +428,7 @@ fn base64_and_nested_base64_preserve_source_projection_and_exact_decoded_secrets
                 &ScanOptions::builder().max_decode_depth(depth - 1).build(),
             );
             assert!(shallow.is_complete());
-            assert!(for_rule(shallow.findings(), &case.rule).is_empty());
+            assert!(for_rule(shallow.findings(), case.rule).is_empty());
         }
     }
 }
@@ -767,19 +439,11 @@ fn one_shipped_engine_keeps_primary_and_negative_cases_across_threads() {
         for _ in 0..4 {
             scope.spawn(|| {
                 for _ in 0..16 {
-                    for case in cases()
-                        .primary
+                    for case in PRIMARY
                         .iter()
-                        .chain(cases().cases.iter().filter(|case| case.count == 0))
+                        .chain(CASES.iter().filter(|case| case.count == 0))
                     {
-                        assert_case(
-                            case,
-                            &scan(
-                                shipped(),
-                                &STANDARD.decode(&case.input_base64).unwrap(),
-                                &case.path,
-                            ),
-                        );
+                        assert_found(case, &[case.rule], &scan_case(shipped(), case));
                     }
                 }
             });
@@ -796,28 +460,25 @@ fn source_context_case_whitespace_and_numeric_fields_remain_ascii() {
         ("rustleaks.gocardless-api-token-delimiter", "gocardless"),
         ("rustleaks.monday-api-token", "monday"),
     ] {
-        let case = cases()
-            .primary
-            .iter()
-            .find(|case| case.rule == id)
-            .unwrap_or_else(|| panic!("no primary case {id}"));
-        let secret = case.secret.as_ref().unwrap();
-        let original = STANDARD.decode(&case.input_base64).unwrap();
-        let suffix = std::str::from_utf8(&original[case.secret_range.unwrap()[1]..]).unwrap();
+        let case = primary_case(id);
+        let (secret, [_, end]) = secret(case);
+        let secret = String::from_utf8(secret).unwrap();
+        let original = case.bytes();
+        let suffix = std::str::from_utf8(&original[end..]).unwrap();
         for whitespace in [" ", "\t", "\n", "\r", "\x0b", "\x0c"] {
             let input = format!(
                 "{}={whitespace}{secret}{suffix}",
                 label.to_ascii_uppercase()
             );
             assert_eq!(
-                for_rule(&scan(selected(), input.as_bytes(), &case.path), id).len(),
+                for_rule(&scan(selected(), input.as_bytes(), case.path), id).len(),
                 1,
                 "{id} {whitespace:?}"
             );
         }
         let input = format!("{label}=\u{a0}{secret}{suffix}");
         assert!(
-            for_rule(&scan(selected(), input.as_bytes(), &case.path), id).is_empty(),
+            for_rule(&scan(selected(), input.as_bytes(), case.path), id).is_empty(),
             "{id}"
         );
         for (index, _) in label.bytes().enumerate().filter(|(_, byte)| *byte == b's') {
@@ -827,30 +488,24 @@ fn source_context_case_whitespace_and_numeric_fields_remain_ascii() {
                 &label[index + 1..]
             );
             assert!(
-                for_rule(&scan(selected(), input.as_bytes(), &case.path), id).is_empty(),
+                for_rule(&scan(selected(), input.as_bytes(), case.path), id).is_empty(),
                 "{id}"
             );
         }
     }
-    let case = cases()
-        .primary
-        .iter()
-        .find(|case| case.rule == "rustleaks.hcp-client-secret")
-        .expect("primary case rustleaks.hcp-client-secret");
-    let secret = case.secret.as_ref().unwrap();
+    let case = primary_case("rustleaks.hcp-client-secret");
+    let secret = String::from_utf8(secret(case).0).unwrap();
     for label in ["HCP_CLIENT_SECRET", "hcp_client_secret"] {
         for whitespace in [" ", "\t", "\n", "\r", "\x0c"] {
             let input = format!("{label}{whitespace}={whitespace}{secret},");
             assert_eq!(
-                for_rule(&scan(selected(), input.as_bytes(), &case.path), &case.rule).len(),
+                for_rule(&scan(selected(), input.as_bytes(), case.path), case.rule).len(),
                 1
             );
         }
         for whitespace in ["\x0b", "\u{a0}"] {
             let input = format!("{label}{whitespace}={secret},");
-            assert!(
-                for_rule(&scan(selected(), input.as_bytes(), &case.path), &case.rule).is_empty()
-            );
+            assert!(for_rule(&scan(selected(), input.as_bytes(), case.path), case.rule).is_empty());
         }
     }
     for (id, input) in [
@@ -878,13 +533,13 @@ fn source_context_case_whitespace_and_numeric_fields_remain_ascii() {
 fn ordinary_grafana_keys_keep_one_default_rule_finding() {
     let secret = format!("eyJrIjoi{}", repeated(80));
     let input = format!("xx {secret};");
-    let expected = [3, 3 + secret.len()];
+    let expected = range(3, 3 + secret.len());
     for engine in [without_primary_rules(), shipped()] {
         let all = scan(engine, input.as_bytes(), "credentials.txt");
         let prior = for_rule(&all, "grafana-api-key");
         assert_eq!(prior.len(), 1);
         assert_eq!(prior[0].secret().as_bytes(), secret.as_bytes());
-        assert_eq!(prior[0].secret_range(), range(expected));
+        assert_eq!(prior[0].secret_range(), expected);
     }
     // The Base64 rule accepts the same key, and a reviewed overlap keeps only
     // the default rule's finding.
@@ -901,15 +556,13 @@ fn ordinary_grafana_keys_keep_one_default_rule_finding() {
     let added = for_rule(&all, "rustleaks.grafana-api-key-base64");
     assert_eq!(added.len(), 1);
     assert_eq!(added[0].secret().as_bytes(), plus.as_bytes());
-    assert_eq!(added[0].secret_range(), range([3, 3 + plus.len()]));
+    assert_eq!(added[0].secret_range(), range(3, 3 + plus.len()));
 }
 
 #[test]
 fn rule_selection_retains_source_keywords_and_standalone_secret_roles() {
-    for contract in &cases().contracts {
-        let id = contract.rule.as_str();
-        let expected: Vec<_> = contract
-            .keywords
+    for (id, keywords) in KEYWORDS {
+        let expected: Vec<_> = keywords
             .iter()
             .map(|word| word.to_ascii_lowercase())
             .collect();

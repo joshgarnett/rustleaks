@@ -98,7 +98,13 @@ _TEST_ENV = {
     )
     for name, size, data, env, node_options in [
         ("api_test", "small", ["tests/exports.json"], {}, []),
-        ("cancel_test", "medium", [], {}, []),
+        (
+            "cancel_test",
+            "medium",
+            ["//crates/rustleaks-ffi:rustleaks_node_test_addon"],
+            {"RUSTLEAKS_TEST_HOOK_ADDON": "$(rlocationpath //crates/rustleaks-ffi:rustleaks_node_test_addon)"},
+            [],
+        ),
         (
             "docs_test",
             "medium",
@@ -113,7 +119,13 @@ _TEST_ENV = {
             },
             [],
         ),
-        ("exit_test", "medium", [], {}, []),
+        (
+            "exit_test",
+            "medium",
+            ["//crates/rustleaks-ffi:rustleaks_node_test_addon"],
+            {"RUSTLEAKS_TEST_HOOK_ADDON": "$(rlocationpath //crates/rustleaks-ffi:rustleaks_node_test_addon)"},
+            [],
+        ),
         (
             "lifetime_test",
             "medium",

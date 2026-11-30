@@ -711,7 +711,7 @@ fn complete_archive_status_distinguishes_partial_members_and_depth_exclusions() 
     partial.extend(tar_named_leaf(b"second.txt", b"token=CD34"));
     partial.truncate(1024 + 512 + 7);
     fixture.write("partial.tar", partial);
-    let inner = stored_gzip(&tar_leaf(b"token=AB12"));
+    let inner = gzip_stored(&tar_leaf(b"token=AB12"));
     let mut corrupt = inner.clone();
     let crc = corrupt.len() - 8;
     corrupt[crc] ^= 1;
@@ -719,17 +719,23 @@ fn complete_archive_status_distinguishes_partial_members_and_depth_exclusions() 
     let mut siblings = tar_named_leaf(b"left.tgz", &inner);
     siblings.truncate(siblings.len() - 1024);
     siblings.extend(tar_named_leaf(b"right.tgz", &inner));
-    let middle = stored_gzip(&siblings);
-    let outer = stored_gzip(&tar_named_leaf(b"wrapper.tgz", &middle));
+    let middle = gzip_stored(&siblings);
+    let outer = gzip_stored(&tar_named_leaf(b"wrapper.tgz", &middle));
     fixture.write("outer.tgz", outer);
     let leaf_tar = tar_leaf(b"token=AB12");
     let mut tar_siblings = tar_named_leaf(b"left.tar", &leaf_tar);
     tar_siblings.truncate(tar_siblings.len() - 1024);
     tar_siblings.extend(tar_named_leaf(b"right.tar", &leaf_tar));
     fixture.write("outer.tar", tar_named_leaf(b"wrapper.tar", &tar_siblings));
-    let leaf_zip = stored_zip(&[(b"leaf.txt", b"token=AB12")]);
-    let middle_zip = stored_zip(&[(b"left.zip", &leaf_zip), (b"right.zip", &leaf_zip)]);
-    fixture.write("outer.zip", stored_zip(&[(b"wrapper.zip", &middle_zip)]));
+    let leaf_zip = stored_zip(&[(b"leaf.txt", b"token=AB12", false)]);
+    let middle_zip = stored_zip(&[
+        (b"left.zip", &leaf_zip, false),
+        (b"right.zip", &leaf_zip, false),
+    ]);
+    fixture.write(
+        "outer.zip",
+        stored_zip(&[(b"wrapper.zip", &middle_zip, false)]),
+    );
     let mut checksum = leaf_tar.clone();
     checksum[148] ^= 1;
     fixture.write("checksum.tar", checksum);
@@ -741,9 +747,9 @@ fn complete_archive_status_distinguishes_partial_members_and_depth_exclusions() 
     fixture.write("crc.zip", crc);
     // Drop exactly the 22-byte end of central directory record.
     fixture.write("noend.zip", &leaf_zip[..leaf_zip.len() - 22]);
-    let half = stored_gzip(&leaf_tar);
+    let half = gzip_stored(&leaf_tar);
     fixture.write("half.tgz", &half[..half.len() / 2]);
-    let mut trailing = stored_zlib(b"token=AB12");
+    let mut trailing = zlib_stored(b"token=AB12");
     trailing.extend_from_slice(b"junk");
     fixture.write("trailing.zz", trailing);
     for case in ARCHIVE_CASES {
