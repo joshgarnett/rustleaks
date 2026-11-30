@@ -62,7 +62,7 @@ holds the pin. It reads only repository files.
 | Bazel, Bazelisk, Cargo tools | `.bazelversion`, the setup action, workflows | `pins check` |
 | Node 24 and 26, with their Node-API headers | `MODULE.bazel` | `pins check`, which fails on a newer security release of a pinned line |
 | Go SDK | `MODULE.bazel` | `pins check`, which fails on a newer patch of the pinned line or when the line is no longer supported |
-| CPython 3.12 to 3.15 | `rules_python`, and the aarch64 musl override in `MODULE.bazel` | Follows `rules_python`. Change the override in the same pull request |
+| CPython 3.12 to 3.15 | `rules_python`, and the aarch64 musl override in `MODULE.bazel` | Follows `rules_python`. Change the override in the same pull request; `build-system-check` fails when its version, release or SHA-256 differs from the runtime manifest of the pinned `rules_python` |
 | TypeScript, `@types/node`, `undici-types` | `MODULE.bazel` | `pins check`. `undici-types` stays in the range that the pinned `@types/node` accepts |
 | Alpine 3.21 `libgcc`, `libstdc++`, `libatomic` | `MODULE.bazel` | URLs only |
 | Nightly Rust, container images, Scoop installer, corresponding source inputs | The setup action, workflows, `corresponding_source.rs` | URLs only. They are fixed on purpose |

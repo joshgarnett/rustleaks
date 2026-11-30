@@ -34,6 +34,9 @@ rust_test(
         "//:build_contract_files",
         "//:workspace_files",
         "//testdata:all",
+        # The CPython versions and runtime manifest of the pinned
+        # rules_python, for the build-system check of the CPython override.
+        "@rules_python//python:versions",
     ],
     deps = all_crate_deps(normal = True, normal_dev = True),
     rustc_env = cargo_env(),

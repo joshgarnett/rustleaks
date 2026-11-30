@@ -38,6 +38,7 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
 
     check_profiles(root)?;
     check_module(root)?;
+    check_cpython_override(root)?;
     check_interface(root)?;
     check_locks(root, &members)?;
     println!(
@@ -651,6 +652,42 @@ fn check_module(root: &Path) -> Result<(), String> {
         return Err("MODULE.bazel contains a forbidden Git dependency".into());
     }
     crate::pins::check_module_downloads(&module)
+}
+
+/// Checks the aarch64 musl CPython override against the pinned
+/// `rules_python`. A test reads its files from the runfiles; a run outside
+/// Bazel fetches the module and reads them from the output base.
+fn check_cpython_override(root: &Path) -> Result<(), String> {
+    let runfiles = ["RUNFILES_DIR", "TEST_SRCDIR"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(|runfiles| PathBuf::from(runfiles).join("rules_python+"))
+        .find(|base| base.join("python/versions.bzl").is_file());
+    let base = if let Some(base) = runfiles {
+        base
+    } else {
+        let bazel = |args: &[&str]| {
+            crate::tooling::command_output(
+                std::process::Command::new("bazelisk")
+                    .args(args)
+                    .current_dir(root),
+            )
+        };
+        bazel(&["build", "@rules_python//python:versions"])?;
+        let output_base = bazel(&["info", "output_base"])?;
+        PathBuf::from(output_base.trim()).join("external/rules_python+")
+    };
+    let read = |path: &str| {
+        fs::read_to_string(base.join(path))
+            .map_err(|error| format!("cannot read rules_python's {path}: {error}"))
+    };
+    let module = fs::read_to_string(root.join("MODULE.bazel"))
+        .map_err(|error| format!("cannot read MODULE.bazel: {error}"))?;
+    crate::pins::check_cpython_override(
+        &module,
+        &read("python/versions.bzl")?,
+        &read("python/private/runtimes_manifest.bzl")?,
+    )
 }
 
 fn check_interface(root: &Path) -> Result<(), String> {

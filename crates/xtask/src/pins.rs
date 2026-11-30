@@ -644,6 +644,83 @@ fn cpython_pins(tokens: &[Token]) -> Result<Vec<Pin>, String> {
     Ok(pins)
 }
 
+/// Checks the aarch64 musl CPython override of `MODULE.bazel` against the
+/// pinned `rules_python`, which declares no aarch64 musl interpreter: each
+/// override row must be the CPython release that `MINOR_MAPPING` of
+/// `python/versions.bzl` gives its minor version, from the
+/// python-build-standalone release that the runtime manifest of
+/// `python/private/runtimes_manifest.bzl` lists for that version on the
+/// other Linux platforms, with the manifest's SHA-256.
+pub(crate) fn check_cpython_override(
+    module: &str,
+    versions: &str,
+    manifest: &str,
+) -> Result<(), String> {
+    let mapping = versions
+        .split_once("MINOR_MAPPING = {")
+        .and_then(|(_, rest)| rest.split_once('}'))
+        .map(|(block, _)| block)
+        .ok_or("rules_python's versions.bzl has no MINOR_MAPPING")?
+        .lines()
+        .filter_map(|line| {
+            let (minor, full) = line.trim().trim_end_matches(',').split_once(": ")?;
+            Some((minor.trim_matches('"'), full.trim_matches('"')))
+        })
+        .collect::<BTreeMap<_, _>>();
+    // Manifest lines are `SHA256  TAG/cpython-VERSION+TAG-PLATFORM-FLAVOR.tar.gz`.
+    let entries = manifest
+        .lines()
+        .filter_map(|line| line.split_once("  "))
+        .collect::<Vec<_>>();
+    let tokens = lex(module)?;
+    cpython_pins(&tokens)?;
+    let table = comprehension(
+        &tokens,
+        "python.single_version_platform_override",
+        "python-build-standalone",
+    )?;
+    let template = table.template()?;
+    let tag = template
+        .split_once("/releases/download/")
+        .and_then(|(_, rest)| rest.split_once('/'))
+        .map(|(tag, _)| tag)
+        .ok_or("the CPython override URL names no release tag")?;
+    for row in table.rows(2, "CPython override")? {
+        let (version, sha256) = (row[0].as_str(), row[1].as_str());
+        let minor = version.rsplit_once('.').map_or(version, |(minor, _)| minor);
+        if mapping.get(minor) != Some(&version) {
+            return Err(format!(
+                "the CPython override pins {version}, but the pinned rules_python gives {minor} as {:?}",
+                mapping.get(minor)
+            ));
+        }
+        let newest_tag = entries
+            .iter()
+            .filter_map(|(_, path)| {
+                let (tag, file) = path.split_once('/')?;
+                (file
+                    == format!(
+                        "cpython-{version}+{tag}-x86_64-unknown-linux-gnu-install_only.tar.gz"
+                    ))
+                .then_some(tag)
+            })
+            .max();
+        if newest_tag != Some(tag) {
+            return Err(format!(
+                "the CPython override downloads {version} from release {tag}, but rules_python uses {newest_tag:?} for the other Linux platforms"
+            ));
+        }
+        let file =
+            format!("{tag}/cpython-{version}+{tag}-aarch64-unknown-linux-musl-install_only.tar.gz");
+        if !entries.contains(&(sha256, file.as_str())) {
+            return Err(format!(
+                "the runtime manifest of rules_python does not list {file} with the SHA-256 {sha256}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 const NODE_TEMPLATE: &str = "https://{}/v{}/node-v{}-{}.{}";
 const NODE_HOST_CHOICE: [&str; 2] = [
     "unofficial-builds.nodejs.org/download/release",
@@ -1741,9 +1818,10 @@ mod tests {
 
     use super::{
         Family, Pin, SETUP_ACTION, Status, bcr_newest, cargo_installs, check_copies,
-        check_module_downloads, comprehension, container_references, cpython_newest, crate_newest,
-        fill, go_status, inventory, lex, newer_or_current, node_status, npm_range, npm_status,
-        read, render_list, rust_stable, sparse_index_url, stale_report, unofficial_has_musl,
+        check_cpython_override, check_module_downloads, comprehension, container_references,
+        cpython_newest, crate_newest, fill, go_status, inventory, lex, newer_or_current,
+        node_status, npm_range, npm_status, read, render_list, rust_stable, sparse_index_url,
+        stale_report, unofficial_has_musl,
     };
 
     const MODULE: &str = r#"
@@ -1920,6 +1998,34 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
         assert!(list.contains(
             "| Alpine package | libgcc | v3.21 14.2.0-r4 | dl-cdn.alpinelinux.org, mirrors.edge.kernel.org | 4 |"
         ));
+    }
+
+    #[test]
+    fn cpython_override_follows_rules_python() {
+        let module = r#"
+python.toolchain(python_version = "3.12")
+[
+    python.single_version_platform_override(
+        sha256 = sha256,
+        urls = ["https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-{}+20261026-aarch64-unknown-linux-musl-install_only.tar.gz".format(version)],
+    )
+    for version, sha256 in [
+        ("3.12.16", "aaaa"),
+    ]
+]
+"#;
+        let versions =
+            "MINOR_MAPPING = {\n    \"3.11\": \"3.11.18\",\n    \"3.12\": \"3.12.16\",\n}\n";
+        let manifest = "bbbb  20261009/cpython-3.12.15+20261009-x86_64-unknown-linux-gnu-install_only.tar.gz\ncccc  20261026/cpython-3.12.16+20261026-x86_64-unknown-linux-gnu-install_only.tar.gz\naaaa  20261026/cpython-3.12.16+20261026-aarch64-unknown-linux-musl-install_only.tar.gz\n";
+        check_cpython_override(module, versions, manifest).unwrap();
+        let newer = versions.replace("3.12.16", "3.12.17");
+        assert!(check_cpython_override(module, &newer, manifest).is_err());
+        let rebuilt = format!(
+            "{manifest}dddd  20261101/cpython-3.12.16+20261101-x86_64-unknown-linux-gnu-install_only.tar.gz\n"
+        );
+        assert!(check_cpython_override(module, versions, &rebuilt).is_err());
+        let other_hash = manifest.replace("aaaa", "eeee");
+        assert!(check_cpython_override(module, versions, &other_hash).is_err());
     }
 
     #[test]
