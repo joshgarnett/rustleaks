@@ -25,8 +25,6 @@ pub(crate) use corresponding_source::input_urls as source_input_urls;
 pub(crate) use notices::LOAD_INPUTS as NOTICE_LOAD_INPUTS;
 
 const REPOSITORY: &str = "https://github.com/joshgarnett/rustleaks";
-const BAZEL_VERSION: &str = "9.2.0";
-const RULES_RUST_VERSION: &str = "0.72.0";
 const BAZEL_RUST_VERSION: &str = "1.97.1";
 const MAX_NATIVE_BINARY_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_NATIVE_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
@@ -70,6 +68,7 @@ struct VerifiedBundle {
 struct ReleaseEvidence<'a> {
     target: &'a str,
     bazel_config: &'a str,
+    versions: &'a BuildVersions,
     commit: &'a str,
     artifact_name: &'a str,
     artifact_sha256: &'a str,
@@ -453,7 +452,7 @@ fn prepare(root: &Path, inputs: &PrepareInputs<'_>) -> Result<(), String> {
     let metadata = cargo_metadata(root, target)?;
     let graph = CargoGraph::from_metadata(&metadata)?;
     graph.reconcile_bazel(&graph_text)?;
-    validate_workspace_versions(root)?;
+    let versions = workspace_versions(root)?;
     let (mut notices, runtime_evidence) = release_notices(root, inputs, &graph, &binary_sha256)?;
 
     prepare_output_directory(output)?;
@@ -467,6 +466,7 @@ fn prepare(root: &Path, inputs: &PrepareInputs<'_>) -> Result<(), String> {
     let evidence = ReleaseEvidence {
         target,
         bazel_config,
+        versions: &versions,
         commit,
         artifact_name: &archive_name,
         artifact_sha256: &archive_sha256,
@@ -501,9 +501,9 @@ fn prepare(root: &Path, inputs: &PrepareInputs<'_>) -> Result<(), String> {
         "build": {
             "target": target,
             "bazelConfig": bazel_config,
-            "bazelVersion": read_trimmed(&root.join(".bazelversion"))?,
+            "bazelVersion": versions.bazel,
             "rustVersion": BAZEL_RUST_VERSION,
-            "rulesRustVersion": RULES_RUST_VERSION,
+            "rulesRustVersion": versions.rules_rust,
             "features": ["archives"],
             "lockfiles": lock_digests,
         },
@@ -1433,8 +1433,8 @@ impl<'a> CargoGraph<'a> {
                     {"name": "rustleaks:artifact:file", "value": evidence.artifact_name},
                     {"name": "rustleaks:artifact:sha256", "value": evidence.artifact_sha256},
                     {"name": "rustleaks:binary:sha256", "value": evidence.binary_sha256},
-                    {"name": "rustleaks:build:bazel", "value": BAZEL_VERSION},
-                    {"name": "rustleaks:build:rules-rust", "value": RULES_RUST_VERSION},
+                    {"name": "rustleaks:build:bazel", "value": evidence.versions.bazel},
+                    {"name": "rustleaks:build:rules-rust", "value": evidence.versions.rules_rust},
                     {"name": "rustleaks:build:rust", "value": BAZEL_RUST_VERSION},
                     {"name": "rustleaks:source:commit", "value": evidence.commit},
                     {"name": "rustleaks:target", "value": evidence.target},
@@ -1512,8 +1512,8 @@ fn provenance(evidence: &ReleaseEvidence<'_>, byproducts: &[(&str, &str)]) -> Va
                     "target": evidence.target,
                 },
                 "internalParameters": {
-                    "bazelVersion": BAZEL_VERSION,
-                    "rulesRustVersion": RULES_RUST_VERSION,
+                    "bazelVersion": evidence.versions.bazel,
+                    "rulesRustVersion": evidence.versions.rules_rust,
                     "rustVersion": BAZEL_RUST_VERSION,
                 },
                 "resolvedDependencies": resolved,
@@ -1903,12 +1903,20 @@ fn cargo_lock_checksums(root: &Path) -> Result<BTreeMap<(String, String), String
     crate::cargo_lock::LockFile::read(&root.join("Cargo.lock"))?.checksums()
 }
 
-fn validate_workspace_versions(root: &Path) -> Result<(), String> {
+/// The Bazel and `rules_rust` versions of the release build.
+struct BuildVersions {
+    bazel: String,
+    rules_rust: String,
+}
+
+/// Checks the release settings of `MODULE.bazel` and returns the build
+/// versions: Bazel from `.bazelversion`, and `rules_rust` from its
+/// `bazel_dep` in `MODULE.bazel`.
+fn workspace_versions(root: &Path) -> Result<BuildVersions, String> {
     let module = fs::read_to_string(root.join("MODULE.bazel"))
         .map_err(|error| format!("cannot read MODULE.bazel: {error}"))?;
     for expected in [
         format!("version = \"{RELEASE_VERSION}\""),
-        format!("bazel_dep(name = \"rules_rust\", version = \"{RULES_RUST_VERSION}\")"),
         format!("versions = [\"{BAZEL_RUST_VERSION}\"]"),
     ] {
         if !module.contains(&expected) {
@@ -1917,10 +1925,44 @@ fn validate_workspace_versions(root: &Path) -> Result<(), String> {
             ));
         }
     }
-    if read_trimmed(&root.join(".bazelversion"))? != BAZEL_VERSION {
-        return Err(format!("release Bazel version must be {BAZEL_VERSION}"));
+    let bazel = read_trimmed(&root.join(".bazelversion"))?;
+    if !exact_version(&bazel) {
+        return Err(format!(
+            ".bazelversion must name one Bazel release, not {bazel:?}"
+        ));
     }
-    Ok(())
+    Ok(BuildVersions {
+        bazel,
+        rules_rust: bazel_dep_version(&module, "rules_rust")?,
+    })
+}
+
+/// The version of the one `bazel_dep(name = "NAME", version = "VERSION")`
+/// line for `name` in `module`.
+fn bazel_dep_version(module: &str, name: &str) -> Result<String, String> {
+    let prefix = format!("bazel_dep(name = \"{name}\", version = \"");
+    let versions = module
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix(&prefix)?.strip_suffix("\")"))
+        .collect::<Vec<_>>();
+    match versions.as_slice() {
+        [version] if exact_version(version) => Ok((*version).to_owned()),
+        _ => Err(format!(
+            "MODULE.bazel must have one bazel_dep line for {name} with an exact version"
+        )),
+    }
+}
+
+/// Whether `version` names one release, such as `9.2.0` or `0.72.0`, and
+/// not a Bazelisk alias such as `latest` or `9.x`.
+fn exact_version(version: &str) -> bool {
+    version.starts_with(|first: char| first.is_ascii_digit())
+        && version
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+'))
+        && !version
+            .split('.')
+            .any(|part| part.is_empty() || part.eq_ignore_ascii_case("x"))
 }
 
 fn validate_reproducibility_proof(
@@ -2152,11 +2194,11 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::{
-        active_optional_dependencies, bazel_mentions, bind_corresponding_source, bundle_entries,
-        checksums, compare_bundle_maps, dependency_is_selected, lock_digests, notice_manifest,
-        percent_encode, sha256_bytes, sha256_file, target_config, validate_archive,
-        validate_commit, validate_glibc, validate_output_directory, verify_checksums,
-        write_archive,
+        active_optional_dependencies, bazel_dep_version, bazel_mentions, bind_corresponding_source,
+        bundle_entries, checksums, compare_bundle_maps, dependency_is_selected, exact_version,
+        lock_digests, notice_manifest, percent_encode, sha256_bytes, sha256_file, target_config,
+        validate_archive, validate_commit, validate_glibc, validate_output_directory,
+        verify_checksums, workspace_versions, write_archive,
     };
 
     #[test]
@@ -2574,6 +2616,55 @@ mod tests {
         fs::write(root.path.join("native.cdx.json"), b"changed SBOM").unwrap();
         let error = check(&sums).unwrap_err();
         assert!(error.contains("native.cdx.json has SHA-256"), "{error}");
+    }
+
+    #[test]
+    fn build_versions_come_from_bazelversion_and_the_rules_rust_dependency() {
+        let module = "module(name = \"example\")\n\
+            bazel_dep(name = \"rules_rust_extra\", version = \"1.0.0\")\n\
+            # bazel_dep(name = \"rules_rust\", version = \"0.1.0\")\n\
+            bazel_dep(name = \"rules_rust\", version = \"0.72.0\")\n";
+        assert_eq!(bazel_dep_version(module, "rules_rust").unwrap(), "0.72.0");
+        assert!(bazel_dep_version(module, "rules_python").is_err());
+        let twice = format!("{module}bazel_dep(name = \"rules_rust\", version = \"0.73.0\")\n");
+        assert!(bazel_dep_version(&twice, "rules_rust").is_err());
+        assert!(
+            bazel_dep_version(
+                "bazel_dep(name = \"rules_rust\", version = \"latest\")",
+                "rules_rust"
+            )
+            .is_err()
+        );
+        for (version, exact) in [
+            ("9.2.0", true),
+            ("9.3.0rc1", true),
+            ("0.54.1.bcr.1", true),
+            ("latest", false),
+            ("9.x", false),
+            ("9..0", false),
+            ("", false),
+            ("9.2.0 ", false),
+        ] {
+            assert_eq!(exact_version(version), exact, "{version:?}");
+        }
+
+        // The repository's own files name the versions of its release builds.
+        let root = crate::workspace_root().unwrap();
+        let versions = workspace_versions(&root).unwrap();
+        assert_eq!(
+            versions.bazel,
+            fs::read_to_string(root.join(".bazelversion"))
+                .unwrap()
+                .trim()
+        );
+        assert!(
+            fs::read_to_string(root.join("MODULE.bazel"))
+                .unwrap()
+                .contains(&format!(
+                    "bazel_dep(name = \"rules_rust\", version = \"{}\")",
+                    versions.rules_rust
+                ))
+        );
     }
 
     #[test]
