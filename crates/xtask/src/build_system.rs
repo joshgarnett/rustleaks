@@ -879,6 +879,7 @@ const RECIPES: &[&str] = &[
     "docs-check",
     "doctor",
     "flake-check",
+    "fmt",
     "format",
     "fuzz",
     "fuzz-build",

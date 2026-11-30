@@ -94,6 +94,7 @@ Then run the broader command that fits the change:
 | Change | Command |
 | --- | --- |
 | Rust formatting check (it does not change files) | `just format` |
+| Apply Rust formatting to the sources | `just fmt`, which runs the pinned rustfmt on the sources of the Bazel Rust targets |
 | Documentation only | `just docs-check` |
 | Prose, links, Rust formatting, Clippy, Rustdoc, build and the eight-target compile check | `just check`. `bazelisk build //:build` runs only the host build, and `bazelisk build //:docs` only Rustdoc |
 | Any code | `just test` |
