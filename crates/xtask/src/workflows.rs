@@ -392,6 +392,44 @@ const REQUIRED_NEEDS: [(&str, &str, &str); 8] = [
     ("publish-node.yml", "verify", "publish-root"),
 ];
 
+/// Checks that release and publish jobs keep, each with the job that runs
+/// it: the crate to publish is the dry run's, byte for byte; Go refuses a
+/// version that rustleaks-go has a tag for; npm refuses a version that the
+/// registry has with other bytes; and the dry run's two crate packages and
+/// two Windows executables are identical.
+const BOUNDARY_CHECKS: [(&str, &str, &str); 6] = [
+    (
+        "publish.yml",
+        "publish",
+        "cmp \"${approved_crate}\" \"${current_crate}\"",
+    ),
+    (
+        "publish-go.yml",
+        "check",
+        r#"if grep -E "refs/tags/(lib/[a-z0-9-]+/)?v${EXPECTED_VERSION//./\\.}(\^\{\})?$" <<<"${refs}"; then"#,
+    ),
+    (
+        "publish-node.yml",
+        "publish-platforms",
+        "printf '%s@%s is published with integrity %s, not the tested %s\\n'",
+    ),
+    (
+        "publish-node.yml",
+        "publish-root",
+        "printf '%s@%s is published with integrity %s, not the tested %s\\n'",
+    ),
+    (
+        "release-dry-run.yml",
+        "package",
+        "cmp \"${first}\" \"${second}\"",
+    ),
+    (
+        "release-dry-run.yml",
+        "native-windows",
+        "cargo xtask release-artifact compare $first $second",
+    ),
+];
+
 /// The workflows that run no Bazel. Their setup action uses install
 /// neither Just nor Bazelisk.
 const NO_BAZEL: [&str; 6] = [
@@ -598,6 +636,17 @@ fn validate_workflow(
                 .ok_or_else(|| format!("the workflow has no {job} job"))?;
             if !job.needs().contains(&needed) {
                 return Err(format!("job {} must need {needed}", job.name));
+            }
+        }
+    }
+    for (file, job, needle) in BOUNDARY_CHECKS {
+        if file == policy.file {
+            let job = jobs
+                .iter()
+                .find(|candidate| candidate.name == job)
+                .ok_or_else(|| format!("the workflow has no {job} job"))?;
+            if !run_lines(job.text).any(|line| line.contains(needle)) {
+                return Err(format!("job {} must run the check {needle:?}", job.name));
             }
         }
     }
@@ -852,11 +901,22 @@ fn validate_job(policy: &Policy, job: &Job<'_>) -> Result<(), String> {
         None => return Err("must run in the release environment".into()),
     }
     if (release || !allowed.is_empty())
-        && job.value("if").is_some_and(|condition| {
-            condition.contains("always()") || condition.contains("failure()")
-        })
+        && let Some(condition) = job.condition()
     {
-        return Err("holds a credential, so it must not run after a failed job".into());
+        if condition.contains("always()") || condition.contains("failure()") {
+            return Err("holds a credential, so it must not run after a failed job".into());
+        }
+        // `!cancelled()` alone also runs the job after a failed need.
+        if condition.contains("cancelled()") {
+            for need in job.needs() {
+                let success = format!("needs.{need}.result == 'success'");
+                if !condition.contains(&success) {
+                    return Err(format!(
+                        "holds a credential and its if uses cancelled(), so it must require {success}"
+                    ));
+                }
+            }
+        }
     }
     let app_key = APP_KEY_JOBS.contains(&(policy.file, job.name));
     for (needle, count) in [
@@ -2139,6 +2199,50 @@ mod tests {
         let weakened =
             action.replacen("        test \"${TRIGGER_REF}\" = refs/heads/main\n", "", 1);
         assert!(super::validate_check_release(&weakened).is_err());
+    }
+
+    #[test]
+    fn credential_jobs_run_only_after_their_needs_passed() {
+        rejects(
+            "publish-node.yml",
+            "needs.check.result == 'success' && needs.check-platforms.result == 'success' && !cancelled()",
+            "needs.check.result == 'success' && !cancelled()",
+            "must require needs.check-platforms.result == 'success'",
+        );
+        rejects(
+            "publish-node.yml",
+            "    if: needs.check.result == 'success' && !cancelled()\n",
+            "    if: always()\n",
+            "must not run after a failed job",
+        );
+        rejects(
+            "publish-node.yml",
+            "    if: needs.check.result == 'success' && !cancelled()\n",
+            "    if: >-\n      !cancelled()\n",
+            "must require needs.check.result == 'success'",
+        );
+    }
+
+    #[test]
+    fn boundary_checks_stay_in_their_jobs() {
+        for (file, needle) in [
+            (
+                "publish.yml",
+                "cmp \"${approved_crate}\" \"${current_crate}\"",
+            ),
+            ("publish-go.yml", "if grep -E \"refs/tags/(lib/"),
+            (
+                "publish-node.yml",
+                "printf '%s@%s is published with integrity",
+            ),
+            ("release-dry-run.yml", "cmp \"${first}\" \"${second}\""),
+            (
+                "release-dry-run.yml",
+                "cargo xtask release-artifact compare $first $second",
+            ),
+        ] {
+            rejects(file, needle, "true", "must run the check");
+        }
     }
 
     #[test]
