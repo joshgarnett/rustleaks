@@ -73,7 +73,7 @@ Rust version in `rust-toolchain.toml`. `just doctor` reports the selected
 versions and changes nothing. Security checks need the exact tools listed in
 [Security checks](docs/dev/security-checks.md). On Linux and macOS,
 `//release/node:verify_public_test` needs `bash`, `jq`, `openssl` and `tar`
-on Bazel's default `PATH`.
+on Bazel's default `PATH`, and `//release/node:dist_tag_test` needs `bash`.
 
 Just is the public command interface, and Bazel is the build authority. Run
 `just --list` to see the recipes. Start with a focused Bazel target, for

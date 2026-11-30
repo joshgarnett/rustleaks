@@ -460,7 +460,9 @@ npm asks for no 2FA. The dist-tag is `next` for a version with a
 pre-release suffix, so that `latest` never names an alpha. A stable version
 gets `latest` only when it is not older than the version that `latest`
 names, and `latest-MAJOR.MINOR` otherwise, so that a back-port never moves
-`latest` back.
+`latest` back. In the same way, a pre-release older than the version that
+`next` names gets `next-MAJOR.MINOR`. `release/node/dist_tag.sh` holds the
+rule and compares versions with the semver module of the pinned npm.
 
 Each publish job checks all its packages before it publishes the first
 one. It derives the tag again from each package's document and stops if it

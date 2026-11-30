@@ -182,9 +182,12 @@ Ubuntu host. Bazel doc tests are marked incompatible on Windows and musl;
 the Linux GNU and macOS lanes run them. `//release/node:verify_public_test`
 is marked incompatible on Windows, where its script never runs, and needs
 `bash`, `jq`, `openssl` and `tar` on Bazel's default `PATH` (`/bin`,
-`/usr/bin` and `/usr/local/bin`). `//bazel/ci:retry_test` is marked
-incompatible on Windows too, and needs `bash` and `curl` on that `PATH`.
-On Linux and macOS, the npm dist-tag test
+`/usr/bin` and `/usr/local/bin`). `//release/node:dist_tag_test` runs the
+npm dist-tag rule with the pinned Node 24 and needs only `bash` on that
+`PATH`. It is marked incompatible on Windows and musl, where its script
+never runs. `//bazel/ci:retry_test` is marked incompatible on Windows too,
+and needs `bash` and `curl` on that `PATH`. On Linux and macOS, the npm
+dist-tag test
 `npm_latest_never_moves_back` of `//crates/xtask:xtask_unit_test` needs
 `bash` and `jq` on that `PATH` too. The workflow's `Required` job fails
 unless every lane passes.
