@@ -2638,12 +2638,14 @@ impl Engine {
             return Ok(None);
         }
 
+        let (last_line, last_column) = last_position(newlines, &source, adjusted_end);
         let location = Location::from_parts_unchecked(
             fragment.start_line().saturating_add(source.start_line),
             fragment.start_line().saturating_add(source.end_line),
             source.start_column,
             source.end_column,
-        );
+        )
+        .with_last_unchecked(fragment.start_line().saturating_add(last_line), last_column);
         let (match_range, secret_range) = if pass.encoded_segments.is_empty() {
             let match_range = FindingRange::Exact(candidate!(
                 ByteRange::new(direct_match_start, direct_match_end).ok()
@@ -3818,6 +3820,23 @@ fn source_location(
     }
     location.end_line_index = location.end_line_index.max(end);
     location
+}
+
+/// Returns the line and column where a span ends, for
+/// [`Location::last_line`] and [`Location::last_column`].
+///
+/// A span that starts before the last newline and ends after it keeps the
+/// start line and end column 0 in `location`, as in Gitleaks. Its last byte
+/// is on the last line, which starts at the last newline, so its column is
+/// counted from there as on other later lines. Every other span ends at the
+/// end line and column of `location`.
+fn last_position(newlines: &[usize], location: &SourceLocation, end: usize) -> (usize, usize) {
+    match newlines.last() {
+        Some(&last_newline) if location.start_line < newlines.len() && end > last_newline => {
+            (newlines.len(), end - last_newline)
+        }
+        _ => (location.end_line, location.end_column),
+    }
 }
 
 fn next_line_break(raw: &[u8], from: usize, cache: &Cell<Option<(usize, usize)>>) -> usize {

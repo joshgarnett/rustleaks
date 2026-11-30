@@ -155,6 +155,14 @@ Check these changes before you upgrade:
   `endColumn` set to 1. Before, they were 0, which SARIF 2.1.0 does not
   allow. JSON, CSV, JUnit and template reports still give line and column
   0. See [SARIF](docs/user/reports.md#sarif).
+- In a SARIF report, `endLine` and `endColumn` give where the match ends
+  for a match that starts before the last line break of a file or other
+  piece and ends after it. An example is a private key at the end of a file
+  without a final line break. Before, `endLine` was the start line and
+  `endColumn` was 0, which SARIF 2.1.0 does not allow. JSON, CSV, JUnit and
+  template reports and baselines keep `EndColumn` 0 for such a match. In
+  `rustleaks-core`, the new `Location::last_line` and
+  `Location::last_column` give the end of such a match.
 - Clearer CLI errors. A template that cannot be read names the file and
   the reason (`could not read template report.tmpl: ...`), and a template
   over 1 MiB fails with `template file is larger than the 1 MiB limit`. An

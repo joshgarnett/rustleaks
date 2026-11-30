@@ -1,7 +1,9 @@
 //! Output of the JSON, CSV, JUnit and SARIF reporters.
 #![forbid(unsafe_code)]
 
-use rustleaks_core::model::{Finding, Location};
+use rustleaks_core::Engine;
+use rustleaks_core::config::ConfigLoader;
+use rustleaks_core::model::{Finding, Fragment, Location, ScanOptions};
 use rustleaks_report::{
     CsvReporter, JsonReporter, JunitReporter, ReportRule, Reporter, SarifReporter,
 };
@@ -213,6 +215,94 @@ fn sarif_points_a_path_only_finding_at_line_one_column_one() {
     let junit = String::from_utf8(render(&JunitReporter, &[path_only])).unwrap();
     for field in ["StartLine", "EndLine", "StartColumn", "EndColumn"] {
         assert!(junit.contains(&format!("&#34;{field}&#34;: 0,")), "{junit}");
+    }
+}
+
+#[test]
+fn sarif_ends_a_match_past_the_last_line_break_where_the_match_ends() {
+    // A match that starts before the last line break of its fragment and
+    // ends after it has end column 0 in the other reports, which SARIF does
+    // not allow. Its region ends where the same match ends when more text
+    // follows it. Columns on a later line count from the line break that
+    // starts the line, so that line break has column 1.
+    let config = ConfigLoader::new()
+        .load_toml(
+            r"
+            [[rules]]
+            id = 'two-line'
+            regex = '''alpha\s+(beta\w*)'''
+            keywords = ['alpha']
+
+            [[rules]]
+            id = 'leading-break'
+            regex = '''\n?gamma\s+(d)'''
+            keywords = ['gamma']
+            ",
+        )
+        .unwrap();
+    let engine = Engine::builder(config).build().unwrap();
+    let scan = |text: &str, redact: usize| {
+        let fragment = Fragment::builder(text.as_bytes())
+            .file_path("input.txt")
+            .build();
+        let options = ScanOptions::builder().redaction_percent(redact).build();
+        let findings = engine.scan_fragment(&fragment, &options).into_findings();
+        assert_eq!(findings.len(), 1, "{text:?}");
+        findings
+    };
+    let region = |findings: &[Finding]| {
+        let reporter = SarifReporter::try_new([]).unwrap();
+        let report: serde_json::Value =
+            serde_json::from_slice(&render(&reporter, findings)).unwrap();
+        let region = &report["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"];
+        [
+            &region["startLine"],
+            &region["startColumn"],
+            &region["endLine"],
+            &region["endColumn"],
+        ]
+        .map(|value| value.as_u64().unwrap())
+    };
+    for (name, last, followed, expected) in [
+        // The match ends with "X", in column 6 of line 2.
+        (
+            "into the last line",
+            "alpha\nbetaX",
+            "alpha\nbetaX\nq",
+            [1, 1, 2, 6],
+        ),
+        (
+            "from a later line",
+            "q\nalpha\n  betaXY",
+            "q\nalpha\n  betaXY\nq",
+            [2, 2, 3, 9],
+        ),
+        // The match starts with a line break. Lines and columns use the
+        // match length without that line break, so the region ends right
+        // after the last line break: column 1 of the next line.
+        (
+            "right after the last line break",
+            "\ngamma\nd",
+            "\ngamma\nd\n",
+            [2, 1, 3, 1],
+        ),
+    ] {
+        assert_eq!(region(&scan(last, 0)), expected, "{name}");
+        assert_eq!(region(&scan(followed, 0)), expected, "{name}, followed");
+        // Redaction changes the snippet, not the region.
+        assert_eq!(region(&scan(last, 100)), expected, "{name}, redacted");
+    }
+
+    // The JSON report keeps the end line and end column 0.
+    let json: serde_json::Value =
+        serde_json::from_slice(&render(&JsonReporter, &scan("alpha\nbetaX", 0))).unwrap();
+    for (field, value) in [
+        ("StartLine", 1),
+        ("EndLine", 1),
+        ("StartColumn", 1),
+        ("EndColumn", 0),
+    ] {
+        assert_eq!(json[0][field], value, "{field}");
     }
 }
 

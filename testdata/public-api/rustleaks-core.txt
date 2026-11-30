@@ -431,6 +431,8 @@ pub struct rustleaks_core::model::Location
 impl rustleaks_core::model::Location
 pub const fn rustleaks_core::model::Location::end_column(self) -> usize
 pub const fn rustleaks_core::model::Location::end_line(self) -> usize
+pub const fn rustleaks_core::model::Location::last_column(self) -> usize
+pub const fn rustleaks_core::model::Location::last_line(self) -> usize
 pub const fn rustleaks_core::model::Location::new(usize, usize, usize, usize) -> core::result::Result<Self, rustleaks_core::model::ModelError>
 pub const fn rustleaks_core::model::Location::start_column(self) -> usize
 pub const fn rustleaks_core::model::Location::start_line(self) -> usize

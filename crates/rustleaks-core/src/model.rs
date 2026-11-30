@@ -343,6 +343,8 @@ pub struct Location {
     end_line: usize,
     start_column: usize,
     end_column: usize,
+    last_line: usize,
+    last_column: usize,
 }
 
 impl Location {
@@ -357,7 +359,17 @@ impl Location {
             end_line,
             start_column,
             end_column,
+            last_line: end_line,
+            last_column: end_column,
         }
+    }
+
+    /// Sets where the match ends when that differs from the end line and
+    /// column. See [`Self::last_line`].
+    pub(crate) const fn with_last_unchecked(mut self, line: usize, column: usize) -> Self {
+        self.last_line = line;
+        self.last_column = column;
+        self
     }
 
     /// Creates a location after validating its ordering.
@@ -385,12 +397,12 @@ impl Location {
                 end: end_column,
             });
         }
-        Ok(Self {
+        Ok(Self::from_parts_unchecked(
             start_line,
             end_line,
             start_column,
             end_column,
-        })
+        ))
     }
 
     /// Returns the start line.
@@ -415,6 +427,27 @@ impl Location {
     #[must_use]
     pub const fn end_column(self) -> usize {
         self.end_column
+    }
+
+    /// Returns the line where the match ends.
+    ///
+    /// This is [`Self::end_line`], except for a match that starts before
+    /// the last line break of its fragment and ends after it. For that
+    /// match, the end line is the start line and the end column is 0, as in
+    /// Gitleaks reports, and [`Self::last_line`] and [`Self::last_column`]
+    /// give the line and column of its last byte. A location made with
+    /// [`Self::new`] has the end line and column here.
+    #[must_use]
+    pub const fn last_line(self) -> usize {
+        self.last_line
+    }
+
+    /// Returns the byte column where the match ends, counted as
+    /// [`Self::end_column`] counts it. This is [`Self::end_column`], except
+    /// for the match that [`Self::last_line`] describes.
+    #[must_use]
+    pub const fn last_column(self) -> usize {
+        self.last_column
     }
 }
 
