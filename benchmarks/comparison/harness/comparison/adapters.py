@@ -50,7 +50,7 @@ ADAPTER_FACTS = {
             'Files are read in pieces of about 100,000 bytes unless --complete-profile is set; with a profile each file is read whole.',
             '--complete-profile exists only in builds after 0.1.0-alpha.9. Builds from 0.2.0 on always scan with every built-in rule.',
             'The Rustleaks rule files are ported from rule sources that Kingfisher also bundles, most of them Betterleaks-derived, so their results and Kingfisher results are not independent.',
-            'Threads: builds with --jobs get --jobs N in every thread cell. In older builds, cells with 1 thread run the default runner with no profile, and cells with more threads use a generated profile.',
+            'Threads: builds with --jobs get --jobs N in every thread cell. In older builds, cells with 1 thread run the default runner with no profile, and cells with more threads use a generated profile, except profile-off cells, which they cannot run.',
         ]},
     'gitleaks': {
         'defaults': {'threads': 'fixed 40 detection goroutines; Go uses GOMAXPROCS OS threads',
@@ -225,6 +225,9 @@ def adapter_invocation(tool, mode, target, report, settings, inputs):
                 flags.append({'flag': '(none)', 'kind': 'lane',
                               'reason': 'threads=1: the default runner uses 1 worker, so no profile is used for any build'})
             elif threads is not None:
+                if 'profile' in settings:
+                    return {'unsupported': 'binary has no --jobs option, and a profile-off cell cannot set more than '
+                                           '1 worker without a profile'}
                 if 'complete-profile' not in capabilities:
                     return {'unsupported': 'binary has no --complete-profile option, the only way to set more than 1 worker'}
                 workers = threads
