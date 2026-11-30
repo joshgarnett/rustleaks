@@ -17,6 +17,8 @@ use crate::report_file;
 
 const BANNER: &str = "\n    ○\n    │╲\n    │ ○\n    ○ ░\n    ░    rustleaks\n\n";
 const STDOUT_REPORT_BUFFER_BYTES: usize = 64 * 1024;
+/// The default capacity of `BufWriter`.
+const FILE_REPORT_BUFFER_BYTES: usize = 8 * 1024;
 
 pub(crate) fn parse_error(
     writer: &mut dyn Write,
@@ -199,19 +201,15 @@ impl ReportPlan {
             }
             ReportTarget::Stdout => {
                 // Reporters emit small fields and newlines. Batch those writes
-                // before stdout's shared line buffer. Drain pending bytes before
-                // the explicit destination flush; neither operation may fail silently.
-                let mut writer = BufWriter::with_capacity(STDOUT_REPORT_BUFFER_BYTES, stdout);
-                if let Err(error) = self.reporter.write(&mut writer, findings) {
-                    // A failed destination must not receive an implicit retry on drop.
-                    let _ = writer.into_parts();
-                    return Err(error.to_string());
-                }
-                let stdout = writer.into_inner().map_err(|error| {
-                    let (error, writer) = error.into_parts();
-                    let _ = writer.into_parts();
-                    ReportError::Io(error).to_string()
-                })?;
+                // before stdout's shared line buffer, then flush stdout; neither
+                // step may fail silently.
+                let stdout = write_buffered(
+                    &*self.reporter,
+                    stdout,
+                    STDOUT_REPORT_BUFFER_BYTES,
+                    findings,
+                    |error| ReportError::Io(error).to_string(),
+                )?;
                 stdout
                     .flush()
                     .map_err(|error| format!("could not flush stdout report: {error}"))
@@ -220,16 +218,44 @@ impl ReportPlan {
                 let file = report_file::open(path).map_err(|error| {
                     format!("could not open report {}: {error}", path.display())
                 })?;
-                let mut writer = BufWriter::new(file);
-                self.reporter
-                    .write(&mut writer, findings)
-                    .map_err(|error| error.to_string())?;
-                writer
-                    .flush()
-                    .map_err(|error| format!("could not flush report {}: {error}", path.display()))
+                let flush_error = |error: io::Error| {
+                    format!("could not flush report {}: {error}", path.display())
+                };
+                let mut file = write_buffered(
+                    &*self.reporter,
+                    file,
+                    FILE_REPORT_BUFFER_BYTES,
+                    findings,
+                    flush_error,
+                )?;
+                file.flush().map_err(flush_error)
             }
         }
     }
+}
+
+/// Writes a report through a buffer of `capacity` bytes and returns
+/// `destination` after the buffered bytes reach it. `drain_error` describes a
+/// failure to write the buffered bytes at the end. After any failure the
+/// buffered bytes are dropped, so a destination that failed gets no second
+/// write when the buffer is dropped.
+fn write_buffered<W: Write>(
+    reporter: &dyn Reporter,
+    destination: W,
+    capacity: usize,
+    findings: &[Finding],
+    drain_error: impl FnOnce(io::Error) -> String,
+) -> Result<W, String> {
+    let mut writer = BufWriter::with_capacity(capacity, destination);
+    if let Err(error) = reporter.write(&mut writer, findings) {
+        let _ = writer.into_parts();
+        return Err(error.to_string());
+    }
+    writer.into_inner().map_err(|error| {
+        let (error, writer) = error.into_parts();
+        let _ = writer.into_parts();
+        drain_error(error)
+    })
 }
 
 fn infer(path: &Path) -> Result<ReportFormat, String> {
@@ -888,6 +914,39 @@ mod tests {
                     result.unwrap();
                     assert_eq!(sink.bytes, expected, "{}", report.format);
                     assert_eq!(sink.flushes, 1, "{}", report.format);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_buffered_report_write_is_not_retried_on_drop() {
+        let findings = report_findings();
+        for report in report_plans() {
+            let mut expected = Vec::new();
+            report.reporter.write(&mut expected, &findings).unwrap();
+            // A small buffer fails while the report is written, and one larger
+            // than the report fails when its bytes are drained at the end.
+            for capacity in [FILE_REPORT_BUFFER_BYTES, expected.len() + 1] {
+                for fail_after in [17, expected.len() - 1] {
+                    let mut sink = ShortWriter::new(Some(fail_after), WriteFault::Injected);
+                    let Err(error) = write_buffered(
+                        &*report.reporter,
+                        &mut sink,
+                        capacity,
+                        &findings,
+                        |error| format!("drain: {error}"),
+                    ) else {
+                        panic!("a write failure must be visible");
+                    };
+                    let context = format!("{} with {capacity} bytes", report.format);
+                    assert!(error.contains("injected late write failure"), "{context}");
+                    // A buffer larger than the report fails only at the end.
+                    if capacity > expected.len() {
+                        assert_eq!(error, "drain: injected late write failure", "{context}");
+                    }
+                    assert_eq!(sink.bytes, expected[..fail_after], "{context}");
+                    assert_eq!(sink.writes_after_failure, 0, "{context}");
                 }
             }
         }

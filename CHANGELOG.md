@@ -115,6 +115,9 @@ Check these changes before you upgrade:
   failed with "report format must be template".
 - A `--report-path` that names a folder fails before the scan starts, with
   exit code 1. Before, it failed after the whole scan.
+- When a write to the `--report-path` file fails, the CLI no longer tries
+  to write the rest of the buffered report to the file again before it
+  reports the error. Writes to standard output already worked this way.
 - In a SARIF report, a finding of a rule that has only a `path` pattern,
   such as `pkcs12-file`, has `startLine`, `startColumn`, `endLine` and
   `endColumn` set to 1. Before, they were 0, which SARIF 2.1.0 does not
