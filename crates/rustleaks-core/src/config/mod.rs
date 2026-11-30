@@ -43,7 +43,7 @@ mod raw;
 pub use compiled::{CompiledAllowlist, CompiledConfig, CompiledRule, RuleSelectionError};
 pub use loader::{
     ConfigError, ConfigLoader, ConfigOrigin, ConfigResolver, FileSystemResolver, NoIoResolver,
-    ResolvedConfig, ResolverError, VirtualResolver,
+    ResolvedConfig, ResolverError, TomlError, VirtualResolver,
 };
 pub use raw::{
     AllowlistSpec, Condition, ConfigExtension, RawConfig, RawGlobalAllowlist, RegexTarget,

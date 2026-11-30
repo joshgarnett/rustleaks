@@ -377,6 +377,76 @@ impl ConfigResolver for VirtualResolver {
     }
 }
 
+/// A TOML parse or decode error, with its place in the text when known.
+///
+/// `Display` gives the message of the `toml` crate, which can quote the
+/// text. [`std::error::Error::source`] returns the `toml` error.
+#[derive(Debug)]
+pub struct TomlError {
+    // Boxed, so that a `ConfigError` stays small.
+    source: Box<toml::de::Error>,
+    position: Option<(usize, usize)>,
+}
+
+impl TomlError {
+    /// Wraps `source` and finds its place in `text`, the text it came from.
+    pub(crate) fn new(source: toml::de::Error, text: Option<&str>) -> Self {
+        let position = text
+            .zip(source.span())
+            .map(|(text, span)| line_and_column(text, span.start));
+        Self {
+            source: Box::new(source),
+            position,
+        }
+    }
+
+    /// Returns what went wrong, without the place or the quoted text.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        self.source.message()
+    }
+
+    /// Returns the 1-based line of the error in the text, or `None` when the
+    /// place is not known. A decode error has no place.
+    #[must_use]
+    pub fn line(&self) -> Option<usize> {
+        self.position.map(|(line, _)| line)
+    }
+
+    /// Returns the 1-based column of the error in its line, counted in
+    /// characters, or `None` when the place is not known.
+    #[must_use]
+    pub fn column(&self) -> Option<usize> {
+        self.position.map(|(_, column)| column)
+    }
+}
+
+impl fmt::Display for TomlError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.source.fmt(formatter)
+    }
+}
+
+impl std::error::Error for TomlError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&*self.source)
+    }
+}
+
+/// Returns the 1-based line and column of byte `offset` in `text`. Lines end
+/// at a line feed, and columns count characters. An offset past the end is
+/// the end of the text.
+fn line_and_column(text: &str, offset: usize) -> (usize, usize) {
+    let offset = offset.min(text.len());
+    let before = &text.as_bytes()[..offset];
+    let line_start = memchr::memrchr(b'\n', before).map_or(0, |index| index + 1);
+    let line = 1 + memchr::memchr_iter(b'\n', before).count();
+    let column = 1 + text
+        .get(line_start..offset)
+        .map_or(offset - line_start, |line| line.chars().count());
+    (line, column)
+}
+
 /// Structured configuration loading and validation failures.
 ///
 /// Parse and decode errors can quote the configuration text. The other
@@ -389,9 +459,9 @@ pub enum ConfigError {
     Parse {
         /// ` at <origin>` when the configuration has an origin, else empty.
         at: String,
-        /// The TOML parse error.
+        /// The TOML parse error, with its line and column.
         #[source]
-        source: toml::de::Error,
+        source: TomlError,
     },
     /// The TOML does not decode as a configuration, for example because a
     /// value has the wrong type.
@@ -399,9 +469,9 @@ pub enum ConfigError {
     Decode {
         /// ` at <origin>` when the configuration has an origin, else empty.
         at: String,
-        /// The TOML decode error.
+        /// The TOML decode error. It has no line or column.
         #[source]
-        source: toml::de::Error,
+        source: TomlError,
     },
     /// The resolver could not give the text of a path, either an
     /// `[extend] path` or the path given to [`ConfigLoader::load_resolved`].
@@ -636,7 +706,7 @@ impl ConfigLoader {
         let value =
             toml::from_str::<toml::Value>(contents).map_err(|source| ConfigError::Parse {
                 at: origin_suffix(origin),
-                source,
+                source: TomlError::new(source, Some(contents)),
             })?;
         Self::parse_value(value, origin)
     }
@@ -650,7 +720,7 @@ impl ConfigLoader {
         normalize_weak_types(&mut value);
         value.try_into().map_err(|source| ConfigError::Decode {
             at: origin_suffix(origin),
-            source,
+            source: TomlError::new(source, None),
         })
     }
 

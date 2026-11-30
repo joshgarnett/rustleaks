@@ -44,6 +44,13 @@ Check these changes before you upgrade:
   file texts are now `config::EXTRA_RULES_V1`, `config::PROVIDER_RULES_V1`
   and `config::CONNECTION_RULES_V1`, and the `*_RULES_V1_SHA256` constants
   are removed. Findings do not change.
+- Breaking change in `rustleaks-core`: the `source` field of
+  `ConfigError::Parse` and `ConfigError::Decode` is a `config::TomlError`
+  instead of a `toml::de::Error`. Its `line()` and `column()` give the
+  1-based place of a parse error in the text, also for a file read through
+  `[extend]`, and its `message()` gives the error without the place or the
+  quoted text. `source()` returns the `toml` error, and `Display` does not
+  change. A decode error has no line or column.
 - Breaking change in `rustleaks-core`: public items that nothing used are
   removed. Use `config::AllowlistSpec` instead of `config::RawAllowlist`,
   `config::Condition` instead of `config::AllowlistCondition`, and
@@ -52,8 +59,8 @@ Check these changes before you upgrade:
 - Breaking change in `rustleaks-core`: `ConfigError`, `ConfigOrigin`,
   `BaselineParseError`, `BaselineLoadError`, `IgnoreIssue` and `Base64Mode`
   are `#[non_exhaustive]`, so a later release can add a variant. A `match`
-  on them outside the crate needs a wildcard arm. Their variants and fields
-  do not change.
+  on them outside the crate needs a wildcard arm. Their variants do not
+  change.
 - TAR members whose path is in a PAX extended header, such as paths longer
   than 100 bytes or paths that are not ASCII, are reported under their full
   path. Python's `tarfile`, bsdtar and Go write such paths. The file path

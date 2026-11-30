@@ -14,7 +14,7 @@ pub fn rustleaks_core::config::Condition::deserialize<D>(D) -> core::result::Res
 pub rustleaks_core::config::ConfigError::ConflictingExtension
 pub rustleaks_core::config::ConfigError::Decode
 pub rustleaks_core::config::ConfigError::Decode::at: alloc::string::String
-pub rustleaks_core::config::ConfigError::Decode::source: toml::de::error::Error
+pub rustleaks_core::config::ConfigError::Decode::source: rustleaks_core::config::TomlError
 pub rustleaks_core::config::ConfigError::EmptyAllowlist
 pub rustleaks_core::config::ConfigError::EmptyAllowlist::scope: alloc::string::String
 pub rustleaks_core::config::ConfigError::EmptyRequiredRuleId
@@ -50,7 +50,7 @@ pub rustleaks_core::config::ConfigError::MissingTargetRuleId
 pub rustleaks_core::config::ConfigError::MissingTargetRuleId::rule_id: alloc::string::String
 pub rustleaks_core::config::ConfigError::Parse
 pub rustleaks_core::config::ConfigError::Parse::at: alloc::string::String
-pub rustleaks_core::config::ConfigError::Parse::source: toml::de::error::Error
+pub rustleaks_core::config::ConfigError::Parse::source: rustleaks_core::config::TomlError
 pub rustleaks_core::config::ConfigError::Resolve(rustleaks_core::config::ResolverError)
 pub rustleaks_core::config::ConfigError::RuleAllowlistConflict
 pub rustleaks_core::config::ConfigError::RuleAllowlistConflict::rule_id: alloc::string::String
@@ -204,6 +204,15 @@ pub rustleaks_core::config::RuleSpec::required: alloc::vec::Vec<rustleaks_core::
 pub rustleaks_core::config::RuleSpec::secret_group: i64
 pub rustleaks_core::config::RuleSpec::skip_report: bool
 pub rustleaks_core::config::RuleSpec::tags: alloc::vec::Vec<alloc::string::String>
+pub struct rustleaks_core::config::TomlError
+impl rustleaks_core::config::TomlError
+pub fn rustleaks_core::config::TomlError::column(&self) -> core::option::Option<usize>
+pub fn rustleaks_core::config::TomlError::line(&self) -> core::option::Option<usize>
+pub fn rustleaks_core::config::TomlError::message(&self) -> &str
+impl core::error::Error for rustleaks_core::config::TomlError
+pub fn rustleaks_core::config::TomlError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl core::fmt::Display for rustleaks_core::config::TomlError
+pub fn rustleaks_core::config::TomlError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct rustleaks_core::config::VirtualResolver
 impl rustleaks_core::config::VirtualResolver
 pub fn rustleaks_core::config::VirtualResolver::insert(&mut self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>)

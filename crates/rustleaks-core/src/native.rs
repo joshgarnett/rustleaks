@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::config::{
     CONNECTION_RULES_V1, CompiledConfig, ConfigError, ConfigExtension, ConfigLoader,
-    DEFAULT_CONFIG, EXTRA_RULES_V1, PROVIDER_RULES_V1, RawConfig,
+    DEFAULT_CONFIG, EXTRA_RULES_V1, PROVIDER_RULES_V1, RawConfig, TomlError,
 };
 use crate::regex::PatternCheck;
 
@@ -155,7 +155,7 @@ fn validate_rule_file(contents: &str) -> Result<ValidatedRuleFile, RuleFileError
     let mut value =
         toml::from_str::<toml::Value>(contents).map_err(|source| ConfigError::Parse {
             at: String::new(),
-            source,
+            source: TomlError::new(source, Some(contents)),
         })?;
     validate_pack_table(&value, PackTable::Config)?;
     // These transforms keep the rule file fields outside the `ConfigLoader`

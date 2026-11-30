@@ -1320,3 +1320,54 @@ fn condition_aliases_normalize() {
             .contains("unknown allowlist |condition| 'xor'")
     );
 }
+
+/// The line and column of a parse error are those of the first character
+/// that the TOML grammar does not allow there. Columns count characters.
+#[test]
+fn parse_errors_give_the_line_and_column_of_the_error() {
+    let loader = ConfigLoader::new();
+    for (text, line, column) in [
+        // A value must follow `=`.
+        ("a = 1\nb = ]\n", 2, 5),
+        ("a = 1\r\nb = ]\r\n", 2, 5),
+        ("]\n", 1, 1),
+        // After a value only a comment or the end of the line may follow.
+        // `é` is one character and two bytes.
+        ("title = 'é' ]\n", 1, 13),
+    ] {
+        let Err(ConfigError::Parse { source, .. }) = loader.load_toml(text) else {
+            panic!("{text:?} parses");
+        };
+        assert_eq!(
+            (source.line(), source.column()),
+            (Some(line), Some(column)),
+            "{text:?}"
+        );
+        assert!(!source.message().is_empty());
+        assert!(source.to_string().contains(source.message()));
+        let cause = std::error::Error::source(&source).expect("the toml error is the source");
+        assert!(cause.downcast_ref::<toml::de::Error>().is_some());
+    }
+
+    // A file read through `[extend]` gives the place in its own text. After
+    // the key `first`, only `=` or `.` may follow.
+    let extended = ConfigLoader::new()
+        .with_resolver(VirtualResolver::new().with_file("base.toml", "first line\n"))
+        .load_toml("[extend]\npath = 'base.toml'\n")
+        .unwrap_err();
+    let ConfigError::Extended(inner) = extended else {
+        panic!("not an extension error: {extended}");
+    };
+    let ConfigError::Parse { at, source } = *inner else {
+        panic!("not a parse error: {inner}");
+    };
+    assert_eq!(at, " at base.toml");
+    assert_eq!((source.line(), source.column()), (Some(1), Some(7)));
+
+    // A decode error has no place: the decoded value has no spans.
+    let Err(ConfigError::Decode { source, .. }) = loader.load_toml("title = ['x']\n") else {
+        panic!("a list title decodes");
+    };
+    assert_eq!((source.line(), source.column()), (None, None));
+    assert!(!source.message().is_empty());
+}

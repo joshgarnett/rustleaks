@@ -376,8 +376,10 @@ fn load_path(
 fn config_error_summary(error: &ConfigError) -> String {
     match error {
         ConfigError::Parse { at, source } | ConfigError::Decode { at, source } => {
-            let position = toml_position(&source.to_string())
-                .map(|position| format!(" at {position}"))
+            let position = source
+                .line()
+                .zip(source.column())
+                .map(|(line, column)| format!(" at line {line}, column {column}"))
                 .unwrap_or_default();
             format!("{}{at}{position}", config_error_category(error))
         }
@@ -388,18 +390,6 @@ fn config_error_summary(error: &ConfigError) -> String {
         ),
         _ => error.to_string(),
     }
-}
-
-/// Returns `line L, column C` from the first line of a TOML error, which is
-/// `TOML parse error at line L, column C` when the error has a position.
-fn toml_position(message: &str) -> Option<String> {
-    let rest = message
-        .lines()
-        .next()?
-        .strip_prefix("TOML parse error at line ")?;
-    let (line, column) = rest.split_once(", column ")?;
-    let digits = |value: &str| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit());
-    (digits(line) && digits(column)).then(|| format!("line {line}, column {column}"))
 }
 
 /// Loads ignore files and reports each physical file at most once.

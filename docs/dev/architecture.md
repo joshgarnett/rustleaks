@@ -23,9 +23,10 @@ between them, and where to make common changes. For using the library, see
   files: `Baseline::load_go_json(path)` and `config::FileSystemResolver`,
   which reads configuration files named by `[extend] path`. Callers that
   read their own input, such as the CLI, pass bytes instead.
-- Regex types do not appear in the public API of `rustleaks-core`.
-  Configuration and baseline parse errors carry the `toml` and `serde_json`
-  error as their source.
+- Regex and TOML types do not appear in the public API of `rustleaks-core`.
+  A configuration parse or decode error holds a `config::TomlError`, which
+  gives the line and column and has the `toml` error as its source. Baseline
+  parse errors carry the `serde_json` error as their source.
 - Owned crates forbid unsafe Rust, except `rustleaks-ffi`, which holds the
   C ABI and the Node-API addon. See
   [Dependencies](dependencies.md#unsafe-code-in-rustleaks-ffi).
