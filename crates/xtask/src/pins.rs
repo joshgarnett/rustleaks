@@ -555,6 +555,61 @@ pub(crate) fn module_versions(module: &str) -> Result<BTreeMap<String, String>, 
         .collect())
 }
 
+/// Returns the Rust version of the Bazel toolchains: the one
+/// `RUST_VERSION = "..."` constant of `MODULE.bazel` source. The
+/// `rust.toolchain` call and every `rust.repository_set` call that names
+/// versions must name `[RUST_VERSION]`.
+pub(crate) fn module_rust_version(module: &str) -> Result<String, String> {
+    let tokens = lex(module)?;
+    let values = tokens
+        .windows(3)
+        .filter_map(|window| match window {
+            [Token::Ident(name), Token::Punct('='), Token::Str(value)]
+                if name == "RUST_VERSION" =>
+            {
+                Some(value.clone())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let [version] = &values[..] else {
+        return Err(format!(
+            "MODULE.bazel must set RUST_VERSION once, not {} times",
+            values.len()
+        ));
+    };
+    let constant = [
+        Token::Ident("versions".into()),
+        Token::Punct('='),
+        Token::Punct('['),
+        Token::Ident("RUST_VERSION".into()),
+        Token::Punct(']'),
+    ];
+    for function in ["rust.toolchain", "rust.repository_set"] {
+        let found = calls(&tokens, function)?;
+        if function == "rust.toolchain" && found.len() != 1 {
+            return Err("MODULE.bazel must have one rust.toolchain call".into());
+        }
+        for (start, end) in found {
+            let arguments = &tokens[start..end];
+            let named = arguments
+                .iter()
+                .filter(|token| **token == Token::Ident("versions".into()))
+                .count();
+            let uses = arguments
+                .windows(constant.len())
+                .filter(|window| *window == constant)
+                .count();
+            if named != uses || (function == "rust.toolchain" && uses != 1) {
+                return Err(format!(
+                    "every {function} in MODULE.bazel that names versions must use versions = [RUST_VERSION]"
+                ));
+            }
+        }
+    }
+    Ok(version.clone())
+}
+
 /// Returns the `toolchain.channel` of `rust-toolchain.toml` source.
 pub(crate) fn rust_channel(source: &str) -> Result<String, String> {
     let value = toml::from_str::<toml::Value>(source)
@@ -1301,13 +1356,39 @@ pub(crate) fn check_copies(read: &dyn Fn(&str) -> Result<String, String>) -> Res
             ));
         }
     }
+    let security_checks = read("docs/dev/security-checks.md")?;
     let fuzz = installed("cargo-fuzz")?;
     require(
         "docs/dev/security-checks.md",
-        &read("docs/dev/security-checks.md")?,
+        &security_checks,
         &format!("`{fuzz}`"),
         "cargo-fuzz",
     )?;
+    // The security tools: `security.rs` holds the `--version` output of
+    // each, which for cargo-audit has a different name.
+    for (name, expected) in [
+        ("cargo-audit", crate::security::CARGO_AUDIT_VERSION),
+        ("cargo-deny", crate::security::CARGO_DENY_VERSION),
+        ("cargo-geiger", crate::security::CARGO_GEIGER_VERSION),
+        ("cargo-vet", crate::security::CARGO_VET_VERSION),
+    ] {
+        let version = installed(name)?;
+        if version.rsplit_once(' ').map(|(_, number)| number)
+            != expected.rsplit_once(' ').map(|(_, number)| number)
+        {
+            return Err(format!(
+                "the workflows install {version}, but crates/xtask/src/security.rs expects {expected}"
+            ));
+        }
+        for needle in [&version, expected] {
+            require(
+                "docs/dev/security-checks.md",
+                &security_checks,
+                &format!("`{needle}`"),
+                name,
+            )?;
+        }
+    }
     let public_api = installed("cargo-public-api")?;
     let public_api = public_api.replacen("cargo-public-api", "`cargo-public-api`", 1);
     require(
@@ -1327,14 +1408,10 @@ pub(crate) fn check_copies(read: &dyn Fn(&str) -> Result<String, String>) -> Res
     require("CONTRIBUTING.md", &read("CONTRIBUTING.md")?, &just, "Just")?;
     // The Rust toolchain of Cargo and of Bazel, and the MSRV.
     let channel = rust_channel(&read("rust-toolchain.toml")?)?;
-    let bazel_versions = module
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("versions = [\""))
-        .filter_map(|rest| rest.strip_suffix("\"],"))
-        .collect::<Vec<_>>();
-    if bazel_versions.is_empty() || bazel_versions.iter().any(|version| *version != channel) {
+    let bazel_rust = module_rust_version(&module)?;
+    if bazel_rust != channel {
         return Err(format!(
-            "rust-toolchain.toml pins Rust {channel}, but the Rust toolchains of MODULE.bazel pin {bazel_versions:?}"
+            "rust-toolchain.toml pins Rust {channel}, but RUST_VERSION in MODULE.bazel is {bazel_rust}"
         ));
     }
     let msrv = channel
@@ -2098,6 +2175,27 @@ python.toolchain(python_version = "3.12")
             ("CONTRIBUTING.md", "Just 1.", "Just 9."),
             ("testdata/public-api/README.md", "nightly-20", "nightly-19"),
             ("Cargo.toml", "rust-version = \"1.", "rust-version = \"9."),
+            (
+                SETUP_ACTION,
+                "cargo-vet --locked --version 0.",
+                "cargo-vet --locked --version 9.",
+            ),
+            (
+                "docs/dev/security-checks.md",
+                "`cargo-deny 0.",
+                "`cargo-deny 9.",
+            ),
+            (
+                "docs/dev/security-checks.md",
+                "`cargo-audit-audit 0.",
+                "`cargo-audit-audit 9.",
+            ),
+            ("MODULE.bazel", "RUST_VERSION = \"1.", "RUST_VERSION = \"9."),
+            (
+                "MODULE.bazel",
+                "versions = [RUST_VERSION],\n)",
+                "versions = [\"1.97.1\"],\n)",
+            ),
         ] {
             let changed = |path: &str| {
                 let text = read(&root, path)?;

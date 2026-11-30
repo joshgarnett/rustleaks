@@ -192,6 +192,10 @@ jobs:
             config: linux-aarch64-musl
             platform: //platforms:linux_aarch64_gnu
             test_compilation_mode: fastbuild
+          # The one native lane that builds and runs the tests in opt mode,
+          # the compilation mode of the release builds. A change to
+          # fastbuild needs a hosted run of this lane that stays inside
+          # the 90-minute timeout.
           - runner: macos-15-intel
             architecture: x86_64
             target: x86_64-apple-darwin
