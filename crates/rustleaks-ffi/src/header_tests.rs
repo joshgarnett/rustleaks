@@ -172,9 +172,9 @@ fn header_defines(header: &str) -> BTreeMap<String, u64> {
         .collect()
 }
 
-#[allow(
-    clippy::cast_sign_loss,
-    reason = "every status and code is not negative"
+#[expect(
+    clippy::too_many_lines,
+    reason = "one table of every exported constant"
 )]
 fn rust_constants() -> BTreeMap<String, u64> {
     let values: &[(&str, u64)] = &[

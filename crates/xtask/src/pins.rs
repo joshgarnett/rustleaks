@@ -1182,6 +1182,7 @@ fn failed_urls(urls: &[&str], check: impl Fn(&str) -> Result<(), String> + Sync)
 /// Checks that the copies of each pinned version outside the file that
 /// holds the pin agree with it. `read` returns a repository file by its
 /// path.
+#[expect(clippy::too_many_lines, reason = "one list of every copied pin")]
 pub(crate) fn check_copies(read: &dyn Fn(&str) -> Result<String, String>) -> Result<(), String> {
     let module = read(MODULE)?;
     let setup = read(SETUP_ACTION)?;

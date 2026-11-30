@@ -1,10 +1,11 @@
 #![forbid(unsafe_code)]
-// The code stays close to the upstream `rars` code so the two are easy to
-// compare. Upstream items have no rustdoc, and rewriting the format
-// arithmetic for the workspace style lints would make the comparison harder.
 // The caller in `rustleaks-sources` checks containers, limits and errors.
-#![allow(missing_docs)]
-#![allow(clippy::all, clippy::pedantic)]
+#![allow(
+    missing_docs,
+    clippy::all,
+    clippy::pedantic,
+    reason = "the code stays close to the upstream `rars` code, which has no rustdoc, so the two are easy to compare"
+)]
 //! Safe RAR3 and RAR5 decoders and the RAR CRC-32.
 //!
 //! The RAR3 and RAR5 encoders, and the filter and error types below, are

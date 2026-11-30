@@ -714,6 +714,7 @@ fn check_interface(root: &Path) -> Result<(), String> {
     ] {
         require_contains(&bazelrc, required, ".bazelrc build contract")?;
     }
+    check_lint_levels(&parse_toml(&root.join("Cargo.toml"))?, &bazelrc)?;
 
     let platforms = fs::read_to_string(root.join("platforms/BUILD.bazel"))
         .map_err(|error| format!("cannot read platforms/BUILD.bazel: {error}"))?;
@@ -749,6 +750,89 @@ fn check_interface(root: &Path) -> Result<(), String> {
     }
 
     check_just_interface(root)
+}
+
+/// The `.bazelrc` setting that passes one flag to rustc, and so to Clippy.
+const RUSTC_FLAG: &str = "build --@rules_rust//rust/settings:extra_rustc_flag=";
+/// The `.bazelrc` setting that passes one flag to Clippy only.
+const CLIPPY_FLAG: &str = "build --@rules_rust//rust/settings:clippy_flag=";
+
+/// Checks that `.bazelrc` applies the lint levels of `[workspace.lints]` in
+/// `Cargo.toml`, and no other lint level: each rustc lint as an extra rustc
+/// flag and each Clippy lint as a Clippy flag, in Cargo's order (by
+/// priority, then by name), after `-Dwarnings`, which makes the Clippy gate
+/// fail on a warning. `unsafe_code` is the exception: every crate root but
+/// that of `rustleaks-ffi` forbids it, and `cargo xtask security-check`
+/// checks those roots.
+fn check_lint_levels(workspace: &Value, bazelrc: &str) -> Result<(), String> {
+    let lints = workspace
+        .get("workspace")
+        .and_then(|workspace| workspace.get("lints"))
+        .and_then(Value::as_table)
+        .ok_or("Cargo.toml has no [workspace.lints] table")?;
+    let mut expected_rustc = Vec::new();
+    let mut expected_clippy = vec!["-Dwarnings".to_owned()];
+    for (tool, table) in lints {
+        let table = table
+            .as_table()
+            .ok_or_else(|| format!("[workspace.lints.{tool}] is not a table"))?;
+        let mut levels = Vec::new();
+        for (lint, value) in table {
+            let (level, priority) = match value {
+                Value::String(level) => (level.as_str(), 0),
+                Value::Table(entry) => (
+                    entry.get("level").and_then(Value::as_str).unwrap_or(""),
+                    entry
+                        .get("priority")
+                        .and_then(Value::as_integer)
+                        .unwrap_or(0),
+                ),
+                _ => ("", 0),
+            };
+            let flag = match level {
+                "allow" => 'A',
+                "warn" => 'W',
+                "deny" => 'D',
+                "forbid" => 'F',
+                _ => {
+                    return Err(format!(
+                        "[workspace.lints.{tool}] {lint} has no known level"
+                    ));
+                }
+            };
+            levels.push((priority, lint.as_str(), flag));
+        }
+        levels.sort_unstable();
+        for (_, lint, flag) in levels {
+            match tool.as_str() {
+                "rust" if lint == "unsafe_code" => {}
+                "rust" => expected_rustc.push(format!("-{flag}{lint}")),
+                "clippy" => expected_clippy.push(format!("-{flag}clippy::{lint}")),
+                _ => {
+                    return Err(format!("[workspace.lints.{tool}] is not applied in Bazel"));
+                }
+            }
+        }
+    }
+    for (prefix, expected) in [(RUSTC_FLAG, expected_rustc), (CLIPPY_FLAG, expected_clippy)] {
+        let found = bazelrc
+            .lines()
+            .filter_map(|line| line.strip_prefix(prefix))
+            .filter(|flag| {
+                prefix == CLIPPY_FLAG
+                    || flag
+                        .strip_prefix('-')
+                        .is_some_and(|rest| rest.starts_with(['A', 'W', 'D', 'F']))
+            })
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if found != expected {
+            return Err(format!(
+                ".bazelrc lint lines `{prefix}...` give {found:?}, but [workspace.lints] gives {expected:?}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The recipes that CI and the pull request checks run, as their header
@@ -972,13 +1056,64 @@ fn require_not_contains(haystack: &str, needle: &str, context: &str) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::{
-        check_bazel_ignore, check_binding_versions, check_justfile, check_test_membership,
-        check_version_text,
+        CLIPPY_FLAG, RUSTC_FLAG, check_bazel_ignore, check_binding_versions, check_justfile,
+        check_lint_levels, check_test_membership, check_version_text,
     };
 
     #[test]
     fn cargo_and_bazel_build_contracts_match() {
         super::check(&crate::workspace_root().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn bazel_lint_lines_follow_the_cargo_lint_table() {
+        let workspace: toml::Value = toml::from_str(
+            r#"
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+all = "warn"
+too_many_lines = "allow"
+"#,
+        )
+        .unwrap();
+        let lines = [
+            format!("{RUSTC_FLAG}-Wmissing_docs"),
+            format!("build:profiling {RUSTC_FLAG}-Cdebuginfo=1"),
+            format!("{RUSTC_FLAG}-Cstrip=none"),
+            format!("{CLIPPY_FLAG}-Dwarnings"),
+            format!("{CLIPPY_FLAG}-Wclippy::pedantic"),
+            format!("{CLIPPY_FLAG}-Wclippy::all"),
+            format!("{CLIPPY_FLAG}-Aclippy::too_many_lines"),
+        ];
+        check_lint_levels(&workspace, &lines.join("\n")).unwrap();
+        let changed = |index: usize, line: Option<String>| {
+            let mut lines = lines.to_vec();
+            match line {
+                Some(line) => lines[index] = line,
+                None => {
+                    lines.remove(index);
+                }
+            }
+            lines.join("\n")
+        };
+        for bazelrc in [
+            changed(0, Some(format!("{RUSTC_FLAG}-Dmissing_docs"))),
+            changed(0, None),
+            changed(3, None),
+            changed(4, Some(format!("{CLIPPY_FLAG}-Wclippy::all"))),
+            changed(6, Some(format!("{CLIPPY_FLAG}-Wclippy::cargo"))),
+        ] {
+            let error = check_lint_levels(&workspace, &bazelrc).unwrap_err();
+            assert!(error.contains("but [workspace.lints] gives"), "{error}");
+        }
+        let unknown: toml::Value =
+            toml::from_str("[workspace.lints.rustdoc]\nbroken_intra_doc_links = \"deny\"\n")
+                .unwrap();
+        assert!(check_lint_levels(&unknown, "").is_err());
     }
 
     #[test]

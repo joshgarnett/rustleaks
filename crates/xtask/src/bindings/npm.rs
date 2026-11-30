@@ -369,7 +369,12 @@ fn root_file_problems(packed: &BTreeSet<String>, staged: &BTreeSet<String>) -> V
             || [".js", ".cjs", ".d.ts", ".d.cts"]
                 .iter()
                 .any(|extension| name.ends_with(extension));
-        if !allowed || name.contains("test") || name.ends_with(".node") {
+        if !allowed
+            || name.contains("test")
+            || Path::new(name)
+                .extension()
+                .is_some_and(|extension| extension == "node")
+        {
             problems.push(format!("holds {file}, which the package must not ship"));
         }
     }
@@ -642,7 +647,14 @@ fn pack_checked(
 /// folder, with the lane's `rustleaks_node.node`. With `placeholders`, a
 /// missing addon is replaced by a placeholder file, for a local run on a
 /// host that cannot build every target.
-#[allow(clippy::too_many_arguments)] // The inputs of one packaging step.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the inputs of one packaging step"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass writes and packs every package"
+)]
 pub(super) fn npm_packages(
     root: &Path,
     version: &str,

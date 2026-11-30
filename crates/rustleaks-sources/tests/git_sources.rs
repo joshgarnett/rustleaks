@@ -971,6 +971,10 @@ fn repository_config_cannot_run_commands_or_replace_patch_content() {
 /// (`diff`). A worktree diff keeps the attributes, so the file marked
 /// binary stays binary there.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "each object format builds and scans one repository in order"
+)]
 fn attributes_that_mark_text_as_binary_do_not_hide_history_content() {
     for format in ["sha1", "sha256"] {
         let root = TempTree::new(&format!("git-binary-attributes-{format}"));

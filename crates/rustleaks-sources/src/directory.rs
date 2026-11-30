@@ -341,7 +341,7 @@ impl DirectorySource {
             if !self.options.follow_symlinks {
                 return Ok(SourceControl::Continue);
             }
-            match self.followed_target(path) {
+            match Self::followed_target(path) {
                 Ok(Some(target)) => (target, Some(path.to_path_buf())),
                 Ok(None) => return Ok(SourceControl::Continue),
                 Err(issue) => return sink.issue(issue),
@@ -483,7 +483,7 @@ impl DirectorySource {
     /// FIFO, socket or device. Such a target is skipped without an issue, as
     /// a non-regular file found directly is, so a scan never blocks on it
     /// or reads it without end.
-    fn followed_target(&self, path: &Path) -> Result<Option<PathBuf>, SourceIssue> {
+    fn followed_target(path: &Path) -> Result<Option<PathBuf>, SourceIssue> {
         let target = resolve_symlink(path, MAX_SYMLINK_HOPS)?;
         let target_metadata = fs::metadata(&target).map_err(|error| {
             SourceIssue::new(
@@ -642,6 +642,13 @@ impl DirectorySource {
 
     /// Whether a found file is read as an archive. Archives are read on the
     /// walking thread, so a scan reads one archive at a time.
+    #[cfg_attr(
+        not(feature = "archives"),
+        expect(
+            clippy::unused_self,
+            reason = "only the archive reader reads the options"
+        )
+    )]
     fn reads_as_archive(&self, target: &Path) -> bool {
         #[cfg(feature = "archives")]
         if self.options.archive_options.is_some() {

@@ -20,6 +20,12 @@
 //! # }
 //! ```
 
+#![allow(
+    clippy::pedantic,
+    reason = "the code stays close to bzip2-rs, so the fork changes stay small and easy to compare"
+)]
+// The upstream lint list comes after the allow, so it still denies the two
+// pedantic lints that it names.
 #![deny(
     trivial_casts,
     trivial_numeric_casts,

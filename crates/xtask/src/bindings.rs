@@ -17,6 +17,7 @@
 //!   the npm packages of the Node binding; see the `npm` module.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -490,13 +491,10 @@ fn bazel_files(root: &Path, config: Option<&str>, target: &str) -> Result<Vec<Pa
 }
 
 fn one(files: Vec<PathBuf>, target: &str) -> Result<PathBuf, String> {
-    match files.as_slice() {
-        [file] => Ok(file.clone()),
-        _ => Err(format!(
-            "{target} has {} output files, not one",
-            files.len()
-        )),
-    }
+    let count = files.len();
+    let [file] = <[PathBuf; 1]>::try_from(files)
+        .map_err(|_| format!("{target} has {count} output files, not one"))?;
+    Ok(file)
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
@@ -836,6 +834,7 @@ fn go_layout(
 }
 
 /// [`go_layout`] with the Go package read from `source`.
+#[expect(clippy::too_many_lines, reason = "one pass writes the module layout")]
 fn go_layout_from(
     root: &Path,
     source: &Path,
@@ -945,7 +944,7 @@ fn go_layout_from(
         )?;
 
         sums.extend(go_sum_lines(&module, version, &directory)?);
-        requires.push_str(&format!("\t{module} v{version}\n"));
+        writeln!(requires, "\t{module} v{version}").expect("writing to a String cannot fail");
     }
 
     let mut go_mod = format!("module {GO_MODULE}\n\ngo {go_version}\n\nrequire (\n{requires})\n");
@@ -957,15 +956,16 @@ fn go_layout_from(
             } else {
                 "\t"
             };
-            go_mod.push_str(&format!("{indent}{line}\n"));
+            writeln!(go_mod, "{indent}{line}").expect("writing to a String cannot fail");
         }
     }
     write(&output.join("go.mod"), go_mod.as_bytes())?;
     sums.sort();
-    let go_sum = sums
-        .iter()
-        .map(|line| format!("{line}\n"))
-        .collect::<String>();
+    let go_sum = sums.iter().fold(String::new(), |mut text, line| {
+        text.push_str(line);
+        text.push('\n');
+        text
+    });
     write(&output.join("go.sum"), go_sum.as_bytes())?;
     println!(
         "wrote the {GO_MODULE} v{version} layout with {} platform modules to {}",
@@ -1041,10 +1041,11 @@ fn go_proxy(layout: &Path, proxy: &Path) -> Result<Vec<String>, String> {
         hashes.extend(go_sum_lines(&module, &version, &directory)?);
     }
     hashes.sort();
-    let text = hashes
-        .iter()
-        .map(|line| format!("{line}\n"))
-        .collect::<String>();
+    let text = hashes.iter().fold(String::new(), |mut text, line| {
+        text.push_str(line);
+        text.push('\n');
+        text
+    });
     write(&proxy.join("hashes.txt"), text.as_bytes())?;
     println!(
         "wrote a module proxy for {} modules at v{version} to {}",
@@ -1497,7 +1498,11 @@ fn member_problems(platform: &Platform, members: &[&str]) -> Vec<String> {
             .split_once('-')
             .filter(|(hash, _)| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
             .and_then(|(_, rest)| rest.strip_suffix(".o"));
-        let allowed = if member.starts_with("rustleaks_ffi_static.") && member.ends_with(".o") {
+        let allowed = if member.starts_with("rustleaks_ffi_static.")
+            && Path::new(member)
+                .extension()
+                .is_some_and(|extension| extension == "o")
+        {
             library_objects += 1;
             true
         } else if member.starts_with("compiler_builtins-") {
@@ -2073,9 +2078,10 @@ mod tests {
                 "defines the C++ library symbol __cxa_guard_acquire",
             ]
         );
-        let many = (0..20)
-            .map(|index| format!("0000000000000000 T _ZNSt3__1{index}E\n"))
-            .collect::<String>();
+        let many = (0..20).fold(String::new(), |mut text, index| {
+            writeln!(text, "0000000000000000 T _ZNSt3__1{index}E").unwrap();
+            text
+        });
         let problems = archive_problems(&format!("{one}{many}"));
         assert_eq!(problems.len(), 11);
         assert_eq!(problems[10], "and 10 more");
@@ -2300,6 +2306,10 @@ mod tests {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one layout and its proxy, checked against each other"
+    )]
     fn layout_and_proxy_agree_on_hashes_at(version: &str) {
         let root = crate::workspace_root().unwrap();
         let temp = ScopedTempDir::new("bindings-layout").unwrap();

@@ -191,6 +191,10 @@ macro_rules! node_api {
         /// first function missing there, which the addon then registers as
         /// `missingNodeApi`. An executable that embeds Node as a DLL
         /// exports none of them, so its missing name would not help.
+        ///
+        /// # Errors
+        ///
+        /// Returns the name of the first missing function.
         #[cfg(windows)]
         pub fn resolve() -> Result<(), &'static str> {
             let mut first: Option<(*mut c_void, usize, &'static str)> = None;
@@ -284,6 +288,10 @@ const fn wide<const N: usize>(ascii: &[u8; N]) -> [u16; N] {
 
 /// On Linux and macOS the loader binds the functions, so there is nothing
 /// to find.
+///
+/// # Errors
+///
+/// Never returns an error.
 #[cfg(not(windows))]
 pub const fn resolve() -> Result<(), &'static str> {
     Ok(())
@@ -403,6 +411,7 @@ const GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: u32 = 0x4;
 /// loaded it can end without unloading code that another thread runs.
 /// Returns whether the pin worked.
 #[cfg(windows)]
+#[must_use]
 pub fn pin_own_image() -> bool {
     let mut module = std::ptr::null_mut();
     let address: fn() -> bool = pin_own_image;
@@ -421,6 +430,10 @@ pub fn pin_own_image() -> bool {
 /// `Dl_info` of `<dlfcn.h>`.
 #[cfg(target_os = "macos")]
 #[repr(C)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the fields keep the names of `Dl_info`"
+)]
 struct DlInfo {
     dli_fname: *const c_char,
     dli_fbase: *mut c_void,
@@ -448,6 +461,7 @@ const RTLD_NODELETE: i32 = 0x80;
 /// more, already loaded and never to be deleted, and never closes that
 /// handle. Returns whether the pin worked.
 #[cfg(target_os = "macos")]
+#[must_use]
 pub fn pin_own_image() -> bool {
     let mut info = DlInfo {
         dli_fname: std::ptr::null(),

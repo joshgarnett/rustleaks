@@ -13,6 +13,15 @@ mod fuzzing;
 mod package;
 mod pins;
 mod qualify;
+#[allow(
+    clippy::case_sensitive_file_extension_comparisons,
+    clippy::cast_possible_truncation,
+    clippy::doc_markdown,
+    clippy::format_collect,
+    clippy::if_not_else,
+    clippy::similar_names,
+    reason = "the release artifact code is not yet clean under these pedantic lints"
+)]
 mod release_artifact;
 mod security;
 mod security_deep;

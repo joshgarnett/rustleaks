@@ -241,6 +241,10 @@ fn header_only(status: &StatusView, termination: i32, required: f64) -> Vec<u8> 
 /// # Errors
 ///
 /// Returns `ERROR_ENGINE` when the buffer cannot be allocated.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass writes the buffer in layout order"
+)]
 pub fn pack(
     findings: &[Finding],
     status: &StatusView,
@@ -373,6 +377,10 @@ pub fn pack(
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::float_cmp,
+    reason = "slots hold whole numbers and exact values, compared exactly"
+)]
 mod tests {
     use std::sync::Arc;
 

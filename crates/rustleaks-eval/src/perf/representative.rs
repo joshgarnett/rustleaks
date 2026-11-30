@@ -215,8 +215,13 @@ fn loop_iterations(workload: &str, duration: Duration) -> Result<usize, Box<dyn 
         Duration::from_nanos(u64::try_from(steady_ns / 2)?)
     };
     let fit = duration.as_secs_f64() / 10.0 / iteration.as_secs_f64().max(1e-9);
-    // The float to integer cast saturates, and the clamp bounds it anyway.
-    Ok((fit as usize).clamp(1, MAX_ITERATIONS))
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the float to integer cast saturates, and the clamp bounds it anyway"
+    )]
+    let fit = fit as usize;
+    Ok(fit.clamp(1, MAX_ITERATIONS))
 }
 
 /// Runs `workload` until `duration` has passed, at least once, so that a
@@ -870,7 +875,7 @@ mod tests {
 
     #[test]
     fn loop_iterations_stay_in_bounds() {
-        let light = loop_iterations("core-mixed-1-kib", Duration::from_secs(600)).unwrap();
+        let light = loop_iterations("core-mixed-1-kib", Duration::from_mins(10)).unwrap();
         assert_eq!(light, MAX_ITERATIONS);
         let short = loop_iterations("core-mixed-1-kib", Duration::ZERO).unwrap();
         assert_eq!(short, 1);

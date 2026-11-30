@@ -5,6 +5,7 @@ load("//bazel:platform_matrix.bzl", "platform_build")
 exports_files([
     "Cargo.lock",
     "Cargo.toml",
+    "clippy.toml",
     "LICENSE",
     "NOTICE",
     "cargo-bazel-lock.json",

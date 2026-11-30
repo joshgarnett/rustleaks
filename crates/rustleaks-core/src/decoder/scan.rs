@@ -111,6 +111,10 @@ struct Scanner<'a> {
     /// The first long run start at or after every search start so far:
     /// `None` before the first search, and `Some(None)` when no long run
     /// remains.
+    #[expect(
+        clippy::option_option,
+        reason = "the outer None means not searched yet, the inner None no long run"
+    )]
     long_run: Option<Option<usize>>,
 }
 
@@ -174,6 +178,10 @@ fn next_marker(data: &[u8], from: usize, limit: usize) -> Option<usize> {
 /// a marker: `%` and a hex digit, `\` and `\` or `u` in either case, or
 /// `U+`. Every marker begins this way. The test has no branches, so a loop
 /// over blocks of bytes can compile to vector instructions.
+#[expect(
+    clippy::needless_bitwise_bool,
+    reason = "bitwise operators keep the test free of branches"
+)]
 fn begins_marker(first: u8, second: u8) -> bool {
     let second_hex = (second.wrapping_sub(b'0') < 10) | ((second | 0x20).wrapping_sub(b'a') < 6);
     let percent = (first == b'%') & second_hex;
@@ -259,6 +267,10 @@ fn long_run_start(data: &[u8], from: usize) -> Option<usize> {
 
 /// Whether `byte` is of the base64 class, with no branches or table, so a
 /// loop over a block can compile to vector instructions.
+#[expect(
+    clippy::needless_bitwise_bool,
+    reason = "bitwise operators keep the test free of branches"
+)]
 fn is_base64_lane(byte: u8) -> bool {
     (byte.wrapping_sub(b'0') < 10)
         | ((byte | 0x20).wrapping_sub(b'a') < 26)
@@ -602,7 +614,9 @@ mod tests {
                     [b"int x = y + 1;\n".as_slice(), b"word ", b"a_b-c/d "][random.below(3)],
                 ),
                 7 => {
-                    data.extend_from_slice(["\u{e9}".as_bytes(), b"\xff", b"\xc3"][random.below(3)])
+                    data.extend_from_slice(
+                        ["\u{e9}".as_bytes(), b"\xff", b"\xc3"][random.below(3)],
+                    );
                 }
                 _ => data.push(ALPHABET[random.below(ALPHABET.len())]),
             }
@@ -635,7 +649,7 @@ mod tests {
 
     #[test]
     fn scanner_matches_the_reference_on_generated_inputs() {
-        let mut random = Lcg(0xdec0de);
+        let mut random = Lcg(0x00de_c0de);
         let mut compared = 0;
         for _ in 0..5_000 {
             let len = random.below(200);
@@ -803,7 +817,7 @@ mod tests {
             for _ in 0..random.below(24) {
                 if random.below(6) == 0 {
                     let run = runs[random.below(runs.len())];
-                    data.extend_from_slice(&run[..random.below(run.len()) + 1]);
+                    data.extend_from_slice(&run[..=random.below(run.len())]);
                 } else {
                     data.extend_from_slice(pieces[random.below(pieces.len())]);
                 }

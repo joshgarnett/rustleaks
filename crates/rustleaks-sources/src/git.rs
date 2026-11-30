@@ -605,6 +605,13 @@ impl GitSource {
         Ok(SourceControl::Continue)
     }
 
+    #[cfg_attr(
+        not(feature = "archives"),
+        expect(
+            clippy::unused_self,
+            reason = "only the archive reader reads the source"
+        )
+    )]
     fn emit_file(
         &self,
         mut file: ParsedFile,

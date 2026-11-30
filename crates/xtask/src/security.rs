@@ -946,6 +946,10 @@ fn mentions_unsafe_attribute(source: &str) -> bool {
 /// files. It finds `include!` with any delimiter, `#[path = ...]` and
 /// `path = ...` inside any attribute, such as `cfg_attr`, with comments or
 /// whitespace between the tokens.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass over the tokens of the source"
+)]
 fn non_rust_include(source: &str) -> Option<String> {
     let tokens = literal_marked(source);
     let code = |index: usize| {
@@ -997,7 +1001,10 @@ fn non_rust_include(source: &str) -> Option<String> {
             .split_once('"')
             .and_then(|(_, rest)| rest.rsplit_once('"'))
             .map_or(literal.as_str(), |(path, _)| path);
-        if path.ends_with(".rs") {
+        if Path::new(path)
+            .extension()
+            .is_some_and(|extension| extension == "rs")
+        {
             Ok(())
         } else {
             Err(path.to_owned())
@@ -1487,6 +1494,7 @@ mod tests {
     };
 
     #[test]
+    #[expect(clippy::too_many_lines, reason = "one list of source forms")]
     fn unsafe_rust_is_found_in_code_but_not_in_comments_or_lint_names() {
         assert!(mentions_unsafe(
             "#[unsafe(no_mangle)]\npub extern \"C\" fn f() {}\n"

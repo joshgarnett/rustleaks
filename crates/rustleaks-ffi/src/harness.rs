@@ -715,6 +715,10 @@ impl<'a> Reader<'a> {
 /// # Panics
 ///
 /// Panics when a library call breaks the ABI contract.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one input drives the calls in the order the ABI allows"
+)]
 pub fn exercise(data: &[u8]) {
     let mut reader = Reader(data);
     let (abi, version) = library_identity();

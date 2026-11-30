@@ -25,6 +25,18 @@ common --incompatible_default_to_explicit_init_py
 build --verbose_failures
 test --test_output=errors
 
+# Lint levels. The [workspace.lints] table of Cargo.toml sets them for Cargo,
+# and these lines apply the same levels to every first-party Rust target in
+# Bazel; `cargo xtask build-system-check` checks that the two agree. The
+# rustc lints reach the normal builds and Clippy, and //:clippy fails on any
+# warning. The crate roots forbid unsafe code themselves, because
+# rustleaks-ffi must allow it. External crates cap their lints.
+build --@rules_rust//rust/settings:extra_rustc_flag=-Wmissing_docs
+build --@rules_rust//rust/settings:clippy_flag=-Dwarnings
+build --@rules_rust//rust/settings:clippy_flag=-Wclippy::all
+build --@rules_rust//rust/settings:clippy_flag=-Wclippy::pedantic
+build --@rules_rust//rust/settings:clippy.toml=//:clippy.toml
+
 # Windows builds use the MSVC toolchain that rules_cc detects, and tests
 # use runfiles trees and the host PATH. CI also passes the startup options
 # --output_user_root=C:/b --windows_enable_symlinks, which keep paths short

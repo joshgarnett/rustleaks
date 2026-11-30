@@ -136,6 +136,32 @@ To add an integration test file:
 In `rustleaks-core`, `all_tests` is built from the grouped test lists in
 `BUILD.bazel`, so add a new test to one list.
 
+## Lint checks
+
+`just check` and `just ci` run the format and lint checks with the pinned
+tools.
+
+| Code | Check |
+| --- | --- |
+| Rust | `//:format` checks rustfmt formatting. `//:clippy` runs Clippy on the targets in `_RUST_TARGETS` and their first-party dependencies, and fails on any warning |
+
+The `[workspace.lints]` table of the root `Cargo.toml` sets the Rust lint
+levels: `missing_docs`, `clippy::all` and `clippy::pedantic` warn, and
+`unsafe_code` is forbidden. `.bazelrc` applies the same levels to every
+first-party Bazel target, and `cargo xtask build-system-check` fails when
+the two differ. The crate roots forbid unsafe code themselves, because
+`rustleaks-ffi` must allow it. `clippy.toml` holds the Clippy settings for
+Cargo and Bazel. `rustc` also checks `missing_docs` in test builds, so a
+test crate root needs a `//!` comment.
+
+Suppress a lint only where a fix would make the code worse, with
+`#[expect(lint, reason = "...")]`, which fails once the lint no longer
+fires. Use `#[allow(lint, reason = "...")]` only where the lint fires in
+some builds and not in others, such as a `#[path]` support module that each
+test uses in part. The forks `rustleaks-bzip2`, `rustleaks-rar-codec` and
+`rustleaks-sevenz` allow `clippy::pedantic` at their roots, so that their
+code stays close to upstream.
+
 ## Test data
 
 The [`testdata/` README](../../testdata/README.md) lists what each folder

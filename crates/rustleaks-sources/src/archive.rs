@@ -2156,6 +2156,7 @@ enum Format {
 }
 
 /// How a file whose name gives a format is read.
+#[derive(Clone, Copy)]
 enum Reading {
     /// As a plain file: its bytes do not start like the format.
     Plain,
@@ -2294,8 +2295,8 @@ fn brotli_starts(head: &[u8], whole: bool) -> bool {
     }
     let mut decoder = BrotliReader::new(HeadInput(head), HEAD_BYTES);
     let mut output = [0_u8; 4 * KIB];
-    let mut decoded = 0_usize;
-    while decoded < MAX_OUTPUT {
+    let mut decoded_bytes = 0_usize;
+    while decoded_bytes < MAX_OUTPUT {
         match decoder.read(&mut output) {
             // The stream ended. It is Brotli when no other bytes of `head`
             // follow it.
@@ -2305,7 +2306,7 @@ fn brotli_starts(head: &[u8], whole: bool) -> bool {
                     |()| true,
                 );
             }
-            Ok(count) => decoded += count,
+            Ok(count) => decoded_bytes += count,
             Err(error) => return error.kind() == std::io::ErrorKind::WouldBlock,
         }
     }
@@ -2767,6 +2768,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::manual_assert_eq,
+        reason = "a failure would print the 100 KB payload twice"
+    )]
     fn lz4_frames_need_their_end_mark_and_declared_checksums() {
         use lz4_flex::frame::{BlockSize, FrameInfo};
         let payload = b"portable safe lz4 payload\n".repeat(4_000);

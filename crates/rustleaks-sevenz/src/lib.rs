@@ -8,6 +8,10 @@
 //! the "Fork changes" section.
 #![warn(missing_docs)]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::pedantic,
+    reason = "the code stays close to sevenz-rust2, so the fork changes stay small and easy to compare"
+)]
 
 mod error;
 mod reader;
