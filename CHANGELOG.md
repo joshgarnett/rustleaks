@@ -62,6 +62,11 @@ Check these changes before you upgrade:
   record sets the size of the member. A GNU long link (`K`) entry holds the
   target of a link, and is no longer scanned as a file.
 
+- A rule `entropy` written as a TOML string with more than 800 significant
+  digits is read as the correctly rounded number. Before, it was read as
+  Go's `strconv.ParseFloat` reads it, which can differ: `1` followed by 801
+  zeros and `e-801` gave 0.01 instead of 1. Shorter values, hexadecimal
+  values, `inf` and `nan` read as before.
 - With `--max-archive-depth` above 0, a file whose name contains an
   archive or compressed-file suffix, but whose content does not start like
   that format, is scanned as a plain file at every archive depth. Examples

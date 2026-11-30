@@ -61,7 +61,6 @@ fn package_attribution_check(root: &Path) -> Result<(), String> {
         "LICENSE",
         "NOTICE",
         "README.md",
-        "src/config/eisel_lemire.rs",
         "src/go_lowercase_tables.rs",
         "default/rustleaks-extra-v1.toml",
         "default/rustleaks-extra-v1.md",

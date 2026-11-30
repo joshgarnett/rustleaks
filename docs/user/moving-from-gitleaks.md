@@ -173,6 +173,10 @@ reasons for a difference:
   When `.gitattributes` marks a file with a NUL byte as text (`diff`),
   Gitleaks scans it and Rustleaks skips it as binary. With `--pre-commit`,
   both follow `.gitattributes`. See [git](cli-reference.md#git).
+- **Long entropy strings.** A rule `entropy` written as a TOML string with
+  more than 800 significant digits is read as the correctly rounded
+  number. Gitleaks can read another value, for example 0.01 for `1`
+  followed by 801 zeros and `e-801`.
 - **Unicode.** Rustleaks uses newer Unicode tables than the Go version that
   Gitleaks used (Unicode 15). For characters added to Unicode after version
   15, case folding and Unicode character classes in rules can give different

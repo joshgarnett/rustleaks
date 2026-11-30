@@ -1621,8 +1621,6 @@ fn parse_capped_go_exponent(value: &str) -> Option<i64> {
 }
 
 fn parse_go_decimal_float(value: &str) -> Option<f64> {
-    const STORED_DIGITS: usize = 800;
-
     let cleaned = clean_float_underscores(value, 10, false)?;
     let (mantissa, explicit_exponent) = match cleaned.find(['e', 'E']) {
         Some(index) => {
@@ -1635,82 +1633,24 @@ fn parse_go_decimal_float(value: &str) -> Option<f64> {
         }
         None => (cleaned.as_str(), 0),
     };
-
-    let mut digits = String::with_capacity(STORED_DIGITS + 1);
-    let mut decimal_point = 0_i64;
-    let mut total_digits = 0_i64;
-    let mut fast_decimal_point = 0_i64;
-    let mut fast_mantissa = 0_u64;
-    let mut fast_digits = 0_i64;
-    let mut fast_truncated = false;
+    // Go's grammar: decimal digits with at most one point, and at least one
+    // digit.
     let mut saw_dot = false;
     let mut saw_digit = false;
-    let mut truncated = false;
     for byte in mantissa.bytes() {
         match byte {
-            b'.' if !saw_dot => {
-                saw_dot = true;
-                decimal_point = i64::try_from(digits.len()).ok()?;
-                fast_decimal_point = total_digits;
-            }
-            b'0'..=b'9' => {
-                saw_digit = true;
-                if byte == b'0' && digits.is_empty() {
-                    decimal_point = decimal_point.saturating_sub(1);
-                    fast_decimal_point = fast_decimal_point.saturating_sub(1);
-                } else if digits.len() < STORED_DIGITS {
-                    digits.push(char::from(byte));
-                } else if byte != b'0' {
-                    truncated = true;
-                }
-                if byte != b'0' || total_digits != 0 {
-                    total_digits = total_digits.saturating_add(1);
-                    if fast_digits < 19 {
-                        fast_mantissa = fast_mantissa
-                            .saturating_mul(10)
-                            .saturating_add(u64::from(byte - b'0'));
-                        fast_digits += 1;
-                    } else if byte != b'0' {
-                        fast_truncated = true;
-                    }
-                }
-            }
+            b'.' if !saw_dot => saw_dot = true,
+            b'0'..=b'9' => saw_digit = true,
             _ => return None,
         }
     }
     if !saw_digit {
         return None;
     }
-    if !saw_dot {
-        decimal_point = i64::try_from(digits.len()).ok()?;
-        fast_decimal_point = total_digits;
-    }
-    decimal_point = decimal_point.saturating_add(explicit_exponent);
-    fast_decimal_point = fast_decimal_point.saturating_add(explicit_exponent);
-
-    if digits.is_empty() {
-        return Some(0.0);
-    }
-    let fast_exponent = fast_decimal_point.saturating_sub(fast_digits);
-    if let Some(lower) = super::eisel_lemire::parse_64(fast_mantissa, fast_exponent) {
-        if !fast_truncated {
-            return Some(lower);
-        }
-        if let Some(upper) = super::eisel_lemire::parse_64(fast_mantissa + 1, fast_exponent)
-            && lower.to_bits() == upper.to_bits()
-        {
-            return Some(lower);
-        }
-    }
-    if truncated {
-        // Go retains only whether the discarded tail was nonzero. A one in the
-        // next decimal place represents the same directed sticky remainder for
-        // binary64 rounding after 800 retained digits.
-        digits.push('1');
-    }
-    let exponent = decimal_point.saturating_sub(i64::try_from(digits.len()).ok()?);
-    let bounded = format!("{digits}e{exponent}");
-    let parsed = bounded.parse::<f64>().ok()?;
+    // `str::parse` rounds correctly for any number of digits.
+    let parsed = format!("{mantissa}e{explicit_exponent}")
+        .parse::<f64>()
+        .ok()?;
     (!parsed.is_infinite()).then_some(parsed)
 }
 
@@ -1936,10 +1876,24 @@ mod tests {
 
         assert_eq!(parse_weak_float("1e999"), None);
         assert_eq!(parse_weak_float("1e-999"), Some(0.0));
-        let bounded_decimal = format!("1{}e-801", "0".repeat(801));
+        // 10^801 * 10^-801 is exactly one.
+        let long_one = format!("1{}e-801", "0".repeat(801));
         assert_eq!(
-            parse_weak_float(&bounded_decimal).unwrap().to_bits(),
-            0x3f84_7ae1_47ae_147b
+            parse_weak_float(&long_one).unwrap().to_bits(),
+            1.0_f64.to_bits()
+        );
+        // 1 + 2^-53 lies halfway between one and the next binary64 value, so
+        // it rounds to even, which is one. A nonzero digit after more than
+        // 800 significant digits puts it above halfway, so it rounds up.
+        let halfway = "1.00000000000000011102230246251565404236316680908203125";
+        assert_eq!(
+            parse_weak_float(halfway).unwrap().to_bits(),
+            1.0_f64.to_bits()
+        );
+        let above_halfway = format!("{halfway}{}1", "0".repeat(800));
+        assert_eq!(
+            parse_weak_float(&above_halfway).unwrap().to_bits(),
+            0x3ff0_0000_0000_0001
         );
         let certified_decimal = format!("{}e-800", "1".repeat(801));
         assert_eq!(

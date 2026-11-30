@@ -37,7 +37,6 @@
 //! ```
 
 mod compiled;
-mod eisel_lemire;
 mod loader;
 mod raw;
 
