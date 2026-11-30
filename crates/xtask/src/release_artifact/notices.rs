@@ -127,6 +127,7 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
                 fs::remove_file(destination.join(path))
                     .map_err(|error| format!("cannot replace generated notice {path}: {error}"))?;
             }
+            remove_empty_folders(&destination)?;
         }
         for (path, bytes) in &files {
             let path = destination.join(path);
@@ -143,6 +144,34 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
         files.len()
     );
     Ok(())
+}
+
+/// Removes every folder below `root` that holds no file, deepest first, so
+/// that the folders of notices that a regeneration drops do not stay
+/// behind. `root` itself stays. [`read_tree`] has already refused symbolic
+/// links and other entries that are neither files nor folders.
+fn remove_empty_folders(root: &Path) -> Result<(), String> {
+    fn visit(folder: &Path) -> Result<bool, String> {
+        let mut empty = true;
+        for entry in fs::read_dir(folder)
+            .map_err(|error| format!("cannot read {}: {error}", folder.display()))?
+        {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let kind = entry.file_type().map_err(|error| error.to_string())?;
+            if kind.is_dir() && visit(&entry.path())? {
+                fs::remove_dir(entry.path()).map_err(|error| {
+                    format!(
+                        "cannot remove empty notice folder {}: {error}",
+                        entry.path().display()
+                    )
+                })?;
+            } else {
+                empty = false;
+            }
+        }
+        Ok(empty)
+    }
+    visit(root).map(|_| ())
 }
 
 fn validate_generated_inventory(files: &BTreeMap<String, Vec<u8>>) -> Result<(), String> {
@@ -1641,6 +1670,26 @@ mod tests {
                 .unwrap_err()
                 .contains("refusing to delete")
         );
+    }
+
+    #[test]
+    fn regeneration_removes_folders_that_no_notice_uses() {
+        let temp = crate::tooling::ScopedTempDir::new("notice-folders").unwrap();
+        let root = temp.path.join("licenses");
+        fs::create_dir_all(root.join("packages/dropped-1.0.0/nested")).unwrap();
+        fs::create_dir_all(root.join("packages/kept-1.0.0/empty")).unwrap();
+        fs::write(root.join("packages/kept-1.0.0/LICENSE"), b"synthetic MIT").unwrap();
+        fs::write(root.join("index.json"), b"{}").unwrap();
+        remove_empty_folders(&root).unwrap();
+        assert!(!root.join("packages/dropped-1.0.0").exists());
+        assert!(!root.join("packages/kept-1.0.0/empty").exists());
+        assert!(root.join("packages/kept-1.0.0/LICENSE").is_file());
+        assert!(root.join("index.json").is_file());
+        fs::remove_file(root.join("packages/kept-1.0.0/LICENSE")).unwrap();
+        fs::remove_file(root.join("index.json")).unwrap();
+        remove_empty_folders(&root).unwrap();
+        assert!(root.is_dir());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
     }
 
     #[test]
