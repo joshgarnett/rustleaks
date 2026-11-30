@@ -1123,7 +1123,11 @@ pub(super) fn node_addon_check(
             problems.extend(runtime_problems(platform, &defined));
             if !platform.musl {
                 let glibc = super::glibc::GlibcObjects::build(root, platform, tools)?;
-                problems.extend(glibc.problems(&defined, super::glibc::Artifact::NodeAddon));
+                problems.extend(glibc.problems(
+                    &defined,
+                    super::glibc::has_symbol_table(tools, addon)?,
+                    super::glibc::Artifact::NodeAddon,
+                ));
                 glibc_summary = Some(glibc.summary(&defined));
             }
         }

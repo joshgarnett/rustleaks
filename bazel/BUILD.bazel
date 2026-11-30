@@ -27,16 +27,16 @@ cc_import(
     visibility = ["//visibility:public"],
 )
 
-# The glibc objects that the hermetic GNU toolchain can link into a binary:
-# the startup objects Scrt1.o and crt1.o, and the folder with
-# libc_nonshared.a. The binding checks read their symbols to find the glibc
-# objects in the wheel's library and the Node addon; see
+# The two folders from which the hermetic GNU toolchain links glibc objects
+# into a binary: the startup object folder, with Scrt1.o and crt1.o, and
+# the glibc library search folder, with libc_nonshared.a. The binding
+# checks read their symbols to find the glibc objects in the wheel's library
+# and the Node addon, and fail on any other static file in them; see
 # crates/xtask/src/bindings/glibc.rs. Build it with the lane's GNU config.
 filegroup(
     name = "glibc_objects",
     srcs = [
-        "@llvm//runtimes/glibc:glibc_Scrt1.object",
-        "@llvm//runtimes/glibc:glibc_crt1.object",
+        "@llvm//runtimes:crt_objects_directory",
         "@llvm//runtimes/glibc:glibc_library_search_directory",
     ],
     target_compatible_with = ["//platforms:gnu"],

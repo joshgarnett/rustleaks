@@ -224,9 +224,11 @@ release dry run sets its `attest` input.
   `THIRD_PARTY_NOTICES.txt` lists matches the symbols it defines. On GNU
   Linux it also builds `//bazel:glibc_objects` and fails when the addon
   holds a glibc object whose source has no linking exception, or other
-  glibc objects than the recorded ones. The rules
-  are in the doc comments of `crates/xtask/src/bindings/npm.rs` and
-  `crates/xtask/src/bindings/glibc.rs`.
+  glibc objects than the recorded ones. It also fails when the addon has
+  no symbol table, or when the toolchain's startup object folder or glibc
+  library search folder holds a static file that the check does not read.
+  The rules are in the doc comments of `crates/xtask/src/bindings/npm.rs`
+  and `crates/xtask/src/bindings/glibc.rs`.
 - `cargo xtask bindings finish-wheel` adds the target's third-party license
   texts and notices from the native notice catalog to the wheel and writes
   core metadata 2.4 with `License-Expression` and one `License-File` per

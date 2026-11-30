@@ -175,6 +175,18 @@ objects than its table above, even ones with the exception, so that a new
 object is reviewed and recorded before it ships. The file records the same
 objects as the tables, and a unit test compares the two.
 
+The target holds the two toolchain folders that the linker takes these
+objects from: the startup object folder and the glibc library search
+folder. A check fails when either folder holds a static archive or a
+relocatable object that it does not read or know. The startup object
+folder may also hold `crti.o` and `crtn.o`, which the LLVM module builds
+from an empty source and which must define no symbol, and the
+`crtbegin*.o` and `crtend*.o` objects of LLVM compiler-rt. The stub shared
+libraries and the linker scripts of the search folder are not linked
+statically. A check also fails when the library has no symbol table
+(`.symtab`), as after stripping, because the hidden glibc symbols stay only
+there as local symbols.
+
 ## Relink the Python package library
 
 The `manylinux_2_28` wheels hold `rustleaks/_native/librustleaks_ffi.so`,
