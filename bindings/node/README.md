@@ -44,7 +44,9 @@ npm install rustleaks@next
 
 A stable release that is older than the one `latest` names, such as a fix
 for an older minor version, is published under the dist-tag
-`latest-MAJOR.MINOR`, such as `latest-0.3`.
+`latest-MAJOR.MINOR`, such as `latest-0.3`. In the same way, a pre-release
+that is older than the one `next` names is published under
+`next-MAJOR.MINOR`.
 
 Pin the exact version in your `package.json`, because there is no stable
 release yet:

@@ -305,10 +305,10 @@ action for the candidate.
 Each job that holds a credential runs in the protected `release`
 environment, so it waits for its own approval. A publish job that follows a
 separate check job checks the release again after its approval and when it
-runs again. The jobs that
-hold the packaging App key or an npm identity token check out no Rustleaks
-code and run no setup action, so no build code shares the runner with the
-credential. The unit test `repository_workflows_follow_the_policy` of
+runs again. The jobs that hold the packaging App key check out no
+Rustleaks code, and the jobs that hold an npm identity token check out only
+`release/node/dist_tag.sh`. None of them runs the setup action, so no build
+code shares the runner with the credential. The unit test `repository_workflows_follow_the_policy` of
 `//crates/xtask:xtask_unit_test` checks these rules in the workflow files;
 see `crates/xtask/src/workflows.rs`.
 

@@ -13,10 +13,11 @@ name: Publish npm Packages
 # 4. verify, with no credential, checks all nine.
 #
 # Both publish jobs run in the protected release environment, so each
-# waits for its own approval there. A pre-release is published with the
-# dist-tag next, so that latest never names an alpha, and a stable
-# back-port with latest-MAJOR.MINOR, so that latest never moves back. A
-# published npm version is never replaced. A publish job checks all its
+# waits for its own approval there. release/node/dist_tag.sh picks the
+# dist-tag: a pre-release gets next, so that latest never names an alpha,
+# a stable back-port gets latest-MAJOR.MINOR, and a pre-release older than
+# the one that next names gets next-MAJOR.MINOR, so that neither tag moves
+# back. A published npm version is never replaced. A publish job checks all its
 # packages before it publishes the first one, and skips a tarball that the
 # registry already lists with the tested integrity, so "Re-run failed
 # jobs" is safe after a partial publish.
@@ -101,6 +102,16 @@ jobs:
             win32-arm64-msvc win32-x64-msvc; do
             test -f "${packages}/npm/rustleaks-binding-${suffix}-${EXPECTED_VERSION}.tgz"
           done
+      - name: Install the pinned Node
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/node.tar.xz"
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 --output "${archive}" \
+            "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz"
+          printf '%s  %s\n' "${NODE_SHA256}" "${archive}" | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/node"
+          tar -xJf "${archive}" -C "${RUNNER_TEMP}/node" --strip-components=1
+          "${RUNNER_TEMP}/node/bin/node" --version
       # The dist-tag from the document of the root package. Each publish
       # job derives it again from the document of each package and stops
       # when the two differ.
@@ -116,25 +127,7 @@ jobs:
           curl --fail --silent --show-error --globoff --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 --max-time 120 \
             --header 'Accept: application/json' --output "${document}" \
             "https://registry.npmjs.org/${name/\//%2f}"
-          # The dist-tag: next for a pre-release. A stable version gets latest
-          # only when it is not older than the version that latest names, so a
-          # back-port never moves latest back: it gets latest-MAJOR.MINOR.
-          if [[ "${EXPECTED_VERSION}" = *-* ]]; then
-            tag=next
-          else
-            latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
-            if ! [[ "${latest}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              printf '%s: dist-tag latest names %s, not a stable version\n' "${name}" \
-                "$(printf '%s' "${latest}" | LC_ALL=C tr -c '[:print:]' '?')" >&2
-              exit 1
-            fi
-            newest="$(printf '%s\n' "${latest}" "${EXPECTED_VERSION}" | sort -V | tail -n 1)"
-            if [[ "${newest}" = "${EXPECTED_VERSION}" ]]; then
-              tag=latest
-            else
-              tag="latest-${EXPECTED_VERSION%.*}"
-            fi
-          fi
+          tag="$(bash release/node/dist_tag.sh "${RUNNER_TEMP}/node/bin/node" "${EXPECTED_VERSION}" "${document}")"
           printf 'tag=%s\n' "${tag}" >> "${GITHUB_OUTPUT}"
 
   publish-platforms:
@@ -150,9 +143,10 @@ jobs:
       actions: read
       contents: read
       id-token: write
-    # Only the GitHub CLI, curl, jq and the npm of the pinned Node run in
-    # this job. It checks out no Rustleaks code and runs no setup action, so
-    # no build code shares the runner with the identity token.
+    # Only the GitHub CLI, curl, jq, the pinned Node and its npm, and
+    # release/node/dist_tag.sh run in this job. It checks out no other
+    # Rustleaks code and runs no setup action, so no build code shares the
+    # runner with the identity token.
     steps:
       # The release checks of the check job again, after the approval and on
       # a rerun.
@@ -199,6 +193,15 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/node"
           tar -xJf "${archive}" -C "${RUNNER_TEMP}/node" --strip-components=1
           "${RUNNER_TEMP}/node/bin/node" --version
+      # Only the dist-tag script of the candidate, which this job runs with
+      # the pinned Node. No other Rustleaks code is on the runner.
+      - name: Check out the dist-tag script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate }}
+          sparse-checkout: release/node/dist_tag.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       # npm trusted publishing: npm exchanges this job's GitHub identity
       # token for a short-lived publish token, and --provenance makes npm
       # stop before the upload if it cannot sign provenance for this
@@ -233,25 +236,7 @@ jobs:
             curl --fail --silent --show-error --globoff --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 --max-time 120 \
               --header 'Accept: application/json' --output "${document}" \
               "https://registry.npmjs.org/${name/\//%2f}"
-            # The dist-tag: next for a pre-release. A stable version gets latest
-            # only when it is not older than the version that latest names, so a
-            # back-port never moves latest back: it gets latest-MAJOR.MINOR.
-            if [[ "${EXPECTED_VERSION}" = *-* ]]; then
-              tag=next
-            else
-              latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
-              if ! [[ "${latest}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                printf '%s: dist-tag latest names %s, not a stable version\n' "${name}" \
-                  "$(printf '%s' "${latest}" | LC_ALL=C tr -c '[:print:]' '?')" >&2
-                exit 1
-              fi
-              newest="$(printf '%s\n' "${latest}" "${EXPECTED_VERSION}" | sort -V | tail -n 1)"
-              if [[ "${newest}" = "${EXPECTED_VERSION}" ]]; then
-                tag=latest
-              else
-                tag="latest-${EXPECTED_VERSION%.*}"
-              fi
-            fi
+            tag="$(bash release/node/dist_tag.sh "${RUNNER_TEMP}/node/bin/node" "${EXPECTED_VERSION}" "${document}")"
             if [[ "${tag}" != "${TAG}" ]]; then
               printf '%s: the registry gives the dist-tag %s, the check job gave %s\n' "${name}" "${tag}" "${TAG}" >&2
               exit 1
@@ -340,9 +325,10 @@ jobs:
       actions: read
       contents: read
       id-token: write
-    # Only the GitHub CLI, curl, jq and the npm of the pinned Node run in
-    # this job. It checks out no Rustleaks code and runs no setup action, so
-    # no build code shares the runner with the identity token.
+    # Only the GitHub CLI, curl, jq, the pinned Node and its npm, and
+    # release/node/dist_tag.sh run in this job. It checks out no other
+    # Rustleaks code and runs no setup action, so no build code shares the
+    # runner with the identity token.
     steps:
       # The release checks of the check job again, after the approval and on
       # a rerun.
@@ -389,6 +375,15 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/node"
           tar -xJf "${archive}" -C "${RUNNER_TEMP}/node" --strip-components=1
           "${RUNNER_TEMP}/node/bin/node" --version
+      # Only the dist-tag script of the candidate, which this job runs with
+      # the pinned Node. No other Rustleaks code is on the runner.
+      - name: Check out the dist-tag script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate }}
+          sparse-checkout: release/node/dist_tag.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       # npm trusted publishing: npm exchanges this job's GitHub identity
       # token for a short-lived publish token, and --provenance makes npm
       # stop before the upload if it cannot sign provenance for this
@@ -414,25 +409,7 @@ jobs:
           curl --fail --silent --show-error --globoff --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 --max-time 120 \
             --header 'Accept: application/json' --output "${document}" \
             "https://registry.npmjs.org/${name/\//%2f}"
-          # The dist-tag: next for a pre-release. A stable version gets latest
-          # only when it is not older than the version that latest names, so a
-          # back-port never moves latest back: it gets latest-MAJOR.MINOR.
-          if [[ "${EXPECTED_VERSION}" = *-* ]]; then
-            tag=next
-          else
-            latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
-            if ! [[ "${latest}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              printf '%s: dist-tag latest names %s, not a stable version\n' "${name}" \
-                "$(printf '%s' "${latest}" | LC_ALL=C tr -c '[:print:]' '?')" >&2
-              exit 1
-            fi
-            newest="$(printf '%s\n' "${latest}" "${EXPECTED_VERSION}" | sort -V | tail -n 1)"
-            if [[ "${newest}" = "${EXPECTED_VERSION}" ]]; then
-              tag=latest
-            else
-              tag="latest-${EXPECTED_VERSION%.*}"
-            fi
-          fi
+          tag="$(bash release/node/dist_tag.sh "${RUNNER_TEMP}/node/bin/node" "${EXPECTED_VERSION}" "${document}")"
           if [[ "${tag}" != "${TAG}" ]]; then
             printf '%s: the registry gives the dist-tag %s, the check job gave %s\n' "${name}" "${tag}" "${TAG}" >&2
             exit 1

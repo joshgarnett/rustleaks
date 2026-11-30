@@ -186,11 +186,8 @@ is marked incompatible on Windows, where its script never runs, and needs
 npm dist-tag rule with the pinned Node 24 and needs only `bash` on that
 `PATH`. It is marked incompatible on Windows and musl, where its script
 never runs. `//bazel/ci:retry_test` is marked incompatible on Windows too,
-and needs `bash` and `curl` on that `PATH`. On Linux and macOS, the npm
-dist-tag test
-`npm_latest_never_moves_back` of `//crates/xtask:xtask_unit_test` needs
-`bash` and `jq` on that `PATH` too. The workflow's `Required` job fails
-unless every lane passes.
+and needs `bash` and `curl` on that `PATH`. The workflow's `Required` job
+fails unless every lane passes.
 
 `//:test` includes the Go, Python and Node binding tests, so every lane runs
 them natively:

@@ -167,10 +167,22 @@ const APP_KEY_JOBS: [(&str, &str); 2] = [("packages.yml", "publish"), ("publish-
 const APP_KEY: &str = "private-key: ${{ secrets.PACKAGING_APP_PRIVATE_KEY }}";
 const APP_ID: &str = "app-id: ${{ vars.PACKAGING_APP_ID }}";
 
+/// The repository code that a publish job may have on its runner.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Code {
+    /// None: it runs only Git, the GitHub CLI, curl, jq and pinned tools.
+    Nothing,
+    /// One script of the candidate, from a sparse checkout.
+    Script(&'static str),
+    /// The checkout of the candidate.
+    Candidate,
+}
+
 /// A job that holds a publish credential.
 struct PublishJob {
     file: &'static str,
     job: &'static str,
+    code: Code,
     /// The actions of its `uses:` steps, without their pins, sorted, each
     /// with the number of steps that use it.
     actions: &'static [(&'static str, usize)],
@@ -188,6 +200,7 @@ const PUBLISH_JOBS: [PublishJob; 6] = [
     PublishJob {
         file: "packages.yml",
         job: "publish",
+        code: Code::Nothing,
         actions: &[("actions/create-github-app-token", 1)],
         first_use: "actions/create-github-app-token@",
         command: "git -C \"${checkout}\" push origin HEAD:main",
@@ -195,6 +208,7 @@ const PUBLISH_JOBS: [PublishJob; 6] = [
     PublishJob {
         file: "publish-go.yml",
         job: "publish",
+        code: Code::Nothing,
         actions: &[("actions/create-github-app-token", 1)],
         first_use: "actions/create-github-app-token@",
         command: "git -C \"${checkout}\" push --atomic origin \"${refs[@]}\"",
@@ -202,20 +216,23 @@ const PUBLISH_JOBS: [PublishJob; 6] = [
     PublishJob {
         file: "publish-node.yml",
         job: "publish-platforms",
-        actions: &[],
+        code: Code::Script(DIST_TAG_SCRIPT),
+        actions: &[("actions/checkout", 1)],
         first_use: "\"${npm_cli}\" publish",
         command: NPM_PUBLISH,
     },
     PublishJob {
         file: "publish-node.yml",
         job: "publish-root",
-        actions: &[],
+        code: Code::Script(DIST_TAG_SCRIPT),
+        actions: &[("actions/checkout", 1)],
         first_use: "\"${npm_cli}\" publish",
         command: NPM_PUBLISH,
     },
     PublishJob {
         file: "publish-python.yml",
         job: "publish",
+        code: Code::Candidate,
         actions: &[
             ("./.github/actions/check-release", 1),
             ("actions/attest", 8),
@@ -227,6 +244,7 @@ const PUBLISH_JOBS: [PublishJob; 6] = [
     PublishJob {
         file: "publish.yml",
         job: "publish",
+        code: Code::Candidate,
         actions: &[
             ("./.github/actions/check-release", 1),
             ("./.github/actions/setup", 1),
@@ -375,6 +393,14 @@ const CURL_RETRY: &str = "--retry 5 --retry-all-errors --retry-max-time 300 --co
 /// Rust.
 const RETRY_ENV: [&str; 2] = ["  CARGO_NET_RETRY: \"5\"", "  RUSTUP_MAX_RETRIES: \"5\""];
 
+/// The script that picks the npm dist-tag. `//release/node:dist_tag_test`
+/// tests it.
+const DIST_TAG_SCRIPT: &str = "release/node/dist_tag.sh";
+
+/// How the npm check job and each npm publish job run it, with the pinned
+/// Node.
+const DIST_TAG: &str = "tag=\"$(bash release/node/dist_tag.sh \"${RUNNER_TEMP}/node/bin/node\" \"${EXPECTED_VERSION}\" \"${document}\")\"";
+
 /// The platform tags of the eight wheels.
 const WHEEL_TAGS: [&str; 8] = [
     "manylinux_2_28_x86_64",
@@ -386,30 +412,6 @@ const WHEEL_TAGS: [&str; 8] = [
     "win_amd64",
     "win_arm64",
 ];
-
-/// How `publish-node.yml` derives the dist-tag of a version from a package
-/// document, without indentation. The check job derives it from the root
-/// package, and each publish job again from each package.
-const NPM_TAG_RULE: &str = r#"# The dist-tag: next for a pre-release. A stable version gets latest
-# only when it is not older than the version that latest names, so a
-# back-port never moves latest back: it gets latest-MAJOR.MINOR.
-if [[ "${EXPECTED_VERSION}" = *-* ]]; then
-  tag=next
-else
-  latest="$(jq -r '.["dist-tags"].latest // ""' "${document}")"
-  if ! [[ "${latest}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    printf '%s: dist-tag latest names %s, not a stable version\n' "${name}" \
-      "$(printf '%s' "${latest}" | LC_ALL=C tr -c '[:print:]' '?')" >&2
-    exit 1
-  fi
-  newest="$(printf '%s\n' "${latest}" "${EXPECTED_VERSION}" | sort -V | tail -n 1)"
-  if [[ "${newest}" = "${EXPECTED_VERSION}" ]]; then
-    tag=latest
-  else
-    tag="latest-${EXPECTED_VERSION%.*}"
-  fi
-fi
-"#;
 
 pub(crate) fn check(root: &Path) -> Result<(), String> {
     let mut workflows = BTreeMap::new();
@@ -1093,11 +1095,28 @@ fn validate_publish_job(policy: &Policy, source: &str, rules: &PublishJob) -> Re
     if job.text.contains("|| true") {
         return Err(format!("{context} must not hide a failure with || true"));
     }
-    if !rules.actions.iter().any(|(action, _)| *action == "actions/checkout") {
+    if rules.code != Code::Candidate {
         for forbidden in ["cargo", "bazelisk", "xtask", "uses: ./"] {
             if job.text.contains(forbidden) {
                 return Err(format!(
-                    "{context} checks out no code, so it must not run {forbidden:?}"
+                    "{context} checks out no build code, so it must not run {forbidden:?}"
+                ));
+            }
+        }
+    }
+    if let Code::Script(script) = rules.code {
+        let checkout = job
+            .steps()
+            .into_iter()
+            .find(|step| step.text.contains("uses: actions/checkout@"))
+            .ok_or_else(|| format!("{context} omits the checkout of {script}"))?;
+        for needle in [
+            format!("sparse-checkout: {script}\n"),
+            "sparse-checkout-cone-mode: false\n".to_owned(),
+        ] {
+            if !checkout.text.contains(&needle) {
+                return Err(format!(
+                    "{context} must check out only {script}, with {needle:?}"
                 ));
             }
         }
@@ -1188,34 +1207,25 @@ fn validate_bindings(source: &str) -> Result<(), String> {
 }
 
 /// Checks the npm publication: the check job and each publish job derive
-/// the dist-tag with [`NPM_TAG_RULE`].
+/// the dist-tag with [`DIST_TAG`], and each publish job compares its tag
+/// with the check job's.
 fn validate_npm(source: &str) -> Result<(), String> {
     let jobs = jobs(source)?;
-    for (name, indent) in [("check", 10), ("publish-platforms", 12), ("publish-root", 10)] {
+    for name in ["check", "publish-platforms", "publish-root"] {
         let job = jobs
             .iter()
             .find(|job| job.name == name)
             .ok_or_else(|| format!("the workflow has no {name} job"))?;
-        if !job.text.contains(&indented(NPM_TAG_RULE, indent)) {
+        if !run_lines(job.text).any(|line| line.trim() == DIST_TAG) {
+            return Err(format!("job {name} must derive the dist-tag with {DIST_TAG:?}"));
+        }
+        if name != "check" && !job.text.contains("if [[ \"${tag}\" != \"${TAG}\" ]]; then") {
             return Err(format!(
-                "job {name} must derive the dist-tag with the reviewed rule"
+                "job {name} must stop when its dist-tag differs from the check job's"
             ));
         }
     }
     Ok(())
-}
-
-/// Indents each line of `text` that is not empty by `spaces` spaces.
-fn indented(text: &str, spaces: usize) -> String {
-    text.split_inclusive('\n')
-        .map(|line| {
-            if line.trim().is_empty() {
-                line.to_owned()
-            } else {
-                format!("{}{line}", " ".repeat(spaces))
-            }
-        })
-        .collect()
 }
 
 /// Checks the PyPI publication: PyPI takes one subject per attestation, so
@@ -1946,7 +1956,19 @@ mod tests {
             "packages.yml",
             "          gh auth setup-git\n",
             "          gh auth setup-git\n          cargo --version\n",
-            "checks out no code",
+            "checks out no build code",
+        );
+        rejects(
+            "publish-node.yml",
+            "          sparse-checkout: release/node/dist_tag.sh\n          sparse-checkout-cone-mode: false\n",
+            "",
+            "must check out only release/node/dist_tag.sh",
+        );
+        rejects(
+            "publish-node.yml",
+            "            tag=\"$(bash release/node/dist_tag.sh",
+            "            tag=\"$(bash other.sh",
+            "must derive the dist-tag",
         );
         rejects(
             "publish-node.yml",
@@ -2012,64 +2034,5 @@ mod tests {
             1,
         );
         assert!(super::validate_setup_action(&unhashed).is_err());
-    }
-
-    /// Runs [`super::NPM_TAG_RULE`] with bash and host `jq` for the release
-    /// `version` and a package document whose `latest` is `latest`. Both
-    /// must be on Bazel's default `PATH`: `/bin`, `/usr/bin` or
-    /// `/usr/local/bin`.
-    #[cfg(unix)]
-    fn npm_dist_tag(version: &str, latest: Option<&str>) -> Result<String, String> {
-        let directory = crate::tooling::ScopedTempDir::new("npm-dist-tag").unwrap();
-        let document = directory.path.join("document.json");
-        let tags = latest.map_or_else(String::new, |latest| format!("\"latest\": {latest:?}"));
-        std::fs::write(&document, format!("{{\"dist-tags\": {{{tags}}}}}")).unwrap();
-        let output = std::process::Command::new("bash")
-            .arg("-c")
-            .arg(format!(
-                "set -euo pipefail\n{}printf '%s' \"${{tag}}\"\n",
-                super::NPM_TAG_RULE
-            ))
-            .env("EXPECTED_VERSION", version)
-            .env("name", "rustleaks")
-            .env("document", &document)
-            .output()
-            .expect("run bash");
-        if output.status.success() {
-            Ok(String::from_utf8(output.stdout).unwrap())
-        } else {
-            Err(String::from_utf8_lossy(&output.stderr).into_owned())
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn npm_latest_never_moves_back() {
-        for (version, latest, tag) in [
-            ("0.3.0-alpha.4", "0.0.0", "next"),
-            ("1.0.0-rc.1", "0.9.0", "next"),
-            ("0.3.0", "0.0.0", "latest"),
-            ("0.3.0", "0.2.9", "latest"),
-            ("0.10.0", "0.9.3", "latest"),
-            // A rerun after a partial publish.
-            ("0.3.0", "0.3.0", "latest"),
-            // A back-port.
-            ("0.2.6", "0.3.0", "latest-0.2"),
-            ("1.0.1", "1.1.0", "latest-1.0"),
-            ("0.9.3", "0.10.0", "latest-0.9"),
-        ] {
-            assert_eq!(
-                npm_dist_tag(version, Some(latest)).as_deref(),
-                Ok(tag),
-                "{version} over {latest}"
-            );
-        }
-        for latest in [Some("0.4.0-rc.1"), Some("v0.4.0"), Some(""), None] {
-            let error = npm_dist_tag("0.3.0", latest).unwrap_err();
-            assert!(
-                error.contains("not a stable version"),
-                "{latest:?}: {error}"
-            );
-        }
     }
 }

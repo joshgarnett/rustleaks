@@ -138,7 +138,9 @@ Check these changes before you upgrade:
   `latest` dist-tag names are published with the dist-tag
   `latest-MAJOR.MINOR`, such as `latest-0.3`, so `npm install rustleaks`
   keeps giving the newest stable release. Pre-releases still go to
-  `next`.
+  `next`, except a pre-release older than the one that `next` names,
+  which gets `next-MAJOR.MINOR`, so `npm install rustleaks@next` keeps
+  giving the newest pre-release.
 
 ## [0.3.0-alpha.3] - 2026-11-29
 
