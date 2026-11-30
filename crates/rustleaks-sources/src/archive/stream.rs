@@ -623,12 +623,18 @@ impl<'a> InputBuffer<'a> {
     }
 }
 
-/// Decompresses one DEFLATE stream (raw or zlib) and ignores input after it.
+/// Decompresses one DEFLATE stream, raw or zlib.
+///
+/// Input after a zlib stream is a decode failure, given on the read after
+/// the last decoded bytes. A raw stream ignores input after it: a ZIP
+/// member holds one, and the ZIP records where the member ends.
 pub(super) struct Inflater<'a> {
     input: InputBuffer<'a>,
     state: Box<miniz_oxide::inflate::stream::InflateState>,
     label: &'static str,
     ended: bool,
+    /// Whether input after the end of the stream is still to be checked.
+    check_trailing: bool,
 }
 
 impl<'a> Inflater<'a> {
@@ -642,7 +648,19 @@ impl<'a> Inflater<'a> {
             state: miniz_oxide::inflate::stream::InflateState::new_boxed(format),
             label,
             ended: false,
+            check_trailing: matches!(format, miniz_oxide::DataFormat::Zlib),
         }
+    }
+
+    /// Fails when input follows the end of a zlib stream.
+    fn check_trailing(&mut self) -> Result<(), Failure> {
+        if !std::mem::take(&mut self.check_trailing) || self.input.is_empty()? {
+            return Ok(());
+        }
+        Err(Failure::Decode(format!(
+            "{} stream is followed by other data",
+            self.label
+        )))
     }
 }
 
@@ -704,13 +722,21 @@ fn inflate_step(
 
 impl Read for Inflater<'_> {
     fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
-        if self.ended || output.is_empty() {
+        if output.is_empty() {
             return Ok(0);
         }
-        let (written, ended) = inflate_step(&mut self.input, &mut self.state, output, self.label)
-            .map_err(Failure::into_io)?;
-        self.ended = ended;
-        Ok(written)
+        if !self.ended {
+            let (written, ended) =
+                inflate_step(&mut self.input, &mut self.state, output, self.label)
+                    .map_err(Failure::into_io)?;
+            self.ended = ended;
+            if written > 0 || !ended {
+                return Ok(written);
+            }
+        }
+        // The stream ended, and every decoded byte was returned.
+        self.check_trailing().map_err(Failure::into_io)?;
+        Ok(0)
     }
 }
 

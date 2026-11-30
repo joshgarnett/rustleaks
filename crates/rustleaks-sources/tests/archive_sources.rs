@@ -133,6 +133,43 @@ fn single_stream_matrix_retains_outer_name() {
 }
 
 #[test]
+fn bytes_after_a_zlib_stream_give_a_decode_warning() {
+    for payload in [b"zlib payload\n".as_slice(), b""] {
+        let mut input = miniz_oxide::deflate::compress_to_vec_zlib(payload, 6);
+        input.extend_from_slice(b"other bytes\n");
+        let mut source = ArchiveSource::new(Cursor::new(input), "payload.zz");
+        let mut content = Vec::new();
+        let mut issues = Vec::new();
+        source
+            .visit(&CancellationToken::new(), &mut |event| {
+                match event {
+                    SourceEvent::Fragment { fragment, issue } => {
+                        assert_eq!(fragment.file_path().as_bytes(), b"payload.zz");
+                        content.extend_from_slice(fragment.content().as_bytes());
+                        issues.extend(issue.map(|issue| (issue.kind(), issue.message().to_owned())));
+                    }
+                    SourceEvent::Issue(issue) => {
+                        issues.push((issue.kind(), issue.message().to_owned()));
+                    }
+                    _ => unreachable!("future source event"),
+                }
+                Ok(SourceControl::Continue)
+            })
+            .expect("a decode failure is recoverable");
+        // The decoded bytes are scanned; the bytes after the stream are not.
+        assert_eq!(content, payload);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].0, SourceIssueKind::Decode);
+        assert!(
+            issues[0]
+                .1
+                .ends_with("zlib stream is followed by other data"),
+            "{issues:?}"
+        );
+    }
+}
+
+#[test]
 fn concatenated_gzip_members_are_decoded_in_order() {
     let member = fs::read(fixture("files/main.go.gz")).expect("gzip fixture");
     let mut single = ArchiveSource::new(Cursor::new(member.clone()), "single.go.gz");

@@ -84,6 +84,10 @@ Check these changes before you upgrade:
   error, and a cancelled scan of one stops as cancelled. Before, both gave
   a corrupt archive warning. An LZ4 file that cannot be read also gives a
   read warning with the system error, instead of a decode warning.
+- Other bytes after the end of a zlib stream, such as in a `.zz` file, give
+  a decode warning, so a `--complete-profile` scan of such a file is
+  incomplete. Before, they were skipped without one. The decoded bytes are
+  still scanned. DEFLATE data in ZIP members does not change.
 - In a `--complete-profile` scan with an `operation_issues` limit, the
   warning for a worker panic is no longer dropped when source warnings fill
   the limit.
