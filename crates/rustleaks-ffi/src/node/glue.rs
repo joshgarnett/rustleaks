@@ -1453,6 +1453,10 @@ mod hooks {
     /// `testHold(point)`: makes every scan wait at `SCAN_EXECUTE` (before
     /// the scan) or `SCAN_PACK` (after it) until `testRelease()`, or with 0
     /// holds no further scan.
+    #[expect(
+        clippy::float_cmp,
+        reason = "a hold point is a small integer, exact in f64"
+    )]
     pub(super) unsafe extern "C" fn test_hold(
         env: napi_env,
         info: napi_callback_info,

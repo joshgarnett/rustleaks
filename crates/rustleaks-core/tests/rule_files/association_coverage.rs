@@ -73,7 +73,9 @@ fn every_concrete_family_case_checks_independent_geometry() {
                 .iter_mut()
                 .find(|r| r["id"].as_str() == Some(control.rule))
                 .unwrap();
-            if !control.regex.is_empty() {
+            if control.regex.is_empty() {
+                rule.as_table_mut().unwrap().remove(control.field);
+            } else {
                 let mut removed = 0;
                 for allowlist in rule["allowlists"].as_array_mut().unwrap() {
                     if let Some(regexes) = allowlist
@@ -86,8 +88,6 @@ fn every_concrete_family_case_checks_independent_geometry() {
                     }
                 }
                 assert_eq!(removed, 1);
-            } else {
-                rule.as_table_mut().unwrap().remove(control.field);
             }
             let graph = GRAPHS
                 .iter()

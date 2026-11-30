@@ -61,17 +61,17 @@ pub(crate) fn command(cwd: &Path) -> Command {
 }
 
 pub(crate) fn rustleaks_executable() -> PathBuf {
-    resolve_runfile(PathBuf::from(env!("CARGO_BIN_EXE_rustleaks")), "Rustleaks")
+    resolve_runfile(Path::new(env!("CARGO_BIN_EXE_rustleaks")), "Rustleaks")
 }
 
 pub(crate) fn git_executable() -> PathBuf {
     let runfile = std::env::var_os("RUSTLEAKS_TEST_GIT_RUNFILE")
         .map_or_else(|| PathBuf::from("git"), PathBuf::from);
-    resolve_runfile(runfile, "Git")
+    resolve_runfile(&runfile, "Git")
 }
 
-fn resolve_runfile(runfile: PathBuf, label: &str) -> PathBuf {
-    runfiles::resolve_runfile(&runfile, GitFallback::CommandName)
+fn resolve_runfile(runfile: &Path, label: &str) -> PathBuf {
+    runfiles::resolve_runfile(runfile, GitFallback::CommandName)
         .unwrap_or_else(|error| panic!("cannot resolve the {label} runfile: {error}"))
 }
 
