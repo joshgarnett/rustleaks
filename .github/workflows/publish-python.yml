@@ -183,11 +183,11 @@ jobs:
               "${RUNNER_TEMP}/packages/wheels/rustleaks-${PYTHON_VERSION}-py3-none-${tag}.whl" "${!bundle}" \
               "https://github.com/joshgarnett/rustleaks/.github/workflows/publish-python.yml@refs/heads/main" >/dev/null
           done
-          identity="$(curl --fail --silent --show-error \
+          identity="$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 \
             --header "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=pypi" | jq -r '.value')"
           token="$(jq -n --arg token "${identity}" '{token: $token}' \
-            | curl --fail --silent --show-error --request POST --data @- https://pypi.org/_/oidc/mint-token \
+            | curl --fail --silent --show-error --connect-timeout 30 --request POST --data @- https://pypi.org/_/oidc/mint-token \
             | jq -r '.token')"
           echo "::add-mask::${token}"
           # PyPI builds the release metadata from the upload form, and keeps
@@ -209,7 +209,7 @@ jobs:
           set -euo pipefail
           metadata="${RUNNER_TEMP}/pypi.json"
           for attempt in {1..20}; do
-            if curl --fail --silent --show-error --location \
+            if curl --fail --silent --show-error --location --connect-timeout 30 \
               --user-agent rustleaks-release-verifier/0.1 \
               "https://pypi.org/pypi/rustleaks/${PYTHON_VERSION}/json" --output "${metadata}"; then
               break
@@ -245,7 +245,7 @@ jobs:
           # simple index lists a provenance URL for each file that has one.
           index="${RUNNER_TEMP}/simple.json"
           for attempt in {1..20}; do
-            if curl --fail --silent --show-error --location \
+            if curl --fail --silent --show-error --location --connect-timeout 30 \
               --user-agent rustleaks-release-verifier/0.1 \
               --header 'Accept: application/vnd.pypi.simple.v1+json' \
               https://pypi.org/simple/rustleaks/ --output "${index}" \
@@ -260,7 +260,8 @@ jobs:
             name="$(basename "${wheel}")"
             url="$(jq -r --arg name "${name}" '.files[] | select(.filename == $name) | .provenance' "${index}")"
             [[ "${url}" = https://pypi.org/integrity/* ]]
-            curl --fail --silent --show-error --user-agent rustleaks-release-verifier/0.1 "${url}" --output "${provenance}"
+            curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 --user-agent rustleaks-release-verifier/0.1 \
+              "${url}" --output "${provenance}"
             test "$(jq -c '[.attestation_bundles[].publisher | {kind, repository, workflow}] | unique' "${provenance}")" = \
               '[{"kind":"GitHub","repository":"joshgarnett/rustleaks","workflow":"publish-python.yml"}]'
             test "$(jq '[.attestation_bundles[].attestations[]] | length' "${provenance}")" = 1

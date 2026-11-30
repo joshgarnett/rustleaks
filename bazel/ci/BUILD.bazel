@@ -1,0 +1,22 @@
+# The retry script of the CI fetch step. See "Download retries" in
+# docs/dev/dependencies.md.
+
+load("@rules_python//python:py_test.bzl", "py_test")
+
+exports_files(["retry.sh"])
+
+# Runs retry.sh with a fake sleep, and the host curl with the retry flags
+# of the workflows against a local server that fails the first request. It
+# needs bash and curl on Bazel's default PATH, so it does not run on
+# Windows, where the workflows run retry.sh with Git Bash.
+py_test(
+    name = "retry_test",
+    size = "small",
+    srcs = ["retry_test.py"],
+    data = ["retry.sh"],
+    env = {"RUSTLEAKS_RETRY_SCRIPT": "$(rlocationpath retry.sh)"},
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)

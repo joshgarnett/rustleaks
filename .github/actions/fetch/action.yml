@@ -1,0 +1,39 @@
+name: Fetch Bazel repositories
+description: Load and analyze Bazel targets without building them, and run that again with backoff when it fails, so that the next Bazel steps find the external repositories in the repository cache.
+
+# A download that fails here is retried by bazel/ci/retry.sh after 15, 30
+# and 60 seconds, and the lane fails only when all four attempts fail. The
+# build and test steps after it use the same Bazel output root, and with
+# the same options they also keep the analysis. See "Download retries" in
+# docs/dev/dependencies.md.
+
+inputs:
+  arguments:
+    description: The options and targets of the next Bazel build, such as --config=linux-x86_64-gnu //:test.
+    required: true
+  startup:
+    description: Bazel startup options of the next Bazel steps, such as --output_user_root=C:/b.
+    required: false
+    default: ""
+  working-directory:
+    description: The checkout to run Bazel in.
+    required: false
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch the external repositories
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ARGUMENTS: ${{ inputs.arguments }}
+        # Git Bash on Windows would rewrite //:test and C:/b paths.
+        MSYS_NO_PATHCONV: "1"
+        RETRY: ${{ github.action_path }}/../../../bazel/ci/retry.sh
+        STARTUP: ${{ inputs.startup }}
+      run: |
+        set -euo pipefail
+        read -ra arguments <<<"${ARGUMENTS}"
+        read -ra startup <<<"${STARTUP}"
+        bash "${RETRY}" bazelisk ${startup[@]+"${startup[@]}"} build --nobuild "${arguments[@]}"

@@ -22,6 +22,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: "5"
+  RUSTUP_MAX_RETRIES: "5"
 
 jobs:
   candidate:
@@ -146,6 +147,11 @@ jobs:
       - name: Check native notice source completeness
         working-directory: rustleaks
         run: cargo xtask release-artifact notices --check
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          arguments: //:ci //crates/xtask:xtask
       - name: Run the repository gate
         working-directory: rustleaks
         run: just ci
@@ -245,6 +251,11 @@ jobs:
       - name: Hydrate locked dependencies
         working-directory: rustleaks
         run: cargo fetch --locked
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          arguments: //crates/rustleaks-cli:rustleaks
       - name: Scan the candidate worktree and complete history
         working-directory: rustleaks
         run: |
@@ -305,6 +316,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends rpm
           rpmbuild --version
+      - name: Fetch Bazel repositories for the first build
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          startup: --output_user_root=${{ runner.temp }}/bazel-one
+          arguments: --config=${{ matrix.config }} //crates/rustleaks-cli:rustleaks
+      - name: Fetch Bazel repositories for the second build
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          startup: --output_user_root=${{ runner.temp }}/bazel-two
+          arguments: --config=${{ matrix.config }} //crates/rustleaks-cli:rustleaks
       - name: Build twice, smoke test, and prepare evidence
         id: build
         working-directory: rustleaks
@@ -502,6 +525,18 @@ jobs:
       - name: Hydrate locked release dependencies
         working-directory: rustleaks
         run: cargo fetch --locked
+      - name: Fetch Bazel repositories for the first build
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          startup: --output_user_root=${{ runner.temp }}/bazel-one
+          arguments: --config=${{ matrix.config }} //crates/rustleaks-cli:rustleaks
+      - name: Fetch Bazel repositories for the second build
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          startup: --output_user_root=${{ runner.temp }}/bazel-two
+          arguments: --config=${{ matrix.config }} //crates/rustleaks-cli:rustleaks
       - name: Build twice, smoke test, and prepare evidence
         working-directory: rustleaks
         env:

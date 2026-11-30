@@ -172,7 +172,7 @@ runs:
         mkdir -p "${bin_dir}"
         destination="${bin_dir}/bazelisk"
         if [[ "${RUNNER_OS}" = Windows ]]; then destination="${destination}.exe"; fi
-        curl --fail --show-error --silent --location --retry 3 \
+        curl --fail --show-error --silent --location --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 \
           "https://github.com/bazelbuild/bazelisk/releases/download/v1.29.0/${asset}" \
           --output "${destination}"
         if command -v sha256sum >/dev/null; then

@@ -19,6 +19,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: "5"
+  RUSTUP_MAX_RETRIES: "5"
 
 jobs:
   bazel-acceptance:
@@ -38,6 +39,11 @@ jobs:
         run: |
           cargo fetch --locked
           cargo xtask release-artifact notices --check
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          arguments: //:ci //crates/xtask:xtask
       - name: Run the acceptance gate
         working-directory: rustleaks
         run: just ci
@@ -219,6 +225,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends musl
           ls -l /lib/ld-musl-*.so.1
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          arguments: --config=${{ matrix.config }} --host_platform=${{ matrix.platform }} --extra_execution_platforms=${{ matrix.platform }} --compilation_mode=${{ matrix.test_compilation_mode }} //:build //:test
       - name: Build and test the native target
         working-directory: rustleaks
         env:
@@ -276,6 +287,12 @@ jobs:
           if ($actual -ne $env:EXPECTED_ARCHITECTURE) {
             throw "expected $env:EXPECTED_ARCHITECTURE runner, got $actual"
           }
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          startup: --output_user_root=C:/b --windows_enable_symlinks
+          arguments: --config=${{ matrix.config }} --host_platform=${{ matrix.platform }} --extra_execution_platforms=${{ matrix.platform }} //:build //:test
       - name: Build and test the native target
         shell: pwsh
         working-directory: rustleaks

@@ -365,6 +365,16 @@ const NO_BAZEL: [&str; 6] = [
     "release.yml",
 ];
 
+/// The retry form of a curl download that is safe to repeat: five retries
+/// of any error with exponential backoff, within five minutes. Without
+/// `--retry-delay`, curl waits 1 second and doubles the wait each time.
+/// `//bazel/ci:retry_test` runs it against a server that fails once.
+const CURL_RETRY: &str = "--retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30";
+
+/// The download retries of Cargo and rustup in every workflow that sets up
+/// Rust.
+const RETRY_ENV: [&str; 2] = ["  CARGO_NET_RETRY: \"5\"", "  RUSTUP_MAX_RETRIES: \"5\""];
+
 /// The platform tags of the eight wheels.
 const WHEEL_TAGS: [&str; 8] = [
     "manylinux_2_28_x86_64",
@@ -572,6 +582,17 @@ fn validate_workflow(
             }
         }
     }
+    if source.contains("/.github/actions/setup\n") {
+        let env = top_level_block(source, "env")?;
+        for needle in RETRY_ENV {
+            if !env.contains(&needle) {
+                return Err(format!(
+                    "the workflow sets up Rust, so its env must set {}",
+                    needle.trim()
+                ));
+            }
+        }
+    }
     if NO_BAZEL.contains(&policy.file) {
         let uses = source.matches("uses: ./.github/actions/setup\n").count();
         for option in ["install-just: \"false\"", "install-bazelisk: \"false\""] {
@@ -673,6 +694,7 @@ fn validate_text(source: &str) -> Result<(), String> {
                 "docker run must name its image by @sha256: digest: {command}"
             ));
         }
+        validate_download(&command)?;
     }
     for (index, line) in source.lines().enumerate() {
         let item = line.trim_start().trim_start_matches("- ");
@@ -714,6 +736,30 @@ fn validate_text(source: &str) -> Result<(), String> {
                 "line {line} names an action whose comment does not name its release tag"
             ));
         }
+    }
+    Ok(())
+}
+
+/// Checks that a download retries a short failure. curl needs a connect
+/// timeout and the retry form [`CURL_RETRY`], unless the script handles its
+/// failure: the command is the condition of a loop that retries it, writes
+/// out the status for a loop to check, or is a POST, which must not repeat.
+/// `Invoke-WebRequest` needs `-MaximumRetryCount`.
+fn validate_download(command: &str) -> Result<(), String> {
+    if command.contains("curl --") {
+        let handled = command.starts_with("if curl ")
+            || command.contains("--write-out")
+            || command.contains("--request POST");
+        if !command.contains("--connect-timeout") || !(handled || command.contains(CURL_RETRY)) {
+            return Err(format!(
+                "a curl download must use {CURL_RETRY:?}, or a loop that retries it: {command}"
+            ));
+        }
+    }
+    if command.contains("Invoke-WebRequest") && !command.contains("-MaximumRetryCount") {
+        return Err(format!(
+            "Invoke-WebRequest must retry with -MaximumRetryCount: {command}"
+        ));
     }
     Ok(())
 }
@@ -1708,6 +1754,23 @@ mod tests {
             "permissions: { contents: read }\n",
             "flow-style permissions",
         );
+    }
+
+    #[test]
+    fn downloads_must_retry() {
+        rejects(
+            "publish-node.yml",
+            "curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 --output",
+            "curl --fail --silent --show-error --location --connect-timeout 30 --output",
+            "a curl download must use",
+        );
+        rejects(
+            "packages.yml",
+            " -MaximumRetryCount 5 -RetryIntervalSec 10\n",
+            "\n",
+            "-MaximumRetryCount",
+        );
+        rejects("ci.yml", "  RUSTUP_MAX_RETRIES: \"5\"\n", "", "RUSTUP_MAX_RETRIES");
     }
 
     #[test]

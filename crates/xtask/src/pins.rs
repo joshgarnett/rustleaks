@@ -955,6 +955,9 @@ const CURL: &[&str] = &[
     "--tlsv1.2",
     "--retry",
     "3",
+    "--retry-all-errors",
+    "--connect-timeout",
+    "30",
     "--max-time",
     "120",
 ];

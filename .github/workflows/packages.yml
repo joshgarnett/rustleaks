@@ -34,6 +34,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: "5"
+  RUSTUP_MAX_RETRIES: "5"
 
 jobs:
   generate:
@@ -220,7 +221,7 @@ jobs:
           # The installer is pinned by commit and hash. It downloads Scoop
           # and its main bucket, which this read-only job trusts.
           $installer = Join-Path $env:RUNNER_TEMP install-scoop.ps1
-          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ScoopInstaller/Install/1e2f334083d609986d8c8bc9e31ae8e87c39fab4/install.ps1' -OutFile $installer
+          Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/ScoopInstaller/Install/1e2f334083d609986d8c8bc9e31ae8e87c39fab4/install.ps1' -OutFile $installer -MaximumRetryCount 5 -RetryIntervalSec 10
           $installerHash = (Get-FileHash -Algorithm SHA256 $installer).Hash.ToLowerInvariant()
           if ($installerHash -cne '94f983b190438311e006b957db7c8422709e0ba62a6c2ac04e278164108f2512') { throw "Scoop installer hash is $installerHash" }
           & $installer -RunAsAdmin

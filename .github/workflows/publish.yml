@@ -26,6 +26,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: "5"
+  RUSTUP_MAX_RETRIES: "5"
 
 jobs:
   publish:
@@ -103,7 +104,7 @@ jobs:
           set -euo pipefail
           metadata="${RUNNER_TEMP}/registry-version.json"
           for attempt in {1..20}; do
-            if curl --fail --silent --show-error --location \
+            if curl --fail --silent --show-error --location --connect-timeout 30 \
               --user-agent rustleaks-release-verifier/0.1 \
               "https://crates.io/api/v1/crates/rustleaks-core/${EXPECTED_VERSION}" \
               --output "${metadata}"; then

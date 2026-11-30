@@ -55,6 +55,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_NET_RETRY: "5"
+  RUSTUP_MAX_RETRIES: "5"
 
 jobs:
   native-unix:
@@ -110,6 +111,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends musl
           ls -l /lib/ld-musl-*.so.1
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          arguments: --config=release-bindings-${{ matrix.config }} //release/native:all //release/python:wheel //release/node:addon //release/node:llvm_nm //release/node:llvm_readobj
       - name: Build the native library, the wheel and the Node addon
         working-directory: rustleaks
         env:
@@ -181,6 +187,12 @@ jobs:
         with:
           rust-components: ""
           install-just: "false"
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          startup: --output_user_root=C:/b --windows_enable_symlinks
+          arguments: --config=release-bindings-${{ matrix.config }} //release/native:all //release/python:wheel //release/node:addon //release/node:llvm_nm //release/node:llvm_readobj
       - name: Build the native library, the wheel and the Node addon
         shell: pwsh
         working-directory: rustleaks
@@ -250,6 +262,11 @@ jobs:
         with:
           rust-components: ""
           install-just: "false"
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          arguments: //release/node:root_package //bazel/node:node24 //bazel/node:npm24
       - name: Write the layout, the proxy, the npm packages and the file checksums
         working-directory: rustleaks
         env:
@@ -459,6 +476,11 @@ jobs:
           sudo apt-get install --yes --no-install-recommends musl musl-tools
           ls -l /lib/ld-musl-*.so.1
           musl-gcc --version
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          arguments: --config=${{ matrix.config }} @rules_go//go //release/python:interpreter //release/node:consumer_test
       - name: Build and run a Go program and install the wheel
         working-directory: rustleaks
         env:
@@ -541,6 +563,12 @@ jobs:
         with:
           rust-components: ""
           install-just: "false"
+      - name: Fetch Bazel repositories
+        uses: ./rustleaks/.github/actions/fetch
+        with:
+          working-directory: rustleaks
+          startup: --output_user_root=C:/b --windows_enable_symlinks
+          arguments: --config=${{ matrix.config }} @rules_go//go //release/python:interpreter //release/node:consumer_test
       - name: Build and run a Go program and install the wheel
         shell: pwsh
         working-directory: rustleaks

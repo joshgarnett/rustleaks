@@ -111,6 +111,44 @@ The Alpine libraries are test-only runtime libraries for the musl Node
 tests. They are not shipped. The musl lanes run them on the musl loader of
 the runner image, from the Ubuntu `musl` package.
 
+## Download retries
+
+A short failure of a download server should not fail a CI job. Each layer
+retries a bounded number of times, and a retry never changes what is
+accepted: every SHA-256, npm integrity and attestation check runs on the
+result.
+
+- Bazel downloads the external repositories. `.bazelrc` sets five
+  downloader retries and eight connection attempts, the Bazel defaults,
+  and three times the default read timeout. Bazel does not retry every
+  error, so a read timeout can still fail a fetch.
+- So each main Bazel lane runs the local action `.github/actions/fetch`
+  before its build and test steps. It loads and analyzes the lane's
+  targets with `bazelisk build --nobuild`, and when that fails, runs it
+  again after 15, 30 and 60 seconds with `bazel/ci/retry.sh`. The later
+  steps find the repositories in the repository cache. The Windows lanes
+  of the release dry run do not use it, because their two builds must
+  start from new output roots.
+- A curl download that is safe to repeat uses `--retry 5
+  --retry-all-errors --retry-max-time 300 --connect-timeout 30`. Without
+  `--retry-delay`, curl waits 1 second and doubles the wait each time. A
+  registry poll that waits for a new version retries in its own loop, a
+  check with a deadline writes out the HTTP status, and the PyPI token
+  exchange is a POST, which never repeats. `Invoke-WebRequest` uses
+  `-MaximumRetryCount 5`. The workflow policy requires these forms.
+- Cargo and rustup retry their downloads five times: each workflow that
+  sets up Rust sets `CARGO_NET_RETRY` and `RUSTUP_MAX_RETRIES`.
+- The Alpine packages have a second URL on `mirrors.edge.kernel.org`.
+  Bazel tries the URLs in order.
+- `cargo xtask pins check` retries each request three times.
+
+`//bazel/ci:retry_test` runs the retry script with a fake `sleep`, and runs
+curl with the retry form against a local server that fails the first
+request. To change a setting, edit the Bazel options in `.bazelrc`, the
+waits in `bazel/ci/retry.sh`, the curl form in `CURL_RETRY` of
+`crates/xtask/src/workflows.rs` and in `bazel/ci/retry_test.py`, or the
+counts in the `env` of each workflow.
+
 ## Refreshing pins
 
 1. Run `cargo xtask pins check`. It prints the status of every pin, lists
