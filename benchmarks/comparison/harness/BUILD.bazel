@@ -32,6 +32,17 @@ py_library(
     ]
 ]
 
+# The files that define the subcommands of the three tools. The
+# documentation check reads them to check the subcommands that the docs name.
+exports_files(
+    [
+        "comparison/cli.py",
+        "comparison_quality/main.py",
+        "comparison_workloads/main.py",
+    ],
+    visibility = ["//crates/xtask:__pkg__"],
+)
+
 # Runs each command's offline self-test. The comparison harness needs Unix
 # wait4 and process groups, and the workload tools need POSIX paths.
 py_test(
