@@ -591,9 +591,10 @@ fn go_package_version(library_go: &str) -> Result<&str, String> {
         .ok_or_else(|| "bindings/go/library.go has no packageVersion constant".into())
 }
 
-/// Returns the one version that `package.json` of the npm package names:
-/// its `version` and the exact version of every platform package in
-/// `optionalDependencies`.
+/// Returns the version that `bindings/node/package.json` names. It is the
+/// manifest of the root npm package, so it must pass the root package
+/// check, which also requires every platform package at exactly that
+/// version.
 fn npm_manifest_version(manifest: &str) -> Result<String, String> {
     const PATH: &str = "bindings/node/package.json";
     let manifest: serde_json::Value =
@@ -602,25 +603,7 @@ fn npm_manifest_version(manifest: &str) -> Result<String, String> {
         .get("version")
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| format!("{PATH} has no version"))?;
-    let platforms = manifest
-        .get("optionalDependencies")
-        .and_then(serde_json::Value::as_object)
-        .ok_or_else(|| format!("{PATH} has no optionalDependencies"))?;
-    let expected = npm::package_names();
-    if platforms.len() != expected.len() {
-        return Err(format!(
-            "{PATH} lists {} optional platform packages, not {}",
-            platforms.len(),
-            expected.len()
-        ));
-    }
-    for (name, wanted) in platforms {
-        if !expected.contains(name) || wanted.as_str() != Some(version) {
-            return Err(format!(
-                "{PATH} needs {name} at the exact version {version}, not {wanted}"
-            ));
-        }
-    }
+    npm::check_root_manifest(&manifest, version).map_err(|error| format!("{PATH}: {error}"))?;
     Ok(version.to_owned())
 }
 
@@ -666,18 +649,38 @@ fn go_notices_header(platform: &Platform, version: &str) -> String {
     } else {
         MODULE_STATIC_LIBRARY
     };
+    notices_header(
+        &format!("{GO_MODULE}/lib/{} v{version}", platform.name),
+        "module",
+        library,
+        "native library",
+        platform,
+        version,
+    )
+}
+
+/// The start of the `THIRD_PARTY_NOTICES.txt` of a Go platform module or an
+/// npm platform package. `title` names the module or package with its
+/// version, `holder` is `module` or `package`, and `file` is the library
+/// file in it. `kind` says what the file is, such as `native library`; the
+/// text calls the file by the last word of `kind` after that.
+fn notices_header(
+    title: &str,
+    holder: &str,
+    file: &str,
+    kind: &str,
+    platform: &Platform,
+    version: &str,
+) -> String {
     let target = platform.target;
+    let noun = kind.rsplit(' ').next().unwrap_or(kind);
     let paragraphs = [
+        format!("Third-party notices for {title}"),
         format!(
-            "Third-party notices for {GO_MODULE}/lib/{} v{version}",
-            platform.name
-        ),
-        format!(
-            "This module holds {library}, the Rustleaks native library for {}, which \
-             Rustleaks {version} built for the Rust target {target}. This file lists the \
-             third-party components in that library and gives each license and notice \
-             text once. The LICENSE and NOTICE files next to this file cover Rustleaks \
-             itself.",
+            "This {holder} holds {file}, the Rustleaks {kind} for {}, which Rustleaks \
+             {version} built for the Rust target {target}. This file lists the third-party \
+             components in that {noun} and gives each license and notice text once. The \
+             LICENSE and NOTICE files next to this file cover Rustleaks itself.",
             platform.description
         ),
         "The crates are those of the rustleaks-ffi closure in Cargo.lock that the release \
@@ -1562,19 +1565,7 @@ fn check_library_dependencies(platform: &Platform, library: &Path) -> Result<(),
         .filter(|line| line.contains("(NEEDED)"))
         .filter_map(|line| line.split('[').nth(1)?.split(']').next())
         .collect::<Vec<_>>();
-    let allowed: &[&str] = if platform.musl {
-        &["libc.so"]
-    } else {
-        &[
-            "libc.so.6",
-            "libm.so.6",
-            "libdl.so.2",
-            "libpthread.so.0",
-            "librt.so.1",
-            "ld-linux-x86-64.so.2",
-            "ld-linux-aarch64.so.1",
-        ]
-    };
+    let allowed = linux_needed_libraries(platform);
     if let Some(extra) = needed.iter().find(|name| !allowed.contains(name)) {
         return Err(format!("{} needs {extra}", library.display()));
     }
@@ -1619,6 +1610,25 @@ fn check_library_dependencies(platform: &Platform, library: &Path) -> Result<(),
         }
     }
     Ok(())
+}
+
+/// The shared libraries that the wheel's library and the Node addon of a
+/// Linux platform may need: the C library and its parts on glibc, and
+/// only the C library on musl.
+fn linux_needed_libraries(platform: &Platform) -> &'static [&'static str] {
+    if platform.musl {
+        &["libc.so"]
+    } else {
+        &[
+            "libc.so.6",
+            "libm.so.6",
+            "libdl.so.2",
+            "libpthread.so.0",
+            "librt.so.1",
+            "ld-linux-x86-64.so.2",
+            "ld-linux-aarch64.so.1",
+        ]
+    }
 }
 
 /// Parses a dotted version such as `14.0` for comparison.
@@ -1847,32 +1857,59 @@ mod tests {
 
     #[test]
     fn npm_manifest_names_one_version() {
-        let platforms = [
-            "darwin-arm64",
-            "darwin-x64",
-            "linux-arm64-gnu",
-            "linux-arm64-musl",
-            "linux-x64-gnu",
-            "linux-x64-musl",
-            "win32-arm64-msvc",
-            "win32-x64-msvc",
-        ];
-        let manifest = |version: &str, platform: &str| {
-            let dependencies = platforms
-                .iter()
-                .map(|suffix| format!("\"@rustleaks/binding-{suffix}\": \"{platform}\""))
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("{{\"version\": \"{version}\", \"optionalDependencies\": {{{dependencies}}}}}")
-        };
-        assert_eq!(
-            npm_manifest_version(&manifest("1.2.3-alpha.1", "1.2.3-alpha.1")).unwrap(),
-            "1.2.3-alpha.1"
+        let root = crate::workspace_root().unwrap();
+        let text = read_text(&root.join("bindings/node/package.json")).unwrap();
+        let manifest: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let version = manifest["version"].as_str().unwrap().to_owned();
+        assert_eq!(npm_manifest_version(&text).unwrap(), version);
+        let mut other = manifest.clone();
+        other["version"] = serde_json::json!("1.2.3-alpha.1");
+        let error = npm_manifest_version(&other.to_string()).unwrap_err();
+        assert!(
+            error.starts_with("bindings/node/package.json: ")
+                && error.contains("optionalDependencies"),
+            "{error}"
         );
-        assert!(npm_manifest_version(&manifest("1.2.3-alpha.1", "1.2.3")).is_err());
-        assert!(npm_manifest_version(&manifest("1.2.3", "^1.2.3")).is_err());
-        assert!(npm_manifest_version("{\"version\": \"1.2.3\"}").is_err());
+        let mut loose = manifest.clone();
+        loose["optionalDependencies"]["@rustleaks/binding-linux-x64-gnu"] =
+            serde_json::json!(format!("^{version}"));
+        assert!(npm_manifest_version(&loose.to_string()).is_err());
+        assert!(npm_manifest_version("{\"name\": \"rustleaks\"}").is_err());
         assert!(npm_manifest_version("not json").is_err());
+    }
+
+    #[test]
+    fn notices_headers_name_the_holder_and_the_library() {
+        let platform = PLATFORMS.iter().find(|p| p.name == "darwin-arm64").unwrap();
+        let shared = "\nThe crates are those of the rustleaks-ffi closure in Cargo.lock that the\n\
+                      release build uses. Some of them, such as procedural macros, run only at\n\
+                      build time.\n\
+                      \nThe full notice catalog of the release build for this target, which also\n\
+                      covers the rustleaks command, is the licenses/ folder of\n\
+                      rustleaks-1.2.3-aarch64-apple-darwin.tar.gz in\n\
+                      https://github.com/joshgarnett/rustleaks/releases/tag/v1.2.3\n";
+        assert_eq!(
+            go_notices_header(platform, "1.2.3"),
+            format!(
+                "Third-party notices for github.com/joshgarnett/rustleaks-go/lib/darwin-arm64 v1.2.3\n\
+                 \nThis module holds librustleaks_ffi.a, the Rustleaks native library for macOS\n\
+                 on ARM64, which Rustleaks 1.2.3 built for the Rust target\n\
+                 aarch64-apple-darwin. This file lists the third-party components in that\n\
+                 library and gives each license and notice text once. The LICENSE and NOTICE\n\
+                 files next to this file cover Rustleaks itself.\n{shared}"
+            )
+        );
+        assert_eq!(
+            npm::package_notices_header(platform, "1.2.3"),
+            format!(
+                "Third-party notices for @rustleaks/binding-darwin-arm64 1.2.3\n\
+                 \nThis package holds rustleaks.node, the Rustleaks Node-API addon for macOS on\n\
+                 ARM64, which Rustleaks 1.2.3 built for the Rust target aarch64-apple-darwin.\n\
+                 This file lists the third-party components in that addon and gives each\n\
+                 license and notice text once. The LICENSE and NOTICE files next to this file\n\
+                 cover Rustleaks itself.\n{shared}"
+            )
+        );
     }
 
     #[test]

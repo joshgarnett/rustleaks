@@ -24,8 +24,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha512};
 
 use super::{
-    Os, PLATFORMS, Platform, check_version, platform_for_config, read, read_text, render, wrap,
-    write,
+    Os, PLATFORMS, Platform, check_version, platform_for_config, read, read_text, render, write,
 };
 use crate::tooling::command_output;
 
@@ -114,11 +113,6 @@ fn package_name(platform: &Platform) -> String {
     format!("{SCOPE}/binding-{}", npm_suffix(platform))
 }
 
-/// The names of the eight platform packages.
-pub(super) fn package_names() -> BTreeSet<String> {
-    PLATFORMS.iter().map(package_name).collect()
-}
-
 /// The runtime components that the addon of `platform` holds, as ID
 /// prefixes in the notice catalog.
 ///
@@ -187,34 +181,15 @@ const RUNTIME_EVIDENCE: &[(&str, &[&str])] = &[
 ];
 
 /// The start of a platform package's `THIRD_PARTY_NOTICES.txt`.
-fn notices_header(platform: &Platform, version: &str) -> String {
-    let target = platform.target;
-    let paragraphs = [
-        format!(
-            "Third-party notices for {} {version}",
-            package_name(platform)
-        ),
-        format!(
-            "This package holds {PACKAGE_ADDON}, the Rustleaks Node-API addon for {}, which \
-             Rustleaks {version} built for the Rust target {target}. This file lists the \
-             third-party components in that addon and gives each license and notice text \
-             once. The LICENSE and NOTICE files next to this file cover Rustleaks itself.",
-            platform.description
-        ),
-        "The crates are those of the rustleaks-ffi closure in Cargo.lock that the release \
-         build uses. Some of them, such as procedural macros, run only at build time."
-            .to_owned(),
-        format!(
-            "The full notice catalog of the release build for this target, which also covers \
-             the rustleaks command, is the licenses/ folder of \
-             rustleaks-{version}-{target}.tar.gz in \
-             https://github.com/joshgarnett/rustleaks/releases/tag/v{version}"
-        ),
-    ];
-    std::iter::once(format!("{}\n", paragraphs[0]))
-        .chain(paragraphs[1..].iter().map(|paragraph| wrap(paragraph, 76)))
-        .collect::<Vec<_>>()
-        .join("\n")
+pub(super) fn package_notices_header(platform: &Platform, version: &str) -> String {
+    super::notices_header(
+        &format!("{} {version}", package_name(platform)),
+        "package",
+        PACKAGE_ADDON,
+        "Node-API addon",
+        platform,
+        version,
+    )
 }
 
 /// The Cargo workspace version, which every npm package uses as is.
@@ -309,8 +284,9 @@ fn check_platform_manifest(
     }
 }
 
-/// Checks the `package.json` of the root package.
-fn check_root_manifest(manifest: &Value, version: &str) -> Result<(), String> {
+/// Checks the `package.json` of the root package: also the source manifest
+/// `bindings/node/package.json`, which the version check reads.
+pub(super) fn check_root_manifest(manifest: &Value, version: &str) -> Result<(), String> {
     let mut problems = Vec::new();
     if manifest.get("name").and_then(Value::as_str) != Some(ROOT_PACKAGE) {
         problems.push(format!("name is {:?}", manifest.get("name")));
@@ -727,7 +703,7 @@ pub(super) fn npm_packages(
             root,
             platform.target,
             &addon_runtimes(platform),
-            &notices_header(platform, version),
+            &package_notices_header(platform, version),
         )?;
         let readme = render(
             &readme,
@@ -823,23 +799,6 @@ fn declared_node_api(root: &Path) -> Result<BTreeSet<String>, String> {
         return Err("node_api.bzl lists no Node-API functions".into());
     }
     Ok(functions)
-}
-
-/// Shared libraries that a Linux addon may need.
-fn allowed_needed(platform: &Platform) -> &'static [&'static str] {
-    if platform.musl {
-        &["libc.so"]
-    } else {
-        &[
-            "libc.so.6",
-            "libm.so.6",
-            "libdl.so.2",
-            "libpthread.so.0",
-            "librt.so.1",
-            "ld-linux-x86-64.so.2",
-            "ld-linux-aarch64.so.1",
-        ]
-    }
 }
 
 /// Windows system DLLs that an addon may import. The C runtime is linked
@@ -1156,7 +1115,7 @@ pub(super) fn node_addon_check(
         "linux" => {
             let needed = needed_libraries(&tool(readobj, &["--needed-libs"])?);
             for library in &needed {
-                if !allowed_needed(platform).contains(&library.as_str()) {
+                if !super::linux_needed_libraries(platform).contains(&library.as_str()) {
                     problems.push(format!("needs {library}"));
                 }
             }
@@ -1536,7 +1495,7 @@ mod tests {
                 root,
                 platform.target,
                 &addon_runtimes(platform),
-                &notices_header(platform, "1.2.3"),
+                &package_notices_header(platform, "1.2.3"),
             )
             .unwrap();
             assert!(text.starts_with(&format!(
