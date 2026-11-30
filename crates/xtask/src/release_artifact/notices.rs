@@ -119,22 +119,7 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
         super::compare_bundle_maps(&files, &actual).map_err(|error| format!("native notice catalog is stale; regenerate with cargo xtask release-artifact notices: {error}"))?;
     } else {
         validate_generated_root(root)?;
-        // Remove only previously generated files, after rejecting unexpected entries.
-        if destination.exists() {
-            let previous = read_tree(&destination)?;
-            validate_generated_inventory(&previous)?;
-            for path in previous.keys() {
-                fs::remove_file(destination.join(path))
-                    .map_err(|error| format!("cannot replace generated notice {path}: {error}"))?;
-            }
-        }
-        for (path, bytes) in &files {
-            let path = destination.join(path);
-            fs::create_dir_all(path.parent().ok_or("notice path has no parent")?)
-                .map_err(|error| error.to_string())?;
-            fs::write(&path, bytes)
-                .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
-        }
+        replace_generated_tree(&destination, &files)?;
     }
     println!(
         "{} deterministic native notice catalog ({} components, {} files)",
@@ -142,6 +127,56 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
         index["components"].as_array().map_or(0, Vec::len),
         files.len()
     );
+    Ok(())
+}
+
+/// Replaces the generated notice tree at `destination` with `files`.
+///
+/// Only previously generated files are removed, after unexpected entries are
+/// rejected. A folder that held only removed files and gets no new file is
+/// removed too. Other folders are left as they are.
+fn replace_generated_tree(
+    destination: &Path,
+    files: &BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    let mut emptied = BTreeSet::new();
+    if destination.exists() {
+        let previous = read_tree(destination)?;
+        validate_generated_inventory(&previous)?;
+        for path in previous.keys() {
+            fs::remove_file(destination.join(path))
+                .map_err(|error| format!("cannot replace generated notice {path}: {error}"))?;
+            emptied.extend(
+                Path::new(path)
+                    .ancestors()
+                    .skip(1)
+                    .filter(|folder| !folder.as_os_str().is_empty())
+                    .map(Path::to_path_buf),
+            );
+        }
+    }
+    for (path, bytes) in files {
+        let path = destination.join(path);
+        fs::create_dir_all(path.parent().ok_or("notice path has no parent")?)
+            .map_err(|error| error.to_string())?;
+        fs::write(&path, bytes)
+            .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
+    }
+    // A folder sorts before the folders inside it, so the reverse order
+    // removes inner folders first.
+    for folder in emptied.iter().rev() {
+        let path = destination.join(folder);
+        let mut entries = fs::read_dir(&path)
+            .map_err(|error| format!("cannot read notice folder {}: {error}", path.display()))?;
+        if entries.next().is_none() {
+            fs::remove_dir(&path).map_err(|error| {
+                format!(
+                    "cannot remove empty notice folder {}: {error}",
+                    path.display()
+                )
+            })?;
+        }
+    }
     Ok(())
 }
 
@@ -1653,6 +1688,55 @@ mod tests {
                 .unwrap_err()
                 .contains("refusing to delete")
         );
+    }
+
+    #[test]
+    fn regeneration_removes_the_folders_that_it_emptied() {
+        let temporary = crate::tooling::ScopedTempDir::new("notice-emptied-folders").unwrap();
+        let destination = temporary.path.join("licenses");
+        let index = |paths: &[&str]| {
+            let documents = paths
+                .iter()
+                .map(|path| json!({"archive_path": format!("licenses/{path}")}))
+                .collect::<Vec<_>>();
+            json_bytes(&json!({"schema_version":1,"components":[{"documents":documents}]})).unwrap()
+        };
+        let old = [
+            "packages/kept-1.0.0/LICENSE",
+            "packages/old-1.0.0/LICENSE",
+            "packages/nested-1.0.0/third/party/NOTICE",
+        ];
+        let mut previous = BTreeMap::from([("index.json".to_owned(), index(&old))]);
+        for path in old {
+            previous.insert(path.to_owned(), b"old notice".to_vec());
+        }
+        replace_generated_tree(&destination, &previous).unwrap();
+        // A folder that no removed file was in is not touched.
+        fs::create_dir(destination.join("packages/empty-before")).unwrap();
+
+        let new = BTreeMap::from([
+            (
+                "index.json".to_owned(),
+                index(&["packages/kept-1.0.0/LICENSE"]),
+            ),
+            (
+                "packages/kept-1.0.0/LICENSE".to_owned(),
+                b"new notice".to_vec(),
+            ),
+        ]);
+        replace_generated_tree(&destination, &new).unwrap();
+        assert_eq!(read_tree(&destination).unwrap(), new);
+        for removed in ["packages/old-1.0.0", "packages/nested-1.0.0"] {
+            assert!(!destination.join(removed).exists(), "{removed}");
+        }
+        assert!(destination.join("packages/empty-before").is_dir());
+
+        // With every package gone, the packages folder goes too.
+        let last = BTreeMap::from([("index.json".to_owned(), index(&[]))]);
+        fs::remove_dir(destination.join("packages/empty-before")).unwrap();
+        replace_generated_tree(&destination, &last).unwrap();
+        assert!(!destination.join("packages").exists());
+        assert_eq!(read_tree(&destination).unwrap(), last);
     }
 
     #[test]
