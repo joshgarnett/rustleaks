@@ -15,7 +15,7 @@ const { load, runfiles } = require("./support.cjs");
 const rustleaks = load();
 
 const corpus = runfiles("RUSTLEAKS_TEST_CORPUS");
-const casesFile = corpus.find((file) => file.endsWith(path.join("bindings", "cases.json")));
+const casesFile = /** @type {string} */ (corpus.find((file) => file.endsWith(path.join("bindings", "cases.json"))));
 const corpusDirectory = path.dirname(casesFile);
 const { cases } = JSON.parse(fs.readFileSync(casesFile, "utf8"));
 

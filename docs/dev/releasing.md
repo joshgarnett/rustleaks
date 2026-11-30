@@ -111,10 +111,8 @@ exists, so a new package, such as a new platform package, first needs a
       the reason in the approval packet. See [Pinned tools and
       downloads](dependencies.md#pinned-tools-and-downloads).
 - [ ] The generated files that name the version are regenerated:
-      `just deps-repin` (`Cargo.lock` and `cargo-bazel-lock.json`),
-      `cargo xtask release-artifact notices` and
-      `bazelisk run //crates/rustleaks-eval:rustleaks_quality -- baseline`
-      (`testdata/quality-corpus/baseline-v1.json`).
+      `just deps-repin` (`Cargo.lock` and `cargo-bazel-lock.json`) and
+      `cargo xtask release-artifact notices`.
 - [ ] The candidate is merged to `main`.
 
 ### 2. Run the local checks

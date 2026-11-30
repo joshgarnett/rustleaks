@@ -33,7 +33,9 @@ use rustleaks_sources::{
     ArchiveOptions, CancellationToken, DirectoryOptions, DirectorySource, Source, SourceControl,
     SourceEvent, SourceIssueKind, SourceRunner, SourceTermination,
 };
-use support::{TempTree, collect, workspace_root as root};
+#[cfg(unix)]
+use support::collect;
+use support::{TempTree, workspace_root as root};
 
 /// Runs one archive input through the shared fuzz harness and returns
 /// whether the visit finished normally and how many issues it reported.

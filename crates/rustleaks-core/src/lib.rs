@@ -27,9 +27,4 @@ pub use engine::{
 extern crate self as rustleaks_core;
 #[cfg(test)]
 #[path = "../tests/rule_files/mod.rs"]
-#[allow(
-    clippy::doc_markdown,
-    clippy::similar_names,
-    reason = "file docs name expectation files without backticks; `loaded` and `loader` are both in use"
-)]
 mod rule_files;

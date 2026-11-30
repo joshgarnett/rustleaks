@@ -4,7 +4,9 @@
 mod support;
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
 #[cfg(feature = "archives")]
 use rustleaks_sources::ArchiveOptions;
@@ -830,11 +832,8 @@ fn recording_script(directory: &Path, name: &str) -> PathBuf {
 /// (`LC_ALL=C` and no `LANGUAGE`), as a translated Git would.
 #[cfg(unix)]
 fn locale_warning_git(directory: &Path) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let path = directory.join("git");
-    fs::write(
-        &path,
+    support::write_script(
+        &directory.join("git"),
         "#!/bin/sh\n\
          if [ \"${LC_ALL-}\" = C ] && [ -z \"${LANGUAGE+set}\" ]; then\n\
          echo 'warning: exhaustive rename detection was skipped due to too many files.' >&2\n\
@@ -843,9 +842,6 @@ fn locale_warning_git(directory: &Path) -> PathBuf {
          echo 'Warnung: Die Erkennung von Umbenennungen wurde uebersprungen.' >&2\n\
          fi\n",
     )
-    .expect("write Git stand-in");
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("make script executable");
-    path
 }
 
 #[cfg(unix)]

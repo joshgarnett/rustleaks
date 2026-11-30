@@ -147,6 +147,7 @@ test("findings on one long line share it and decode it once, and share tag lists
   // TextDecoder, so a wrapper on the prototype sees each call.
   const decode = TextDecoder.prototype.decode;
   let decodes = 0;
+  /** @param {Parameters<InstanceType<typeof TextDecoder>["decode"]>} args */
   TextDecoder.prototype.decode = function (...args) {
     const text = decode.apply(this, args);
     if (text === long) {

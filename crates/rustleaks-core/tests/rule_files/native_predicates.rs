@@ -1,5 +1,5 @@
+//! The secret predicates and byte entropy checks of the built-in rule files.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

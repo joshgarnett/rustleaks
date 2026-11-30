@@ -15,7 +15,7 @@ const { load, repoFile, runfiles } = require("./support.cjs");
 
 const { createEngine } = load();
 
-const reference = runfiles("RUSTLEAKS_TEST_REFERENCE").find((file) => file.endsWith("binding-reference.json"));
+const reference = /** @type {string} */ (runfiles("RUSTLEAKS_TEST_REFERENCE").find((file) => file.endsWith("binding-reference.json")));
 
 /** The scanned form of a file, as the reference tool makes it. */
 function content(data, variant) {

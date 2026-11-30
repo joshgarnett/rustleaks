@@ -15,7 +15,11 @@ const PER_CRATE: &str = "--@rules_rust//rust/settings:experimental_per_crate_rus
 const KIND: &str = "native-toolset-runtime-and-official-terms";
 const MAP_NAME: &str = "rustleaks-runtime.map";
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // Bind the exact candidate, configured action and native linker outputs in one transaction.
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "bind the exact candidate, configured action and native linker outputs in one transaction"
+)]
 pub(super) fn collect(
     root: &Path,
     output_root: &Path,

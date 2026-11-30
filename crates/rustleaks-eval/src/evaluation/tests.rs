@@ -210,6 +210,9 @@ fn committed_corpus_and_baseline_replay_exactly() {
         baseline
     );
     let report: serde_json::Value = serde_json::from_slice(&baseline).unwrap();
+    // The report names no package version, so a version bump does not
+    // change the committed baseline.
+    assert!(report.get("package_version").is_none());
     assert_eq!(report["assessments"][0]["selection"], "all-default-rules");
     assert_eq!(report["assessments"][1]["selection"], "gitleaks-toml-rules");
     assert!(report["assessments"].as_array().unwrap().len() > 1);

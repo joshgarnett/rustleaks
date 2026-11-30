@@ -67,7 +67,6 @@ struct Report {
     schema_version: u32,
     scope: &'static str,
     profile: &'static str,
-    package_version: &'static str,
     default_config_sha256: &'static str,
     rule_files: Vec<RuleFile>,
     corpus_fnv1a64: String,
@@ -153,10 +152,9 @@ pub fn evaluate_corpus(bytes: &[u8]) -> Result<Vec<u8>, String> {
         assessments.push(assess(rule, &engine, cases.into_iter(), Some(rule)));
     }
     json(&Report {
-        schema_version: 2,
+        schema_version: 3,
         scope: "Synthetic intent labels; no deployment accuracy or live validity claim. Exact-span and case-distinct-value recall are separate metrics.",
         profile: PROFILE,
-        package_version: env!("CARGO_PKG_VERSION"),
         default_config_sha256: DEFAULT_CONFIG_SHA256,
         rule_files: [
             ("gitleaks.toml", DEFAULT_CONFIG),

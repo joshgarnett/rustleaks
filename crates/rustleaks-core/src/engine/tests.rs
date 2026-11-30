@@ -815,6 +815,71 @@ fn source_location_preserves_newline_and_empty_span_edges() {
 }
 
 #[test]
+fn last_position_puts_a_span_past_the_last_newline_on_the_last_line() {
+    // Lines 0, 1 and 2 of "a\nbc\nd\r" start at offsets 0, 1 and 4. A
+    // column on a later line counts from the newline that starts it, so
+    // that newline has column 1.
+    let raw = b"a\nbc\nd\r";
+    for (name, start, end, expected) in [
+        // Runs into the last line, which has no final newline: its last
+        // byte is "d", column 2 of line 2.
+        ("into the last line", 0, 6, (2, 2)),
+        ("to the end", 2, 7, (2, 3)),
+        // Ends with the last newline: column 1 of the next line, as a
+        // span that ends with an earlier newline ends.
+        ("with the last newline", 2, 5, (2, 1)),
+        ("with an earlier newline", 0, 2, (1, 1)),
+        // Other spans end at their end line and column.
+        ("within line 1", 2, 4, (1, 3)),
+        ("from line 0 to line 1", 0, 3, (1, 2)),
+        ("within the last line", 5, 7, (2, 3)),
+        ("empty", 0, 0, (0, 0)),
+    ] {
+        let location = source_location(&[1, 4], raw, start, end);
+        assert_eq!(
+            last_position(&[1, 4], &location, end),
+            expected,
+            "{name}: span {start}..{end}"
+        );
+    }
+    // Without a newline, the whole fragment is line 0.
+    let location = source_location(&[], b"ab", 0, 2);
+    assert_eq!(last_position(&[], &location, 2), (0, 2));
+}
+
+#[test]
+fn finding_location_gives_the_last_line_from_the_fragment_start_line() {
+    let engine = engine(
+        r"
+        [[rules]]
+        id = 'two-line'
+        regex = '''alpha\s+(beta\w*)'''
+        keywords = ['alpha']
+        ",
+    );
+    let fragment = Fragment::builder(b"q\nalpha\n  betaXY".as_slice())
+        .start_line(10)
+        .build();
+    let findings = engine
+        .scan_fragment(&fragment, &ScanOptions::default())
+        .into_findings();
+    assert_eq!(findings.len(), 1);
+    let location = findings[0].location();
+    // Gitleaks values: the end line is the start line and the end column 0.
+    assert_eq!(
+        (
+            location.start_line(),
+            location.start_column(),
+            location.end_line(),
+            location.end_column()
+        ),
+        (11, 2, 11, 0)
+    );
+    // The match ends with "Y", in column 9 of the line after the start line.
+    assert_eq!((location.last_line(), location.last_column()), (12, 9));
+}
+
+#[test]
 fn indexed_location_matches_the_previous_loop_for_all_small_spans() {
     for length in 0..=8 {
         for mask in 0..(1 << length) {

@@ -32,7 +32,10 @@ function fillPool(count, ms) {
   return Promise.all(
     Array.from(
       { length: count },
-      () => new Promise((resolve, reject) => crypto.pbkdf2("x", "y", iterations, 32, "sha256", (error) => (error ? reject(error) : resolve()))),
+      () =>
+        /** @type {Promise<void>} */ (
+          new Promise((resolve, reject) => crypto.pbkdf2("x", "y", iterations, 32, "sha256", (error) => (error ? reject(error) : resolve())))
+        ),
     ),
   );
 }
@@ -200,7 +203,7 @@ test("the worker count follows UV_THREADPOOL_SIZE as libuv reads it", async () =
   // buffer, and the pool keeps its default of 4.
   const [major, minor] = process.versions.uv.split(".").map(Number);
   const boundedRead = major > 1 || (major === 1 && minor >= 52);
-  for (const [value, size] of [
+  for (const [value, size] of /** @type {[string, number][]} */ ([
     ["1", 1],
     ["2", 2],
     ["8", 8],
@@ -213,7 +216,7 @@ test("the worker count follows UV_THREADPOOL_SIZE as libuv reads it", async () =
     // Above what atoi can return: the smallest pool, never more than libuv
     // gives.
     ["2147483648", 1],
-  ]) {
+  ])) {
     const child = await runNode(["-e", poolScript, packageDir, markerConfig, String(size)], { env: { UV_THREADPOOL_SIZE: value } });
     assert.equal(child.stderr, "", value);
     assert.equal(child.code, 0, value);

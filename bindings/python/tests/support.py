@@ -89,7 +89,7 @@ def slow_engine(**options: object) -> rustleaks.Engine:
     return rustleaks.Engine(
         max_input_bytes=rustleaks.UNLIMITED,
         budget=rustleaks.Budget(finding_records=rustleaks.UNLIMITED),
-        **options,  # type: ignore[arg-type]
+        **options,
     )
 
 

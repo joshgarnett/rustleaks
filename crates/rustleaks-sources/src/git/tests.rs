@@ -1793,6 +1793,25 @@ fn stdout_reads_are_sent_one_chunk_for_each_read() {
 }
 
 #[test]
+fn stderr_reads_retry_an_interrupted_read() {
+    let reader = ScriptedReader::new([Ok(b"ab".as_slice()), interrupted(), Ok(b"cd")]);
+    let budget = OutputBudget::new(8);
+    let (retained, limited) = read_bounded_and_drain(reader, &budget).expect("stderr read");
+    assert_eq!(retained, b"abcd");
+    assert!(!limited);
+
+    // Another error still fails the read.
+    let reader = ScriptedReader::new([
+        interrupted(),
+        Err(io::Error::other("injected pipe read failure")),
+    ]);
+    assert!(matches!(
+        read_bounded_and_drain(reader, &OutputBudget::new(8)),
+        Err(ProcessError::Pipe(Pipe::Stderr, cause)) if cause.to_string() == "injected pipe read failure"
+    ));
+}
+
+#[test]
 fn filled_stdout_chunks_keep_every_byte_in_order() {
     let buffers = || {
         let mut buffer = Vec::new();

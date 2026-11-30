@@ -35,6 +35,10 @@ rust_test(
         "//:build_contract_files",
         "//:workspace_files",
         "//testdata:all",
+        # The subcommands of the comparison tools, for the documentation check.
+        "//benchmarks/comparison/harness:comparison/cli.py",
+        "//benchmarks/comparison/harness:comparison_quality/main.py",
+        "//benchmarks/comparison/harness:comparison_workloads/main.py",
         # The CPython versions and runtime manifest of the pinned
         # rules_python, for the build-system check of the CPython override.
         "@rules_python//python:versions",

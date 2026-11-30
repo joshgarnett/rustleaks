@@ -1,7 +1,6 @@
 //! Cases for the provider rules that add delimiter and context forms of other
 //! rules (`-delimiter`, `-context-vt` and `-vt` rules).
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::sync::OnceLock;
 

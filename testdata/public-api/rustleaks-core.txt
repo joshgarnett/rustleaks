@@ -210,7 +210,6 @@ pub fn rustleaks_core::config::TomlError::column(&self) -> core::option::Option<
 pub fn rustleaks_core::config::TomlError::line(&self) -> core::option::Option<usize>
 pub fn rustleaks_core::config::TomlError::message(&self) -> &str
 impl core::error::Error for rustleaks_core::config::TomlError
-pub fn rustleaks_core::config::TomlError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
 impl core::fmt::Display for rustleaks_core::config::TomlError
 pub fn rustleaks_core::config::TomlError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct rustleaks_core::config::VirtualResolver
@@ -431,6 +430,8 @@ pub struct rustleaks_core::model::Location
 impl rustleaks_core::model::Location
 pub const fn rustleaks_core::model::Location::end_column(self) -> usize
 pub const fn rustleaks_core::model::Location::end_line(self) -> usize
+pub const fn rustleaks_core::model::Location::last_column(self) -> usize
+pub const fn rustleaks_core::model::Location::last_line(self) -> usize
 pub const fn rustleaks_core::model::Location::new(usize, usize, usize, usize) -> core::result::Result<Self, rustleaks_core::model::ModelError>
 pub const fn rustleaks_core::model::Location::start_column(self) -> usize
 pub const fn rustleaks_core::model::Location::start_line(self) -> usize

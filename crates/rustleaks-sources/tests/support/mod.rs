@@ -105,6 +105,43 @@ pub fn copy_tree(source: &Path, destination: &Path) {
     }
 }
 
+/// Writes `contents` to `path` as an executable script, and returns `path`
+/// once the script can start.
+///
+/// On Linux, starting a file fails with "Text file busy" (`ETXTBSY`) while
+/// any process holds it open for writing. When another test thread forks
+/// while this file is open for writing, the child holds that descriptor
+/// until it starts its own program. So the script is started once here,
+/// with no arguments, no input and its output discarded, and only that
+/// failure is retried, at most 100 times, 10 ms apart. Once the script has
+/// started, no process can hold the descriptor, so the test's own start
+/// cannot fail this way.
+#[cfg(unix)]
+pub fn write_script(path: &Path, contents: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::process::{Command, Stdio};
+
+    fs::write(path, contents).expect("write script");
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("make script executable");
+    for attempt in 1..=100 {
+        let started = Command::new(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        match started {
+            Ok(_) => return path.to_path_buf(),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 100 =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(error) => panic!("cannot start the script {}: {error}", path.display()),
+        }
+    }
+    unreachable!("the last attempt returns or panics")
+}
+
 /// Visits `source` and returns its fragments and the kinds of its issues.
 pub fn collect(source: &mut dyn Source) -> (Vec<Fragment>, Vec<SourceIssueKind>) {
     let mut fragments = Vec::new();

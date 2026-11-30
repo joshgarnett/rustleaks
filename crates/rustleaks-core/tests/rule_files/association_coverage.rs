@@ -1,8 +1,7 @@
 //! Cases for the association rules (a secret with a nearby helper value) and
 //! the Packagist rules, with the cases in
-//! support/coverage_cases/association_coverage.rs.
+//! `support/coverage_cases/association_coverage.rs`.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -318,7 +317,6 @@ fn primary(graph: &Graph) -> &'static Case {
 }
 
 #[test]
-#[allow(clippy::too_many_lines)] // One graph loop keeps every selection control beside its case.
 fn every_graph_keeps_its_helpers_under_selection_and_accounts_for_support_multiplicity() {
     for graph in GRAPHS {
         let (id, parent, helpers) = *graph;

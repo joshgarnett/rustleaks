@@ -1,7 +1,6 @@
 //! Cases for the credential format rules, with the cases in
-//! support/coverage_cases/format_coverage.rs.
+//! `support/coverage_cases/format_coverage.rs`.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::sync::OnceLock;
 

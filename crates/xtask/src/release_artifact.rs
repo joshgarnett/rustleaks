@@ -683,10 +683,14 @@ fn bundle_entries(
 
 /// The text of `SHA256SUMS` for `entries`, in the format of `sha256sum`.
 fn checksums(entries: &[(String, String)]) -> String {
-    entries
-        .iter()
-        .map(|(name, sha256)| format!("{sha256}  {name}\n"))
-        .collect()
+    let mut text = String::new();
+    for (name, sha256) in entries {
+        text.push_str(sha256);
+        text.push_str("  ");
+        text.push_str(name);
+        text.push('\n');
+    }
+    text
 }
 
 /// The file name and SHA-256 of a manifest record such as `artifact` or
@@ -1637,7 +1641,10 @@ struct ExpectedArchiveMember {
 /// Checks the release archive against the expected inventory and returns
 /// the bytes of its executable, which match `binary_sha256` and
 /// `binary_size`.
-#[allow(clippy::too_many_lines)] // Check each raw header against the trusted inventory before reading its bounded payload.
+#[expect(
+    clippy::too_many_lines,
+    reason = "check each raw header against the trusted inventory before reading its bounded payload"
+)]
 fn validate_archive(
     path: &Path,
     archive_name: &str,

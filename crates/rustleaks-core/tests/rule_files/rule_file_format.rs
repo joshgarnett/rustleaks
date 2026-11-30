@@ -1,7 +1,6 @@
 //! The rule file format: composition, strict fields, byte entropy, buffer
 //! relations and byte regexes.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -131,7 +130,7 @@ fn native_unknown_fields_fail_before_the_config_loader_can_discard_them() {
         assert!(ConfigLoader::new().parse_toml(&contents, None).is_ok());
         let error = native::compile_rule_files(&[&contents]).unwrap_err();
         assert!(matches!(error, RuleFileError::UnknownPackField));
-        assert_eq!(error.to_string(), "unknown native pack field");
+        assert_eq!(error.to_string(), "unknown rule file field");
         assert!(!format!("{error:?}").contains("private_"));
     }
 }
@@ -314,7 +313,10 @@ mod byte_entropy {
                 .scan_fragment(&Fragment::new(input(&secret)), &ScanOptions::default());
             assert!(scan.is_complete());
             assert_eq!(scan.findings().len(), 1);
-            #[allow(clippy::cast_possible_truncation)] // The thresholds are small exact values.
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "the thresholds are small exact values"
+            )]
             let expected = threshold as f32;
             assert_eq!(scan.findings()[0].entropy().to_bits(), expected.to_bits());
             // This also checks the comparator cannot be bypassed through Engine.
@@ -540,10 +542,10 @@ mod byte_entropy {
                 assert_eq!(left.findings(), right.findings());
             }
         }
-        let loader = ConfigLoader::new();
-        let loaded = loader
+        let config_loader = ConfigLoader::new();
+        let loaded = config_loader
             .compile(
-                loader
+                config_loader
                     .parse_toml(rustleaks_core::config::DEFAULT_CONFIG, None)
                     .unwrap(),
             )

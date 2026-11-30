@@ -354,6 +354,15 @@ def selftest_adapters():
     one = adapter_invocation(rustleaks, 'dir', '/t', '/r.json', {'threads': 1}, inputs)['argv']
     four = adapter_invocation(rustleaks, 'dir', '/t', '/r.json', {'threads': 4}, inputs)['argv']
     selftest_check('--complete-profile' not in one and '/p4' in four, 'Rustleaks uses a profile only above 1 thread')
+    # Without --jobs, more than 1 worker needs a profile, so a profile-off
+    # cell above 1 thread cannot run. Its 1-thread cell runs with no profile.
+    off_one = adapter_invocation(rustleaks, 'dir', '/t', '/r.json', {'profile': False, 'threads': 1}, inputs)
+    off_four = adapter_invocation(rustleaks, 'dir', '/t', '/r.json', {'profile': False, 'threads': 4}, inputs)
+    on_four = adapter_invocation(rustleaks, 'dir', '/t', '/r.json', {'profile': True, 'threads': 4}, inputs)
+    selftest_check(not off_one.get('unsupported') and '--complete-profile' not in off_one['argv']
+                   and off_four.get('unsupported') and '/p4' in on_four['argv']
+                   and 'profile lane' in ' '.join(flag['reason'] for flag in on_four['flags']),
+                   'a build without --jobs uses no profile in a profile-off cell')
     rustleaks['probe']['capabilities'].append('jobs')
     one = ' '.join(adapter_invocation(rustleaks, 'dir', '/t', '/r.json', {'threads': 1}, inputs)['argv'])
     four = ' '.join(adapter_invocation(rustleaks, 'dir', '/t', '/r.json', {'threads': 4}, inputs)['argv'])

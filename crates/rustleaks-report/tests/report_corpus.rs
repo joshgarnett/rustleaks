@@ -1,5 +1,5 @@
+//! The reporters reproduce the recorded bytes of the report corpus.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::collections::BTreeMap;
 use std::fs;

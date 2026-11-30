@@ -448,7 +448,6 @@ fn read_source_gzip(
     Ok(files)
 }
 
-#[allow(clippy::too_many_lines)] // Keep the parser's count, payload, and trailer accounting together.
 fn read_source_tar(
     reader: impl Read,
     expected: &BTreeMap<String, ExpectedMember>,
@@ -578,7 +577,6 @@ fn gzip_files(bytes: &[u8], prefix: &str) -> Result<Files, String> {
 
 /// Rebuild from the offered application source, then replace the offered glibc
 /// startup routine with an ABI-neutral modification and relink the same source.
-#[allow(clippy::too_many_lines)] // Keep source substitution and its evidence in one transaction.
 pub(super) fn relink(
     root: &Path,
     archive: &Path,

@@ -9,21 +9,21 @@ use rustleaks_core::config::CompiledConfig;
 
 // The shared support modules, loaded once for all of these tests. Each test
 // uses part of them.
-#[allow(dead_code)]
+#[allow(dead_code, reason = "shared test support; these tests use part of it")]
 #[path = "../support/contextual_delta_cases.rs"]
 mod contextual_delta_cases;
 #[path = "../support/coverage_cases/mod.rs"]
 mod coverage_cases;
-#[allow(dead_code)]
+#[allow(dead_code, reason = "shared test support; these tests use part of it")]
 #[path = "../support/native_harness.rs"]
 mod native_harness;
-#[allow(dead_code)]
+#[allow(dead_code, reason = "shared test support; these tests use part of it")]
 #[path = "../support/provider_rule_cases.rs"]
 mod provider_rule_cases;
-#[allow(dead_code)]
+#[allow(dead_code, reason = "shared test support; these tests use part of it")]
 #[path = "../support/rule_scan.rs"]
 mod rule_scan;
-#[allow(dead_code)]
+#[allow(dead_code, reason = "shared test support; these tests use part of it")]
 #[path = "../support/shared_delta_cases.rs"]
 mod shared_delta_cases;
 

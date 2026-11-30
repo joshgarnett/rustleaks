@@ -1,8 +1,7 @@
-//! Cases for rules in rustleaks-providers-v1.toml and
-//! rustleaks-connections-v1.toml, with the cases in
-//! support/coverage_cases/additional_coverage.rs.
+//! Cases for rules in `rustleaks-providers-v1.toml` and
+//! `rustleaks-connections-v1.toml`, with the cases in
+//! `support/coverage_cases/additional_coverage.rs`.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::sync::OnceLock;
 

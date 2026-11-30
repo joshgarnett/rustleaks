@@ -162,7 +162,8 @@ a later line, subtract 1 from the column.
 A match that starts before the last line break of its piece and ends after
 it is an exception, for example one that includes that line break or runs to
 the end of a file without one. `EndLine` is then the same as `StartLine`, and
-`EndColumn` is 0.
+`EndColumn` is 0. SARIF reports give the real end of such a match; see
+[SARIF](#sarif).
 
 The lines and columns always describe the whole match, also when the secret is
 only part of it. For a rule whose match starts before the secret, `StartLine`
@@ -173,7 +174,8 @@ Rustleaks keeps this rule for these reasons:
 - A baseline entry matches a finding only when `StartColumn` and `EndColumn`
   are equal. With other columns, findings in existing baselines would come
   back as new findings. See [Baselines](configuration.md#baselines).
-- SARIF `startColumn` and `endColumn` use the same values.
+- SARIF `startColumn` and `endColumn` use the same values, except for the
+  exception above.
 
 Ignore files do not use columns. A fingerprint holds only the file, rule ID,
 start line and, for Git history, the commit.
@@ -219,6 +221,11 @@ finding as JSON.
 A finding with line 0, from a rule that has only a `path` pattern, has
 `startLine`, `startColumn`, `endLine` and `endColumn` set to 1, because SARIF
 counts from 1 and GitHub code scanning needs all four fields.
+
+For a match that ends after the last line break of its piece, where
+`EndColumn` is 0, `endLine` and `endColumn` give the line and column where
+the match ends, counted as the other columns are. A match that ends right
+after a line break ends at column 1 of the next line, as in SARIF 2.1.0.
 
 The `tool.driver.rules` list holds every rule in the configuration, with its
 ID and description.

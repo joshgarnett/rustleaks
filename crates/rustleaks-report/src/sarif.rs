@@ -213,15 +213,17 @@ fn write_location(writer: &mut dyn Write, finding: &Finding) -> Result<(), Repor
     // A finding of a rule with only a `path` pattern has line and column 0.
     // SARIF 2.1.0 counts lines and columns from 1, and GitHub code scanning
     // requires all four region fields, so such a finding points at the start
-    // of the file.
+    // of the file. A match that ends after the last line break of its
+    // fragment has end column 0 in the other reports; its region ends where
+    // the match ends.
     let (start_line, start_column, end_line, end_column) = if location.start_line() == 0 {
         (1, 1, 1, 1)
     } else {
         (
             location.start_line(),
             location.start_column(),
-            location.end_line(),
-            location.end_column(),
+            location.last_line(),
+            location.last_column(),
         )
     };
     field(writer, 8, b"region")?;

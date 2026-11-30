@@ -42,7 +42,9 @@ compilation.
 | Run one test | `bazelisk test //crates/rustleaks-core:engine_test` |
 | Run all first-party tests | `just test` |
 | Check Rust formatting | `just format` |
+| Apply Rust formatting | `just fmt` |
 | Lint, prose, docs, build and target checks | `just check` |
+| Check workflows, local actions and shell scripts | `just actionlint` |
 | Run before opening a pull request | `just ci` and `just security` |
 
 [Local workflow](CONTRIBUTING.md#local-workflow) owns the command for each

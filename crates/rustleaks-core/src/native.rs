@@ -784,18 +784,18 @@ pub(crate) enum RuleFileError {
     #[error("native rule identifier collision")]
     RuleCollision,
     /// A rule file sets a directive that could change the default rules.
-    #[error("unsupported native pack composition directive")]
+    #[error("unsupported rule file composition directive")]
     UnsupportedPackDirective,
     /// A table contains an unsupported field. The name and value are left
     /// out, like configuration text in the other messages.
-    #[error("unknown native pack field")]
+    #[error("unknown rule file field")]
     UnknownPackField,
     /// Two field spellings collide under the loader's ASCII case
     /// normalization.
-    #[error("ambiguous native pack field spelling")]
+    #[error("ambiguous rule file field spelling")]
     AmbiguousPackField,
     /// A struct destination is not a named TOML table.
-    #[error("invalid native pack table structure")]
+    #[error("invalid rule file table structure")]
     InvalidPackStructure,
     /// A byte entropy predicate has invalid fields, values or a missing
     /// content pattern.

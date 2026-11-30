@@ -38,7 +38,6 @@ pub(super) struct Bundle {
     pub(super) files: BTreeMap<String, Vec<u8>>,
 }
 
-#[allow(clippy::too_many_lines)] // Keep collection and generation in one fail-closed transaction.
 pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
     validate_generated_root(root)?;
     let supplements = read_json(root, PACKAGE_INPUT)?;
@@ -119,23 +118,7 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
         super::compare_bundle_maps(&files, &actual).map_err(|error| format!("native notice catalog is stale; regenerate with cargo xtask release-artifact notices: {error}"))?;
     } else {
         validate_generated_root(root)?;
-        // Remove only previously generated files, after rejecting unexpected entries.
-        if destination.exists() {
-            let previous = read_tree(&destination)?;
-            validate_generated_inventory(&previous)?;
-            for path in previous.keys() {
-                fs::remove_file(destination.join(path))
-                    .map_err(|error| format!("cannot replace generated notice {path}: {error}"))?;
-            }
-            remove_empty_folders(&destination)?;
-        }
-        for (path, bytes) in &files {
-            let path = destination.join(path);
-            fs::create_dir_all(path.parent().ok_or("notice path has no parent")?)
-                .map_err(|error| error.to_string())?;
-            fs::write(&path, bytes)
-                .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
-        }
+        replace_generated_tree(&destination, &files)?;
     }
     println!(
         "{} deterministic native notice catalog ({} components, {} files)",
@@ -143,6 +126,32 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
         index["components"].as_array().map_or(0, Vec::len),
         files.len()
     );
+    Ok(())
+}
+
+/// Replaces the generated notice tree at `destination` with `files`. Only
+/// previously generated files are removed, after unexpected entries are
+/// rejected, and then the folders that no notice uses.
+fn replace_generated_tree(
+    destination: &Path,
+    files: &BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    if destination.exists() {
+        let previous = read_tree(destination)?;
+        validate_generated_inventory(&previous)?;
+        for path in previous.keys() {
+            fs::remove_file(destination.join(path))
+                .map_err(|error| format!("cannot replace generated notice {path}: {error}"))?;
+        }
+        remove_empty_folders(destination)?;
+    }
+    for (path, bytes) in files {
+        let path = destination.join(path);
+        fs::create_dir_all(path.parent().ok_or("notice path has no parent")?)
+            .map_err(|error| error.to_string())?;
+        fs::write(&path, bytes)
+            .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
+    }
     Ok(())
 }
 
@@ -553,7 +562,6 @@ fn notice_name(path: &str) -> bool {
     })
 }
 
-#[allow(clippy::too_many_lines)] // Preserve each reviewed component's complete source and document provenance together.
 fn runtime_records(
     runtime: &Value,
     read: &impl Fn(&str) -> Result<Vec<u8>, String>,
@@ -731,7 +739,6 @@ fn add_documents(
     Ok(result)
 }
 
-#[allow(clippy::too_many_lines)] // Validate committed source identities before selecting a target's exact notice bytes.
 pub(super) fn load(root: &Path, target: &str, commit: Option<&str>) -> Result<Bundle, String> {
     super::target_config(target)?;
     let read = |path: &str| match commit {

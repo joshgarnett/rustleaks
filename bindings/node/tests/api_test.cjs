@@ -4,7 +4,9 @@
 // edge cases, byte paths, errors and per-scan options.
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const os = require("node:os");
+const path = require("node:path");
 const test = require("node:test");
 
 const { awsKey, load, markerConfig, packageVersion, rejection } = require("./support.cjs");
@@ -13,7 +15,7 @@ const rustleaks = load();
 const { createEngine } = rustleaks;
 
 // The exports of the package, also read by the npm consumer test.
-const EXPORTS = require("./exports.json");
+const EXPORTS = JSON.parse(fs.readFileSync(path.join(__dirname, "exports.json"), "utf8"));
 
 let marker;
 test.before(async () => {
@@ -115,6 +117,7 @@ test("every Promise method rejects and never throws", async () => {
 });
 
 test("bad engine options reject with TypeError or RangeError that names the option", async () => {
+  /** @type {[object, ErrorConstructor, string][]} */
   const cases = [
     [{ config: 1 }, TypeError, "config"],
     [{ config: null }, TypeError, "config"],
@@ -167,6 +170,7 @@ test("a workers value above the thread pool size is rejected", async () => {
 });
 
 test("bad scan options reject with TypeError or RangeError that names the option", async () => {
+  /** @type {[object, ErrorConstructor, string][]} */
   const cases = [
     [{ path: 1 }, TypeError, "path"],
     [{ path: null }, TypeError, "path"],
@@ -221,6 +225,7 @@ test("more than 4,096 rule IDs is a rule selection error", async () => {
 test("a lone surrogate in each string field rejects with its field and index", async () => {
   for (const lone of ["\ud800", "\udc00"]) {
     const text = `ab${lone}c`;
+    /** @type {[() => Promise<unknown>, string][]} */
     const cases = [
       [() => marker.scanText(text), "input"],
       [() => marker.scanText("x", { path: text }), "path"],
@@ -322,11 +327,11 @@ test("detached, shared and resizable buffers are rejected", async () => {
     resizable: new Uint8Array(new ArrayBuffer(8, { maxByteLength: 16 })),
   };
   for (const [name, view] of Object.entries(views)) {
-    for (const [call, field] of [
+    for (const [call, field] of /** @type {[() => Promise<unknown>, string][]} */ ([
       [() => marker.scanBytes(view), "input"],
       [() => marker.scanText("x", { path: view }), "path"],
       [() => createEngine({ config: view }), "config"],
-    ]) {
+    ])) {
       const error = await rejection(call());
       assert.ok(error instanceof TypeError, `${name} ${field}: ${error}`);
       assert.ok(error.message.startsWith(field), error.message);
@@ -338,18 +343,19 @@ test("detached, shared and resizable buffers are rejected", async () => {
       return new ArrayBuffer(1);
     }
   }
-  const lying = new Lying(new SharedArrayBuffer(4));
+  // The lib types of a Uint8Array subclass take no SharedArrayBuffer.
+  const lying = new Lying(/** @type {any} */ (new SharedArrayBuffer(4)));
   assert.ok((await rejection(marker.scanBytes(lying))) instanceof TypeError);
 });
 
 test("options can be getters or a Proxy, and each is read once", async () => {
   const reads = new Map();
   const getters = {};
-  for (const [name, value] of [
+  for (const [name, value] of /** @type {[string, unknown][]} */ ([
     ["path", "a.env"],
     ["allowComments", false],
     ["redaction", 100],
-  ]) {
+  ])) {
     Object.defineProperty(getters, name, {
       enumerable: true,
       get() {
@@ -383,13 +389,14 @@ test("only own option properties are read, so inherited keys change nothing", as
   assert.equal(finding.secret, "ABCD");
   let scans;
   let build;
-  Object.prototype.allowComments = false;
+  const prototype = /** @type {Record<string, unknown>} */ (Object.prototype);
+  prototype.allowComments = false;
   try {
     // Each call reads its options before it returns.
     scans = [marker.scanText("MARK-ABCD # rustleaks:allow\n", {}), marker.scanText("MARK-ABCD # rustleaks:allow\n")];
     build = createEngine({ config: markerConfig, budget: {} });
   } finally {
-    delete Object.prototype.allowComments;
+    delete prototype.allowComments;
   }
   for (const scan of scans) {
     assert.deepEqual((await scan).findings, []);
@@ -453,6 +460,7 @@ test("an empty path is no path, and the limit is 32,768 bytes", async () => {
 
 test("errors have their classes, codes and names, and public constructors", () => {
   const usage = { decodedBytes: 0, workUnits: 1, findingRecords: 2, findingPayloadBytes: 3, collectedSpans: 4, normalizationBytes: 5 };
+  /** @type {[Error & { code: string, termination?: string }, string, string][]} */
   const errors = [
     [new rustleaks.ConfigError("m", { kind: "config" }), "ERR_RUSTLEAKS_CONFIG", "ConfigError"],
     [new rustleaks.InputTooLargeError("m", { size: 2, limit: 1 }), "ERR_RUSTLEAKS_INPUT_TOO_LARGE", "InputTooLargeError"],
@@ -494,7 +502,12 @@ test("errors have their classes, codes and names, and public constructors", () =
   const other = new rustleaks.IncompleteScanError("m", { usage }, "ERR_RUSTLEAKS_BUDGET", "budget");
   assert.deepEqual([other.code, other.termination], ["ERR_RUSTLEAKS_INCOMPLETE", "other"]);
   // A subclass of a program gets the values of the nearest class of the package.
-  class Late extends rustleaks.ScanTimeoutError {}
+  class Late extends rustleaks.ScanTimeoutError {
+    /** @param {...unknown} args */
+    constructor(...args) {
+      super(...args);
+    }
+  }
   const late = new Late("m", { usage });
   assert.deepEqual([late.code, late.termination, late.name], ["ERR_RUSTLEAKS_TIMEOUT", "timeout", "TimeoutError"]);
   assert.ok(Object.hasOwn(late, "code"));

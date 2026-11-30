@@ -421,8 +421,9 @@ impl ConfigResolver for VirtualResolver {
 
 /// A TOML parse or decode error, with its place in the text when known.
 ///
-/// `Display` gives the message of the `toml` crate, which can quote the
-/// text. [`std::error::Error::source`] returns the `toml` error.
+/// `Display` gives the whole error of the `toml` crate, which can quote the
+/// text. [`std::error::Error::source`] returns `None`, so that an error chain
+/// does not show the same text twice.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TomlError {
     // Boxed, so that a `ConfigError` stays small.
@@ -469,11 +470,7 @@ impl fmt::Display for TomlError {
     }
 }
 
-impl std::error::Error for TomlError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&*self.source)
-    }
-}
+impl std::error::Error for TomlError {}
 
 /// Returns the 1-based line and column of byte `offset` in `text`. Lines end
 /// at a line feed, and columns count characters. An offset past the end is

@@ -36,7 +36,10 @@ rust_binary(
     deps = all_crate_deps(normal = True) + _DEPS,
     edition = "2024",
     rustc_env = cargo_env(),
-    srcs = ["src/bin/rustleaks-perf.rs"] + glob(["src/perf/*.rs"]) + ["//bazel:runfiles_resolver"],
+    srcs = ["src/bin/rustleaks-perf.rs"] + glob(["src/perf/*.rs"]) + [
+        "//bazel:runfiles_resolver",
+        "//crates/rustleaks-sources:clean_git_support",
+    ],
     visibility = ["//visibility:public"],
 )
 

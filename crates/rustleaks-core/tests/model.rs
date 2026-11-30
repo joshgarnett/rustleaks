@@ -467,6 +467,9 @@ fn findings_preserve_coordinates_entropy_tags_metadata_and_duplicates() {
     assert_eq!(direct_location.end_line(), 0);
     assert_eq!(direct_location.start_column(), 2);
     assert_eq!(direct_location.end_column(), 6);
+    // A location made with `new` ends at its end line and column.
+    assert_eq!(direct_location.last_line(), 0);
+    assert_eq!(direct_location.last_column(), 6);
     assert_eq!(
         Location::new(3, 2, 0, 0),
         Err(ModelError::InvalidLineRange { start: 3, end: 2 })

@@ -186,8 +186,17 @@ rustleaks_integration_test(
     deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
     srcs = [
         "tests/support/archive_scale.rs",
+        "tests/support/clean_git.rs",
         ":archive_fuzz_support",
     ],
+)
+
+# The Git environment of the archive scale driver, which the performance
+# workloads in rustleaks-eval also include.
+filegroup(
+    name = "clean_git_support",
+    srcs = ["tests/support/clean_git.rs"],
+    visibility = ["//crates/rustleaks-eval:__pkg__"],
 )
 
 [

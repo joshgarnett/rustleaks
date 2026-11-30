@@ -110,17 +110,37 @@ const SHELL_FENCE_LANGUAGES: &[&str] = &[
     "zsh",
 ];
 
+/// The `just` recipes that run the comparison tools, with the Bazel target
+/// that each recipe runs and the Python file that defines its subcommands.
+const COMPARISON_TOOLS: &[(&str, &str, &str)] = &[
+    (
+        "compare",
+        "//benchmarks/comparison/harness:compare",
+        "benchmarks/comparison/harness/comparison/cli.py",
+    ),
+    (
+        "compare-quality",
+        "//benchmarks/comparison/harness:compare_quality",
+        "benchmarks/comparison/harness/comparison_quality/main.py",
+    ),
+    (
+        "compare-workloads",
+        "//benchmarks/comparison/harness:compare_workloads",
+        "benchmarks/comparison/harness/comparison_workloads/main.py",
+    ),
+];
+
 /// Runs every documentation check against the workspace at `root`.
 pub(crate) fn run(root: &Path) -> Result<(), String> {
     let justfile = fs::read_to_string(root.join("justfile"))
         .map_err(|error| format!("cannot read justfile: {error}"))?;
-    let recipes = justfile_recipes(&justfile);
+    let commands = KnownCommands::read(root, justfile_recipes(&justfile))?;
     let tree = walk(root)?;
     if tree.documents.is_empty() {
         return Err("documentation check found no maintained prose surfaces".into());
     }
     let mut problems = tracker_problems(&tree);
-    problems.extend(automation_problems(root, &justfile, &recipes)?);
+    problems.extend(automation_problems(root, &justfile, &commands)?);
     let mut warnings = Vec::new();
     let mut prose_files = 0_usize;
     let mut rust_doc_surfaces = 0_usize;
@@ -132,7 +152,7 @@ pub(crate) fn run(root: &Path) -> Result<(), String> {
                 continue;
             }
         };
-        match check_document(root, relative, &contents, &recipes) {
+        match check_document(root, relative, &contents, &commands) {
             Checked::Empty => {}
             Checked::Prose(found) => {
                 prose_files += 1;
@@ -170,6 +190,56 @@ pub(crate) fn run(root: &Path) -> Result<(), String> {
         tree.manifests.len()
     );
     Ok(())
+}
+
+/// The commands that code in documents and automation may name.
+struct KnownCommands {
+    /// The `just` recipes.
+    recipes: BTreeSet<String>,
+    /// The subcommands of each comparison tool, by the `just` recipe that
+    /// runs it.
+    comparison: BTreeMap<&'static str, BTreeSet<String>>,
+}
+
+impl KnownCommands {
+    /// Reads the subcommands of the comparison tools from their Python
+    /// sources under `root`.
+    fn read(root: &Path, recipes: BTreeSet<String>) -> Result<Self, String> {
+        let mut comparison = BTreeMap::new();
+        for &(recipe, _, source) in COMPARISON_TOOLS {
+            let contents = fs::read_to_string(root.join(source))
+                .map_err(|error| format!("cannot read {source}: {error}"))?;
+            let subcommands = python_subcommands(&contents);
+            if subcommands.is_empty() {
+                return Err(format!(
+                    "{source} defines no subcommands for `just {recipe}`"
+                ));
+            }
+            comparison.insert(recipe, subcommands);
+        }
+        Ok(Self {
+            recipes,
+            comparison,
+        })
+    }
+}
+
+/// Returns the names that `commands.add_parser('NAME', ...)` calls add: the
+/// subcommands of a comparison tool.
+fn python_subcommands(source: &str) -> BTreeSet<String> {
+    const CALL: &str = "commands.add_parser(";
+    source
+        .match_indices(CALL)
+        .filter_map(|(index, _)| {
+            let rest = &source[index + CALL.len()..];
+            let quote = rest
+                .chars()
+                .next()
+                .filter(|first| matches!(first, '\'' | '"'))?;
+            let name = &rest[1..];
+            name.find(quote).map(|end| name[..end].to_owned())
+        })
+        .collect()
 }
 
 /// Formats a count with a noun that takes a plain `s` plural.
@@ -345,7 +415,7 @@ fn check_document(
     root: &Path,
     relative: &Path,
     contents: &str,
-    recipes: &BTreeSet<String>,
+    commands: &KnownCommands,
 ) -> Checked {
     let is_rust = relative.extension().is_some_and(|value| value == "rs");
     let is_markdown = relative.extension().is_some_and(|value| value == "md");
@@ -375,7 +445,7 @@ fn check_document(
     if is_markdown {
         messages.extend(link_problems(root, relative, contents));
         if !is_command_check_exempt(relative) {
-            messages.extend(command_problems(contents, recipes));
+            messages.extend(command_problems(contents, commands));
         }
     }
     let mut findings = Findings {
@@ -1319,26 +1389,33 @@ fn backtick_run(bytes: &[u8], start: usize) -> usize {
 }
 
 /// Validates `just`, `cargo xtask`, and Bazel xtask commands found in code.
-fn command_problems(contents: &str, recipes: &BTreeSet<String>) -> Vec<String> {
+fn command_problems(contents: &str, commands: &KnownCommands) -> Vec<String> {
     code_snippets(contents)
         .iter()
-        .flat_map(|snippet| snippet_command_problems(snippet, recipes))
+        .flat_map(|snippet| snippet_command_problems(snippet, commands))
         .collect()
 }
 
-/// Returns problems for `just` recipes and xtask commands named in one piece of
-/// shell code.
-fn snippet_command_problems(snippet: &str, recipes: &BTreeSet<String>) -> Vec<String> {
+/// Returns problems for `just` recipes, comparison subcommands and xtask
+/// commands named in one piece of shell code.
+fn snippet_command_problems(snippet: &str, commands: &KnownCommands) -> Vec<String> {
     let mut problems = Vec::new();
     let tokens = command_tokens(snippet);
     for (index, token) in tokens.iter().enumerate() {
         let rest = &tokens[index + 1..];
         match *token {
             "just" => {
-                if let Some(recipe) = rest.first().copied().filter(|word| is_literal(word))
-                    && !recipes.contains(recipe)
-                {
-                    problems.push(format!("names unknown just recipe `just {recipe}`"));
+                if let Some(recipe) = rest.first().copied().filter(|word| is_literal(word)) {
+                    if commands.recipes.contains(recipe) {
+                        problems.extend(comparison_problems(
+                            commands,
+                            recipe,
+                            &format!("just {recipe}"),
+                            &rest[1..],
+                        ));
+                    } else {
+                        problems.push(format!("names unknown just recipe `just {recipe}`"));
+                    }
                 }
             }
             "cargo" if rest.first() == Some(&"xtask") => {
@@ -1350,10 +1427,43 @@ fn snippet_command_problems(snippet: &str, recipes: &BTreeSet<String>) -> Vec<St
                     &rest[1..],
                 ));
             }
+            target if rest.first() == Some(&"--") => {
+                if let Some(&(recipe, _, _)) = COMPARISON_TOOLS
+                    .iter()
+                    .find(|(_, tool_target, _)| *tool_target == target)
+                {
+                    problems.extend(comparison_problems(
+                        commands,
+                        recipe,
+                        &format!("bazelisk run {target} --"),
+                        &rest[1..],
+                    ));
+                }
+            }
             _ => {}
         }
     }
     problems
+}
+
+/// Returns a problem when `arguments` start with a word that is not a
+/// subcommand of the comparison tool that `recipe` runs. Other recipes have
+/// no subcommands to check.
+fn comparison_problems(
+    commands: &KnownCommands,
+    recipe: &str,
+    prefix: &str,
+    arguments: &[&str],
+) -> Vec<String> {
+    let Some(subcommands) = commands.comparison.get(recipe) else {
+        return Vec::new();
+    };
+    match arguments.first().copied().filter(|word| is_literal(word)) {
+        Some(subcommand) if !subcommands.contains(subcommand) => vec![format!(
+            "names unknown {recipe} subcommand `{prefix} {subcommand}`"
+        )],
+        _ => Vec::new(),
+    }
 }
 
 /// Splits code into words, drops shell comments, and trims punctuation that
@@ -1442,7 +1552,7 @@ const FORBIDDEN_GO_COMMANDS: &[&str] = &["build", "env", "install", "run", "test
 fn automation_problems(
     root: &Path,
     justfile: &str,
-    recipes: &BTreeSet<String>,
+    commands: &KnownCommands,
 ) -> Result<Vec<String>, String> {
     let mut files = vec![("justfile".to_owned(), justfile.to_owned())];
     let mut paths = crate::tooling::workflow_files(root)?;
@@ -1456,7 +1566,7 @@ fn automation_problems(
     }
     let mut problems = Vec::new();
     for (path, contents) in &files {
-        let found = snippet_command_problems(contents, recipes)
+        let found = snippet_command_problems(contents, commands)
             .into_iter()
             .chain(go_tooling_problems(contents));
         problems.extend(found.map(|problem| format!("{path}: {problem}")));
@@ -1490,17 +1600,24 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        Checked, Findings, Recipe, automation_problems, check_document, command_problems,
-        go_tooling_problems, is_command_check_exempt, justfile_entries, justfile_recipes,
-        manifest_problems, snippet_command_problems, tracker_problems, walk,
+        Checked, Findings, KnownCommands, Recipe, automation_problems, check_document,
+        command_problems, go_tooling_problems, is_command_check_exempt, justfile_entries,
+        justfile_recipes, manifest_problems, python_subcommands, snippet_command_problems,
+        tracker_problems, walk,
     };
     use crate::tooling::ScopedTempDir;
 
-    fn recipes() -> BTreeSet<String> {
-        ["check", "docs-check", "test"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect()
+    fn names(names: &[&str]) -> BTreeSet<String> {
+        names.iter().copied().map(str::to_owned).collect()
+    }
+
+    fn commands() -> KnownCommands {
+        KnownCommands {
+            recipes: names(&["check", "compare", "docs-check", "test"]),
+            comparison: [("compare", names(&["run", "self-test"]))]
+                .into_iter()
+                .collect(),
+        }
     }
 
     fn problems(relative: &str, contents: &str) -> Vec<String> {
@@ -1525,7 +1642,7 @@ mod tests {
     }
 
     fn findings(root: &Path, relative: &str, contents: &str) -> Findings {
-        match check_document(root, Path::new(relative), contents, &recipes()) {
+        match check_document(root, Path::new(relative), contents, &commands()) {
             Checked::Empty => Findings::default(),
             Checked::Prose(found) | Checked::RustDocs(found) => found,
         }
@@ -1636,7 +1753,7 @@ mod tests {
     fn checks_style_phrases_in_rust_documentation() {
         let source = "//! Module docs.\nfn f() {} // robust\n/// A seamless helper.\n///\n/// ```\n/// let robust = 1;\n/// ```\nfn g() {}\n";
         assert_eq!(
-            check_document(Path::new("."), Path::new("src/lib.rs"), source, &recipes()),
+            check_document(Path::new("."), Path::new("src/lib.rs"), source, &commands()),
             Checked::RustDocs(Findings {
                 problems: vec!["src/lib.rs:3: uses disallowed phrase \"seamless\"".to_owned()],
                 warnings: Vec::new(),
@@ -1815,7 +1932,7 @@ mod tests {
     fn checks_rust_documentation_comments_only() {
         let source = "//! Module docs \u{2014} here.\nfn f() {} // blazing fast\n";
         assert_eq!(
-            check_document(Path::new("."), Path::new("src/lib.rs"), source, &recipes()),
+            check_document(Path::new("."), Path::new("src/lib.rs"), source, &commands()),
             Checked::RustDocs(Findings {
                 problems: vec!["src/lib.rs: contains an em dash".to_owned()],
                 warnings: Vec::new(),
@@ -1826,7 +1943,7 @@ mod tests {
                 Path::new("."),
                 Path::new("src/a.rs"),
                 "fn f() {}\n",
-                &recipes()
+                &commands()
             ),
             Checked::Empty
         );
@@ -2006,70 +2123,70 @@ mod tests {
 
     #[test]
     fn validates_just_commands_in_code_only() {
-        let recipes = recipes();
-        assert!(command_problems("Run `just check` and `just --list`.\n", &recipes).is_empty());
-        assert!(command_problems("Use `just <recipe>` or `just {name}`.\n", &recipes).is_empty());
+        let commands = commands();
+        assert!(command_problems("Run `just check` and `just --list`.\n", &commands).is_empty());
+        assert!(command_problems("Use `just <recipe>` or `just {name}`.\n", &commands).is_empty());
         assert!(
-            command_problems("This works just as before, just the same.\n", &recipes).is_empty()
+            command_problems("This works just as before, just the same.\n", &commands).is_empty()
         );
         assert_eq!(
-            command_problems("Run `just lint`.\n", &recipes),
+            command_problems("Run `just lint`.\n", &commands),
             ["names unknown just recipe `just lint`"]
         );
         assert_eq!(
             command_problems(
                 "```sh\njust test # just as before\njust lint\n```\n",
-                &recipes
+                &commands
             ),
             ["names unknown just recipe `just lint`"]
         );
-        assert!(command_problems("```rust\n// just lint\n```\n", &recipes).is_empty());
+        assert!(command_problems("```rust\n// just lint\n```\n", &commands).is_empty());
     }
 
     #[test]
     fn reads_inline_code_across_wrapped_lines() {
         let contents = "Run `bazelisk run\n//crates/xtask:xtask -- nope-check` now.\n";
         assert_eq!(
-            command_problems(contents, &recipes()),
+            command_problems(contents, &commands()),
             ["names unknown xtask command `bazelisk run //crates/xtask:xtask -- nope-check`"]
         );
     }
 
     #[test]
     fn validates_cargo_xtask_commands() {
-        let recipes = recipes();
-        assert!(command_problems("`cargo xtask docs-check`\n", &recipes).is_empty());
-        assert!(command_problems("`cargo xtask fuzz [ARGS]`\n", &recipes).is_empty());
+        let commands = commands();
+        assert!(command_problems("`cargo xtask docs-check`\n", &commands).is_empty());
+        assert!(command_problems("`cargo xtask fuzz [ARGS]`\n", &commands).is_empty());
         assert!(
             command_problems(
                 "`bazelisk run //crates/xtask:xtask -- pins check`\n",
-                &recipes
+                &commands
             )
             .is_empty()
         );
         assert_eq!(
-            command_problems("`cargo xtask nope-check`\n", &recipes),
+            command_problems("`cargo xtask nope-check`\n", &commands),
             ["names unknown xtask command `cargo xtask nope-check`"]
         );
         assert_eq!(
-            command_problems("`cargo xtask pins compare`\n", &recipes),
+            command_problems("`cargo xtask pins compare`\n", &commands),
             ["names unknown xtask pins target `cargo xtask pins compare`"]
         );
     }
 
     #[test]
     fn validates_generate_targets() {
-        let recipes = recipes();
+        let commands = commands();
         assert!(
             command_problems(
                 "`cargo xtask generate archive-fuzz-seeds OUTPUT --check`\n",
-                &recipes
+                &commands
             )
             .is_empty()
         );
-        assert!(command_problems("`cargo xtask generate <target>`\n", &recipes).is_empty());
+        assert!(command_problems("`cargo xtask generate <target>`\n", &commands).is_empty());
         assert_eq!(
-            command_problems("`cargo xtask generate nope-corpus`\n", &recipes),
+            command_problems("`cargo xtask generate nope-corpus`\n", &commands),
             ["names unknown xtask generate target `cargo xtask generate nope-corpus`"]
         );
     }
@@ -2171,10 +2288,10 @@ mod tests {
 
     #[test]
     fn automation_commands_and_go_tooling_are_checked() {
-        let recipes = recipes();
+        let commands = commands();
         let workflow = "      - run: cargo xtask nope-check\n      - run: just check\n";
         assert_eq!(
-            snippet_command_problems(workflow, &recipes),
+            snippet_command_problems(workflow, &commands),
             ["names unknown xtask command `cargo xtask nope-check`"]
         );
         assert!(go_tooling_problems("run: bazelisk test //:ci\n").is_empty());
@@ -2182,10 +2299,63 @@ mod tests {
         assert_eq!(go_tooling_problems("uses: actions/setup-go@v5\n").len(), 1);
         let root = crate::workspace_root().unwrap();
         let justfile = fs::read_to_string(root.join("justfile")).unwrap();
-        let recipes = justfile_recipes(&justfile);
+        let commands = KnownCommands::read(&root, justfile_recipes(&justfile)).unwrap();
         assert_eq!(
-            automation_problems(&root, &justfile, &recipes).unwrap(),
+            automation_problems(&root, &justfile, &commands).unwrap(),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn validates_comparison_subcommands() {
+        let commands = commands();
+        for contents in [
+            "Run `just compare run --out RUN`.\n",
+            "Run `just compare self-test` or `just compare --help`.\n",
+            "Run `bazelisk run //benchmarks/comparison/harness:compare -- run`.\n",
+            "```sh\njust compare <command>\n```\n",
+        ] {
+            assert!(
+                command_problems(contents, &commands).is_empty(),
+                "{contents}"
+            );
+        }
+        assert_eq!(
+            command_problems("Run `just compare scan --out RUN`.\n", &commands),
+            ["names unknown compare subcommand `just compare scan`"]
+        );
+        assert_eq!(
+            command_problems(
+                "```sh\nbazelisk run //benchmarks/comparison/harness:compare -- scan\n```\n",
+                &commands
+            ),
+            ["names unknown compare subcommand \
+                 `bazelisk run //benchmarks/comparison/harness:compare -- scan`"]
+        );
+    }
+
+    #[test]
+    fn reads_the_comparison_subcommands_from_the_python_tools() {
+        let source = "commands = parser.add_subparsers(dest='command')\n\
+                      run = commands.add_parser('run', help='measure')\n\
+                      commands.add_parser(\"self-test\")\n\
+                      run.add_argument('--mode', choices=('dir', 'git'))\n";
+        assert_eq!(python_subcommands(source), names(&["run", "self-test"]));
+
+        let root = crate::workspace_root().unwrap();
+        let commands = KnownCommands::read(&root, BTreeSet::new()).unwrap();
+        for (recipe, expected) in [
+            ("compare", &["report", "run", "score", "self-test"][..]),
+            (
+                "compare-quality",
+                &["credata", "generate", "self-test", "verify"],
+            ),
+            (
+                "compare-workloads",
+                &["fetch", "generate", "matrix", "self-test", "verify"],
+            ),
+        ] {
+            assert_eq!(commands.comparison[recipe], names(expected), "{recipe}");
+        }
     }
 }

@@ -1,7 +1,6 @@
 //! Cases for the connection, YAML and credential-context rules, with the
-//! cases in support/coverage_cases/special_coverage.rs.
+//! cases in `support/coverage_cases/special_coverage.rs`.
 #![forbid(unsafe_code)]
-#![allow(missing_docs)]
 
 use std::sync::OnceLock;
 
