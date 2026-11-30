@@ -5792,7 +5792,7 @@
           "Rust target self-contained crtbegin/crtend objects",
           "Rust target self-contained libunwind.a"
         ],
-        "text": "Rust self-contained musl CRT begin objects and libunwind.a come from the LLVM revision pinned by Rust 1.97.1. Native musl linker maps at candidate d5f62ac2fbeb9e91dc46e99bf509a7d1d93b11f5 take the five unwind members UnwindLevel1, UnwindLevel1-gcc-ext, UnwindRegistersSave, UnwindRegistersRestore and libunwind from that libunwind.a. Both source license files retain the LLVM exception and historical terms."
+        "text": "Rust self-contained musl CRT begin objects and libunwind.a come from the LLVM revision pinned by Rust 1.97.1. The musl linker maps of the release configuration at candidate 970e85ef5cc8419f153123f5bc93ccb6aeb03a97 take the five unwind members UnwindLevel1, UnwindLevel1-gcc-ext, UnwindRegistersSave, UnwindRegistersRestore and libunwind from that libunwind.a. Both source license files retain the LLVM exception and historical terms."
       },
       "disposition": "embedded-runtime",
       "documents": [
@@ -6007,9 +6007,9 @@
     {
       "evidence": {
         "observed": "Mach-O load commands import /usr/lib/libiconv.2.dylib, /usr/lib/libSystem.B.dylib, /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation and /usr/lib/libc++.1.dylib. The optimized Rustc action of the release configuration passes the hermetic LLVM 23.1.2 libclang_rt.builtins.static.a as a link argument. Rust distribution and compiler-builtins notices cover the Rust runtime. Import observations do not imply absence of static runtime code.",
-        "reference_binary_sha256": "d15e2efb1270fcd7a1ffdb0309fafb059e841a11d685c258387ab011f071a7f6",
-        "reference_candidate": "d5f62ac2fbeb9e91dc46e99bf509a7d1d93b11f5",
-        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.95.0: a release-configuration build and an aquery of its Rustc action on a macOS arm64 host.",
+        "reference_binary_sha256": "14175f08266706fc33bc99948b914f6966c588e45c1acb51f12b15426947cfdb",
+        "reference_candidate": "970e85ef5cc8419f153123f5bc93ccb6aeb03a97",
+        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.97.1: a release-configuration build and an aquery of its Rustc action on a macOS arm64 host.",
         "scope": "Finite selected runtime input coverage. This is not native release qualification or a blanket license-compliance determination."
       },
       "status": "complete",
@@ -6036,11 +6036,11 @@
     },
     {
       "evidence": {
-        "observed": "The linker map identifies the glibc startup object Scrt1.o, the LLVM compiler runtime object crtbeginS.o, the libc_nonshared.a members elf-init-2.31, stat64, fstat64 and lstat64, and unwind members of the hermetic LLVM 23.1.2 libunwind.a. The dynamic dependencies are libpthread.so.0, libm.so.6, libdl.so.2 and libc.so.6. The native AArch64 relink baseline built from the corresponding source has the same digest.",
-        "reference_binary_sha256": "d58e535afca4bc24ef24d9b8d5536ef7e046f55587c14aa44ef9b5cd0dcc5129",
-        "reference_candidate": "d5f62ac2fbeb9e91dc46e99bf509a7d1d93b11f5",
-        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.95.0: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
-        "reference_link_map_sha256": "97262dab3036c18dfb621b7eeecf251b3ac0c884c607fab2dafa0b9047589f5f",
+        "observed": "The linker map identifies the glibc startup object Scrt1.o, the LLVM compiler runtime object crtbeginS.o, the libc_nonshared.a members elf-init-2.31, stat64, fstat64 and lstat64, and unwind members of the hermetic LLVM 23.1.2 libunwind.a. The dynamic dependencies are libpthread.so.0, libm.so.6, libdl.so.2 and libc.so.6.",
+        "reference_binary_sha256": "cc3b0dbc9a8e1c7b4e7e1728881112850f6fd4fad07defc8ae4efb1e207b8ecb",
+        "reference_candidate": "970e85ef5cc8419f153123f5bc93ccb6aeb03a97",
+        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.97.1: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
+        "reference_link_map_sha256": "42abe6780a51316fe834884661c80923a94bb83f4204dd1e7b1b8fb5bca88dc6",
         "scope": "Finite selected runtime input coverage. This is not native release qualification or a blanket license-compliance determination.",
         "source_terms": "Individual GNU source linking exceptions are retained only where present. The aarch64 startup source and csu/init.c do not contain the x86_64 startup exception."
       },
@@ -6049,18 +6049,18 @@
     },
     {
       "evidence": {
-        "observed": "The linker map identifies Rust target self-contained libc.a and crt1.o, crti.o, crtbegin.o and crtn.o, and the five unwind members UnwindLevel1, UnwindLevel1-gcc-ext, UnwindRegistersSave, UnwindRegistersRestore and libunwind from Rust's self-contained libunwind.a. No member of a hermetic LLVM runtime archive is linked. Rust bootstrap/source identifies musl 1.2.5 and Rust LLVM 22.1.2 for these objects. The binary is a static executable with no PT_INTERP and no DT_NEEDED.",
-        "reference_binary_sha256": "641601f657ba28cecbf22535988cf647b20798a1ddfb4aab89cb51fc21c1098e",
-        "reference_candidate": "d5f62ac2fbeb9e91dc46e99bf509a7d1d93b11f5",
-        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.95.0: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
-        "reference_link_map_sha256": "6d73c2ad6f697fd81ac6412dd45f1b66bb4b0bfe6fbfa9dcecfad3913a447d94",
+        "observed": "The linker map identifies Rust target self-contained libc.a and crt1.o, crti.o, crtbegin.o and crtn.o, and the five unwind members UnwindLevel1, UnwindLevel1-gcc-ext, UnwindRegistersSave, UnwindRegistersRestore and libunwind from Rust's self-contained libunwind.a. No member of a hermetic LLVM runtime archive is linked. Rust bootstrap/source identifies musl 1.2.5 and Rust LLVM 22.1.6 for these objects. The binary is a static executable with no PT_INTERP and no DT_NEEDED.",
+        "reference_binary_sha256": "a06f5b75637bc9418d9abf566e662798a11b0026a8d6c995fca80b8019506f10",
+        "reference_candidate": "970e85ef5cc8419f153123f5bc93ccb6aeb03a97",
+        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.97.1: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
+        "reference_link_map_sha256": "4d98009814f28400a8bee8c3b8b7c2a59104d05661760b96c85ff7ee7999583f",
         "runtime_input_sha256": {
           "Rust self-contained/crt1.o": "2c8595cff75b182ad59c0278d5f81bed2cf1e51b5bf9324db52142c89dd6479f",
           "Rust self-contained/crtbegin.o": "522c4ac7628b80df407f1873be18b6b9b398db5be7f9f5586835cdfd189f6a9e",
           "Rust self-contained/crti.o": "b49a67e2e36eed4836023fc26ff9da617e2020a2317aadfeb7971e4cbe612bf7",
           "Rust self-contained/crtn.o": "b2f52a98df83f38814f34f7477aeb629d5e1fb1c1379ef2739cad91ab9ab8734",
           "Rust self-contained/libc.a": "b03473b6f1efb72f700f561b4407a88885b37e0edb5cdb2a64de0df5499e813f",
-          "Rust self-contained/libunwind.a": "ac598cab8db9dfdd190ac79575e4b5a1b992c2b24a01eea595bf9080762382a6"
+          "Rust self-contained/libunwind.a": "06977ce3e033cf2c06fcbac9b25b7c9213c7b4aa09f2a4d4b4427fb809b9f203"
         },
         "scope": "Finite selected runtime input coverage. This is not native release qualification or a blanket license-compliance determination."
       },
@@ -6070,9 +6070,9 @@
     {
       "evidence": {
         "observed": "Mach-O load commands import /usr/lib/libSystem.B.dylib, /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation and /usr/lib/libc++.1.dylib. The optimized Rustc action of the release configuration passes the hermetic LLVM 23.1.2 libclang_rt.builtins.static.a as a link argument. Rust distribution and compiler-builtins notices cover the Rust runtime. Import observations do not imply absence of static runtime code.",
-        "reference_binary_sha256": "4a8b8e55f804b7a0b859ed2779a5d896564a30be98abfce7389684fcfc5e3cd9",
-        "reference_candidate": "d5f62ac2fbeb9e91dc46e99bf509a7d1d93b11f5",
-        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.95.0: a release-configuration build and an aquery of its Rustc action on a macOS arm64 host.",
+        "reference_binary_sha256": "88ba2bd4d5c4242f7b6265103aad84e9579dc1755b953d8089a708fef3adc895",
+        "reference_candidate": "970e85ef5cc8419f153123f5bc93ccb6aeb03a97",
+        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.97.1: a release-configuration build and an aquery of its Rustc action on a macOS arm64 host.",
         "scope": "Finite selected runtime input coverage. This is not native release qualification or a blanket license-compliance determination."
       },
       "status": "complete",
@@ -6100,10 +6100,10 @@
     {
       "evidence": {
         "observed": "The linker map identifies the glibc startup object Scrt1.o, the LLVM compiler runtime object crtbeginS.o, the libc_nonshared.a members elf-init-2.31, stat64, fstat64 and lstat64, and unwind members of the hermetic LLVM 23.1.2 libunwind.a. The dynamic dependencies are librt.so.1, libpthread.so.0, libm.so.6, libdl.so.2 and libc.so.6.",
-        "reference_binary_sha256": "a864176aa937c1cec8ddcf64b5fa25eb869af5fd16be9d6d61998d35a108c65a",
-        "reference_candidate": "d5f62ac2fbeb9e91dc46e99bf509a7d1d93b11f5",
-        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.95.0: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
-        "reference_link_map_sha256": "3babe2b8ec66a992adfbf5abc62aa617c223d6b7fa57931088b37f457af56eb1",
+        "reference_binary_sha256": "1929917efa203627ac07973069183611082a46a5520d84abf6e1669e8446577e",
+        "reference_candidate": "970e85ef5cc8419f153123f5bc93ccb6aeb03a97",
+        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.97.1: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
+        "reference_link_map_sha256": "df462f8add82a06bbb60ffb27aa3f23e1a9acb0a1731be38750e965af784d83d",
         "scope": "Finite selected runtime input coverage. This is not native release qualification or a blanket license-compliance determination.",
         "source_terms": "Individual GNU source linking exceptions are retained only where present. The aarch64 startup source and csu/init.c do not contain the x86_64 startup exception."
       },
@@ -6112,11 +6112,11 @@
     },
     {
       "evidence": {
-        "observed": "The linker map identifies Rust target self-contained libc.a and rcrt1.o, crti.o, crtbeginS.o and crtn.o, and the five unwind members UnwindLevel1, UnwindLevel1-gcc-ext, UnwindRegistersSave, UnwindRegistersRestore and libunwind from Rust's self-contained libunwind.a. No member of a hermetic LLVM runtime archive is linked. Rust bootstrap/source identifies musl 1.2.5 and Rust LLVM 22.1.2 for these objects. The binary is a static PIE with no PT_INTERP and no DT_NEEDED.",
-        "reference_binary_sha256": "f6e71df01d056ce95932f7286653cfd3329a07ad0a33f533e7b0c639c3c06a73",
-        "reference_candidate": "d5f62ac2fbeb9e91dc46e99bf509a7d1d93b11f5",
-        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.95.0: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
-        "reference_link_map_sha256": "4729f7b3adf5ce34c6ce1f321889ec78ec10e82e76d70f90953344cf3f49fece",
+        "observed": "The linker map identifies Rust target self-contained libc.a and rcrt1.o, crti.o, crtbeginS.o and crtn.o, and the five unwind members UnwindLevel1, UnwindLevel1-gcc-ext, UnwindRegistersSave, UnwindRegistersRestore and libunwind from Rust's self-contained libunwind.a. No member of a hermetic LLVM runtime archive is linked. Rust bootstrap/source identifies musl 1.2.5 and Rust LLVM 22.1.6 for these objects. The binary is a static PIE with no PT_INTERP and no DT_NEEDED.",
+        "reference_binary_sha256": "baa2289ff4d91a4fb9de520d54a1df1cce415271dec20a7ca0d4cdcecbec9e20",
+        "reference_candidate": "970e85ef5cc8419f153123f5bc93ccb6aeb03a97",
+        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.97.1: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
+        "reference_link_map_sha256": "1d5850ab4afe186a5a4f2a7117e0940cec883329d21acd2979ea271688ee00bc",
         "runtime_input_sha256": {
           "Rust self-contained/crtbeginS.o": "297960e338581a38bbfcbee45169a847bcdc5527ccaf68abe95b72b3b0856bed",
           "Rust self-contained/crti.o": "5343749d306ea3578a4ae5c796be362100273f3314cec283be621bbe4a8ec720",
