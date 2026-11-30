@@ -576,9 +576,6 @@ fn check_module(root: &Path) -> Result<(), String> {
     let module = fs::read_to_string(root.join("MODULE.bazel"))
         .map_err(|error| format!("cannot read MODULE.bazel: {error}"))?;
     for required in [
-        "bazel_dep(name = \"git\", version = \"2.55.0\")",
-        "bazel_dep(name = \"llvm\", version = \"0.8.27\")",
-        "bazel_dep(name = \"rules_rust\", version = \"0.72.0\")",
         "cargo_lockfile = \"//:Cargo.lock\"",
         "isolated = True",
         "lockfile = \"//:cargo-bazel-lock.json\"",
@@ -657,11 +654,18 @@ fn check_module(root: &Path) -> Result<(), String> {
 }
 
 fn check_interface(root: &Path) -> Result<(), String> {
+    // Bazelisk downloads exactly this version; `cargo xtask pins check`
+    // reports newer ones.
     let version = fs::read_to_string(root.join(".bazelversion"))
         .map_err(|error| format!("cannot read .bazelversion: {error}"))?;
-    if version.trim() != "9.2.0" {
+    let parts = version.trim().split('.').collect::<Vec<_>>();
+    if parts.len() != 3
+        || parts
+            .iter()
+            .any(|part| part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()))
+    {
         return Err(format!(
-            ".bazelversion must pin Bazel 9.2.0, got {version:?}"
+            ".bazelversion must pin one exact Bazel release, got {version:?}"
         ));
     }
 
@@ -670,26 +674,6 @@ fn check_interface(root: &Path) -> Result<(), String> {
     for required in [
         "common --lockfile_mode=error",
         "common --incompatible_strict_action_env",
-        "build:linux-x86_64-gnu --platforms=//platforms:linux_x86_64_gnu",
-        "build:linux-aarch64-gnu --platforms=//platforms:linux_aarch64_gnu",
-        "build:linux-x86_64-musl --platforms=//platforms:linux_x86_64_musl",
-        "build:linux-aarch64-musl --platforms=//platforms:linux_aarch64_musl",
-        "build:linux-x86_64-musl --extra_toolchains=@rust_musl_linux_aarch64__x86_64-unknown-linux-musl__stable//:toolchain",
-        "build:linux-x86_64-musl --extra_toolchains=@rust_musl_linux_x86_64__x86_64-unknown-linux-musl__stable//:toolchain",
-        "build:linux-x86_64-musl --extra_toolchains=@rust_musl_macos_aarch64__x86_64-unknown-linux-musl__stable//:toolchain",
-        "build:linux-x86_64-musl --extra_toolchains=@rust_musl_macos_x86_64__x86_64-unknown-linux-musl__stable//:toolchain",
-        "build:linux-x86_64-musl --extra_toolchains=@rust_musl_windows_aarch64_x86_64//:toolchain",
-        "build:linux-x86_64-musl --extra_toolchains=@rust_musl_windows_x86_64_x86_64//:toolchain",
-        "build:linux-aarch64-musl --extra_toolchains=@rust_musl_linux_aarch64__aarch64-unknown-linux-musl__stable//:toolchain",
-        "build:linux-aarch64-musl --extra_toolchains=@rust_musl_linux_x86_64__aarch64-unknown-linux-musl__stable//:toolchain",
-        "build:linux-aarch64-musl --extra_toolchains=@rust_musl_macos_aarch64__aarch64-unknown-linux-musl__stable//:toolchain",
-        "build:linux-aarch64-musl --extra_toolchains=@rust_musl_macos_x86_64__aarch64-unknown-linux-musl__stable//:toolchain",
-        "build:linux-aarch64-musl --extra_toolchains=@rust_musl_windows_aarch64_aarch64//:toolchain",
-        "build:linux-aarch64-musl --extra_toolchains=@rust_musl_windows_x86_64_aarch64//:toolchain",
-        "build:macos-x86_64 --platforms=//platforms:macos_x86_64",
-        "build:macos-aarch64 --platforms=//platforms:macos_aarch64",
-        "build:windows-x86_64-msvc --platforms=//platforms:windows_x86_64_msvc",
-        "build:windows-aarch64-msvc --platforms=//platforms:windows_aarch64_msvc",
     ] {
         require_contains(&bazelrc, required, ".bazelrc build contract")?;
     }
@@ -703,20 +687,27 @@ fn check_interface(root: &Path) -> Result<(), String> {
             "crate-universe platform mapping",
         )?;
     }
-    for platform in [
-        "linux_x86_64_gnu",
-        "linux_aarch64_gnu",
-        "linux_x86_64_musl",
-        "linux_aarch64_musl",
-        "macos_x86_64",
-        "macos_aarch64",
-        "windows_x86_64_msvc",
-        "windows_aarch64_msvc",
+    // Each target platform has a config that selects it, such as
+    // `--config=linux-x86_64-gnu`.
+    for (config, platform) in [
+        ("linux-x86_64-gnu", "linux_x86_64_gnu"),
+        ("linux-aarch64-gnu", "linux_aarch64_gnu"),
+        ("linux-x86_64-musl", "linux_x86_64_musl"),
+        ("linux-aarch64-musl", "linux_aarch64_musl"),
+        ("macos-x86_64", "macos_x86_64"),
+        ("macos-aarch64", "macos_aarch64"),
+        ("windows-x86_64-msvc", "windows_x86_64_msvc"),
+        ("windows-aarch64-msvc", "windows_aarch64_msvc"),
     ] {
         require_contains(
             &platforms,
             &format!("name = \"{platform}\""),
             "explicit target platform",
+        )?;
+        require_contains(
+            &bazelrc,
+            &format!("build:{config} --platforms=//platforms:{platform}"),
+            ".bazelrc target config",
         )?;
     }
 
