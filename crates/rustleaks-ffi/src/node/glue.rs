@@ -868,6 +868,8 @@ impl Task for ScanTask {
     fn execute(&mut self) {
         #[cfg(feature = "node-test-hooks")]
         hooks::fire(hooks::SCAN_EXECUTE);
+        #[cfg(feature = "node-test-hooks")]
+        hooks::hold(hooks::SCAN_EXECUTE);
         let Some(scan) = self.scan.take() else {
             self.outcome = Some(Err(FfiError::panic()));
             return;
@@ -875,10 +877,14 @@ impl Task for ScanTask {
         let result = scan.run();
         #[cfg(feature = "node-test-hooks")]
         hooks::fire(hooks::SCAN_PACK);
+        #[cfg(feature = "node-test-hooks")]
+        hooks::hold(hooks::SCAN_PACK);
         let packed = pack::pack(result.findings(), &result.status(), self.max_result_bytes);
         // The outcome is freed here, on the pool thread.
         drop(result);
         self.outcome = Some(packed);
+        #[cfg(feature = "node-test-hooks")]
+        hooks::note_scan();
     }
 
     fn panicked(&mut self) {
@@ -1229,6 +1235,14 @@ fn register(env: Env<'_>, exports: napi_value) -> Outcome<napi_value> {
         method("testPanic\0", Some(hooks::test_panic)),
         #[cfg(feature = "node-test-hooks")]
         method("testCopiedBytes\0", Some(hooks::test_copied_bytes)),
+        #[cfg(feature = "node-test-hooks")]
+        method("testHold\0", Some(hooks::test_hold)),
+        #[cfg(feature = "node-test-hooks")]
+        method("testHeld\0", Some(hooks::test_held)),
+        #[cfg(feature = "node-test-hooks")]
+        method("testRelease\0", Some(hooks::test_release)),
+        #[cfg(feature = "node-test-hooks")]
+        method("testNoteScans\0", Some(hooks::test_note_scans)),
         constant("version\0", env.text(VERSION)?),
         constant("nativeAbi\0", env.double(f64::from(NATIVE_ABI))?),
         constant(
@@ -1290,14 +1304,17 @@ pub unsafe extern "C" fn napi_register_module_v1(env: napi_env, exports: napi_va
     .unwrap_or(ptr::null_mut())
 }
 
-/// Test hooks that make a callback panic, and a count of the bytes copied
-/// out of JavaScript values. They exist only in the test addon, which the
-/// `node-test-hooks` feature builds; the shipped addon has no `testPanic`
-/// or `testCopiedBytes` function and none of these checks.
+/// Test hooks that make a callback panic, hold scans on their pool threads,
+/// note finished scans, and count the bytes copied out of JavaScript
+/// values. They exist only in the test addon, which the `node-test-hooks`
+/// feature builds; the shipped addon has none of the `test*` functions and
+/// none of these checks.
 #[cfg(feature = "node-test-hooks")]
 mod hooks {
     use std::cell::Cell;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::io::Write as _;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::{Condvar, Mutex, PoisonError};
 
     use super::{Outcome, sync_entry};
     use crate::node::sys::{napi_callback_info, napi_env, napi_value};
@@ -1349,6 +1366,104 @@ mod hooks {
                 reason = "tests copy far less than 2^53 bytes"
             )]
             env.double(COPIED.with(Cell::get) as f64)
+        })
+    }
+
+    /// The hold point and the scans that wait there. `releases` counts
+    /// `testRelease()` calls, so that a waiting scan sees its release.
+    struct Gate {
+        point: u32,
+        held: u32,
+        releases: u64,
+    }
+
+    static GATE: Mutex<Gate> = Mutex::new(Gate {
+        point: OFF,
+        held: 0,
+        releases: 0,
+    });
+    static RELEASED: Condvar = Condvar::new();
+
+    /// Waits on this pool thread while `point` is the hold point, until
+    /// `testRelease()`.
+    pub(super) fn hold(point: u32) {
+        let mut gate = GATE.lock().unwrap_or_else(PoisonError::into_inner);
+        if gate.point != point {
+            return;
+        }
+        let releases = gate.releases;
+        gate.held += 1;
+        while gate.releases == releases {
+            gate = RELEASED.wait(gate).unwrap_or_else(PoisonError::into_inner);
+        }
+        gate.held -= 1;
+    }
+
+    /// Whether each finished scan writes a line to standard error.
+    static NOTE_SCANS: AtomicBool = AtomicBool::new(false);
+
+    /// Writes `rustleaks test hook: scan finished` to standard error when
+    /// `testNoteScans(1)` armed it.
+    pub(super) fn note_scan() {
+        if NOTE_SCANS.load(Ordering::Acquire) {
+            let _ = writeln!(std::io::stderr(), "rustleaks test hook: scan finished");
+        }
+    }
+
+    /// `testHold(point)`: makes every scan wait at `SCAN_EXECUTE` (before
+    /// the scan) or `SCAN_PACK` (after it) until `testRelease()`, or with 0
+    /// holds no further scan.
+    pub(super) unsafe extern "C" fn test_hold(
+        env: napi_env,
+        info: napi_callback_info,
+    ) -> napi_value {
+        sync_entry::<1>(env, info, |env, [point]| -> Outcome<napi_value> {
+            let point = env.number(point)?;
+            let point = [OFF, SCAN_EXECUTE, SCAN_PACK]
+                .into_iter()
+                .find(|known| f64::from(*known) == point)
+                .ok_or_else(|| super::Failure::invalid("unknown test hold point"))?;
+            GATE.lock().unwrap_or_else(PoisonError::into_inner).point = point;
+            env.undefined()
+        })
+    }
+
+    /// `testHeld()`: the number of scans that wait at the hold point.
+    pub(super) unsafe extern "C" fn test_held(
+        env: napi_env,
+        info: napi_callback_info,
+    ) -> napi_value {
+        sync_entry::<0>(env, info, |env, []| -> Outcome<napi_value> {
+            let held = GATE.lock().unwrap_or_else(PoisonError::into_inner).held;
+            env.double(f64::from(held))
+        })
+    }
+
+    /// `testRelease()`: lets every waiting scan go on and holds no further
+    /// scan.
+    pub(super) unsafe extern "C" fn test_release(
+        env: napi_env,
+        info: napi_callback_info,
+    ) -> napi_value {
+        sync_entry::<0>(env, info, |env, []| -> Outcome<napi_value> {
+            let mut gate = GATE.lock().unwrap_or_else(PoisonError::into_inner);
+            gate.point = OFF;
+            gate.releases += 1;
+            RELEASED.notify_all();
+            drop(gate);
+            env.undefined()
+        })
+    }
+
+    /// `testNoteScans(on)`: 1 makes each finished scan write a line to
+    /// standard error, 0 stops it.
+    pub(super) unsafe extern "C" fn test_note_scans(
+        env: napi_env,
+        info: napi_callback_info,
+    ) -> napi_value {
+        sync_entry::<1>(env, info, |env, [on]| -> Outcome<napi_value> {
+            NOTE_SCANS.store(env.number(on)? != 0.0, Ordering::Release);
+            env.undefined()
         })
     }
 
