@@ -450,7 +450,7 @@ pub(super) fn executable(name: &str) -> Result<PathBuf> {
     // `bazel run` sets neither runfiles variable, so the resolver also tries
     // the runfiles folder and manifest that Bazel writes beside the
     // executable.
-    runfiles::resolve_runfile(Path::new(&runfile), GitFallback::WindowsPath)
+    runfiles::resolve_runfile(Path::new(&runfile), GitFallback::WindowsCanonicalPath)
         .map_err(|error| format!("cannot resolve {name}: {error}").into())
 }
 

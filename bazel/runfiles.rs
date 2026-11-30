@@ -14,9 +14,12 @@ pub enum GitFallback {
     None,
     /// The path `git`, which starting a process looks up on `PATH`.
     CommandName,
+    /// On Windows, the first `git.exe` on `PATH`, as `PATH` gives it.
+    /// Nothing on other systems.
+    WindowsPath,
     /// On Windows, the first `git.exe` on `PATH`, canonicalized. Nothing on
     /// other systems.
-    WindowsPath,
+    WindowsCanonicalPath,
 }
 
 /// The file for the runfile path `runfile`, as `$(rlocationpath ...)` gives
@@ -77,18 +80,22 @@ pub fn resolve_runfile(runfile: &Path, git: GitFallback) -> Result<PathBuf, Stri
     if runfile == Path::new("git") {
         match git {
             GitFallback::CommandName => return Ok(runfile.to_path_buf()),
-            GitFallback::WindowsPath if cfg!(windows) => {
+            GitFallback::WindowsPath | GitFallback::WindowsCanonicalPath if cfg!(windows) => {
                 let path = std::env::var_os("PATH").unwrap_or_default();
                 for parent in std::env::split_paths(&path) {
                     let candidate = parent.join("git.exe");
-                    if candidate.is_file() {
-                        return fs::canonicalize(&candidate).map_err(|error| {
-                            format!("cannot resolve {}: {error}", candidate.display())
-                        });
+                    if !candidate.is_file() {
+                        continue;
                     }
+                    if git == GitFallback::WindowsPath {
+                        return Ok(candidate);
+                    }
+                    return fs::canonicalize(&candidate).map_err(|error| {
+                        format!("cannot resolve {}: {error}", candidate.display())
+                    });
                 }
             }
-            GitFallback::WindowsPath | GitFallback::None => {}
+            GitFallback::WindowsPath | GitFallback::WindowsCanonicalPath | GitFallback::None => {}
         }
     }
     Err(format!("cannot resolve runfile {}", runfile.display()))

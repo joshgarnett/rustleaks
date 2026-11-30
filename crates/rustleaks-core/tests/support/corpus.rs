@@ -1,6 +1,8 @@
 //! Shared helpers for the tests that read the corpora under `testdata/`. The
-//! core corpus tests include this file, and so do the source and report
-//! corpus tests of `rustleaks-sources` and `rustleaks-report`.
+//! core corpus tests include this file, and so do the Git and source corpus
+//! tests of `rustleaks-sources`. The report corpus test of
+//! `rustleaks-report` keeps its own small helpers, because this file needs
+//! serde, which that crate does not have as a dev-dependency.
 //!
 //! `CanonicalFinding` is the finding record that the corpora store. Its
 //! coordinates are `i64` because some composite-corpus records hold negative
