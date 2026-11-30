@@ -1399,15 +1399,30 @@ fn validate_secret_scanning(source: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Checks that Dependabot updates the crates of the workspace and of every
+/// fuzz workspace, the Rust toolchain and the actions, each in groups.
 fn validate_dependabot(source: &str) -> Result<(), String> {
-    for ecosystem in ["cargo", "rust-toolchain", "bazel", "github-actions"] {
+    for ecosystem in ["cargo", "rust-toolchain", "github-actions"] {
         if !source.contains(&format!("package-ecosystem: {ecosystem}")) {
             return Err(format!("Dependabot omits {ecosystem}"));
         }
     }
-    for group in ["rust-dependencies", "rust-security-fixes", "github-actions"] {
-        if !source.contains(&format!("{group}:")) {
+    for group in [
+        "rust-dependencies",
+        "rust-security-fixes",
+        "fuzz-rust-dependencies",
+        "fuzz-rust-security-fixes",
+        "github-actions",
+    ] {
+        if !source.contains(&format!("      {group}:\n")) {
             return Err(format!("Dependabot omits grouped updates for {group}"));
+        }
+    }
+    for workspace in crate::fuzzing::workspaces() {
+        if !source.contains(&format!("      - /crates/{workspace}/fuzz\n")) {
+            return Err(format!(
+                "Dependabot omits the lockfile of the fuzz workspace of {workspace}"
+            ));
         }
     }
     Ok(())
@@ -2115,6 +2130,16 @@ mod tests {
             let config = format!("{config}  - \"{path}\"\n");
             assert!(super::validate_secret_scanning(&config).is_err(), "{path}");
         }
+    }
+
+    #[test]
+    fn dependabot_covers_every_lockfile() {
+        let root = crate::workspace_root().unwrap();
+        let config = std::fs::read_to_string(root.join(".github/dependabot.yml")).unwrap();
+        super::validate_dependabot(&config).unwrap();
+        let fewer = config.replacen("      - /crates/rustleaks-ffi/fuzz\n", "", 1);
+        let error = super::validate_dependabot(&fewer).unwrap_err();
+        assert!(error.contains("rustleaks-ffi"), "{error}");
     }
 
     #[test]

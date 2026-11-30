@@ -58,7 +58,7 @@ holds the pin. It reads only repository files.
 
 | Family | Pinned in | Update signal |
 | --- | --- | --- |
-| Bazel modules, Rust toolchain | `MODULE.bazel`, `rust-toolchain.toml` | Dependabot and `pins check`. Rust 1.97.1 also sets the MSRV, Rust 1.97, so it stays on purpose |
+| Bazel modules, Rust toolchain | `MODULE.bazel`, `rust-toolchain.toml` | `pins check`, and Dependabot for the Rust toolchain. Dependabot's Bazel updater cannot evaluate the crate-universe extension, so it has no Bazel entry. Rust 1.97.1 also sets the MSRV, Rust 1.97, so it stays on purpose |
 | Bazel, Bazelisk, Cargo tools | `.bazelversion`, the setup action, workflows | `pins check` |
 | Node 24 and 26, with their Node-API headers | `MODULE.bazel` | `pins check`, which fails on a newer security release of a pinned line |
 | Go SDK | `MODULE.bazel` | `pins check`, which fails on a newer patch of the pinned line or when the line is no longer supported |
