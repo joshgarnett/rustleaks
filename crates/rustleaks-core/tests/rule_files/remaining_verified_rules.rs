@@ -1,5 +1,5 @@
 //! Cases for the Mapbox, Vercel and Bitwarden rules, with the cases in
-//! support/coverage_cases/remaining_verified_rules.rs.
+//! `support/coverage_cases/remaining_verified_rules.rs`.
 #![forbid(unsafe_code)]
 #![allow(missing_docs)]
 

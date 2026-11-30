@@ -314,7 +314,10 @@ mod byte_entropy {
                 .scan_fragment(&Fragment::new(input(&secret)), &ScanOptions::default());
             assert!(scan.is_complete());
             assert_eq!(scan.findings().len(), 1);
-            #[allow(clippy::cast_possible_truncation)] // The thresholds are small exact values.
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "the thresholds are small exact values"
+            )]
             let expected = threshold as f32;
             assert_eq!(scan.findings()[0].entropy().to_bits(), expected.to_bits());
             // This also checks the comparator cannot be bypassed through Engine.
@@ -540,10 +543,10 @@ mod byte_entropy {
                 assert_eq!(left.findings(), right.findings());
             }
         }
-        let loader = ConfigLoader::new();
-        let loaded = loader
+        let config_loader = ConfigLoader::new();
+        let loaded = config_loader
             .compile(
-                loader
+                config_loader
                     .parse_toml(rustleaks_core::config::DEFAULT_CONFIG, None)
                     .unwrap(),
             )

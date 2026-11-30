@@ -2,7 +2,7 @@
 //!
 //! A GNU executable must be a dynamic PIE: ELF type `ET_DYN` with a program
 //! interpreter. A musl executable must be static: no interpreter and no
-//! needed shared library. The x86_64 musl executable must also be a static
+//! needed shared library. The `x86_64` musl executable must also be a static
 //! PIE (`ET_DYN`). Rust's `aarch64-unknown-linux-musl` target links a static
 //! executable that is not position independent, so that target may be
 //! `ET_EXEC`. The toolchain decides all of this at link time, so a toolchain
@@ -304,8 +304,8 @@ mod tests {
         bytes[5] = 1;
         bytes[16..18].copy_from_slice(&kind.to_le_bytes());
         bytes[32..40].copy_from_slice(&64_u64.to_le_bytes());
-        bytes[54..56].copy_from_slice(&(PROGRAM_HEADER_SIZE as u16).to_le_bytes());
-        bytes[56..58].copy_from_slice(&(headers.len() as u16).to_le_bytes());
+        bytes[54..56].copy_from_slice(&u16::try_from(PROGRAM_HEADER_SIZE).unwrap().to_le_bytes());
+        bytes[56..58].copy_from_slice(&u16::try_from(headers.len()).unwrap().to_le_bytes());
         for (kind, offset, size) in headers {
             let mut header = [0; PROGRAM_HEADER_SIZE];
             header[..4].copy_from_slice(&kind.to_le_bytes());

@@ -138,14 +138,14 @@ fn homebrew_formula<'a>(version: &str, hash: impl Fn(&str) -> &'a str) -> String
     );
     let mut previous_os = "";
     for (os, cpu, target) in HOMEBREW_TARGETS {
-        if *os != previous_os {
+        if *os == previous_os {
+            formula.push('\n');
+        } else {
             if !previous_os.is_empty() {
                 formula.push_str("  end\n");
             }
             write!(formula, "\n  {os} do\n").expect("writing to a String cannot fail");
             previous_os = os;
-        } else {
-            formula.push('\n');
         }
         write!(
             formula,

@@ -38,7 +38,6 @@ pub(super) struct Bundle {
     pub(super) files: BTreeMap<String, Vec<u8>>,
 }
 
-#[allow(clippy::too_many_lines)] // Keep collection and generation in one fail-closed transaction.
 pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
     validate_generated_root(root)?;
     let supplements = read_json(root, PACKAGE_INPUT)?;
@@ -559,7 +558,6 @@ fn notice_name(path: &str) -> bool {
     })
 }
 
-#[allow(clippy::too_many_lines)] // Preserve each reviewed component's complete source and document provenance together.
 fn runtime_records(
     runtime: &Value,
     read: &impl Fn(&str) -> Result<Vec<u8>, String>,
@@ -685,7 +683,6 @@ fn add_documents(
     Ok(result)
 }
 
-#[allow(clippy::too_many_lines)] // Validate committed source identities before selecting a target's exact notice bytes.
 pub(super) fn load(root: &Path, target: &str, commit: Option<&str>) -> Result<Bundle, String> {
     super::target_config(target)?;
     let read = |path: &str| match commit {

@@ -213,7 +213,7 @@ fn render(
                 continue;
             };
             let user = format!("{label}, {original}");
-            if original.ends_with(".html") {
+            if has_extension(original, "html") {
                 let section = html_text(content, &mut |block| {
                     format!("text {}", texts.add(block, user.clone()))
                 })?;
@@ -224,7 +224,7 @@ fn render(
                 // A reviewed text copy of another document, such as the
                 // text of a .docx file, names its own file too.
                 let file = path.rsplit('/').next().unwrap_or(path);
-                if original.ends_with(".docx") && !file.ends_with(".docx") {
+                if has_extension(original, "docx") && !has_extension(file, "docx") {
                     let _ = writeln!(details, "  {original} as text ({file}): text {number}");
                 } else {
                     let _ = writeln!(details, "  {original}: text {number}");
@@ -331,6 +331,14 @@ fn normalize(text: &str) -> String {
     text
 }
 
+/// Whether the file name in `path` ends with `.extension`, in any letter
+/// case.
+fn has_extension(path: &str, extension: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|value| value.eq_ignore_ascii_case(extension))
+}
+
 /// Converts an HTML notice to text. Tags are dropped, block elements start
 /// new lines, and link targets that differ from the link text follow it in
 /// parentheses. Each `<pre>` block goes to `block`, which returns the words
@@ -339,7 +347,7 @@ fn normalize(text: &str) -> String {
 fn html_text(html: &str, block: &mut dyn FnMut(String) -> String) -> Result<String, String> {
     let mut out = String::new();
     let mut line = String::new();
-    let mut link: Option<(String, usize)> = None;
+    let mut open_link: Option<(String, usize)> = None;
     let mut rest = html;
     while let Some(start) = rest.find('<') {
         push_inline(&mut line, &decode(&rest[..start])?);
@@ -379,10 +387,10 @@ fn html_text(html: &str, block: &mut dyn FnMut(String) -> String) -> Result<Stri
             }
             ("a", false) => {
                 let href = attribute(tag, "href").unwrap_or_default();
-                link = Some((decode(&href)?, line.len()));
+                open_link = Some((decode(&href)?, line.len()));
             }
             ("a", true) => {
-                if let Some((href, start)) = link.take() {
+                if let Some((href, start)) = open_link.take() {
                     let text = line.get(start..).unwrap_or_default().trim().to_owned();
                     if !href.is_empty() && !href.starts_with('#') && href != text {
                         push_inline(&mut line, &format!(" ({href})"));
@@ -698,7 +706,7 @@ mod tests {
                     let Ok(content) = std::str::from_utf8(&bundle.files[path]) else {
                         continue;
                     };
-                    if !path.ends_with(".html") {
+                    if !has_extension(path, "html") {
                         assert!(text.contains(content.trim_end()), "{target} lost {path}");
                     }
                 }
