@@ -118,23 +118,7 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
         super::compare_bundle_maps(&files, &actual).map_err(|error| format!("native notice catalog is stale; regenerate with cargo xtask release-artifact notices: {error}"))?;
     } else {
         validate_generated_root(root)?;
-        // Remove only previously generated files, after rejecting unexpected entries.
-        if destination.exists() {
-            let previous = read_tree(&destination)?;
-            validate_generated_inventory(&previous)?;
-            for path in previous.keys() {
-                fs::remove_file(destination.join(path))
-                    .map_err(|error| format!("cannot replace generated notice {path}: {error}"))?;
-            }
-            remove_empty_folders(&destination)?;
-        }
-        for (path, bytes) in &files {
-            let path = destination.join(path);
-            fs::create_dir_all(path.parent().ok_or("notice path has no parent")?)
-                .map_err(|error| error.to_string())?;
-            fs::write(&path, bytes)
-                .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
-        }
+        replace_generated_tree(&destination, &files)?;
     }
     println!(
         "{} deterministic native notice catalog ({} components, {} files)",
@@ -142,6 +126,32 @@ pub(super) fn generate(root: &Path, check: bool) -> Result<(), String> {
         index["components"].as_array().map_or(0, Vec::len),
         files.len()
     );
+    Ok(())
+}
+
+/// Replaces the generated notice tree at `destination` with `files`. Only
+/// previously generated files are removed, after unexpected entries are
+/// rejected, and then the folders that no notice uses.
+fn replace_generated_tree(
+    destination: &Path,
+    files: &BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    if destination.exists() {
+        let previous = read_tree(destination)?;
+        validate_generated_inventory(&previous)?;
+        for path in previous.keys() {
+            fs::remove_file(destination.join(path))
+                .map_err(|error| format!("cannot replace generated notice {path}: {error}"))?;
+        }
+        remove_empty_folders(destination)?;
+    }
+    for (path, bytes) in files {
+        let path = destination.join(path);
+        fs::create_dir_all(path.parent().ok_or("notice path has no parent")?)
+            .map_err(|error| error.to_string())?;
+        fs::write(&path, bytes)
+            .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
+    }
     Ok(())
 }
 
