@@ -22,8 +22,8 @@ from comparison_workloads.common import (
     require_posix, resolve_cache, safe_relative, Stream, write_file, write_json, write_labels,
 )
 from comparison_workloads.matrix import (
-    betterleaks_cases, command_matrix, found_secret, notation_bytes, rust_case_tables, write_cases,
-    yaml_examples,
+    betterleaks_cases, command_matrix, found_secret, notation_bytes, rust_case_tables, rust_file_cases,
+    write_cases, yaml_examples,
 )
 from comparison_workloads.repos import command_fetch, fetch_repository, verify_repository, workload_modes
 from comparison_workloads.synthetic import (
@@ -523,13 +523,15 @@ pub const PRIMARY: &[Case] = &[
     Case { name: "one", rule: "sample.rule", input: r"key = ab\&cd\x21\n\[z;3]", path: "src/a.txt", count: 1, found: &[Found { secret: r"ab\&cd", at: Only, ..FOUND }], ..CASE },
     Case { name: "two", rule: "", input: r#"say "hi" \u{e9}"#, path: "dir\\b.txt", depth: 2, count: 2, found: &[Found { at: Span(0, 3), ..FOUND }], ..CASE },
     Case { name: "three", rule: "sample.rule", input: r"none", path: "c.txt", ..CASE },
+    Case { name: "four", rule: "", input: r"k=aa s=bb", path: "d.txt", count: 2, found: &[Found { rule: "r.key", secret: r"aa", at: Only, ..FOUND }, Found { rule: "r.secret", secret: r"bb", at: Only, ..FOUND }], ..CASE },
+    Case { name: "five", rule: "", input: r"neither", path: "e.txt", ..CASE },
 ];
 
 pub const OTHER: &[&str] = &["x"];
 """
     tables = rust_case_tables(source)
     check([name for name, _ in tables] == ['PRIMARY'], 'Rust tables %r' % [name for name, _ in tables])
-    one, two, three = tables[0][1]
+    one, two, three, _, _ = tables[0][1]
     data = notation_bytes(one['input'])
     check(data == b'key = abcd!\nzzz', 'case notation %r' % data)
     check(found_secret(data, one['found'][0]) == (b'abcd', (6, 10)), 'secret found by search')
@@ -537,6 +539,12 @@ pub const OTHER: &[&str] = &["x"];
     check(two['path'] == 'dir\\b.txt' and two['depth'] == 2 and two['count'] == 2, 'case fields')
     check(found_secret(b'say', two['found'][0]) == (b'say', (0, 3)), 'secret given as a span')
     check(three.get('found', []) == [] and three.get('count', 0) == 0, 'case defaults')
+    cases = rust_file_cases('sample.rs', source)
+    check([case['rule'] for case in cases] == ['sample.rule', 'r.key+r.secret', 'sample.rule', 'r.key+r.secret',
+                                               'r.key+r.secret'], 'rules of cases without a rule')
+    check(cases[3]['secret_rules'] == ['r.key', 'r.secret'] and cases[3]['expected'] == 'exact',
+          'secrets keep the rule of their record')
+    check(cases[4]['expected'] == 'none' and cases[2]['expected'] == 'none', 'cases without findings')
 
 
 def self_test_matrix(cache):

@@ -921,28 +921,43 @@ def found_secret(data, record):
 
 def rustleaks_cases(source_root):
     cases = []
-    skipped = {}
     for name in RUSTLEAKS_TABLES:
         relative = '%s/%s.rs' % (RUSTLEAKS_CASES, name)
         text = (pathlib.Path(source_root) / relative).read_text(encoding='utf-8')
-        for _, table in rust_case_tables(text):
-            for case in table:
-                data = notation_bytes(case['input'])
-                count = case.get('count', 0)
-                secrets = []
-                ranges = []
-                for record in case.get('found', []):
-                    secret, span = found_secret(data, record)
-                    if secret is not None:
-                        secrets.append(secret)
-                        ranges.append(span)
-                expected = 'exact' if secrets else 'count'
-                if count == 0:
-                    expected = 'none'
-                cases.append({'rule': case['rule'], 'name': case['name'], 'path': case['path'], 'data': data,
-                              'secrets': secrets, 'ranges': ranges, 'expected': expected, 'count': count,
-                              'decode_depth': case.get('depth', 0), 'origin': '%s:%s' % (relative, case['name'])})
-    return cases, skipped
+        cases.extend(rust_file_cases(relative, text))
+    return cases, {}
+
+
+def rust_file_cases(relative, text):
+    # The matrix cases of one Rust case file. A case without a rule, such as
+    # a Packagist case, counts the findings of several rules. Its secrets
+    # take the rule of their own record, and the case takes the rules that
+    # the records of such cases in its table name, joined with "+".
+    cases = []
+    for _, table in rust_case_tables(text):
+        shared = '+'.join(sorted({record.get('rule', '') for case in table if not case['rule']
+                                  for record in case.get('found', [])} - {''}))
+        for case in table:
+            data = notation_bytes(case['input'])
+            count = case.get('count', 0)
+            rule = case['rule'] or shared
+            secrets = []
+            ranges = []
+            secret_rules = []
+            for record in case.get('found', []):
+                secret, span = found_secret(data, record)
+                if secret is not None:
+                    secrets.append(secret)
+                    ranges.append(span)
+                    secret_rules.append(record.get('rule') or rule)
+            expected = 'exact' if secrets else 'count'
+            if count == 0:
+                expected = 'none'
+            cases.append({'rule': rule, 'name': case['name'], 'path': case['path'], 'data': data,
+                          'secrets': secrets, 'ranges': ranges, 'secret_rules': secret_rules,
+                          'expected': expected, 'count': count, 'decode_depth': case.get('depth', 0),
+                          'origin': '%s:%s' % (relative, case['name'])})
+    return cases
 
 
 def is_dotgit(path):
@@ -991,7 +1006,8 @@ def write_cases(cache, tool, cases):
                     start = data.find(secret)
             if start < 0:
                 continue
-            labels.append(make_label(workload, relative, data, start, start + len(secret), case['rule'], 'secret',
+            category = case.get('secret_rules', [case['rule']] * len(case['secrets']))[position]
+            labels.append(make_label(workload, relative, data, start, start + len(secret), category, 'secret',
                                      source='fixture', span='secret', **common))
             search = start + len(secret)
             placed += 1
