@@ -1264,17 +1264,20 @@ fn composed_database_uri_rule_retains_the_default_global_suppression_policy() {
     // The pack's independent predicates preserve source case. Composition
     // also applies the default global allowlist, whose flag scope
     // makes its formatting-placeholder expression case-insensitive.
-    for secret in ["%B", "%C", "%D", "%P", "%Q", "%S", "%u", "%V"] {
-        let input = format!("mysql://app:{secret}@db.invalid");
-        assert_eq!(scan(isolated(), input.as_bytes()).len(), 1, "{secret}");
-        assert!(scan(&native, input.as_bytes()).is_empty(), "{secret}");
+    for placeholder in ["%B", "%C", "%D", "%P", "%Q", "%S", "%u", "%V"] {
+        let input = format!("mysql://app:{placeholder}@db.invalid");
+        assert_eq!(scan(isolated(), input.as_bytes()).len(), 1, "{placeholder}");
+        assert!(scan(&native, input.as_bytes()).is_empty(), "{placeholder}");
     }
-    for secret in ["%Z", "%B0"] {
-        let input = format!("mysql://app:{secret}@db.invalid");
+    for placeholder in ["%Z", "%B0"] {
+        let input = format!("mysql://app:{placeholder}@db.invalid");
         let findings = scan(&native, input.as_bytes());
-        assert_eq!(findings.len(), 1, "{secret}");
-        assert_eq!(findings[0].secret().as_bytes(), secret.as_bytes());
-        assert_eq!(findings[0].secret_range(), range(12, 12 + secret.len()));
+        assert_eq!(findings.len(), 1, "{placeholder}");
+        assert_eq!(findings[0].secret().as_bytes(), placeholder.as_bytes());
+        assert_eq!(
+            findings[0].secret_range(),
+            range(12, 12 + placeholder.len())
+        );
         assert_eq!(findings[0].match_range(), range(0, input.len()));
     }
 }
