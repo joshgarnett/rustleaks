@@ -210,7 +210,6 @@ pub fn rustleaks_core::config::TomlError::column(&self) -> core::option::Option<
 pub fn rustleaks_core::config::TomlError::line(&self) -> core::option::Option<usize>
 pub fn rustleaks_core::config::TomlError::message(&self) -> &str
 impl core::error::Error for rustleaks_core::config::TomlError
-pub fn rustleaks_core::config::TomlError::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
 impl core::fmt::Display for rustleaks_core::config::TomlError
 pub fn rustleaks_core::config::TomlError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct rustleaks_core::config::VirtualResolver
