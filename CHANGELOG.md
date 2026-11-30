@@ -85,9 +85,11 @@ Check these changes before you upgrade:
   a corrupt archive warning. An LZ4 file that cannot be read also gives a
   read warning with the system error, instead of a decode warning.
 - Other bytes after the end of a zlib stream, such as in a `.zz` file, give
-  a decode warning, so a `--complete-profile` scan of such a file is
-  incomplete. Before, they were skipped without one. The decoded bytes are
-  still scanned. DEFLATE data in ZIP members does not change.
+  a decode warning. Before, they were skipped without one. The decoded
+  bytes are still scanned and their findings reported, also in a
+  `--complete-profile` scan, which the warning makes incomplete. The
+  warning for other bytes after a Brotli stream works the same way.
+  DEFLATE data in ZIP members does not change.
 - A TAR member size in the GNU base-256 form, which GNU tar writes for
   members of 8 GiB or more, is read. Before, it was read as 0, and the
   member body gave an invalid TAR header checksum warning. Such a member is

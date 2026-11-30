@@ -132,22 +132,54 @@ fn single_stream_matrix_retains_outer_name() {
     assert_eq!(fragments[0].file_path().as_bytes(), b"archives/payload.zz");
 }
 
+/// A Brotli stream of one stored meta-block that holds `payload` (1 to
+/// 65,536 bytes), then an empty last meta-block.
+fn brotli_stored(payload: &[u8]) -> Vec<u8> {
+    let length = u32::try_from(payload.len() - 1).expect("small payload");
+    assert!(
+        length < 1 << 16,
+        "a stored meta-block holds up to 65,536 bytes"
+    );
+    // A 16-bit window, not last, four length nibbles, then uncompressed.
+    let header = (length << 4) | (1 << 20);
+    [&header.to_le_bytes()[..3], payload, b"\x03"].concat()
+}
+
 #[test]
-fn bytes_after_a_zlib_stream_give_a_decode_warning() {
-    for payload in [b"zlib payload\n".as_slice(), b""] {
-        let mut input = miniz_oxide::deflate::compress_to_vec_zlib(payload, 6);
-        input.extend_from_slice(b"other bytes\n");
-        let mut source = ArchiveSource::new(Cursor::new(input), "payload.zz");
+fn bytes_after_a_zlib_or_brotli_stream_give_a_warning_after_the_scan() {
+    // A Brotli stream that ends in its first 512 bytes, with other bytes
+    // after it, is read as text, so this one is longer.
+    let long = [vec![b'.'; 600], b"brotli payload\n".to_vec()].concat();
+    let cases = [
+        (
+            "payload.zz",
+            miniz_oxide::deflate::compress_to_vec_zlib(b"zlib payload\n", 6),
+            b"zlib payload\n".to_vec(),
+            "zlib",
+        ),
+        (
+            "empty.zz",
+            miniz_oxide::deflate::compress_to_vec_zlib(b"", 6),
+            Vec::new(),
+            "zlib",
+        ),
+        ("payload.br", brotli_stored(&long), long, "brotli"),
+    ];
+    for (name, stream, payload, format) in cases {
+        let mut source = ArchiveSource::new(
+            Cursor::new([stream.as_slice(), b"other bytes\n"].concat()),
+            name,
+        );
         let mut content = Vec::new();
         let mut issues = Vec::new();
         source
             .visit(&CancellationToken::new(), &mut |event| {
                 match event {
                     SourceEvent::Fragment { fragment, issue } => {
-                        assert_eq!(fragment.file_path().as_bytes(), b"payload.zz");
+                        assert_eq!(fragment.file_path().as_bytes(), name.as_bytes());
+                        assert!(issues.is_empty(), "{name}: a fragment after the warning");
+                        assert!(issue.is_none(), "{name}");
                         content.extend_from_slice(fragment.content().as_bytes());
-                        issues
-                            .extend(issue.map(|issue| (issue.kind(), issue.message().to_owned())));
                     }
                     SourceEvent::Issue(issue) => {
                         issues.push((issue.kind(), issue.message().to_owned()));
@@ -158,14 +190,23 @@ fn bytes_after_a_zlib_stream_give_a_decode_warning() {
             })
             .expect("a decode failure is recoverable");
         // The decoded bytes are scanned; the bytes after the stream are not.
-        assert_eq!(content, payload);
-        assert_eq!(issues.len(), 1, "{issues:?}");
-        assert_eq!(issues[0].0, SourceIssueKind::Decode);
-        assert!(
-            issues[0]
-                .1
-                .ends_with("zlib stream is followed by other data"),
-            "{issues:?}"
+        assert_eq!(content, payload, "{name}");
+        assert_eq!(issues.len(), 1, "{name}: {issues:?}");
+        assert_eq!(issues[0].0, SourceIssueKind::Decode, "{name}");
+        let message = format!("{format} stream is followed by other data");
+        assert!(issues[0].1.ends_with(&message), "{name}: {issues:?}");
+
+        // Without other bytes, there is no warning.
+        let mut source = ArchiveSource::new(Cursor::new(stream), name);
+        let (fragments, issues) = collect(&mut source).expect(name);
+        assert!(issues.is_empty(), "{name}: {issues:?}");
+        assert_eq!(
+            fragments
+                .iter()
+                .flat_map(|fragment| fragment.content().as_bytes().to_vec())
+                .collect::<Vec<_>>(),
+            payload,
+            "{name}"
         );
     }
 }

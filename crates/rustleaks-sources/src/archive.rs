@@ -1047,7 +1047,18 @@ impl<'a> ArchiveState<'a> {
             }
         });
         match decoded {
-            Ok(result) => result,
+            Ok(Decoded { value, end }) => {
+                let control = value?;
+                match end {
+                    // Other input after the stream gives its warning after
+                    // the decoded bytes, so a complete target holding them
+                    // is published first.
+                    Err(failure) if control == SourceControl::Continue => {
+                        self.emit_failure(failure, emit)
+                    }
+                    _ => Ok(control),
+                }
+            }
             Err(failure) => self.emit_failure(failure, emit),
         }
     }
@@ -1679,6 +1690,17 @@ impl Codec {
     }
 }
 
+/// What `use_reader` returned from the decoder of [`with_codec`], and
+/// whether other input follows the end of the stream.
+///
+/// Only zlib and Brotli check that input, after `use_reader` returns, so
+/// that the decoded bytes are scanned and published first. `end` is `Ok`
+/// for the other codecs and for a stream that did not end.
+struct Decoded<T> {
+    value: T,
+    end: Result<(), Failure>,
+}
+
 /// Opens a streaming decoder for `codec` and passes it to `use_reader`.
 fn with_codec<T>(
     codec: Codec,
@@ -1686,34 +1708,40 @@ fn with_codec<T>(
     memory_limit: usize,
     cancellation: &dyn Cancellation,
     use_reader: impl FnOnce(&mut dyn Read) -> T,
-) -> Result<T, Failure> {
+) -> Result<Decoded<T>, Failure> {
+    let unchecked = |value| Decoded { value, end: Ok(()) };
     if codec.walks_frames() {
         let mut random = Random::open(input)?;
         if matches!(codec, Codec::Lz4) {
             check_lz4_frames(random.reader())?;
             let mut reader = DecodeErrors(lz4_flex::frame::FrameDecoder::new(random.reader()));
-            return Ok(use_reader(&mut reader));
+            return Ok(unchecked(use_reader(&mut reader)));
         }
         let history = zstd_history_len(random.reader(), memory_limit)?;
         let mut buffers = ZstdBuffers::new(history)?;
         let mut reader = ZstdReader::new(&mut buffers, random.reader())?;
-        return Ok(use_reader(&mut reader));
+        return Ok(unchecked(use_reader(&mut reader)));
     }
     let mut sequential = Sequential::open(input)?;
     let mut filled = FillInput::new(sequential.reader());
     let input: &mut dyn Read = &mut filled;
     Ok(match codec {
-        Codec::Gzip => use_reader(&mut GzipReader::new(input)),
-        Codec::Zlib => use_reader(&mut Inflater::new(
-            input,
-            miniz_oxide::DataFormat::Zlib,
-            "zlib",
-        )),
-        Codec::Bzip2 => use_reader(&mut DecodeErrors(rustleaks_bzip2::DecoderReader::new(
-            input,
+        Codec::Gzip => unchecked(use_reader(&mut GzipReader::new(input))),
+        Codec::Zlib => {
+            let mut reader = Inflater::new(input, miniz_oxide::DataFormat::Zlib, "zlib");
+            let value = use_reader(&mut reader);
+            Decoded {
+                value,
+                end: reader.check_end(),
+            }
+        }
+        Codec::Bzip2 => unchecked(use_reader(&mut DecodeErrors(
+            rustleaks_bzip2::DecoderReader::new(input),
         ))),
-        Codec::Xz => use_reader(&mut DecodeErrors(lzma_rust2::XzReader::new(input, true))),
-        Codec::Lzip => use_reader(&mut LzipReader::new(input, memory_limit)),
+        Codec::Xz => unchecked(use_reader(&mut DecodeErrors(lzma_rust2::XzReader::new(
+            input, true,
+        )))),
+        Codec::Lzip => unchecked(use_reader(&mut LzipReader::new(input, memory_limit))),
         Codec::Brotli => {
             let mut first = [0_u8; 1];
             let count = stream::read_full(input, &mut first)?;
@@ -1723,7 +1751,12 @@ fn with_codec<T>(
                 ));
             }
             let chained = (&first[..count]).chain(input);
-            use_reader(&mut DecodeErrors(BrotliReader::new(chained, COPY_BUFFER)))
+            let mut reader = BrotliReader::new(chained, COPY_BUFFER);
+            let value = use_reader(&mut DecodeErrors(&mut reader));
+            let end = reader
+                .check_end()
+                .map_err(|error| Failure::from_io(Failure::decode_io(error)));
+            Decoded { value, end }
         }
         Codec::Snappy | Codec::MinLz => {
             // These framed decoders work on whole inputs, so both the
@@ -1742,7 +1775,7 @@ fn with_codec<T>(
                 snappy::SnappyFailure::Decode(message) => Failure::Decode(message.to_owned()),
             })?;
             drop(compressed);
-            use_reader(&mut decoded.as_slice())
+            unchecked(use_reader(&mut decoded.as_slice()))
         }
         Codec::Zstd | Codec::Lz4 => unreachable!("frame-walking codecs return above"),
     })
@@ -2264,8 +2297,14 @@ fn brotli_starts(head: &[u8], whole: bool) -> bool {
     let mut decoded = 0_usize;
     while decoded < MAX_OUTPUT {
         match decoder.read(&mut output) {
-            // The stream ended.
-            Ok(0) => return true,
+            // The stream ended. It is Brotli when no other bytes of `head`
+            // follow it.
+            Ok(0) => {
+                return decoder.check_end().map_or_else(
+                    |error| error.kind() == std::io::ErrorKind::WouldBlock,
+                    |()| true,
+                );
+            }
             Ok(count) => decoded += count,
             Err(error) => return error.kind() == std::io::ErrorKind::WouldBlock,
         }
@@ -2671,9 +2710,18 @@ mod tests {
         match with_codec(codec, Input::Memory(input), limit, cancellation, |reader| {
             Metered::new(reader, &budget, limit, "limit", cancellation).read_to_end(&mut output)
         }) {
-            Ok(Ok(_)) => Ok(output),
-            Ok(Err(error)) => Err(Failure::from_io(error).into()),
-            Err(failure) => Err(failure.into()),
+            Ok(Decoded {
+                value: Ok(_),
+                end: Ok(()),
+            }) => Ok(output),
+            Ok(Decoded {
+                value: Ok(_),
+                end: Err(failure),
+            })
+            | Err(failure) => Err(failure.into()),
+            Ok(Decoded {
+                value: Err(error), ..
+            }) => Err(Failure::from_io(error).into()),
         }
     }
 

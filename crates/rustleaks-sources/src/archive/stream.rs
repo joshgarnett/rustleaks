@@ -623,11 +623,14 @@ impl<'a> InputBuffer<'a> {
     }
 }
 
-/// Decompresses one DEFLATE stream, raw or zlib.
+/// Decompresses one DEFLATE stream, raw or zlib, and ends at the end of
+/// the stream.
 ///
-/// Input after a zlib stream is a decode failure, given on the read after
-/// the last decoded bytes. A raw stream ignores input after it: a ZIP
-/// member holds one, and the ZIP records where the member ends.
+/// [`Inflater::check_end`] then tells whether input follows a zlib stream.
+/// The reader itself does not fail on that input, so the decoded bytes end
+/// like any other file and a complete target can be published before the
+/// warning. A raw stream ignores input after it: a ZIP member holds one,
+/// and the ZIP records where the member ends.
 pub(super) struct Inflater<'a> {
     input: InputBuffer<'a>,
     state: Box<miniz_oxide::inflate::stream::InflateState>,
@@ -652,9 +655,10 @@ impl<'a> Inflater<'a> {
         }
     }
 
-    /// Fails when input follows the end of a zlib stream.
-    fn check_trailing(&mut self) -> Result<(), Failure> {
-        if !std::mem::take(&mut self.check_trailing) || self.input.is_empty()? {
+    /// Fails when input follows the end of a zlib stream. Before the stream
+    /// ends, and for a raw stream, there is nothing to check.
+    pub(super) fn check_end(&mut self) -> Result<(), Failure> {
+        if !self.ended || !std::mem::take(&mut self.check_trailing) || self.input.is_empty()? {
             return Ok(());
         }
         Err(Failure::Decode(format!(
@@ -722,21 +726,13 @@ fn inflate_step(
 
 impl Read for Inflater<'_> {
     fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
-        if output.is_empty() {
+        if self.ended || output.is_empty() {
             return Ok(0);
         }
-        if !self.ended {
-            let (written, ended) =
-                inflate_step(&mut self.input, &mut self.state, output, self.label)
-                    .map_err(Failure::into_io)?;
-            self.ended = ended;
-            if written > 0 || !ended {
-                return Ok(written);
-            }
-        }
-        // The stream ended, and every decoded byte was returned.
-        self.check_trailing().map_err(Failure::into_io)?;
-        Ok(0)
+        let (written, ended) = inflate_step(&mut self.input, &mut self.state, output, self.label)
+            .map_err(Failure::into_io)?;
+        self.ended = ended;
+        Ok(written)
     }
 }
 
@@ -1139,12 +1135,10 @@ impl<R: Read> Read for DecodeErrors<R> {
     }
 }
 
-/// Decodes one Brotli stream, and fails with
-/// [`io::ErrorKind::InvalidData`] when other bytes follow its end.
+/// Decodes one Brotli stream and ends at the end of the stream.
 ///
-/// The decoder stops at the end of the stream. It checks for more bytes
-/// only on the next read, and only in its own buffer, so this reader also
-/// reads one byte from the input after it.
+/// [`BrotliReader::check_end`] then tells whether other bytes follow it, as
+/// [`Inflater::check_end`] does for zlib.
 pub(super) struct BrotliReader<R: Read> {
     decoder: brotli_decompressor::Decompressor<R>,
     ended: bool,
@@ -1157,6 +1151,27 @@ impl<R: Read> BrotliReader<R> {
             ended: false,
         }
     }
+
+    /// Fails with [`io::ErrorKind::InvalidData`] when other bytes follow
+    /// the end of the stream, and passes on an error of the input. Before
+    /// the stream ends, there is nothing to check.
+    ///
+    /// The decoder stops at the end of the stream. It checks for more bytes
+    /// only on the next read, and only in its own buffer, so this also reads
+    /// one byte from the input after it.
+    pub(super) fn check_end(&mut self) -> io::Result<()> {
+        if !self.ended {
+            return Ok(());
+        }
+        let mut next = [0_u8; 1];
+        if self.decoder.read(&mut next).is_err() || self.decoder.get_mut().read(&mut next)? > 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "brotli stream is followed by other data",
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl<R: Read> Read for BrotliReader<R> {
@@ -1165,17 +1180,7 @@ impl<R: Read> Read for BrotliReader<R> {
             return Ok(0);
         }
         let count = self.decoder.read(output)?;
-        if count == 0 {
-            let mut next = [0_u8; 1];
-            if self.decoder.read(&mut next).is_err() || self.decoder.get_mut().read(&mut next)? > 0
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "brotli stream is followed by other data",
-                ));
-            }
-            self.ended = true;
-        }
+        self.ended = count == 0;
         Ok(count)
     }
 }
