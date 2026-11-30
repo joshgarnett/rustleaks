@@ -113,6 +113,10 @@ SARIF reports name the tool `rustleaks`, with the Rustleaks version as
 reports name the test suite `rustleaks`. Gitleaks uses `gitleaks`, `v8.0.0`
 and the Gitleaks project page.
 
+In SARIF, a finding of a rule that has only a `path` pattern, such as
+`pkcs12-file`, has its region at line 1, column 1. Gitleaks writes line and
+column 0, which SARIF does not allow. See [SARIF](reports.md#sarif).
+
 GitHub code scanning tracks alerts by tool name, so it treats Rustleaks as a
 new tool. Findings that already have alerts under `gitleaks` get new alerts
 under `rustleaks` once, and alerts you dismissed must be dismissed again.

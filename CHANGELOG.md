@@ -106,6 +106,11 @@ Check these changes before you upgrade:
   failed with "report format must be template".
 - A `--report-path` that names a folder fails before the scan starts, with
   exit code 1. Before, it failed after the whole scan.
+- In a SARIF report, a finding of a rule that has only a `path` pattern,
+  such as `pkcs12-file`, has `startLine`, `startColumn`, `endLine` and
+  `endColumn` set to 1. Before, they were 0, which SARIF 2.1.0 does not
+  allow. JSON, CSV, JUnit and template reports still give line and column
+  0. See [SARIF](docs/user/reports.md#sarif).
 - Clearer CLI errors. A template that cannot be read names the file and
   the reason (`could not read template report.tmpl: ...`), and a template
   over 1 MiB fails with `template file is larger than the 1 MiB limit`. An

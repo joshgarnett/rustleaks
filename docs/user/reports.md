@@ -122,6 +122,8 @@ encoded text in the input.
 
 A finding from a rule that has only a `path` pattern, such as the built-in
 `pkcs12-file` rule, has line and column 0. Its fingerprint ends in `:0`.
+SARIF counts lines and columns from 1, so in a SARIF report such a finding
+has line and column 1. See [SARIF](#sarif).
 
 Rustleaks scans its input in pieces. A piece is the added lines of one Git
 diff hunk, or one part of a file or of standard input. Rustleaks reads Git
@@ -213,6 +215,10 @@ finding as JSON.
 | `locations[0].physicalLocation.region` | `StartLine`, `StartColumn`, `EndLine`, `EndColumn` and a `snippet` that holds the secret |
 | `partialFingerprints` | `commitSha`, `email`, `author`, `date` and `commitMessage` |
 | `properties.tags` | `Tags` |
+
+A finding with line 0, from a rule that has only a `path` pattern, has
+`startLine`, `startColumn`, `endLine` and `endColumn` set to 1, because SARIF
+counts from 1 and GitHub code scanning needs all four fields.
 
 The `tool.driver.rules` list holds every rule in the configuration, with its
 ID and description.
