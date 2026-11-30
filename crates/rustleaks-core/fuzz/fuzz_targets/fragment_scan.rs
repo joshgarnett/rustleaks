@@ -103,8 +103,9 @@ fuzz_target!(|data: &[u8]| {
     for finding in &canonical {
         let location = finding.location();
         assert!(location.end_line() >= location.start_line());
-        if location.end_line() == location.start_line() {
-            assert!(location.end_column() >= location.start_column());
+        assert!(location.last_line() >= location.end_line());
+        if location.last_line() == location.start_line() {
+            assert!(location.last_column() >= location.start_column());
         }
         if let Some(match_range) = finding.match_range().exact() {
             assert!(match_range.end() <= fragment.content().len());
