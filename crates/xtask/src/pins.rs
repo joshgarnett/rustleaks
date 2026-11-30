@@ -1338,13 +1338,13 @@ pub(crate) fn check_copies(read: &dyn Fn(&str) -> Result<String, String>) -> Res
 }
 
 /// The pins that have a newer release, as the body of the weekly issue.
-/// Text from the release indexes keeps only plain characters, so that it
-/// cannot mention a user or format the issue.
+/// Each cell is a code span of plain characters, so that text from the
+/// release indexes cannot mention a user or format the issue.
 fn stale_report(pins: &[Pin], statuses: &[Status]) -> String {
     let plain = |text: &str| {
         text.chars()
             .map(|c| {
-                if c.is_ascii_alphanumeric() || " .+-;,:()/".contains(c) {
+                if c.is_ascii_alphanumeric() || " .+-_@;,:()/".contains(c) {
                     c
                 } else {
                     '?'
@@ -1357,7 +1357,7 @@ fn stale_report(pins: &[Pin], statuses: &[Status]) -> String {
         .zip(statuses)
         .filter_map(|(pin, status)| match status {
             Status::Newer(text) => Some(format!(
-                "| {} | {} | {} | {} |\n",
+                "| {} | `{}` | `{}` | `{}` |\n",
                 pin.family.name(),
                 plain(&pin.name),
                 plain(&pin.version),
@@ -2073,7 +2073,7 @@ python.toolchain(python_version = "3.12")
         ];
         let report = stale_report(&pins, &statuses);
         assert!(
-            report.contains("| Node | 24 | 24.22.3 | newer 24.22.4 ?someone ?b? |\n"),
+            report.contains("| Node | `24` | `24.22.3` | `newer 24.22.4 @someone ?b?` |\n"),
             "{report}"
         );
         assert!(!report.contains("Go SDK"), "{report}");
