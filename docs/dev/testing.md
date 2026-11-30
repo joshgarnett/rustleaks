@@ -306,9 +306,9 @@ Other CI jobs, such as `just ci` and the Cargo stable and MSRV checks, run
 on `ubuntu-24.04` (`x86_64`) only.
 
 `//:platform_matrix`, part of `just check`, compiles the libraries, the Node
-module and `xtask` for each of the eight targets, and runs Clippy on the
-Node module and `xtask` for each target, so that their code for the other
-systems is linted too. Cross-compilation of the eight targets proves only
+module and `xtask` for each of the eight targets. It also runs Clippy on
+the Node module and `xtask` for each target, so that their code for the
+other systems is linted too. Cross-compilation of the eight targets proves only
 that the code compiles. It is not used to claim runtime support. The native lanes run the tests; they do
 not measure performance or memory on each platform.
 
