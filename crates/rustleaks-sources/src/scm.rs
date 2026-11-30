@@ -1,17 +1,17 @@
 //! Source-control remote discovery and platform-specific finding links.
 
 use std::error::Error;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
-use std::io::{self, Read};
 use std::path::Path;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::ExitStatus;
 use std::str::FromStr;
-use std::thread;
+use std::sync::Arc;
 
 use rustleaks_core::model::{ByteText, Finding};
 
-use crate::{Cancellation, INNER_PATH_SEPARATOR};
+use crate::git::process::{CommandIo, OutputBudget, ProcessError, StreamError, run_command};
+use crate::{Cancellation, INNER_PATH_SEPARATOR, SourceControl};
 
 const OUTPUT_LIMIT: usize = 1024 * 1024;
 const NO_REMOTE_MESSAGE: &[u8] = b"No remote configured";
@@ -109,11 +109,15 @@ pub enum ScmErrorKind {
 }
 
 /// A recoverable source-control discovery or link-construction failure.
-#[derive(Clone, Debug, Eq, PartialEq)]
+///
+/// A failure of the Git child, such as one that cannot start or whose
+/// output cannot be read, returns that failure from [`Error::source`].
+#[derive(Clone, Debug)]
 pub struct ScmError {
     kind: ScmErrorKind,
     message: String,
     stderr: ByteText,
+    cause: Option<Arc<ProcessError>>,
 }
 
 impl ScmError {
@@ -122,6 +126,7 @@ impl ScmError {
             kind,
             message: message.into(),
             stderr: ByteText::default(),
+            cause: None,
         }
     }
 
@@ -133,6 +138,26 @@ impl ScmError {
             kind: ScmErrorKind::GitExit,
             message: format!("git remote discovery exited with status {code}"),
             stderr: ByteText::new(stderr),
+            cause: None,
+        }
+    }
+
+    /// The error for a failure of the Git child of remote discovery. This is
+    /// the one place that gives such a failure its kind.
+    fn from_process(error: ProcessError) -> Self {
+        let kind = match &error {
+            ProcessError::Spawn(_) => ScmErrorKind::Spawn,
+            ProcessError::MissingPipe(_) | ProcessError::Pipe(..) | ProcessError::Panicked(_) => {
+                ScmErrorKind::ChildOutput
+            }
+            ProcessError::Allocation(_) => ScmErrorKind::Allocation,
+            ProcessError::Wait(_) | ProcessError::Cleanup { .. } => ScmErrorKind::Cleanup,
+        };
+        Self {
+            kind,
+            message: format!("git remote discovery failed: {error}"),
+            stderr: ByteText::default(),
+            cause: Some(Arc::new(error)),
         }
     }
 
@@ -159,7 +184,13 @@ impl fmt::Display for ScmError {
     }
 }
 
-impl Error for ScmError {}
+impl Error for ScmError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        self.cause
+            .as_deref()
+            .map(|error| error as &(dyn Error + 'static))
+    }
+}
 
 /// A normalized repository remote and its resolved hosting platform.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -354,170 +385,81 @@ struct ChildOutput {
     stderr: Vec<u8>,
 }
 
-#[derive(Debug)]
-struct RetainedOutput {
-    bytes: Vec<u8>,
-    exceeded_limit: bool,
-    retention_failed: bool,
-}
-
+/// Runs `git ls-remote --quiet --get-url` with the Git child-process code of
+/// the Git source, and keeps at most [`OUTPUT_LIMIT`] bytes of each output.
 fn run_git_remote(
     executable: &OsStr,
     repository: &Path,
     cancellation: &dyn Cancellation,
 ) -> Result<ChildOutput, ScmError> {
-    let mut command = Command::new(executable);
-    crate::process::untranslated_git_messages(&mut command)
-        .args(["ls-remote", "--quiet", "--get-url"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    if repository != Path::new(".") {
-        command.current_dir(repository);
-    }
-
-    let mut child = crate::process::spawn(&mut command).map_err(|error| {
-        ScmError::new(
-            ScmErrorKind::Spawn,
-            format!("failed to spawn git remote discovery: {error}"),
-        )
-    })?;
-    let Some(stdout) = child.stdout.take() else {
-        return cleanup_after_pipe_failure(child, "stdout pipe was unavailable");
-    };
-    let Some(stderr) = child.stderr.take() else {
-        return cleanup_after_pipe_failure(child, "stderr pipe was unavailable");
-    };
-
-    thread::scope(|scope| {
-        let stdout_reader = scope.spawn(move || read_remote_output(stdout));
-        let stderr_reader = scope.spawn(move || read_remote_output(stderr));
-
-        let status = loop {
-            if cancellation.is_cancelled() {
-                let kill_error = child.kill().err();
-                let wait_result = child.wait();
-                let stdout_result = join_reader(stdout_reader, "stdout");
-                let stderr_result = join_reader(stderr_reader, "stderr");
-                if let Some(error) = kill_error.filter(|error| {
-                    !matches!(
-                        error.kind(),
-                        io::ErrorKind::InvalidInput | io::ErrorKind::NotFound
-                    )
-                }) {
-                    return Err(ScmError::new(
-                        ScmErrorKind::Cleanup,
-                        format!("failed to kill cancelled git remote discovery: {error}"),
-                    ));
-                }
-                wait_result.map_err(|error| {
-                    ScmError::new(
-                        ScmErrorKind::Cleanup,
-                        format!("failed to reap cancelled git remote discovery: {error}"),
-                    )
-                })?;
-                stdout_result?;
-                stderr_result?;
-                return Err(ScmError::new(
-                    ScmErrorKind::Cancelled,
-                    "git remote discovery cancelled",
-                ));
-            }
-
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) => thread::sleep(crate::process::CHILD_POLL),
-                Err(error) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    let _ = join_reader(stdout_reader, "stdout");
-                    let _ = join_reader(stderr_reader, "stderr");
-                    return Err(ScmError::new(
-                        ScmErrorKind::Cleanup,
-                        format!("failed while waiting for git remote discovery: {error}"),
-                    ));
-                }
-            }
-        };
-
-        let stdout = join_reader(stdout_reader, "stdout")?;
-        let stderr = join_reader(stderr_reader, "stderr")?;
-        if stdout.retention_failed || stderr.retention_failed {
-            return Err(ScmError::new(
-                ScmErrorKind::Allocation,
-                "failed to retain bounded git remote discovery output",
-            ));
-        }
-        if stdout.exceeded_limit || stderr.exceeded_limit {
-            return Err(ScmError::new(
-                ScmErrorKind::OutputLimit,
-                format!("git remote discovery exceeded the {OUTPUT_LIMIT}-byte output limit"),
-            ));
-        }
-        Ok(ChildOutput {
-            status,
-            stdout: stdout.bytes,
-            stderr: stderr.bytes,
-        })
-    })
-}
-
-fn cleanup_after_pipe_failure(
-    mut child: std::process::Child,
-    message: &'static str,
-) -> Result<ChildOutput, ScmError> {
-    let kill_error = child.kill().err();
-    let wait_error = child.wait().err();
-    let detail = match (kill_error, wait_error) {
-        (None, None) => message.to_owned(),
-        (kill, wait) => format!("{message}; kill={kill:?}; wait={wait:?}"),
-    };
-    Err(ScmError::new(ScmErrorKind::Cleanup, detail))
-}
-
-fn read_remote_output(mut reader: impl Read) -> io::Result<RetainedOutput> {
-    let mut retained = Vec::new();
-    let mut exceeded_limit = false;
+    let arguments = ["ls-remote", "--quiet", "--get-url"].map(OsString::from);
+    let stderr_budget = OutputBudget::new(OUTPUT_LIMIT);
+    let mut stdout = Vec::new();
+    let mut stdout_limited = false;
     let mut retention_failed = false;
-    let mut buffer = [0_u8; 8192];
-    loop {
-        let count = reader.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
-        let available = OUTPUT_LIMIT.saturating_sub(retained.len());
-        let keep = count.min(available);
-        if keep != 0 && !retention_failed {
-            if retained.try_reserve(keep).is_err() {
-                retention_failed = true;
-                continue;
+    let output = run_command(
+        executable,
+        &arguments,
+        CommandIo {
+            input: None,
+            stderr: &stderr_budget,
+            clear_attribute_source: false,
+            buffers: None,
+            directory: (repository != Path::new(".")).then_some(repository),
+        },
+        &[],
+        cancellation,
+        &mut |chunk| {
+            let keep = chunk.len().min(OUTPUT_LIMIT - stdout.len());
+            stdout_limited |= keep < chunk.len();
+            if keep != 0 && !retention_failed {
+                if stdout.try_reserve(keep).is_ok() {
+                    stdout.extend_from_slice(&chunk[..keep]);
+                } else {
+                    retention_failed = true;
+                }
             }
-            retained.extend_from_slice(&buffer[..keep]);
+            Ok(SourceControl::Continue)
+        },
+    )
+    .map_err(|error| match error {
+        StreamError::Cancelled => {
+            ScmError::new(ScmErrorKind::Cancelled, "git remote discovery cancelled")
         }
-        exceeded_limit |= keep != count;
+        StreamError::Process(error) => ScmError::from_process(error),
+        // The consumer above never fails.
+        StreamError::Consumer(error) => ScmError::new(
+            ScmErrorKind::ChildOutput,
+            format!("git remote discovery output failed: {error}"),
+        ),
+    })?;
+    if retention_failed {
+        return Err(ScmError::new(
+            ScmErrorKind::Allocation,
+            "failed to retain bounded git remote discovery output",
+        ));
     }
-    Ok(RetainedOutput {
-        bytes: retained,
-        exceeded_limit,
-        retention_failed,
+    // Git is stopped, and has no status, when standard error goes over its
+    // limit.
+    if stdout_limited || output.stderr_limited {
+        return Err(ScmError::new(
+            ScmErrorKind::OutputLimit,
+            format!("git remote discovery exceeded the {OUTPUT_LIMIT}-byte output limit"),
+        ));
+    }
+    // Only a consumer that stops leaves Git without a status, and the
+    // consumer above never stops.
+    let Some(status) = output.status else {
+        return Err(ScmError::new(
+            ScmErrorKind::ChildOutput,
+            "git remote discovery ended without an exit status",
+        ));
+    };
+    Ok(ChildOutput {
+        status,
+        stdout,
+        stderr: output.stderr,
     })
-}
-
-fn join_reader(
-    handle: thread::ScopedJoinHandle<'_, io::Result<RetainedOutput>>,
-    stream: &'static str,
-) -> Result<RetainedOutput, ScmError> {
-    match handle.join() {
-        Ok(Ok(output)) => Ok(output),
-        Ok(Err(error)) => Err(ScmError::new(
-            ScmErrorKind::ChildOutput,
-            format!("failed to read git {stream}: {error}"),
-        )),
-        Err(_) => Err(ScmError::new(
-            ScmErrorKind::ChildOutput,
-            format!("git {stream} reader panicked"),
-        )),
-    }
 }
 
 struct ParsedRemote {
@@ -928,6 +870,56 @@ mod link_length_tests {
                     2 + end.to_string().len()
                 };
             assert_eq!(remote.link_length(&finding).unwrap(), Some(expected_length));
+        }
+    }
+}
+
+#[cfg(test)]
+mod process_error_tests {
+    use super::*;
+    use crate::git::process::Pipe;
+
+    #[test]
+    fn process_failures_get_their_kind_in_one_place_and_keep_their_cause() {
+        let system = || std::io::Error::other("injected system failure");
+        let reservation = Vec::<u8>::new()
+            .try_reserve(usize::MAX)
+            .expect_err("injected reservation failure");
+        let cases = [
+            (ProcessError::Spawn(system()), ScmErrorKind::Spawn),
+            (
+                ProcessError::MissingPipe(Pipe::Stdout),
+                ScmErrorKind::ChildOutput,
+            ),
+            (
+                ProcessError::Pipe(Pipe::Stderr, system()),
+                ScmErrorKind::ChildOutput,
+            ),
+            (
+                ProcessError::Panicked(Pipe::Stdout),
+                ScmErrorKind::ChildOutput,
+            ),
+            (
+                ProcessError::Allocation(reservation),
+                ScmErrorKind::Allocation,
+            ),
+            (ProcessError::Wait(system()), ScmErrorKind::Cleanup),
+            (
+                ProcessError::Cleanup {
+                    context: "after cancellation",
+                    kill: Some(system()),
+                    wait: None,
+                },
+                ScmErrorKind::Cleanup,
+            ),
+        ];
+        for (failure, kind) in cases {
+            let text = failure.to_string();
+            let error = ScmError::from_process(failure);
+            assert_eq!(error.kind(), kind, "{text}");
+            assert!(error.to_string().ends_with(&text), "{error}");
+            let cause = error.source().expect("the process failure");
+            assert_eq!(cause.to_string(), text);
         }
     }
 }

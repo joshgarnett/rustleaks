@@ -90,10 +90,28 @@ fn cleanup_attempts_reap_after_kill_failure_and_fails_closed() {
             fail_reap,
             ..LifecycleProbe::default()
         };
-        let error = stop_and_reap(&mut child, SourceStage::GitCommand, "injected")
-            .expect_err("cleanup failure must be terminal");
+        let error = stop_and_reap(&mut child, "injected").expect_err("cleanup failure");
+        let ProcessError::Cleanup {
+            context,
+            kill,
+            wait,
+        } = &error
+        else {
+            panic!("not a cleanup failure: {error:?}");
+        };
+        assert_eq!(*context, "injected");
+        assert_eq!(kill.is_some(), fail_terminate);
+        assert_eq!(wait.is_some(), fail_reap);
+        // The first failure is the cause.
+        let cause = std::error::Error::source(&error).expect("cleanup cause");
+        let expected = if fail_terminate {
+            "injected terminate failure"
+        } else {
+            "injected reap failure"
+        };
+        assert_eq!(cause.to_string(), expected);
         assert!(matches!(
-            error,
+            error.into_source_error(SourceStage::GitCommand),
             SourceError::Terminal {
                 stage: SourceStage::GitCommand,
                 ..

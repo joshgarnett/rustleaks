@@ -21,7 +21,7 @@ use crate::{
 
 mod history;
 mod patch;
-mod process;
+pub(crate) mod process;
 mod text;
 
 #[cfg(feature = "fuzzing")]
@@ -407,6 +407,7 @@ impl GitSource {
                 stderr: &OutputBudget::new(self.limits.stderr_bytes()),
                 clear_attribute_source: true,
                 buffers: None,
+                directory: None,
             },
             &self.environment,
             cancellation,
@@ -517,6 +518,7 @@ impl Source for GitSource {
                 stderr: &OutputBudget::new(this.limits.stderr_bytes()),
                 clear_attribute_source: this.reads_empty_attributes(),
                 buffers: None,
+                directory: None,
             },
             &this.environment,
             cancellation,
