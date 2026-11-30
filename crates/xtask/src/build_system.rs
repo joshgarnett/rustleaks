@@ -770,6 +770,7 @@ fn check_lint_levels(workspace: &Value, bazelrc: &str) -> Result<(), String> {
         .and_then(|workspace| workspace.get("lints"))
         .and_then(Value::as_table)
         .ok_or("Cargo.toml has no [workspace.lints] table")?;
+    check_unread_lint_settings(bazelrc)?;
     let mut expected_rustc = Vec::new();
     let mut expected_clippy = vec!["-Dwarnings".to_owned()];
     for (tool, table) in lints {
@@ -835,11 +836,94 @@ fn check_lint_levels(workspace: &Value, bazelrc: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The `rules_rust` settings that can pass a lint level to rustc or Clippy.
+const LINT_SETTINGS: &[&str] = &[
+    "clippy_flag",
+    "clippy_flags",
+    "extra_rustc_flag",
+    "extra_rustc_flags",
+];
+
+/// Whether a rustc or Clippy flag sets a lint level or caps the levels.
+fn is_lint_flag(flag: &str) -> bool {
+    ["-A", "-W", "-D", "-F"]
+        .iter()
+        .any(|prefix| flag.starts_with(prefix))
+        || [
+            "--allow",
+            "--warn",
+            "--deny",
+            "--forbid",
+            "--force-warn",
+            "--cap-lints",
+        ]
+        .iter()
+        .any(|prefix| flag.starts_with(prefix))
+}
+
+/// Fails on a `.bazelrc` line that sets a lint level in a form that
+/// [`check_lint_levels`] does not compare with `Cargo.toml`: under another
+/// command or config than `build`, in a list setting, in a long form such
+/// as `--allow=`, with other options on the same line, or with
+/// `--cap-lints`, which would hide every level.
+fn check_unread_lint_settings(bazelrc: &str) -> Result<(), String> {
+    for line in bazelrc.lines() {
+        let words = line
+            .split('#')
+            .next()
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>();
+        let Some((command, options)) = words.split_first() else {
+            continue;
+        };
+        for raw in options {
+            let option = raw.trim_matches(['"', '\'']);
+            let Some(setting) = option
+                .strip_prefix("--@rules_rust//rust/settings:")
+                .or_else(|| option.strip_prefix("--@@rules_rust//rust/settings:"))
+                .or_else(|| option.strip_prefix("--@rules_rust//rust/settings/"))
+            else {
+                continue;
+            };
+            let Some((name, value)) = setting.split_once('=') else {
+                continue;
+            };
+            if !LINT_SETTINGS.contains(&name) {
+                continue;
+            }
+            let flags = if name.ends_with('s') {
+                value.split(',').collect::<Vec<_>>()
+            } else {
+                vec![value]
+            };
+            for flag in flags.into_iter().filter(|flag| is_lint_flag(flag)) {
+                let read = *command == "build"
+                    && options.len() == 1
+                    && raw.starts_with("--@rules_rust//rust/settings:")
+                    && !name.ends_with('s')
+                    && !flag.starts_with("--");
+                if !read {
+                    return Err(format!(
+                        ".bazelrc sets the lint flag `{flag}` in `{}`, which the lint level check does not compare with [workspace.lints]; set lint levels in Cargo.toml and one `build --@rules_rust//rust/settings:{{extra_rustc_flag,clippy_flag}}=` line per flag",
+                        line.trim()
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The recipes that CI and the pull request checks run, as their header
 /// line and command lines. A change to one of them must be deliberate. The
 /// documentation check covers the other recipes: every xtask command and
 /// subcommand that the justfile runs must exist.
 const GATE_RECIPES: &[(&str, &[&str])] = &[
+    (
+        "actionlint:",
+        &["bazelisk run //crates/xtask:xtask -- actionlint"],
+    ),
     ("format:", &["bazelisk test //:format"]),
     ("test:", &["bazelisk test //:test"]),
     (
@@ -1116,6 +1200,36 @@ too_many_lines = "allow"
             toml::from_str("[workspace.lints.rustdoc]\nbroken_intra_doc_links = \"deny\"\n")
                 .unwrap();
         assert!(check_lint_levels(&unknown, "").is_err());
+
+        // Lint levels in forms that the comparison does not read fail.
+        let settings = "--@rules_rust//rust/settings:";
+        for extra in [
+            format!("build:ci {settings}clippy_flag=-Aclippy::pedantic"),
+            format!("build:windows {settings}extra_rustc_flag=-Amissing_docs"),
+            format!("common {settings}extra_rustc_flag=-Amissing_docs"),
+            format!("test {settings}clippy_flag=-Wclippy::nursery"),
+            format!("build {settings}clippy_flags=-Dwarnings,-Wclippy::all"),
+            format!("build {settings}extra_rustc_flags=-Wmissing_docs"),
+            format!("build {settings}extra_rustc_flag=--allow=missing_docs"),
+            format!("build {settings}extra_rustc_flag=--cap-lints=allow"),
+            format!("build:profiling {settings}extra_rustc_flag=--cap-lints=warn"),
+            format!("build {settings}extra_rustc_flag=-Wmissing_docs --config=ci"),
+            "build --@@rules_rust//rust/settings:clippy_flag=-Aclippy::all".to_owned(),
+            format!("build:ci \"{settings}clippy_flag=-Aclippy::all\""),
+        ] {
+            let bazelrc = format!("{}\n{extra}\n", lines.join("\n"));
+            let error = check_lint_levels(&workspace, &bazelrc).unwrap_err();
+            assert!(error.contains("does not compare"), "{extra}: {error}");
+        }
+        // Settings that pass no lint level stay allowed.
+        for extra in [
+            format!("build:profiling {settings}extra_rustc_flag=-Cforce-frame-pointers=yes"),
+            format!("build:release-lto {settings}lto=fat"),
+            "# build:ci --@rules_rust//rust/settings:clippy_flag=-Aclippy::all".to_owned(),
+        ] {
+            let bazelrc = format!("{}\n{extra}\n", lines.join("\n"));
+            check_lint_levels(&workspace, &bazelrc).unwrap();
+        }
     }
 
     #[test]
