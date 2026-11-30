@@ -16,9 +16,8 @@ use the normal matching, allowlist, overlap filtering and decoding behavior.
 - The rule file uses no native-only tables. It also loads with `--config` or
   `ConfigLoader`, but then it is a plain configuration with only these 3
   rules and without the other built-in rules.
-- To add it to a `NativePolicy` yourself, use
-  `NativePolicy::builder().with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)`.
-  `EXTRA_RULES_V1` is in `rustleaks_core::native`.
+- `ConfigLoader::load_default` adds its rules after the rules of
+  `gitleaks.toml`. Its text is `rustleaks_core::config::EXTRA_RULES_V1`.
 
 See [Using
 rustleaks-core](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/library.md#built-in-rules)

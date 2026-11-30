@@ -32,33 +32,28 @@ Check these changes before you upgrade:
   `code`, and each `IncompleteScanError` class its `termination`.
   `RustleaksError.code` has the new exported type `RustleaksErrorCode`
   instead of `string`.
+- Breaking change in `rustleaks-core`: the rule file composition, scan
+  explanation, review record and offline validation API is removed: the
+  `native`, `explanation`, `triage` and `validation` modules, with
+  `NativePolicy`, `NativeEngine`, `NativeScanOutcome`,
+  `NativePolicyIdentity`, `NativeExtension`, `NativePolicyError` and its
+  kinds, and `NATIVE_POLICY_VERSION`. No Rustleaks command or package used
+  it. To scan with every built-in rule, use
+  `ConfigLoader::new().load_default()` and `Engine::builder`. To scan with
+  some of them, call `select_rules` on the loaded configuration. The rule
+  file texts are now `config::EXTRA_RULES_V1`, `config::PROVIDER_RULES_V1`
+  and `config::CONNECTION_RULES_V1`, and the `*_RULES_V1_SHA256` constants
+  are removed. Findings do not change.
 - Breaking change in `rustleaks-core`: public items that nothing used are
-  removed. Use `NativeScanOutcome::scan` instead of `into_scan`,
-  `config::AllowlistSpec` instead of `config::RawAllowlist`,
+  removed. Use `config::AllowlistSpec` instead of `config::RawAllowlist`,
   `config::Condition` instead of `config::AllowlistCondition`, and
   `rustleaks_core::model::Base64Mode` instead of
-  `rustleaks_core::Base64Mode`. `triage::REVIEW_SCHEMA_VERSION` is
-  removed. `triage::validate_records` is removed; `ReviewPolicy::review`
-  runs the same checks. `validation::github_classic_pat` and
-  `validation::OfflineAssessment` are removed; scans with
-  `NativeExtension::GithubClassicPatV1` report the same results as
-  `ExplanationReason::OfflineValidation` events.
+  `rustleaks_core::Base64Mode`.
 - Breaking change in `rustleaks-core`: `ConfigError`, `ConfigOrigin`,
   `BaselineParseError`, `BaselineLoadError`, `IgnoreIssue` and `Base64Mode`
   are `#[non_exhaustive]`, so a later release can add a variant. A `match`
   on them outside the crate needs a wildcard arm. Their variants and fields
   do not change.
-- Breaking change in `rustleaks-core`:
-  `NativePolicyError::InvalidNativePredicate` is a struct variant with a
-  `source` field. Match it as `InvalidNativePredicate { .. }`. When the
-  regex of a predicate does not compile, `source()` returns the regex
-  error.
-- The provider and connection rule files lose stale comment text, so
-  `PROVIDER_RULES_V1_SHA256` and `CONNECTION_RULES_V1_SHA256` in
-  `rustleaks-core` change, and so does the identity of a policy that holds
-  either file. Review records made with the old identity report
-  `RecordState::StalePolicy`; review the findings again to renew them. The
-  rules and their findings do not change.
 - TAR members whose path is in a PAX extended header, such as paths longer
   than 100 bytes or paths that are not ASCII, are reported under their full
   path. Python's `tarfile`, bsdtar and Go write such paths. The file path
@@ -98,8 +93,6 @@ Check these changes before you upgrade:
 - In a `--complete-profile` scan with an `operation_issues` limit, the
   warning for a worker panic is no longer dropped when source warnings fill
   the limit.
-- `ReviewPolicy::review` in `rustleaks-core` no longer rejects two review
-  records as duplicates when they differ only in base64 mode.
 - `ResolverError::io_kind` in `rustleaks-core` returns the
   `std::io::ErrorKind` of the I/O error that caused the error, and
   `ResolverError::with_io_kind` sets it. `FileSystemResolver` and the CLI

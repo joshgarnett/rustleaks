@@ -17,10 +17,10 @@
 
 use std::collections::BTreeSet;
 
-use rustleaks_core::config::{CompiledConfig, ConfigLoader, DEFAULT_CONFIG, RawConfig};
-use rustleaks_core::explanation::ExplanationOptions;
+use rustleaks_core::config::{
+    CompiledConfig, ConfigLoader, DEFAULT_CONFIG, EXTRA_RULES_V1, RawConfig,
+};
 use rustleaks_core::model::{Fragment, ScanOptions};
-use rustleaks_core::native::NativePolicy;
 use rustleaks_core::{Engine, ScanControl};
 
 const GENERIC: &str = "generic-api-key";
@@ -433,21 +433,38 @@ fn a_replaced_default_and_a_standalone_config_are_unchanged() {
 }
 
 #[test]
-fn native_packs_on_the_default_use_the_allowlists() {
+fn rule_files_on_the_default_use_the_allowlists() {
     let mut values = Values(11);
     let (line, secret) = draw("native", || values.hex(32), "token_md5 = {}");
-    let native = NativePolicy::builder()
-        .with_pack("rustleaks-extra-v1", rustleaks_core::native::EXTRA_RULES_V1)
-        .unwrap()
-        .build()
+    // The default rules and the rules of the extra rule file, as the
+    // built-in rules compose them.
+    let default = ConfigLoader::new()
+        .with_default_config(DEFAULT_CONFIG)
+        .load_default()
         .unwrap();
-    let outcome = native.scan_fragment_controlled(
+    let extra: toml::Value = toml::from_str(EXTRA_RULES_V1).unwrap();
+    let extra_ids = extra["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|rule| rule["id"].as_str().unwrap());
+    let config = ConfigLoader::new()
+        .load_default()
+        .unwrap()
+        .select_rules(
+            default
+                .ordered_rule_ids()
+                .iter()
+                .map(String::as_str)
+                .chain(extra_ids),
+        )
+        .unwrap();
+    let outcome = engine(config).scan_fragment_controlled(
         &Fragment::new(line.as_bytes()),
         &options(),
         &ScanControl::unlimited(),
-        ExplanationOptions::bounded(0),
     );
-    assert!(outcome.scan().is_complete());
-    assert!(outcome.scan().findings().is_empty());
+    assert!(outcome.is_complete());
+    assert!(outcome.findings().is_empty());
     assert!(findings(&without_additions(), &line).contains(&(GENERIC.to_owned(), secret)));
 }

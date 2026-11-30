@@ -36,7 +36,7 @@ between them, and where to make common changes. For using the library, see
 
 | Crate | Responsibility | Published |
 | --- | --- | --- |
-| `rustleaks-core` | Configuration, regex, keywords, decoding, detection, findings, sessions, the Rustleaks rule files and review records | Yes, on crates.io |
+| `rustleaks-core` | Configuration, regex, keywords, decoding, detection, findings, sessions and the Rustleaks rule files | Yes, on crates.io |
 | `rustleaks-sources` | Files, directories, standard input, archives, Git, links to findings, cancellation and the bounded source runner | No |
 | `rustleaks-report` | JSON, CSV, JUnit, SARIF and safe template reports | No |
 | `rustleaks-cli` | The `rustleaks` command: arguments, configuration discovery, running a scan, output and exit codes | No |
@@ -100,9 +100,9 @@ configuration (`config` module). The built-in rules are built into the
 crate: the Gitleaks-based rules in
 `crates/rustleaks-core/default/gitleaks.toml`, which started from the
 Gitleaks default configuration, and the Rustleaks rule files beside it. The
-Rustleaks rule files load through `native::NativePolicy`, which adds stricter
-validation before the normal loader runs. `ConfigLoader` adds all of them to
-the Gitleaks-based rules. Regex types stay private.
+Rustleaks rule files load through the rule file loader in `native.rs`,
+which adds stricter validation before the normal loader runs. `ConfigLoader`
+adds all of them to the Gitleaks-based rules. Regex types stay private.
 
 ### Detection and decoding
 

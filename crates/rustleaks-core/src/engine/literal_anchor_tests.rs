@@ -7,7 +7,6 @@ use serde::Deserialize;
 
 use super::*;
 use crate::config::ConfigLoader;
-use crate::explanation::ExplanationOptions;
 use crate::model::ByteText;
 
 const TEMPLATE_PREFIX: &str = r"(?i)[\w.-]{0,50}?";
@@ -716,7 +715,7 @@ fn representative_template_rule_agrees_across_its_grammar_slots() {
 }
 
 #[test]
-fn scan_semantics_and_explanations_are_identical_with_and_without_anchoring() {
+fn scan_semantics_are_identical_with_and_without_anchoring() {
     let engine = default_engine();
     let disabled = without_anchors(&engine);
     let options = ScanOptions::default();
@@ -790,20 +789,8 @@ fn scan_semantics_and_explanations_are_identical_with_and_without_anchoring() {
     let mut findings = 0_usize;
     for input in &inputs {
         let fragment = Fragment::builder(ByteText::new(input.clone())).build();
-        let (left, left_log) = engine.scan_fragment_explained(
-            &fragment,
-            &options,
-            &control,
-            ExplanationOptions::bounded(ExplanationOptions::MAX_RECORDS),
-            false,
-        );
-        let (right, right_log) = disabled.scan_fragment_explained(
-            &fragment,
-            &options,
-            &control,
-            ExplanationOptions::bounded(ExplanationOptions::MAX_RECORDS),
-            false,
-        );
+        let left = engine.scan_fragment_controlled(&fragment, &options, &control);
+        let right = disabled.scan_fragment_controlled(&fragment, &options, &control);
         assert_eq!(left.findings(), right.findings());
         assert_eq!(left.termination(), right.termination());
         let left_usage = left.usage();
@@ -823,7 +810,6 @@ fn scan_semantics_and_explanations_are_identical_with_and_without_anchoring() {
         // anchor attempts before exact fallback. Successful attempts collect
         // the same whole matches; fallback may only add speculative spans.
         assert!(left_usage.collected_spans() >= right_usage.collected_spans());
-        assert_eq!(left_log, right_log);
         findings += left.findings().len();
     }
     assert!(findings > 500, "only {findings} findings compared");

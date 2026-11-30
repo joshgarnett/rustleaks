@@ -1,24 +1,25 @@
 # Rule authoring
 
 This page is for contributors who add or change built-in rules: the
-Gitleaks-based rules in `gitleaks.toml` and the Rustleaks rule files. The
-`NativePolicy` API calls a Rustleaks rule file a pack, as in `with_pack`.
-Every scan without a configuration, and every configuration with
+Gitleaks-based rules in `gitleaks.toml` and the Rustleaks rule files. Every
+scan without a configuration, and every configuration with
 `[extend] useDefault = true`, uses all of them. The page covers the rule
-files, the rules the native loader enforces, the native-only rule features,
-and the steps for a change. For what users see, see
+files, the checks of the rule file loader, the fields that only rule files
+can use, and the steps for a change. For what users see, see
 [Built-in rules](../user/built-in-rules.md).
 
 ## Rule files
 
 The Rustleaks rule files live in `crates/rustleaks-core/default/` and are built into
-`rustleaks-core` as constants in `native.rs`.
+`rustleaks-core` as the constants `config::EXTRA_RULES_V1`,
+`config::PROVIDER_RULES_V1` and `config::CONNECTION_RULES_V1`. The loader
+for them is in `src/native.rs`.
 
 | Rule file | Rules | Files |
 | --- | ---: | --- |
-| `rustleaks-extra-v1` | 3 | `.toml`, `.md`, `.sha256` |
-| `rustleaks-providers-v1` | 303 | `.toml`, `.md`, `.sha256`, `.provenance.json` |
-| `rustleaks-connections-v1` | 19 | `.toml`, `.md`, `.sha256`, `.provenance.json` |
+| `rustleaks-extra-v1` | 3 | `.toml`, `.md` |
+| `rustleaks-providers-v1` | 303 | `.toml`, `.md`, `.provenance.json` |
+| `rustleaks-connections-v1` | 19 | `.toml`, `.md`, `.provenance.json` |
 
 - `<id>.toml` holds the rules.
 - `<id>.md` is the reference for maintainers: loading, rules, shared
@@ -27,8 +28,6 @@ The Rustleaks rule files live in `crates/rustleaks-core/default/` and are built 
   `https://github.com/joshgarnett/rustleaks/blob/main/...` URL. Maintenance
   notes for each rule file are in
   [Notes for each rule file](#notes-for-each-rule-file).
-- `<id>.sha256` is the SHA-256 of the TOML file. It is generated. Never
-  edit it by hand.
 - `<id>.provenance.json` records, for each imported rule, the source,
   revision, file hash, original pattern and the changes made.
 - `LICENSE.betterleaks`, `LICENSE.kingfisher`, `LICENSE.veles` and `NOTICE`
@@ -39,65 +38,38 @@ Rule counts include hidden helper rules that other rules depend on.
 `ConfigLoader` adds every Rustleaks rule file to the Gitleaks-based rules in
 `gitleaks.toml`. The Rustleaks rule files do not change that file.
 
-## What the native loader enforces
+## What the rule file loader enforces
 
-`native::NativePolicy::builder()` starts from the Gitleaks-based rules only.
-`with_pack(id, toml)` adds one rule file, and `build()` creates an immutable
-`NativeEngine`. The native loader adds these checks before the normal
-configuration loader runs:
+`ConfigLoader` compiles the Gitleaks-based rules and then each Rustleaks
+rule file, in the order of the table above, with the rule file loader. It
+adds these checks before the normal configuration loader runs:
 
-- Every rule ID starts with `rustleaks.`. Rule file IDs and rule IDs use a
-  bounded ASCII grammar.
+- Every rule ID starts with `rustleaks.` and uses a bounded ASCII grammar.
 - Unknown TOML fields are rejected at every table level. Two spellings of one
   field that differ only in case are rejected. Known case-insensitive aliases
   and named-table shorthand still work. Positional table sequences are
   rejected. Error messages do not repeat unknown field names or values.
-- A repeated rule file ID or any rule ID collision fails with a structured
-  error. There is no override: a rule file cannot replace or turn off an existing rule.
+- A rule ID collision fails. There is no override: a rule file cannot
+  replace or turn off an existing rule.
   A reviewed overlap (see [Same secret from two rules](#same-secret-from-two-rules))
   drops one finding only where another rule reports the same secret.
 - `extend`, global allowlists and `minVersion` are rejected inside a rule file.
   Rule allowlists and required rules use the normal loader rules.
-- A policy holds at most 32 rule files, 1 MiB of rule file TOML and 1,024
-  rules from them (`MAX_PACKS`, `MAX_PACK_BYTES`, `MAX_NATIVE_RULES`). These
-  limits add to the per-expression compile limits. They are not a limit on
-  total compile memory.
 
-The normal loader (`ConfigLoader`, `--config`, configuration variables and
-`extend`) rejects the native-only tables described below. It ignores a
-top-level `overlaps` key, as it ignores any unknown top-level key, so a
-configuration file cannot declare overlaps. Joining native TOML into an
-ordinary configuration file is not supported.
+The built-in rule files must compile, so the tests fail when an edit breaks
+one of these checks. The tests in `tests/rule_files/` compile changed rule
+file text with `native::compile_rule_files`, which only the crate's own
+tests can call.
 
-## Identity
+The normal loader (a configuration given to `ConfigLoader`, `--config`,
+configuration variables and `extend`) rejects the rule file tables
+described below. It ignores a top-level `overlaps` key, as it ignores any
+unknown top-level key, so a configuration file cannot declare overlaps.
 
-`NativePolicyIdentity` compares exact, length-framed bytes of the native
-policy version, crate version, Gitleaks-based rules identity,
-enabled annotation extensions, and the ordered rule file IDs and TOML
-sources.
-Any byte change, including whitespace or a comment, changes the identity. The
-framing is an equality check, not a digest and not authentication.
+## Rule file features
 
-- A rule file changes in place: edit it, keep its ID and add a
-  [changelog entry](../../CONTRIBUTING.md#changelog).
-- `builtin_review_reference()` returns a reference without the TOML source
-  for the Gitleaks-based rules alone or for the built-in rule files under
-  their fixed IDs. It holds versions, the ordered rule file IDs and checked content hashes. A
-  custom policy returns no built-in reference; the caller must bind its
-  own fingerprint to the exact identity.
-- `Debug` output of the identity leaves out the configuration.
-  `sensitive_exact_bytes()` returns the full rule file sources for storage
-  or hashing by the caller. These sources can contain sensitive literals, so do
-  not show these bytes as a public identifier. The type has no automatic
-  serialization.
-- Source bytes, scan options, budgets, fragment metadata and review decisions
-  are not part of the identity. Consumers that cache results must bind them
-  separately.
-
-## Native-only rule features
-
-These features work only in rule files loaded through `NativePolicy`. Rules that
-do not use them keep the standard rule behavior.
+These features work only in the built-in rule files. Rules that do not use
+them keep the standard rule behavior.
 
 ### Byte regex dialect
 
@@ -215,8 +187,8 @@ rejection, with zero meaning off.
 
 A rule with a `bytes-v1` regex can add one `predicate` table. Predicates run
 after entropy and before finding allowlists. They never change finding bytes,
-spans, tags or decode depth. The exact table bytes are part of the identity,
-and `native_predicate_algorithm()` names the active algorithm.
+spans, tags or decode depth. `native_predicate_algorithm()` names the
+active algorithm.
 
 The Mapbox segment predicate:
 
@@ -287,46 +259,18 @@ provider, keep the Gitleaks-based rule, so its ID and fingerprints stay. Do not 
 a pair when the secrets differ, such as a prefix of a longer token. Keep
 `INTENDED_REPLACEMENTS` in `tests/rule_precedence.rs` and the table in
 [Built-in rules](../user/built-in-rules.md#findings-from-two-rules) equal to
-the rule file entries, and add a case to `tests/rule_overlaps.rs`.
+the rule file entries, and add a case to `tests/rule_files/rule_overlaps.rs`.
 
 ## Ordering and partial results
 
-A `NativePolicy` engine keeps the engine's rule order (sorted by rule ID), match order,
+An engine keeps the engine's rule order (sorted by rule ID), match order,
 generic and overlap filtering, redaction, exact raw spans and decoded-source
 mapping. Rule file IDs cannot collide, but two rules can report the same
 occurrence. Only the generic filter and the reviewed overlaps above remove
 such findings.
 
-`scan()` on `NativeEngine` returns a `NativeScanOutcome` with the normal
-`ScanOutcome`, the policy identity and optional explanation records. The
-envelope keeps the actual options and budget. A stopped scan stays partial
-and returns only findings from rules that finished. The per-target byte limit
-skips a rule; it does not end the scan.
-
-## Explanations and annotations
-
-`ExplanationOptions::disabled()` stores nothing and runs no offline checks.
-`bounded(n)` keeps at most `min(n, 65_536)` records. When that is full, or
-an allocation fails, the log is marked truncated and stops growing; detection
-continues. Records hold only numeric ordinals and fixed decision codes, never
-rule text, source bytes, paths or provider responses. Ordinals are local to
-one scan and are not stable review keys. Counts still reveal scan activity.
-
-The only annotation is the GitHub classic token (`ghp_`) layout check. It
-only annotates; it never removes a finding.
-
-- Layout: a 40-byte value with the `ghp_` prefix and 36 ASCII alphanumeric
-  bytes is `Valid`. The same prefix and length with another byte is
-  `Invalid`. Other lengths and prefixes, including `github_pat_`, are
-  `Unknown`. A prefix captured from a longer token is `Unknown` with
-  `AmbiguousBoundary`.
-- Checksum: GitHub states that `ghp_` tokens end with a CRC32 checksum in six
-  Base62 characters. It does not publish the checksum input, the CRC32
-  variant or the Base62 alphabet order. A guess could mark real tokens
-  invalid, so the engine computes no checksum. The result is `Unknown` with
-  `UnspecifiedChecksumContract`, or `UnsupportedFormat` for other values.
-  Adding a checksum needs an issuer specification or reviewed issuer test
-  vectors that settle all three parameters.
+A stopped scan stays partial and returns only findings from rules that
+finished. The per-target byte limit skips a rule; it does not end the scan.
 
 Rustleaks does not check whether a credential is live, does not revoke
 credentials, loads no runtime plugins and uses no learned filters. Adding
@@ -391,16 +335,14 @@ or change a rule:
 1. Edit the rule in its TOML file.
 2. Add or update its record in the matching `.provenance.json` when its
    source details change. `rustleaks-extra-v1` has no provenance file.
-3. Regenerate and check the rule file identities:
+3. Check the rule files and provenance records:
 
    ```sh
-   cargo xtask generate core-assets
    cargo xtask generate core-assets --check
    ```
 
-The generator writes the `<id>.sha256` identity of each rule file and the
-tokenizer table, and `cargo xtask build-system-check` runs its check. The
-check also fails in these cases:
+The generator writes the tokenizer table, and `cargo xtask build-system-check`
+runs its check. The check also fails in these cases:
 
 - a rule file holds a field other than its title, rules and overlaps;
 - a rule has no provenance record or more than one;
@@ -416,27 +358,27 @@ Write synthetic positive cases, near misses, entropy boundaries, exact
 locations, ASCII and Unicode differences, invalid bytes, allowlist cases and
 overlap with the Gitleaks-based rules. Write the expected findings by hand. A rule
 that reports the same secret as another built-in rule needs an `[[overlaps]]`
-entry and a case in `tests/rule_overlaps.rs`; see
+entry and a case in `tests/rule_files/rule_overlaps.rs`; see
 [Same secret from two rules](#same-secret-from-two-rules).
 
 | Test file in `crates/rustleaks-core/tests/` | Covers |
 | --- | --- |
 | `native_rules.rs` | `rustleaks-extra-v1` |
-| `provider_rules.rs` | `rustleaks-providers-v1` |
+| `rule_files/provider_rules.rs` | `rustleaks-providers-v1` |
 | `connection_rules.rs` | `rustleaks-connections-v1` |
-| `additional_coverage.rs`, `format_coverage.rs`, `special_coverage.rs`, `association_coverage.rs`, `remaining_verified_rules.rs` | Provider and connection rules added after the first import, with expectations in `tests/support/*.json` |
-| `shared_rule_deltas.rs`, `contextual_rule_deltas.rs` | Delimiter companion rules in the provider rule file |
-| `native_policy.rs`, `native_predicates.rs` | The native loader, identity, entropy and predicates |
-| `rule_overlaps.rs` | `[[overlaps]]` checks, the overlap filter and each reviewed pair |
+| `rule_files/additional_coverage.rs`, `rule_files/format_coverage.rs`, `rule_files/special_coverage.rs`, `rule_files/association_coverage.rs`, `rule_files/remaining_verified_rules.rs` | Provider and connection rules added after the first import, with expectations in `tests/support/*.json` |
+| `rule_files/shared_rule_deltas.rs`, `rule_files/contextual_rule_deltas.rs` | Delimiter companion rules in the provider rule file |
+| `rule_files/rule_file_format.rs`, `rule_files/native_predicates.rs` | The rule file loader, byte regexes, relations, entropy and predicates |
+| `rule_files/rule_overlaps.rs` | `[[overlaps]]` checks, the overlap filter and each reviewed pair |
 
-Run the narrow target first:
+The tests under `tests/rule_files/` change rule file text, which only the
+crate can compile, so they run in the crate's unit test target. Run the
+narrow target first:
 
 ```sh
-bazelisk test //crates/rustleaks-core:provider_rules_test
+bazelisk test //crates/rustleaks-core:rustleaks_core_unit_test
 bazelisk test //crates/rustleaks-core:connection_rules_test
 bazelisk test //crates/rustleaks-core:native_rules_test
-bazelisk test //crates/rustleaks-core:native_policy_test
-bazelisk test //crates/rustleaks-core:rule_overlaps_test
 ```
 
 Add `bazelisk test //crates/rustleaks-core:config_test` for a TOML, extension
@@ -470,11 +412,9 @@ These notes add to the steps above.
 
 #### rustleaks-extra-v1
 
-- Tests: `native_rules.rs`, with the native loader and identity in
-  `native_policy.rs`.
-- Edit `rustleaks-extra-v1.toml` by hand, then regenerate the `.sha256`
-  identity with the generator. Never edit the digest by hand. The build
-  checks that it matches the TOML bytes.
+- Tests: `native_rules.rs`, with the rule file loader in
+  `rule_files/rule_file_format.rs`.
+- Edit `rustleaks-extra-v1.toml` by hand.
 - A refresh needs a review of provider format changes, new independent test
   cases and a new run of the quality comparison. Nothing is downloaded.
 - Quality evaluation: the [quality
@@ -495,20 +435,20 @@ These notes add to the steps above.
 
 #### rustleaks-providers-v1
 
-- Tests: `provider_rules.rs` covers the rules before the generated part, and
+- Tests: `rule_files/provider_rules.rs` covers the rules before the generated part, and
   the Alibaba, Slack access and xAI supplements. The other files are in the
   table under [Tests](#tests).
 - The tests use synthetic positives, near misses, entropy boundaries, exact
   locations, ASCII and Unicode differences, invalid bytes, allowlists, old
-  and new format unions, generic overlap, identity and scan budgets. Some
+  and new format unions, generic overlap and scan budgets. Some
   tests compare with fixed smaller rule compositions and check that existing
   specific findings stay. Fixtures are written by hand and never sent to a
   provider. The tests are a regression contract, not a measure of accuracy
   on real data.
 - The 3 Rustleaks rule files and the Gitleaks-based rules give 547 rules,
   including 32 hidden helpers.
-- The build checks both rule file digests and that the provider provenance is
-  consistent. Nothing is downloaded at build or run time.
+- The build checks that the provider provenance is consistent. Nothing is
+  downloaded at build or run time.
 - A refresh needs a review of source changes, exact provenance and license
   bytes, and an evaluation of changed predicates and overlaps.
 
@@ -519,13 +459,12 @@ These notes add to the steps above.
   forms, and quoted and braced controls. It also checks exact
   locations, bounds, ASCII and Unicode differences, stopwords and findings
   on the same line. Other cases cover adjacent connections, host-key
-  boundaries, allowlists, generic and provider overlap, composition
-  identity, decoding and scan budgets. The generated rules are also covered
+  boundaries, allowlists, generic and provider overlap, rule file
+  composition, decoding and scan budgets. The generated rules are also covered
   by the coverage tests in the table under [Tests](#tests). These synthetic
   tests are a regression contract, not a measure of accuracy on real data.
-- The generator checks the reviewed inventory and provenance before it
-  writes the hash. Check mode rejects changed patterns, missing predicates,
-  added rule fields, changed identities and license changes.
+- The generator check rejects added rule file fields, rules without one
+  provenance record and license changes.
 - A change needs a source review, new independent expected results and a
   [changelog entry](../../CONTRIBUTING.md#changelog).
 

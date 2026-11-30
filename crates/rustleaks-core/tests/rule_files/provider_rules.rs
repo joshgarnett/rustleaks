@@ -4,37 +4,25 @@
 
 use std::sync::OnceLock;
 
-use rustleaks_core::config::{ConfigError, ConfigLoader, RawConfig};
-use rustleaks_core::model::{Finding, FindingRange, Fragment, Location, ScanOptions};
-use rustleaks_core::native::{
-    CONNECTION_RULES_V1, EXTRA_RULES_V1, NativeEngine, NativePolicy, PROVIDER_RULES_V1,
-    PROVIDER_RULES_V1_SHA256,
+use rustleaks_core::config::{
+    CONNECTION_RULES_V1, ConfigError, ConfigLoader, EXTRA_RULES_V1, PROVIDER_RULES_V1, RawConfig,
 };
+use rustleaks_core::model::{Finding, FindingRange, Fragment, Location, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
 
-#[allow(dead_code)] // `positives` serves the all-rules precedence test.
-#[path = "support/provider_rule_cases.rs"]
-mod provider_rule_cases;
-use provider_rule_cases::{
+use super::{compile_rule_files, one_rule_engine, rule_file_engine};
+
+use super::provider_rule_cases::{
     ALIBABA, BYTE_CASES, CASES, ESCAPED_CASES, FollowupCase, SLACK_ACCESS, STANDALONE_CASES, XAI,
     alibaba_secret, body, companion_body, companion_samples, followup_cases, followup_text,
     hex_body, openai, slack_access_secret, standalone_secret, token, xai_secret,
 };
 
-#[allow(dead_code)] // Only the rule IDs are used here.
-#[path = "support/contextual_delta_cases.rs"]
-mod contextual_delta_cases;
-use contextual_delta_cases::RULE_IDS as CONTEXTUAL_ADDITION_IDS;
+use super::contextual_delta_cases::RULE_IDS as CONTEXTUAL_ADDITION_IDS;
 
-#[allow(dead_code)] // Only the rule IDs are used here.
-#[path = "support/shared_delta_cases.rs"]
-mod shared_delta_cases;
-use shared_delta_cases::RULE_IDS as DELIMITER_BYTE_IDS;
+use super::shared_delta_cases::RULE_IDS as DELIMITER_BYTE_IDS;
 
-#[allow(dead_code)] // Each test uses part of the shared module.
-#[path = "support/rule_scan.rs"]
-mod rule_scan;
-use rule_scan::{byte_entropy, exact as range, one_rule_engine, pack_rule, scan};
+use super::rule_scan::{byte_entropy, exact as range, pack_rule, scan};
 
 fn isolated() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
@@ -49,15 +37,9 @@ fn isolated() -> &'static Engine {
     })
 }
 
-fn composed() -> &'static NativeEngine {
-    static ENGINE: OnceLock<NativeEngine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        NativePolicy::builder()
-            .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-            .unwrap()
-            .build()
-            .unwrap()
-    })
+fn composed() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| rule_file_engine(&[PROVIDER_RULES_V1]))
 }
 
 #[test]
@@ -252,7 +234,7 @@ fn inherited_entropy_thresholds_reject_equal_and_lower_values() {
 
 #[test]
 fn inherited_allowlists_and_allow_markers_remain_effective() {
-    let engine = composed().engine();
+    let engine = composed();
     let secret = token("gsk_", 52);
     for path in ["settings.pdf", "node_modules/example.js", "gitleaks.toml"] {
         let fragment = Fragment::builder(secret.as_bytes())
@@ -334,12 +316,12 @@ fn rule_local_and_targeted_global_allowlists_only_suppress_the_selected_rule() {
 
 #[test]
 fn explicit_composition_preserves_specific_alerts_and_reports_generic_attribution() {
-    let base = NativePolicy::builder().build().unwrap();
+    let base = rule_file_engine(&[]);
     let old_secret = format!("ghp_{}", body(36));
     let new_secret = token("r8_", 37);
     let input = format!("{old_secret};\napi_key = '{new_secret}';\n");
-    let old = scan(base.engine(), input.as_bytes());
-    let new = scan(composed().engine(), input.as_bytes());
+    let old = scan(&base, input.as_bytes());
+    let new = scan(composed(), input.as_bytes());
     let old_provider = old
         .iter()
         .find(|finding| finding.rule_id().as_bytes() == b"github-pat")
@@ -357,55 +339,13 @@ fn explicit_composition_preserves_specific_alerts_and_reports_generic_attributio
         !new.iter()
             .any(|finding| finding.rule_id().as_bytes() == b"generic-api-key")
     );
-    assert!(scan(base.engine(), new_secret.as_bytes()).is_empty());
-    assert_eq!(scan(composed().engine(), new_secret.as_bytes()).len(), 1);
+    assert!(scan(&base, new_secret.as_bytes()).is_empty());
+    assert_eq!(scan(composed(), new_secret.as_bytes()).len(), 1);
     assert!(
-        base.engine()
-            .config()
+        base.config()
             .rule("rustleaks.replicate-api-token")
             .is_none()
     );
-}
-
-#[test]
-fn pack_identity_binds_exact_bytes_and_composition_order() {
-    let providers = composed().identity().builtin_review_reference().unwrap();
-    assert!(providers.contains(PROVIDER_RULES_V1_SHA256));
-    let both = NativePolicy::builder()
-        .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
-        .unwrap()
-        .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-        .unwrap()
-        .build()
-        .unwrap()
-        .identity()
-        .clone();
-    let reversed = NativePolicy::builder()
-        .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-        .unwrap()
-        .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
-        .unwrap()
-        .build()
-        .unwrap()
-        .identity()
-        .clone();
-    assert_ne!(both, reversed);
-    assert_ne!(
-        both.builtin_review_reference(),
-        reversed.builtin_review_reference()
-    );
-    let changed = NativePolicy::builder()
-        .with_pack("rustleaks-providers-v1", &format!("{PROVIDER_RULES_V1}\n"))
-        .unwrap()
-        .build()
-        .unwrap();
-    assert!(changed.identity().builtin_review_reference().is_none());
-    let mislabeled = NativePolicy::builder()
-        .with_pack("custom-providers", PROVIDER_RULES_V1)
-        .unwrap()
-        .build()
-        .unwrap();
-    assert!(mislabeled.identity().builtin_review_reference().is_none());
 }
 
 #[test]
@@ -439,22 +379,14 @@ fn dense_provider_candidates_respect_existing_finding_and_work_budgets() {
     }
 }
 
-fn base() -> &'static NativeEngine {
-    static ENGINE: OnceLock<NativeEngine> = OnceLock::new();
-    ENGINE.get_or_init(|| NativePolicy::builder().build().unwrap())
+fn base() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| rule_file_engine(&[]))
 }
 
-fn both_packs() -> &'static NativeEngine {
-    static ENGINE: OnceLock<NativeEngine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        NativePolicy::builder()
-            .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
-            .unwrap()
-            .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-            .unwrap()
-            .build()
-            .unwrap()
-    })
+fn both_packs() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| rule_file_engine(&[EXTRA_RULES_V1, PROVIDER_RULES_V1]))
 }
 
 fn assert_companion_geometry(finding: &Finding, id: &str, secret: &str, suffix: &str) {
@@ -481,11 +413,8 @@ fn escaped_companions_add_only_three_delimiters_and_keep_default_rule_findings()
         let secret = format!("{prefix}{}{tail}", companion_body(prefix, length));
         for suffix in ["\\\"", "\\'", "\\`"] {
             let input = format!("lead\nx {secret}{suffix}");
-            assert!(
-                scan(base().engine(), input.as_bytes()).is_empty(),
-                "{base_id}"
-            );
-            for engine in [isolated(), composed().engine(), both_packs().engine()] {
+            assert!(scan(base(), input.as_bytes()).is_empty(), "{base_id}");
+            for engine in [isolated(), composed(), both_packs()] {
                 let findings = scan(engine, input.as_bytes());
                 assert_eq!(findings.len(), 1, "{id}, {suffix:?}");
                 assert_companion_geometry(&findings[0], id, &secret, suffix);
@@ -494,18 +423,18 @@ fn escaped_companions_add_only_three_delimiters_and_keep_default_rule_findings()
         for suffix in ["", "\"", "'", "`", ";", " ", "\t", "\u{c}", "\\n", "\\r"] {
             let input = format!("lead\nx {secret}{suffix}");
             assert!(scan(isolated(), input.as_bytes()).is_empty(), "{id}");
-            let base_findings = scan(base().engine(), input.as_bytes());
+            let base_findings = scan(base(), input.as_bytes());
             assert_eq!(base_findings.len(), 1, "{base_id}, {suffix:?}");
             assert_companion_geometry(&base_findings[0], base_id, &secret, suffix);
-            assert_eq!(scan(composed().engine(), input.as_bytes()), base_findings);
-            assert_eq!(scan(both_packs().engine(), input.as_bytes()), base_findings);
+            assert_eq!(scan(composed(), input.as_bytes()), base_findings);
+            assert_eq!(scan(both_packs(), input.as_bytes()), base_findings);
         }
         // The escaped-only rule does not report a value before a vertical
         // tab. The `-vt` companion rule reports it.
         let vt_input = format!("lead\nx {secret}\u{b}");
         assert!(scan(isolated(), vt_input.as_bytes()).is_empty());
-        assert!(scan(base().engine(), vt_input.as_bytes()).is_empty());
-        for engine in [composed().engine(), both_packs().engine()] {
+        assert!(scan(base(), vt_input.as_bytes()).is_empty());
+        for engine in [composed(), both_packs()] {
             let findings = scan(engine, vt_input.as_bytes());
             assert_eq!(findings.len(), 1);
             assert_companion_geometry(
@@ -517,10 +446,7 @@ fn escaped_companions_add_only_three_delimiters_and_keep_default_rule_findings()
         }
         for length in [length - 1, length + 1] {
             let input = format!("{prefix}{}{tail}\\\"", companion_body(prefix, length));
-            assert!(
-                scan(composed().engine(), input.as_bytes()).is_empty(),
-                "{id}"
-            );
+            assert!(scan(composed(), input.as_bytes()).is_empty(), "{id}");
         }
         for input in [
             format!("_{secret}\\\""),
@@ -528,10 +454,7 @@ fn escaped_companions_add_only_three_delimiters_and_keep_default_rule_findings()
             format!("{secret}\\x"),
             format!("{secret}!\\\""),
         ] {
-            assert!(
-                scan(composed().engine(), input.as_bytes()).is_empty(),
-                "{id}"
-            );
+            assert!(scan(composed(), input.as_bytes()).is_empty(), "{id}");
         }
     }
 }
@@ -546,13 +469,13 @@ fn openai_simple_new_and_existing_tokens_select_their_respective_rules() {
                 let new_pair = left == 20 || right == 20;
                 for suffix in [";", "", "\"", "'", "`", "\\n", "\\r"] {
                     let input = format!("lead\nx {secret}{suffix}");
-                    let base_findings = scan(base().engine(), input.as_bytes());
+                    let base_findings = scan(base(), input.as_bytes());
                     assert_eq!(base_findings.len(), usize::from(!new_pair));
                     assert_eq!(
                         scan(isolated(), input.as_bytes()).len(),
                         usize::from(new_pair)
                     );
-                    for engine in [composed().engine(), both_packs().engine()] {
+                    for engine in [composed(), both_packs()] {
                         let findings = scan(engine, input.as_bytes());
                         assert_eq!(findings.len(), 1, "{role}/{left}/{right}");
                         assert_companion_geometry(
@@ -568,12 +491,12 @@ fn openai_simple_new_and_existing_tokens_select_their_respective_rules() {
                 }
                 for suffix in ["\\\"", "\\'", "\\`", "\u{b}"] {
                     let input = format!("lead\nx {secret}{suffix}");
-                    assert!(scan(base().engine(), input.as_bytes()).is_empty());
+                    assert!(scan(base(), input.as_bytes()).is_empty());
                     assert_eq!(
                         scan(isolated(), input.as_bytes()).len(),
                         usize::from(new_pair)
                     );
-                    for engine in [composed().engine(), both_packs().engine()] {
+                    for engine in [composed(), both_packs()] {
                         let findings = scan(engine, input.as_bytes());
                         assert_eq!(findings.len(), 1);
                         assert_companion_geometry(
@@ -593,19 +516,16 @@ fn openai_simple_new_and_existing_tokens_select_their_respective_rules() {
         for length in [19, 21, 57, 59, 73, 75] {
             for secret in [openai(role, length, 20), openai(role, 20, length)] {
                 for suffix in [";", "\\\""] {
-                    assert!(
-                        scan(composed().engine(), format!("{secret}{suffix}").as_bytes())
-                            .is_empty()
-                    );
+                    assert!(scan(composed(), format!("{secret}{suffix}").as_bytes()).is_empty());
                 }
             }
         }
     }
     let legacy = format!("sk-{}T3BlbkFJ{};", body(20), body(20));
-    let base_findings = scan(base().engine(), legacy.as_bytes());
+    let base_findings = scan(base(), legacy.as_bytes());
     assert_eq!(base_findings.len(), 1);
     assert!(scan(isolated(), legacy.as_bytes()).is_empty());
-    assert_eq!(scan(composed().engine(), legacy.as_bytes()), base_findings);
+    assert_eq!(scan(composed(), legacy.as_bytes()), base_findings);
     for secret in [
         openai("user", 20, 20),
         openai("proj", 20, 20).replace("T3BlbkFJ", "T3BLBKFJ"),
@@ -613,7 +533,7 @@ fn openai_simple_new_and_existing_tokens_select_their_respective_rules() {
         format!("_{}", openai("proj", 20, 20)),
         format!("{}-", &openai("proj", 20, 20)[..55]),
     ] {
-        assert!(scan(composed().engine(), format!("{secret};").as_bytes()).is_empty());
+        assert!(scan(composed(), format!("{secret};").as_bytes()).is_empty());
     }
 }
 
@@ -631,7 +551,7 @@ fn nested_openai_shapes_retain_both_specific_candidates_at_distinct_spans() {
     for (secret, old_start, new_start, end) in [(old_outer, 0, 76, 132), (new_outer, 59, 0, 110)] {
         let input = format!("{secret};");
         for (engine, id, start) in [
-            (base().engine(), "openai-api-key", old_start),
+            (base(), "openai-api-key", old_start),
             (isolated(), "rustleaks.openai-api-key-20-segment", new_start),
         ] {
             let findings = scan(engine, input.as_bytes());
@@ -644,8 +564,8 @@ fn nested_openai_shapes_retain_both_specific_candidates_at_distinct_spans() {
             assert_eq!(findings[0].secret_range(), range(start, end));
             assert_eq!(findings[0].match_range(), range(start, end + 1));
         }
-        let previous = scan(base().engine(), input.as_bytes());
-        for engine in [composed().engine(), both_packs().engine()] {
+        let previous = scan(base(), input.as_bytes());
+        for engine in [composed(), both_packs()] {
             let findings = scan(engine, input.as_bytes());
             assert_eq!(findings.len(), 2);
             assert_eq!(findings[0], previous[0]);
@@ -664,20 +584,20 @@ fn flyv1_preserves_legacy_fly_forms_and_exact_new_capture() {
     for (prefix, length) in [("fo1_", 43), ("fm1a_", 100), ("fm1r_", 100), ("fm2_", 100)] {
         let secret = token(prefix, length);
         let input = format!("lead\nx {secret};");
-        let old = scan(base().engine(), input.as_bytes());
+        let old = scan(base(), input.as_bytes());
         assert_eq!(old.len(), 1, "{prefix}");
         assert_companion_geometry(&old[0], "flyio-access-token", &secret, ";");
         assert!(scan(isolated(), input.as_bytes()).is_empty());
-        assert_eq!(scan(composed().engine(), input.as_bytes()), old);
-        assert_eq!(scan(both_packs().engine(), input.as_bytes()), old);
+        assert_eq!(scan(composed(), input.as_bytes()), old);
+        assert_eq!(scan(both_packs(), input.as_bytes()), old);
     }
     for length in [99, 100, 101] {
         for separator in [" ", "\t", "\u{b}", "\u{c}", "\r"] {
             let secret = format!("FlyV1{separator}{}", body(length));
             for suffix in [";", "", "\"", "'", "`", "\\\"", "\\'", "\\`", "\\n", "\\r"] {
                 let input = format!("lead\nx {secret}{suffix}");
-                assert!(scan(base().engine(), input.as_bytes()).is_empty());
-                let findings = scan(composed().engine(), input.as_bytes());
+                assert!(scan(base(), input.as_bytes()).is_empty());
+                let findings = scan(composed(), input.as_bytes());
                 assert_eq!(findings.len(), usize::from(length >= 100));
                 if length >= 100 {
                     assert_companion_geometry(
@@ -700,7 +620,7 @@ fn flyv1_preserves_legacy_fly_forms_and_exact_new_capture() {
         format!("FlyV1 {};", "A".repeat(100)),
         format!("FlyV1 {}!{};", body(50), body(49)),
     ] {
-        assert!(scan(composed().engine(), input.as_bytes()).is_empty());
+        assert!(scan(composed(), input.as_bytes()).is_empty());
     }
 }
 
@@ -752,18 +672,10 @@ fn companion_allowlists_and_finite_limits_apply_to_each_increment() {
             .start_line(0)
             .file_path("synthetic.pdf")
             .build();
-        let outcome = composed()
-            .engine()
-            .scan_fragment(&fragment, &ScanOptions::default());
+        let outcome = composed().scan_fragment(&fragment, &ScanOptions::default());
         assert!(outcome.is_complete());
         assert!(outcome.findings().is_empty());
-        assert!(
-            scan(
-                composed().engine(),
-                format!("{text} # rustleaks:allow").as_bytes()
-            )
-            .is_empty()
-        );
+        assert!(scan(composed(), format!("{text} # rustleaks:allow").as_bytes()).is_empty());
         for global in [false, true] {
             for predicate in [
                 "regexTarget='secret'\nregexes=['.']",
@@ -838,7 +750,7 @@ fn companion_source_filters_and_multiline_capture_are_preserved() {
         if prefix.starts_with("sk-ant-") {
             let rejected = format!("{prefix}false{}{tail}\\\"", body(length - 5));
             assert_eq!(scan(isolated(), rejected.as_bytes()).len(), 1);
-            assert!(scan(composed().engine(), rejected.as_bytes()).is_empty());
+            assert!(scan(composed(), rejected.as_bytes()).is_empty());
             let wrong_tail = format!("{prefix}{}Aa\\\"", body(length));
             assert!(scan(isolated(), wrong_tail.as_bytes()).is_empty());
         }
@@ -856,7 +768,7 @@ fn companion_source_filters_and_multiline_capture_are_preserved() {
     // inner LF is part of capture 1 and must not be normalized to a space.
     let secret = format!("FlyV1\n{}", body(100));
     let input = format!("lead\nx {secret};\n");
-    let findings = scan(composed().engine(), input.as_bytes());
+    let findings = scan(composed(), input.as_bytes());
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0].secret().as_bytes(), secret.as_bytes());
     assert_eq!(findings[0].secret_range(), range(7, 113));
@@ -878,7 +790,7 @@ fn standalone_provider_bounds_delimiters_and_geometry_are_independent() {
                 "\\r",
             ] {
                 let input = format!("lead\nx {secret}{suffix}");
-                for engine in [isolated(), composed().engine(), both_packs().engine()] {
+                for engine in [isolated(), composed(), both_packs()] {
                     let findings = scan(engine, input.as_bytes());
                     assert_eq!(
                         findings.len(),
@@ -905,7 +817,7 @@ fn standalone_provider_bounds_delimiters_and_geometry_are_independent() {
         for length in [minimum - 1, maximum + 1] {
             let text = format!("{};", standalone_secret(prefix, length));
             assert!(
-                scan(composed().engine(), text.as_bytes()).is_empty(),
+                scan(composed(), text.as_bytes()).is_empty(),
                 "{id}, {length}"
             );
         }
@@ -947,18 +859,18 @@ fn standalone_provider_occurrences_and_generic_attribution_are_distinct() {
         // Bare values have no generic assignment trigger. This is an expected
         // occurrence increment, independently specified before execution.
         let bare = format!("{secret};");
-        assert!(scan(base().engine(), bare.as_bytes()).is_empty(), "{id}");
-        let added = scan(composed().engine(), bare.as_bytes());
+        assert!(scan(base(), bare.as_bytes()).is_empty(), "{id}");
+        let added = scan(composed(), bare.as_bytes());
         assert_eq!(added.len(), 1, "{id}");
         assert_eq!(added[0].rule_id().as_bytes(), id.as_bytes());
         assert_eq!(added[0].secret_range(), range(0, secret.len()));
         let assigned = format!("api_key = '{secret}';");
-        let old = scan(base().engine(), assigned.as_bytes());
+        let old = scan(base(), assigned.as_bytes());
         assert_eq!(old.len(), 1, "{id}");
         assert_eq!(old[0].rule_id().as_bytes(), b"generic-api-key");
         assert_eq!(old[0].secret().as_bytes(), secret.as_bytes());
         assert_eq!(old[0].secret_range(), range(11, 11 + secret.len()));
-        for engine in [composed().engine(), both_packs().engine()] {
+        for engine in [composed(), both_packs()] {
             let new = scan(engine, assigned.as_bytes());
             assert_eq!(new.len(), 1, "{id}");
             assert_eq!(new[0].rule_id().as_bytes(), id.as_bytes());
@@ -968,22 +880,22 @@ fn standalone_provider_occurrences_and_generic_attribution_are_distinct() {
         }
     }
     let google = token("AIza", 35);
-    let default_google = scan(base().engine(), google.as_bytes());
+    let default_google = scan(base(), google.as_bytes());
     assert_eq!(default_google.len(), 1);
     assert_eq!(default_google[0].rule_id().as_bytes(), b"gcp-api-key");
-    assert_eq!(scan(composed().engine(), google.as_bytes()), default_google);
+    assert_eq!(scan(composed(), google.as_bytes()), default_google);
     assert!(scan(isolated(), google.as_bytes()).is_empty());
     for length in [41, 49] {
         let public = token("phc_", length);
         assert!(scan(isolated(), public.as_bytes()).is_empty());
-        assert!(scan(composed().engine(), public.as_bytes()).is_empty());
+        assert!(scan(composed(), public.as_bytes()).is_empty());
         // The PostHog personal key rule does not report a `phc_` project key.
         // The generic rule still reports it in a secret-labelled assignment.
         let input = format!("api_key = '{public}';");
-        let generic = scan(base().engine(), input.as_bytes());
+        let generic = scan(base(), input.as_bytes());
         assert_eq!(generic.len(), 1);
         assert_eq!(generic[0].rule_id().as_bytes(), b"generic-api-key");
-        assert_eq!(scan(composed().engine(), input.as_bytes()), generic);
+        assert_eq!(scan(composed(), input.as_bytes()), generic);
     }
 }
 
@@ -1124,15 +1036,13 @@ fn standalone_provider_allowlists_and_long_input_limits_are_preserved() {
                 .start_line(0)
                 .file_path(path)
                 .build();
-            let outcome = composed()
-                .engine()
-                .scan_fragment(&fragment, &ScanOptions::default());
+            let outcome = composed().scan_fragment(&fragment, &ScanOptions::default());
             assert!(outcome.is_complete());
             assert!(outcome.findings().is_empty());
         }
         assert!(
             scan(
-                composed().engine(),
+                composed(),
                 format!("{secret}; # rustleaks:allow").as_bytes()
             )
             .is_empty()
@@ -1143,7 +1053,7 @@ fn standalone_provider_allowlists_and_long_input_limits_are_preserved() {
             format!("{prefix}false{};", body(minimum - 5))
         };
         assert_eq!(scan(isolated(), false_value.as_bytes()).len(), 1);
-        assert!(scan(composed().engine(), false_value.as_bytes()).is_empty());
+        assert!(scan(composed(), false_value.as_bytes()).is_empty());
         for global in [false, true] {
             let mut raw: RawConfig = scalar_provider_config();
             let allowlist: RawConfig = toml::from_str(&format!(
@@ -1208,7 +1118,7 @@ fn standalone_provider_allowlists_and_long_input_limits_are_preserved() {
     }
 }
 
-/// In the full provider pack, `rustleaks.xai-api-key-delimiter` also accepts
+/// In the full provider rule file, `rustleaks.xai-api-key-delimiter` also accepts
 /// an 80-byte xAI body followed by a delimiter or the end of input. A reviewed
 /// overlap makes it replace `rustleaks.xai-api-key-80` at the same secret
 /// range. Returns whether `findings` is that replacement, after checking that
@@ -1238,8 +1148,8 @@ fn followup_exact_match_secret_locations_and_invalid_bytes_are_independent() {
         let secret_start = 7 + text.len() - case.secret.len();
         for (engine, full_pack) in [
             (isolated(), false),
-            (composed().engine(), true),
-            (both_packs().engine(), true),
+            (composed(), true),
+            (both_packs(), true),
         ] {
             let findings = scan(engine, input.as_bytes());
             if replaced_by_xai_delimiter(
@@ -1673,14 +1583,14 @@ fn finite_apache_formats_preserve_prefix_matches_without_invented_delimiters() {
 fn followup_raw_occurrences_and_generic_attribution_are_separate() {
     for case in followup_cases() {
         let raw = format!("{}{}", followup_text(&case), case.suffix);
-        let old = scan(base().engine(), raw.as_bytes());
+        let old = scan(base(), raw.as_bytes());
         let raw_generic = case.id == "rustleaks.polymarket-private-key";
         assert_eq!(old.len(), usize::from(raw_generic), "{}", case.id);
         if raw_generic {
             assert_eq!(old[0].rule_id().as_bytes(), b"generic-api-key");
             assert_eq!(old[0].secret().as_bytes(), case.secret.as_bytes());
         }
-        let raw_after = scan(composed().engine(), raw.as_bytes());
+        let raw_after = scan(composed(), raw.as_bytes());
         let raw_start = raw.len() - case.suffix.len() - case.secret.len();
         if !replaced_by_xai_delimiter(
             case.id,
@@ -1699,7 +1609,7 @@ fn followup_raw_occurrences_and_generic_attribution_are_separate() {
             "api_key".to_owned()
         };
         let assigned = format!("{label} = '{}';", case.secret);
-        let before = scan(base().engine(), assigned.as_bytes());
+        let before = scan(base(), assigned.as_bytes());
         // Restarting the hex stream in each Figma group yields entropy
         // 3.366119309697485. The generic rule rejects it at <= 3.5, whereas
         // the provider rule deliberately has no entropy floor.
@@ -1711,7 +1621,7 @@ fn followup_raw_occurrences_and_generic_attribution_are_separate() {
             assert_eq!(before[0].secret().as_bytes(), case.secret.as_bytes());
             assert_eq!(before[0].secret_range(), expected);
         }
-        let after = scan(composed().engine(), assigned.as_bytes());
+        let after = scan(composed(), assigned.as_bytes());
         if !replaced_by_xai_delimiter(case.id, true, case.secret.as_bytes(), expected, &after) {
             assert_eq!(after.len(), 1, "{}", case.id);
             assert_eq!(after[0].rule_id().as_bytes(), case.id.as_bytes());
@@ -1726,8 +1636,8 @@ fn followup_raw_occurrences_and_generic_attribution_are_separate() {
         (format!("x-figma-token={high};"), 14),
         (format!("x-figma-token_api_key = '{high}';"), 25),
     ] {
-        let before = scan(base().engine(), input.as_bytes());
-        let after = scan(composed().engine(), input.as_bytes());
+        let before = scan(base(), input.as_bytes());
+        let after = scan(composed(), input.as_bytes());
         assert_eq!(before.len(), 1);
         assert_eq!(after.len(), 1);
         assert_eq!(before[0].rule_id().as_bytes(), b"generic-api-key");
@@ -1801,19 +1711,12 @@ fn assert_followup_allowlists(original: &RawConfig, case: &FollowupCase, text: &
             .build();
         assert!(
             composed()
-                .engine()
                 .scan_fragment(&fragment, &ScanOptions::default())
                 .findings()
                 .is_empty()
         );
     }
-    assert!(
-        scan(
-            composed().engine(),
-            format!("{text} # rustleaks:allow").as_bytes()
-        )
-        .is_empty()
-    );
+    assert!(scan(composed(), format!("{text} # rustleaks:allow").as_bytes()).is_empty());
     for global in [false, true] {
         for predicate in [
             "regexTarget='secret'\nregexes=['.']",
@@ -1948,8 +1851,8 @@ fn followup_entropy_keywords_allowlists_and_resource_caps_remain_effective() {
 }
 
 // Provider rules with the `byte-shannon-f64-v1` predicate that rejects
-// values below 3.5 bits. `native_selected()` compiles them with the full
-// native policy.
+// values below 3.5 bits. `native_selected()` compiles them from the provider
+// rule file.
 const NATIVE_BYTE_IDS: [&str; 6] = [
     "rustleaks.dockerhub-personal-access-token",
     "rustleaks.dockerhub-organization-access-token",
@@ -2057,11 +1960,7 @@ fn provider_entropy_tables_use_the_byte_predicate() {
 fn native_selected() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        let (full, _) = NativePolicy::builder()
-            .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-            .unwrap()
-            .compile()
-            .unwrap();
+        let full = compile_rule_files(&[PROVIDER_RULES_V1]);
         let selected = full.select_rules(NATIVE_BYTE_IDS).unwrap();
         Engine::builder(selected).build().unwrap()
     })
@@ -2079,11 +1978,7 @@ fn native_provider_pack_requires_native_loading_and_preserves_selected_metadata(
     ));
     assert!(toml::from_str::<RawConfig>(PROVIDER_RULES_V1).is_err());
     assert_eq!(scalar_provider_config().rules.len(), 30);
-    let (full, _) = NativePolicy::builder()
-        .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-        .unwrap()
-        .compile()
-        .unwrap();
+    let full = compile_rule_files(&[PROVIDER_RULES_V1]);
     for (id, prefix, _, _) in BYTE_CASES {
         let rule = full.rule(id).unwrap();
         assert_eq!(
@@ -2158,7 +2053,7 @@ fn byte_provider_source_allowlist_scopes_do_not_leak_case_or_expand_whitespace()
 }
 
 #[test]
-fn byte_provider_predicate_comparator_participates_in_exact_policy_identity() {
+fn byte_provider_predicate_comparator_reaches_the_compiled_rule() {
     let original =
         r#"entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }"#;
     let replacement =
@@ -2168,19 +2063,7 @@ fn byte_provider_predicate_comparator_participates_in_exact_policy_identity() {
     let rule = &PROVIDER_RULES_V1[PROVIDER_RULES_V1[..first].rfind("[[rules]]").unwrap()..first];
     assert!(rule.contains(&format!("id = \"{}\"", NATIVE_BYTE_IDS[0])));
     let changed = PROVIDER_RULES_V1.replacen(original, replacement, 1);
-    let (_, identity) = NativePolicy::builder()
-        .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-        .unwrap()
-        .compile()
-        .unwrap();
-    let (changed_config, changed_identity) = NativePolicy::builder()
-        .with_pack("rustleaks-providers-v1", &changed)
-        .unwrap()
-        .compile()
-        .unwrap();
-    assert_ne!(identity, changed_identity);
-    assert!(identity.builtin_review_reference().is_some());
-    assert!(changed_identity.builtin_review_reference().is_none());
+    let changed_config = compile_rule_files(&[&changed]);
     assert_eq!(
         changed_config
             .rule(NATIVE_BYTE_IDS[0])
@@ -2207,11 +2090,7 @@ fn byte_provider_formats_have_independent_bounds_delimiters_and_exact_spans() {
                 "\\r",
             ] {
                 let input = format!("lead\nx {secret}{suffix}");
-                for engine in [
-                    native_selected(),
-                    composed().engine(),
-                    both_packs().engine(),
-                ] {
+                for engine in [native_selected(), composed(), both_packs()] {
                     let findings = scan(engine, input.as_bytes());
                     assert_eq!(findings.len(), 1, "{id}, {length}, {suffix:?}");
                     let finding = &findings[0];
@@ -2316,14 +2195,14 @@ fn byte_provider_predicates_accept_exact_threshold_with_source_arithmetic() {
 fn byte_provider_occurrence_increments_and_generic_attribution_are_distinct() {
     for (id, prefix, minimum, _) in BYTE_CASES {
         let secret = token(prefix, minimum);
-        assert!(scan(base().engine(), secret.as_bytes()).is_empty(), "{id}");
-        assert_eq!(scan(composed().engine(), secret.as_bytes()).len(), 1);
+        assert!(scan(base(), secret.as_bytes()).is_empty(), "{id}");
+        assert_eq!(scan(composed(), secret.as_bytes()).len(), 1);
         let assigned = format!("api_key = '{secret}';");
-        let before = scan(base().engine(), assigned.as_bytes());
+        let before = scan(base(), assigned.as_bytes());
         assert_eq!(before.len(), 1);
         assert_eq!(before[0].rule_id().as_bytes(), b"generic-api-key");
         assert_eq!(before[0].secret().as_bytes(), secret.as_bytes());
-        let after = scan(composed().engine(), assigned.as_bytes());
+        let after = scan(composed(), assigned.as_bytes());
         assert_eq!(after.len(), 1);
         assert_eq!(after[0].rule_id().as_bytes(), id.as_bytes());
         assert_eq!(after[0].secret_range(), before[0].secret_range());
@@ -2333,7 +2212,7 @@ fn byte_provider_occurrence_increments_and_generic_attribution_are_distinct() {
     let personal = token("ddp_", 36);
     let organization = token("ddo_", 36);
     let findings = scan(
-        composed().engine(),
+        composed(),
         format!("{personal};\n{organization}").as_bytes(),
     );
     assert_eq!(findings.len(), 2);
@@ -2482,15 +2361,7 @@ const WIDENED_IDS: [&str; 3] = [
 fn widened() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        let (full, _) = NativePolicy::builder()
-            .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)
-            .unwrap()
-            .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)
-            .unwrap()
-            .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
-            .unwrap()
-            .compile()
-            .unwrap();
+        let full = compile_rule_files(&[PROVIDER_RULES_V1, CONNECTION_RULES_V1, EXTRA_RULES_V1]);
         Engine::builder(full.select_rules(WIDENED_IDS).unwrap())
             .build()
             .unwrap()
@@ -2710,7 +2581,7 @@ fn widened_betterleaks_rules_keep_source_path_and_secret_filters() {
 #[test]
 fn widened_rules_overlap_default_and_legacy_rules_only_at_shared_forms() {
     let findings = |input: &str| -> Vec<(String, FindingRange)> {
-        let mut found: Vec<_> = scan(composed().engine(), input.as_bytes())
+        let mut found: Vec<_> = scan(composed(), input.as_bytes())
             .iter()
             .map(|f| {
                 (

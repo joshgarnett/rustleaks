@@ -26,9 +26,8 @@ scanner.
   configuration or joined TOML files) rejects these tables before scanning.
 - A rule selection, such as `--enable-rule`, keeps the hidden helpers that a
   selected rule needs. They do not report findings of their own.
-- To add it to a `NativePolicy` yourself, use
-  `NativePolicy::builder().with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)`.
-  `PROVIDER_RULES_V1` is in `rustleaks_core::native`.
+- `ConfigLoader::load_default` adds its rules after the rules of the extra
+  rule file. Its text is `rustleaks_core::config::PROVIDER_RULES_V1`.
 
 See [Using
 rustleaks-core](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/library.md#built-in-rules)
@@ -804,7 +803,7 @@ Entropy:
 
 Inherited policy:
 
-- A `NativePolicy` keeps the global allowlists of `gitleaks.toml`. For the
+- The rules keep the global allowlists of `gitleaks.toml`. For the
   Betterleaks rules, its 13 secret regex exclusions and 2 stopwords match the
   source's global secret exclusions for the ASCII domain. The Veles rules
   inherit them as an extra layer.

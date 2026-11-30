@@ -356,40 +356,8 @@ fn default_rule_keyword_indexes_match_the_reference_lookup() {
     }
 }
 
-fn explained_keyword_events(
-    detector: &Engine,
-    fragment: &Fragment,
-    options: &ScanOptions,
-) -> (ScanOutcome, Vec<(Option<usize>, usize, ExplanationReason)>) {
-    let (outcome, log) = detector.scan_fragment_explained(
-        fragment,
-        options,
-        &ScanControl::unlimited(),
-        ExplanationOptions::bounded(ExplanationOptions::MAX_RECORDS),
-        false,
-    );
-    assert!(!log.is_truncated());
-    let events = log
-        .events()
-        .iter()
-        .filter(|event| {
-            matches!(
-                event.reason(),
-                ExplanationReason::RuleSelected
-                    | ExplanationReason::KeywordMatched
-                    | ExplanationReason::KeywordMissed
-                    | ExplanationReason::KeywordNotRequired
-            )
-        })
-        .map(|event| (event.rule_ordinal(), event.decoded_pass(), event.reason()))
-        .collect();
-    (outcome, events)
-}
-
 #[test]
-fn keyword_gate_explanations_and_work_units_are_pinned() {
-    use ExplanationReason::{KeywordMatched, KeywordMissed, KeywordNotRequired, RuleSelected};
-
+fn keyword_gates_and_work_units_are_pinned() {
     let detector = engine(
         r#"
 [[rules]]
@@ -413,27 +381,8 @@ regex = "TOK"
 keywords = ["gamma"]
 "#,
     );
-    let (outcome, events) = explained_keyword_events(
-        &detector,
-        &Fragment::new(b"beta TOK"),
-        &ScanOptions::default(),
-    );
+    let outcome = detector.scan_fragment(&Fragment::new(b"beta TOK"), &ScanOptions::default());
     assert!(outcome.is_complete());
-    assert_eq!(
-        events,
-        [
-            (Some(0), 0, RuleSelected),
-            (Some(0), 0, KeywordMatched),
-            (Some(1), 0, RuleSelected),
-            (Some(1), 0, KeywordMatched),
-            (Some(2), 0, RuleSelected),
-            (Some(2), 0, KeywordNotRequired),
-            (Some(3), 0, RuleSelected),
-            (Some(3), 0, KeywordMissed),
-            (Some(4), 0, RuleSelected),
-            (Some(4), 0, KeywordMissed),
-        ]
-    );
     assert_eq!(
         outcome
             .findings()
@@ -526,8 +475,6 @@ secretGroup = 1
 
 #[test]
 fn keyword_flags_from_one_pass_do_not_admit_a_later_decoded_pass() {
-    use ExplanationReason::{KeywordMatched, KeywordMissed, KeywordNotRequired, RuleSelected};
-
     // The keyword exists only in the encoded spelling, so it is absent from
     // the decoded pass where the rule's expression would otherwise match.
     let encoded = base64::engine::general_purpose::STANDARD.encode(b"hello world, hello");
@@ -544,22 +491,8 @@ keywords = ["agvsbg8g"]
 "#,
     );
     let options = ScanOptions::builder().max_decode_depth(1).build();
-    let (outcome, events) =
-        explained_keyword_events(&detector, &Fragment::new(encoded.as_bytes()), &options);
+    let outcome = detector.scan_fragment(&Fragment::new(encoded.as_bytes()), &options);
     assert!(outcome.is_complete());
-    assert_eq!(
-        events,
-        [
-            (Some(0), 0, RuleSelected),
-            (Some(0), 0, KeywordNotRequired),
-            (Some(1), 0, RuleSelected),
-            (Some(1), 0, KeywordMatched),
-            (Some(0), 1, RuleSelected),
-            (Some(0), 1, KeywordNotRequired),
-            (Some(1), 1, RuleSelected),
-            (Some(1), 1, KeywordMissed),
-        ]
-    );
     assert_eq!(outcome.findings().len(), 2);
     for finding in outcome.findings() {
         assert_eq!(finding.rule_id().as_bytes(), b"control");
@@ -681,12 +614,7 @@ fn entropy_histogram_is_bit_identical_to_the_reference_map() {
 }
 
 #[test]
-fn deferred_entropy_keeps_decisions_explanations_and_finding_values() {
-    use ExplanationReason::{
-        AllowlistMatched, AllowlistNotMatched, CandidateAccepted, EntropyAccepted,
-        EntropyNotRequired, EntropyRejected, KeywordNotRequired, PatternMatched, RuleSelected,
-    };
-
+fn deferred_entropy_keeps_decisions_and_finding_values() {
     let detector = engine(
         r#"
 [[rules]]
@@ -703,58 +631,9 @@ regex = "abcd"
 stopwords = ["abcd"]
 "#,
     );
-    let (outcome, log) = detector.scan_fragment_explained(
-        &Fragment::new(b"xabx yabcy abcd"),
-        &ScanOptions::default(),
-        &ScanControl::unlimited(),
-        ExplanationOptions::bounded(ExplanationOptions::MAX_RECORDS),
-        false,
-    );
+    let outcome =
+        detector.scan_fragment(&Fragment::new(b"xabx yabcy abcd"), &ScanOptions::default());
     assert!(outcome.is_complete());
-    let reasons = |ordinal: usize| {
-        log.events()
-            .iter()
-            .filter(|event| event.rule_ordinal() == Some(ordinal))
-            .map(|event| event.reason())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        reasons(0),
-        [
-            RuleSelected,
-            KeywordNotRequired,
-            AllowlistNotMatched,
-            PatternMatched,
-            EntropyRejected,
-            PatternMatched,
-            EntropyAccepted,
-            AllowlistNotMatched,
-            CandidateAccepted,
-        ]
-    );
-    assert_eq!(
-        reasons(1),
-        [
-            RuleSelected,
-            KeywordNotRequired,
-            AllowlistNotMatched,
-            PatternMatched,
-            EntropyNotRequired,
-            AllowlistNotMatched,
-            CandidateAccepted,
-        ]
-    );
-    assert_eq!(
-        reasons(2),
-        [
-            RuleSelected,
-            KeywordNotRequired,
-            AllowlistNotMatched,
-            PatternMatched,
-            EntropyNotRequired,
-            AllowlistMatched,
-        ]
-    );
 
     let findings = outcome
         .findings()
@@ -2433,7 +2312,7 @@ keywords = ["test_", "live_"]
 
 #[test]
 fn native_keyword_misses_charge_like_the_detection_path() {
-    // Explained scans always take the full detection path, so they are the
+    // The full path visits every rule and skips the fast gates, so it is the
     // reference for findings, usage and where a work budget stops the scan.
     let engine = Engine::builder(ConfigLoader::new().load_default().unwrap())
         .build()
@@ -2472,12 +2351,14 @@ fn native_keyword_misses_charge_like_the_detection_path() {
         let fragment = Fragment::new(input.as_bytes());
         let scan = |control: &ScanControl<'_>| {
             let fast = engine.scan_fragment_controlled(&fragment, &options, control);
-            let (full, _) = engine.scan_fragment_explained(
+            let mut context = ScanContext::new(*control);
+            context.visit_every_rule = true;
+            context.skip_native_fast_gates = true;
+            let full = engine.scan_fragment_with_context(
                 &fragment,
                 &options,
-                control,
-                ExplanationOptions::bounded(ExplanationOptions::MAX_RECORDS),
-                false,
+                &mut context,
+                &mut ScanBuffers::default(),
             );
             (fast, full)
         };

@@ -12,8 +12,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use rustleaks_core::Engine;
 use rustleaks_core::config::ConfigLoader;
+use rustleaks_core::config::PROVIDER_RULES_V1;
 use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, ScanOptions};
-use rustleaks_core::native::PROVIDER_RULES_V1;
 use serde_json::Value;
 
 // The hand-written pack tests share their authored cases through these

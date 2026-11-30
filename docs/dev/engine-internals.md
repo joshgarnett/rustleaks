@@ -98,9 +98,9 @@ or nesting depth.
   engine is built from the same parsed expression.
 - The built-in rule files skip the temporary forward NFA, which makes
   startup faster. The test `builtin_rules_pass_full_pattern_checks` runs the
-  full check on all of that text. Custom configurations, rule files added
-  with `NativePolicy::with_pack`, and replaced default text always get the
-  full check.
+  full check on all of that text. Other configurations, changed rule file
+  text in the rule file tests, and replaced default text always get the full
+  check.
 - If the reverse NFA is too large, compilation retries without DFA
   acceleration, so the forward pattern is still accepted.
 - The `bytes-v1` dialect has no separate repeat limit. The NFA and working
@@ -165,8 +165,8 @@ longer choices.
 
 ## Keyword automaton
 
-On this page, native rules are the rules of the Rustleaks rule files, which
-load through `NativePolicy`. Native patterns are the ASCII keywords of the
+On this page, native rules are the rules of the Rustleaks rule files that
+use a `bytes-v1` regex or a `buffer-v1` relation. Native patterns are the ASCII keywords of the
 native rules and the [required literals](#required-literals) of every rule.
 
 The keyword automaton is separate from the regex engines. It holds the
@@ -200,7 +200,7 @@ checks this. Otherwise each rune lowercases to one rune, and an ASCII input
 byte is always a rune of its own, so an ASCII pattern occurs in the lowered
 pass exactly where it occurs in the raw pass ignoring ASCII case.
 
-After the search, a pass that records no explanations visits only the rules
+After the search, a pass visits only the rules
 whose keyword gate can open: rules without keywords, rules with a keyword
 found in the pass, and native rules. A native rule that the keyword miss
 check in [Native rule costs](#native-rule-costs) would skip is not visited
@@ -324,8 +324,8 @@ range, and reuse a covered suffix for trailing CR and LF lookups. Each rule
 pass keeps one line-regex result per evaluated allowlist slot, keyed by the
 exact slice and predicate identity. Secret-dependent checks still run for
 every candidate. These caches end with their fragment or rule pass, before
-decoded bytes are replaced. Work, cancellation and explanation checkpoints
-keep their order.
+decoded bytes are replaced. Work and cancellation checkpoints keep their
+order.
 
 ## Finding payload
 
@@ -387,9 +387,8 @@ line, and redaction can create separate lines.
 - When the keyword automaton already answered a pass and none of a reporting
   native rule's ASCII keywords occur, the engine charges what the keyword
   checks would charge, in the same order, and skips the rule's detection
-  path. Explained scans always take the full path. The first keyword check on
-  a buffer charges the input length, and every rule's ASCII keyword check
-  then reads the shared result. Unicode searches share one lowercase string
+  path. The first keyword check on a buffer charges the input length, and
+  every rule's ASCII keyword check then reads the shared result. Unicode searches share one lowercase string
   per buffer. Building it charges two input lengths, and each search charges
   the folded length.
 - Native line coordinates count newlines from the end of the previous

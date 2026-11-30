@@ -1,5 +1,5 @@
-//! Generate and check the derived assets of `rustleaks-core`: the tokenizer
-//! table and the SHA-256 identity of each Rustleaks rule file.
+//! Generate and check the derived asset of `rustleaks-core`: the tokenizer
+//! table.
 //!
 //! The rule files and their provenance records are edited in place. This
 //! module also checks what review of those edits relies on: each rule file
@@ -11,13 +11,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 const DIRECTORY: &str = "crates/rustleaks-core/default";
-const RULE_FILES: [&str; 3] = [
-    "rustleaks-extra-v1",
-    "rustleaks-providers-v1",
-    "rustleaks-connections-v1",
-];
-/// The usage of the generator target that runs [`generate`].
-const COMMAND: &str = "cargo xtask generate core-assets";
 
 pub(crate) fn generate(root: &Path, check: bool) -> Result<(), String> {
     super::tokenizer_assets::generate(root, check)?;
@@ -46,23 +39,7 @@ pub(crate) fn generate(root: &Path, check: bool) -> Result<(), String> {
                 "LICENSE.veles",
             ),
         ],
-    )?;
-    for name in RULE_FILES {
-        let rules = root.join(DIRECTORY).join(format!("{name}.toml"));
-        let identity = root.join(DIRECTORY).join(format!("{name}.sha256"));
-        let digest = super::sha256_file(&rules)?;
-        if check {
-            let retained = std::fs::read_to_string(&identity)
-                .map_err(|error| format!("cannot read rule file identity: {error}"))?;
-            if retained != digest {
-                return Err(format!("{name} identity is stale; run {COMMAND}"));
-            }
-        } else {
-            std::fs::write(identity, digest)
-                .map_err(|error| format!("cannot write rule file identity: {error}"))?;
-        }
-    }
-    Ok(())
+    )
 }
 
 /// Checks that a rule file holds only a title, a rule list and an optional

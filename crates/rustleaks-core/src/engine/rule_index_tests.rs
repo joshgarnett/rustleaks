@@ -1,6 +1,6 @@
 //! The rule index must not change what a scan observes. The scan tests scan the
 //! same fragment twice: once visiting only the rules that [`RuleIndex`]
-//! selects, and once visiting every rule as an explained scan does. The two
+//! selects, and once visiting every rule. The two
 //! must return the same findings in the same order, the same usage and
 //! termination, and poll cancellation the same number of times, also when a
 //! work budget or a cancellation stops the scan part way. The last test

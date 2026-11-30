@@ -664,11 +664,16 @@ fn multi_record_carriers_need_extended_mode_and_every_layer() {
     // The packaged rules find the same 16 tokens. Deeper passes also decode
     // each 40-byte token as URL-safe Base64, which yields no further finding.
     let raw = carrier_line(&carrier_records(16, false, carrier_token), 2);
-    let default_rules = rustleaks_core::native::NativePolicy::builder()
-        .build()
-        .unwrap();
+    let default_rules = Engine::builder(
+        ConfigLoader::new()
+            .with_default_config(rustleaks_core::config::DEFAULT_CONFIG)
+            .load_default()
+            .unwrap(),
+    )
+    .build()
+    .unwrap();
     let findings = carrier_findings(
-        default_rules.engine(),
+        &default_rules,
         &raw,
         &carrier_options(Base64Mode::Extended, 5),
     );

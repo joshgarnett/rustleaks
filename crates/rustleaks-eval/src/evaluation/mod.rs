@@ -13,9 +13,11 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use rustleaks_core::config::{ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_SHA256};
+use rustleaks_core::config::{
+    CONNECTION_RULES_V1, ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_SHA256, EXTRA_RULES_V1,
+    PROVIDER_RULES_V1,
+};
 use rustleaks_core::model::{Fragment, ScanOptions};
-use rustleaks_core::native::{CONNECTION_RULES_V1, EXTRA_RULES_V1, PROVIDER_RULES_V1};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
 use serde::Serialize;
 

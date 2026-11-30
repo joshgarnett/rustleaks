@@ -10,7 +10,7 @@ use semver::{BuildMetadata, Version};
 use thiserror::Error;
 
 use crate::go_unicode::lowercase as go_lowercase;
-use crate::native::{BUILTIN_PACKS, NativeKeyword, NativePolicy};
+use crate::native::{NativeKeyword, compile_builtin_rules};
 use crate::regex::{GoRegex, NativeByteRegex, PatternCheck};
 
 use super::compiled::{CompiledAllowlist, CompiledConfig, CompiledRule};
@@ -545,8 +545,8 @@ impl ConfigLoader {
     ///
     /// [`Self::load_default`] and `[extend] useDefault = true` give the
     /// default rules in [`DEFAULT_CONFIG`] plus all rules in the built-in rule
-    /// files (`EXTRA_RULES_V1`, `PROVIDER_RULES_V1` and `CONNECTION_RULES_V1`
-    /// in [`crate::native`]), as the CLI does.
+    /// files ([`super::EXTRA_RULES_V1`], [`super::PROVIDER_RULES_V1`] and
+    /// [`super::CONNECTION_RULES_V1`]), as the CLI does.
     ///
     /// The rules compile on first use and are shared by clones of this
     /// loader, so a configuration that does not extend the default does not
@@ -749,8 +749,9 @@ impl ConfigLoader {
         self.load_toml_at(&resolved.contents, Some(resolved.origin))
     }
 
-    // Native composition has already combined and validated all packs. This
-    // seam compiles each selected dialect directly, with one content matcher.
+    // The rule file compiler has already combined and validated the rule
+    // files. This seam compiles each selected dialect directly, with one
+    // content matcher.
     pub(crate) fn compile_native(
         &self,
         raw: RawConfig,
@@ -879,7 +880,7 @@ impl ConfigLoader {
 
 /// Reuses compiled allowlist parts within one configuration compile.
 ///
-/// Rule packs repeat the same allowlist patterns across many rules. A pattern
+/// Rule files repeat the same allowlist patterns across many rules. A pattern
 /// that already validated, and a joined pattern or stopword set that already
 /// compiled, are reused instead of being built again. Compilation runs in
 /// configuration order, so an invalid pattern fails at its first occurrence
@@ -889,19 +890,6 @@ struct AllowlistCache {
     validated: BTreeSet<String>,
     joined: BTreeMap<String, GoRegex>,
     stop_words: BTreeMap<Vec<String>, AhoCorasick>,
-}
-
-// The built-in rule text is fixed at compile time, and
-// `builtin_rules_pass_full_pattern_checks` compiles exactly this composition,
-// so this cannot fail at run time.
-fn compile_builtin_rules() -> CompiledConfig {
-    let mut policy = NativePolicy::builder();
-    for (id, contents) in BUILTIN_PACKS {
-        policy = policy
-            .with_pack(id, contents)
-            .expect("built-in rule files are valid");
-    }
-    policy.compile().expect("built-in rules compile").0
 }
 
 fn compile_rule(

@@ -11,7 +11,7 @@ use rustleaks_core::{Engine, ScanControl};
 mod extra_rule_cases;
 use extra_rule_cases::{KEY, MONGODB_URIS, azure_fields};
 
-const PACK: &str = rustleaks_core::native::EXTRA_RULES_V1;
+const PACK: &str = rustleaks_core::config::EXTRA_RULES_V1;
 
 fn engine() -> Engine {
     Engine::builder(ConfigLoader::new().load_toml(PACK).unwrap())
@@ -234,14 +234,7 @@ fn targeted_global_allowlist_does_not_suppress_other_native_rules() {
 }
 
 #[test]
-fn native_composition_is_explicit_and_matches_engine_outcomes() {
-    use rustleaks_core::explanation::ExplanationOptions;
-    use rustleaks_core::native::{EXTRA_RULES_V1, NativePolicy};
-    let native = NativePolicy::builder()
-        .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
-        .unwrap()
-        .build()
-        .unwrap();
+fn the_default_rules_alone_miss_what_the_extra_rules_find() {
     let fragment = Fragment::new(b"mongodb://synthetic:m7!@db.example.invalid/".as_slice());
     let default = Engine::builder(
         ConfigLoader::new()
@@ -257,17 +250,17 @@ fn native_composition_is_explicit_and_matches_engine_outcomes() {
             .findings()
             .is_empty()
     );
-    let options = ScanOptions::default();
-    let control = ScanControl::unlimited();
-    let wrapped = native.scan_fragment_controlled(
-        &fragment,
-        &options,
-        &control,
-        ExplanationOptions::disabled(),
+    let findings = engine()
+        .scan_fragment_controlled(
+            &fragment,
+            &ScanOptions::default(),
+            &ScanControl::unlimited(),
+        )
+        .findings()
+        .to_vec();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(
+        findings[0].rule_id().as_bytes(),
+        b"rustleaks.mongodb-password"
     );
-    let plain = native
-        .engine()
-        .scan_fragment_controlled(&fragment, &options, &control);
-    assert_eq!(wrapped.scan(), &plain);
-    assert_eq!(wrapped.scan().findings().len(), 1);
 }

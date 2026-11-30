@@ -1846,26 +1846,6 @@ impl ScanOptions {
     pub const fn honor_allow_markers(self) -> bool {
         self.honor_allow_markers
     }
-
-    /// Returns every option as one ordered value. Two options are equal
-    /// exactly when their keys are equal.
-    pub(crate) const fn ordered_key(self) -> (u8, usize, Option<usize>, usize, bool) {
-        // Naming every field makes a new option a compile error here.
-        let Self {
-            base64_mode,
-            max_decode_depth,
-            max_target_bytes,
-            redaction_percent,
-            honor_allow_markers,
-        } = self;
-        (
-            base64_mode as u8,
-            max_decode_depth,
-            max_target_bytes,
-            redaction_percent,
-            honor_allow_markers,
-        )
-    }
 }
 
 impl Default for ScanOptions {

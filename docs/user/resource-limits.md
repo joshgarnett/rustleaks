@@ -314,9 +314,6 @@ them with the [scan budgets](#scan-budgets) below. See [Budgets and
 cancellation](library.md#budgets-and-cancellation) for the Rust API and for
 what your program must do.
 
-A `NativePolicy` can hold at most 32 rule files, 1 MiB of rule file TOML and
-1,024 rules in those files.
-
 The Go, Python and Node.js packages set an input size limit, a finding
 record limit and a path length limit by default. See Options and defaults
 for [Go](../../bindings/go/README.md#options-and-defaults),

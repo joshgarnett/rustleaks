@@ -1,3 +1,4 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rustfmt_test")
 load("//bazel:rust_crate.bzl", "rustleaks_build_contract_files", "rustleaks_integration_test", "rustleaks_library")
 
 rustleaks_build_contract_files()
@@ -20,11 +21,6 @@ filegroup(
 )
 
 filegroup(
-    name = "native_harness_support",
-    srcs = ["tests/support/native_harness.rs"],
-)
-
-filegroup(
     name = "corpus_support",
     srcs = ["tests/support/corpus.rs"],
 )
@@ -40,10 +36,33 @@ rustleaks_library(
     crate_name = "rustleaks_core",
     edition = "2024",
     # Unit tests include corpora at compile time and read testdata/ at run
-    # time. The library reads neither.
-    unit_test_compile_data = ["//testdata:corpora"],
+    # time. The library reads neither. The rule file tests under
+    # tests/rule_files/ are part of the unit tests, because only the crate
+    # can compile rule file text; they include the shared test support.
+    unit_test_compile_data = ["//testdata:corpora"] + glob([
+        "tests/rule_files/**",
+        "tests/support/**",
+    ]),
     unit_test_data = ["//testdata:all"],
     unit_test_tags = ["exclusive"],
+)
+
+# The unit tests include the rule file tests from tests/rule_files/ with
+# `#[path]`, so their files are not sources of any target that //:format
+# checks. This target is never built: it only lists those files, with the
+# support module that only they use, for rule_files_format_test. Clippy
+# checks them when it compiles the unit tests.
+rust_library(
+    name = "rule_files_sources",
+    srcs = glob(["tests/rule_files/*.rs"]) + ["tests/support/native_harness.rs"],
+    crate_root = "tests/rule_files/mod.rs",
+    edition = "2024",
+    tags = ["manual"],
+)
+
+rustfmt_test(
+    name = "rule_files_format_test",
+    targets = [":rule_files_sources"],
 )
 
 # Runs the Rust examples in the guides under docs/user/ as doc tests. Bazel
@@ -51,10 +70,7 @@ rustleaks_library(
 rustleaks_library(
     name = "guides",
     srcs = ["guides/lib.rs"],
-    compile_data = [
-        "//:docs/user/library.md",
-        "//:docs/user/review-records.md",
-    ],
+    compile_data = ["//:docs/user/library.md"],
     crate_name = "rustleaks_core_guides",
     edition = "2024",
     unit_test = False,
@@ -72,20 +88,13 @@ _PLAIN_TESTS = [
     "language_fixtures",
     "location_lookup",
     "model",
-    "native_policy",
-    "native_predicates",
-    "rule_overlaps",
     "scan_semantics",
-    "triage",
 ]
 
 # Tests that include the rule file case modules.
 _RULE_FILE_TESTS = [
     "connection_rules",
-    "contextual_rule_deltas",
     "native_rules",
-    "provider_rules",
-    "shared_rule_deltas",
 ]
 
 # Tests that include only the shared rule scan module.
@@ -106,15 +115,6 @@ _CORPUS_TESTS = [
     "composite_corpus",
     "detect_corpus",
     "session_corpus",
-]
-
-# Rule coverage tests. Each one compiles in tests/support/<test>.json.
-_COVERAGE_TESTS = [
-    "additional_coverage",
-    "association_coverage",
-    "format_coverage",
-    "remaining_verified_rules",
-    "special_coverage",
 ]
 
 [
@@ -170,20 +170,6 @@ _COVERAGE_TESTS = [
     for test in _CORPUS_TESTS
 ]
 
-[
-    rustleaks_integration_test(
-        name = test + "_test",
-        src = "tests/" + test + ".rs",
-        compile_data = ["tests/support/" + test + ".json"],
-        deps = [":rustleaks_core"],
-        srcs = [
-            ":native_harness_support",
-            ":rule_scan_support",
-        ],
-    )
-    for test in _COVERAGE_TESTS
-]
-
 rustleaks_integration_test(
     name = "security_stress_test",
     src = "tests/security_stress.rs",
@@ -194,7 +180,7 @@ rustleaks_integration_test(
 rustleaks_integration_test(
     name = "rule_precedence_test",
     src = "tests/rule_precedence.rs",
-    compile_data = ["tests/support/" + test + ".json" for test in _COVERAGE_TESTS],
+    compile_data = glob(["tests/support/*.json"]),
     data = ["//testdata:all"],
     deps = [":rustleaks_core"],
     srcs = [":rule_file_case_support"],
@@ -204,9 +190,10 @@ test_suite(
     name = "all_tests",
     tests = [
         ":" + test + "_test"
-        for test in _PLAIN_TESTS + _RULE_FILE_TESTS + _RULE_SCAN_TESTS + _TESTDATA_TESTS + _CORPUS_TESTS + _COVERAGE_TESTS
+        for test in _PLAIN_TESTS + _RULE_FILE_TESTS + _RULE_SCAN_TESTS + _TESTDATA_TESTS + _CORPUS_TESTS
     ] + [
         ":guides_doc_test",
+        ":rule_files_format_test",
         ":rule_precedence_test",
         ":rustleaks_core_doc_test",
         ":rustleaks_core_unit_test",

@@ -7,9 +7,9 @@
 
 use std::error::Error;
 
-use rustleaks_core::config::CompiledConfig;
-use rustleaks_core::native::{
-    CONNECTION_RULES_V1, EXTRA_RULES_V1, NativePolicy, PROVIDER_RULES_V1,
+use rustleaks_core::config::{
+    CONNECTION_RULES_V1, CompiledConfig, ConfigLoader, DEFAULT_CONFIG, EXTRA_RULES_V1,
+    PROVIDER_RULES_V1,
 };
 
 use super::source_scale_workloads::github_token;
@@ -197,14 +197,44 @@ pub(super) fn rule_file_selection(ids: &[&str]) -> Result<RuleFileSelection> {
     })
 }
 
-/// Compiles the `gitleaks.toml` default rules plus the selected rule files
-/// through the native policy, the way `ConfigLoader` builds the built-in rules.
+/// Loads the `gitleaks.toml` default rules plus the rules of the selected
+/// rule files, in selection order, from the built-in rules that `ConfigLoader`
+/// loads.
+///
+/// `ConfigLoader` lists the default rules first and then the rules of each
+/// file of [`RULE_FILES`] in order, so each file's rules are the next
+/// `declared_rules` IDs of that list.
 pub(super) fn compile_rule_files(selection: &RuleFileSelection) -> Result<CompiledConfig> {
-    let mut policy = NativePolicy::builder();
-    for (id, contents) in &selection.rule_files {
-        policy = policy.with_pack(id, contents)?;
+    let default = ConfigLoader::new()
+        .with_default_config(DEFAULT_CONFIG)
+        .load_default()?;
+    if selection.rule_files.is_empty() {
+        return Ok(default);
     }
-    Ok(policy.compile()?.0)
+    let all = ConfigLoader::new().load_default()?;
+    let ids = all.ordered_rule_ids();
+    let mut start = default.ordered_rule_ids().len();
+    if ids.get(..start) != Some(default.ordered_rule_ids()) {
+        return Err("the built-in rules do not start with the default rules".into());
+    }
+    let mut ranges = Vec::new();
+    for (name, contents) in RULE_FILES {
+        let end = start + declared_rules(contents);
+        ranges.push((name, start..end));
+        start = end;
+    }
+    if start != ids.len() {
+        return Err("the built-in rules hold rules that no rule file declares".into());
+    }
+    let mut selected = ids[..default.ordered_rule_ids().len()].to_vec();
+    for (name, _) in &selection.rule_files {
+        let (_, range) = ranges
+            .iter()
+            .find(|(file, _)| file == name)
+            .ok_or("unknown rule file")?;
+        selected.extend_from_slice(&ids[range.clone()]);
+    }
+    Ok(all.select_rules(selected.iter().map(String::as_str))?)
 }
 
 /// Fails unless the compiled rule count equals the count the rule file text
@@ -215,7 +245,7 @@ pub(super) fn check_rule_count(
 ) -> Result<()> {
     if config.rules().len() != selection.rules {
         return Err(format!(
-            "native policy compiled {} rules, rule file text declares {}",
+            "the rule files hold {} rules, their text declares {}",
             config.rules().len(),
             selection.rules
         )

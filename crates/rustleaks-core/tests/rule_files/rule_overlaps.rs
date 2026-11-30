@@ -7,12 +7,14 @@
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 
-use rustleaks_core::config::ConfigLoader;
-use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, ScanOptions};
-use rustleaks_core::native::{
-    CONNECTION_RULES_V1, EXTRA_RULES_V1, NativePolicy, NativePolicyError, PROVIDER_RULES_V1,
+use rustleaks_core::config::{
+    CONNECTION_RULES_V1, ConfigLoader, EXTRA_RULES_V1, PROVIDER_RULES_V1,
 };
+use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, ScanOptions};
+use rustleaks_core::native::{self, RuleFileError};
 use rustleaks_core::{Engine, ScanControl};
+
+use super::{compile_rule_files, rule_file_engine};
 
 const KEEP: &str = "rustleaks.example-keep";
 const DROP: &str = "rustleaks.example-drop";
@@ -48,13 +50,7 @@ fn pack(extra: &str) -> String {
 }
 
 fn engine(contents: &str) -> Engine {
-    NativePolicy::builder()
-        .with_pack("example-v1", contents)
-        .unwrap()
-        .build()
-        .unwrap()
-        .engine()
-        .clone()
+    rule_file_engine(&[contents])
 }
 
 fn scan(engine: &Engine, input: &str) -> Vec<Finding> {
@@ -147,11 +143,7 @@ fn an_overlap_never_hides_a_secret_that_the_kept_rule_does_not_report() {
         [found(DROP, "tok_ALLOWED1", 4)]
     );
     // A selection without the kept rule reports the dropped rule.
-    let (config, _) = NativePolicy::builder()
-        .with_pack("example-v1", &pack(OVERLAP))
-        .unwrap()
-        .compile()
-        .unwrap();
+    let config = compile_rule_files(&[&pack(OVERLAP)]);
     let selected = Engine::builder(config.select_rules([DROP]).unwrap())
         .build()
         .unwrap();
@@ -186,11 +178,7 @@ contract = "buffer-v1"
 edges = [{{ id = "{KEEP}", relation = "full-match-window", window = "0" }}]
 "#
     );
-    let (config, _) = NativePolicy::builder()
-        .with_pack("example-v1", &pack(&format!("{OVERLAP}{parent}")))
-        .unwrap()
-        .compile()
-        .unwrap();
+    let config = compile_rule_files(&[&pack(&format!("{OVERLAP}{parent}"))]);
     let input = "pair=1234 use=tok_AB12CD34";
     let full = Engine::builder(config.clone()).build().unwrap();
     assert_eq!(
@@ -243,16 +231,13 @@ skipReport = true
         "{RULES}{helper}\n[[overlaps]]\nkeep = \"rustleaks.example-helper\"\ndrop = \"{DROP}\"\n"
     );
     assert!(matches!(
-        NativePolicy::builder()
-            .with_pack("example-v1", &skipped)
-            .unwrap()
-            .build(),
-        Err(NativePolicyError::InvalidNativeOverlap)
+        native::compile_rule_files(&[&skipped]),
+        Err(RuleFileError::InvalidNativeOverlap)
     ));
 }
 
 #[test]
-fn overlap_entries_are_checked_when_a_pack_is_added() {
+fn overlap_entries_are_checked_in_each_rule_file() {
     let add = |overlaps: &str| {
         // A top-level key must come before the first table header.
         let contents = if overlaps.starts_with("overlaps") {
@@ -260,61 +245,59 @@ fn overlap_entries_are_checked_when_a_pack_is_added() {
         } else {
             pack(overlaps)
         };
-        NativePolicy::builder()
-            .with_pack("example-v1", &contents)
-            .map(|_| ())
+        native::compile_rule_files(&[&contents]).map(|_| ())
     };
     let entry = |body: &str| format!("\n[[overlaps]]\n{body}\n");
     for (overlaps, expected) in [
         (
             entry("keep = \"rustleaks.example-keep\""),
-            NativePolicyError::InvalidNativeOverlap,
+            RuleFileError::InvalidNativeOverlap,
         ),
         (
             entry("keep = \"rustleaks.example-keep\"\ndrop = \"rustleaks.example-keep\""),
-            NativePolicyError::InvalidNativeOverlap,
+            RuleFileError::InvalidNativeOverlap,
         ),
         (
             entry("keep = \"jwt\"\ndrop = \"stripe-access-token\""),
-            NativePolicyError::InvalidNativeOverlap,
+            RuleFileError::InvalidNativeOverlap,
         ),
         (
             entry("keep = 1\ndrop = \"rustleaks.example-drop\""),
-            NativePolicyError::InvalidNativeOverlap,
+            RuleFileError::InvalidNativeOverlap,
         ),
         (
             entry("keep = \"bad id\"\ndrop = \"rustleaks.example-drop\""),
-            NativePolicyError::InvalidNativeOverlap,
+            RuleFileError::InvalidNativeOverlap,
         ),
         // The generic filter could remove the kept finding, so a rule with
         // `generic` in its ID takes no part in an overlap.
         (
             entry("keep = \"rustleaks.Generic-keep\"\ndrop = \"rustleaks.example-drop\""),
-            NativePolicyError::InvalidNativeOverlap,
+            RuleFileError::InvalidNativeOverlap,
         ),
         (
             entry("keep = \"rustleaks.example-keep\"\ndrop = \"generic-api-key\""),
-            NativePolicyError::InvalidNativeOverlap,
+            RuleFileError::InvalidNativeOverlap,
         ),
         (
             format!("{OVERLAP}{OVERLAP}"),
-            NativePolicyError::InvalidNativeOverlap,
+            RuleFileError::InvalidNativeOverlap,
         ),
         (
             "overlaps = \"rustleaks.example-keep\"\n".to_owned(),
-            NativePolicyError::InvalidNativeOverlap,
+            RuleFileError::InvalidNativeOverlap,
         ),
         (
             entry(
                 "keep = \"rustleaks.example-keep\"\ndrop = \"rustleaks.example-drop\"\nreason = \"x\"",
             ),
-            NativePolicyError::UnknownPackField,
+            RuleFileError::UnknownPackField,
         ),
         (
             entry(
                 "keep = \"rustleaks.example-keep\"\nKeep = \"rustleaks.example-keep\"\ndrop = \"rustleaks.example-drop\"",
             ),
-            NativePolicyError::AmbiguousPackField,
+            RuleFileError::AmbiguousPackField,
         ),
     ] {
         let error = add(&overlaps).unwrap_err();
@@ -329,37 +312,26 @@ fn overlap_entries_are_checked_when_a_pack_is_added() {
 
 #[test]
 fn overlap_entries_are_checked_against_the_whole_composition() {
-    let build = |overlaps: &str| {
-        NativePolicy::builder()
-            .with_pack("example-v1", &pack(overlaps))
-            .unwrap()
-            .build()
-            .map(|_| ())
-    };
+    let build = |overlaps: &str| native::compile_rule_files(&[&pack(overlaps)]).map(|_| ());
     // A rule that is not in the composition.
     assert!(matches!(
         build("\n[[overlaps]]\nkeep = \"rustleaks.missing\"\ndrop = \"rustleaks.example-drop\"\n"),
-        Err(NativePolicyError::InvalidNativeOverlap)
+        Err(RuleFileError::InvalidNativeOverlap)
     ));
     // A dropped rule cannot keep its finding over a third rule.
     assert!(matches!(
         build(&format!(
             "{OVERLAP}\n[[overlaps]]\nkeep = \"rustleaks.example-drop\"\ndrop = \"jwt\"\n"
         )),
-        Err(NativePolicyError::InvalidNativeOverlap)
+        Err(RuleFileError::InvalidNativeOverlap)
     ));
-    // The same pair from two packs, each holding one of the rules.
+    // The same pair from two rule files, each holding one of the rules.
     let half = |id: &str| {
         format!("[[rules]]\nid = \"rustleaks.example-{id}\"\nregex = '''tok_{id}'''\n{OVERLAP}")
     };
     assert!(matches!(
-        NativePolicy::builder()
-            .with_pack("example-v1", &half("keep"))
-            .unwrap()
-            .with_pack("example-v2", &half("drop"))
-            .unwrap()
-            .build(),
-        Err(NativePolicyError::InvalidNativeOverlap)
+        native::compile_rule_files(&[&half("keep"), &half("drop")]),
+        Err(RuleFileError::InvalidNativeOverlap)
     ));
 }
 
@@ -423,20 +395,11 @@ fn without_overlaps() -> &'static Engine {
                 .remove("overlaps")
                 .is_some()
         );
-        NativePolicy::builder()
-            .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
-            .unwrap()
-            .with_pack(
-                "rustleaks-providers-v1",
-                &toml::to_string(&providers).unwrap(),
-            )
-            .unwrap()
-            .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)
-            .unwrap()
-            .build()
-            .unwrap()
-            .engine()
-            .clone()
+        rule_file_engine(&[
+            EXTRA_RULES_V1,
+            &toml::to_string(&providers).unwrap(),
+            CONNECTION_RULES_V1,
+        ])
     })
 }
 

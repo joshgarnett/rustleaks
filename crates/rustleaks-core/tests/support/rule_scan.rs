@@ -4,7 +4,6 @@
 use rustleaks_core::Engine;
 use rustleaks_core::config::ConfigLoader;
 use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, ScanOptions};
-use rustleaks_core::native::NativePolicy;
 
 /// Scans `bytes` from line 0 with default options and requires a complete
 /// outcome.
@@ -69,23 +68,6 @@ pub fn pack_rule(pack: &str, id: &str) -> toml::Value {
         .find(|rule| rule["id"].as_str() == Some(id))
         .unwrap_or_else(|| panic!("no rule {id}"))
         .clone()
-}
-
-/// An engine with only `rule`. The rule is compiled as the one rule of a rule
-/// file on top of the default configuration, so the default global
-/// allowlists apply to it.
-pub fn one_rule_engine(rule: toml::Value) -> Engine {
-    let id = rule["id"].as_str().unwrap().to_owned();
-    let mut pack = toml::Table::new();
-    pack.insert("rules".into(), toml::Value::Array(vec![rule]));
-    let (config, _) = NativePolicy::builder()
-        .with_pack("one-rule-test", &toml::to_string(&pack).unwrap())
-        .unwrap()
-        .compile()
-        .unwrap();
-    Engine::builder(config.select_rules([id.as_str()]).unwrap())
-        .build()
-        .unwrap()
 }
 
 /// An engine with only `rule`, compiled as an ordinary configuration without

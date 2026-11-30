@@ -97,7 +97,7 @@ See [Using Rustleaks in CI and Git hooks](ci.md) for examples.
 - `--scan-git-metadata` for `dir`, which also scans the text metadata files
   in `.git` folders. See [Git metadata](cli-reference.md#git-metadata).
 - [The rustleaks-core library](library.md): the detection engine as a Rust
-  crate, with budgets, cancellation, sessions and review records.
+  crate, with budgets, cancellation and sessions.
 
 ## Version
 

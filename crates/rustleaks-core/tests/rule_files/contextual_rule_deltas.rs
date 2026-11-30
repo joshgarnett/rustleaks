@@ -3,22 +3,19 @@
 #![forbid(unsafe_code)]
 #![allow(missing_docs)]
 
-use rustleaks_core::model::{Fragment, Location, ScanOptions};
-use rustleaks_core::native::{EXTRA_RULES_V1, NativePolicy, PROVIDER_RULES_V1};
-use rustleaks_core::{Engine, ScanBudget, ScanControl};
 use std::sync::OnceLock;
 
-#[allow(dead_code)] // `positives` serves the all-rules precedence test.
-#[path = "support/contextual_delta_cases.rs"]
-mod contextual_delta_cases;
-use contextual_delta_cases::{
+use rustleaks_core::config::{EXTRA_RULES_V1, PROVIDER_RULES_V1};
+use rustleaks_core::model::{Fragment, Location, ScanOptions};
+use rustleaks_core::{Engine, ScanBudget, ScanControl};
+
+use super::{compile_rule_files, one_rule_engine as single};
+
+use super::contextual_delta_cases::{
     Case, RULE_IDS as IDS, body, cases, hex, legacy_openai_tokens, residual_vt_tokens,
 };
 
-#[allow(dead_code)] // Each test uses part of the shared module.
-#[path = "support/rule_scan.rs"]
-mod rule_scan;
-use rule_scan::{exact, one_rule_engine as single, pack_rule, scan_path as scan};
+use super::rule_scan::{exact, pack_rule, scan_path as scan};
 
 fn build(selected: bool, extras: bool, without_ids: bool) -> Engine {
     let mut pack: toml::Value = toml::from_str(PROVIDER_RULES_V1).unwrap();
@@ -27,7 +24,7 @@ fn build(selected: bool, extras: bool, without_ids: bool) -> Engine {
             .as_array_mut()
             .unwrap()
             .retain(|rule| !IDS.contains(&rule["id"].as_str().unwrap()));
-        // Keep only the reviewed overlaps whose pack rules remain.
+        // Keep only the reviewed overlaps whose rules remain in the file.
         let kept = pack["rules"]
             .as_array()
             .unwrap()
@@ -42,17 +39,13 @@ fn build(selected: bool, extras: bool, without_ids: bool) -> Engine {
         });
     }
     let text = toml::to_string(&pack).unwrap();
-    let mut policy = NativePolicy::builder();
-    if extras {
-        policy = policy
-            .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)
-            .unwrap();
-    }
-    let (config, _) = policy
-        .with_pack("provider-fixture", &text)
-        .unwrap()
-        .compile()
-        .unwrap();
+    let mut files = if extras {
+        vec![EXTRA_RULES_V1]
+    } else {
+        Vec::new()
+    };
+    files.push(&text);
+    let config = compile_rule_files(&files);
     Engine::builder(if selected {
         config.select_rules(IDS).unwrap()
     } else {
@@ -597,11 +590,7 @@ fn residual_vt_and_old_openai_languages_do_not_duplicate_existing_companions() {
 }
 
 fn assert_source_predicate_and_entropy_metadata() {
-    let (config, _) = NativePolicy::builder()
-        .with_pack("provider", PROVIDER_RULES_V1)
-        .unwrap()
-        .compile()
-        .unwrap();
+    let config = compile_rule_files(&[PROVIDER_RULES_V1]);
     for id in IDS {
         let mut value = rule(id);
         assert_eq!(

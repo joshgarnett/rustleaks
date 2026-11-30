@@ -7,22 +7,16 @@ use std::sync::OnceLock;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use rustleaks_core::config::{CompiledConfig, ConfigLoader, RawConfig};
+use rustleaks_core::config::{CompiledConfig, ConfigLoader, PROVIDER_RULES_V1, RawConfig};
 use rustleaks_core::model::{Finding, FindingRange, Fragment, Location, ScanOptions};
-use rustleaks_core::native::{NativePolicy, PROVIDER_RULES_V1};
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
 use serde::Deserialize;
 
-#[allow(dead_code)] // Each test uses part of the shared module.
-#[path = "support/native_harness.rs"]
-mod native_harness;
+use super::compile_rule_files;
 
-use native_harness::{exact_range as range, for_rule, scan, shipped_config, without_rules};
+use super::native_harness::{exact_range as range, for_rule, scan, shipped_config, without_rules};
 
-#[allow(dead_code)] // Each test uses part of the shared module.
-#[path = "support/rule_scan.rs"]
-mod rule_scan;
-use rule_scan::cycle;
+use super::rule_scan::cycle;
 
 #[derive(Deserialize)]
 #[allow(clippy::struct_field_names)] // Field names mirror fixture JSON keys.
@@ -99,8 +93,9 @@ impl Position {
 
 fn cases() -> &'static Cases {
     static CASES: OnceLock<Cases> = OnceLock::new();
-    CASES
-        .get_or_init(|| serde_json::from_str(include_str!("support/format_coverage.json")).unwrap())
+    CASES.get_or_init(|| {
+        serde_json::from_str(include_str!("../support/format_coverage.json")).unwrap()
+    })
 }
 
 fn config() -> &'static CompiledConfig {
@@ -246,7 +241,6 @@ fn shipped_rules_report_each_format_and_keep_what_other_rules_find() {
         let overlap = prior.iter().any(|finding| match finding.secret_range() {
             FindingRange::Exact(span) => span.start() < end && start < span.end(),
             FindingRange::Unavailable => false,
-            _ => panic!("unexpected raw range"),
         });
         assert_eq!(overlap, case.before_occurrence.unwrap(), "{}", case.name);
         let exact = prior.iter().any(|finding| {
@@ -299,11 +293,7 @@ fn native_entropy_tuples_and_exact_comparator_boundaries_are_retained() {
         let source = format!(
             "[[rules]]\nid='rustleaks.format-entropy-control'\nregex='probe=([0-3]{{8}})'\nsecretGroup=1\nentropy={{algorithm='byte-shannon-f64-v1',reject='{reject}',threshold={threshold:?}}}\n"
         );
-        let (compiled, _) = NativePolicy::builder()
-            .with_pack("format-entropy-control-v1", &source)
-            .unwrap()
-            .compile()
-            .unwrap();
+        let compiled = compile_rule_files(&[&source]);
         let engine = Engine::builder(
             compiled
                 .select_rules(["rustleaks.format-entropy-control"])
@@ -347,14 +337,7 @@ fn engine_with_local_allowlist(specification: &toml::Value) -> Engine {
     }
     let mut pack = toml::Table::new();
     pack.insert("rules".into(), toml::Value::Array(rules));
-    let (compiled, _) = NativePolicy::builder()
-        .with_pack(
-            "format-allowlist-controls-v1",
-            &toml::to_string(&pack).unwrap(),
-        )
-        .unwrap()
-        .compile()
-        .unwrap();
+    let compiled = compile_rule_files(&[&toml::to_string(&pack).unwrap()]);
     Engine::builder(
         compiled
             .select_rules(cases().primary.iter().map(|case| case.rule.as_str()))
@@ -496,7 +479,7 @@ fn native_exact_match_allowlists_do_not_confuse_secret_with_context() {
 
 #[test]
 fn custom_global_target_rules_and_commit_allowlists_have_positive_controls() {
-    // Native packs prohibit adding global predicates. This custom-config
+    // Rule files prohibit adding global predicates. This custom-config
     // control uses the same lexical rules and local filters with entropy
     // removed, isolating global allowlist semantics. Native entropy and all
     // native primary outcomes are checked independently above.

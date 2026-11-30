@@ -2,8 +2,8 @@
 
 This guide is for Rust developers who want to scan bytes for secrets inside
 their own program. It covers the `rustleaks-core` library: building an
-engine, scanning, limits, findings, ignore files and baselines, choosing
-rule files and review records.
+engine, scanning, limits, findings, ignore files and baselines, and choosing
+rule files.
 
 The full API reference is on [docs.rs](https://docs.rs/rustleaks-core).
 To scan from Go, Python or Node.js, see [Using the Go package](go.md),
@@ -400,64 +400,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 Most programs do not need this section. `load_default` already gives every
 built-in rule.
 
-Use `NativePolicy` when you need a record of exactly which rule files an
-engine uses, for example for [review records](review-records.md), or to add
-your own rule files that use fields only Rustleaks reads. The built-in rules
-are kept in four files: `gitleaks.toml` (`config::DEFAULT_CONFIG`) and three
-Rustleaks rule files (`native::EXTRA_RULES_V1`, `native::PROVIDER_RULES_V1`
-and `native::CONNECTION_RULES_V1`).
-
-`NativePolicy::builder()` starts with the rules in `gitleaks.toml` only.
-`with_pack` adds one rule file. The API calls an added rule file a pack. The
-engine also has an identity: a record of which rule files it was built from,
-with their exact bytes and order.
-
-This example adds the three Rustleaks rule files, which gives the same rules
-as `load_default`. The rule files can be added in any order; the order
-changes only the identity:
+The built-in rules are kept in four files: `gitleaks.toml`
+(`config::DEFAULT_CONFIG`) and three Rustleaks rule files
+(`config::EXTRA_RULES_V1`, `config::PROVIDER_RULES_V1` and
+`config::CONNECTION_RULES_V1`). The provider and connection rule files use
+fields that only built-in rule files can use, so `ConfigLoader` rejects
+their text, and a configuration of your own cannot use those fields. To scan
+with some of the built-in rules, load the default and keep the rules you want
+with `select_rules`:
 
 ```rust
-use rustleaks_core::explanation::ExplanationOptions;
+use rustleaks_core::Engine;
+use rustleaks_core::config::ConfigLoader;
 use rustleaks_core::model::{Fragment, ScanOptions};
-use rustleaks_core::native::{
-    CONNECTION_RULES_V1, EXTRA_RULES_V1, NativePolicy, PROVIDER_RULES_V1,
-};
-use rustleaks_core::ScanControl;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let engine = NativePolicy::builder()
-        .with_pack("rustleaks-extra-v1", EXTRA_RULES_V1)?
-        .with_pack("rustleaks-providers-v1", PROVIDER_RULES_V1)?
-        .with_pack("rustleaks-connections-v1", CONNECTION_RULES_V1)?
-        .build()?;
-    let result = engine.scan_fragment_controlled(
-        &Fragment::new(b"no secrets here"),
-        &ScanOptions::default(),
-        &ScanControl::unlimited(),
-        ExplanationOptions::disabled(),
-    );
-    assert!(result.scan().is_complete());
-    assert!(engine.identity().builtin_review_reference().is_some());
+    let all = ConfigLoader::new().load_default()?;
+    let selected = all.select_rules(["aws-access-token", "rustleaks.groq-api-key"])?;
+    let engine = Engine::builder(selected).build()?;
+    let result = engine.scan_fragment(&Fragment::new(b"no secrets here"), &ScanOptions::default());
+    assert!(result.is_complete());
+    assert_eq!(engine.config().rules().len(), 2);
     Ok(())
 }
 ```
 
-- Use the rule file IDs shown above, such as `rustleaks-providers-v1`.
-  `builtin_review_reference()` returns a value only for the built-in rule
-  files under their own IDs.
-- `ExplanationOptions::disabled()` records no diagnostic events.
-  `ExplanationOptions::bounded(n)` records up to `n` numeric diagnostic
-  events about the scan, at most 65,536 for each fragment. They contain no
-  source bytes.
-- `NativeEngine::engine()` returns the plain `Engine`, which works with
-  sessions.
-- `NativePolicy::compile()` returns the `CompiledConfig` and the
-  `NativePolicyIdentity` without building an engine.
-- You can also add your own rule files with `with_pack`. Their rule IDs
-  must start with `rustleaks.`. A rule file cannot replace or disable an
-  existing rule.
-
-## Review records
-
-The `triage` module tracks findings that a person has already reviewed. See
-[Review records](review-records.md).
+A selected rule keeps the rules that its `[[rules.required]]` entries name,
+as helpers that do not report.
