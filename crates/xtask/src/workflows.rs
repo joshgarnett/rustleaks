@@ -854,6 +854,13 @@ fn validate_download(command: &str) -> Result<(), String> {
             ));
         }
     }
+    // curl writes the bytes of a failed attempt before it retries, so a
+    // retried download into a pipe can repeat data.
+    if command.contains(CURL_RETRY) && !command.contains("--output ") {
+        return Err(format!(
+            "a retried curl download must write to a file with --output, not to a pipe: {command}"
+        ));
+    }
     if command.contains("Invoke-WebRequest") && !command.contains("-MaximumRetryCount") {
         return Err(format!(
             "Invoke-WebRequest must retry with -MaximumRetryCount: {command}"
@@ -2384,6 +2391,16 @@ mod tests {
             "    environment:\n      name: release\n",
         )
         .unwrap();
+    }
+
+    #[test]
+    fn retried_downloads_write_to_a_file() {
+        rejects(
+            "publish-node.yml",
+            "--connect-timeout 30 --output \"${archive}\" \\\n            \"https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz\"\n",
+            "--connect-timeout 30 \\\n            \"https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz\" > \"${archive}\"\n",
+            "must write to a file with --output",
+        );
     }
 
     #[test]
