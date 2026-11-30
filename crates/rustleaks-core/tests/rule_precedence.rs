@@ -24,6 +24,10 @@ mod connection_cases;
 #[allow(dead_code)]
 #[path = "support/contextual_delta_cases.rs"]
 mod contextual_delta_cases;
+// The cases of the rule file coverage tests; only the primary cases and the
+// Packagist cases are used here.
+#[path = "support/coverage_cases/mod.rs"]
+mod coverage_cases;
 #[allow(dead_code)]
 #[path = "support/extra_rule_cases.rs"]
 mod extra_rule_cases;
@@ -64,14 +68,6 @@ fn decode(text: &str) -> Vec<u8> {
     STANDARD.decode(text).unwrap()
 }
 
-fn range(value: &Value) -> Option<[usize; 2]> {
-    let pair = value.as_array()?;
-    Some([
-        usize::try_from(pair[0].as_u64().unwrap()).unwrap(),
-        usize::try_from(pair[1].as_u64().unwrap()).unwrap(),
-    ])
-}
-
 fn default_positives() -> Vec<Positive> {
     let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/generator-corpus/samples-v1.jsonl");
@@ -109,136 +105,50 @@ fn default_positives() -> Vec<Positive> {
         .collect()
 }
 
-fn flat_positive(case: &Value) -> Positive {
-    let rule = case["rule"].as_str().unwrap().to_owned();
+/// A positive case of a coverage table, with the findings that it states.
+/// A secret without a byte range, as for a decoded value, is checked
+/// without its range.
+fn table_positive(case: &coverage_cases::Case) -> Positive {
     Positive {
-        name: case["name"].as_str().unwrap().to_owned(),
-        input: decode(case["input_base64"].as_str().unwrap()),
-        path: Some(case["path"].as_str().unwrap().as_bytes().to_vec()),
-        decode_depth: 0,
-        expected: vec![Expected {
-            rule: rule.clone(),
-            secret: case["secret"].as_str().unwrap().as_bytes().to_vec(),
-            matched: Some(case["match"].as_str().unwrap().as_bytes().to_vec()),
-            secret_range: range(&case["secret_range"]),
-        }],
-        rule,
+        name: case.name.to_owned(),
+        rule: case.rule.to_owned(),
+        input: case.bytes(),
+        path: Some(case.path.as_bytes().to_vec()),
+        decode_depth: case.depth,
+        expected: case
+            .expected()
+            .into_iter()
+            .map(|record| Expected {
+                rule: record.rule,
+                secret: record.secret.unwrap(),
+                matched: record.matched,
+                secret_range: match record.secret_range {
+                    Some(FindingRange::Exact(range)) => Some([range.start(), range.end()]),
+                    _ => None,
+                },
+            })
+            .collect(),
     }
-}
-
-fn record_positive(case: &Value) -> Positive {
-    let rule = case["rule"].as_str().unwrap().to_owned();
-    let expected = case["expected"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|record| {
-            let encoded = record.get("secret_base64").and_then(Value::as_str);
-            Expected {
-                rule: record
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or(&rule)
-                    .to_owned(),
-                secret: encoded.map_or_else(
-                    || record["secret"].as_str().unwrap().as_bytes().to_vec(),
-                    decode,
-                ),
-                matched: record
-                    .get("match_base64")
-                    .and_then(Value::as_str)
-                    .map(decode)
-                    .or_else(|| {
-                        record
-                            .get("match")
-                            .and_then(Value::as_str)
-                            .map(|text| text.as_bytes().to_vec())
-                    }),
-                secret_range: range(&record["secret_range"]),
-            }
-        })
-        .collect();
-    Positive {
-        name: case["name"].as_str().unwrap().to_owned(),
-        input: decode(case["input_base64"].as_str().unwrap()),
-        path: Some(case["path"].as_str().unwrap().as_bytes().to_vec()),
-        decode_depth: case
-            .get("decode_depth")
-            .and_then(Value::as_u64)
-            .map_or(0, |depth| usize::try_from(depth).unwrap()),
-        expected,
-        rule,
-    }
-}
-
-fn fixture(text: &str) -> Value {
-    serde_json::from_str(text).unwrap()
 }
 
 fn pack_positives() -> Vec<Positive> {
-    let mut positives = Vec::new();
-    let additional = fixture(include_str!("support/additional_coverage.json"));
-    positives.extend(
-        additional["primary"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(flat_positive),
-    );
-    let format = fixture(include_str!("support/format_coverage.json"));
-    positives.extend(
-        format["primary"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(flat_positive),
-    );
-    let special = fixture(include_str!("support/special_coverage.json"));
-    positives.extend(
-        special["primary"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(record_positive),
-    );
-    let association = fixture(include_str!("support/association_coverage.json"));
-    positives.extend(
-        association["primary"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(record_positive),
-    );
-    // Packagist roles have their own section; keep the cases that report and
-    // use neither a custom allowlist nor finite budgets.
-    positives.extend(
-        association["packagist"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|case| {
-                !case["expected"].as_array().unwrap().is_empty()
-                    && case["custom_allowlist"] == false
-                    && case["finite_budgets"] == false
-            })
-            .map(record_positive),
-    );
-    let remaining = fixture(include_str!("support/remaining_verified_rules.json"));
-    let names = remaining["primary_names"]
-        .as_array()
-        .unwrap()
+    use coverage_cases::{
+        additional_coverage, association_coverage, format_coverage, remaining_verified_rules,
+        special_coverage,
+    };
+    additional_coverage::PRIMARY
         .iter()
-        .map(|name| name.as_str().unwrap())
-        .collect::<BTreeSet<_>>();
-    positives.extend(
-        remaining["cases"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|case| names.contains(case["name"].as_str().unwrap()))
-            .map(record_positive),
-    );
-    positives
+        .chain(format_coverage::PRIMARY)
+        .chain(special_coverage::PRIMARY)
+        .chain(association_coverage::PRIMARY)
+        // Packagist roles have their own section; keep the cases that report
+        // and use neither a custom allowlist nor finite budgets.
+        .chain(association_coverage::PACKAGIST.iter().filter(|case| {
+            !case.found.is_empty() && !case.custom_allowlist && !case.finite_budgets
+        }))
+        .chain(remaining_verified_rules::PRIMARY)
+        .map(table_positive)
+        .collect()
 }
 
 /// Positives authored in the hand-written pack tests, read from the support
@@ -700,7 +610,7 @@ fn every_positive_case_keeps_its_exact_finding_with_all_rules_active() {
     let packs = pack_positives();
     let authored = authored_pack_positives();
     assert_eq!(defaults.len(), 6_396);
-    assert_eq!(packs.len(), 179 + 54);
+    assert_eq!(packs.len(), 179 + 50);
     assert_eq!(
         INTENDED_OVERLAPS
             .iter()

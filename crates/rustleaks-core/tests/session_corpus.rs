@@ -4,19 +4,21 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use base64::Engine as _;
 use rustleaks_core::model::{Finding, Fragment, Location, RequiredFinding};
 use rustleaks_core::session::{
     Baseline, IgnoreSet, ScanSession, SessionPolicy, SuppressionReason, global_fingerprint,
     qualified_fingerprint, sort_findings_canonical,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 #[allow(dead_code)] // Each test uses part of the shared module.
 #[path = "support/corpus.rs"]
 mod corpus;
 
-use corpus::json_lines;
+use corpus::{
+    CanonicalFinding, canonical_finding, decode_base64 as decode, encode_base64 as encode,
+    json_lines, unsigned,
+};
 
 #[derive(Deserialize)]
 struct Request {
@@ -24,7 +26,7 @@ struct Request {
     redact_percent: usize,
     ignore_file: Option<FileInput>,
     baseline_file: Option<FileInput>,
-    findings: Vec<FindingWire>,
+    findings: Vec<CanonicalFinding>,
 }
 
 #[derive(Deserialize)]
@@ -33,66 +35,14 @@ struct FileInput {
     missing: bool,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-struct FindingWire {
-    rule_id: String,
-    description_base64: String,
-    start_line: usize,
-    end_line: usize,
-    start_column: usize,
-    end_column: usize,
-    line_base64: String,
-    match_base64: String,
-    secret_base64: String,
-    file_base64: String,
-    symlink_file_base64: String,
-    commit_base64: String,
-    link_base64: String,
-    entropy_bits: u32,
-    author_base64: String,
-    email_base64: String,
-    date_base64: String,
-    message_base64: String,
-    tags_base64: Vec<String>,
-    fingerprint_base64: String,
-    #[serde(default)]
-    fragment: Option<FragmentWire>,
-    #[serde(default)]
-    required_findings: Vec<RequiredWire>,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-struct FragmentWire {
-    raw_base64: String,
-    bytes_base64: String,
-    file_base64: String,
-    windows_file_base64: String,
-    symlink_file_base64: String,
-    commit_base64: String,
-    start_line: usize,
-    inherited_from_finding: bool,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-struct RequiredWire {
-    rule_id: String,
-    start_line: usize,
-    end_line: usize,
-    start_column: usize,
-    end_column: usize,
-    line_base64: String,
-    match_base64: String,
-    secret_base64: String,
-}
-
 #[derive(Deserialize)]
 struct Outcome {
     id: String,
     ignore: IgnoreOutcome,
     baseline: BaselineOutcome,
     decisions: Vec<Decision>,
-    collected_findings: Vec<FindingWire>,
-    canonical_findings: Vec<FindingWire>,
+    collected_findings: Vec<CanonicalFinding>,
+    canonical_findings: Vec<CanonicalFinding>,
     error: Option<OracleError>,
 }
 
@@ -103,7 +53,7 @@ struct IgnoreOutcome {
 
 #[derive(Deserialize)]
 struct BaselineOutcome {
-    findings: Vec<FindingWire>,
+    findings: Vec<CanonicalFinding>,
 }
 
 #[derive(Deserialize)]
@@ -215,25 +165,25 @@ fn replay(request: &Request, expected: &Outcome) {
             );
             assert_eq!(
                 actual.start_line(),
-                expected.start_line as i128,
+                i128::from(expected.start_line),
                 "{}",
                 request.id
             );
             assert_eq!(
                 actual.end_line(),
-                expected.end_line as i128,
+                i128::from(expected.end_line),
                 "{}",
                 request.id
             );
             assert_eq!(
                 actual.start_column(),
-                expected.start_column as i128,
+                i128::from(expected.start_column),
                 "{}",
                 request.id
             );
             assert_eq!(
                 actual.end_column(),
-                expected.end_column as i128,
+                i128::from(expected.end_column),
                 "{}",
                 request.id
             );
@@ -322,25 +272,25 @@ fn replay(request: &Request, expected: &Outcome) {
     let actual = session
         .findings()
         .iter()
-        .map(project_finding)
+        .map(canonical_finding)
         .collect::<Vec<_>>();
     assert_eq!(actual, expected.collected_findings, "{}", request.id);
     let mut canonical = session.snapshot();
     sort_findings_canonical(&mut canonical);
-    let canonical = canonical.iter().map(project_finding).collect::<Vec<_>>();
+    let canonical = canonical.iter().map(canonical_finding).collect::<Vec<_>>();
     assert_eq!(canonical, expected.canonical_findings, "{}", request.id);
 }
 
-fn build_finding(input: &FindingWire) -> Finding {
+fn build_finding(input: &CanonicalFinding) -> Finding {
     let mut builder = Finding::builder()
         .rule_id(input.rule_id.clone())
         .description(decode(&input.description_base64))
         .location(
             Location::new(
-                input.start_line,
-                input.end_line,
-                input.start_column,
-                input.end_column,
+                unsigned(input.start_line),
+                unsigned(input.end_line),
+                unsigned(input.start_column),
+                unsigned(input.end_column),
             )
             .unwrap(),
         )
@@ -366,7 +316,7 @@ fn build_finding(input: &FindingWire) -> Finding {
                 .windows_file_path(decode(&fragment.windows_file_base64))
                 .symlink_file(decode(&fragment.symlink_file_base64))
                 .commit(decode(&fragment.commit_base64))
-                .start_line(fragment.start_line)
+                .start_line(unsigned(fragment.start_line))
                 .inherited_from_finding(fragment.inherited_from_finding)
                 .build(),
         );
@@ -376,10 +326,10 @@ fn build_finding(input: &FindingWire) -> Finding {
             .rule_id(required.rule_id.clone())
             .location(
                 Location::new(
-                    required.start_line,
-                    required.end_line,
-                    required.start_column,
-                    required.end_column,
+                    unsigned(required.start_line),
+                    unsigned(required.end_line),
+                    unsigned(required.start_column),
+                    unsigned(required.end_column),
                 )
                 .unwrap(),
             )
@@ -392,73 +342,6 @@ fn build_finding(input: &FindingWire) -> Finding {
     builder.build().unwrap()
 }
 
-fn project_finding(finding: &Finding) -> FindingWire {
-    let location = finding.location();
-    FindingWire {
-        rule_id: finding.rule_id().to_string_lossy().into_owned(),
-        description_base64: encode(finding.description().as_bytes()),
-        start_line: location.start_line(),
-        end_line: location.end_line(),
-        start_column: location.start_column(),
-        end_column: location.end_column(),
-        line_base64: encode(finding.line().as_bytes()),
-        match_base64: encode(finding.match_text().as_bytes()),
-        secret_base64: encode(finding.secret().as_bytes()),
-        file_base64: encode(finding.file().as_bytes()),
-        symlink_file_base64: encode(finding.symlink_file().as_bytes()),
-        commit_base64: encode(finding.commit().as_bytes()),
-        link_base64: encode(finding.link().as_bytes()),
-        entropy_bits: finding.entropy().to_bits(),
-        author_base64: encode(finding.author().as_bytes()),
-        email_base64: encode(finding.email().as_bytes()),
-        date_base64: encode(finding.date().as_bytes()),
-        message_base64: encode(finding.message().as_bytes()),
-        tags_base64: finding
-            .tags()
-            .iter()
-            .map(|tag| encode(tag.as_bytes()))
-            .collect(),
-        fingerprint_base64: encode(finding.fingerprint().as_bytes()),
-        fragment: finding.fragment().map(|fragment| FragmentWire {
-            raw_base64: encode(fragment.content().as_bytes()),
-            bytes_base64: String::new(),
-            file_base64: encode(fragment.file_path().as_bytes()),
-            windows_file_base64: encode(fragment.windows_file_path().as_bytes()),
-            symlink_file_base64: encode(fragment.symlink_file().as_bytes()),
-            commit_base64: encode(fragment.commit().as_bytes()),
-            start_line: fragment.start_line(),
-            inherited_from_finding: fragment.inherited_from_finding(),
-        }),
-        required_findings: finding
-            .required_findings()
-            .iter()
-            .map(|required| {
-                let location = required.location();
-                RequiredWire {
-                    rule_id: required.rule_id().to_string_lossy().into_owned(),
-                    start_line: location.start_line(),
-                    end_line: location.end_line(),
-                    start_column: location.start_column(),
-                    end_column: location.end_column(),
-                    line_base64: encode(required.line().as_bytes()),
-                    match_base64: encode(required.match_text().as_bytes()),
-                    secret_base64: encode(required.secret().as_bytes()),
-                }
-            })
-            .collect(),
-    }
-}
-
 fn corpus_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/session-corpus")
-}
-
-fn decode(value: &str) -> Vec<u8> {
-    base64::engine::general_purpose::STANDARD
-        .decode(value)
-        .unwrap()
-}
-
-fn encode(value: &[u8]) -> String {
-    base64::engine::general_purpose::STANDARD.encode(value)
 }

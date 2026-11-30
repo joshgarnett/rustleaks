@@ -56,10 +56,10 @@
   {
    "tool": "rustleaks",
    "kind": "repository",
-   "path": "crates/rustleaks-core/tests/support",
+   "path": "crates/rustleaks-core/tests/support/coverage_cases",
    "license": "MIT",
    "reader": "rustleaks-pack-fixtures",
-   "notes": "Positive and negative cases of the rule pack tests in this repository."
+   "notes": "Positive and negative cases of the rule file coverage tests in this repository."
   }
  ],
  "workloads": [
@@ -203,14 +203,14 @@
    },
    "path": "fixtures-matrix/fixtures-rustleaks",
    "size": {
-    "bytes": 425437,
-    "files": 3826,
+    "bytes": 562952,
+    "files": 4271,
     "commits": 0
    },
    "labels": "labels/fixtures-matrix/fixtures-rustleaks.jsonl",
    "expected": {
-    "cases": 3826,
-    "labels": 3934,
+    "cases": 4271,
+    "labels": 4406,
     "skipped": {}
    },
    "tuned": true,

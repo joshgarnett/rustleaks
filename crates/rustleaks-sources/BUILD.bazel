@@ -63,9 +63,27 @@ rust_binary(
     visibility = ["//visibility:public"],
 )
 
+# The helpers that the integration tests include as `mod support`, with the
+# runfile resolver that they include.
+filegroup(
+    name = "test_support",
+    srcs = [
+        "tests/support/mod.rs",
+        "//bazel:runfiles_resolver",
+    ],
+)
+
 filegroup(
     name = "archive_fuzz_support",
     srcs = glob(["fuzz/support/*.rs"]),
+    visibility = ["//visibility:public"],
+)
+
+# The synthetic archive writers, which the CLI tests and the core fuzz profile
+# also include.
+filegroup(
+    name = "archive_builders",
+    srcs = ["fuzz/support/archive_builders.rs"],
     visibility = ["//visibility:public"],
 )
 
@@ -80,7 +98,7 @@ rustleaks_integration_test(
     ],
     deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
     srcs = [
-        "tests/support/mod.rs",
+        ":test_support",
         ":archive_fuzz_support",
         "//crates/rustleaks-core:fuzz_profile_support",
     ],
@@ -93,7 +111,7 @@ rustleaks_integration_test(
     data = ["//testdata:all"],
     deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
     srcs = [
-        "tests/support/mod.rs",
+        ":test_support",
         ":archive_fuzz_support",
         "//crates/rustleaks-core:fuzz_profile_support",
     ],
@@ -124,7 +142,7 @@ rustleaks_integration_test(
     src = "tests/complete_sources.rs",
     crate_features = _ARCHIVE_FEATURES,
     deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
-    srcs = ["tests/support/mod.rs", ":archive_fuzz_support"],
+    srcs = [":test_support", ":archive_fuzz_support"],
 )
 
 rustleaks_integration_test(
@@ -140,7 +158,7 @@ rustleaks_integration_test(
     src = "tests/archive_streaming.rs",
     crate_features = _ARCHIVE_FEATURES,
     deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
-    srcs = ["tests/support/mod.rs", ":archive_fuzz_support"],
+    srcs = [":test_support", ":archive_fuzz_support"],
 )
 
 rustleaks_integration_test(
@@ -157,7 +175,7 @@ rustleaks_integration_test(
     src = "tests/directory_readers.rs",
     crate_features = _ARCHIVE_FEATURES,
     deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
-    srcs = ["tests/support/mod.rs", ":archive_fuzz_support"],
+    srcs = [":test_support", ":archive_fuzz_support"],
 )
 
 rustleaks_integration_test(
@@ -182,7 +200,7 @@ rustleaks_integration_test(
         ] + GIT_TEST_DATA + (["tests/support/git-fixture.sh"] if test == "git_sources" else []),
         deps = _ARCHIVE_DEPS + [":rustleaks_sources_archives"],
         env = git_test_env("RUSTLEAKS_TEST_GIT_RUNFILE"),
-        srcs = ["tests/support/mod.rs"] + ([":archive_fuzz_support"] if test in ["archive_sources", "git_history"] else []),
+        srcs = [":test_support"] + ([":archive_fuzz_support"] if test in ["archive_sources", "git_history"] else []) + (["//crates/rustleaks-core:corpus_support"] if test in ["git_corpus", "source_corpus"] else []),
     )
     for test in [
         "archive_sources",

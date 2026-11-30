@@ -303,7 +303,7 @@ that every tool can be run on every other tool's examples.
 | betterleaks | Rule tests in `rules/**/*.go` | v2.0.0-rc.8, `b4b1c4455987636400ce693bd9d8a8e2cf375ed9` | MIT | 2,005 |
 | kingfisher | `examples` and `negative_examples` of first-party rules | v2.19.1, `0b57b8122e10050db3cefffde1a555a061e0b280` | Apache-2.0 | 41 |
 | kingfisher-v1 | `examples` and `negative_examples` of the 1.x catalog (optional) | v1.113.0, `82d050530cdef9af070b8f9a75701c9c27a948c3` | Apache-2.0 | 2,146 |
-| rustleaks | Rule file test cases in `crates/rustleaks-core/tests/support/` | this repository | MIT | 3,883 |
+| rustleaks | Rule file test cases in `crates/rustleaks-core/tests/support/coverage_cases/` | this repository | MIT | 4,328 |
 
 The licenses were checked in each upstream `LICENSE` file at the pin, and
 `matrix` checks them again on every run.

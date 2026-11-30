@@ -2,6 +2,18 @@
 
 use std::sync::OnceLock;
 
+// A crate that includes this file and another support file that includes the
+// builders loads them twice; both copies are the same pure functions.
+#[allow(
+    dead_code,
+    clippy::duplicate_mod,
+    reason = "the fuzz profile uses only the TAR writer"
+)]
+#[path = "../../../rustleaks-sources/fuzz/support/archive_builders.rs"]
+mod archive_builders;
+
+pub use archive_builders::synthetic_tar;
+
 pub const DEEP_INPUT_BYTES: usize = 64 * 1024;
 pub const PROFILE_ENV: &str = "RUSTLEAKS_FUZZ_PROFILE";
 pub const TARGETS: &[&str] = &[
@@ -307,30 +319,4 @@ pub fn deep_seed(target: &str) -> Option<Vec<u8>> {
     assert!(data.len() > Profile::Smoke.input_limit(target).expect("known target"));
     assert!(data.len() <= DEEP_INPUT_BYTES);
     Some(data)
-}
-
-/// Small USTAR writer for synthetic test inputs; no filesystem or external compressor.
-pub fn synthetic_tar(entries: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut output = Vec::new();
-    for &(name, body) in entries {
-        assert!(name.len() <= 100);
-        let mut header = [0_u8; 512];
-        header[..name.len()].copy_from_slice(name.as_bytes());
-        header[100..108].copy_from_slice(b"0000644\0");
-        header[108..116].copy_from_slice(b"0000000\0");
-        header[116..124].copy_from_slice(b"0000000\0");
-        header[124..136].copy_from_slice(format!("{:011o}\0", body.len()).as_bytes());
-        header[136..148].copy_from_slice(b"00000000000\0");
-        header[148..156].fill(b' ');
-        header[156] = b'0';
-        header[257..263].copy_from_slice(b"ustar\0");
-        header[263..265].copy_from_slice(b"00");
-        let checksum: usize = header.iter().map(|&byte| usize::from(byte)).sum();
-        header[148..156].copy_from_slice(format!("{checksum:06o}\0 ").as_bytes());
-        output.extend_from_slice(&header);
-        output.extend_from_slice(body);
-        output.resize(output.len().div_ceil(512) * 512, 0);
-    }
-    output.resize(output.len() + 1024, 0);
-    output
 }

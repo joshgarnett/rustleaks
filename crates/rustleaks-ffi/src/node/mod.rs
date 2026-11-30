@@ -23,6 +23,8 @@
 
 #[cfg(feature = "node")]
 mod glue;
+#[cfg(feature = "node-test-hooks")]
+pub(crate) use glue::test_poll;
 #[doc(hidden)]
 pub mod harness;
 pub mod options;

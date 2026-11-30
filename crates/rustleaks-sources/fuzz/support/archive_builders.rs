@@ -1,0 +1,153 @@
+//! Small writers of synthetic archives for tests and fuzz seeds: USTAR,
+//! stored ZIP, gzip and zlib with stored Deflate blocks, and the CRC-32 that
+//! they and the 7z seeds need. They use only the standard library, so the fuzz
+//! package, which has no dev-dependencies, includes them too. The
+//! `rustleaks-sources` archive tests and fuzz support, the CLI tests and the
+//! core fuzz profile include this file with `#[path]`.
+
+/// The CRC-32 of ZIP, gzip and 7z (reflected polynomial `0xedb88320`).
+pub fn crc32(bytes: &[u8]) -> u32 {
+    const fn table() -> [u32; 256] {
+        let mut table = [0_u32; 256];
+        let mut index = 0;
+        while index < 256 {
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "table indices are below 256"
+            )]
+            let mut crc = index as u32;
+            let mut bit = 0;
+            while bit < 8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xedb8_8320
+                } else {
+                    crc >> 1
+                };
+                bit += 1;
+            }
+            table[index] = crc;
+            index += 1;
+        }
+        table
+    }
+    static TABLE: [u32; 256] = table();
+    !bytes.iter().fold(!0_u32, |crc, byte| {
+        (crc >> 8) ^ TABLE[((crc ^ u32::from(*byte)) & 0xff) as usize]
+    })
+}
+
+/// A USTAR archive of regular files with mode 0644, followed by the two empty
+/// end blocks.
+pub fn synthetic_tar(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut output = Vec::new();
+    for &(name, body) in entries {
+        assert!(name.len() <= 100);
+        let mut header = [0_u8; 512];
+        header[..name.len()].copy_from_slice(name.as_bytes());
+        header[100..108].copy_from_slice(b"0000644\0");
+        header[108..116].copy_from_slice(b"0000000\0");
+        header[116..124].copy_from_slice(b"0000000\0");
+        header[124..136].copy_from_slice(format!("{:011o}\0", body.len()).as_bytes());
+        header[136..148].copy_from_slice(b"00000000000\0");
+        header[148..156].fill(b' ');
+        header[156] = b'0';
+        header[257..263].copy_from_slice(b"ustar\0");
+        header[263..265].copy_from_slice(b"00");
+        let checksum: usize = header.iter().map(|&byte| usize::from(byte)).sum();
+        header[148..156].copy_from_slice(format!("{checksum:06o}\0 ").as_bytes());
+        output.extend_from_slice(&header);
+        output.extend_from_slice(body);
+        output.resize(output.len().div_ceil(512) * 512, 0);
+    }
+    output.resize(output.len() + 1024, 0);
+    output
+}
+
+/// A gzip member with stored Deflate blocks.
+pub fn gzip_stored(payload: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
+    bytes.extend_from_slice(&stored_deflate(payload));
+    bytes.extend_from_slice(&crc32(payload).to_le_bytes());
+    bytes.extend_from_slice(
+        &u32::try_from(payload.len())
+            .expect("small payload")
+            .to_le_bytes(),
+    );
+    bytes
+}
+
+/// A zlib stream with stored Deflate blocks.
+pub fn zlib_stored(payload: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![0x78, 0x01];
+    bytes.extend_from_slice(&stored_deflate(payload));
+    let (mut a, mut b) = (1_u32, 0_u32);
+    for byte in payload {
+        a = (a + u32::from(*byte)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    bytes.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    bytes
+}
+
+fn stored_deflate(payload: &[u8]) -> Vec<u8> {
+    if payload.is_empty() {
+        return vec![1, 0, 0, 255, 255];
+    }
+    let mut bytes = Vec::new();
+    for (index, chunk) in payload.chunks(usize::from(u16::MAX)).enumerate() {
+        bytes.push(u8::from(
+            index + 1 == payload.len().div_ceil(usize::from(u16::MAX)),
+        ));
+        let len = u16::try_from(chunk.len()).expect("bounded stored block");
+        bytes.extend_from_slice(&len.to_le_bytes());
+        bytes.extend_from_slice(&(!len).to_le_bytes());
+        bytes.extend_from_slice(chunk);
+    }
+    bytes
+}
+
+/// A stored ZIP archive: a local header, name and body for each entry, then
+/// the central directory and the end of central directory record. Both
+/// headers of an entry give the same CRC; `true` in the third field flips
+/// its lowest bit, so that the body no longer matches it.
+pub fn stored_zip(entries: &[(&[u8], &[u8], bool)]) -> Vec<u8> {
+    let mut data = Vec::new();
+    let mut central = Vec::new();
+    for &(name, body, corrupt_crc) in entries {
+        let crc = (crc32(body) ^ u32::from(corrupt_crc)).to_le_bytes();
+        let size = u32::try_from(body.len()).unwrap().to_le_bytes();
+        let name_size = u16::try_from(name.len()).unwrap().to_le_bytes();
+        let offset = u32::try_from(data.len()).unwrap().to_le_bytes();
+        let mut local = [0_u8; 30];
+        local[..4].copy_from_slice(b"PK\x03\x04");
+        local[4..6].copy_from_slice(&20_u16.to_le_bytes());
+        local[14..18].copy_from_slice(&crc);
+        local[18..22].copy_from_slice(&size);
+        local[22..26].copy_from_slice(&size);
+        local[26..28].copy_from_slice(&name_size);
+        data.extend_from_slice(&local);
+        data.extend_from_slice(name);
+        data.extend_from_slice(body);
+        let mut entry = [0_u8; 46];
+        entry[..4].copy_from_slice(b"PK\x01\x02");
+        entry[4..6].copy_from_slice(&20_u16.to_le_bytes());
+        entry[6..8].copy_from_slice(&20_u16.to_le_bytes());
+        entry[16..20].copy_from_slice(&crc);
+        entry[20..24].copy_from_slice(&size);
+        entry[24..28].copy_from_slice(&size);
+        entry[28..30].copy_from_slice(&name_size);
+        entry[42..46].copy_from_slice(&offset);
+        central.extend_from_slice(&entry);
+        central.extend_from_slice(name);
+    }
+    let mut end = [0_u8; 22];
+    end[..4].copy_from_slice(b"PK\x05\x06");
+    let count = u16::try_from(entries.len()).unwrap().to_le_bytes();
+    end[8..10].copy_from_slice(&count);
+    end[10..12].copy_from_slice(&count);
+    end[12..16].copy_from_slice(&u32::try_from(central.len()).unwrap().to_le_bytes());
+    end[16..20].copy_from_slice(&u32::try_from(data.len()).unwrap().to_le_bytes());
+    data.extend_from_slice(&central);
+    data.extend_from_slice(&end);
+    data
+}

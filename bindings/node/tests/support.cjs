@@ -160,8 +160,27 @@ function temporaryDirectory(prefix = "node-test-") {
 function installedPackage() {
   const directory = temporaryDirectory("install-");
   const target = path.join(directory, "node_modules", "rustleaks");
-  fs.cpSync(packageDir, target, { recursive: true, dereference: true });
+  copyContents(packageDir, target);
   return { directory, packageDir: target };
+}
+
+/**
+ * Copies a folder with the contents of its files. The runfiles tree holds
+ * links to Bazel's output, and on Node 24 fs.cpSync keeps the links inside
+ * a folder even with `dereference`, so a copy made with it loads its modules
+ * from Bazel's output and not from the copy.
+ */
+function copyContents(source, target) {
+  fs.mkdirSync(target, { recursive: true });
+  for (const name of fs.readdirSync(source)) {
+    const from = path.join(source, name);
+    const to = path.join(target, name);
+    if (fs.statSync(from).isDirectory()) {
+      copyContents(from, to);
+    } else {
+      fs.copyFileSync(from, to);
+    }
+  }
 }
 
 const preload = path.join(__dirname, "preload.cjs");

@@ -9,7 +9,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { markerConfig, packageDir, runNode } = require("./support.cjs");
+const { markerConfig, packageDir, runNode, testAddonPath } = require("./support.cjs");
 
 // The program that each case runs, on the main thread or in a Worker. It
 // prints "ready" when the state is set up, then ends as the trigger says.
@@ -82,31 +82,36 @@ for (const thread of ["main", "worker"]) {
   }
 }
 
-test("process.exit waits for the running scans to end", async () => {
-  // The program times one scan, then starts the same scans again and exits.
-  const timed = `
+test("process.exit waits for the running scan to end", async () => {
+  // The program uses the test addon. It holds the first scan, of about
+  // 20 MB, on the one worker until the scan has started there, lets it go
+  // and exits at once, while the second scan still waits. The addon writes
+  // a line to stderr when a scan finishes on its worker, after the scan
+  // and its packed result, so the line shows that the process waited for
+  // the whole scan.
+  const program = `
+const hooks = require(process.env.RUSTLEAKS_PRELOAD_ADDON);
 const rustleaks = require(process.env.RUSTLEAKS_EXIT_PACKAGE + "/index.js");
 const large = "mark-abcd ".repeat(2_000_000);
 rustleaks.createEngine({ config: process.env.RUSTLEAKS_EXIT_CONFIG, workers: 1, maxInputBytes: Infinity }).then(async (engine) => {
-  const started = performance.now();
-  await engine.scanText(large);
-  const ms = performance.now() - started;
+  hooks.testNoteScans(1);
+  hooks.testHold(1);
   engine.scanText(large);
   engine.scanText(large);
-  console.log(JSON.stringify({ ms, origin: performance.timeOrigin + performance.now() }));
+  while (hooks.testHeld() < 1) await new Promise(setImmediate);
+  hooks.testRelease();
   process.exit(5);
 });
 `;
-  const child = await runNode(["-e", timed], {
+  const child = await runNode(["-e", program], {
+    addon: testAddonPath,
     env: { RUSTLEAKS_EXIT_CONFIG: markerConfig, RUSTLEAKS_EXIT_PACKAGE: packageDir },
   });
-  const ended = Date.now();
   assert.equal(child.code, 5);
-  assert.equal(child.stderr, "");
-  const { ms, origin } = JSON.parse(child.stdout);
-  // The running scan finishes; the waiting one never starts. Half of one
-  // scan's time leaves room for a slow start of the measured scan.
-  assert.ok(ended - origin >= ms / 2, `exit after ${ended - origin} ms, one scan takes ${ms} ms`);
+  assert.equal(child.stdout, "");
+  // The running scan finishes before the process ends; the waiting one never
+  // starts.
+  assert.equal(child.stderr, "rustleaks test hook: scan finished\n");
 });
 
 test("worker.terminate() mid-scan ends the Worker, and the main thread scans on", async () => {

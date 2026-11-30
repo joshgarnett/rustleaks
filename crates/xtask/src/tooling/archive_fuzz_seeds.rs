@@ -63,6 +63,7 @@ pub(crate) fn generate_archive_fuzz_seeds(
     let count = records.len();
     let mut input_hashes = serde_json::Map::new();
     for input in [
+        "crates/rustleaks-sources/fuzz/support/archive_builders.rs",
         "crates/rustleaks-sources/fuzz/support/archive_frame.rs",
         "crates/rustleaks-sources/fuzz/support/archive_seeds.rs",
         "crates/rustleaks-sources/fuzz/support/sevenz_seeds.rs",
