@@ -61,9 +61,10 @@ regexes = [
 ]
 
 [[allowlists]]
-description = "The providers rule file provenance record contains Git revisions"
+description = "The providers rule file provenance record, and in Git history the native coverage review record, contain Git revisions"
 condition = "AND"
 paths = [
+  '''^crates/xtask/src/tooling/native_coverage/reviewed\.json$''',
   '''^crates/rustleaks-core/default/rustleaks-providers-v1\.provenance\.json$''',
 ]
 regexTarget = "line"
