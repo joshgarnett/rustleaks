@@ -219,6 +219,27 @@ assert.deepEqual(
 `engine.rules` lists the rules that can report findings, in report order,
 with `id`, `description`, `tags` and `keywords`.
 
+A new version of the package can change a built-in rule, such as its regex,
+entropy, keywords or allowlists, without changing its ID. To notice such a
+change when you upgrade, record the SHA-256 of the built-in rules in a test
+and compare it on each run:
+
+```js
+import assert from "node:assert/strict";
+
+import { builtinRulesSha256 } from "rustleaks";
+
+const digest = builtinRulesSha256();
+assert.equal(digest.length, 64);
+```
+
+The digest changes only when the text of a built-in rule changes. When it
+differs, read the Default rule changes of each version since the one you
+recorded in the
+[changelog](https://github.com/joshgarnett/rustleaks/blob/main/CHANGELOG.md).
+`builtinRulesSha256()` loads the addon, as `createEngine()` does, and
+throws a `LibraryError` when it cannot.
+
 ## Options and defaults
 
 Every engine option is a key of the object given to `createEngine`. An
@@ -667,7 +688,7 @@ again. Each message starts as below.
 | `@rustleaks/binding-win32-x64-msvc cannot run on this Node, which does not export the Node-API function napi_create_external that the addon needs.` (with the function's name) | On Windows, a Node that is not an official Node.js build can lack a Node-API function that the addon needs. Use an official Node.js build. |
 | `@rustleaks/binding-win32-x64-msvc has no exports:` | On Windows, this Node lacks a Node-API function and the addon could not name it, or a bundler replaced the addon with a stub. Use an official Node.js build, and mark `rustleaks` as external in a bundler. |
 | `@rustleaks/binding-linux-x64-gnu is installed but its addon cannot load:` | Node could not load the addon file. The rest of the message is Node's error, also in `error.cause`. |
-| `@rustleaks/binding-linux-x64-gnu is version 0.3.0-alpha.1 (native ABI 1, result format 1), but the rustleaks package is version 0.3.0 (native ABI 1, result format 1).` | The two packages come from different versions, as after a partial upgrade or with a lockfile that pins one of them. Install the same version of both: `npm install rustleaks@0.3.0`. |
+| `@rustleaks/binding-linux-x64-gnu is version 0.3.0-alpha.1 (native ABI 1, result format 1), but the rustleaks package is version 0.3.0 (native ABI 2, result format 1).` | The two packages come from different versions, as after a partial upgrade or with a lockfile that pins one of them. Install the same version of both: `npm install rustleaks@0.3.0`. |
 
 ## License
 

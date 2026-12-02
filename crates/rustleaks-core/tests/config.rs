@@ -24,10 +24,11 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use rustleaks_core::config::{
-    AllowlistSpec, CompiledAllowlist, CompiledConfig, Condition, ConfigError, ConfigExtension,
-    ConfigLoader, ConfigOrigin, DEFAULT_CONFIG, DEFAULT_CONFIG_BYTES, DEFAULT_CONFIG_SHA256,
-    FileSystemResolver, RawConfig, RawGlobalAllowlist, RegexTarget, RequiredRuleSpec,
-    ResolverError, RuleSpec, VirtualResolver,
+    AllowlistSpec, BUILTIN_RULES_SHA256, CONNECTION_RULES_V1, CompiledAllowlist, CompiledConfig,
+    Condition, ConfigError, ConfigExtension, ConfigLoader, ConfigOrigin, DEFAULT_CONFIG,
+    DEFAULT_CONFIG_BYTES, DEFAULT_CONFIG_SHA256, EXTRA_RULES_V1, FileSystemResolver,
+    PROVIDER_RULES_V1, RawConfig, RawGlobalAllowlist, RegexTarget, RequiredRuleSpec, ResolverError,
+    RuleSpec, VirtualResolver,
 };
 
 fn fixture_root() -> PathBuf {
@@ -991,6 +992,29 @@ fn the_corpus_default_is_the_unchanged_gitleaks_file() {
     assert_eq!(
         sha256_hex(corpus_default().as_bytes()),
         "e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf"
+    );
+}
+
+#[test]
+fn builtin_rules_digest_covers_every_rule_file() {
+    let mut input = Vec::new();
+    for text in [
+        DEFAULT_CONFIG,
+        EXTRA_RULES_V1,
+        PROVIDER_RULES_V1,
+        CONNECTION_RULES_V1,
+    ] {
+        assert!(!text.contains('\0'));
+        input.extend_from_slice(text.as_bytes());
+        input.push(0);
+    }
+    assert_eq!(sha256_hex(&input), BUILTIN_RULES_SHA256);
+    assert_ne!(BUILTIN_RULES_SHA256, DEFAULT_CONFIG_SHA256);
+    assert_eq!(BUILTIN_RULES_SHA256.len(), 64);
+    assert!(
+        BUILTIN_RULES_SHA256
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
     );
 }
 

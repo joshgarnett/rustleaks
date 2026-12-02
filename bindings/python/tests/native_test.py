@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import os
 import platform
 import re
@@ -230,6 +231,22 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(library.rustleaks_version(byref(pointer), byref(length)), _native.OK)
         version = ctypes.string_at(pointer.value, length.value).decode()
         self.assertEqual(_native.python_version(version), rustleaks.__version__)
+
+    def test_builtin_rules_sha256_is_the_digest_of_the_rule_files(self) -> None:
+        # The digest as rustleaks-core defines it: the text of each built-in
+        # rule file in load order, each followed by a zero byte.
+        paths = {os.path.basename(path): path for path in support.runfiles("RUSTLEAKS_TEST_RULE_FILES")}
+        digest = hashlib.sha256()
+        for name in [
+            "gitleaks.toml",
+            "rustleaks-extra-v1.toml",
+            "rustleaks-providers-v1.toml",
+            "rustleaks-connections-v1.toml",
+        ]:
+            with open(paths[name], "rb") as file:
+                digest.update(file.read())
+            digest.update(b"\0")
+        self.assertEqual(rustleaks.builtin_rules_sha256(), digest.hexdigest())
 
     def test_python_version_of_release_versions(self) -> None:
         for version, expected in [

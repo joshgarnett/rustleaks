@@ -149,6 +149,19 @@ keywords = ["ticket-"]
 	// example-ticket Example ticket token [example] [ticket-]
 }
 
+func ExampleBuiltinRulesSHA256() {
+	digest, err := rustleaks.BuiltinRulesSHA256()
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Compare digest with the value that you recorded for the version whose
+	// built-in rules you last reviewed. When they differ, the changelog
+	// lists the rule changes under Default rule changes.
+	fmt.Println(len(digest))
+	// Output:
+	// 64
+}
+
 func ExampleEngine_Close() {
 	engine, err := rustleaks.New()
 	if err != nil {

@@ -14,14 +14,15 @@ use crate::abi::{
 };
 use crate::cancel::CancelHandle;
 use crate::exports::{
-    rustleaks_abi_version, rustleaks_cancel_free, rustleaks_cancel_new, rustleaks_cancel_set,
-    rustleaks_engine_free, rustleaks_engine_max_input_bytes, rustleaks_engine_new,
-    rustleaks_engine_rule, rustleaks_engine_rule_count, rustleaks_engine_workers,
-    rustleaks_error_free, rustleaks_error_kind, rustleaks_error_message,
-    rustleaks_options_add_rule_id, rustleaks_options_free, rustleaks_options_new,
-    rustleaks_options_set_bool, rustleaks_options_set_config, rustleaks_options_set_u64,
-    rustleaks_result_count, rustleaks_result_finding, rustleaks_result_free,
-    rustleaks_result_status, rustleaks_scan, rustleaks_version,
+    rustleaks_abi_version, rustleaks_builtin_rules_sha256, rustleaks_cancel_free,
+    rustleaks_cancel_new, rustleaks_cancel_set, rustleaks_engine_free,
+    rustleaks_engine_max_input_bytes, rustleaks_engine_new, rustleaks_engine_rule,
+    rustleaks_engine_rule_count, rustleaks_engine_workers, rustleaks_error_free,
+    rustleaks_error_kind, rustleaks_error_message, rustleaks_options_add_rule_id,
+    rustleaks_options_free, rustleaks_options_new, rustleaks_options_set_bool,
+    rustleaks_options_set_config, rustleaks_options_set_u64, rustleaks_result_count,
+    rustleaks_result_finding, rustleaks_result_free, rustleaks_result_status, rustleaks_scan,
+    rustleaks_version,
 };
 use crate::handles::{self, EngineHandle, FfiError, ResultHandle};
 
@@ -146,6 +147,23 @@ pub fn library_identity() -> (u32, String) {
         abi,
         String::from_utf8(version).expect("the version is UTF-8"),
     )
+}
+
+/// Returns the SHA-256 of the built-in rules that the library reports.
+#[must_use]
+pub fn builtin_rules_sha256() -> String {
+    let mut ptr = ptr::null();
+    let mut len = 0;
+    // SAFETY: the out pointers are valid locals.
+    unsafe {
+        assert_eq!(
+            rustleaks_builtin_rules_sha256(&raw mut ptr, &raw mut len),
+            STATUS_OK
+        );
+    }
+    // SAFETY: the digest bytes live as long as the library.
+    let digest = unsafe { copy(Bytes { ptr, len }) };
+    String::from_utf8(digest).expect("the digest is UTF-8")
 }
 
 /// An owned options handle.
@@ -724,6 +742,9 @@ pub fn exercise(data: &[u8]) {
     let (abi, version) = library_identity();
     assert_eq!(abi, ABI_VERSION);
     assert!(!version.is_empty());
+    let digest = builtin_rules_sha256();
+    assert_eq!(digest.len(), 64);
+    assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
     let Ok(mut options) = Options::new() else {
         panic!("options_new failed with the library ABI number");
     };

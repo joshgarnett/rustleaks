@@ -4,17 +4,20 @@
 //! Rustleaks adds five allowlists to `generic-api-key` and one global
 //! allowlist. The first test names them. The other tests check what they do.
 //! Each case is a line that the default rules report when the added
-//! allowlists are removed. The expectation comes from the allowlist
-//! definitions:
+//! allowlists are removed, so the rule's keywords, regex and entropy check
+//! accept the value before any added allowlist applies. The expectation
+//! comes from the allowlist definitions:
 //! - a filtered case is reported without the added allowlists and hidden by
 //!   the default rules;
-//! - a kept case gives the same findings with and without them.
+//! - a kept case gives the same findings with and without them;
+//! - a reported case is a kept case that `generic-api-key` reports.
 //!
 //! Values are built at run time from a seeded generator or from pieces, so
 //! this source file holds no credential-shaped string.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
 use rustleaks_core::config::{
     CompiledConfig, ConfigLoader, DEFAULT_CONFIG, EXTRA_RULES_V1, RawConfig,
@@ -86,19 +89,23 @@ fn shipped() -> RawConfig {
 }
 
 /// The default rules without the allowlists that Rustleaks adds.
-fn without_additions() -> Engine {
-    let mut raw = shipped();
-    let generic = raw
-        .rules
-        .iter_mut()
-        .find(|rule| rule.id == GENERIC)
-        .unwrap();
-    generic
-        .allowlists
-        .retain(|allowlist| !GENERIC_ADDITIONS.contains(&allowlist.description.as_str()));
-    raw.allowlists
-        .retain(|allowlist| !GLOBAL_ADDITIONS.contains(&allowlist.allowlist.description.as_str()));
-    engine(ConfigLoader::new().compile(raw).unwrap())
+fn without_additions() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| {
+        let mut raw = shipped();
+        let generic = raw
+            .rules
+            .iter_mut()
+            .find(|rule| rule.id == GENERIC)
+            .unwrap();
+        generic
+            .allowlists
+            .retain(|allowlist| !GENERIC_ADDITIONS.contains(&allowlist.description.as_str()));
+        raw.allowlists.retain(|allowlist| {
+            !GLOBAL_ADDITIONS.contains(&allowlist.allowlist.description.as_str())
+        });
+        engine(ConfigLoader::new().compile(raw).unwrap())
+    })
 }
 
 #[test]
@@ -136,13 +143,16 @@ fn the_default_rules_have_the_added_allowlists() {
     assert_eq!(shipped.rules.len(), 222);
 }
 
-fn default_rules() -> Engine {
-    engine(
-        ConfigLoader::new()
-            .with_default_config(DEFAULT_CONFIG)
-            .load_default()
-            .unwrap(),
-    )
+fn default_rules() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| {
+        engine(
+            ConfigLoader::new()
+                .with_default_config(DEFAULT_CONFIG)
+                .load_default()
+                .unwrap(),
+        )
+    })
 }
 
 fn options() -> ScanOptions {
@@ -172,7 +182,7 @@ fn draw(case: &str, mut make: impl FnMut() -> String, template: &str) -> (String
     for _ in 0..64 {
         let secret = make();
         let line = template.replace("{}", &secret);
-        if findings(&without, &line)
+        if findings(without, &line)
             .iter()
             .any(|(_, value)| *value == secret)
         {
@@ -187,21 +197,63 @@ fn draw(case: &str, mut make: impl FnMut() -> String, template: &str) -> (String
 /// never the synthetic value.
 fn assert_filtered(case: &str, make: impl FnMut() -> String, template: &str, rule: &str) {
     let (line, secret) = draw(case, make, template);
-    let mut expected = findings(&without_additions(), &line);
+    let mut expected = findings(without_additions(), &line);
     assert!(
         expected.remove(&(rule.to_owned(), secret)),
         "{case}: the rules without the added allowlists must report the value under {rule}"
     );
-    assert_eq!(findings(&default_rules(), &line), expected, "{case}");
+    assert_eq!(findings(default_rules(), &line), expected, "{case}");
 }
 
 fn assert_kept(case: &str, make: impl FnMut() -> String, template: &str) {
     let (line, _) = draw(case, make, template);
     assert_eq!(
-        findings(&default_rules(), &line),
-        findings(&without_additions(), &line),
+        findings(default_rules(), &line),
+        findings(without_additions(), &line),
         "{case}"
     );
+}
+
+/// Asserts a kept case that the default rules report under `generic-api-key`.
+fn assert_reported(case: &str, make: impl FnMut() -> String, template: &str) {
+    let (line, secret) = draw(case, make, template);
+    let shown = findings(default_rules(), &line);
+    assert!(
+        shown.contains(&(GENERIC.to_owned(), secret)),
+        "{case}: the default rules must report the value under {GENERIC}"
+    );
+    assert_eq!(shown, findings(without_additions(), &line), "{case}");
+}
+
+/// The forms of a name and a value in the hex digest and Git object ID
+/// cases: an assignment, a JSON member and a YAML entry, each on a line
+/// inside a short document. `<name>` stands for the name and `{}` for the
+/// value.
+const FORMS: [(&str, &str); 3] = [
+    ("assignment", "# settings\n<name>={}\nmode=1\n"),
+    ("json", "{\n  \"<name>\": \"{}\",\n  \"mode\": 1\n}\n"),
+    ("yaml", "settings:\n  <name>: {}\n  mode: 1\n"),
+];
+
+/// Runs `check` for each form of `name` with a hex value of each length.
+fn each_form(
+    values: &mut Values,
+    names: &[&str],
+    lengths: &[usize],
+    mut check: impl FnMut(&str, &mut dyn FnMut() -> String, &str),
+) {
+    for name in names {
+        for &length in lengths {
+            for (form, template) in FORMS {
+                let case = format!("{name}, {length} hex, {form}");
+                check(
+                    &case,
+                    &mut || values.hex(length),
+                    &template.replace("<name>", name),
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -212,10 +264,61 @@ fn hex_digests_under_hash_like_names_are_hidden() {
         ("sha256 constant", 64, "export const TOKEN_SHA256 = \"{}\";"),
         ("dotted fingerprint", 64, "api.key.fingerprint={}"),
         ("sha1 checksum", 40, "token_checksum: '{}'"),
-        ("sha512 digest", 128, "\"tokenDigest\": \"{}\""),
+        ("sha512 digest", 128, "\"token_digest\": \"{}\""),
+        ("php array", 64, "'api_key_hash' => '{}',"),
+        ("go short assignment", 40, "auth_sha1 := \"{}\""),
+        ("kebab hex suffix", 64, "secret-sha256-hex: {}"),
+        ("spaced name", 64, "Token SHA256: {}"),
     ] {
         assert_filtered(case, || values.hex(length), template, GENERIC);
     }
+}
+
+#[test]
+fn hex_digests_under_names_that_end_in_a_hash_word_are_hidden() {
+    let mut values = Values(12);
+    each_form(
+        &mut values,
+        &[
+            "api_key_sha",
+            "token_sha256",
+            "secret_sha256",
+            "api_commit_sha",
+            "api_key_hash",
+            "secret_hash",
+            "key_digest",
+            "secret_content_digest",
+            "token_checksum",
+            "auth_etag",
+            "key_md5sum",
+        ],
+        &[32, 40, 64],
+        |case, make, template| assert_filtered(case, make, template, GENERIC),
+    );
+}
+
+#[test]
+fn hex_values_under_names_that_only_contain_a_hash_word_are_reported() {
+    let mut values = Values(13);
+    // A hash word inside a longer word, at the start or in the middle of
+    // the name, or after a lowercase letter as in camelCase.
+    each_form(
+        &mut values,
+        &[
+            "SHARED_SECRET",
+            "webhook_shared_secret",
+            "HMAC_SHA256_KEY",
+            "sharepoint_client_secret",
+            "marshal_token",
+            "hash_secret",
+            "sha_secret",
+            "github_sha_token",
+            "apiKeySha256",
+            "tokenDigest",
+        ],
+        &[32, 40, 64],
+        |case, make, template| assert_reported(case, make, template),
+    );
 }
 
 #[test]
@@ -226,8 +329,26 @@ fn hex_values_under_other_names_are_still_reported() {
         ("secret key", 40, "secret_key = {}"),
         ("digest length 48", 48, "token_sha256 = {}"),
         ("secret version", 40, "secret_version = \"{}\""),
+        ("other suffix", 64, "token_sha256_old = {}"),
     ] {
-        assert_kept(case, || values.hex(length), template);
+        assert_reported(case, || values.hex(length), template);
+    }
+    // A hash-like name inside the value is not the name of the value. The
+    // rule has stopwords for some hash words, such as sha256, but not for
+    // digest.
+    assert_reported(
+        "hash name in the value",
+        || format!("x.digest={}", values.hex(64)),
+        "api_key={}",
+    );
+    // The allowlists end at the value and an optional quote. A carriage
+    // return or an escaped newline that the rule's match takes in stays
+    // reported.
+    for (case, template) in [
+        ("carriage return", "token_sha256 = {}\r\nmode=1\r\n"),
+        ("escaped newline", "{\"env\": \"token_sha256={}\\nmode=1\"}"),
+    ] {
+        assert_reported(case, || values.hex(64), template);
     }
 }
 
@@ -237,10 +358,32 @@ fn git_object_ids_under_commit_or_revision_names_are_hidden() {
     for (case, template) in [
         ("commit", "token_commit = \"{}\""),
         ("revision", "AUTH_REVISION={}"),
-        ("rev", "api_rev: '{}'"),
     ] {
         assert_filtered(case, || values.hex(40), template, GENERIC);
     }
+    each_form(
+        &mut values,
+        &["auth_commit", "auth_revision"],
+        &[40],
+        |case, make, template| assert_filtered(case, make, template, GENERIC),
+    );
+}
+
+#[test]
+fn hex_values_under_names_that_only_contain_a_commit_word_are_reported() {
+    let mut values = Values(14);
+    // `rev` is not a revision name: it ends `prev` and starts `reverse`.
+    each_form(
+        &mut values,
+        &[
+            "SESSION_SECRET_PREV",
+            "token_rev",
+            "api_rev",
+            "secret_commit_id",
+        ],
+        &[40],
+        |case, make, template| assert_reported(case, make, template),
+    );
 }
 
 #[test]
@@ -362,10 +505,10 @@ fn published_vendor_examples_are_hidden_from_every_rule() {
         // No rule reports the Telegram example in this form; the
         // allowlist still covers it where a rule would.
         assert!(
-            case == "telegram" || !findings(&without_additions(), &line).is_empty(),
+            case == "telegram" || !findings(without_additions(), &line).is_empty(),
             "{case}: the rules without the added allowlists must report the example"
         );
-        let shown = findings(&default_rules(), &line);
+        let shown = findings(default_rules(), &line);
         assert!(shown.is_empty(), "{case}: {} findings remain", shown.len());
     }
 }
@@ -380,12 +523,12 @@ fn values_that_differ_from_a_vendor_example_are_still_reported() {
         let mut changed = example.clone();
         changed.replace_range(8..9, if &example[8..9] == "Q" { "R" } else { "Q" });
         let line = format!("{case}_token = \"{changed}\"");
-        let expected = findings(&without_additions(), &line);
+        let expected = findings(without_additions(), &line);
         assert!(
             !expected.is_empty(),
             "{case}: the rules without the added allowlists must report the value"
         );
-        assert_eq!(findings(&default_rules(), &line), expected, "{case}");
+        assert_eq!(findings(default_rules(), &line), expected, "{case}");
     }
 }
 
@@ -398,7 +541,7 @@ fn extending_the_default_gets_the_allowlists() {
             .load_toml("[extend]\nuseDefault = true\n")
             .unwrap(),
     );
-    assert!(findings(&without_additions(), &line).contains(&(GENERIC.to_owned(), secret)));
+    assert!(findings(without_additions(), &line).contains(&(GENERIC.to_owned(), secret)));
     assert!(findings(&extended, &line).is_empty());
 }
 
@@ -465,5 +608,5 @@ fn rule_files_on_the_default_use_the_allowlists() {
     );
     assert!(outcome.is_complete());
     assert!(outcome.findings().is_empty());
-    assert!(findings(&without_additions(), &line).contains(&(GENERIC.to_owned(), secret)));
+    assert!(findings(without_additions(), &line).contains(&(GENERIC.to_owned(), secret)));
 }

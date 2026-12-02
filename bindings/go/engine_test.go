@@ -2,6 +2,8 @@ package rustleaks
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"runtime"
@@ -85,6 +87,23 @@ func TestBuiltInRulesByDefault(t *testing.T) {
 	}
 	if f := findings[0]; f.StartLine != 1 || f.StartColumn != 20 || f.EndColumn != 39 {
 		t.Errorf("position %v, want line 1 columns 20 to 39", f)
+	}
+}
+
+func TestBuiltinRulesSHA256(t *testing.T) {
+	got, err := BuiltinRulesSHA256()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The digest as rustleaks-core defines it: the text of each built-in
+	// rule file in load order, each followed by a zero byte.
+	h := sha256.New()
+	for _, name := range []string{"gitleaks.toml", "rustleaks-extra-v1.toml", "rustleaks-providers-v1.toml", "rustleaks-connections-v1.toml"} {
+		h.Write([]byte(readRepoFile(t, "crates/rustleaks-core/default/"+name)))
+		h.Write([]byte{0})
+	}
+	if want := hex.EncodeToString(h.Sum(nil)); got != want {
+		t.Errorf("BuiltinRulesSHA256() = %q, want %q", got, want)
 	}
 }
 

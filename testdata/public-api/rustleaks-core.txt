@@ -219,6 +219,7 @@ pub fn rustleaks_core::config::VirtualResolver::new() -> Self
 pub fn rustleaks_core::config::VirtualResolver::with_file(self, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 impl rustleaks_core::config::ConfigResolver for rustleaks_core::config::VirtualResolver
 pub fn rustleaks_core::config::VirtualResolver::resolve(&self, core::option::Option<&rustleaks_core::config::ConfigOrigin>, &str) -> core::result::Result<rustleaks_core::config::ResolvedConfig, rustleaks_core::config::ResolverError>
+pub const rustleaks_core::config::BUILTIN_RULES_SHA256: &str
 pub const rustleaks_core::config::CONNECTION_RULES_V1: &str
 pub const rustleaks_core::config::DEFAULT_CONFIG: &str
 pub const rustleaks_core::config::DEFAULT_CONFIG_BYTES: &[u8]

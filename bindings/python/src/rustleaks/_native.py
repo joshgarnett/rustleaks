@@ -40,7 +40,7 @@ from typing import Any
 from ._errors import LibraryError
 from ._version import __version__
 
-ABI_VERSION = 3
+ABI_VERSION = 4
 
 OK = 0
 ERROR_INVALID_ARGUMENT = 1
@@ -209,6 +209,7 @@ _out_bytes = POINTER(c_void_p)
 FUNCTIONS: dict[str, tuple[Any, ...]] = {
     "rustleaks_abi_version": (POINTER(c_uint32),),
     "rustleaks_version": (_out_bytes, POINTER(c_size_t)),
+    "rustleaks_builtin_rules_sha256": (_out_bytes, POINTER(c_size_t)),
     "rustleaks_options_new": (c_uint32, POINTER(POINTER(Options))),
     "rustleaks_options_set_config": (POINTER(Options), _u8_ptr, c_size_t),
     "rustleaks_options_add_rule_id": (POINTER(Options), _u8_ptr, c_size_t),

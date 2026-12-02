@@ -3,6 +3,19 @@ load("//bazel:rust_crate.bzl", "rustleaks_build_contract_files", "rustleaks_inte
 
 rustleaks_build_contract_files()
 
+# The built-in rule files, in the order of config::BUILTIN_RULES_SHA256.
+# The binding tests compute that digest from them.
+filegroup(
+    name = "builtin_rule_files",
+    srcs = [
+        "default/gitleaks.toml",
+        "default/rustleaks-extra-v1.toml",
+        "default/rustleaks-providers-v1.toml",
+        "default/rustleaks-connections-v1.toml",
+    ],
+    visibility = ["//bindings:__subpackages__"],
+)
+
 filegroup(
     name = "fuzz_profile_support",
     srcs = [

@@ -64,7 +64,7 @@ pub const DEFAULT_CONFIG_BYTES: &[u8] = DEFAULT_CONFIG.as_bytes();
 
 /// SHA-256 of [`DEFAULT_CONFIG_BYTES`].
 pub const DEFAULT_CONFIG_SHA256: &str =
-    "35c17b31383953534b7e5769082564aab30a52606f32a310a217e99b341280b8";
+    "bb38647214bc37b06ca3946adc44e125450316c63c0d7887bf5822d72e97bd1a";
 
 /// The `rustleaks-extra-v1` rule file. Not part of [`DEFAULT_CONFIG`];
 /// [`ConfigLoader`] adds its rules to the default.
@@ -80,3 +80,16 @@ pub const PROVIDER_RULES_V1: &str = include_str!("../../default/rustleaks-provid
 /// Not part of [`DEFAULT_CONFIG`]; [`ConfigLoader`] adds its rules to the
 /// default, after the rules of [`PROVIDER_RULES_V1`].
 pub const CONNECTION_RULES_V1: &str = include_str!("../../default/rustleaks-connections-v1.toml");
+
+/// SHA-256 of the built-in rules, in lowercase hex.
+///
+/// The input is the text of [`DEFAULT_CONFIG`], [`EXTRA_RULES_V1`],
+/// [`PROVIDER_RULES_V1`] and [`CONNECTION_RULES_V1`], in that order, each
+/// followed by a zero byte, which TOML text cannot hold. The value changes
+/// whenever the text of a built-in rule changes, including its regex,
+/// entropy, keywords and allowlists, so a program that uses the built-in
+/// rules can compare it with a value that it recorded to notice such a
+/// change in a new version. It does not change when only the engine
+/// changes; the changelog lists those changes.
+pub const BUILTIN_RULES_SHA256: &str =
+    "cecae32d53a7a1f90d8d2e7e11b38dc05adeeb9921b7170c06304a1688f5ba08";

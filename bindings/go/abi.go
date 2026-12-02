@@ -8,7 +8,7 @@ import "unsafe"
 // the constants against the header text on every system, Windows too.
 
 // abiVersion is the ABI number this package was written for.
-const abiVersion = 3
+const abiVersion = 4
 
 // Status and error kinds.
 const (

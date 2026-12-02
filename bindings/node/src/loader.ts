@@ -12,7 +12,7 @@ import { LibraryError, type LibraryErrorKind } from "./errors";
 import { RESULT_FORMAT } from "./result";
 
 /** The version of the addon interface that this code calls. @internal */
-export const NATIVE_ABI = 1;
+export const NATIVE_ABI = 2;
 
 /**
  * The version of this package, such as `"0.3.0-alpha.1"`. The native addon
@@ -52,6 +52,7 @@ export interface Addon {
   readonly version: string;
   readonly nativeAbi: number;
   readonly resultFormat: number;
+  readonly builtinRulesSha256: string;
   engineNew(config: string | Uint8Array | undefined, rules: string[] | undefined, options: Float64Array): Promise<EngineHandle>;
   engineInfo(engine: EngineHandle): { workers: number; maxInputBytes: number; maxResultBytes: number; rules: NativeRule[] };
   engineClose(engine: EngineHandle): Promise<undefined>;
@@ -388,6 +389,22 @@ export function loadAddon(): Addon {
     loaded = result;
   }
   return loaded;
+}
+
+/**
+ * Returns the SHA-256 of the built-in rules, as 64 lowercase hex
+ * characters. It changes whenever the text of a built-in rule changes,
+ * including its regex, entropy, keywords and allowlists, and stays the same
+ * when only the engine changes. A program that uses the built-in rules,
+ * with no config or with `[extend] useDefault = true`, can compare it with
+ * a value recorded in a test to notice when a new version changes them. The
+ * changelog lists those changes under Default rule changes.
+ *
+ * It loads the addon, as `createEngine` does, and throws a
+ * {@link LibraryError} when that fails.
+ */
+export function builtinRulesSha256(): string {
+  return loadAddon().builtinRulesSha256;
 }
 
 /**

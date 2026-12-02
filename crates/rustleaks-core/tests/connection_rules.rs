@@ -2689,6 +2689,66 @@ fn other_service_uri_schemes_keep_exact_ranges_and_exclusions() {
     );
 }
 
+/// `rustleaks.service-uri-password` and `rustleaks.other-service-uri-password`
+/// alone, with the default global allowlists.
+fn service_uri_engine() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| {
+        let config = builtin_rules(&[CONNECTION_RULES_V1]);
+        Engine::builder(
+            config
+                .select_rules(["rustleaks.service-uri-password", OTHER_SERVICE_URI])
+                .unwrap(),
+        )
+        .build()
+        .unwrap()
+    })
+}
+
+#[test]
+fn service_uri_spec_file_exclusion_needs_spec_as_a_whole_name_part() {
+    for (rule, input) in [
+        (
+            "rustleaks.service-uri-password",
+            "REDIS_URL=redis://:Q7vx9Lm2Rk4pT8w0@cache.corp.internal:6379/0",
+        ),
+        (
+            OTHER_SERVICE_URI,
+            "NATS_URL=nats://app:Q7vx9Lm2Rk4pT8w0@bus.corp.internal:4222",
+        ),
+    ] {
+        // Words that only start with spec, such as specific or special, do
+        // not make a spec file.
+        for path in [
+            "config/site.env",
+            "config/site-specific.env",
+            "config/host-specific.conf",
+            "deploy/app.special.yml",
+            "deploy/my-spectrum.conf",
+            "spec.env",
+            "specs.yaml",
+        ] {
+            let findings = scan_path(service_uri_engine(), input, path);
+            assert_eq!(findings.len(), 1, "{rule}, {path}");
+            assert_eq!(findings[0].rule_id().to_string_lossy(), rule, "{path}");
+        }
+        for path in [
+            "src/app.spec.ts",
+            "support/app_spec.rb",
+            "config/spec_helper.rb",
+            "config/app_spec_helper.rb",
+            "deploy/app-specs.yaml",
+            "config/test_settings.env",
+            "config/settings_test.env",
+        ] {
+            assert!(
+                scan_path(service_uri_engine(), input, path).is_empty(),
+                "{rule}, {path}"
+            );
+        }
+    }
+}
+
 #[test]
 fn other_form_rules_add_no_finding_for_passwords_other_rules_report() {
     for (input, path) in [

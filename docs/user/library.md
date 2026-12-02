@@ -404,6 +404,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+`config::BUILTIN_RULES_SHA256` is the SHA-256 of the four built-in rule
+files. It changes whenever the text of a built-in rule changes, so a test
+that compares it with a recorded value notices a changed rule after an
+upgrade. See [Changes between versions](built-in-rules.md#changes-between-versions).
+
 ### Choosing rule files
 
 Most programs do not need this section. `load_default` already gives every

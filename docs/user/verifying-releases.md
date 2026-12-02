@@ -4,6 +4,11 @@ This guide is for people who download Rustleaks from a GitHub release, or
 install the Go, Python or Node.js package, and want to check that this
 repository built the files.
 
+The checks below use `gh attestation verify`. On a machine where `gh` is
+set up for a GitHub Enterprise host, run it with `GH_HOST=github.com`, for
+example `GH_HOST=github.com gh attestation verify ...`, so that it looks up
+the attestations of this repository on github.com.
+
 ## Release archives and Linux packages
 
 Each archive on the

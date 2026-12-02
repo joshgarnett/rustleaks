@@ -236,6 +236,29 @@ func (e *Engine) Rules() []Rule {
 	return out
 }
 
+// BuiltinRulesSHA256 returns the SHA-256 of the built-in rules, as 64
+// lowercase hex characters. It changes whenever the text of a built-in rule
+// changes, including its regex, entropy, keywords and allowlists, and stays
+// the same when only the engine changes. A program that uses the built-in
+// rules, with no configuration or with [extend] useDefault = true, can
+// compare it with a value recorded in a test to notice when a new version
+// of the package changes them. The changelog lists those changes under
+// Default rule changes.
+//
+// BuiltinRulesSHA256 loads the native library, as [New] does, and returns
+// a [*LibraryError] when that fails.
+func BuiltinRulesSHA256() (string, error) {
+	if err := ensureLibrary(); err != nil {
+		return "", err
+	}
+	var ptr unsafe.Pointer
+	var n uintptr
+	if status := callBuiltinRulesSHA256(&ptr, &n); status != statusOK {
+		return "", statusError("read the built-in rules digest", status)
+	}
+	return nativeString(nativeBytes{ptr: ptr, len: n}), nil
+}
+
 // Workers returns how many scans of the engine can run at once. See
 // [WithWorkers]. A nil engine returns 0.
 func (e *Engine) Workers() int {

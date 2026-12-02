@@ -201,6 +201,23 @@ with rustleaks.Engine(config=config, rules=["example-marker"]) as engine:
 `engine.rules` is a tuple of the rules that can report findings, in report
 order, as `Rule` values with `id`, `description`, `tags` and `keywords`.
 
+A new version of the package can change a built-in rule, such as its regex,
+entropy, keywords or allowlists, without changing its ID. To notice such a
+change when you upgrade, record the SHA-256 of the built-in rules in a test
+and compare it on each run:
+
+```python
+import rustleaks
+
+digest = rustleaks.builtin_rules_sha256()
+assert len(digest) == 64
+```
+
+The digest changes only when the text of a built-in rule changes. When it
+differs, read the Default rule changes of each version since the one you
+recorded in the
+[changelog](https://github.com/joshgarnett/rustleaks/blob/main/CHANGELOG.md).
+
 ## Options and defaults
 
 Every option is a keyword argument of `Engine`, except `path`, which only

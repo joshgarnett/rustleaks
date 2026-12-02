@@ -24,6 +24,8 @@ use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr::{self, NonNull};
 
+use rustleaks_core::config::BUILTIN_RULES_SHA256;
+
 use crate::abi::{
     ABI_VERSION, Bytes, ERROR_ABI_MISMATCH, ERROR_CLOSED, ERROR_INVALID_ARGUMENT, ERROR_PANIC,
     FindingView, RuleView, SCAN_SET_ALL, STATUS_OK, ScanArgs, StatusView,
@@ -272,6 +274,27 @@ pub unsafe extern "C" fn rustleaks_abi_version(out: *mut u32) -> i32 {
     guarded(|| unsafe { write_out(out, ABI_VERSION) })
 }
 
+/// Writes `text`, which lives as long as the library, to the two out
+/// pointers.
+///
+/// # Safety
+///
+/// `out_ptr` and `out_len` must be null or valid for one write.
+unsafe fn write_static_text(
+    text: &'static str,
+    out_ptr: *mut *const u8,
+    out_len: *mut usize,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: forwarded from the caller. Both pointers are checked
+        // before either is written.
+        let (mut ptr_out, mut len_out) = unsafe { (Out::new(out_ptr)?, Out::new(out_len)?) };
+        ptr_out.write(text.as_ptr());
+        len_out.write(text.len());
+        Ok(())
+    })
+}
+
 /// Writes the library version, such as `0.2.0`, as bytes that live as long
 /// as the library.
 ///
@@ -280,14 +303,24 @@ pub unsafe extern "C" fn rustleaks_abi_version(out: *mut u32) -> i32 {
 /// `out_ptr` and `out_len` must be null or valid for one write.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rustleaks_version(out_ptr: *mut *const u8, out_len: *mut usize) -> i32 {
-    guarded(|| {
-        // SAFETY: forwarded from the caller. Both pointers are checked
-        // before either is written.
-        let (mut ptr_out, mut len_out) = unsafe { (Out::new(out_ptr)?, Out::new(out_len)?) };
-        ptr_out.write(VERSION.as_ptr());
-        len_out.write(VERSION.len());
-        Ok(())
-    })
+    // SAFETY: forwarded from the caller.
+    unsafe { write_static_text(VERSION, out_ptr, out_len) }
+}
+
+/// Writes the SHA-256 of the built-in rules,
+/// `rustleaks_core::config::BUILTIN_RULES_SHA256`, as 64 lowercase hex bytes
+/// that live as long as the library.
+///
+/// # Safety
+///
+/// `out_ptr` and `out_len` must be null or valid for one write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rustleaks_builtin_rules_sha256(
+    out_ptr: *mut *const u8,
+    out_len: *mut usize,
+) -> i32 {
+    // SAFETY: forwarded from the caller.
+    unsafe { write_static_text(BUILTIN_RULES_SHA256, out_ptr, out_len) }
 }
 
 /// Creates an options handle with the defaults. Fails with

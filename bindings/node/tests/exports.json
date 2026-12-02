@@ -11,6 +11,7 @@
   "ScanCancelledError",
   "ScanTimeoutError",
   "TextEncodingError",
+  "builtinRulesSha256",
   "createEngine",
   "isRustleaksError",
   "version"

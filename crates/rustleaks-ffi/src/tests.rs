@@ -14,14 +14,15 @@ use crate::abi::{
     TERMINATION_CANCELLED, TERMINATION_COMPLETE, TERMINATION_DEADLINE, UNLIMITED,
 };
 use crate::exports::{
-    rustleaks_abi_version, rustleaks_cancel_free, rustleaks_cancel_new, rustleaks_cancel_set,
-    rustleaks_engine_free, rustleaks_engine_max_input_bytes, rustleaks_engine_new,
-    rustleaks_engine_rule, rustleaks_engine_rule_count, rustleaks_engine_workers,
-    rustleaks_error_free, rustleaks_error_kind, rustleaks_error_message,
-    rustleaks_options_add_rule_id, rustleaks_options_free, rustleaks_options_new,
-    rustleaks_options_set_bool, rustleaks_options_set_config, rustleaks_options_set_u64,
-    rustleaks_result_count, rustleaks_result_finding, rustleaks_result_free,
-    rustleaks_result_status, rustleaks_scan, rustleaks_version,
+    rustleaks_abi_version, rustleaks_builtin_rules_sha256, rustleaks_cancel_free,
+    rustleaks_cancel_new, rustleaks_cancel_set, rustleaks_engine_free,
+    rustleaks_engine_max_input_bytes, rustleaks_engine_new, rustleaks_engine_rule,
+    rustleaks_engine_rule_count, rustleaks_engine_workers, rustleaks_error_free,
+    rustleaks_error_kind, rustleaks_error_message, rustleaks_options_add_rule_id,
+    rustleaks_options_free, rustleaks_options_new, rustleaks_options_set_bool,
+    rustleaks_options_set_config, rustleaks_options_set_u64, rustleaks_result_count,
+    rustleaks_result_finding, rustleaks_result_free, rustleaks_result_status, rustleaks_scan,
+    rustleaks_version,
 };
 use crate::handles::EngineHandle;
 use crate::harness::{
@@ -112,6 +113,14 @@ fn identity_reports_the_abi_number_and_crate_version() {
 }
 
 #[test]
+fn builtin_rules_digest_is_the_core_digest() {
+    assert_eq!(
+        harness::builtin_rules_sha256(),
+        rustleaks_core::config::BUILTIN_RULES_SHA256
+    );
+}
+
+#[test]
 fn options_reject_another_abi_number() {
     let mut handle = ptr::without_provenance_mut(1);
     // SAFETY: the out pointer is a valid local.
@@ -137,6 +146,14 @@ fn null_handles_and_out_pointers_are_invalid_arguments() {
         assert_eq!(rustleaks_abi_version(ptr::null_mut()), invalid);
         assert_eq!(rustleaks_version(ptr::null_mut(), &raw mut len), invalid);
         assert_eq!(rustleaks_version(&raw mut text, ptr::null_mut()), invalid);
+        assert_eq!(
+            rustleaks_builtin_rules_sha256(ptr::null_mut(), &raw mut len),
+            invalid
+        );
+        assert_eq!(
+            rustleaks_builtin_rules_sha256(&raw mut text, ptr::null_mut()),
+            invalid
+        );
         assert_eq!(rustleaks_options_new(ABI_VERSION, ptr::null_mut()), invalid);
         assert_eq!(
             rustleaks_options_set_config(ptr::null_mut(), ptr::null(), 0),
@@ -1138,6 +1155,11 @@ fn misaligned_out_handle_argument_and_free_pointers_are_invalid() {
         // Two out pointers: the misaligned second one leaves the first one
         // unwritten.
         assert_eq!(rustleaks_version(&raw mut text, misaligned()), invalid);
+        assert_eq!(text, ptr::without_provenance::<u8>(7));
+        assert_eq!(
+            rustleaks_builtin_rules_sha256(&raw mut text, misaligned()),
+            invalid
+        );
         assert_eq!(text, ptr::without_provenance::<u8>(7));
 
         // Shared and exclusive handle borrows.

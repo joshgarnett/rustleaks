@@ -28,7 +28,7 @@ from ._errors import (
 )
 from ._types import UNLIMITED, Budget, Finding, Rule, ScanResult, Usage
 
-__all__ = ["Base64Mode", "CancelToken", "Engine"]
+__all__ = ["Base64Mode", "CancelToken", "Engine", "builtin_rules_sha256"]
 
 # The values of the base64_mode option.
 Base64Mode: TypeAlias = Literal["compatible", "extended"]
@@ -221,6 +221,30 @@ def _take_error(library: ctypes.CDLL, status: int, error: ctypes._Pointer[_nativ
 def _check(status: int, what: str) -> None:
     if status != _native.OK:
         raise _status_error(status, f"rustleaks {what} failed with status {status}")
+
+
+def builtin_rules_sha256() -> str:
+    """Returns the SHA-256 of the built-in rules, as 64 lowercase hex
+    characters.
+
+    The value changes whenever the text of a built-in rule changes, including
+    its regex, entropy, keywords and allowlists, and stays the same when only
+    the engine changes. A program that uses the built-in rules, with no
+    configuration or with ``[extend] useDefault = true``, can compare it with
+    a value recorded in a test to notice when a new version changes them. The
+    changelog lists those changes under Default rule changes.
+
+    It loads the native library, as ``Engine`` does, and raises
+    ``LibraryError`` when that fails.
+    """
+    library = _native.library()
+    pointer = c_void_p()
+    length = c_size_t()
+    _check(
+        library.rustleaks_builtin_rules_sha256(byref(pointer), byref(length)),
+        "builtin_rules_sha256",
+    )
+    return ctypes.string_at(pointer.value or 0, length.value).decode("ascii")
 
 
 class CancelToken:

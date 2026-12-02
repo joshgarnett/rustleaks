@@ -97,7 +97,16 @@ _TEST_ENV = {
         node_options = node_options,
     )
     for name, size, data, env, node_options in [
-        ("api_test", "small", ["tests/exports.json"], {}, []),
+        (
+            "api_test",
+            "small",
+            [
+                "tests/exports.json",
+                "//crates/rustleaks-core:builtin_rule_files",
+            ],
+            {"RUSTLEAKS_TEST_RULE_FILES": "$(rlocationpaths //crates/rustleaks-core:builtin_rule_files)"},
+            [],
+        ),
         (
             "cancel_test",
             "medium",

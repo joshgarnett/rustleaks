@@ -280,6 +280,10 @@ func callVersion(ptr *unsafe.Pointer, n *uintptr) int32 {
 	return int32(C.rustleaks_version((**C.uint8_t)(unsafe.Pointer(ptr)), (*C.size_t)(unsafe.Pointer(n))))
 }
 
+func callBuiltinRulesSHA256(ptr *unsafe.Pointer, n *uintptr) int32 {
+	return int32(C.rustleaks_builtin_rules_sha256((**C.uint8_t)(unsafe.Pointer(ptr)), (*C.size_t)(unsafe.Pointer(n))))
+}
+
 func callOptionsNew(abi uint32, out *unsafe.Pointer) int32 {
 	return int32(C.rustleaks_options_new(C.uint32_t(abi), (**C.rustleaks_options)(unsafe.Pointer(out))))
 }

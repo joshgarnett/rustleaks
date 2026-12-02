@@ -189,6 +189,11 @@ Write the entry for users: say what changed and what they may need to do.
 Rule-specific cases that need an entry are in
 [Rule authoring](docs/dev/rule-authoring.md).
 
+A change to a built-in rule file also adds an entry under
+`### Default rule changes` in `## [Unreleased]`. Name each rule or
+allowlist that is added, removed or changed, and say what it now reports
+or hides. Users read this list when `BUILTIN_RULES_SHA256` changes.
+
 ## Commits
 
 Every commit subject uses this grammar:

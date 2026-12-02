@@ -260,7 +260,8 @@ source. Each rule uses byte entropy with `reject = "le"`.
 
 - Source secret exclusions are copied into each rule, each regex scoped on
   its own. They include the GCP examples and the Vault letter-only legacy
-  token exclusion.
+  token exclusion. Rustleaks anchors that exclusion to the whole secret, so
+  it does not match the `s.` inside an `hvs.` token.
 - The legacy Vault `s.` form still needs the source `vault` keyword context.
   The `hvs.` prefix supplies its own keyword.
 - Case changes caused by the global regex joining cannot be reached for these

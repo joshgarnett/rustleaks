@@ -2,6 +2,60 @@
 
 ## [Unreleased]
 
+- Scans with the built-in rules can report more findings. Two
+  `generic-api-key` allowlists for hex digests and Git object IDs matched
+  hash and revision words inside longer names, so they hid hex secrets under
+  names such as `SHARED_SECRET`, `HMAC_SHA256_KEY`, `marshal_token`,
+  `hash_secret` or `SESSION_SECRET_PREV`. Rustleaks reports these values
+  again, and it also reports hex values under camelCase hash names, such as
+  `apiKeySha256`, which it hid before. Two Rustleaks rules also report
+  more: some Vault service tokens in escaped strings, and service URI
+  passwords in files such as `site-specific.env`. No finding is lost.
+  Default rule changes below lists the changed allowlists. A baseline or
+  ignore file does not cover the new findings.
+- Each release now lists every added, removed or changed built-in rule and
+  allowlist under Default rule changes.
+- To notice a change of the built-in rules when you upgrade, compare the
+  SHA-256 of the built-in rules with a value that you recorded:
+  `config::BUILTIN_RULES_SHA256` in `rustleaks-core`,
+  `rustleaks.BuiltinRulesSHA256()` in Go,
+  `rustleaks.builtin_rules_sha256()` in Python and
+  `builtinRulesSha256()` in Node.js. The value changes whenever the text of
+  a built-in rule changes, including its regex, entropy, keywords and
+  allowlists.
+- The native library of the Go, Python and Node.js packages has ABI number
+  4, and the Node.js addon has native ABI 2, so a package works only with
+  the library of its own release.
+
+### Default rule changes
+
+- `generic-api-key`, allowlist "Hex digests assigned to hash-like names".
+  The hash word is md5, sha, sha1, sha224, sha256, sha384, sha512, digest,
+  checksum, fingerprint, hash or etag. It must start the name or follow
+  `_`, `.`, `-`, a space or a tab, and it must end the name, with an
+  optional hex, sum or value suffix. The allowlist used to match the word anywhere in the name and
+  inside longer words. Digests under names such as `api_key_sha`,
+  `token_sha256`, `secret_hash` or `key_md5sum` are still not reported.
+  Hex values under `SHARED_SECRET`, `webhook_shared_secret`,
+  `HMAC_SHA256_KEY`, `sharepoint_client_secret`, `marshal_token`,
+  `hash_secret`, `sha_secret`, `github_sha_token` and camelCase names such
+  as `apiKeySha256` are reported.
+- `generic-api-key`, allowlist "Git object IDs assigned to commit or
+  revision names". Commit or revision must end the name with the same
+  boundary, and `rev` is no longer a revision name, because it also ends
+  `prev` and starts `reverse`. Object IDs under names such as
+  `auth_commit` and `auth_revision` are still not reported. Hex values
+  under `SESSION_SECRET_PREV`, `token_rev` and `api_rev` are reported.
+- `rustleaks.vault-service-token-delimiter`: the exclusion of a letters-only
+  legacy `s.` token reads the whole secret. It used to match the `s.` inside
+  an `hvs.` token whose first 24 characters after the prefix are letters,
+  and hid that token.
+- `rustleaks.service-uri-password` and
+  `rustleaks.other-service-uri-password`: the path exclusion for spec files
+  needs `spec` or `specs` as a whole part of the file name, as in
+  `app.spec.ts`, `app_spec.rb` or `spec_helper.rb`. It used to hide
+  findings in files such as `site-specific.env` or `app.special.yml`.
+
 ## [0.3.0] - 2026-11-30
 
 0.3.0 adds three packages that scan text and bytes for secrets inside your

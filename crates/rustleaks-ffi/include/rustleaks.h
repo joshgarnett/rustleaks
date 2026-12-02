@@ -67,7 +67,7 @@
 extern "C" {
 #endif
 
-#define RUSTLEAKS_ABI_VERSION 3
+#define RUSTLEAKS_ABI_VERSION 4
 
 /* Status and error kinds. */
 #define RUSTLEAKS_OK 0
@@ -259,6 +259,14 @@ typedef struct rustleaks_status_view {
 /* Library identity. The version bytes live as long as the library. */
 int32_t rustleaks_abi_version(uint32_t *out);
 int32_t rustleaks_version(const uint8_t **out_ptr, size_t *out_len);
+
+/*
+ * The SHA-256 of the built-in rules as 64 lowercase hex bytes, which live as
+ * long as the library. It changes whenever the text of a built-in rule
+ * changes, so a caller can record it to notice changed rules in a new
+ * version.
+ */
+int32_t rustleaks_builtin_rules_sha256(const uint8_t **out_ptr, size_t *out_len);
 
 /*
  * Engine options. Without a configuration the engine has every built-in

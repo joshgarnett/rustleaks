@@ -2005,6 +2005,7 @@
         "domain": "Eleven explicit schemes; ASCII URI-unreserved userinfo; one ASCII source DNS host; source port/path/suffix grammar; empty username allowed.",
         "excluded": "HTTP(S), database and MongoDB schemes, IPv6, multiple hosts, percent-encoded and reserved userinfo, non-ASCII userinfo are outside this selected subset. They are not claimed covered by this selection.",
         "selected_confidence": "medium domain only, encoded as local exclusions because native rule TOML has no dynamic confidence selection; not a new global mode.",
+        "spec_file_names": "In the third isTestOrDocumentationSource path pattern, spec or specs must be a whole part of the file name: after _, . or - and before _, ., - or the extension, or spec followed by _, . or - at the start of the name. The source pattern also matched names such as site-specific.env. The test half is unchanged.",
         "source_confidence": "medium unless one of four named branches sets low",
         "source_discard_branches": [
           "isInstructionalPlaceholder",

@@ -28,7 +28,7 @@ const loadLibrarySearchSystem32 = 0x00000800
 
 // nativeProcs holds the address of every export the package calls.
 type nativeProcs struct {
-	abiVersion, version                                        uintptr
+	abiVersion, version, builtinRulesSHA256                    uintptr
 	optionsNew, optionsSetConfig, optionsAddRuleID             uintptr
 	optionsSetU64, optionsSetBool, optionsFree                 uintptr
 	engineNew, engineFree, engineWorkers, engineMaxInputBytes  uintptr
@@ -42,6 +42,7 @@ func (p *nativeProcs) symbols() map[string]*uintptr {
 	return map[string]*uintptr{
 		"rustleaks_abi_version":            &p.abiVersion,
 		"rustleaks_version":                &p.version,
+		"rustleaks_builtin_rules_sha256":   &p.builtinRulesSHA256,
 		"rustleaks_options_new":            &p.optionsNew,
 		"rustleaks_options_set_config":     &p.optionsSetConfig,
 		"rustleaks_options_add_rule_id":    &p.optionsAddRuleID,
@@ -177,6 +178,10 @@ func callABIVersion(out *uint32) int32 {
 
 func callVersion(ptr *unsafe.Pointer, n *uintptr) int32 {
 	return call(procs.version, uintptr(unsafe.Pointer(ptr)), uintptr(unsafe.Pointer(n)))
+}
+
+func callBuiltinRulesSHA256(ptr *unsafe.Pointer, n *uintptr) int32 {
+	return call(procs.builtinRulesSHA256, uintptr(unsafe.Pointer(ptr)), uintptr(unsafe.Pointer(n)))
 }
 
 func callOptionsNew(abi uint32, out *unsafe.Pointer) int32 {

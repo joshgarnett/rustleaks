@@ -38,11 +38,13 @@ function throws(call) {
 
 test("the shipped addon exports the version constants and no test hook", () => {
   const shipped = require(shippedPath);
-  assert.equal(shipped.nativeAbi, 1);
+  assert.equal(shipped.nativeAbi, 2);
   assert.equal(shipped.resultFormat, 1);
   assert.equal(shipped.napiVersion, 8);
   assert.equal(typeof shipped.version, "string");
   assert.equal(shipped.version, addon.version);
+  assert.match(shipped.builtinRulesSha256, /^[0-9a-f]{64}$/);
+  assert.equal(shipped.builtinRulesSha256, addon.builtinRulesSha256);
   for (const hook of ["testPanic", "testCopiedBytes", "testHold", "testHoldAtPoll", "testHeld", "testRelease", "testNoteScans"]) {
     assert.equal(shipped[hook], undefined, hook);
     assert.equal(typeof addon[hook], "function", hook);

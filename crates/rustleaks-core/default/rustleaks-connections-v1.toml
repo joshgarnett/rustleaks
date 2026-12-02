@@ -381,7 +381,7 @@ regexTarget = "match"
 regexes = ["(?:(?i)^[a-z][a-z0-9+.-]*://(?:foo|test|user(?:name)?|example(?:[_.-]?user)?)[0-9]{0,4}:(?:bar|test|pass(?:word)?|passwd|pwd|token|secret)[0-9]{0,4}[!?.]?@)"]
 [[rules.allowlists]]
 description = "Selected medium-confidence domain excludes: isTestOrDocumentationSource"
-paths = ["(?:(?i)(?:^|[/\\\\])(?:__tests__|tests?|testdata|specs?|fixtures?|mocks?|examples?|samples?|demos?|tutorials?|templates?|qa|e2e|documentation|docs?(?:[-_][a-z0-9-]+)?)(?:[/\\\\]|$))", "(?:(?i)(?:^|[/\\\\])readme(?:\\.[^/\\\\]+)?$)", "(?:(?i)(?:^|[/\\\\])[^/\\\\]*(?:[_.-](?:test|spec)|(?:test|spec)[_.-])[^/\\\\]*\\.[^/\\\\]+$)", "(?:(?i)\\.(?:example|sample|template)(?:\\.[^/\\\\]+)?$)", "(?:(?i)\\.(?:md|mdx|rst|adoc|asciidoc)$)"]
+paths = ["(?:(?i)(?:^|[/\\\\])(?:__tests__|tests?|testdata|specs?|fixtures?|mocks?|examples?|samples?|demos?|tutorials?|templates?|qa|e2e|documentation|docs?(?:[-_][a-z0-9-]+)?)(?:[/\\\\]|$))", "(?:(?i)(?:^|[/\\\\])readme(?:\\.[^/\\\\]+)?$)", "(?:(?i)(?:^|[/\\\\])(?:[^/\\\\]*(?:[_.-]test|test[_.-])[^/\\\\]*|[^/\\\\]*[_.-]specs?(?:[_.-][^/\\\\]*)?|spec[_.-][^/\\\\]*)\\.[^/\\\\]+$)", "(?:(?i)\\.(?:example|sample|template)(?:\\.[^/\\\\]+)?$)", "(?:(?i)\\.(?:md|mdx|rst|adoc|asciidoc)$)"]
 [[rules.allowlists]]
 description = "Selected medium-confidence domain excludes: hasLowConfidenceHost"
 regexTarget = "match"
@@ -518,7 +518,7 @@ regexTarget = "match"
 regexes = ["(?:(?i)^[a-z][a-z0-9+.-]*://(?:foo|test|user(?:name)?|example(?:[_.-]?user)?)[0-9]{0,4}:(?:bar|test|pass(?:word)?|passwd|pwd|token|secret)[0-9]{0,4}[!?.]?@)"]
 [[rules.allowlists]]
 description = "Selected medium-confidence domain excludes: isTestOrDocumentationSource"
-paths = ["(?:(?i)(?:^|[/\\\\])(?:__tests__|tests?|testdata|specs?|fixtures?|mocks?|examples?|samples?|demos?|tutorials?|templates?|qa|e2e|documentation|docs?(?:[-_][a-z0-9-]+)?)(?:[/\\\\]|$))", "(?:(?i)(?:^|[/\\\\])readme(?:\\.[^/\\\\]+)?$)", "(?:(?i)(?:^|[/\\\\])[^/\\\\]*(?:[_.-](?:test|spec)|(?:test|spec)[_.-])[^/\\\\]*\\.[^/\\\\]+$)", "(?:(?i)\\.(?:example|sample|template)(?:\\.[^/\\\\]+)?$)", "(?:(?i)\\.(?:md|mdx|rst|adoc|asciidoc)$)"]
+paths = ["(?:(?i)(?:^|[/\\\\])(?:__tests__|tests?|testdata|specs?|fixtures?|mocks?|examples?|samples?|demos?|tutorials?|templates?|qa|e2e|documentation|docs?(?:[-_][a-z0-9-]+)?)(?:[/\\\\]|$))", "(?:(?i)(?:^|[/\\\\])readme(?:\\.[^/\\\\]+)?$)", "(?:(?i)(?:^|[/\\\\])(?:[^/\\\\]*(?:[_.-]test|test[_.-])[^/\\\\]*|[^/\\\\]*[_.-]specs?(?:[_.-][^/\\\\]*)?|spec[_.-][^/\\\\]*)\\.[^/\\\\]+$)", "(?:(?i)\\.(?:example|sample|template)(?:\\.[^/\\\\]+)?$)", "(?:(?i)\\.(?:md|mdx|rst|adoc|asciidoc)$)"]
 [[rules.allowlists]]
 description = "Selected medium-confidence domain excludes: hasLowConfidenceHost"
 regexTarget = "match"
