@@ -43,14 +43,14 @@ another architecture or has another version, creating an engine raises
 PyPI has a wheel for each supported target:
 
 ```sh
-python -m pip install rustleaks==0.3.0
+python -m pip install rustleaks==0.3.1
 ```
 
 With uv or Poetry:
 
 ```sh
-uv add rustleaks==0.3.0
-poetry add rustleaks==0.3.0
+uv add rustleaks==0.3.1
+poetry add rustleaks==0.3.1
 ```
 
 To check that a wheel was built by this repository, see [Verifying
@@ -575,7 +575,7 @@ wheel tags that your interpreter accepts. Compare them with the tags in
 | An old pip | `manylinux_2_28` tags need pip 20.3 or later, and `musllinux_1_2` tags need pip 21.2 or later. The pip that comes with CPython 3.12 reads both. Run `python -m pip install --upgrade pip`. |
 | pip, uv or Poetry does not choose the pre-release | They choose a pre-release only when no stable release fits the requirement. Pin the version, as in [Install](https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md#install). |
 | PyPy or free-threaded CPython | The wheel tags name no interpreter, so pip can install the wheel on such a build of Python 3.12 or later, but these builds are not tested. |
-| `LibraryError` with `kind == "load"` | The library in the package is missing or cannot load, for example in an environment copied from another machine, or shared by an x86_64 and an arm64 Python on a Mac with Apple silicon. The message names the library path, the interpreter and the platform. Reinstall the package with the interpreter that runs your program: `python -m pip install --force-reinstall rustleaks==0.3.0`. |
+| `LibraryError` with `kind == "load"` | The library in the package is missing or cannot load, for example in an environment copied from another machine, or shared by an x86_64 and an arm64 Python on a Mac with Apple silicon. The message names the library path, the interpreter and the platform. Reinstall the package with the interpreter that runs your program: `python -m pip install --force-reinstall rustleaks==0.3.1`. |
 | `LibraryError` with `kind == "version"` | The Python files and the library come from different versions, as after a partly failed upgrade. Reinstall the package as above. |
 
 ## License

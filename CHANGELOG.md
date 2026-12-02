@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-02
+
+0.3.1 reports secrets that four built-in allowlists hid, and adds a way to
+notice changes to the built-in rules. If you upgrade from 0.3.0, expect new
+findings with the built-in rules; Default rule changes below lists the
+causes. No finding of 0.3.0 is lost. The library and the Go, Python and
+Node.js packages add to their APIs and change nothing that exists.
+
 - Scans with the built-in rules can report more findings. Two
   `generic-api-key` allowlists for hex digests and Git object IDs matched
   hash and revision words inside longer names, so they hid hex secrets under
