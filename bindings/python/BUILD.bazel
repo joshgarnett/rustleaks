@@ -39,6 +39,7 @@ _NAMES = ["python_" + version.replace(".", "_") for version in _PYTHON_VERSIONS]
             "README.md",
             ":examples",
             "pyproject.toml",
+            "//crates/rustleaks-core:builtin_rule_files",
             "//crates/rustleaks-eval:binding_reference",
             "//crates/rustleaks-eval:binding_reference_files",
             "//crates/rustleaks-ffi:header",
@@ -47,6 +48,7 @@ _NAMES = ["python_" + version.replace(".", "_") for version in _PYTHON_VERSIONS]
         ],
         env = {
             "RUSTLEAKS_TEST_CORPUS": "$(rlocationpaths //testdata:bindings)",
+            "RUSTLEAKS_TEST_RULE_FILES": "$(rlocationpaths //crates/rustleaks-core:builtin_rule_files)",
             "RUSTLEAKS_TEST_README": "$(rlocationpath README.md)",
             "RUSTLEAKS_TEST_EXAMPLES": "$(rlocationpaths :examples)",
             "RUSTLEAKS_TEST_HEADER": "$(rlocationpath //crates/rustleaks-ffi:header)",

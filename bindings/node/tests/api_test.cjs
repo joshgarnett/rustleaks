@@ -4,12 +4,13 @@
 // edge cases, byte paths, errors and per-scan options.
 
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { awsKey, load, markerConfig, packageVersion, rejection } = require("./support.cjs");
+const { awsKey, load, markerConfig, packageVersion, rejection, runfiles } = require("./support.cjs");
 
 const rustleaks = load();
 const { createEngine } = rustleaks;
@@ -26,6 +27,20 @@ test.after(() => marker.close());
 test("the package exports exactly the documented names", () => {
   assert.deepEqual(Object.keys(rustleaks).sort(), [...EXPORTS].sort());
   assert.equal(rustleaks.version, packageVersion);
+});
+
+test("builtinRulesSha256 is the digest of the built-in rule files", () => {
+  // The digest as rustleaks-core defines it: the text of each built-in rule
+  // file in load order, each followed by a zero byte.
+  const files = new Map(runfiles("RUSTLEAKS_TEST_RULE_FILES").map((file) => [path.basename(file), file]));
+  const digest = crypto.createHash("sha256");
+  for (const name of ["gitleaks.toml", "rustleaks-extra-v1.toml", "rustleaks-providers-v1.toml", "rustleaks-connections-v1.toml"]) {
+    const file = files.get(name);
+    assert.ok(file, `${name} is in the runfiles`);
+    digest.update(fs.readFileSync(file));
+    digest.update(Buffer.from([0]));
+  }
+  assert.equal(rustleaks.builtinRulesSha256(), digest.digest("hex"));
 });
 
 test("an engine has the documented defaults", async () => {

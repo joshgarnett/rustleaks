@@ -106,6 +106,12 @@ exists, so a new package, such as a new platform package, first needs a
       `bindings/node/README.md` or `bindings/python/README.md` names another
       package version. The platform package manifests come from
       `release/node/templates/` and name no version of their own.
+- [ ] The release section of `CHANGELOG.md` has a `### Default rule
+      changes` list that names every built-in rule and allowlist that the
+      release adds, removes or changes, or says that none changed.
+      `git diff vPREVIOUS -- crates/rustleaks-core/default/` shows the
+      changes, and `BUILTIN_RULES_SHA256` in `rustleaks-core` differs from
+      the previous release exactly when there are any.
 - [ ] `cargo xtask pins check` reports no dead URL and no failure. Other
       newer releases are updated in an approved pull request, or left with
       the reason in the approval packet. See [Pinned tools and

@@ -53,6 +53,7 @@ _TEST_SRCS = glob(["*_test.go"])
 _TEST_DATA = glob(["*.go"]) + [
     "README.md",
     "rustleaks.h",
+    "//crates/rustleaks-core:builtin_rule_files",
     "//crates/rustleaks-eval:binding_reference",
     "//crates/rustleaks-eval:binding_reference_files",
     "//crates/rustleaks-ffi:header",

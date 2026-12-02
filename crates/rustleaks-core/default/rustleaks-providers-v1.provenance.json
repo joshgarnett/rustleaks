@@ -2992,7 +2992,7 @@
         "status": "absent"
       },
       "local_secret_exclusions": [
-        "s\\.[A-Za-z]{24}"
+        "^s\\.[A-Za-z]{24}$"
       ],
       "native_pattern": "\\b((?:hvs\\.[A-Za-z0-9_-]{90,120}|s\\.[A-Za-z0-9]{24}))(?:\\\\['\"\\x60]|\\x0b)",
       "secret_group": 1,
@@ -3011,7 +3011,8 @@
         "Select only literal backslash followed by a single quote, double quote or backtick, or one vertical-tab byte. Keep ordinary delimiters and EOF with the unchanged default.",
         "Keep source prefix roles, alphabet, bounds, alternatives, ASCII word boundary and secret capture. Expand case-insensitive ASCII and word classes explicitly; reject non-ASCII folds.",
         "Use byte-shannon-f64-v1 with reject=le and the source threshold. Copy all generated global and local secret predicates into the rule, scope every regex independently, and preserve stopwords. The unchanged native global exclusions additionally apply; their case-flag leakage is unreachable in these fixed-prefix token languages. Retain native path policy.",
-        "Retain source keywords, including vault context for the legacy s. form. Do not widen it to the default s. keyword."
+        "Retain source keywords, including vault context for the legacy s. form. Do not widen it to the default s. keyword.",
+        "Anchor the source exclusion of a letters-only legacy s. token with ^ and $, so that it no longer matches the s. inside an hvs. token whose first 24 characters after the prefix are letters."
       ],
       "upstream_id": "vault-service-token"
     },

@@ -1069,7 +1069,7 @@ regexes = [
   '''(?:^@(?:[A-Z_]+|[a-z_]+)@$)''',
   '''(?:^/Users/(?i)[a-z0-9]+/[\w .-/]+$)''',
   '''(?:^/(?:bin|etc|home|opt|tmp|usr|var)/[\w ./-]+$)''',
-  '''(?:s\.[A-Za-z]{24})''',
+  '''(?:^s\.[A-Za-z]{24}$)''',
 ]
 stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c"]
 

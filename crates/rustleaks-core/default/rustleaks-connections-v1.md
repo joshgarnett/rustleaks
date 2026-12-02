@@ -168,6 +168,9 @@ check that a client would accept them.
   low-confidence hosts. No global confidence mode is added. An ordinary weak
   password can still be reported. This is narrower than the confidence
   domain of `database-uri`.
+- Service URI: a file is a spec file only when `spec` or `specs` is a whole
+  part of its name, such as `app.spec.ts` or `spec_helper.rb`. The source
+  pattern also matched names such as `site-specific.env`.
 
 ### Git credential URLs (3 rules)
 

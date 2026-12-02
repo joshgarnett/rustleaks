@@ -54,7 +54,7 @@ export type {
   Termination,
   TextEncodingErrorDetails,
 } from "./errors";
-export { version } from "./loader";
+export { builtinRulesSha256, version } from "./loader";
 export type {
   Base64Mode,
   Budget,

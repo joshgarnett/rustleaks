@@ -2151,17 +2151,22 @@ regexes = [
     '''SRC[^=]*=\s*"[a-zA-Z0-9]+''',
 ]
 # Rustleaks allowlists for values that are clearly not secrets.
+# The first two read the name from the start of the match. The hash, commit
+# or revision word must start the name or follow `_`, `.`, `-`, a space or a
+# tab, and must end the name; a hash word can add a hex, sum or value
+# suffix. Names such as SHARED_SECRET, marshal_token or SESSION_SECRET_PREV
+# are still reported.
 [[rules.allowlists]]
 description = "Hex digests assigned to hash-like names"
 regexTarget = "match"
 regexes = [
-    '''(?i)(?:md5|sha-?(?:1|224|256|384|512)?|digest|checksum|fingerprint|hash|etag)[\w.\-]*['"\x60]?\s*(?:=>|:=|[:=])\s*['"\x60]?(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64}|[0-9a-f]{128})['"\x60]?$''',
+    '''(?i)^(?:[\w.\- \t]*[_.\- \t])?(?:md5|sha-?(?:1|224|256|384|512)?|digest|checksum|fingerprint|hash|etag)(?:[_.\-]?(?:hex|sum|value))?['"\x60]?\s*(?:=>|:=|[:=])\s*['"\x60]?(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64}|[0-9a-f]{128})['"\x60]?$''',
 ]
 [[rules.allowlists]]
 description = "Git object IDs assigned to commit or revision names"
 regexTarget = "match"
 regexes = [
-    '''(?i)(?:commit|revision|rev)['"\x60]?\s*(?:=>|:=|[:=])\s*['"\x60]?[0-9a-f]{40}['"\x60]?$''',
+    '''(?i)^(?:[\w.\- \t]*[_.\- \t])?(?:commit|revision)['"\x60]?\s*(?:=>|:=|[:=])\s*['"\x60]?[0-9a-f]{40}['"\x60]?$''',
 ]
 [[rules.allowlists]]
 description = "Subresource Integrity values"

@@ -30,6 +30,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use rustleaks_core::config::BUILTIN_RULES_SHA256;
+
 use super::options::{self, DETECTION_SLOTS, ENGINE_SLOTS};
 use super::pack;
 use super::sys::{
@@ -50,7 +52,7 @@ const NAPI_VERSION: i32 = 8;
 /// The version of this native contract: the functions and their arguments.
 /// The result buffer has its own version, [`pack::FORMAT_VERSION`]. The
 /// TypeScript code refuses an addon with another value of either.
-const NATIVE_ABI: u32 = 1;
+const NATIVE_ABI: u32 = 2;
 
 /// The library version, the same as the `rustleaks-core` version.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -1226,7 +1228,8 @@ fn constant(name: &'static str, value: napi_value) -> napi_property_descriptor {
     }
 }
 
-/// Fills `exports` with the native functions and the version constants.
+/// Fills `exports` with the native functions, the version constants and the
+/// digest of the built-in rules.
 fn register(env: Env<'_>, exports: napi_value) -> Outcome<napi_value> {
     let properties = [
         method("engineNew\0", Some(engine_new)),
@@ -1253,6 +1256,7 @@ fn register(env: Env<'_>, exports: napi_value) -> Outcome<napi_value> {
         method("testNoteScans\0", Some(hooks::test_note_scans)),
         constant("version\0", env.text(VERSION)?),
         constant("nativeAbi\0", env.double(f64::from(NATIVE_ABI))?),
+        constant("builtinRulesSha256\0", env.text(BUILTIN_RULES_SHA256)?),
         constant(
             "resultFormat\0",
             env.double(f64::from(pack::FORMAT_VERSION))?,

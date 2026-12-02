@@ -510,3 +510,20 @@ fn exclusions_keyword_selection_and_finite_budgets_apply_before_admission() {
         assert_eq!(result.usage().finding_records(), 0);
     }
 }
+
+#[test]
+fn letters_only_legacy_vault_exclusion_reads_the_whole_secret() {
+    const ID: &str = "rustleaks.vault-service-token-delimiter";
+    // 24 letters, then letters and digits. The exclusion of a letters-only
+    // legacy `s.` token must not match the `s.` inside `hvs.`.
+    let letters = "QmZtLwRbXnVdPkGhJyTcFsAe";
+    let tail: String = "Q7m2Z9v4L1c8R5s0N6b3X".chars().cycle().take(70).collect();
+    let token = format!("hvs.{letters}{tail}");
+    let findings = scan(selected(), format!("{token}\\\"").as_bytes());
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].rule_id().to_string_lossy(), ID);
+    assert_eq!(findings[0].secret().to_string_lossy(), token);
+    // A letters-only legacy token is still not reported.
+    let legacy = format!("vault s.{letters}\\\"");
+    assert!(scan(selected(), legacy.as_bytes()).is_empty());
+}

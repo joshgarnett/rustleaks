@@ -290,12 +290,14 @@ A change to the Gitleaks-based rules needs normal review, and:
 - for an added allowlist, an update to
   `crates/rustleaks-core/tests/default_rules.rs`, which names the allowlists
   that Rustleaks adds;
-- an update of `DEFAULT_CONFIG_SHA256` in `rustleaks-core` and a
-  regenerated quality baseline (see [Quality corpus](#quality-corpus));
+- an update of `DEFAULT_CONFIG_SHA256` and `BUILTIN_RULES_SHA256` in
+  `rustleaks-core` and a regenerated quality baseline (see
+  [Quality corpus](#quality-corpus));
 - an update to
   [Gitleaks-based rules](../user/built-in-rules.md#gitleaks-based-rules)
   when users see the change, and a
-  [changelog entry](../../CONTRIBUTING.md#changelog); and
+  [changelog entry](../../CONTRIBUTING.md#changelog) under Default rule
+  changes; and
 - a measurement on a held-out set that was not used to design the change.
 
 See [Approval boundaries](../../AGENTS.md#approval-boundaries) for a change
@@ -335,7 +337,9 @@ or change a rule:
 1. Edit the rule in its TOML file.
 2. Add or update its record in the matching `.provenance.json` when its
    source details change. `rustleaks-extra-v1` has no provenance file.
-3. Check the rule files and provenance records:
+3. Update `BUILTIN_RULES_SHA256` in `src/config/mod.rs`. The
+   `config_test` target fails and names the new value until it matches.
+4. Check the rule files and provenance records:
 
    ```sh
    cargo xtask generate core-assets --check
@@ -471,6 +475,9 @@ These notes add to the steps above.
 
 ### Documentation and review
 
+- Add an entry under Default rule changes in the
+  [changelog](../../CONTRIBUTING.md#changelog) for every rule that is
+  added, removed or changed.
 - When a rule is added or removed, update the rule counts by hand. They are
   in the rule file's `.md` file, in the table under
   [Rule files](#rule-files), in the total under

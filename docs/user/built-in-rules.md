@@ -50,10 +50,18 @@ started from the Gitleaks default configuration at the commit named in
 in its own releases. Rustleaks has added these allowlists:
 
 - `generic-api-key` does not report:
-  - hex digests of 32, 40, 64 or 128 characters under a name with md5, sha,
-    digest, checksum, fingerprint, hash or etag, such as `token_md5`;
-  - 40-character Git object IDs under a name that ends in commit, revision or
-    rev, such as `token_commit`;
+  - hex digests of 32, 40, 64 or 128 characters under a name that ends in
+    md5, sha, sha1, sha256 or another SHA size, digest, checksum,
+    fingerprint, hash or etag, such as `token_md5` or `api_key_sha256`. The
+    word must start the name or follow `_`, `.`, `-`, a space or a tab, and
+    it can end in hex, sum or value, as in `key_md5sum`. Names that only
+    contain such a word, such as `SHARED_SECRET`, `HMAC_SHA256_KEY` or
+    `hash_secret`, and camelCase names such as `apiKeySha256` are still
+    reported;
+  - 40-character Git object IDs under a name that ends in commit or
+    revision in the same way, such as `token_commit`. Names such as
+    `SESSION_SECRET_PREV`, `token_rev` or `secret_commit_id` are still
+    reported;
   - Subresource Integrity values such as `sha384-` and a Base64 digest;
   - Stripe publishable keys (`pk_live_` and `pk_test_`), which Stripe
     documents as safe to expose;
@@ -103,6 +111,20 @@ Use `useDefault = true` instead.
 ## Built-in rules in the library
 
 For the library, see [Using rustleaks-core](library.md#built-in-rules).
+
+## Changes between versions
+
+A release can add, remove or change a built-in rule or allowlist. A changed
+rule keeps its ID, so a list of rule IDs does not show the change. The
+[changelog](../../CHANGELOG.md) lists every such change of a release under
+Default rule changes.
+
+To notice a change in a program that uses the built-in rules, record the
+SHA-256 of the built-in rules and compare it after each upgrade. It is
+`config::BUILTIN_RULES_SHA256` in `rustleaks-core`,
+`rustleaks.BuiltinRulesSHA256()` in Go, `rustleaks.builtin_rules_sha256()`
+in Python and `builtinRulesSha256()` in Node.js. It changes whenever the
+text of a built-in rule file changes, and not when only the engine changes.
 
 ## Findings from two rules
 

@@ -36,6 +36,12 @@ Three rules of use:
 >>> [(f.rule_id, f.secret, f.start_line, f.secret_range) for f in result.findings]
 [('example-marker', b'ABCD', 1, range(12, 16))]
 
+``builtin_rules_sha256()`` returns the SHA-256 of the built-in rules, which
+changes whenever a built-in rule changes:
+
+>>> len(rustleaks.builtin_rules_sha256())
+64
+
 ``UNLIMITED`` turns a limit off. ``__version__`` is the package version in
 PEP 440 form, such as ``0.3.0a1`` for Rustleaks 0.3.0-alpha.1. The type
 aliases ``Base64Mode``, ``BudgetName``, ``ConfigErrorKind``, ``LibraryKind``
@@ -48,7 +54,7 @@ the installed version. It is also at
 https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md.
 """
 
-from ._engine import Base64Mode, CancelToken, Engine
+from ._engine import Base64Mode, CancelToken, Engine, builtin_rules_sha256
 from ._errors import (
     BudgetExceededError,
     BudgetName,
@@ -93,4 +99,5 @@ __all__ = [
     "TextEncodingError",
     "Usage",
     "__version__",
+    "builtin_rules_sha256",
 ]

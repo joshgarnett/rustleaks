@@ -1491,7 +1491,7 @@ mod tests {
     #[test]
     fn exports_and_imports_come_from_the_declarations() {
         let root = root();
-        assert_eq!(header_functions(&root).unwrap().len(), 25);
+        assert_eq!(header_functions(&root).unwrap().len(), 26);
         let declared = declared_node_api(&root).unwrap();
         assert!(declared.contains("napi_create_async_work"));
         assert!(!declared.iter().any(|name| name.contains('"')));
