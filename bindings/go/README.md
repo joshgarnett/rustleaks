@@ -17,7 +17,7 @@ patch release, such as v0.3.1, does not. Pin the version you install.
 ## Install
 
 ```sh
-go get github.com/joshgarnett/rustleaks-go@v0.3.0
+go get github.com/joshgarnett/rustleaks-go@v0.3.1
 ```
 
 `go get` without a version gives the newest release, which can be a later
