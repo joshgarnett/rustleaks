@@ -40,8 +40,9 @@
   report only the last of two commands on one line or on nearby lines.
 - `azure-ad-client-secret`: a secret that starts with a letter, digit or `_`
   can start at a word boundary, `;` can come before the secret, and `^` and
-  `$` match at line ends. Secrets in a list separated by single spaces,
-  commas or line breaks are each reported; every second one was missed.
+  `$` match at line ends. Each secret of a list separated by line breaks,
+  or by single spaces or commas when the secrets start with a letter, digit
+  or `_`, is reported; every second one was missed.
 - `sidekiq-sensitive-url`: the host can end at any byte that cannot
   continue a host name, also a line break, a quote or a space. A URL at the
   end of a line was missed.

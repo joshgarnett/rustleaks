@@ -86,8 +86,10 @@ gets a finding at its own place:
   statement. In Gitleaks they hide every finding on such a line.
 - `curl-auth-user` reports each curl command, also when two are on one line.
   In Gitleaks a match runs to the last `-u` or `--user` of a later command.
-- `azure-ad-client-secret` reports each secret of a list separated by single
-  spaces, commas or line breaks, and a secret after `;`.
+- `azure-ad-client-secret` reports each secret of a list separated by line
+  breaks, and of a list separated by single spaces or commas when each
+  secret starts with a letter, a digit or `_`. It also reports a secret
+  after `;`.
 - `sidekiq-sensitive-url` reports a URL that is followed by a line break, a
   quote or a space.
 - `microsoft-teams-webhook` and `jwt-base64` report the whole URL or token as
