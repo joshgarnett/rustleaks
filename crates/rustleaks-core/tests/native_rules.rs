@@ -1,6 +1,7 @@
 //! Cases for the rules in rustleaks-extra-v1.toml.
 #![forbid(unsafe_code)]
 
+use base64::Engine as _;
 use rustleaks_core::config::{ConfigLoader, RawConfig};
 use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, Location, ScanOptions};
 use rustleaks_core::{Engine, ScanControl};
@@ -369,7 +370,6 @@ fn curl_command_rule_reports_each_command_once() {
     );
     // In decoded text no finding has an exact range, so the overlap does not
     // apply and both rules report the credential.
-    use base64::Engine as _;
     let encoded = base64::engine::general_purpose::STANDARD
         .encode(format!("curl -u {first} https://a.invalid"));
     assert_eq!(

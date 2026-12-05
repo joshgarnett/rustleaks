@@ -2374,10 +2374,13 @@ fn password_first_reports_a_password_that_no_host_first_rule_reports() {
     );
     // In decoded text the overlap does not apply, so a password between two
     // host properties gets both findings.
-    let encoded = format!("Server=a;Pwd={password};Host=b;")
-        .bytes()
-        .map(|byte| format!("%{byte:02X}"))
-        .collect::<String>();
+    let encoded = String::from_utf8(
+        format!("Server=a;Pwd={password};Host=b;")
+            .bytes()
+            .flat_map(|byte| format!("%{byte:02X}").into_bytes())
+            .collect(),
+    )
+    .unwrap();
     let mut rules = outcomes(
         all_rules(),
         &encoded,
