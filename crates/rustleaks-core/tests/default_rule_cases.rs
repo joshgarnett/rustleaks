@@ -1,6 +1,7 @@
 //! Default rule cases that the recorded generator samples do not cover: the
-//! two Dropbox rules without samples, and every positive sample
-//! after one or two layers of encoding.
+//! two Dropbox rules without samples, every positive sample after one or two
+//! layers of encoding, and the rules that Rustleaks changed so that each
+//! secret has a finding with its exact range.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
@@ -583,4 +584,201 @@ fn private_key_placeholders_follow_the_body_length_rule() {
     // Without the END armor nothing matches, however long the body is.
     let open = format!("{}\n{}\n", armor("BEGIN", "PRIVATE KEY"), key_body(8, "\n"));
     assert_private_keys("no end", &open, &[]);
+}
+
+// Rules that Rustleaks changed so that each secret has a finding with its
+// exact range. Each expected finding is (secret, secret start, match start,
+// match end) on line 0 of the input.
+
+type Spans = (String, usize, usize, usize);
+
+fn spans(rule: &str, input: &str) -> Vec<Spans> {
+    scan(&single_rule(rule), input.as_bytes(), 0)
+        .iter()
+        .map(|finding| {
+            assert_eq!(finding.rule_id().as_bytes(), rule.as_bytes());
+            let secret = finding.secret_range().exact().unwrap();
+            let matched = finding.match_range().exact().unwrap();
+            assert_eq!(
+                finding.match_text().as_bytes(),
+                &input.as_bytes()[matched.as_range()]
+            );
+            assert_eq!(
+                finding.secret().as_bytes(),
+                &input.as_bytes()[secret.as_range()]
+            );
+            let location = finding.location();
+            if location.start_line() == 0 {
+                assert_eq!(
+                    location,
+                    Location::new(0, 0, matched.start() + 1, matched.end()).unwrap()
+                );
+            }
+            (
+                finding.secret().to_string_lossy().into_owned(),
+                secret.start(),
+                matched.start(),
+                matched.end(),
+            )
+        })
+        .collect()
+}
+
+/// The expected spans of `secret` at its `nth` place in `input`, with the
+/// match from `match_start` to `match_end`.
+fn at(input: &str, secret: &str, nth: usize, match_start: usize, match_end: usize) -> Spans {
+    let (start, _) = input.match_indices(secret).nth(nth).unwrap();
+    (secret.to_owned(), start, match_start, match_end)
+}
+
+#[test]
+fn microsoft_teams_webhook_reports_the_whole_url() {
+    const RULE: &str = "microsoft-teams-webhook";
+    let id = |seed: &str| [8, 4, 4, 4, 12].map(|length| body(seed, length)).join("-");
+    let url = [
+        "https://acme.webhook.office.com/webhookb2/",
+        &id("q7m2z9v4l1c8"),
+        "@",
+        &id("r5s0n6b3x2k4"),
+        "/IncomingWebhook/",
+        &body("h3k8p1w6x9d4t7n2", 32),
+        "/",
+        &id("b5c0q7m2z9v4"),
+    ]
+    .concat();
+    let input = format!("url: {url}\n");
+    assert_eq!(spans(RULE, &input), [at(&input, &url, 0, 5, 5 + url.len())]);
+    // Two groups of four in the first ID instead of three.
+    let short = url.replacen("-q7m2-", "-", 1);
+    assert_ne!(short, url);
+    assert!(spans(RULE, &format!("url: {short}\n")).is_empty());
+}
+
+#[test]
+fn jwt_base64_reports_the_whole_token() {
+    const RULE: &str = "jwt-base64";
+    // `ZXlK` and an encoded `alg` header key, then 40 or more body bytes.
+    let token = format!("ZXlKaGJHY2lPaU{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 48));
+    let input = format!("token: {token}\n");
+    assert_eq!(
+        spans(RULE, &input),
+        [at(&input, &token, 0, 7, 7 + token.len())]
+    );
+    // 39 body bytes are too few, and an unknown header key does not match.
+    // A line break is a body byte, so the quotes end these tokens.
+    let short = &token[..token.len() - 9];
+    assert!(spans(RULE, &format!("token: \"{short}\"\n")).is_empty());
+    let unknown = token.replacen("aGJHY2lPaU", "zzzzzzzzzz", 1);
+    assert!(spans(RULE, &format!("token: \"{unknown}\"\n")).is_empty());
+}
+
+#[test]
+fn curl_auth_user_reports_each_curl_command() {
+    const RULE: &str = "curl-auth-user";
+    let first = format!("alice:{}", body("Q7m2Z9v4L1c8", 12));
+    let second = format!("bob:{}", body("R5s0N6b3X2k4", 12));
+    // Two commands on one line.
+    let line = format!("curl -u {first} https://a.corp && curl -u {second} https://b.corp\n");
+    let second_curl = line.rfind("curl").unwrap();
+    assert_eq!(
+        spans(RULE, &line),
+        [
+            at(&line, &first, 0, 0, 8 + first.len() + 1),
+            at(
+                &line,
+                &second,
+                0,
+                second_curl,
+                second_curl + 8 + second.len() + 1
+            ),
+        ]
+    );
+    // Two commands on two lines. The line break after the second secret
+    // ends the match and is trimmed from it.
+    let lines = format!("curl -u {first} https://a.corp\ncurl --user {second}\n");
+    let second_curl = lines.rfind("curl").unwrap();
+    let found = spans(RULE, &lines);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0], at(&lines, &first, 0, 0, 8 + first.len() + 1));
+    assert_eq!(
+        (found[1].0.as_str(), found[1].1),
+        (second.as_str(), second_curl + 12)
+    );
+    // `curl` inside a longer word does not start a command.
+    let agent = format!("curl -A libcurl/8 -u {first} https://a.corp\n");
+    let secret_start = agent.find(&first).unwrap();
+    assert_eq!(
+        spans(RULE, &agent),
+        [at(&agent, &first, 0, 0, secret_start + first.len() + 1)]
+    );
+    // One command with two `-u` flags still reports the last one.
+    let repeated = format!("curl -u {first} -u {second} https://a.corp\n");
+    let secret_start = repeated.find(&second).unwrap();
+    assert_eq!(
+        spans(RULE, &repeated),
+        [at(
+            &repeated,
+            &second,
+            0,
+            0,
+            secret_start + second.len() + 1
+        )]
+    );
+    // Near miss: a `-u` without a curl command.
+    assert!(spans(RULE, &format!("wget -u {first} https://a.corp\n")).is_empty());
+}
+
+#[test]
+fn azure_ad_client_secrets_next_to_each_other_each_have_a_finding() {
+    const RULE: &str = "azure-ad-client-secret";
+    let secret = |head: &str| format!("{head}8Q~{}", body("Q7m2Z9v4L1c8R5s0N6b3X-_.~", 34));
+    let [one, two, three] = ["abc", "Def", "g_h"].map(secret);
+    for separator in [" ", "\n", ",", "\r\n"] {
+        let input = format!("{one}{separator}{two}{separator}{three}\n");
+        let found = spans(RULE, &input);
+        let secrets = found
+            .iter()
+            .map(|(secret, start, _, _)| (secret.clone(), *start))
+            .collect::<Vec<_>>();
+        let expected = [&one, &two, &three]
+            .map(|secret| ((*secret).clone(), input.find(secret.as_str()).unwrap()));
+        assert_eq!(secrets, expected, "{separator:?}");
+    }
+    // `;` before the secret, and a secret that starts with `~` or `.` at the
+    // start of a line.
+    let input = format!("key;{two}\n");
+    assert_eq!(spans(RULE, &input), [at(&input, &two, 0, 3, 4 + two.len())]);
+    let tilde = secret("~ab");
+    let input = format!("{one}\n{tilde}\n");
+    let found = spans(RULE, &input);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[1].0, tilde);
+    // Near misses: inside a longer word, and with one body byte too many.
+    assert!(spans(RULE, &format!("x{one}\n")).is_empty());
+    assert!(spans(RULE, &format!("{one}Q2Z9\n")).is_empty());
+}
+
+#[test]
+fn sidekiq_sensitive_url_ends_at_any_byte_outside_a_host_name() {
+    const RULE: &str = "sidekiq-sensitive-url";
+    let credentials = ["c0ffee12", ":", "5eed4bad"].concat();
+    let url = format!("https://{credentials}@gems.contribsys.com");
+    for tail in ["\n", "", "/", "\"", " ", ")"] {
+        let input = format!("source {url}{tail}");
+        // The match takes one byte after the host, except a final line
+        // break, which is trimmed, and the end of the input.
+        let consumed = usize::from(!matches!(tail, "\n" | ""));
+        assert_eq!(
+            spans(RULE, &input),
+            [at(&input, &credentials, 0, 7, 7 + url.len() + consumed)],
+            "{tail:?}"
+        );
+    }
+    // Near misses: the host name goes on.
+    for tail in ["pany\n", ".evil\n", "-x\n", "_x\n"] {
+        assert!(
+            spans(RULE, &format!("source {url}{tail}")).is_empty(),
+            "{tail:?}"
+        );
+    }
 }

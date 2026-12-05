@@ -48,6 +48,8 @@ pub rustleaks_core::config::ConfigError::MissingRulePattern
 pub rustleaks_core::config::ConfigError::MissingRulePattern::rule_id: alloc::string::String
 pub rustleaks_core::config::ConfigError::MissingTargetRuleId
 pub rustleaks_core::config::ConfigError::MissingTargetRuleId::rule_id: alloc::string::String
+pub rustleaks_core::config::ConfigError::NonFiniteEntropy
+pub rustleaks_core::config::ConfigError::NonFiniteEntropy::rule_id: alloc::string::String
 pub rustleaks_core::config::ConfigError::Parse
 pub rustleaks_core::config::ConfigError::Parse::at: alloc::string::String
 pub rustleaks_core::config::ConfigError::Parse::source: rustleaks_core::config::TomlError

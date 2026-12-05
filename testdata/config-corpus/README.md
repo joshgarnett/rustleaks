@@ -17,9 +17,9 @@ and `[extend]`.
 - `inputs-v1.jsonl`: 66 configuration files that `[extend]` paths can name,
   with `path` and the file in `config_base64`. 50 are the upstream fixtures
   and 16 are extra files for the focused cases.
-- `outcomes-v1.jsonl`: the expected result of each case. 75 cases load:
+- `outcomes-v1.jsonl`: the expected result of each case. 73 cases load:
   `effective` is the loaded configuration, with rules in order, keywords,
-  allowlists and the `[extend]` settings. 37 cases fail: `error.class`
+  allowlists and the `[extend]` settings. 39 cases fail: `error.class`
   names the error, such as `parse`, `unmarshal`, `rule`, `allowlist`,
   `required-rule`, `extension` or `panic` (an invalid regular expression).
   `diagnostics` lists log messages; the test does not compare them.

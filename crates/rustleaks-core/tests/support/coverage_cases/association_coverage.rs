@@ -2187,9 +2187,9 @@ pub const HELPER_ENTROPY: &[(&str, &str, &str, &str)] = &[
 /// Values that the secret filters of the association rules reject.
 #[rustfmt::skip]
 pub const SOURCE_FILTER_SAMPLES: &[&str] = &[
-    r"trueFixt\&ure",
-    r"xxfalsexx",
-    r"Fixturenull",
+    r"true",
+    r"FALSE",
+    r"Null",
     r"AAAAAAAA",
     r"$12",
     r"${12}",

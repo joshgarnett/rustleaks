@@ -2,6 +2,61 @@
 
 ## [Unreleased]
 
+- Scans can report more findings, so that each secret occurrence has a
+  finding with its exact range. A baseline or ignore file does not cover
+  the new findings. No finding is lost; Default rule changes below lists
+  the rule changes.
+- A `generic-api-key` finding (or one of another rule with `generic` in its
+  ID) is now dropped only when another rule's secret covers the same bytes.
+  Before, it was dropped when another secret on the same line held the same
+  text anywhere, so a password that repeated a token on the same line had
+  no finding. A generic finding in decoded text and a finding in the input
+  as written no longer drop each other.
+- When a scan is cancelled while findings are filtered, a generic finding
+  whose dropping finding is not returned stays in the partial result.
+- A rule `entropy` that is not a finite number, such as `inf`, `-inf`,
+  `nan` or the string `"NaN"`, fails to load with the new
+  `ConfigError::NonFiniteEntropy`, which names the rule. Before, `inf`
+  silently hid every finding of the rule. The CLI reports it as a
+  validation error, and the Go, Python and Node.js packages as a
+  configuration error. Finite values, also negative ones, load as before.
+- [Using rustleaks-core](docs/user/library.md#redacting-or-rewriting-scanned-text)
+  lists what to check when a program removes secrets from text.
+
+### Default rule changes
+
+- Global allowlist of `gitleaks.toml`, and its copies in the rule
+  allowlists of `rustleaks-providers-v1` and `rustleaks-connections-v1`:
+  the `true`, `false` and `null` regex is now `(?i)^(?:true|false|null)$`
+  and hides only these whole values. It used to hide every secret that
+  starts with `true`, contains `false` or ends with `null`.
+- `generic-api-key`: the line allowlist for `--mount=type=secret,` now also
+  needs the secret to hold a Docker BuildKit mount option: `id=`, `target=`,
+  `dst=`, `destination=`, `required=`, `mode=` or `env=`. The line allowlist
+  for `import { ... } from "..."` needs the whole line to be the import
+  statement. They used to hide every finding on such a line.
+- `curl-auth-user`: the text between `curl` and `-u` or `--user` cannot
+  hold another `curl` word, so each curl command is reported. It used to
+  report only the last of two commands on one line or on nearby lines.
+- `azure-ad-client-secret`: a secret that starts with a letter, digit or `_`
+  can start at a word boundary, `;` can come before the secret, and `^` and
+  `$` match at line ends. Secrets in a list separated by single spaces,
+  commas or line breaks are each reported; every second one was missed.
+- `sidekiq-sensitive-url`: the host can end at any byte that cannot
+  continue a host name, also a line break, a quote or a space. A URL at the
+  end of a line was missed.
+- `microsoft-teams-webhook` and `jwt-base64`: the secret is now the whole
+  URL or token. It used to be a short part of it, such as one group of the
+  webhook ID or the encoded header name. Their groups are now
+  non-capturing.
+- `rustleaks.connection-string.password.password-first`: the line
+  exclusion for a password between two host properties is replaced by four
+  reviewed overlaps with `rustleaks.connection-string.password.double-quoted`,
+  `single-quoted`, `odbc-braced` and `unquoted`. The password-first finding
+  is dropped only when one of them reports the same password at the same
+  bytes. In `Password=<one>;Server=db1; Password=<two>;Server=db2;` the
+  first password is now reported too.
+
 ## [0.3.1] - 2026-12-02
 
 0.3.1 reports secrets that four built-in allowlists hid, and adds a way to

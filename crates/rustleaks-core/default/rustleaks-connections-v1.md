@@ -201,7 +201,7 @@ check that a client would accept them.
 
 | Rule ID | Matches | Secret | Entropy or predicate |
 | --- | --- | --- | --- |
-| `connection-string.password.password-first` | Semicolon form with `Password` or `Pwd` before a host property | Double-quoted, single-quoted, braced or unquoted password, 4 to 128 bytes or units; the first capture that takes part | None; 43 stopwords, 18 secret regex exclusions, 1 line exclusion |
+| `connection-string.password.password-first` | Semicolon form with `Password` or `Pwd` before a host property | Double-quoted, single-quoted, braced or unquoted password, 4 to 128 bytes or units; the first capture that takes part | None; 43 stopwords, 18 secret regex exclusions; reviewed overlaps with the four host-first semicolon rules |
 | `connection-string.password.jdbc-oracle` | `jdbc:oracle:thin:` or `jdbc:oracle:oci:` URL with `user/password@` and a host | Password, 1 to 128 bytes | None; 43 stopwords, the 31 `database-uri` secret regex exclusions and 2 stopwords, 2 full-match exclusions |
 | `connection-string.password.jdbc-query-oracle-sqlite` | Oracle JDBC URL with a host, or SQLite JDBC URL with a path, and a query | Lowercase `password=` query value, 4 to 128 bytes | None; 43 stopwords, 18 secret regex exclusions |
 | `connection-string.password.other-database-uri` | `mssql`, `sqlserver`, `oracle`, `clickhouse`, `cockroachdb`, `couchdb`, `influxdb`, `cassandra`, `neo4j` or `bolt` URI with an optional `+driver` suffix, or `postgres`, `postgresql`, `mysql` or `mariadb` with a `+driver` suffix | User information password, 1 to 256 bytes | The `database-uri` exclusions |
@@ -226,15 +226,14 @@ Password-first semicolon forms:
   apply, so values such as `$DB_PASSWORD`, `%DB_PASSWORD%` and `<password>`
   are not reported.
 - A password between two host properties, as in `Host=one;Pwd=R7!q;Host=two;`,
-  belongs to the host-first rules. A line exclusion drops the password-first
-  finding when its line has a host-first connection that runs, without a
-  quote, brace or line break, into another host property after its password.
-  Another password-first connection on the same line is then not reported
-  either. This is a known gap.
-- The line exclusion must match at the end of the line. For a match on the
-  last line of a fragment without a final line break, the inherited line
-  target starts at the start of the fragment; the end anchor keeps earlier
-  lines from suppressing that match.
+  belongs to the host-first rules. Four `[[overlaps]]` entries drop the
+  password-first finding when a host-first semicolon rule (`double-quoted`,
+  `single-quoted`, `odbc-braced` or `unquoted`) reports the same password at
+  the same bytes. Every other password on the line keeps its own finding, so
+  in `Password=Winter2026;Server=db1; Password=Summer2027;Server=db2;` the
+  first password is a password-first finding and the second a host-first
+  one. When no host-first rule reports the password, for example after more
+  than one middle property, the password-first finding stays.
 
 Oracle and SQLite JDBC URLs:
 
@@ -331,10 +330,10 @@ Findings and overlap:
   these ranges to another tool's match geometry.
 - Optional decoding can give separate decoded findings. This does not change
   the literal percent handling of libpq passwords or the raw capture.
-- The existing generic suppression can replace an overlapping generic finding
-  with the connection rule. Findings from specific provider rules stay next to
-  connection findings for the same password. Count exact occurrences apart
-  from rule attribution and duplicates.
+- The generic filter drops a generic finding whose secret lies inside the
+  connection finding's secret, at the same bytes. Findings from specific
+  provider rules stay next to connection findings for the same password.
+  Count exact occurrences apart from rule attribution and duplicates.
 - Adjacent connections that share one semicolon each give a finding. In
   `Host=one;Pwd=R7!q;Host=two;Pwd=T8!w;` the first match consumes the shared
   semicolon, and the second match starts at the next host key.

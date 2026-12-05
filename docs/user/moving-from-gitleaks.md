@@ -139,6 +139,9 @@ In a few error cases, Rustleaks stops or fails where Gitleaks does not:
 - A configuration file larger than 16 MiB fails to load, and the scan exits
   with 1. This includes a `.gitleaks.toml` in the scanned folder and each
   `[extend]` file. The largest built-in configuration is under 1 MiB.
+- A rule `entropy` that is not a finite number, such as `inf`, `-inf`, `nan`
+  or the string `"NaN"`, fails to load. Gitleaks loads it: `inf` then hides
+  every finding of the rule, and `-inf` and `nan` check nothing.
 
 ## Findings that can differ
 
@@ -158,6 +161,18 @@ reasons for a difference:
   To get the Gitleaks findings for these values, use the [Gitleaks default
   configuration](https://github.com/gitleaks/gitleaks/blob/b58d3f102cf3a2c84cb7f923d05c25c9b1aed84b/config/gitleaks.toml)
   as your configuration.
+- **Changed Gitleaks-based rules.** Rustleaks has changed some rules and
+  allowlists that came from Gitleaks so that they report secrets that
+  Gitleaks misses, such as two curl commands on one line, or report the
+  whole secret instead of a part of it. See [Gitleaks-based
+  rules](built-in-rules.md#gitleaks-based-rules).
+- **Generic findings next to other findings.** Gitleaks drops a finding of a
+  rule with `generic` in its ID when another rule's secret on the same line
+  contains the generic secret, also when the generic secret is at another
+  place on the line. Rustleaks drops it only when the other secret covers
+  the same bytes, so it reports, for example, a password that repeats a
+  token found earlier on the line. See [Findings from two
+  rules](built-in-rules.md#findings-from-two-rules).
 - **Base64.** `--base64-mode compatible`, the default, decodes Base64 as
   Gitleaks 8.30.0 did. `--base64-mode extended` can find secrets that
   Gitleaks misses.

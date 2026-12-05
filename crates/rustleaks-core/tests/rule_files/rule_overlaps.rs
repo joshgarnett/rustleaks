@@ -382,23 +382,17 @@ fn builtin() -> &'static Engine {
     })
 }
 
-/// The built-in rules with the provider rule file's `[[overlaps]]` removed.
+/// The built-in rules with the `[[overlaps]]` of the provider and connection
+/// rule files removed.
 fn without_overlaps() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        let mut providers: toml::Value = toml::from_str(PROVIDER_RULES_V1).unwrap();
-        assert!(
-            providers
-                .as_table_mut()
-                .unwrap()
-                .remove("overlaps")
-                .is_some()
-        );
-        rule_file_engine(&[
-            EXTRA_RULES_V1,
-            &toml::to_string(&providers).unwrap(),
-            CONNECTION_RULES_V1,
-        ])
+        let [providers, connections] = [PROVIDER_RULES_V1, CONNECTION_RULES_V1].map(|text| {
+            let mut file: toml::Value = toml::from_str(text).unwrap();
+            assert!(file.as_table_mut().unwrap().remove("overlaps").is_some());
+            toml::to_string(&file).unwrap()
+        });
+        rule_file_engine(&[EXTRA_RULES_V1, &providers, &connections])
     })
 }
 
@@ -634,4 +628,33 @@ fn the_provider_rule_keeps_its_finding_over_a_broader_pattern() {
         "jwt",
     );
     assert_alone(&format!("OTHER_TOKEN={monday}\n"), &monday, "jwt");
+}
+
+#[test]
+fn the_host_first_rule_keeps_a_password_between_two_hosts() {
+    let rule = |suffix: &str| format!("rustleaks.connection-string.password.{suffix}");
+    let password_first = rule("password-first");
+    let password = ["Winter", "2026"].concat();
+    for (form, before, after) in [
+        ("unquoted", "", ""),
+        ("double-quoted", "\"", "\""),
+        ("single-quoted", "'", "'"),
+        ("odbc-braced", "{", "}"),
+    ] {
+        assert_replaced(
+            &format!("Server=a;Pwd={before}{password}{after};Host=b;"),
+            &password,
+            &[rule(form).as_str()],
+            &password_first,
+        );
+    }
+    // Without a host property before it, only the password-first rule
+    // reports the password, and each password on the line has a finding.
+    let other = ["Summer", "2027"].concat();
+    // One-letter names, so that the source line holds no braced value that
+    // a connection rule accepts.
+    let (a, b) = (&password, &other);
+    let line = format!("Pwd={a};Server=db1; Pwd={b};Server=db2;");
+    assert_alone(&line, &password, &password_first);
+    assert_replaced(&line, &other, &[rule("unquoted").as_str()], &password_first);
 }

@@ -64,7 +64,7 @@ pub const DEFAULT_CONFIG_BYTES: &[u8] = DEFAULT_CONFIG.as_bytes();
 
 /// SHA-256 of [`DEFAULT_CONFIG_BYTES`].
 pub const DEFAULT_CONFIG_SHA256: &str =
-    "bb38647214bc37b06ca3946adc44e125450316c63c0d7887bf5822d72e97bd1a";
+    "77d597c53cbab456840e7457ab01ec694e6f93bfdb0b10ac4bdaaeb278e8086e";
 
 /// The `rustleaks-extra-v1` rule file. Not part of [`DEFAULT_CONFIG`];
 /// [`ConfigLoader`] adds its rules to the default.
@@ -92,4 +92,4 @@ pub const CONNECTION_RULES_V1: &str = include_str!("../../default/rustleaks-conn
 /// change in a new version. It does not change when only the engine
 /// changes; the changelog lists those changes.
 pub const BUILTIN_RULES_SHA256: &str =
-    "cecae32d53a7a1f90d8d2e7e11b38dc05adeeb9921b7170c06304a1688f5ba08";
+    "74eadb8a1c179abdfbe94a5db07104e334267cfa5a8bfd3f2cb3a2c481777701";

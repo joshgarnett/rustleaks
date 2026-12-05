@@ -309,6 +309,42 @@ invalid UTF-8) or `to_string_lossy()`.
 Use the exact ranges, not line and column numbers, if you need to change the
 scanned bytes. Do not guess a range that is `Unavailable`.
 
+## Redacting or rewriting scanned text
+
+If your program removes secrets from text before it stores or sends the text,
+check these points:
+
+- Allow comments are honored by default (`honor_allow_markers` is `true`). A
+  line with `rustleaks:allow` or `gitleaks:allow` gives no finding, so text
+  that you did not write can hide its own secrets. Build the options with
+  `ScanOptions::builder().honor_allow_markers(false)` to ignore the
+  comments.
+- Some built-in rules need a file path as well as a match, such as
+  `kubernetes-secret-yaml` (`.yaml` and `.yml` files) and
+  `hashicorp-tf-password` (`.tf` and `.hcl` files). They find nothing in a
+  fragment without a matching `file_path`.
+- When a global path allowlist matches the fragment's path, such as
+  `package-lock.json` or a path under `node_modules/`, the scan reads no
+  content and the outcome is complete with no findings.
+- A finding of a rule with `[[rules.required]]` also holds the values of the
+  required rules in `required_findings()`. Each has its own
+  `secret_range()`. Redact those ranges as well as the finding's own
+  `secret_range()`.
+- A finding in decoded text, with `max_decode_depth` above 0, has no exact
+  range: its `secret_range()` is `FindingRange::Unavailable`, because the
+  secret is not in the input as written. Its `location()` gives the line and
+  columns of the encoded text. A rule that matches only a path has no range
+  either.
+- A partial outcome (`is_complete()` is `false`) holds only the findings of
+  the rules that finished. It does not list every secret in the text.
+
+The engine removes some findings that another finding repeats. A
+`generic-api-key` finding with an exact range is removed only when another
+rule's finding on the same line has an exact secret range that covers it.
+A finding that a [reviewed pair of rules](built-in-rules.md#findings-from-two-rules)
+removes has the same range as the finding that is kept. So the exact ranges
+of the reported findings also cover the removed findings.
+
 Findings keep secret bytes in memory and are not cleared when dropped. Their
 `Debug` output leaves the contents out. `Finding::redacted(percent)` masks the
 main secret only. It does not change `required_findings()`; mask each of them

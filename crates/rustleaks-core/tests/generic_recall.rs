@@ -11,9 +11,8 @@
 //! - the full match does not match the regex of the rule's
 //!   `regexTarget = "match"` allowlist that has stopwords;
 //! - the lowercase secret contains none of that allowlist's stopwords; and
-//! - the secret passes the first global allowlist, here its unanchored
-//!   `false` alternative, its `true` prefix and `null` suffix, and its
-//!   stopwords.
+//! - the secret passes the first global allowlist, here its whole-value
+//!   `true`, `false` and `null` regex and its stopwords.
 //!
 //! The other allowlists of the rule cover hex digests, Git object IDs,
 //! Subresource Integrity values, Stripe publishable keys and UUIDs, which
@@ -100,9 +99,7 @@ fn reported(filters: &Filters, matched: &str, secret: &str) -> bool {
             .iter()
             .chain(&filters.global_stopwords)
             .any(|word| lower.contains(word.as_str()))
-        && !lower.starts_with("true")
-        && !lower.contains("false")
-        && !lower.ends_with("null")
+        && !matches!(lower.as_str(), "true" | "false" | "null")
 }
 
 // Credential-like names with a rule keyword and no match-allowlist phrase.

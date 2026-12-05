@@ -58,6 +58,36 @@ const GO_CAPTURE_NEST_LIMIT: usize = 999;
 const MAX_REPEAT: u32 = 1_000;
 const DEEP_COMPILE_THRESHOLD: usize = 200;
 const DEEP_COMPILE_STACK_SIZE: usize = 32 << 20;
+
+/// Records, on the current thread, the patterns that a compilation checks for
+/// the compile stack, so a test can see the largest one.
+#[cfg(test)]
+pub(crate) mod compile_stack_record {
+    use std::cell::Cell;
+
+    /// The `(` count above which a pattern compiles on a helper thread.
+    pub(crate) const THRESHOLD: usize = super::DEEP_COMPILE_THRESHOLD;
+
+    thread_local! {
+        static RECORD: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+    }
+
+    pub(super) fn note(groups: usize) {
+        RECORD.with(|record| {
+            let (patterns, largest) = record.get();
+            record.set((patterns + 1, largest.max(groups)));
+        });
+    }
+
+    /// Runs `compile` on this thread and returns the number of patterns it
+    /// checked and the largest `(` count among them.
+    pub(crate) fn measure(compile: impl FnOnce()) -> (usize, usize) {
+        RECORD.with(|record| record.set((0, 0)));
+        compile();
+        RECORD.with(Cell::get)
+    }
+}
+
 // Operational script names from Go 1.26's Unicode 15.0 regexp parser. Go
 // canonicalizes an input name before looking it up in `unicode.Scripts`, whose
 // multiword keys retain underscores; those keys are consequently unresolvable
@@ -692,7 +722,10 @@ impl GoRegex {
     }
 
     fn needs_compile_stack(pattern: &str) -> bool {
-        pattern.bytes().filter(|byte| *byte == b'(').count() > DEEP_COMPILE_THRESHOLD
+        let groups = pattern.bytes().filter(|byte| *byte == b'(').count();
+        #[cfg(test)]
+        compile_stack_record::note(groups);
+        groups > DEEP_COMPILE_THRESHOLD
     }
 
     fn on_compile_stack<T: Send + 'static>(

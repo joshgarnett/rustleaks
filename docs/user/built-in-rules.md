@@ -73,6 +73,26 @@ in its own releases. Rustleaks has added these allowlists:
   Discord, Azurite, Telegram, Slack and Google publish in their
   documentation.
 
+Rustleaks has also changed these rules and allowlists, so that each secret
+gets a finding at its own place:
+
+- The global allowlist for `true`, `false` and `null` hides only these whole
+  values, in any case. In Gitleaks it hides every secret that starts with
+  `true`, contains `false` or ends with `null`.
+- `generic-api-key` has two line allowlists from Gitleaks. The one for
+  Docker BuildKit secret mounts (`--mount=type=secret,`) hides a finding only
+  when its secret holds a mount option such as `id=`. The one for JavaScript
+  import statements hides findings only on a line that is one import
+  statement. In Gitleaks they hide every finding on such a line.
+- `curl-auth-user` reports each curl command, also when two are on one line.
+  In Gitleaks a match runs to the last `-u` or `--user` of a later command.
+- `azure-ad-client-secret` reports each secret of a list separated by single
+  spaces, commas or line breaks, and a secret after `;`.
+- `sidekiq-sensitive-url` reports a URL that is followed by a line break, a
+  quote or a space.
+- `microsoft-teams-webhook` and `jwt-base64` report the whole URL or token as
+  the secret. In Gitleaks the secret is a short part of it.
+
 ## With a configuration file
 
 A configuration file replaces the built-in rules. To keep them and add your
@@ -135,8 +155,16 @@ For rules with `generic` in their ID, such as `generic-api-key`, a filter
 drops a finding only when all of these are true:
 
 - another rule finds a secret on the same line and in the same commit;
-- that rule has no `generic` in its ID; and
-- its secret contains the generic secret.
+- that rule has no `generic` in its ID;
+- its secret contains the generic secret; and
+- both secrets are at the same place: the other secret's bytes in the input
+  cover the generic secret's bytes. For two findings in decoded text, which
+  have no place in the input, the bytes of the secrets decide. A finding in
+  decoded text never drops a finding in the input as written, or the other
+  way round.
+
+So the same value at another place on the line, such as a password that
+repeats a token, keeps its `generic-api-key` finding.
 
 Rustleaks rule IDs do not contain `generic`, so a Rustleaks rule can replace a
 `generic-api-key` finding in this way.
@@ -160,6 +188,7 @@ only one finding is reported:
 | `rustleaks.clerk-secret-key-delimiter` | `rustleaks.stripe-access-token-delimiter` | A Clerk key also fits the Stripe pattern |
 | `rustleaks.temporal-cloud-api-key` | `jwt` | A Temporal Cloud key is a JWT |
 | `rustleaks.monday-api-token` | `jwt` | A Monday token is a JWT |
+| `rustleaks.connection-string.password.double-quoted`, `single-quoted`, `odbc-braced` or `unquoted` | `rustleaks.connection-string.password.password-first` | A password between two host properties belongs to the connection before it |
 
 The secret is always reported. A rule that is not reported for one secret
 still reports every secret that the other rule does not, for example a

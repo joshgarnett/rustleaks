@@ -1,0 +1,5 @@
+# A rule entropy that is not a finite number.
+[[rules]]
+id = "synthetic-nonfinite-entropy"
+regex = '''MARK-([A-Z]{4})'''
+entropy = nan

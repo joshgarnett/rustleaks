@@ -55,7 +55,12 @@ With a cancellation flag it polls once for each finding it classifies and,
 when any finding is generic, once for each finding it indexes. It then polls
 once more for each finding, and before each comparison of a generic finding
 with a non-generic finding on the same line and commit. It compares a generic
-finding only with non-generic findings on the same line and commit.
+finding only with non-generic findings on the same line and commit. A
+non-generic finding removes it when its secret contains the generic secret
+and, when both have an exact secret range, its range contains the generic
+range. A finding with an exact range and one without never remove each
+other. When a scan is cancelled during the filter, a removed generic finding
+whose first remover is outside the returned prefix is put back.
 
 The same filter removes findings named by reviewed rule overlaps (see
 [Rule authoring](rule-authoring.md#same-secret-from-two-rules)). It

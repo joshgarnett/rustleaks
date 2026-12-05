@@ -598,11 +598,12 @@ fn source_filters_are_preserved_and_exercised_without_detector_language_masking(
             .iter()
             .map(|sample| String::from_utf8(text(sample)).unwrap())
             .collect();
-        for (value, expected) in samples
-            .iter()
-            .map(|s| (s.as_str(), 0))
-            .chain(std::iter::once(("Q7z9b2N4c6", 1)))
-        {
+        // The `true`, `false` and `null` predicate matches whole values only.
+        for (value, expected) in samples.iter().map(|s| (s.as_str(), 0)).chain(
+            ["Q7z9b2N4c6", "trueFixture", "xxfalsexx", "Fixturenull"]
+                .into_iter()
+                .map(|value| (value, 1)),
+        ) {
             let input = format!("probe:{value}END");
             let result = engine.scan_fragment(
                 &Fragment::builder(input.as_bytes()).start_line(0).build(),

@@ -485,6 +485,15 @@ fn configuration_errors_keep_the_core_message() {
     assert_eq!(error.kind, ERROR_CONFIG);
     assert!(error.message.contains("(unclosed"), "{}", error.message);
 
+    // A rule entropy that is not a finite number names the rule.
+    let error = engine_with(
+        b"[[rules]]\nid = \"bad\"\nregex = 'x'\nentropy = nan\n",
+        |_| {},
+    )
+    .unwrap_err();
+    assert_eq!(error.kind, ERROR_CONFIG);
+    assert_eq!(error.message, "bad: |entropy| must be a finite number");
+
     let error = engine_with(TOKEN_CONFIG, |options| {
         options.add_rule_id(b"missing").unwrap();
     })

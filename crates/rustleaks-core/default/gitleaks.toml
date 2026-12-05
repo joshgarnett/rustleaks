@@ -54,7 +54,7 @@ paths = [
     '''(?:^|/)\.git$''',
 ]
 regexes = [
-    '''(?i)^true|false|null$''',
+    '''(?i)^(?:true|false|null)$''',
     '''^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\*+|\.+)$''',
     '''^\$(?:\d+|{\d+})$''',
     '''^\$(?:[A-Z_]+|[a-z_]+)$''',
@@ -257,10 +257,15 @@ regex = '''bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t'''
 entropy = 3
 keywords = ["bedrock-api-key-"]
 
+# Rustleaks: a secret that starts with a letter, digit or `_` can also start
+# at an ASCII word boundary, `;` is a delimiter before the secret, and `^` and
+# `$` match at line ends. A delimiter that one match consumes then does not
+# hide the next secret, as in a list of secrets separated by single spaces or
+# line breaks.
 [[rules]]
 id = "azure-ad-client-secret"
 description = "Azure AD Client Secret"
-regex = '''(?:^|[\\'"\x60\s>=:(,)])([a-zA-Z0-9_~.]{3}\dQ~[a-zA-Z0-9_~.-]{31,34})(?:$|[\\'"\x60\s<),])'''
+regex = '''(?m)(?:(?:^|[\\'"\x60\s>=:(,);])([a-zA-Z0-9_~.]{3}\dQ~[a-zA-Z0-9_~.-]{31,34})|\b([a-zA-Z0-9_][a-zA-Z0-9_~.]{2}\dQ~[a-zA-Z0-9_~.-]{31,34}))(?:$|[\\'"\x60\s<),])'''
 entropy = 3
 keywords = ["q~"]
 
@@ -386,10 +391,16 @@ regex = '''\bcurl\b(?:.*?|.*?(?:[\r\n]{1,2}.*?){1,5})[ \t\n\r](?:-H|--header)(?:
 entropy = 2.75
 keywords = ["curl"]
 
+# Rustleaks: the text between `curl` and `-u` or `--user` cannot hold the
+# word `curl`, so each curl command gives its own finding. Each `.*` of the
+# Gitleaks rule is written as a run of characters that does not start the
+# word `curl`: a `c` must follow a word character, or must not be followed by
+# `url` and the end of the word. With `.*`, a match ran to the last `-u` of a
+# later command and hid the earlier one.
 [[rules]]
 id = "curl-auth-user"
 description = "Discovered a potential basic authorization token provided in a curl command, which could compromise the curl accessed resource."
-regex = '''\bcurl\b(?:.*|.*(?:[\r\n]{1,2}.*){1,5})[ \t\n\r](?:-u|--user)(?:=|[ \t]{0,5})("(:[^"]{3,}|[^:"]{3,}:|[^:"]{3,}:[^"]{3,})"|'([^:']{3,}:[^']{3,})'|((?:"[^"]{3,}"|'[^']{3,}'|[\w$@.-]+):(?:"[^"]{3,}"|'[^']{3,}'|[\w${}@.-]+)))(?:\s|\z)'''
+regex = '''\bcurl\b(?:(?:[^c\n]|\Bc|\bc(?:\b|[^u\n]|u(?:\b|[^r\n]|r(?:\b|[^l\n]|l\w))))*|(?:[^c\n]|\Bc|\bc(?:\b|[^u\n]|u(?:\b|[^r\n]|r(?:\b|[^l\n]|l\w))))*(?:[\r\n]{1,2}(?:[^c\n]|\Bc|\bc(?:\b|[^u\n]|u(?:\b|[^r\n]|r(?:\b|[^l\n]|l\w))))*){1,5})[ \t\n\r](?:-u|--user)(?:=|[ \t]{0,5})("(:[^"]{3,}|[^:"]{3,}:|[^:"]{3,}:[^"]{3,})"|'([^:']{3,}:[^']{3,})'|((?:"[^"]{3,}"|'[^']{3,}'|[\w$@.-]+):(?:"[^"]{3,}"|'[^']{3,}'|[\w${}@.-]+)))(?:\s|\z)'''
 entropy = 2
 keywords = ["curl"]
 [[rules.allowlists]]
@@ -2133,11 +2144,24 @@ stopwords = [
     "zsh.",
     "zsh_",
 ]
+# Rustleaks: the two Gitleaks line exclusions below hid every finding on
+# their line. The first now also needs the secret to hold an option of a
+# Docker BuildKit secret mount, such as `id=`, on a line with
+# `--mount=type=secret,`. The second needs the whole line to be one import
+# statement, with an optional `;`.
 [[rules.allowlists]]
+description = "Options of a Docker BuildKit secret mount"
+condition = "AND"
 regexTarget = "line"
 regexes = [
     '''--mount=type=secret,''',
-    '''import[ \t]+{[ \t\w,]+}[ \t]+from[ \t]+['"][^'"]+['"]''',
+]
+stopwords = ["id=", "target=", "dst=", "destination=", "required=", "mode=", "env="]
+[[rules.allowlists]]
+description = "Names in a JavaScript import statement"
+regexTarget = "line"
+regexes = [
+    '''^\s*import[ \t]+{[ \t\w,]+}[ \t]+from[ \t]+['"][^'"]+['"][ \t]*;?\s*$''',
 ]
 [[rules.allowlists]]
 condition = "AND"
@@ -2488,7 +2512,7 @@ keywords = ["ey"]
 [[rules]]
 id = "jwt-base64"
 description = "Detected a Base64-encoded JSON Web Token, posing a risk of exposing encoded authentication and data exchange information."
-regex = '''\bZXlK(?:(?P<alg>aGJHY2lPaU)|(?P<apu>aGNIVWlPaU)|(?P<apv>aGNIWWlPaU)|(?P<aud>aGRXUWlPaU)|(?P<b64>aU5qUWlP)|(?P<crit>amNtbDBJanBi)|(?P<cty>amRIa2lPaU)|(?P<epk>bGNHc2lPbn)|(?P<enc>bGJtTWlPaU)|(?P<jku>cWEzVWlPaU)|(?P<jwk>cWQyc2lPb)|(?P<iss>cGMzTWlPaU)|(?P<iv>cGRpSTZJ)|(?P<kid>cmFXUWlP)|(?P<key_ops>clpYbGZiM0J6SWpwY)|(?P<kty>cmRIa2lPaUp)|(?P<nonce>dWIyNWpaU0k2)|(?P<p2c>d01tTWlP)|(?P<p2s>d01uTWlPaU)|(?P<ppt>d2NIUWlPaU)|(?P<sub>emRXSWlPaU)|(?P<svt>emRuUWlP)|(?P<tag>MFlXY2lPaU)|(?P<typ>MGVYQWlPaUp)|(?P<url>MWNtd2l)|(?P<use>MWMyVWlPaUp)|(?P<ver>MlpYSWlPaU)|(?P<version>MlpYSnphVzl1SWpv)|(?P<x>NElqb2)|(?P<x5c>NE5XTWlP)|(?P<x5t>NE5YUWlPaU)|(?P<x5ts256>NE5YUWpVekkxTmlJNkl)|(?P<x5u>NE5YVWlPaU)|(?P<zip>NmFYQWlPaU))[a-zA-Z0-9\/\\_+\-\r\n]{40,}={0,2}'''
+regex = '''\bZXlK(?:aGJHY2lPaU|aGNIVWlPaU|aGNIWWlPaU|aGRXUWlPaU|aU5qUWlP|amNtbDBJanBi|amRIa2lPaU|bGNHc2lPbn|bGJtTWlPaU|cWEzVWlPaU|cWQyc2lPb|cGMzTWlPaU|cGRpSTZJ|cmFXUWlP|clpYbGZiM0J6SWpwY|cmRIa2lPaUp|dWIyNWpaU0k2|d01tTWlP|d01uTWlPaU|d2NIUWlPaU|emRXSWlPaU|emRuUWlP|MFlXY2lPaU|MGVYQWlPaUp|MWNtd2l|MWMyVWlPaUp|MlpYSWlPaU|MlpYSnphVzl1SWpv|NElqb2|NE5XTWlP|NE5YUWlPaU|NE5YUWpVekkxTmlJNkl|NE5YVWlPaU|NmFYQWlPaU)[a-zA-Z0-9\/\\_+\-\r\n]{40,}={0,2}'''
 entropy = 2
 keywords = ["zxlk"]
 
@@ -2665,7 +2689,7 @@ keywords = [
 [[rules]]
 id = "microsoft-teams-webhook"
 description = "Uncovered a Microsoft Teams Webhook, which could lead to unauthorized access to team collaboration tools and data leaks."
-regex = '''https://[a-z0-9]+\.webhook\.office\.com/webhookb2/[a-z0-9]{8}-([a-z0-9]{4}-){3}[a-z0-9]{12}@[a-z0-9]{8}-([a-z0-9]{4}-){3}[a-z0-9]{12}/IncomingWebhook/[a-z0-9]{32}/[a-z0-9]{8}-([a-z0-9]{4}-){3}[a-z0-9]{12}'''
+regex = '''https://[a-z0-9]+\.webhook\.office\.com/webhookb2/[a-z0-9]{8}-(?:[a-z0-9]{4}-){3}[a-z0-9]{12}@[a-z0-9]{8}-(?:[a-z0-9]{4}-){3}[a-z0-9]{12}/IncomingWebhook/[a-z0-9]{32}/[a-z0-9]{8}-(?:[a-z0-9]{4}-){3}[a-z0-9]{12}'''
 keywords = [
     "webhook.office.com",
     "webhookb2",
@@ -3012,7 +3036,7 @@ keywords = [
 [[rules]]
 id = "sidekiq-sensitive-url"
 description = "Uncovered a Sidekiq Sensitive URL, potentially exposing internal job queues and sensitive operation details."
-regex = '''(?i)\bhttps?://([a-f0-9]{8}:[a-f0-9]{8})@(?:gems.contribsys.com|enterprise.contribsys.com)(?:[\/|\#|\?|:]|$)'''
+regex = '''(?i)\bhttps?://([a-f0-9]{8}:[a-f0-9]{8})@(?:gems.contribsys.com|enterprise.contribsys.com)(?:[^\w.-]|$)'''
 keywords = [
     "gems.contribsys.com",
     "enterprise.contribsys.com",

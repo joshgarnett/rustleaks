@@ -758,15 +758,38 @@ secretGroup = 1
 
 [[rules]]
 id = "specific"
-regex = '''pair=(xx[a-z]+xx)'''
+regex = '''pair=(xx[a-z=]+xx)'''
 secretGroup = 1
 "#,
     );
     let options = ScanOptions::builder().redaction_percent(75).build();
-    let same_line = engine.scan_fragment(&Fragment::new(b"token=abc pair=xxabcxx"), &options);
-    assert_eq!(same_line.findings().len(), 1);
-    assert_eq!(same_line.findings()[0].rule_id().as_bytes(), b"specific");
-    assert_eq!(same_line.findings()[0].secret().as_bytes(), b"xx...");
+    // The generic secret `abcxx` (13..18) is inside the specific secret
+    // `xxtoken=abcxx` (5..18). The filter compares the unmasked secrets.
+    let inside = engine.scan_fragment(&Fragment::new(b"pair=xxtoken=abcxx"), &options);
+    assert_eq!(inside.findings().len(), 1);
+    assert_eq!(inside.findings()[0].rule_id().as_bytes(), b"specific");
+    assert_eq!(inside.findings()[0].secret().as_bytes(), b"xxt...");
+
+    // The specific secret holds the same bytes as the generic secret, but
+    // at another place on the line, so both are reported.
+    let elsewhere = engine.scan_fragment(&Fragment::new(b"token=abc pair=xxabcxx"), &options);
+    let found = elsewhere
+        .findings()
+        .iter()
+        .map(|finding| {
+            (
+                finding.rule_id().as_bytes().to_vec(),
+                finding.secret().as_bytes().to_vec(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        found,
+        [
+            (b"GeNeRiC-token".to_vec(), b"a...".to_vec()),
+            (b"specific".to_vec(), b"xx...".to_vec()),
+        ]
+    );
 
     let different_lines =
         engine.scan_fragment(&Fragment::new(b"token=abc\npair=xxabcxx"), &options);

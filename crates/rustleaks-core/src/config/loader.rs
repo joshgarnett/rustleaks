@@ -558,6 +558,14 @@ pub enum ConfigError {
         /// The number of groups in the regex.
         max: usize,
     },
+    /// A rule's `entropy` is not a finite number, such as `inf`, `-inf` or
+    /// `nan`, or a string such as `"NaN"` or `"-Infinity"`. A finite value
+    /// loads, and a value of zero or below turns the check off.
+    #[error("{rule_id}: |entropy| must be a finite number")]
+    NonFiniteEntropy {
+        /// The rule ID.
+        rule_id: String,
+    },
     /// A `[[rules.required]]` entry has an empty `id`.
     #[error("{rule_id}: [[rules.required]] rule ID is empty")]
     EmptyRequiredRuleId {
@@ -1010,6 +1018,14 @@ fn compile_rule(
 ) -> Result<CompiledRule, ConfigError> {
     if rule.allowlist.is_some() && !rule.allowlists.is_empty() {
         return Err(ConfigError::RuleAllowlistConflict {
+            rule_id: rule.id.clone(),
+        });
+    }
+    // `inf` would hide every finding of the rule, and `-inf` and `nan` are no
+    // threshold. Every configuration level, a raw configuration built in code
+    // and the built-in rules pass through here.
+    if !rule.entropy.is_finite() {
+        return Err(ConfigError::NonFiniteEntropy {
             rule_id: rule.id.clone(),
         });
     }

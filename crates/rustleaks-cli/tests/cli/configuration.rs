@@ -116,6 +116,32 @@ fn config_file_errors_show_position_but_not_file_text() {
     }
 }
 
+#[test]
+fn a_non_finite_entropy_fails_to_load_and_names_the_rule() {
+    let fixture = Fixture::new();
+    let config = "[[rules]]\nid = 'probe'\nregex = 'x'\nentropy = inf\n";
+    fixture.write("inf.toml", config);
+    let result = output(
+        &fixture.0,
+        &["stdin", "--no-banner", "--config", "inf.toml"],
+    );
+    assert_eq!(result.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("could not compile config"), "{stderr}");
+    assert!(
+        stderr.contains("probe: |entropy| must be a finite number"),
+        "{stderr}"
+    );
+    // An inline configuration gives only the error kind.
+    let inline = command(&fixture.0)
+        .args(["stdin", "--no-banner"])
+        .env("GITLEAKS_CONFIG_TOML", config)
+        .output()
+        .unwrap();
+    assert_eq!(inline.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&inline.stderr).contains("validation error"));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_linked_source_local_config_does_not_print_the_linked_file() {

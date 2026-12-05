@@ -14,7 +14,11 @@ the `gitleaks:allow` marker and the target size limit.
   remote. `options` sets `max_decode_depth` (always 0 here),
   `max_target_megabytes`, `redact_percent` and `ignore_allow_marker`.
 - `outcomes-v1.jsonl`: the expected result of each case. `findings` lists
-  every expected finding, with duplicates. `entropy_bits` is the entropy as
+  every expected finding, with duplicates. `error` is `null`, except for
+  `entropy-threshold-nan`, `entropy-threshold-positive-infinity` and
+  `entropy-threshold-negative-infinity`, whose entropy is not a finite number
+  and fails to load in Rustleaks: their `error.class` is `config` and
+  `error.message` is the Rustleaks error text. `entropy_bits` is the entropy as
   the bits of a 32-bit float. `fingerprint_base64` is empty, because a scan
   of one fragment does not set fingerprints.
 - `bootstrap-requests.jsonl` and `bootstrap-outcomes.jsonl`: four more cases
@@ -30,7 +34,8 @@ the `gitleaks:allow` marker and the target size limit.
 
 - `//crates/rustleaks-core:detect_corpus_test` replays `requests-v1.jsonl`
   and the first three bootstrap cases, and checks that
-  `malformed-regex-panic` is a configuration error in Rustleaks.
+  `malformed-regex-panic` and the three non-finite entropy cases are
+  configuration errors in Rustleaks.
 - `//crates/rustleaks-sources:git_scm_test` builds the source link of
   `custom-basic` and compares it with the recorded `link_base64`.
 

@@ -36,7 +36,7 @@
           "description": "Independently scoped source global secret exclusions",
           "regexTarget": "secret",
           "regexes": [
-            "(?:(?i)^true|false|null$)",
+            "(?:(?i)^(?:true|false|null)$)",
             "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)",
             "(?:^\\$(?:\\d+|{\\d+})$)",
             "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)",
@@ -1410,7 +1410,7 @@
     "inherited_global_reachability": "For these six fixed lowercase prefixes, source regex 1 is the only reachable global regex. Regex 2 requires an entire repeated-letter, star or dot value; regexes 3 through 13 require leading $, {, %, @ or /. None of those forms intersects a captured provider token. Consequently inherited legacy cross-alternative flags cannot change this six-rule domain. Native local copies retain independent source scopes explicitly.",
     "kingfisher_revision": "01e7b817376fbf2272be8f162bd32309bf97ee1f",
     "native_secret_regexes": [
-      "(?:(?i)^true|false|null$)",
+      "(?:(?i)^(?:true|false|null)$)",
       "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)",
       "(?:^\\$(?:\\d+|{\\d+})$)",
       "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)",
@@ -11745,7 +11745,7 @@
           "threshold": 3.0
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -11825,7 +11825,7 @@
           "threshold": 4.0
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -11896,7 +11896,7 @@
           "threshold": 3.0
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -11977,7 +11977,7 @@
           "threshold": 3.5
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -12054,7 +12054,7 @@
           "threshold": 3.5
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -12134,7 +12134,7 @@
           "threshold": 3.0
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -12215,7 +12215,7 @@
           "threshold": 3.0
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -12286,7 +12286,7 @@
           "threshold": 4.0
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -12360,7 +12360,7 @@
           "threshold": 3.5
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -12431,7 +12431,7 @@
           "threshold": 3.0
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -12502,7 +12502,7 @@
           "threshold": 3.0
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -12573,7 +12573,7 @@
           "threshold": 3.0
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -12650,7 +12650,7 @@
           "threshold": 4.0
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -12732,7 +12732,7 @@
           "threshold": 3.5
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -12803,7 +12803,7 @@
           "threshold": 3.2
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -12874,7 +12874,7 @@
           "threshold": 3.0
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -12960,7 +12960,7 @@
           "threshold": 2.0
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -26574,7 +26574,7 @@
           "threshold": 3.0
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -26699,7 +26699,7 @@
           "threshold": 3.5
         },
         "regexes": [
-          "(?i)^true|false|null$",
+          "(?i)^(?:true|false|null)$",
           "^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$",
           "^\\$(?:\\d+|{\\d+})$",
           "^\\$(?:[A-Z_]+|[a-z_]+)$",
@@ -26822,6 +26822,7 @@
     "Replace the byte-regex whitespace shorthand with explicit ASCII bytes 09 through 0d and 20.",
     "Select the one nonempty capture explicitly as secretGroup 1.",
     "For rules with a source entropy predicate, retain the reviewed native threshold; arithmetic equivalence with another engine is not asserted. Rules without a local source filter have no entropy setting.",
-    "Inherit unchanged Rustleaks base global allowlists. For MIT-derived rules, source secret-regex and stopword filters match those defaults for this ASCII domain. Apache finite expressions inherit those native exclusions as native policy. Source-path policy remains Rustleaks policy."
+    "Inherit unchanged Rustleaks base global allowlists. For MIT-derived rules, source secret-regex and stopword filters match those defaults for this ASCII domain. Apache finite expressions inherit those native exclusions as native policy. Source-path policy remains Rustleaks policy.",
+    "Group the alternatives of the inherited `true`, `false` and `null` secret exclusion as `(?i)^(?:true|false|null)$`, so it matches only these whole values. The source text `(?i)^true|false|null$`, kept in the source fields, also matched any secret that starts with `true`, contains `false` or ends with `null`."
   ]
 }

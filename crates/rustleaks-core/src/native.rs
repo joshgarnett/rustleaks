@@ -33,7 +33,10 @@ const BUILTIN_RULE_FILES: [&str; 3] = [EXTRA_RULES_V1, PROVIDER_RULES_V1, CONNEC
 ///
 /// The built-in rule text is fixed at compile time, and
 /// `builtin_rules_pass_full_pattern_checks` compiles exactly this
-/// composition with the full pattern check, so this cannot fail at run time.
+/// composition with the full pattern check. The only other failure, the
+/// start of the helper thread for a deeply nested pattern, cannot happen:
+/// `builtin_patterns_never_need_the_compile_thread` checks that no built-in
+/// pattern needs it. So this cannot fail at run time.
 pub(crate) fn compile_builtin_rules() -> CompiledConfig {
     compile_with(&BUILTIN_RULE_FILES, PatternCheck::BuiltIn).expect("built-in rules compile")
 }
@@ -1001,6 +1004,38 @@ mod builtin_pattern_checks {
         let full = compile_with(&BUILTIN_RULE_FILES, PatternCheck::Full)
             .expect("built-in rule files pass the full pattern check");
         assert_eq!(full, compile_builtin_rules());
+    }
+
+    // A pattern with more `(` than the threshold compiles on a helper thread,
+    // whose start can fail at run time. No built-in pattern may need it, so
+    // `compile_builtin_rules` cannot fail. The record counts each pattern as
+    // it is compiled, a Go pattern after its translation: rule regexes and
+    // paths, joined allowlists and predicate matchers, with and without the
+    // full check.
+    #[test]
+    fn builtin_patterns_never_need_the_compile_thread() {
+        use crate::regex::compile_stack_record::{THRESHOLD, measure};
+
+        for check in [PatternCheck::BuiltIn, PatternCheck::Full] {
+            let (patterns, largest) = measure(|| {
+                compile_with(&BUILTIN_RULE_FILES, check).unwrap();
+            });
+            assert!(patterns > 500, "{check:?}: {patterns} patterns");
+            assert!(largest < THRESHOLD, "{check:?}: {largest}");
+        }
+        // The joined global path allowlist is counted. Translation only adds
+        // groups, so its source count is a lower bound.
+        let default: toml::Value = toml::from_str(DEFAULT_CONFIG).unwrap();
+        let paths = default["allowlists"][0]["paths"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|path| path.as_str().unwrap())
+            .collect::<Vec<_>>();
+        let joined = format!("(?:{})", paths.join("|"));
+        let joined_groups = joined.bytes().filter(|byte| *byte == b'(').count();
+        let (_, largest) = measure(|| drop(compile_builtin_rules()));
+        assert!(largest >= joined_groups, "{largest} < {joined_groups}");
     }
 
     // Ten `\pL{1000}` in a row parse, but exceed the PikeVM working-set limit.

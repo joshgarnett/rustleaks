@@ -3123,6 +3123,8 @@ fn filter_findings_with_cancellation(
         return (Vec::new(), Some(ScanTermination::Cancelled));
     };
     let mut include = Vec::with_capacity(findings.len());
+    // The lowest index of the finding that suppresses each generic finding.
+    let mut suppressors = vec![None; findings.len()];
     let mut cancelled = false;
     'findings: for (index, finding) in findings.iter().enumerate() {
         if control.is_cancelled() {
@@ -3144,6 +3146,7 @@ fn filter_findings_with_cancellation(
                 break 'findings;
             }
             if suppresses(finding, &findings[candidate]) {
+                suppressors[index] = Some(candidate);
                 retained = false;
                 break;
             }
@@ -3151,12 +3154,19 @@ fn filter_findings_with_cancellation(
         include.push(retained);
     }
     if cancelled {
-        // Only the decided prefix is returned. A replaced finding whose
-        // keeper is not in it stays, so its secret is still reported. Rules
-        // in overlaps are never generic, so no generic check is skipped.
+        // Only the decided prefix is returned. A finding removed for a
+        // finding that is not in it stays, so its secret is still reported:
+        // a replaced finding whose keeper is outside the prefix, and a
+        // generic finding whose first suppressor is outside it. A bucket
+        // lists candidates in list order, so when the first suppressor is
+        // outside the prefix, no other suppressor is in it. Rules in overlaps
+        // are never generic, so a finding has a keeper or a suppressor, not
+        // both.
         let decided = include.len();
-        for (index, keeper) in replaced.iter().take(decided).enumerate() {
-            if keeper.is_some_and(|keeper| keeper >= decided) {
+        for (index, (keeper, suppressor)) in
+            replaced.iter().zip(&suppressors).take(decided).enumerate()
+        {
+            if keeper.or(*suppressor).is_some_and(|other| other >= decided) {
                 include[index] = true;
             }
         }
@@ -3169,9 +3179,23 @@ fn filter_findings_with_cancellation(
 /// [`GenericSuppression`], suppresses the generic `finding`. The bucket
 /// already holds only non-generic findings with the same start line and
 /// commit.
+///
+/// The secret of `other` must contain the generic secret. When both secrets
+/// have an exact range, the range of `other` must also contain the generic
+/// range, so the same value at another place on the line stays reported.
+/// When only one of them has an exact range, as for a finding in decoded text
+/// beside one in the raw text, the two are at different places and nothing
+/// is suppressed. When neither has one, the byte check alone decides.
 fn suppresses_generic_finding(finding: &Finding, other: &Finding) -> bool {
     finding.rule_id() != other.rule_id()
         && contains_bytes(other.secret().as_bytes(), finding.secret().as_bytes())
+        && match (finding.secret_range().exact(), other.secret_range().exact()) {
+            (Some(generic), Some(specific)) => {
+                specific.start() <= generic.start() && generic.end() <= specific.end()
+            }
+            (None, None) => true,
+            (Some(_), None) | (None, Some(_)) => false,
+        }
 }
 
 /// Pair selection for generic-rule suppression over one immutable finding list.

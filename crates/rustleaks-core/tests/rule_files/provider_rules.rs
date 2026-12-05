@@ -257,12 +257,11 @@ fn inherited_allowlists_and_allow_markers_remain_effective() {
             .len(),
         1
     );
-    for body in [
-        format!("false{}", body(47)),
-        format!("abcdefghijklmnopqrstuvwxyz{}", body(26)),
-    ] {
-        assert!(scan(engine, format!("gsk_{body};").as_bytes()).is_empty());
-    }
+    // The alphabet stopword hides the key; `false` inside it does not.
+    let alphabet = format!("gsk_abcdefghijklmnopqrstuvwxyz{};", body(26));
+    assert!(scan(engine, alphabet.as_bytes()).is_empty());
+    let with_false = format!("gsk_false{};", body(47));
+    assert_eq!(scan(engine, with_false.as_bytes()).len(), 1);
     let marked = format!("{secret}; # rustleaks:allow");
     assert!(scan(engine, marked.as_bytes()).is_empty());
     let options = ScanOptions::builder().honor_allow_markers(false).build();
@@ -747,9 +746,15 @@ fn companion_source_filters_and_multiline_capture_are_preserved() {
         let low_entropy = format!("{prefix}{}{tail}\\\"", "a".repeat(length));
         assert_eq!(scan(isolated(), low_entropy.as_bytes()).len(), 1);
         if prefix.starts_with("sk-ant-") {
-            let rejected = format!("{prefix}false{}{tail}\\\"", body(length - 5));
-            assert_eq!(scan(isolated(), rejected.as_bytes()).len(), 1);
-            assert!(scan(composed(), rejected.as_bytes()).is_empty());
+            // `false` inside the key is not the whole value, so the global
+            // allowlist of the composition does not hide it.
+            let with_false = format!("{prefix}false{}{tail}\\\"", body(length - 5));
+            assert_eq!(scan(isolated(), with_false.as_bytes()).len(), 1);
+            assert!(
+                scan(composed(), with_false.as_bytes())
+                    .iter()
+                    .any(|finding| finding.rule_id().as_bytes() == id.as_bytes())
+            );
             let wrong_tail = format!("{prefix}{}Aa\\\"", body(length));
             assert!(scan(isolated(), wrong_tail.as_bytes()).is_empty());
         }
@@ -1051,8 +1056,14 @@ fn standalone_provider_allowlists_and_long_input_limits_are_preserved() {
         } else {
             format!("{prefix}false{};", body(minimum - 5))
         };
+        // `false` inside the key is not the whole value, so the global
+        // allowlist of the composition does not hide it.
         assert_eq!(scan(isolated(), false_value.as_bytes()).len(), 1);
-        assert!(scan(composed(), false_value.as_bytes()).is_empty());
+        assert!(
+            scan(composed(), false_value.as_bytes())
+                .iter()
+                .any(|finding| finding.rule_id().as_bytes() == id.as_bytes())
+        );
         for global in [false, true] {
             let mut raw: RawConfig = scalar_provider_config();
             let allowlist: RawConfig = toml::from_str(&format!(
@@ -2029,6 +2040,7 @@ fn byte_provider_source_allowlist_scopes_do_not_leak_case_or_expand_whitespace()
             "/USERS/Q7m2Z9v4/file",
             "/BIN/Q7m2Z9v4",
             "{{\u{b}Q7m2}}",
+            "synthetic-FaLsE-tail",
         ] {
             assert_eq!(
                 scan(&engine, preserved.as_bytes()).len(),
@@ -2040,7 +2052,7 @@ fn byte_provider_source_allowlist_scopes_do_not_leak_case_or_expand_whitespace()
             "/Users/Q7m2Z9v4/file",
             "/bin/Q7m2Z9v4",
             "{{\tQ7m2}}",
-            "synthetic-FaLsE-tail",
+            "FaLsE",
             "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
         ] {
             assert!(
@@ -2293,8 +2305,10 @@ fn byte_provider_allowlists_decoding_and_budget_accounting_preserve_native_predi
             )
             .is_empty()
         );
-        let excluded = format!("{prefix}false{};", body(minimum - 5));
-        assert!(scan(native_selected(), excluded.as_bytes()).is_empty());
+        // `false` inside the token is not the whole value, so the token is
+        // reported.
+        let with_false = format!("{prefix}false{};", body(minimum - 5));
+        assert_eq!(scan(native_selected(), with_false.as_bytes()).len(), 1);
         assert_byte_provider_rule_allowlists(id, &input);
         let encoded = base64::engine::general_purpose::STANDARD.encode(input.as_bytes());
         let decoded = native_selected().scan_fragment(
@@ -2541,7 +2555,7 @@ fn widened_betterleaks_rules_keep_source_path_and_secret_filters() {
     assert_eq!(scan_path(&xai, "bun.lock"), 0);
     assert_eq!(scan_path(&slack, "bun.lock"), 1);
     // The rule allowlists hold the pinned source secret predicates. The
-    // default global allowlist has the same `(?i)^true|false|null$` regex and
+    // default global allowlist has the same `(?i)^(?:true|false|null)$` regex and
     // alphabet stopword, so the scans below cannot tell the two apart; the
     // compiled rule data shows that each Betterleaks rule carries its own.
     let config = widened().config();
@@ -2552,7 +2566,7 @@ fn widened_betterleaks_rules_keep_source_path_and_secret_filters() {
             allowlists[0]
                 .regexes()
                 .iter()
-                .any(|regex| regex == "(?:(?i)^true|false|null$)")
+                .any(|regex| regex == "(?:(?i)^(?:true|false|null)$)")
         );
         assert!(
             allowlists[0]
@@ -2567,10 +2581,11 @@ fn widened_betterleaks_rules_keep_source_path_and_secret_filters() {
         );
     }
     assert!(config.rule(SLACK_ACCESS).unwrap().allowlists().is_empty());
-    // `(?i)^true|false|null$` matches `false` anywhere in the secret.
+    // `(?i)^(?:true|false|null)$` matches only these whole values, so a
+    // secret that contains `false` is reported.
     let alibaba_false = format!("LTAIfalse{}", body(12));
     assert_eq!(alibaba_false.len(), 21);
-    assert_widened_none(&format!("key={alibaba_false}\n"));
+    assert_widened(ALIBABA, &alibaba_false, "\n", "");
     assert_widened(ALIBABA, &format!("LTAIfa1se{}", body(12)), "\n", "");
     let stopword = "abcdefghijklmnopqrstuvwxyz";
     assert_widened_none(&format!("key=xai-{}{stopword};", body(44)));
