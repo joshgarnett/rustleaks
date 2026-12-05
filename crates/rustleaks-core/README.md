@@ -53,7 +53,7 @@ covers configuration, sessions, ignore files, baselines and built-in rules.
 
 ## Rules
 
-The crate includes 547 built-in rules, counting helper rules that do not
+The crate includes 548 built-in rules, counting helper rules that do not
 report findings by themselves. `ConfigLoader::load_default` gives all of
 them, the same rules as the `rustleaks` command. [Built-in
 rules](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/built-in-rules.md)

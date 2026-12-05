@@ -11,7 +11,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use rustleaks_core::Engine;
 use rustleaks_core::config::ConfigLoader;
-use rustleaks_core::config::{CONNECTION_RULES_V1, PROVIDER_RULES_V1};
+use rustleaks_core::config::{CONNECTION_RULES_V1, EXTRA_RULES_V1, PROVIDER_RULES_V1};
 use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, ScanOptions};
 use serde_json::Value;
 
@@ -276,6 +276,11 @@ const INTENDED_OVERLAPS: &[(&str, &str, &str)] = &[
         "the session token sample also holds an access key ID",
     ),
     (
+        "rustleaks.curl-auth-user-command",
+        "curl-auth-user",
+        "the default rule reports the later of two curl commands",
+    ),
+    (
         "rustleaks.gitlab-pat-routable-versioned",
         "gitlab-pat",
         "a versioned token starts with a classic token",
@@ -295,7 +300,7 @@ const INTENDED_OVERLAPS: &[(&str, &str, &str)] = &[
 /// Reviewed cases where another rule's finding replaces the owner's finding.
 /// Rustleaks drops a finding of a rule whose ID contains `generic` when a
 /// finding of a non-generic rule starts on the same line and its secret
-/// contains the generic secret.
+/// contains the generic secret at the same place.
 const INTENDED_OVERRIDES: &[(&str, &str)] = &[("generic-api-key", "clojars-api-token")];
 
 /// Reviewed rule pairs `(drop, keep)` that can report the same secret at the
@@ -347,6 +352,8 @@ const INTENDED_REPLACEMENTS: &[(&str, &str)] = &[
     ),
     ("jwt", "rustleaks.temporal-cloud-api-key"),
     ("jwt", "rustleaks.monday-api-token"),
+    // The same curl credential; the default rule keeps its ID.
+    ("rustleaks.curl-auth-user-command", "curl-auth-user"),
     // A password between two host properties belongs to the host-first rule.
     (
         "rustleaks.connection-string.password.password-first",
@@ -497,15 +504,27 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 /// The generic suppression predicate, written from its definition: a
 /// non-generic finding on the same start line whose secret contains the
 /// generic secret and, when both have an exact range, whose range contains
-/// the generic range. A finding with an exact range and one without never
-/// suppress each other.
+/// the generic range. Two findings in decoded text, without an exact range,
+/// need overlapping locations, and a finding with an exact range and one
+/// without never suppress each other.
 fn suppresses(specific: &Finding, generic: &Finding) -> bool {
     let ranges = match (
         generic.secret_range().exact(),
         specific.secret_range().exact(),
     ) {
         (Some(inner), Some(outer)) => outer.start() <= inner.start() && inner.end() <= outer.end(),
-        (None, None) => true,
+        (None, None) => {
+            let decoded = |finding: &Finding| {
+                finding
+                    .tags()
+                    .iter()
+                    .any(|tag| tag.as_bytes().starts_with(b"decoded:"))
+            };
+            let (a, b) = (generic.location(), specific.location());
+            let overlap = (a.start_line(), a.start_column()) <= (b.last_line(), b.last_column())
+                && (b.start_line(), b.start_column()) <= (a.last_line(), a.last_column());
+            !(decoded(generic) && decoded(specific)) || overlap
+        }
         _ => false,
     };
     !is_generic(specific.rule_id().as_bytes())
@@ -524,7 +543,7 @@ fn rule_file_overlaps() -> BTreeSet<(&'static str, &'static str)> {
     static PAIRS: OnceLock<Vec<(String, String)>> = OnceLock::new();
     PAIRS
         .get_or_init(|| {
-            [PROVIDER_RULES_V1, CONNECTION_RULES_V1]
+            [EXTRA_RULES_V1, PROVIDER_RULES_V1, CONNECTION_RULES_V1]
                 .into_iter()
                 .flat_map(|text| {
                     let pack: toml::Value = toml::from_str(text).unwrap();
@@ -811,8 +830,24 @@ fn generic_findings_at_other_places_on_the_line_are_reported() {
     assert_eq!(
         ranges(mixed.as_bytes(), 1),
         [
+            (generic.clone(), FindingRange::Unavailable),
+            (sendbird.clone(), place(&mixed, &hex, 0)),
+        ]
+    );
+
+    // Two encoded values on one line: findings in decoded text have the
+    // location of their own encoded value, so a Sendbird finding in one does
+    // not remove the generic finding in the other. In the second value, the
+    // generic finding for the Sendbird token has the same location and is
+    // removed.
+    let first_blob = STANDARD.encode(format!("password = \"{hex}\""));
+    let second_blob = STANDARD.encode(format!("sendbird_token = \"{hex}\""));
+    let blobs = format!("{first_blob} {second_blob}");
+    assert_eq!(
+        ranges(blobs.as_bytes(), 1),
+        [
             (generic, FindingRange::Unavailable),
-            (sendbird, place(&mixed, &hex, 0)),
+            (sendbird, FindingRange::Unavailable),
         ]
     );
 }

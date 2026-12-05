@@ -4,7 +4,7 @@ This guide is for people who want to know which rules a Rustleaks scan uses.
 
 ## What a scan uses
 
-Rustleaks has 547 built-in rules. The default configuration loads all of
+Rustleaks has 548 built-in rules. The default configuration loads all of
 them; a custom configuration or `--enable-rule` can change the selection.
 See [Configuration](configuration.md). The count includes helper rules
 that other rules depend on. Helpers do not report findings by themselves.
@@ -19,7 +19,7 @@ The built-in rules are:
 | Rules | What they find |
 | --- | --- |
 | Gitleaks-based rules | API keys, tokens and private keys for many services, and generic secrets such as `api_key = "..."` |
-| Rustleaks extra rules | Azure Service Bus and Event Hubs keys, Azure App Configuration secrets, and MongoDB URI passwords |
+| Rustleaks extra rules | Azure Service Bus and Event Hubs keys, Azure App Configuration secrets, MongoDB URI passwords, and the credentials of each curl command |
 | Rustleaks provider rules | API keys and tokens for many more service providers, such as Groq, NVIDIA, Figma, Slack session tokens, Mapbox and Vercel |
 | Rustleaks connection rules | Passwords in database connection strings, JDBC and ODBC URLs, libpq keyword strings, service URIs and Git URLs with credentials |
 
@@ -84,16 +84,18 @@ gets a finding at its own place:
   when its secret holds a mount option such as `id=`. The one for JavaScript
   import statements hides findings only on a line that is one import
   statement. In Gitleaks they hide every finding on such a line.
-- `curl-auth-user` reports each curl command, also when two are on one line.
-  In Gitleaks a match runs to the last `-u` or `--user` of a later command.
-- `azure-ad-client-secret` reports each secret of a list separated by line
-  breaks, and of a list separated by single spaces or commas when each
-  secret starts with a letter, a digit or `_`. It also reports a secret
-  after `;`.
+- `microsoft-teams-webhook` and `jwt-base64` report the whole URL or token as
+  the secret. In Gitleaks the secret is a short part of it. The entropy
+  check and the global stopwords now read the whole value, so a
+  `jwt-base64` placeholder with a low entropy is not reported.
+- `azure-ad-client-secret` reports each secret of a list separated by single
+  spaces, commas or line breaks, and a secret after `;`.
 - `sidekiq-sensitive-url` reports a URL that is followed by a line break, a
   quote or a space.
-- `microsoft-teams-webhook` and `jwt-base64` report the whole URL or token as
-  the secret. In Gitleaks the secret is a short part of it.
+
+`curl-auth-user` is unchanged: when two curl commands are on one line, it
+reports only the credential of the later one. The Rustleaks rule
+`rustleaks.curl-auth-user-command` reports the credential of each command.
 
 ## With a configuration file
 
@@ -160,10 +162,10 @@ drops a finding only when all of these are true:
 - that rule has no `generic` in its ID;
 - its secret contains the generic secret; and
 - both secrets are at the same place: the other secret's bytes in the input
-  cover the generic secret's bytes. For two findings in decoded text, which
-  have no place in the input, the bytes of the secrets decide. A finding in
-  decoded text never drops a finding in the input as written, or the other
-  way round.
+  cover the generic secret's bytes. Two findings in decoded text, which have
+  no exact place in the input, must have overlapping locations, as findings
+  from the same encoded value have. A finding in decoded text never drops a
+  finding in the input as written, or the other way round.
 
 So the same value at another place on the line, such as a password that
 repeats a token, keeps its `generic-api-key` finding.
@@ -191,6 +193,7 @@ only one finding is reported:
 | `rustleaks.temporal-cloud-api-key` | `jwt` | A Temporal Cloud key is a JWT |
 | `rustleaks.monday-api-token` | `jwt` | A Monday token is a JWT |
 | `rustleaks.connection-string.password.double-quoted`, `single-quoted`, `odbc-braced` or `unquoted` | `rustleaks.connection-string.password.password-first` | A password between two host properties belongs to the connection before it |
+| `curl-auth-user` | `rustleaks.curl-auth-user-command` | Same curl credential |
 
 The secret is always reported. A rule that is not reported for one secret
 still reports every secret that the other rule does not, for example a

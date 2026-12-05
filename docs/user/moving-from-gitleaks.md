@@ -162,10 +162,10 @@ reasons for a difference:
   configuration](https://github.com/gitleaks/gitleaks/blob/b58d3f102cf3a2c84cb7f923d05c25c9b1aed84b/config/gitleaks.toml)
   as your configuration.
 - **Changed Gitleaks-based rules.** Rustleaks has changed some rules and
-  allowlists that came from Gitleaks so that they report secrets that
-  Gitleaks misses, such as two curl commands on one line, or report the
-  whole secret instead of a part of it. See [Gitleaks-based
-  rules](built-in-rules.md#gitleaks-based-rules).
+  allowlists that came from Gitleaks. They report secrets that Gitleaks
+  misses, such as the second of two Azure client secrets separated by a
+  space, or report the whole secret instead of a part of it. See
+  [Gitleaks-based rules](built-in-rules.md#gitleaks-based-rules).
 - **Generic findings next to other findings.** Gitleaks drops a finding of a
   rule with `generic` in its ID when another rule's secret on the same line
   contains the generic secret, also when the generic secret is at another

@@ -257,15 +257,16 @@ regex = '''bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t'''
 entropy = 3
 keywords = ["bedrock-api-key-"]
 
-# Rustleaks: a secret that starts with a letter, digit or `_` can also start
-# at an ASCII word boundary, `;` is a delimiter before the secret, and `^` and
-# `$` match at line ends. A delimiter that one match consumes then does not
-# hide the next secret, as in a list of secrets separated by single spaces or
-# line breaks.
+# Rustleaks: `;` is a delimiter before the secret, `^` and `$` match at line
+# ends, and a secret can also start where no delimiter is left: at an ASCII
+# word boundary when it starts with a letter, digit or `_`, and at a position
+# that is not a word boundary when it starts with `~` or `.`. A delimiter that
+# one match consumes then does not hide the next secret, as in a list of
+# secrets separated by single spaces, commas or line breaks.
 [[rules]]
 id = "azure-ad-client-secret"
 description = "Azure AD Client Secret"
-regex = '''(?m)(?:(?:^|[\\'"\x60\s>=:(,);])([a-zA-Z0-9_~.]{3}\dQ~[a-zA-Z0-9_~.-]{31,34})|\b([a-zA-Z0-9_][a-zA-Z0-9_~.]{2}\dQ~[a-zA-Z0-9_~.-]{31,34}))(?:$|[\\'"\x60\s<),])'''
+regex = '''(?m)(?:(?:^|[\\'"\x60\s>=:(,);])([a-zA-Z0-9_~.]{3}\dQ~[a-zA-Z0-9_~.-]{31,34})|\b([a-zA-Z0-9_][a-zA-Z0-9_~.]{2}\dQ~[a-zA-Z0-9_~.-]{31,34})|\B([~.][a-zA-Z0-9_~.]{2}\dQ~[a-zA-Z0-9_~.-]{31,34}))(?:$|[\\'"\x60\s<),])'''
 entropy = 3
 keywords = ["q~"]
 
@@ -391,16 +392,10 @@ regex = '''\bcurl\b(?:.*?|.*?(?:[\r\n]{1,2}.*?){1,5})[ \t\n\r](?:-H|--header)(?:
 entropy = 2.75
 keywords = ["curl"]
 
-# Rustleaks: the text between `curl` and `-u` or `--user` cannot hold the
-# word `curl`, so each curl command gives its own finding. Each `.*` of the
-# Gitleaks rule is written as a run of characters that does not start the
-# word `curl`: a `c` must follow a word character, or must not be followed by
-# `url` and the end of the word. With `.*`, a match ran to the last `-u` of a
-# later command and hid the earlier one.
 [[rules]]
 id = "curl-auth-user"
 description = "Discovered a potential basic authorization token provided in a curl command, which could compromise the curl accessed resource."
-regex = '''\bcurl\b(?:(?:[^c\n]|\Bc|\bc(?:\b|[^u\n]|u(?:\b|[^r\n]|r(?:\b|[^l\n]|l\w))))*|(?:[^c\n]|\Bc|\bc(?:\b|[^u\n]|u(?:\b|[^r\n]|r(?:\b|[^l\n]|l\w))))*(?:[\r\n]{1,2}(?:[^c\n]|\Bc|\bc(?:\b|[^u\n]|u(?:\b|[^r\n]|r(?:\b|[^l\n]|l\w))))*){1,5})[ \t\n\r](?:-u|--user)(?:=|[ \t]{0,5})("(:[^"]{3,}|[^:"]{3,}:|[^:"]{3,}:[^"]{3,})"|'([^:']{3,}:[^']{3,})'|((?:"[^"]{3,}"|'[^']{3,}'|[\w$@.-]+):(?:"[^"]{3,}"|'[^']{3,}'|[\w${}@.-]+)))(?:\s|\z)'''
+regex = '''\bcurl\b(?:.*|.*(?:[\r\n]{1,2}.*){1,5})[ \t\n\r](?:-u|--user)(?:=|[ \t]{0,5})("(:[^"]{3,}|[^:"]{3,}:|[^:"]{3,}:[^"]{3,})"|'([^:']{3,}:[^']{3,})'|((?:"[^"]{3,}"|'[^']{3,}'|[\w$@.-]+):(?:"[^"]{3,}"|'[^']{3,}'|[\w${}@.-]+)))(?:\s|\z)'''
 entropy = 2
 keywords = ["curl"]
 [[rules.allowlists]]

@@ -1550,14 +1550,26 @@ fn reference_is_generic(finding: &Finding) -> bool {
 /// definition: another non-generic rule on the same start line and commit
 /// whose secret contains the generic secret, and whose exact secret range
 /// contains the generic one. Two findings without an exact range compare
-/// bytes only, and one with an exact range never suppresses or is
+/// bytes only, unless both are in decoded text, which also needs
+/// overlapping locations. One with an exact range never suppresses or is
 /// suppressed by one without.
 fn reference_suppresses(finding: &Finding, other: &Finding) -> bool {
+    let decoded = |finding: &Finding| {
+        finding
+            .tags()
+            .iter()
+            .any(|tag| tag.as_bytes().starts_with(b"decoded:"))
+    };
     let ranges = match (finding.secret_range(), other.secret_range()) {
         (FindingRange::Exact(generic), FindingRange::Exact(specific)) => {
             specific.start() <= generic.start() && generic.end() <= specific.end()
         }
-        (FindingRange::Unavailable, FindingRange::Unavailable) => true,
+        (FindingRange::Unavailable, FindingRange::Unavailable) => {
+            let (a, b) = (finding.location(), other.location());
+            let overlap = (a.start_line(), a.start_column()) <= (b.last_line(), b.last_column())
+                && (b.start_line(), b.start_column()) <= (a.last_line(), a.last_column());
+            !(decoded(finding) && decoded(other)) || overlap
+        }
         _ => false,
     };
     finding.location().start_line() == other.location().start_line()
@@ -1663,7 +1675,26 @@ fn generic_filter_prototypes() -> Vec<Finding> {
         filter_probe_at(b"generic-at", 1, b"c", b"ab", 11),
         filter_probe_at(b"specific-around", 1, b"c", b"xaby", 10),
         filter_probe_at(b"specific-elsewhere", 1, b"c", b"xaby", 20),
+        // Findings in decoded text: one encoded value at columns 5 to 9 and
+        // another at columns 20 to 24.
+        decoded_probe(b"generic-decoded", b"ab", 5),
+        decoded_probe(b"specific-decoded", b"xaby", 5),
+        decoded_probe(b"specific-other-value", b"xaby", 20),
     ]
+}
+
+/// A probe found in decoded text, with the location of an encoded value
+/// that starts at column `column` of line 1.
+fn decoded_probe(rule_id: &[u8], secret: &[u8], column: usize) -> Finding {
+    Finding::builder()
+        .rule_id(rule_id)
+        .location(Location::new(1, 1, column, column + 4).unwrap())
+        .commit(b"c")
+        .match_text(secret)
+        .secret(secret)
+        .tags(["decoded:base64", "decode-depth:1"])
+        .build()
+        .unwrap()
 }
 
 fn assert_generic_filters_match_reference(findings: &[Finding]) {
@@ -2010,6 +2041,22 @@ fn generic_suppression_compares_exact_ranges() {
         // places, in either role.
         (vec![generic_at(12), specific()], both),
         (vec![generic(), specific_at(10)], both),
+        // Two findings in decoded text: from the same encoded value, and
+        // from two values on one line.
+        (
+            vec![
+                decoded_probe(b"generic-a", b"abc", 5),
+                decoded_probe(b"specific", b"xxabcxx", 5),
+            ],
+            &[b"specific".as_slice()][..],
+        ),
+        (
+            vec![
+                decoded_probe(b"generic-a", b"abc", 5),
+                decoded_probe(b"specific", b"xxabcxx", 20),
+            ],
+            both,
+        ),
     ] {
         // A signal that never cancels takes the polling path.
         let never = || false;

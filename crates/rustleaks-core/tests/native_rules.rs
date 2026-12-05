@@ -8,7 +8,7 @@ use rustleaks_core::{Engine, ScanControl};
 #[allow(dead_code, reason = "`positives` serves the all-rules precedence test")]
 #[path = "support/extra_rule_cases.rs"]
 mod extra_rule_cases;
-use extra_rule_cases::{KEY, MONGODB_URIS, azure_fields};
+use extra_rule_cases::{KEY, MONGODB_URIS, azure_fields, curl_commands};
 
 const PACK: &str = rustleaks_core::config::EXTRA_RULES_V1;
 
@@ -286,4 +286,99 @@ fn the_default_rules_alone_miss_what_the_extra_rules_find() {
         findings[0].rule_id().as_bytes(),
         b"rustleaks.mongodb-password"
     );
+}
+
+const CURL_GITLEAKS: &str = "curl-auth-user";
+const CURL_COMMAND: &str = "rustleaks.curl-auth-user-command";
+
+/// The rule IDs and exact secret ranges of the findings of `curl-auth-user`
+/// and the command rule, which are selected together so that their overlap
+/// applies.
+fn curl_findings(input: &str, depth: usize) -> Vec<(String, FindingRange)> {
+    let config = ConfigLoader::new()
+        .load_default()
+        .unwrap()
+        .select_rules([CURL_GITLEAKS, CURL_COMMAND])
+        .unwrap();
+    let outcome = Engine::builder(config).build().unwrap().scan_fragment(
+        &Fragment::new(input.as_bytes()),
+        &ScanOptions::builder().max_decode_depth(depth).build(),
+    );
+    assert!(outcome.is_complete());
+    outcome
+        .findings()
+        .iter()
+        .map(|finding| {
+            (
+                String::from_utf8(finding.rule_id().as_bytes().to_vec()).unwrap(),
+                finding.secret_range(),
+            )
+        })
+        .collect()
+}
+
+/// The exact range of the first place of `value` in `input`.
+fn place(input: &str, value: &str) -> FindingRange {
+    let start = input.find(value).unwrap();
+    FindingRange::Exact(ByteRange::new(start, start + value.len()).unwrap())
+}
+
+#[test]
+fn curl_command_rule_reports_each_command_once() {
+    let (two, first, second) = curl_commands();
+    // The default rule's match runs from the first command to the last
+    // `-u`, so the command rule reports the first credential.
+    assert_eq!(
+        curl_findings(&two, 0),
+        [
+            (CURL_GITLEAKS.to_owned(), place(&two, &second)),
+            (CURL_COMMAND.to_owned(), place(&two, &first)),
+        ]
+    );
+    // On two lines the default rule reports both; the overlap drops the
+    // command rule's findings at the same bytes.
+    let lines = format!("curl -u {first} https://a.invalid\ncurl --user {second}\n");
+    assert_eq!(
+        curl_findings(&lines, 0),
+        [
+            (CURL_GITLEAKS.to_owned(), place(&lines, &first)),
+            (CURL_GITLEAKS.to_owned(), place(&lines, &second)),
+        ]
+    );
+    // `curl` inside a longer word does not start a command, and within one
+    // command both rules report the last `-u`.
+    for input in [
+        format!("curl -A libcurl/8 -u {first} https://a.invalid\n"),
+        format!("curl -u {second} -u {first} https://a.invalid\n"),
+    ] {
+        assert_eq!(
+            curl_findings(&input, 0),
+            [(CURL_GITLEAKS.to_owned(), place(&input, &first))]
+        );
+    }
+    // The word `curl` inside an earlier credential ends the command rule's
+    // match there; the default rule still reports the last `-u`.
+    let inner = ["admin", ":curl"].concat();
+    let word = format!("curl -u {inner} -u {first} https://a.invalid\n");
+    assert_eq!(
+        curl_findings(&word, 0),
+        [
+            (CURL_GITLEAKS.to_owned(), place(&word, &first)),
+            (CURL_COMMAND.to_owned(), place(&word, &inner)),
+        ]
+    );
+    // In decoded text no finding has an exact range, so the overlap does not
+    // apply and both rules report the credential.
+    use base64::Engine as _;
+    let encoded = base64::engine::general_purpose::STANDARD
+        .encode(format!("curl -u {first} https://a.invalid"));
+    assert_eq!(
+        curl_findings(&encoded, 1),
+        [
+            (CURL_GITLEAKS.to_owned(), FindingRange::Unavailable),
+            (CURL_COMMAND.to_owned(), FindingRange::Unavailable),
+        ]
+    );
+    // Near miss: `-u` without a curl command.
+    assert!(curl_findings(&format!("wget -u {first} https://a.invalid\n"), 0).is_empty());
 }

@@ -4,14 +4,28 @@
 
 - Scans can report more findings, so that each secret occurrence has a
   finding with its exact range. A baseline or ignore file does not cover
-  the new findings. No finding is lost; Default rule changes below lists
-  the rule changes.
+  the new findings. Default rule changes below lists the rule changes.
+- Findings of `jwt-base64` and `microsoft-teams-webhook` change: their
+  secret is now the whole token or URL, so their `Secret`, `Entropy` and
+  secret range change, while their match, lines and columns stay the same.
+  A baseline made with an earlier version no longer matches these findings,
+  so make the baseline again. Ignore file entries keep working, because a
+  fingerprint holds the file, rule and line, not the secret.
+- Some findings of these two rules are no longer reported. The entropy
+  check and the global stopwords now apply to the whole token or URL, not
+  to a short part of it. So a `jwt-base64` placeholder whose whole token
+  has an entropy of about 2 or less, such as a valid prefix followed by one
+  repeated character, is no longer reported. Neither is a Teams webhook URL
+  that holds the global stopword `abcdefghijklmnopqrstuvwxyz`. Other
+  findings are not lost.
 - A `generic-api-key` finding (or one of another rule with `generic` in its
   ID) is now dropped only when another rule's secret covers the same bytes.
   Before, it was dropped when another secret on the same line held the same
   text anywhere, so a password that repeated a token on the same line had
   no finding. A generic finding in decoded text and a finding in the input
-  as written no longer drop each other.
+  as written no longer drop each other. Two findings in decoded text drop
+  each other only when their locations overlap, as for findings from the
+  same encoded value.
 - When a scan is cancelled while findings are filtered, a generic finding
   whose dropping finding is not returned stays in the partial result.
 - A rule `entropy` that is not a finite number, such as `inf`, `-inf`,
@@ -35,14 +49,20 @@
   `dst=`, `destination=`, `required=`, `mode=` or `env=`. The line allowlist
   for `import { ... } from "..."` needs the whole line to be the import
   statement. They used to hide every finding on such a line.
-- `curl-auth-user`: the text between `curl` and `-u` or `--user` cannot
-  hold another `curl` word, so each curl command is reported. It used to
-  report only the last of two commands on one line or on nearby lines.
-- `azure-ad-client-secret`: a secret that starts with a letter, digit or `_`
-  can start at a word boundary, `;` can come before the secret, and `^` and
-  `$` match at line ends. Each secret of a list separated by line breaks,
-  or by single spaces or commas when the secrets start with a letter, digit
-  or `_`, is reported; every second one was missed.
+- New rule `rustleaks.curl-auth-user-command` in `rustleaks-extra-v1`. It
+  is `curl-auth-user` with one change: the text between `curl` and `-u` or
+  `--user` cannot hold the word `curl`, so each curl command gives a
+  finding. `curl-auth-user` is unchanged and reports only the credential of
+  the later command when two are on one line. A reviewed overlap drops the
+  new rule's finding when `curl-auth-user` reports the same credential at
+  the same bytes. In decoded text both rules can report the same
+  credential.
+- `azure-ad-client-secret`: `;` can come before the secret, and `^` and `$`
+  match at line ends. A secret can also start where a previous match used
+  the delimiter: at a word boundary when it starts with a letter, digit or
+  `_`, and after another non-word byte when it starts with `~` or `.`. Each
+  secret of a list separated by single spaces, commas or line breaks is
+  reported; every second one was missed.
 - `sidekiq-sensitive-url`: the host can end at any byte that cannot
   continue a host name, also a line break, a quote or a space. A URL at the
   end of a line was missed.
@@ -55,8 +75,9 @@
   reviewed overlaps with `rustleaks.connection-string.password.double-quoted`,
   `single-quoted`, `odbc-braced` and `unquoted`. The password-first finding
   is dropped only when one of them reports the same password at the same
-  bytes. In `Password=<one>;Server=db1; Password=<two>;Server=db2;` the
-  first password is now reported too.
+  bytes. When a line holds two connection strings that each start with the
+  password, the first password is now reported too. In decoded text both
+  rules can report the same password.
 
 ## [0.3.1] - 2026-12-02
 

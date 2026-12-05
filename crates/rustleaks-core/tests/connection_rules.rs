@@ -959,9 +959,12 @@ fn database_uri_retains_all_source_rejection_families_without_confidence_suppres
     }
     // The `true`, `false` and `null` predicate matches only these whole
     // values.
-    for secret in ["TrUeSuffix", "prefixFALSEsuffix", "prefixNULL"] {
-        let input = format!("postgres://app:{secret}@db.invalid/");
-        assert_eq!(scan(isolated(), input.as_bytes()).len(), 1, "{secret:?}");
+    for (index, value) in ["TrUeSuffix", "prefixFALSEsuffix", "prefixNULL"]
+        .into_iter()
+        .enumerate()
+    {
+        let input = format!("postgres://app:{value}@db.invalid/");
+        assert_eq!(scan(isolated(), input.as_bytes()).len(), 1, "value {index}");
     }
     for host in [
         "example",
@@ -2355,6 +2358,42 @@ fn password_first_leaves_host_first_passwords_to_the_host_first_rules() {
             "{input:?}"
         );
     }
+}
+
+#[test]
+fn password_first_reports_a_password_that_no_host_first_rule_reports() {
+    // More than 200 bytes between the first host property and the password
+    // is more than the host-first middle segment allows, so only the
+    // password-first rule reports the password.
+    let password = ["Winter", "2026"].concat();
+    let before = format!("Server=a;A={};Pwd=", "x".repeat(250));
+    let input = format!("{before}{password};Host=b;");
+    assert_eq!(
+        outcomes(all_rules(), &input, &ScanOptions::default()),
+        vec![exact(PASSWORD_FIRST, &password, before.len())]
+    );
+    // In decoded text the overlap does not apply, so a password between two
+    // host properties gets both findings.
+    let encoded = format!("Server=a;Pwd={password};Host=b;")
+        .bytes()
+        .map(|byte| format!("%{byte:02X}"))
+        .collect::<String>();
+    let mut rules = outcomes(
+        all_rules(),
+        &encoded,
+        &ScanOptions::builder().max_decode_depth(1).build(),
+    )
+    .into_iter()
+    .map(|(rule, _, range)| (rule, range))
+    .collect::<Vec<_>>();
+    rules.sort();
+    assert_eq!(
+        rules,
+        [
+            (PASSWORD_FIRST.to_owned(), None),
+            (format!("{PREFIX}unquoted"), None),
+        ]
+    );
 }
 
 #[test]

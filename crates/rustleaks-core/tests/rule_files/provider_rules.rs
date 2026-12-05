@@ -41,6 +41,20 @@ fn composed() -> &'static Engine {
     ENGINE.get_or_init(|| rule_file_engine(&[PROVIDER_RULES_V1]))
 }
 
+/// The rule ID and exact secret range of each finding of `engine` on
+/// `input`, in report order.
+fn rule_ranges(engine: &Engine, input: &str) -> Vec<(String, FindingRange)> {
+    scan(engine, input.as_bytes())
+        .iter()
+        .map(|finding| {
+            (
+                String::from_utf8(finding.rule_id().as_bytes().to_vec()).unwrap(),
+                finding.secret_range(),
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn synthetic_positives_have_independent_exact_spans_and_locations() {
     for (id, prefix, length) in CASES {
@@ -750,10 +764,10 @@ fn companion_source_filters_and_multiline_capture_are_preserved() {
             // allowlist of the composition does not hide it.
             let with_false = format!("{prefix}false{}{tail}\\\"", body(length - 5));
             assert_eq!(scan(isolated(), with_false.as_bytes()).len(), 1);
-            assert!(
-                scan(composed(), with_false.as_bytes())
-                    .iter()
-                    .any(|finding| finding.rule_id().as_bytes() == id.as_bytes())
+            // The key ends before the escaped quote.
+            assert_eq!(
+                rule_ranges(composed(), &with_false),
+                [(id.to_owned(), range(0, with_false.len() - 2))]
             );
             let wrong_tail = format!("{prefix}{}Aa\\\"", body(length));
             assert!(scan(isolated(), wrong_tail.as_bytes()).is_empty());
@@ -1059,10 +1073,10 @@ fn standalone_provider_allowlists_and_long_input_limits_are_preserved() {
         // `false` inside the key is not the whole value, so the global
         // allowlist of the composition does not hide it.
         assert_eq!(scan(isolated(), false_value.as_bytes()).len(), 1);
-        assert!(
-            scan(composed(), false_value.as_bytes())
-                .iter()
-                .any(|finding| finding.rule_id().as_bytes() == id.as_bytes())
+        // The key ends before the `;`.
+        assert_eq!(
+            rule_ranges(composed(), &false_value),
+            [(id.to_owned(), range(0, false_value.len() - 1))]
         );
         for global in [false, true] {
             let mut raw: RawConfig = scalar_provider_config();

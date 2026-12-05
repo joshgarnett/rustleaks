@@ -1420,7 +1420,7 @@ fn remove_detected_secrets(value: &mut ByteText, secrets: &[Vec<u8>]) {
 
 /// Whether `tags` hold a `decoded:` tag, which the engine gives a finding
 /// in decoded text.
-fn has_decoded_tag(tags: &[ByteText]) -> bool {
+pub(crate) fn has_decoded_tag(tags: &[ByteText]) -> bool {
     tags.iter()
         .any(|tag| tag.as_bytes().starts_with(b"decoded:"))
 }

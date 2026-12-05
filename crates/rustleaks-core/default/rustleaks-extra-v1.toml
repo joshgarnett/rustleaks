@@ -27,3 +27,31 @@ keywords = ['mongodb']
 description = "Conventional percent-encoded password template values"
 regexTarget = "secret"
 regexes = ['(?i)^(?:%3c(?:password|your_password)%3e|%24%7bpassword%7d|%7b%7bpassword%7d%7d)$']
+
+# The `curl-auth-user` rule of gitleaks.toml, with each `.*` written as a run
+# of characters that does not start the word `curl`: a `c` must follow a word
+# character, or must not be followed by `url` and the end of the word. So one
+# match covers one curl command, and each command gives a finding. The
+# Gitleaks-based rule reports the last `-u` of the first command when its
+# match runs into a later command; the overlap below drops this rule's
+# finding when both report the same credential at the same bytes.
+[[rules]]
+id = "rustleaks.curl-auth-user-command"
+description = "Basic authorization credentials of one curl command"
+regex = '''\bcurl\b(?:(?:[^c\n]|\Bc|\bc(?:\b|[^u\n]|u(?:\b|[^r\n]|r(?:\b|[^l\n]|l\w))))*|(?:[^c\n]|\Bc|\bc(?:\b|[^u\n]|u(?:\b|[^r\n]|r(?:\b|[^l\n]|l\w))))*(?:[\r\n]{1,2}(?:[^c\n]|\Bc|\bc(?:\b|[^u\n]|u(?:\b|[^r\n]|r(?:\b|[^l\n]|l\w))))*){1,5})[ \t\n\r](?:-u|--user)(?:=|[ \t]{0,5})("(:[^"]{3,}|[^:"]{3,}:|[^:"]{3,}:[^"]{3,})"|'([^:']{3,}:[^']{3,})'|((?:"[^"]{3,}"|'[^']{3,}'|[\w$@.-]+):(?:"[^"]{3,}"|'[^']{3,}'|[\w${}@.-]+)))(?:\s|\z)'''
+entropy = 2
+keywords = ["curl"]
+[[rules.allowlists]]
+regexes = [
+    '''[^:]+:(?:change(?:it|me)|pass(?:word)?|pwd|test|token|\*+|x+)''',
+    '''['"]?<[^>]+>['"]?:['"]?<[^>]+>|<[^:]+:[^>]+>['"]?''',
+    '''[^:]+:\[[^]]+]''',
+    '''['"]?[^:]+['"]?:['"]?\$(?:\d|\w+|\{(?:\d|\w+)})['"]?''',
+    '''\$\([^)]+\):\$\([^)]+\)''',
+    '''['"]?\$?{{[^}]+}}['"]?:['"]?\$?{{[^}]+}}['"]?''',
+]
+
+[[overlaps]]
+description = "The same credential; the Gitleaks-based rule keeps its ID"
+keep = "curl-auth-user"
+drop = "rustleaks.curl-auth-user-command"

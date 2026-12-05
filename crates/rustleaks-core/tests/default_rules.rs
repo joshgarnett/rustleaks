@@ -665,12 +665,15 @@ fn an_import_statement_hides_its_names_only_when_it_is_the_whole_line() {
         generic_secrets(&format!("const {{ apiKey, {name} }} = config\n")),
         BTreeSet::from([name.clone()])
     );
-    for line in [
+    for (index, line) in [
         format!("import {{ apiKey, {name} }} from \"./config\"\n"),
         format!("  import {{ apiKey, {name} }} from './config';\n"),
         format!("x\nimport {{ apiKey, {name} }} from \"./config\";\r\n"),
-    ] {
-        assert!(generic_secrets(&line).is_empty(), "{line:?}");
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(generic_secrets(&line).is_empty(), "import line {index}");
     }
     // Another statement on the same line is reported, and so is the import
     // statement before it.

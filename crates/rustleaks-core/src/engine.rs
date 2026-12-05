@@ -20,7 +20,7 @@ use crate::decoder::{
 use crate::go_unicode::{chars as go_chars, lowercase_bytes as go_lowercase_bytes, lowercase_into};
 use crate::model::{
     ByteRange, ByteText, Finding, FindingBuilder, FindingRange, Fragment, Location,
-    RequiredFinding, ScanOptions,
+    RequiredFinding, ScanOptions, has_decoded_tag,
 };
 use crate::native::{NativeKeyword, NativeRelation, NativeRequired};
 use crate::regex::{
@@ -3185,7 +3185,11 @@ fn filter_findings_with_cancellation(
 /// range, so the same value at another place on the line stays reported.
 /// When only one of them has an exact range, as for a finding in decoded text
 /// beside one in the raw text, the two are at different places and nothing
-/// is suppressed. When neither has one, the byte check alone decides.
+/// is suppressed. When neither has one, the byte check decides, and two
+/// findings in decoded text must also have overlapping locations. The
+/// location of a finding in decoded text covers the encoded text that holds
+/// it, so findings from two encoded values on one line do not suppress each
+/// other.
 fn suppresses_generic_finding(finding: &Finding, other: &Finding) -> bool {
     finding.rule_id() != other.rule_id()
         && contains_bytes(other.secret().as_bytes(), finding.secret().as_bytes())
@@ -3193,9 +3197,19 @@ fn suppresses_generic_finding(finding: &Finding, other: &Finding) -> bool {
             (Some(generic), Some(specific)) => {
                 specific.start() <= generic.start() && generic.end() <= specific.end()
             }
-            (None, None) => true,
+            (None, None) => {
+                !(has_decoded_tag(finding.tags()) && has_decoded_tag(other.tags()))
+                    || locations_overlap(finding.location(), other.location())
+            }
             (Some(_), None) | (None, Some(_)) => false,
         }
+}
+
+/// Whether two locations share a byte: each starts at or before the last
+/// byte of the other.
+fn locations_overlap(left: Location, right: Location) -> bool {
+    (left.start_line(), left.start_column()) <= (right.last_line(), right.last_column())
+        && (right.start_line(), right.start_column()) <= (left.last_line(), left.last_column())
 }
 
 /// Pair selection for generic-rule suppression over one immutable finding list.

@@ -99,6 +99,14 @@ bdce80ddb61a647dbae5cd752f0812672d24cf59:crates/xtask/src/main.rs:generic-api-ke
 90ac22e54c9591446b09973879a503ac337e35c7:crates/xtask/src/main.rs:generic-api-key:674
 c2744796b6d04b1927f6c83009629a2357542775:crates/rustleaks-core/tests/connection_rules.rs:generic-api-key:1459
 42bb1aa203eaec28fd07d4c94ac2dedbff2d8437:crates/rustleaks-core/tests/connection_rules.rs:generic-api-key:1453
+# Synthetic tokens that hold `false`, which the true/false/null allowlist hid
+# before it matched only whole values. The tree now splits them with `\&`.
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/additional_coverage.rs:rustleaks.devcycle-server-sdk-key:487
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/additional_coverage.rs:rustleaks.endorlabs-api-key:494
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/additional_coverage.rs:rustleaks.endorlabs-api-secret:495
+# A `<two>` placeholder password in a changelog example of a pull request
+# commit; the changelog no longer holds the example.
+6105dcad4d3e89be648bbe3c04d80f78972fd809:CHANGELOG.md:rustleaks.connection-string.password.unquoted:57
 
 # Commit-qualified synthetic values and benchmark commit identifiers in
 # files and lines that are no longer in the tree.

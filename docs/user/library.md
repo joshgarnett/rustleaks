@@ -340,7 +340,10 @@ check these points:
 
 The engine removes some findings that another finding repeats. A
 `generic-api-key` finding with an exact range is removed only when another
-rule's finding on the same line has an exact secret range that covers it.
+rule's finding on the same line has an exact secret range that covers it. A
+finding in decoded text is removed only by another finding in decoded text
+whose location overlaps its own, as for a finding from the same encoded
+value.
 A finding that a [reviewed pair of rules](built-in-rules.md#findings-from-two-rules)
 removes has the same range as the finding that is kept. So the exact ranges
 of the reported findings also cover the removed findings.

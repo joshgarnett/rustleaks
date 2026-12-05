@@ -631,6 +631,44 @@ fn at(input: &str, secret: &str, nth: usize, match_start: usize, match_end: usiz
     (secret.to_owned(), start, match_start, match_end)
 }
 
+/// Shannon entropy of ASCII text as a finding reports it: symbol counts
+/// over the length, in binary64, then converted to binary32.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "short test inputs; findings report binary32"
+)]
+fn reported_entropy(text: &str) -> f32 {
+    let mut counts = BTreeMap::<u8, usize>::new();
+    for byte in text.bytes() {
+        *counts.entry(byte).or_default() += 1;
+    }
+    let length = text.len() as f64;
+    counts
+        .into_values()
+        .map(|count| {
+            let frequency = count as f64 / length;
+            -frequency * frequency.log2()
+        })
+        .sum::<f64>() as f32
+}
+
+/// Checks the secret, match and entropy of the one finding of `rule` on
+/// `input`. A baseline compares these fields, so a baseline made before
+/// the secret became the whole match does not cover the finding.
+fn assert_whole_match_finding(rule: &str, input: &str, value: &str) {
+    let findings = scan(&single_rule(rule), input.as_bytes(), 0);
+    assert_eq!(findings.len(), 1, "{rule}");
+    let finding = &findings[0];
+    assert_eq!(finding.secret().as_bytes(), value.as_bytes(), "{rule}");
+    assert_eq!(finding.match_text().as_bytes(), value.as_bytes(), "{rule}");
+    assert_eq!(
+        finding.entropy().to_bits(),
+        reported_entropy(value).to_bits(),
+        "{rule}"
+    );
+}
+
 #[test]
 fn microsoft_teams_webhook_reports_the_whole_url() {
     const RULE: &str = "microsoft-teams-webhook";
@@ -648,6 +686,7 @@ fn microsoft_teams_webhook_reports_the_whole_url() {
     .concat();
     let input = format!("url: {url}\n");
     assert_eq!(spans(RULE, &input), [at(&input, &url, 0, 5, 5 + url.len())]);
+    assert_whole_match_finding(RULE, &input, &url);
     // Two groups of four in the first ID instead of three.
     let short = url.replacen("-q7m2-", "-", 1);
     assert_ne!(short, url);
@@ -664,6 +703,11 @@ fn jwt_base64_reports_the_whole_token() {
         spans(RULE, &input),
         [at(&input, &token, 0, 7, 7 + token.len())]
     );
+    assert_whole_match_finding(RULE, &input, &token);
+    // The entropy check of 2 reads the whole token, so a placeholder body of
+    // one repeated byte is not reported.
+    let placeholder = format!("ZXlKaGJHY2lPaU{}", "A".repeat(48));
+    assert!(spans(RULE, &format!("token: {placeholder}\n")).is_empty());
     // 39 body bytes are too few, and an unknown header key does not match.
     // A line break is a body byte, so the quotes end these tokens.
     let short = &token[..token.len() - 9];
@@ -673,76 +717,24 @@ fn jwt_base64_reports_the_whole_token() {
 }
 
 #[test]
-fn curl_auth_user_reports_each_curl_command() {
-    const RULE: &str = "curl-auth-user";
-    let first = format!("alice:{}", body("Q7m2Z9v4L1c8", 12));
-    let second = format!("bob:{}", body("R5s0N6b3X2k4", 12));
-    // Two commands on one line.
-    let line = format!("curl -u {first} https://a.corp && curl -u {second} https://b.corp\n");
-    let second_curl = line.rfind("curl").unwrap();
-    assert_eq!(
-        spans(RULE, &line),
-        [
-            at(&line, &first, 0, 0, 8 + first.len() + 1),
-            at(
-                &line,
-                &second,
-                0,
-                second_curl,
-                second_curl + 8 + second.len() + 1
-            ),
-        ]
-    );
-    // Two commands on two lines. The line break after the second secret
-    // ends the match and is trimmed from it.
-    let lines = format!("curl -u {first} https://a.corp\ncurl --user {second}\n");
-    let second_curl = lines.rfind("curl").unwrap();
-    let found = spans(RULE, &lines);
-    assert_eq!(found.len(), 2);
-    assert_eq!(found[0], at(&lines, &first, 0, 0, 8 + first.len() + 1));
-    assert_eq!(
-        (found[1].0.as_str(), found[1].1),
-        (second.as_str(), second_curl + 12)
-    );
-    // `curl` inside a longer word does not start a command.
-    let agent = format!("curl -A libcurl/8 -u {first} https://a.corp\n");
-    let secret_start = agent.find(&first).unwrap();
-    assert_eq!(
-        spans(RULE, &agent),
-        [at(&agent, &first, 0, 0, secret_start + first.len() + 1)]
-    );
-    // One command with two `-u` flags still reports the last one.
-    let repeated = format!("curl -u {first} -u {second} https://a.corp\n");
-    let secret_start = repeated.find(&second).unwrap();
-    assert_eq!(
-        spans(RULE, &repeated),
-        [at(
-            &repeated,
-            &second,
-            0,
-            0,
-            secret_start + second.len() + 1
-        )]
-    );
-    // Near miss: a `-u` without a curl command.
-    assert!(spans(RULE, &format!("wget -u {first} https://a.corp\n")).is_empty());
-}
-
-#[test]
 fn azure_ad_client_secrets_next_to_each_other_each_have_a_finding() {
     const RULE: &str = "azure-ad-client-secret";
     let secret = |head: &str| format!("{head}8Q~{}", body("Q7m2Z9v4L1c8R5s0N6b3X-_.~", 34));
     let [one, two, three] = ["abc", "Def", "g_h"].map(secret);
-    for separator in [" ", "\n", ",", "\r\n"] {
-        let input = format!("{one}{separator}{two}{separator}{three}\n");
-        let found = spans(RULE, &input);
-        let secrets = found
-            .iter()
-            .map(|(secret, start, _, _)| (secret.clone(), *start))
-            .collect::<Vec<_>>();
-        let expected = [&one, &two, &three]
-            .map(|secret| ((*secret).clone(), input.find(secret.as_str()).unwrap()));
-        assert_eq!(secrets, expected, "{separator:?}");
+    // Secrets that start with `~` or `.` after a consumed delimiter.
+    let [tilde_two, dot_three] = ["~bc", ".de"].map(secret);
+    for list in [[&one, &two, &three], [&one, &tilde_two, &dot_three]] {
+        for separator in [" ", "\n", ",", "\r\n"] {
+            let input = format!("{}{separator}{}{separator}{}\n", list[0], list[1], list[2]);
+            // Secret start and length; `spans` checks that each secret is
+            // the input bytes at its range.
+            let ranges = spans(RULE, &input)
+                .iter()
+                .map(|(secret, start, _, _)| (*start, secret.len()))
+                .collect::<Vec<_>>();
+            let expected = list.map(|secret| (input.find(secret.as_str()).unwrap(), secret.len()));
+            assert_eq!(ranges, expected, "separator {separator:?}");
+        }
     }
     // `;` before the secret, and a secret that starts with `~` or `.` at the
     // start of a line.

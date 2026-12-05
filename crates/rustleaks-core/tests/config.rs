@@ -1134,7 +1134,7 @@ fn default_config_is_exact_and_effective() {
     // The library default adds the 3 extra, 303 provider and 19 connection
     // rules from the built-in rule files.
     let builtin = ConfigLoader::new().load_default().unwrap();
-    assert_eq!(builtin.rules().len(), 222 + 3 + 303 + 19);
+    assert_eq!(builtin.rules().len(), 222 + 4 + 303 + 19);
     assert_eq!(builtin.min_version(), "v8.25.0");
 }
 

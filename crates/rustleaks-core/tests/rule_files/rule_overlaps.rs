@@ -382,17 +382,17 @@ fn builtin() -> &'static Engine {
     })
 }
 
-/// The built-in rules with the `[[overlaps]]` of the provider and connection
-/// rule files removed.
+/// The built-in rules with the `[[overlaps]]` of every rule file removed.
 fn without_overlaps() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        let [providers, connections] = [PROVIDER_RULES_V1, CONNECTION_RULES_V1].map(|text| {
-            let mut file: toml::Value = toml::from_str(text).unwrap();
-            assert!(file.as_table_mut().unwrap().remove("overlaps").is_some());
-            toml::to_string(&file).unwrap()
-        });
-        rule_file_engine(&[EXTRA_RULES_V1, &providers, &connections])
+        let [extra, providers, connections] =
+            [EXTRA_RULES_V1, PROVIDER_RULES_V1, CONNECTION_RULES_V1].map(|text| {
+                let mut file: toml::Value = toml::from_str(text).unwrap();
+                assert!(file.as_table_mut().unwrap().remove("overlaps").is_some());
+                toml::to_string(&file).unwrap()
+            });
+        rule_file_engine(&[&extra, &providers, &connections])
     })
 }
 
@@ -416,15 +416,19 @@ fn sorted(rules: &[&str]) -> Vec<String> {
 
 /// Checks that the built-in rules report `secret` at its first place in
 /// `input` only from `kept`, and that without the reviewed overlaps
-/// `dropped` also reports it there.
+/// `dropped` also reports it there. Messages name rules, not input bytes.
 fn assert_replaced(input: &str, secret: &str, kept: &[&str], dropped: &str) {
-    assert_eq!(rules_at(builtin(), input, secret), sorted(kept), "{input}");
+    assert_eq!(
+        rules_at(builtin(), input, secret),
+        sorted(kept),
+        "kept {kept:?} over {dropped}"
+    );
     let mut both = kept.to_vec();
     both.push(dropped);
     assert_eq!(
         rules_at(without_overlaps(), input, secret),
         sorted(&both),
-        "{input}"
+        "without overlaps: {kept:?} and {dropped}"
     );
 }
 
@@ -432,7 +436,7 @@ fn assert_replaced(input: &str, secret: &str, kept: &[&str], dropped: &str) {
 /// `input` only from `rule`, with or without the reviewed overlaps.
 fn assert_alone(input: &str, secret: &str, rule: &str) {
     for engine in [builtin(), without_overlaps()] {
-        assert_eq!(rules_at(engine, input, secret), [rule], "{input}");
+        assert_eq!(rules_at(engine, input, secret), [rule], "only {rule}");
     }
 }
 
@@ -657,4 +661,20 @@ fn the_host_first_rule_keeps_a_password_between_two_hosts() {
     let line = format!("Pwd={a};Server=db1; Pwd={b};Server=db2;");
     assert_alone(&line, &password, &password_first);
     assert_replaced(&line, &other, &[rule("unquoted").as_str()], &password_first);
+}
+
+#[test]
+fn the_gitleaks_curl_rule_keeps_the_same_credential() {
+    let gitleaks = "curl-auth-user";
+    let command = "rustleaks.curl-auth-user-command";
+    let first = ["alice:", "Q7m2Z9v4", "L1c8R5s0"].concat();
+    let second = ["bob:", "N6b3X2k4", "H3k8P1w6"].concat();
+    // One command: both rules report the credential at the same bytes.
+    let one = format!("curl -u {first} https://a.invalid\n");
+    assert_replaced(&one, &first, &[gitleaks], command);
+    // Two commands on one line: the Gitleaks-based rule reports only the
+    // later credential, so the earlier one keeps the command rule's finding.
+    let two = format!("curl -u {first} https://a.invalid && curl -u {second} https://b.invalid\n");
+    assert_alone(&two, &first, command);
+    assert_replaced(&two, &second, &[gitleaks], command);
 }

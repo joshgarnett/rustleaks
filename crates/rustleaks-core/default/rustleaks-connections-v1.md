@@ -232,8 +232,12 @@ Password-first semicolon forms:
   the same bytes. Every other password on the line keeps its own finding, so
   in `Password=Winter2026;Server=db1; Password=Summer2027;Server=db2;` the
   first password is a password-first finding and the second a host-first
-  one. When no host-first rule reports the password, for example after more
-  than one middle property, the password-first finding stays.
+  one. When no host-first rule reports the password, the password-first
+  finding stays: for example when more than 200 bytes of other properties
+  come between the first host property and the password, which is more than
+  the host-first middle segment allows. An overlap needs exact ranges, so in
+  decoded text both the password-first rule and a host-first rule can
+  report the same password.
 
 Oracle and SQLite JDBC URLs:
 
