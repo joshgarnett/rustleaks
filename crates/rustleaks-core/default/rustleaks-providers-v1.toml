@@ -9104,7 +9104,7 @@ edges = [{ id = "rustleaks.association.helper.polymarket-api-secret", relation =
 [[rules]]
 id = "rustleaks.association.helper.polymarket-api-secret"
 description = "Association support: polymarket api secret"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:poly.{0,20}secret)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([a-zA-Z0-9+/]{40,}={0,2})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:poly.{0,20}secret)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([a-zA-Z0-9+/]{40,}={0,2})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$)" }
 secretGroup = 0
 keywords = ["poly"]
 skipReport = true
@@ -9121,7 +9121,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.helper.polymarket-passphrase"
 description = "Association support: polymarket passphrase"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:poly.{0,20}passphrase)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([a-zA-Z0-9_]{8,128})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:poly.{0,20}passphrase)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([a-zA-Z0-9_]{8,128})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$)" }
 secretGroup = 0
 keywords = ["poly"]
 skipReport = true

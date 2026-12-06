@@ -873,6 +873,54 @@ const UNPROBED_OPERATOR_SAFE_RULES: [&str; 2] = [
     "rustleaks.association.helper.mux-access-token-id-v1",
 ];
 
+/// Keyword rules with the new endings whose keyword can run past a
+/// delimiter, through a `.`, a negated class or a class that starts at NUL.
+/// A name that holds the first word of such a keyword could end at a new
+/// ending and hide the value after it, so a rule is listed here only when
+/// its value cannot start the keyword. These values are hexadecimal digits
+/// with fixed separators, such as a UUID, `0x` and 64 digits, or 32 digits
+/// and `-us`, so they cannot hold the first word of the keyword, and they are
+/// longer than the wildcard can span.
+const KEYWORD_WILDCARD_RULES: [&str; 6] = [
+    "mailchimp-api-key",
+    "rustleaks.association.polymarket-api-key",
+    "rustleaks.fal-api-key",
+    "rustleaks.mailchimp-api-key-context-vt",
+    "rustleaks.polymarket-private-key",
+    "rustleaks.scaleway-secret-key",
+];
+
+/// Whether the keyword part of a regex has a wildcard that can match a
+/// delimiter: a `.` outside a class, a negated class, or a class that starts
+/// at NUL.
+fn has_keyword_wildcard(part: &str) -> bool {
+    let bytes = part.as_bytes();
+    let mut in_class = false;
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' => {
+                if in_class && part[at..].starts_with(r"\x00-") {
+                    return true;
+                }
+                at += 2;
+                continue;
+            }
+            b'[' if !in_class => {
+                if bytes.get(at + 1) == Some(&b'^') {
+                    return true;
+                }
+                in_class = true;
+            }
+            b']' if in_class => in_class = false,
+            b'.' if !in_class => return true,
+            _ => {}
+        }
+        at += 1;
+    }
+    false
+}
+
 /// Whether a rule's ending leaves out the assignment operators: its period
 /// alternative does not accept `>`, `?`, `|` or whitespace.
 fn is_operator_safe(regex: &str) -> bool {
@@ -1214,4 +1262,25 @@ fn a_name_that_holds_the_keyword_does_not_hide_the_value_after_it() {
         probed.len(),
         operator_safe.len() - unprobed.len()
     );
+}
+
+#[test]
+fn a_widened_keyword_does_not_run_past_a_delimiter() {
+    // With the new endings, a keyword that can run past a delimiter lets a
+    // name that holds its first word end at the delimiter, as in
+    // `poly_secret = polypoly) secret = <value>`: the name is reported, its
+    // match takes `poly`, and the value is lost. Rules with such a keyword
+    // keep their old endings unless their value cannot start the keyword.
+    let config = ConfigLoader::new().load_default().unwrap();
+    let found = config
+        .rules()
+        .iter()
+        .filter_map(|(id, rule)| {
+            let regex = rule.regex()?;
+            let keyword = &regex[..regex.find(ASSIGNMENT_OPERATORS)?];
+            let widened = regex.contains(r"\.?[^0-9A-Za-z_") || is_operator_safe(regex);
+            (widened && has_keyword_wildcard(keyword)).then_some(id.as_str())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(found, KEYWORD_WILDCARD_RULES);
 }

@@ -130,7 +130,7 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   the end of a sentence, or `<key>` before a no-break space gave no
   finding. These rules now also accept such endings. A baseline or ignore
   file does not cover the new findings.
-- 191 more built-in rules, which find a value after a keyword and an
+- 189 more built-in rules, which find a value after a keyword and an
   assignment operator, such as `discord_secret = <value>`, also accept these
   endings, with one difference. When the value of such a rule can hold its
   keyword, `,`, `:`, `>`, `|` and `?` do not end it. These are also assignment
@@ -324,13 +324,17 @@ load](docs/user/configuration.md#values-that-fail-to-load).
 - `jwt`: the same endings, as a second branch of the expression. The first
   branch is the old expression, so a token before a literal `\n` keeps its
   match.
-- 72 rules in `gitleaks.toml` and 55 rules in `rustleaks-providers-v1` find a
+- 72 rules in `gitleaks.toml` and 53 rules in `rustleaks-providers-v1` find a
   value after a keyword and an assignment operator, and their value can hold
-  the keyword. They get the endings of the rules above, except that `,`, `:`,
-  `>`, `|` and `?` do not end a value. These are also assignment operators, so
-  a name that holds the keyword could otherwise hide the value after it. A
-  period ends a value only before a character other than whitespace, a quote,
-  a backtick or an operator. The rules in `gitleaks.toml`:
+  the keyword. Two of them are in this group to be safe, although their value
+  cannot hold it: `rustleaks.association.helper.miro-client-id`, whose value
+  is digits, and `rustleaks.association.helper.mux-access-token-id-v1`, whose
+  value is hexadecimal. These rules get the endings of the rules above, except
+  that `,`, `:`, `>`, `|` and `?` do not end a value. These are also
+  assignment operators, so a name that holds the keyword could otherwise hide
+  the value after it. A period ends a value only before a character other than
+  whitespace, a quote, a backtick or an operator. The rules in
+  `gitleaks.toml`:
   - `adafruit-api-key`, `airtable-api-key`, `algolia-api-key`,
     `alibaba-secret-key`, `asana-client-secret`, `atlassian-api-token`
   - `beamer-api-token`, `bitbucket-client-id`, `bitbucket-client-secret`,
@@ -375,8 +379,6 @@ load](docs/user/configuration.md#values-that-fail-to-load).
     `rustleaks.association.helper.ovh-application-key`,
     `rustleaks.association.helper.ovh-consumer-key`,
     `rustleaks.association.helper.paypal-client-id-v1`,
-    `rustleaks.association.helper.polymarket-api-secret`,
-    `rustleaks.association.helper.polymarket-passphrase`,
     `rustleaks.association.helper.tableau-personal-access-token-name-v1`,
     `rustleaks.association.helper.wiz-client-id-v1`,
     `rustleaks.association.helper.zoho-client-id-v1`,
@@ -457,7 +459,13 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   - `rustleaks.virustotal-api-key`, `rustleaks.vultr-api-key`
   - `rustleaks.wakatime-api-key-uuid`, `rustleaks.woocommerce-consumer-secret`
   - `rustleaks.zoho-oauth-token`, `rustleaks.zoho-zapi-key`
-- `rustleaks.ibm-cloud-user-api-key` keeps the endings that it always had.
+- `rustleaks.ibm-cloud-user-api-key`,
+  `rustleaks.association.helper.polymarket-api-secret` and
+  `rustleaks.association.helper.polymarket-passphrase` keep the endings that
+  they always had. The keyword of the two Polymarket helpers, `poly` and up to
+  20 of any character before `secret` or `passphrase`, can run past a
+  delimiter. With a new ending, a name that holds `poly` could end there and
+  hide the value after it.
 - `github-pat`, `github-oauth`, `github-app-token`, `github-refresh-token`,
   `rustleaks.deno-organization-token`, `rustleaks.postman-collection-token`
   and `rustleaks.xai-api-key-80`: the token must start at an ASCII word

@@ -818,7 +818,7 @@ ASCII and bytes:
 
 Terminal delimiters:
 
-- 171 rules of this file and 148 Gitleaks-based rules end in a shared
+- 169 rules of this file and 148 Gitleaks-based rules end in a shared
   delimiter group. The first alternatives of the group are the ones it always
   had: a quote or backtick, ASCII whitespace, a semicolon, a literal `\n` or
   `\r`, or end of input, and in this file also an escaped quote or backtick. A
@@ -837,18 +837,24 @@ Terminal delimiters:
   period and more text, is not reported. It can be part of a longer token, a
   Base64 value or a file name. A token followed by `(`, `[` or `{` is not
   reported either, because source code calls or indexes a name in this way.
-- 127 rules that find a value after a keyword and an assignment operator, and
-  whose value can hold the keyword, do not end a value at `,`, `:`, `>`, `|`
-  or `?`. These characters are also assignment operators, so a name that holds
-  the keyword could otherwise end at one of them and hide the value after it,
-  as in `discord,<name with discord>,<value>`. In these rules a period ends a
-  value only before a character other than whitespace, a quote, a backtick or
-  one of these operators. They are 55 rules of this file and 72 Gitleaks-based
-  rules. The 64 other keyword rules accept every ending above. Their value
-  cannot hold the keyword, except for `rustleaks.instantly-api-key`: its value
-  ends in `==`, and the rule does not accept `=` between the keyword and the
-  operator. `rustleaks.ibm-cloud-user-api-key` keeps the endings that it
-  always had.
+- 125 rules that find a value after a keyword and an assignment operator do
+  not end a value at `,`, `:`, `>`, `|` or `?`. Their value can hold the
+  keyword, except for `rustleaks.association.helper.miro-client-id` and
+  `rustleaks.association.helper.mux-access-token-id-v1`, which are in this
+  group to be safe. These characters are also assignment operators, so a name
+  that holds the keyword could otherwise end at one of them and hide the value
+  after it, as in `discord,<name with discord>,<value>`. In these rules a
+  period ends a value only before a character other than whitespace, a quote,
+  a backtick or one of these operators. They are 53 rules of this file and 72
+  Gitleaks-based rules. The 64 other keyword rules accept every ending above.
+  Their value cannot hold the keyword, except for
+  `rustleaks.instantly-api-key`: its value ends in `==`, and the rule does not
+  accept `=` between the keyword and the operator.
+  `rustleaks.ibm-cloud-user-api-key`,
+  `rustleaks.association.helper.polymarket-api-secret` and
+  `rustleaks.association.helper.polymarket-passphrase` keep the endings that
+  they always had. The keyword of the two Polymarket helpers can run past a
+  delimiter.
 - A rule also leaves out each character that its own token can end in: `%` for
   `twitter-bearer-token`, `,` for `rustleaks.flyio-flyv1`, a backslash for
   `jwt`, `:` for the Upstash URL helper and a double quote for the two
