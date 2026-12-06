@@ -52,8 +52,13 @@ fn body(alphabet: &str, length: usize) -> String {
 // Both Dropbox token rules share this prefix (from the default rule text):
 // `(?i)[\w.-]{0,50}?(?:dropbox)(?:[ \t\w.-]{0,20})[\s'"]{0,3}` then an
 // operator, up to five quote, space or `=` bytes, the secret group, and one
-// terminator: a quote, backtick, whitespace, `;`, an escaped `n` or `r`, or
-// the end of the text. The secret is the first capture group.
+// terminator: a quote, backtick, whitespace, `;`, an escaped `n` or `r`, the
+// end of the text, a character other than an ASCII letter, digit, `_`, `(`,
+// `+`, `.`, `/`, `=`, `[`, `{`, `-`, `,`, `:`, `>`, `|` or `?`, or a period
+// before such a character that is not whitespace, a quote or a backtick, or a
+// period at the end. A Dropbox value can hold the keyword, and `,`, `:`, `>`,
+// `|` and `?` are also assignment operators, so they do not end the value.
+// The secret is the first capture group.
 fn assert_dropbox(rule: &str, secret: &str) {
     let engine = single_rule(rule);
     // (bytes before the match, match up to the secret, bytes after the
@@ -68,6 +73,11 @@ fn assert_dropbox(rule: &str, secret: &str) {
         ("x\n", "DROPBOX_TOKEN=", "", 0),
         ("x\n", "dropbox_key => ", "\\n", 2),
         ("x\n  ", "dropbox: ", " # comment", 1),
+        // Punctuation that cannot continue a token and is not an operator
+        // ends it, and so does a period before such a character.
+        ("", "dropbox_token = ", "!", 1),
+        ("keys(", "dropbox=", "), next", 1),
+        ("x\n", "Dropbox: ", ".)", 2),
     ] {
         let input = format!("{before}{assignment}{secret}{tail}");
         let findings = scan(&engine, input.as_bytes(), 0);
@@ -175,13 +185,29 @@ fn dropbox_token_near_misses_are_not_reported() {
                 &long_tail[1..]
             ),
         ),
+        // A `/` can continue a Base64 value or a path, so it does not end
+        // the token.
         (
             "dropbox-long-lived-api-token",
-            format!("DROPBOX_TOKEN = \"{long_head}AAAAAAAAAA{long_tail}!\""),
+            format!("DROPBOX_TOKEN = \"{long_head}AAAAAAAAAA{long_tail}/\""),
         ),
         (
             "dropbox-long-lived-api-token",
             format!("TOKEN = \"{long_head}AAAAAAAAAA{long_tail}\""),
+        ),
+        // An assignment operator, or a period before a space, does not end
+        // a value that can hold the keyword.
+        (
+            "dropbox-long-lived-api-token",
+            format!("DROPBOX_TOKEN = {long_head}AAAAAAAAAA{long_tail}, next"),
+        ),
+        (
+            "dropbox-long-lived-api-token",
+            format!("DROPBOX_TOKEN = {long_head}AAAAAAAAAA{long_tail}: next"),
+        ),
+        (
+            "dropbox-long-lived-api-token",
+            format!("DROPBOX_TOKEN = {long_head}AAAAAAAAAA{long_tail}. Next"),
         ),
     ];
     // The first case of each rule is the positive control.
@@ -332,13 +358,14 @@ fn assert_encoded_samples(chain: &[Encoding]) -> (usize, usize) {
             continue;
         }
         restored += 1;
-        let [expected] = sample.findings.as_slice() else {
-            panic!("{}: one recorded finding", sample.case_id);
-        };
-        let [finding] = decoded.as_slice() else {
+        // Most samples record one finding. Two Fly.io samples record two
+        // macaroons that a comma joins. The decoded findings are the recorded
+        // ones, in order.
+        assert!(!sample.findings.is_empty(), "{}", sample.case_id);
+        if decoded.len() != sample.findings.len() {
             failures.push(format!("{}: {} findings", sample.case_id, decoded.len()));
             continue;
-        };
+        }
         let mut expected_tags = Vec::new();
         for encoding in [
             Encoding::Percent,
@@ -351,18 +378,20 @@ fn assert_encoded_samples(chain: &[Encoding]) -> (usize, usize) {
             }
         }
         expected_tags.push(format!("decode-depth:{}", chain.len()).into_bytes());
-        // The encoded text is one line, so the location covers all of it.
-        if finding.rule_id().as_bytes() != sample.rule_id.as_bytes()
-            || finding.match_text().as_bytes()
-                != STANDARD.decode(&expected.match_base64).unwrap().as_slice()
-            || finding.secret().as_bytes()
-                != STANDARD.decode(&expected.secret_base64).unwrap().as_slice()
-            || tags(finding) != expected_tags.iter().map(Vec::as_slice).collect::<Vec<_>>()
-            || finding.location() != Location::new(0, 0, 1, encoded.len()).unwrap()
-            || finding.match_range() != FindingRange::Unavailable
-            || finding.secret_range() != FindingRange::Unavailable
-        {
-            failures.push(format!("{}: decoded finding differs", sample.case_id));
+        for (finding, expected) in decoded.iter().zip(&sample.findings) {
+            // The encoded text is one line, so the location covers all of it.
+            if finding.rule_id().as_bytes() != sample.rule_id.as_bytes()
+                || finding.match_text().as_bytes()
+                    != STANDARD.decode(&expected.match_base64).unwrap().as_slice()
+                || finding.secret().as_bytes()
+                    != STANDARD.decode(&expected.secret_base64).unwrap().as_slice()
+                || tags(finding) != expected_tags.iter().map(Vec::as_slice).collect::<Vec<_>>()
+                || finding.location() != Location::new(0, 0, 1, encoded.len()).unwrap()
+                || finding.match_range() != FindingRange::Unavailable
+                || finding.secret_range() != FindingRange::Unavailable
+            {
+                failures.push(format!("{}: decoded finding differs", sample.case_id));
+            }
         }
     }
     assert!(failures.is_empty(), "{chain:?}: {failures:#?}");

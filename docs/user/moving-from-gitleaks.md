@@ -224,6 +224,15 @@ reasons for a difference:
   the same bytes, so it reports, for example, a password that repeats a
   token found earlier on the line. See [Findings from two
   rules](built-in-rules.md#findings-from-two-rules).
+- **Token endings.** Many Gitleaks-based token rules also report a token
+  that is followed by punctuation such as `,`, `)`, `]`, `}`, `&` or `:`, by
+  a period at the end of a sentence, or by a non-ASCII character. Gitleaks
+  reports such a token only before a quote, a backtick, whitespace, a
+  semicolon, a literal `\n` or `\r`, or the end of the input. See
+  [Gitleaks-based rules](built-in-rules.md#gitleaks-based-rules).
+- **GitHub token boundaries.** `github-pat`, `github-oauth`,
+  `github-app-token` and `github-refresh-token` do not report a token that
+  directly follows a letter, a digit or `_`. Gitleaks reports it.
 - **Base64.** `--base64-mode compatible`, the default, decodes Base64 as
   Gitleaks 8.30.0 did. `--base64-mode extended` can find secrets that
   Gitleaks misses.

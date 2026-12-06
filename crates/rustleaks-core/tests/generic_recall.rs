@@ -15,8 +15,8 @@
 //!   `true`, `false` and `null` regex and its stopwords.
 //!
 //! The other allowlists of the rule cover hex digests, Git object IDs,
-//! Subresource Integrity values, Stripe publishable keys and UUIDs, which
-//! these probes never are.
+//! Subresource Integrity values, Stripe publishable keys, UUIDs and lists of
+//! padded Base64 values, which these probes never are.
 #![forbid(unsafe_code)]
 
 use regex_automata::meta::Regex;

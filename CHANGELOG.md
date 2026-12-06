@@ -79,8 +79,8 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `[extend]`, the new errors leave out the key, pattern or value of that
   file.
 
-- Scans can report more findings, so that each secret occurrence has a
-  finding with its exact range. A baseline or ignore file does not cover
+- Scans can report more findings, so that more secret occurrences have a
+  finding with their exact range. A baseline or ignore file does not cover
   the new findings. Default rule changes below lists the rule changes.
 - Findings of `jwt-base64` and `microsoft-teams-webhook` change. The secret
   of a `jwt-base64` finding is now the token up to its first line break, and
@@ -92,8 +92,9 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   secret.
 - Stopwords and secret allowlists now read the token or URL of these two
   rules, as they read the secret of every other rule. This holds for the
-  global ones and for allowlists that you add. A token or URL that holds the
-  global stopword `abcdefghijklmnopqrstuvwxyz` is no longer reported, and an
+  global ones and for allowlists that you add. A token or URL that holds one
+  of the two global stopwords, `abcdefghijklmnopqrstuvwxyz` or the UUID
+  `014df517-39d1-4453-b7b3-9930c563627c`, is no longer reported, and an
   allowlist of yours can now hide a finding that it did not hide before.
 - If you turn off `curl-auth-user` with `disabledRules`, or hide some of its
   findings with a `targetRules = ["curl-auth-user"]` allowlist or with a rule
@@ -101,9 +102,9 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `rustleaks.curl-auth-user-command`. Otherwise it reports those
   credentials.
 - When a newly reported `azure-ad-client-secret` finding comes right before
-  one that was reported before, the earlier finding's match no longer
-  starts with the delimiter between them. Its start column grows by 1, so
-  its baseline entry no longer matches.
+  one that earlier versions reported, the match of the finding that earlier
+  versions reported no longer starts with the delimiter between them. Its
+  start column grows by 1, so its baseline entry no longer matches.
 - A `generic-api-key` finding (or one of another rule with `generic` in its
   ID) is now dropped only when another rule's secret covers the same bytes.
   Before, it was dropped when another secret on the same line held the same
@@ -121,6 +122,66 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   the Go, Python and Node.js packages report a configuration error. Finite values, also negative ones, load as before.
 - [Using rustleaks-core](docs/user/library.md#redacting-or-rewriting-scanned-text)
   lists what to check when a program removes secrets from text.
+- Scans with the built-in rules report tokens that are followed by
+  punctuation or by a non-ASCII character. 128 built-in rules that find a
+  token by its own form needed a quote, a backtick, whitespace, a
+  semicolon, a literal `\n` or `\r` or the end of the input after a token.
+  So a key written as `<key>,`, `(<key>)`, `?key=<key>&next=1`, `<key>.` at
+  the end of a sentence, or `<key>` before a no-break space gave no
+  finding. These rules now also accept such endings. A baseline or ignore
+  file does not cover the new findings.
+- 189 more built-in rules, which find a value after a keyword and an
+  assignment operator, such as `discord_secret = <value>`, also accept these
+  endings, with one difference. When the value of such a rule can hold its
+  keyword, `,`, `:`, `>`, `|` and `?` do not end it. These are also assignment
+  operators, so a name that holds the keyword could otherwise end at one of
+  them and hide the value after it, as in
+  `discord,<name with discord>,<value>`. A period then ends the value only
+  before a character other than whitespace, a quote, a backtick or an
+  operator.
+- A finding that earlier versions reported keeps its rule ID, secret and
+  match, with these exceptions. Their baseline entries no longer match.
+  - `jwt` at the end of a sentence reported a wrong part of the token: the
+    payload, the signature and the period. It now reports the whole token.
+  - An 84-byte xAI key before one of the new endings is now reported by
+    `rustleaks.xai-api-key-delimiter` instead of `rustleaks.xai-api-key-80`.
+  - A value that `generic-api-key` reported can now be reported by the
+    specific rule of its keyword instead. Examples are a value before a
+    literal `\N` or `\R`, as for `rustleaks.ngrok-api-key` and
+    `rustleaks.telnyx-api-v2-key`, and a Terraform password in a `.tf` or
+    `.hcl` file whose closing quote is followed by `)`, `]` or `}`.
+    `hashicorp-tf-password` reports such a password with its quotes.
+  - A `rustleaks.brave-search-api-key` match now holds the byte after the key,
+    when there is one, so its end column grows by 1.
+  - A `github-pat`, `github-oauth`, `github-app-token`,
+    `github-refresh-token`, `rustleaks.xai-api-key-80`,
+    `rustleaks.deno-organization-token` or
+    `rustleaks.postman-collection-token` token right after an escape, such as
+    a literal `\n`, `%2F` or `ESC[0m`, has the escape in its match. Its start
+    column is the column of the escape.
+- Eight rules report fewer tokens inside random Base64 and base64url text.
+  `github-pat`, `github-oauth`, `github-app-token`, `github-refresh-token`,
+  `rustleaks.deno-organization-token`, `rustleaks.postman-collection-token`
+  and `rustleaks.xai-api-key-80` had no boundary before the token, so
+  random Base64 and base64url text gave findings. A token that directly
+  follows a letter, a digit or `_` is no longer reported.
+  `rustleaks.brave-search-api-key` no longer reports a token that is
+  directly followed by `+` or `/`, or a part of a longer run of letters,
+  digits, `_` and `-`. Before you upgrade, check that you do not rely on
+  such a finding.
+- `generic-api-key` reports fewer values in a list of padded Base64 values,
+  one on each line, such as digests or public keys. When a value held `key`,
+  `api` or `auth` by chance, the rule read its `=` padding as an assignment
+  and reported the next value. That value is no longer reported when the value
+  before it ends in `==` or holds a `+`. So a list of values that end in `==`
+  gives no such finding, and a list of Base64 values that end in one `=` gives
+  fewer. A Base64url list of values that end in one `=` gives the same
+  findings as before. A value on the line after a name such as `API_KEY=`,
+  `myCompanyBackendCredentials=` or `paymentGatewayV2Credentials=` is still
+  reported. A name alone on its line that has one of these signs, such as
+  `backend+service+credentials=`, is read as a value, and a padded value on
+  the next line is then not reported. So is the left side of a comparison that
+  ends in `==` on its own line.
 
 ### Default rule changes
 
@@ -167,6 +228,277 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   bytes. When a line holds two connection strings that each start with the
   password, the first password is now reported too. In decoded text both
   rules can report the same password.
+- 48 rules in `gitleaks.toml` and 80 rules in `rustleaks-providers-v1`,
+  listed below, end in the shared delimiter group and find a token by its
+  own form. After a token each of them also accepts one character other
+  than an ASCII letter, a digit, `_`, `+`, `/`, `=`, `.`, `-`, `(`, `[` or
+  `{`. It also accepts a period that is followed by such a character or by
+  the end of the input. The old endings come first, so a match that they
+  accept keeps its bytes. The rule still does not report a token that is
+  followed by one of the listed characters, or by a period and more text.
+  A rule with a companion rule for escaped quotes, a vertical tab or `,`,
+  `]`, `)` and `}` leaves those endings to the companion. Such a
+  Gitleaks-based rule accepts a backslash only before the end of the input
+  or before a character that cannot begin or continue a token. A rule also
+  leaves out a character that its own token can hold. The [provider rule
+  reference](crates/rustleaks-core/default/rustleaks-providers-v1.md#shared-boundaries)
+  lists these details. The rules in `gitleaks.toml`:
+  - `adobe-client-secret`, `anthropic-admin-api-key`, `anthropic-api-key`,
+    `authress-service-client-access-key`,
+    `aws-amazon-bedrock-api-key-long-lived`
+  - `cloudflare-origin-ca-key`
+  - `databricks-api-token`, `digitalocean-access-token`, `digitalocean-pat`,
+    `digitalocean-refresh-token`
+  - `facebook-access-token`, `facebook-page-access-token`,
+    `flyio-access-token`
+  - `gcp-api-key`, `grafana-api-key`, `grafana-cloud-api-token`,
+    `grafana-service-account-token`
+  - `heroku-api-key-v2`, `huggingface-access-token`,
+    `huggingface-organization-api-token`
+  - `infracost-api-token`, `intra42-client-secret`
+  - `jwt`
+  - `maxmind-license-key`
+  - `notion-api-token`, `npm-access-token`
+  - `octopus-deploy-api-key`, `openai-api-key`
+  - `planetscale-api-token`, `planetscale-oauth-token`,
+    `planetscale-password`, `postman-api-token`, `prefect-api-token`,
+    `pulumi-api-token`
+  - `readme-api-token`, `rubygems-api-token`
+  - `scalingo-api-token`, `sendgrid-api-token`, `sendinblue-api-token`,
+    `sentry-user-token`, `settlemint-application-access-token`,
+    `settlemint-personal-access-token`, `settlemint-service-access-token`,
+    `shippo-api-token`, `square-access-token`, `stripe-access-token`
+  - `vault-batch-token`, `vault-service-token`
+  The rules in `rustleaks-providers-v1`:
+  - `rustleaks.association.aikido-client-secret`,
+    `rustleaks.association.exoscale-api-key`,
+    `rustleaks.association.helper.aikido-client-id`,
+    `rustleaks.association.helper.auth0-domain-v1`,
+    `rustleaks.association.helper.langfuse-public-key-v1`,
+    `rustleaks.association.helper.mongodb-atlas-service-account-id`,
+    `rustleaks.association.helper.ramp-client-id`,
+    `rustleaks.association.helper.razorpay-key-id-v1`,
+    `rustleaks.association.helper.upstash-redis-rest-url-v1`,
+    `rustleaks.association.langfuse-secret-key-v1`,
+    `rustleaks.association.mongodb-atlas-service-account-secret`,
+    `rustleaks.association.planetscale-api-token`,
+    `rustleaks.association.ramp-client-secret`,
+    `rustleaks.association.salesforce-access-token-v1`,
+    `rustleaks.association.supabase-project-api-key`
+  - `rustleaks.cartesia-api-key`, `rustleaks.cerebras-api-key`,
+    `rustleaks.cloudsmith-api-key`
+  - `rustleaks.deno-account-token`, `rustleaks.devin-personal-api-key`,
+    `rustleaks.devin-service-api-key`, `rustleaks.devin-service-user-token`,
+    `rustleaks.dockerhub-organization-access-token`,
+    `rustleaks.dockerhub-personal-access-token`
+  - `rustleaks.elastic-cloud-api-key`
+  - `rustleaks.figma-personal-access-token`, `rustleaks.flyio-flyv1`
+  - `rustleaks.gcp-gemini-api`, `rustleaks.grafana-api-key-base64`,
+    `rustleaks.groq-api-key`
+  - `rustleaks.ionic-personal-access-token`
+  - `rustleaks.labelbox-api-key`, `rustleaks.labelbox-recursion-api-key`,
+    `rustleaks.lichess-personal-access-token`, `rustleaks.llama-cloud-api-key`
+  - `rustleaks.mailersend-api-token`,
+    `rustleaks.mercury-production-api-token`,
+    `rustleaks.mergify-application-key`, `rustleaks.minimax-api-key`,
+    `rustleaks.miro-access-token`
+  - `rustleaks.neon-api-key`, `rustleaks.nuget-api-key`,
+    `rustleaks.nvidia-api-key`, `rustleaks.nylas-api-key`
+  - `rustleaks.onesignal-rich-authentication-token`,
+    `rustleaks.onfido-live-api-token-ca`,
+    `rustleaks.onfido-live-api-token-eu`,
+    `rustleaks.onfido-live-api-token-us`,
+    `rustleaks.openai-api-key-20-segment`, `rustleaks.openrouter-api-key`
+  - `rustleaks.paddle-live-api-key`, `rustleaks.persona-production-api-key`,
+    `rustleaks.pinecone-api-key-pcsk`, `rustleaks.pinterest-access-token`,
+    `rustleaks.polar-oauth-access-token`,
+    `rustleaks.polar-organization-access-token`,
+    `rustleaks.polar-personal-access-token`,
+    `rustleaks.posthog-personal-api-key`,
+    `rustleaks.proof-full-access-api-key`
+  - `rustleaks.redirect-pizza-api-token`, `rustleaks.render-api-key`,
+    `rustleaks.replicate-api-token`, `rustleaks.resend-api-key`,
+    `rustleaks.rootly-api-key`, `rustleaks.runpod-api-key`
+  - `rustleaks.samsara-api-token`, `rustleaks.segment-public-api-token`,
+    `rustleaks.supabase-management-token`
+  - `rustleaks.temporal-cloud-api-key`, `rustleaks.thunderstore-api-token`,
+    `rustleaks.togetherai-api-key`
+  - `rustleaks.unkey-root-key`, `rustleaks.upcloud-api-token`
+  - `rustleaks.val-town-api-token`, `rustleaks.vercel-ai-gateway-key`
+  - `rustleaks.wakatime-api-key-prefixed`,
+    `rustleaks.workato-developer-api-token`
+  - `rustleaks.xai-api-key-delimiter`, `rustleaks.xendit-production-api-key`
+  - `rustleaks.zuplo-consumer-api-key`
+- `jwt`: the same endings, as a second branch of the expression. The first
+  branch is the old expression, so a token before a literal `\n` keeps its
+  match.
+- 72 rules in `gitleaks.toml` and 53 rules in `rustleaks-providers-v1` find a
+  value after a keyword and an assignment operator, and their value can hold
+  the keyword. Two of them are in this group to be safe, although their value
+  cannot hold it: `rustleaks.association.helper.miro-client-id`, whose value
+  is digits, and `rustleaks.association.helper.mux-access-token-id-v1`, whose
+  value is hexadecimal. These rules get the endings of the rules above, except
+  that `,`, `:`, `>`, `|` and `?` do not end a value. These are also
+  assignment operators, so a name that holds the keyword could otherwise hide
+  the value after it. A period ends a value only before a character other than
+  whitespace, a quote, a backtick or an operator. The rules in
+  `gitleaks.toml`:
+  - `adafruit-api-key`, `airtable-api-key`, `algolia-api-key`,
+    `alibaba-secret-key`, `asana-client-secret`, `atlassian-api-token`
+  - `beamer-api-token`, `bitbucket-client-id`, `bitbucket-client-secret`,
+    `bittrex-access-key`, `bittrex-secret-key`
+  - `cloudflare-api-key`, `codecov-access-token`, `cohere-api-token`,
+    `coinbase-access-token`, `confluent-access-token`, `confluent-secret-key`,
+    `contentful-delivery-api-token`
+  - `datadog-access-token`, `defined-networking-api-token`,
+    `discord-client-secret`, `droneci-access-token`, `dropbox-api-token`,
+    `dropbox-long-lived-api-token`, `dropbox-short-lived-api-token`
+  - `etsy-access-token`
+  - `fastly-api-token`, `finicity-client-secret`, `finnhub-access-token`,
+    `flickr-access-token`, `freshbooks-access-token`
+  - `gitter-access-token`, `gocardless-api-token`
+  - `hashicorp-tf-password`
+  - `intercom-api-key`
+  - `jfrog-api-key`, `jfrog-identity-token`
+  - `kraken-access-token`
+  - `launchdarkly-access-token`, `linkedin-client-id`,
+    `linkedin-client-secret`, `looker-client-id`, `looker-client-secret`
+  - `mapbox-api-token`, `mattermost-access-token`, `messagebird-api-token`
+  - `netlify-access-token`, `new-relic-insert-key`, `new-relic-user-api-id`,
+    `new-relic-user-api-key`, `nytimes-access-token`
+  - `okta-access-token`
+  - `plaid-client-id`, `plaid-secret-key`, `privateai-api-token`
+  - `rapidapi-access-token`
+  - `sonar-api-token`, `sumologic-access-id`, `sumologic-access-token`
+  - `telegram-bot-api-token`, `travisci-access-token`, `twitch-api-token`,
+    `twitter-access-secret`, `twitter-access-token`, `twitter-api-key`,
+    `twitter-api-secret`, `twitter-bearer-token`, `typeform-api-token`
+  - `yandex-access-token`, `yandex-api-key`, `yandex-aws-access-token`
+  - `zendesk-secret-key`
+  The rules in `rustleaks-providers-v1`:
+  - `rustleaks.association.auth0-client-secret-v1`,
+    `rustleaks.association.browserstack-access-key-v1`,
+    `rustleaks.association.helper.auth0-client-id-v1`,
+    `rustleaks.association.helper.aws-secret-access-key`,
+    `rustleaks.association.helper.browserstack-username-v1`,
+    `rustleaks.association.helper.exoscale-api-secret`,
+    `rustleaks.association.helper.miro-client-id`,
+    `rustleaks.association.helper.mux-access-token-id-v1`,
+    `rustleaks.association.helper.ovh-application-key`,
+    `rustleaks.association.helper.ovh-consumer-key`,
+    `rustleaks.association.helper.paypal-client-id-v1`,
+    `rustleaks.association.helper.tableau-personal-access-token-name-v1`,
+    `rustleaks.association.helper.wiz-client-id-v1`,
+    `rustleaks.association.helper.zoho-client-id-v1`,
+    `rustleaks.association.miro-client-secret`,
+    `rustleaks.association.mux-access-token-secret-v1`,
+    `rustleaks.association.ovh-application-secret`,
+    `rustleaks.association.paypal-client-secret-v1`,
+    `rustleaks.association.razorpay-key-secret-v1`,
+    `rustleaks.association.upstash-redis-rest-token-v1`,
+    `rustleaks.association.wiz-client-secret-v1`
+  - `rustleaks.beamer-api-token-context-vt`
+  - `rustleaks.clickup-personal-api-token`, `rustleaks.crates-io-api-key`
+  - `rustleaks.databento-api-key`,
+    `rustleaks.defined-networking-api-token-context-vt`
+  - `rustleaks.endorlabs-api-key`, `rustleaks.endorlabs-api-secret`,
+    `rustleaks.etsy-open-api-key`
+  - `rustleaks.fullstory-api-key`
+  - `rustleaks.hashicorp-tf-password-context-vt`,
+    `rustleaks.highnote-secret-live-key`
+  - `rustleaks.kagi-api-key`, `rustleaks.kimi-api-key`,
+    `rustleaks.klaviyo-api-key`
+  - `rustleaks.mem0-api-key`, `rustleaks.midtrans-production-server-key`,
+    `rustleaks.monday-api-token`
+  - `rustleaks.ngrok-api-key`
+  - `rustleaks.okta-access-token-context-vt`, `rustleaks.ollama-api-key`
+  - `rustleaks.pagerduty-authorization-token`
+  - `rustleaks.sonar-api-token-context-vt`, `rustleaks.stability-ai-api-key`
+  - `rustleaks.telegram-bot-api-token-context-vt`,
+    `rustleaks.telnyx-api-v2-key`, `rustleaks.typeform-api-token-context-vt`
+  - `rustleaks.voyageai-api-key`
+  - `rustleaks.workos-production-api-key`
+  - `rustleaks.yandex-access-token-context-vt`,
+    `rustleaks.yandex-api-key-context-vt`,
+    `rustleaks.yandex-aws-access-token-context-vt`
+  - `rustleaks.zai-api-key`
+- 28 rules in `gitleaks.toml` and 36 rules in `rustleaks-providers-v1` find a
+  value after a keyword and an assignment operator, and their value cannot
+  hold the keyword. They get the endings of the rules above.
+  `rustleaks.instantly-api-key` is one of them although its value can hold the
+  keyword: the value ends in `==`, and the rule does not accept `=` between
+  the keyword and the operator. The rules in `gitleaks.toml`:
+  - `adobe-client-id`, `asana-client-id`
+  - `cisco-meraki-api-key`, `cloudflare-global-api-key`
+  - `discord-api-token`, `discord-client-id`
+  - `facebook-secret`, `finicity-api-token`
+  - `heroku-api-key`, `hubspot-api-key`
+  - `kucoin-access-token`, `kucoin-secret-key`
+  - `linear-client-secret`, `lob-api-key`, `lob-pub-api-key`
+  - `mailchimp-api-key`, `mailgun-private-api-token`, `mailgun-pub-key`,
+    `mailgun-signing-key`, `messagebird-client-id`
+  - `new-relic-browser-api-token`
+  - `plaid-api-token`
+  - `sendbird-access-id`, `sendbird-access-token`, `sentry-access-token`,
+    `sidekiq-secret`, `snyk-api-token`, `squarespace-access-token`
+  The rules in `rustleaks-providers-v1`:
+  - `rustleaks.abuseipdb-api-key`
+  - `rustleaks.association.ebay-client-secret`,
+    `rustleaks.association.polymarket-api-key`,
+    `rustleaks.association.zoho-client-secret-v1`
+  - `rustleaks.checkout-secret-key`, `rustleaks.cursor-api-key`
+  - `rustleaks.datadog-api-key`, `rustleaks.deepseek-api-key`
+  - `rustleaks.elevenlabs-api-key`
+  - `rustleaks.fal-api-key`, `rustleaks.figma-personal-access-header-token`
+  - `rustleaks.heroku-api-key-context-vt`,
+    `rustleaks.hubspot-api-key-context-vt`, `rustleaks.hunter-api-key`
+  - `rustleaks.instantly-api-key`
+  - `rustleaks.lob-api-key-context-vt`
+  - `rustleaks.mailchimp-api-key-context-vt`,
+    `rustleaks.mailgun-private-api-token-context-vt`,
+    `rustleaks.mailgun-signing-key-context-vt`
+  - `rustleaks.opsgenie-api-key`
+  - `rustleaks.pinecone-api-key-uuid`, `rustleaks.plaid-api-token-context-vt`,
+    `rustleaks.polymarket-private-key`, `rustleaks.postmark-api-token`
+  - `rustleaks.rainforest-pay-production-api-key`, `rustleaks.retell-api-key`
+  - `rustleaks.scaleway-secret-key`, `rustleaks.sidekiq-secret-context-vt`,
+    `rustleaks.snyk-api-token-context-vt`,
+    `rustleaks.squarespace-access-token-context-vt`
+  - `rustleaks.virustotal-api-key`, `rustleaks.vultr-api-key`
+  - `rustleaks.wakatime-api-key-uuid`, `rustleaks.woocommerce-consumer-secret`
+  - `rustleaks.zoho-oauth-token`, `rustleaks.zoho-zapi-key`
+- `rustleaks.ibm-cloud-user-api-key`,
+  `rustleaks.association.helper.polymarket-api-secret` and
+  `rustleaks.association.helper.polymarket-passphrase` keep the endings that
+  they always had. The keyword of the two Polymarket helpers, `poly` and up to
+  20 of any character before `secret` or `passphrase`, can run past a
+  delimiter. With a new ending, a name that holds `poly` could end there and
+  hide the value after it.
+- `github-pat`, `github-oauth`, `github-app-token`, `github-refresh-token`,
+  `rustleaks.deno-organization-token`, `rustleaks.postman-collection-token`
+  and `rustleaks.xai-api-key-80`: the token must start at an ASCII word
+  boundary, or right after an escape that ends in a letter or a digit. Such an
+  escape is a literal `\n`, `\r`, `\t`, `\uXXXX` or `\xNN` escape, a percent
+  escape such as `%20`, or a quoted-printable escape such as `=3D`. It can
+  also be an ANSI escape sequence such as `ESC[32m` or `ESC[K`, also with its
+  escape byte written as `\u001b`, `\x1b`, `\033` or `\e`. The escape is part
+  of the match and not of the secret. `rustleaks.deno-organization-token` and
+  `rustleaks.postman-collection-token` must also end at an ASCII word
+  boundary. The GitHub rules and `rustleaks.xai-api-key-80` have no end
+  boundary, so they still report the start of a longer token.
+- `rustleaks.brave-search-api-key`: the token must be followed by the end of
+  the input or by a character other than an ASCII letter, a digit, `_`, `-`,
+  `+` or `/`. That character is part of the match and not of the secret. The
+  rule used to end at a word boundary.
+- `generic-api-key`, new allowlist "Padded Base64 values on consecutive
+  lines": it hides a finding whose match is two lines that each hold one
+  padded Base64 or base64url value and nothing else, apart from indentation
+  and quotes. Each value is at least 20 characters and a multiple of four long
+  and ends as an encoder writes it. The first one also ends in `==` or holds a
+  `+`. A name before `=` does neither, in whatever mix of cases it writes its
+  words. A name on its own line is read as a value only when it has one of
+  these two signs, as `backend+service+credentials=` does, so a padded Base64
+  value alone on the next line is not reported.
 
 ## [0.3.1] - 2026-12-02
 

@@ -68,7 +68,27 @@ in its own releases. Rustleaks has added these allowlists:
   - UUIDs under identifier names such as `token_id`, `client_id` or
     `keycloak.client-id`. Names that contain `secret`, such as `secret_id`,
     and key names such as `api_key` are not affected. Some tools treat these
-    identifiers as secrets; Rustleaks does not.
+    identifiers as secrets; Rustleaks does not;
+  - a padded Base64 value on the line after another padded Base64 value, as in
+    a list of digests or public keys with one value on each line. In such a
+    list, a value can hold `key`, `api` or `auth` by chance, and the rule then
+    reads its `=` padding as an assignment to the next line. Each of the two
+    lines must hold one value and nothing else, apart from indentation and
+    quotes. A value is Base64 or Base64url text that ends in `=` or `==`, is
+    at least 20 characters and a multiple of four long with its padding, and
+    ends in a character that an encoder writes there. The first value must
+    also have one of two signs that a name before `=` does not have: it ends
+    in `==`, or it holds a `+`. A value on the line after a name, such as
+    `API_KEY=`, `AWS_SECRET_ACCESS_KEY=`, `myCompanyBackendCredentials=` or
+    `paymentGatewayV2Credentials=`, is still reported. A list value that ends
+    in one `=` and holds no `+` cannot be told apart from a name, so the value
+    after it is also still reported. A list of values that end in `==`
+    therefore gives no such finding, and a list of Base64 values that end in
+    one `=` gives fewer. A Base64url list of values that end in one `=` gives
+    the same findings as before, because Base64url has no `+`. A line is read
+    as a value when it is alone on its line and has one of the two signs, as
+    `backend+service+credentials=` does; a padded Base64 value alone on the
+    next line is then not reported.
 - A global allowlist hides, from every rule, the exact example values that
   Discord, Azurite, Telegram, Slack and Google publish in their
   documentation.
@@ -97,6 +117,46 @@ gets a finding at its own place:
 `curl-auth-user` is unchanged: when two curl commands are on one line, it
 reports only the credential of the later one. The Rustleaks rule
 `rustleaks.curl-auth-user-command` reports the credential of each command.
+
+Rustleaks has also changed where a token can end, for the rules that need a
+delimiter after the token:
+
+- They accept a quote, a backtick, whitespace, a semicolon, a literal `\n`
+  or `\r` and the end of the input, as before.
+- They also accept any other character that cannot be part of a token.
+  Examples are `,`, `)`, `]`, `}`, `&`, `:`, `<`, `>`, `|`, `*`, `!`, `?`,
+  `#`, `%`, `@` and a backslash, and a non-ASCII character such as a
+  no-break space, a curly quote or a full-width comma.
+- They accept a period only at the end of a sentence: when a delimiter or
+  the end of the input follows it.
+- They do not report a token that is followed by a letter, a digit, `_`, `+`,
+  `/`, `=`, `-`, `(`, `[` or `{`, or by a period and more text. Such a value
+  can be part of a longer token, a Base64 value, a file name or a name in
+  source code.
+
+This applies to the rules that find a token by its own form, such as a prefix
+like `sk_live_`, and to the rules that find a value after a keyword and an
+assignment operator, such as `discord-client-secret` in
+`discord_secret = <value>`. When the value of such a rule can hold its
+keyword, as for `discord-client-secret`, `,`, `:`, `>`, `|` and `?` do not end
+the value. These characters are also assignment operators: in
+`discord,<name with discord>,<value>` the name would otherwise end at the
+comma and hide the value. A period then ends the value only before a character
+other than whitespace, a quote, a backtick or an operator. `generic-api-key`,
+`sourcegraph-access-token`, `alibaba-access-key-id` and `perplexity-api-key`
+are not changed. The [provider rule
+reference](../../crates/rustleaks-core/default/rustleaks-providers-v1.md#shared-boundaries)
+lists the rules that leave some endings to a companion rule.
+
+`github-pat`, `github-oauth`, `github-app-token` and `github-refresh-token`
+report a token only at a word boundary, or right after an escape that ends in
+a letter or a digit. Such an escape is a literal `\n`, `\r`, `\t`, `\uXXXX` or
+`\xNN` escape, a percent escape such as `%20`, or a quoted-printable escape
+such as `=3D`. It can also be an ANSI escape sequence such as `ESC[32m` or
+`ESC[K`, also with its escape byte written as `\u001b`, `\x1b`, `\033` or
+`\e`. A token that directly follows a letter, a digit or `_` is not reported,
+because random Base64 text holds such runs. The token can still be followed by
+any character.
 
 ## With a configuration file
 

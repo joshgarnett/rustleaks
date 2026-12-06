@@ -851,3 +851,546 @@ fn generic_findings_at_other_places_on_the_line_are_reported() {
         ]
     );
 }
+
+/// The assignment operators of the rules that find a value after a keyword.
+const ASSIGNMENT_OPERATORS: &str = r"(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)";
+
+/// The text between NAME and VALUE in a probe. Each starts with an
+/// assignment operator or a period. The periods are followed by what can
+/// stand between a name and its operator: whitespace, a quote or nothing.
+/// The vertical tabs are what the `-context-vt` rules need.
+const SEPARATORS: [&str; 21] = [
+    ",", ", ", ":", ": ", ":=", ">", "=>", "||", "?=", "=", "=\u{b}", ".=", ". = ", ".\t=",
+    ".\u{b}=", ".\u{b}= ", ".\u{c}=", ".\r\n=", ".\"=", ". : ", ".\u{b}:",
+];
+
+/// Operator-safe rules that the probe cannot reach, because a value cannot
+/// hold their keyword: a Miro client ID is digits and a Mux token ID is a
+/// hexadecimal UUID, while each keyword of these rules has a letter after
+/// `f`.
+const UNPROBED_OPERATOR_SAFE_RULES: [&str; 2] = [
+    "rustleaks.association.helper.miro-client-id",
+    "rustleaks.association.helper.mux-access-token-id-v1",
+];
+
+/// Keyword rules with the new endings whose keyword can run past a
+/// delimiter, through a wildcard that `has_keyword_wildcard` finds. A name
+/// that holds the first word of such a keyword could end at a new ending and
+/// hide the value after it, so a rule is listed here only when its value
+/// cannot start the keyword. These values are hexadecimal digits with fixed
+/// separators, such as a UUID, `0x` and 64 digits, or 32 digits and `-us`,
+/// so they cannot hold the first word of the keyword, and they are longer
+/// than the wildcard can span.
+const KEYWORD_WILDCARD_RULES: [&str; 6] = [
+    "mailchimp-api-key",
+    "rustleaks.association.polymarket-api-key",
+    "rustleaks.fal-api-key",
+    "rustleaks.mailchimp-api-key-context-vt",
+    "rustleaks.polymarket-private-key",
+    "rustleaks.scaleway-secret-key",
+];
+
+/// Characters that end a statement, an item or a call. A class that admits
+/// more than half of them can run past a delimiter.
+const DELIMITERS: &[u8] = b";,()[]{}<>&|!#%*@$^~?:=";
+
+/// The ASCII bytes that a perl class such as `\w` admits, or `None` for any
+/// other escape.
+fn perl_class(letter: u8) -> Option<[bool; 128]> {
+    let test: fn(u8) -> bool = match letter.to_ascii_lowercase() {
+        b'd' => |byte| byte.is_ascii_digit(),
+        b's' => |byte| b"\t\n\x0b\x0c\r ".contains(&byte),
+        b'w' => |byte| byte.is_ascii_alphanumeric() || byte == b'_',
+        _ => return None,
+    };
+    let negated = letter.is_ascii_uppercase();
+    Some(std::array::from_fn(|byte| {
+        test(u8::try_from(byte).unwrap()) != negated
+    }))
+}
+
+/// One member of a class body at `at`: a byte, or a perl class. Returns the
+/// member and the index after it.
+fn class_member(body: &[u8], at: usize) -> (Result<u8, [bool; 128]>, usize) {
+    if body[at] != b'\\' || at + 1 == body.len() {
+        return (Ok(body[at]), at + 1);
+    }
+    let escaped = body[at + 1];
+    if let Some(class) = perl_class(escaped) {
+        return (Err(class), at + 2);
+    }
+    let byte = match escaped {
+        b'x' => body
+            .get(at + 2..at + 4)
+            .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok())
+            .unwrap_or(b'x'),
+        b't' => b'\t',
+        b'n' => b'\n',
+        b'r' => b'\r',
+        b'f' => 0x0c,
+        b'v' => 0x0b,
+        other => other,
+    };
+    (Ok(byte), if escaped == b'x' { at + 4 } else { at + 2 })
+}
+
+/// The ASCII bytes that the body of a class, between `[` and `]`, admits.
+fn class_bytes(body: &[u8]) -> [bool; 128] {
+    let mut admitted = [false; 128];
+    let mut at = 0;
+    while at < body.len() {
+        let (member, next) = class_member(body, at);
+        at = next;
+        match member {
+            Err(class) => {
+                for (byte, admits) in class.into_iter().enumerate() {
+                    admitted[byte] |= admits;
+                }
+            }
+            Ok(low) if body.get(at) == Some(&b'-') && at + 1 < body.len() => {
+                let (high, next) = class_member(body, at + 1);
+                at = next;
+                let high = high.unwrap_or(low);
+                for byte in low..=high.min(127) {
+                    admitted[usize::from(byte)] = true;
+                }
+            }
+            Ok(byte) => {
+                if let Some(admits) = admitted.get_mut(usize::from(byte)) {
+                    *admits = true;
+                }
+            }
+        }
+    }
+    admitted
+}
+
+/// Whether the keyword part of a regex has a wildcard that can match a
+/// delimiter: a `.` outside a class, `\S`, `\W` or `\D`, a negated class, or
+/// a class that admits more than half of `DELIMITERS`.
+fn has_keyword_wildcard(part: &str) -> bool {
+    let bytes = part.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' => {
+                if bytes
+                    .get(at + 1)
+                    .is_some_and(|letter| b"SWD".contains(letter))
+                {
+                    return true;
+                }
+                at += 2;
+            }
+            b'[' => {
+                let start = at + 1;
+                if bytes.get(start) == Some(&b'^') {
+                    return true;
+                }
+                // The class ends at the first `]` that is not escaped and
+                // not its first member.
+                let mut end = start + 1;
+                while end < bytes.len() && bytes[end] != b']' {
+                    end += if bytes[end] == b'\\' { 2 } else { 1 };
+                }
+                let admitted = class_bytes(&bytes[start..end.min(bytes.len())]);
+                let delimiters = DELIMITERS
+                    .iter()
+                    .filter(|byte| admitted[usize::from(**byte)])
+                    .count();
+                if delimiters * 2 > DELIMITERS.len() {
+                    return true;
+                }
+                at = end + 1;
+            }
+            b'.' => return true,
+            _ => at += 1,
+        }
+    }
+    false
+}
+
+/// Whether a rule's ending leaves out the assignment operators: its period
+/// alternative does not accept `>`, `?`, `|` or whitespace.
+fn is_operator_safe(regex: &str) -> bool {
+    regex.match_indices(r"\.[^0-9A-Za-z_").any(|(at, _)| {
+        regex[at..]
+            .split_once(']')
+            .is_some_and(|(class, _)| class.contains(r">?|\s"))
+    })
+}
+
+/// Scans `input` with `engine`, at decode depth 0.
+fn rule_scan(engine: &Engine, input: &[u8], path: Option<&Vec<u8>>) -> Vec<Finding> {
+    let mut fragment = Fragment::builder(input.to_vec());
+    if let Some(path) = path {
+        fragment = fragment.file_path(path.clone());
+    }
+    let outcome = engine.scan_fragment(&fragment.build(), &ScanOptions::default());
+    assert!(outcome.is_complete());
+    outcome.findings().to_vec()
+}
+
+/// The secrets that `rule` reports, as findings or, for a helper that does
+/// not report, as required findings of its association.
+fn rule_secrets<'a>(findings: &'a [Finding], rule: &'a str) -> impl Iterator<Item = &'a [u8]> {
+    findings.iter().flat_map(move |finding| {
+        let own = (finding.rule_id().as_bytes() == rule.as_bytes())
+            .then_some(finding.secret().as_bytes());
+        own.into_iter().chain(
+            finding
+                .required_findings()
+                .iter()
+                .filter(move |required| required.rule_id().as_bytes() == rule.as_bytes())
+                .map(|required| required.secret().as_bytes()),
+        )
+    })
+}
+
+fn reports(findings: &[Finding], rule: &str, secret: &[u8]) -> bool {
+    rule_secrets(findings, rule).any(|found| found == secret)
+}
+
+fn is_name_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || b"_.-".contains(&byte)
+}
+
+/// Words that can name the value of a rule in `context`: the rule's
+/// keywords and the runs of name characters in the context, their parts
+/// between `_`, `.` and `-`, the runs without these characters, and the
+/// first and last parts joined, each as written, in lowercase and in
+/// uppercase.
+fn name_candidates(keywords: &[String], context: &[u8]) -> BTreeSet<Vec<u8>> {
+    let mut words = keywords
+        .iter()
+        .map(|keyword| keyword.as_bytes().to_vec())
+        .collect::<Vec<_>>();
+    for run in context.split(|byte| !is_name_byte(*byte)) {
+        words.push(run.to_vec());
+        words.extend(run.split(|byte| b"_.-".contains(byte)).map(<[u8]>::to_vec));
+        words.push(
+            run.iter()
+                .copied()
+                .filter(u8::is_ascii_alphanumeric)
+                .collect(),
+        );
+        let parts = run
+            .split(|byte| b"_.-".contains(byte))
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>();
+        if let [first, .., last] = parts.as_slice() {
+            words.push([*first, *last].concat());
+        }
+    }
+    words
+        .into_iter()
+        .filter(|word| word.len() >= 2)
+        .flat_map(|word| {
+            [
+                word.clone(),
+                word.to_ascii_lowercase(),
+                word.to_ascii_uppercase(),
+            ]
+        })
+        .collect()
+}
+
+/// A value of a rule in a positive case, and the engine that reports it.
+struct ProbeSite<'a> {
+    engine: &'a Engine,
+    rule: &'a str,
+    positive: &'a Positive,
+    value: &'a [u8],
+    start: usize,
+}
+
+impl ProbeSite<'_> {
+    fn reports(&self, text: &[u8], secret: &[u8]) -> bool {
+        reports(
+            &rule_scan(self.engine, text, self.positive.path.as_ref()),
+            self.rule,
+            secret,
+        )
+    }
+
+    /// Whether the rule reports a longer value that starts with `name` in
+    /// `text`, as when the value can hold a period or `=`.
+    fn continues(&self, text: &[u8], name: &[u8]) -> bool {
+        let findings = rule_scan(self.engine, text, self.positive.path.as_ref());
+        rule_secrets(&findings, self.rule)
+            .any(|found| found.len() > name.len() && found.starts_with(name))
+    }
+
+    /// The text of the positive case before the value, after it, before the
+    /// name that the value follows, and on the line of the value before it.
+    fn parts(&self) -> (&[u8], &[u8], &[u8], &[u8]) {
+        let input = &self.positive.input;
+        let prefix = &input[..self.start];
+        let line_start = prefix
+            .iter()
+            .rposition(|byte| *byte == b'\n')
+            .map_or(0, |at| at + 1);
+        let operator = prefix
+            .iter()
+            .rposition(|byte| is_name_byte(*byte))
+            .map_or(0, |at| at + 1);
+        let name = prefix[..operator]
+            .iter()
+            .rposition(|byte| !is_name_byte(*byte))
+            .map_or(0, |at| at + 1);
+        (
+            prefix,
+            &input[self.start + self.value.len()..],
+            &prefix[..name],
+            &prefix[line_start..],
+        )
+    }
+
+    /// Probes `<context><NAME><separator><VALUE>` for each separator, where
+    /// NAME is `base` with `word` written over it at `at`, or after it when
+    /// `at` is its length. A separator applies when the rule reports VALUE
+    /// after the part of NAME from the word on and the separator, in the
+    /// place of the name and operator that VALUE follows in the case, and
+    /// when the separator does not continue NAME as a value. Returns `None`
+    /// when NAME does not have the shape of a value or no separator applies.
+    fn failures(&self, base: &[u8], word: &[u8], at: usize) -> Option<Vec<String>> {
+        let (prefix, suffix, before_name, _) = self.parts();
+        let rest = base.get(at + word.len()..).unwrap_or_default();
+        let name = [&base[..at], word, rest].concat();
+        if name == self.value || !self.reports(&[prefix, &name, suffix].concat(), &name) {
+            return None;
+        }
+        let mut applies = false;
+        let mut failures = Vec::new();
+        for separator in SEPARATORS {
+            let separator = separator.as_bytes();
+            let assignment = [before_name, &name[at..], separator, self.value, suffix].concat();
+            if !self.reports(&assignment, self.value)
+                || self.continues(&[prefix, &name, separator, suffix].concat(), &name)
+            {
+                continue;
+            }
+            applies = true;
+            let text = [prefix, &name, separator, self.value, suffix].concat();
+            if !self.reports(&text, self.value) {
+                failures.push(format!(
+                    "{}: {:?} after a name with a word at {at} in {}",
+                    self.rule,
+                    String::from_utf8_lossy(separator),
+                    self.positive.name
+                ));
+            }
+        }
+        applies.then_some(failures)
+    }
+
+    /// Probes the word candidates of the value's context at the end of
+    /// NAME, before its last four bytes, at its start and after the whole
+    /// value, in the value and in the value without its `=` padding.
+    /// Returns `None` when no probe applies.
+    fn probe(&self, keywords: &[String]) -> Option<Vec<String>> {
+        let (_, _, _, line) = self.parts();
+        let mut result = None;
+        let padding = self
+            .value
+            .iter()
+            .rev()
+            .take_while(|byte| **byte == b'=')
+            .count();
+        let unpadded = &self.value[..self.value.len() - padding];
+        for base in BTreeSet::from([self.value, unpadded]) {
+            for word in name_candidates(keywords, line) {
+                let mut positions = BTreeSet::from([base.len()]);
+                if let Some(end) = base.len().checked_sub(word.len()) {
+                    positions.extend([end, end.saturating_sub(4), 0]);
+                }
+                for at in positions {
+                    if let Some(found) = self.failures(base, &word, at) {
+                        result.get_or_insert_with(Vec::new).extend(found);
+                    }
+                }
+            }
+        }
+        result
+    }
+}
+
+/// The Dropbox token rules have no generator sample. Their values are built
+/// at run time.
+fn dropbox_positives() -> Vec<Positive> {
+    let run = |length: usize| {
+        b"q7m2z9v4l1c8r5s0"
+            .iter()
+            .cycle()
+            .take(length)
+            .copied()
+            .collect::<Vec<_>>()
+    };
+    [
+        (
+            "dropbox-short-lived-api-token",
+            [b"sl.".as_slice(), &run(135)].concat(),
+        ),
+        (
+            "dropbox-long-lived-api-token",
+            [run(11).as_slice(), b"AAAAAAAAAA", &run(43)].concat(),
+        ),
+    ]
+    .into_iter()
+    .map(|(rule, value)| Positive {
+        name: format!("{rule}/runtime"),
+        rule: rule.to_owned(),
+        input: [b"dropbox_token = ".as_slice(), &value, b"\n"].concat(),
+        path: None,
+        decode_depth: 0,
+        expected: Vec::new(),
+    })
+    .collect()
+}
+
+#[test]
+fn a_name_that_holds_the_keyword_does_not_hide_the_value_after_it() {
+    // A rule that finds a value after a keyword and an assignment operator
+    // must report the value in `<context><NAME><separator><VALUE>`, where
+    // NAME has the shape of a value and holds a word that names the value,
+    // so that the part of NAME from the word on, the separator and VALUE
+    // also form an assignment. If the rule ended NAME at the separator, it
+    // would report NAME, its match would take the word, and VALUE would be
+    // lost. VALUE is the secret of a positive case of the rule, and NAME is
+    // that secret with the word written over it or added after it, so both
+    // are built at run time. A helper that does not report is probed through
+    // the required findings of the association that needs it. Every
+    // operator-safe rule is probed, except the rules that are listed with
+    // the reason.
+    let config = ConfigLoader::new().load_default().unwrap();
+    let positives = default_positives()
+        .into_iter()
+        .chain(pack_positives())
+        .chain(authored_pack_positives())
+        .chain(dropbox_positives())
+        .filter(|positive| positive.decode_depth == 0)
+        .collect::<Vec<_>>();
+    let engines = positives
+        .iter()
+        .map(|positive| positive.rule.as_str())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter(|id| config.rule(id).is_some())
+        .map(|id| {
+            let engine = Engine::builder(config.select_rules([id]).unwrap())
+                .build()
+                .unwrap();
+            (id, engine)
+        })
+        .collect::<BTreeMap<_, _>>();
+    // The sites of each rule: its own positive cases, and for a helper the
+    // positive cases of an association whose finding requires it.
+    let mut sites = BTreeMap::<&str, Vec<ProbeSite>>::new();
+    for positive in &positives {
+        let Some(engine) = engines.get(positive.rule.as_str()) else {
+            continue;
+        };
+        let found = rule_scan(engine, &positive.input, positive.path.as_ref());
+        let ranges = found
+            .iter()
+            .filter(|finding| finding.rule_id().as_bytes() == positive.rule.as_bytes())
+            .flat_map(|finding| {
+                std::iter::once((positive.rule.as_str(), finding.secret_range())).chain(
+                    finding.required_findings().iter().filter_map(|required| {
+                        let id = std::str::from_utf8(required.rule_id().as_bytes()).ok()?;
+                        let (id, rule) = config.rules().get_key_value(id)?;
+                        rule.skip_report()
+                            .then_some((id.as_str(), required.secret_range()))
+                    }),
+                )
+            })
+            .filter_map(|(rule, range)| {
+                let range = range.exact()?;
+                Some((rule, range.start(), range.end()))
+            })
+            .collect::<BTreeSet<_>>();
+        for (rule, start, end) in ranges {
+            sites.entry(rule).or_default().push(ProbeSite {
+                engine,
+                rule,
+                positive,
+                value: &positive.input[start..end],
+                start,
+            });
+        }
+    }
+    let mut operator_safe = BTreeSet::new();
+    let mut probed = BTreeSet::new();
+    let mut failures = Vec::new();
+    for (id, rule) in config.rules() {
+        let Some(regex) = rule.regex() else {
+            continue;
+        };
+        if !regex.contains(ASSIGNMENT_OPERATORS) || is_generic(id.as_bytes()) {
+            continue;
+        }
+        if is_operator_safe(regex) {
+            operator_safe.insert(id.as_str());
+        }
+        for site in sites.get(id.as_str()).into_iter().flatten() {
+            if let Some(found) = site.probe(rule.keywords()) {
+                probed.insert(id.as_str());
+                failures.extend(found);
+                break;
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    let unprobed = operator_safe
+        .difference(&probed)
+        .copied()
+        .collect::<Vec<_>>();
+    assert_eq!(unprobed, UNPROBED_OPERATOR_SAFE_RULES);
+    println!(
+        "{} keyword rules probed, {} of them operator-safe",
+        probed.len(),
+        operator_safe.len() - unprobed.len()
+    );
+}
+
+#[test]
+fn a_widened_keyword_does_not_run_past_a_delimiter() {
+    // With the new endings, a keyword that can run past a delimiter lets a
+    // name that holds its first word end at the delimiter, as in
+    // `poly_secret = polypoly) secret = <value>`: the name is reported, its
+    // match takes `poly`, and the value is lost. Rules with such a keyword
+    // keep their old endings unless their value cannot start the keyword.
+    for (part, wildcard) in [
+        (r"(?:poly.{0,20}secret)", true),
+        (r"(?:poly\S{0,20}secret)", true),
+        (r"(?:poly\W?secret)", true),
+        (r"(?:poly\D{0,20}secret)", true),
+        (r"(?:poly[^a-z]{0,20}secret)", true),
+        (r"(?:poly[\x00-\x09\x0b-\x7f]{0,20}secret)", true),
+        (r"(?:poly[!-~]{0,20}secret)", true),
+        (r"(?:poly[\s;,()&|#<>=!*]{0,20}secret)", true),
+        (
+            r#"(?:poly[_.-]?secret)(?:[ \t\w.-]{0,20})[\s'"]{0,3}"#,
+            false,
+        ),
+        (
+            r#"(?:[pP][oO][lL][yY][_. -]*[sS][eE][cC])[\x09-\x0d '"]{0,3}"#,
+            false,
+        ),
+        (r"(?i)[\w.-]{0,50}?(?:poly\.secret)", false),
+    ] {
+        assert_eq!(has_keyword_wildcard(part), wildcard, "{part}");
+    }
+    let config = ConfigLoader::new().load_default().unwrap();
+    let found = config
+        .rules()
+        .iter()
+        .filter_map(|(id, rule)| {
+            let regex = rule.regex()?;
+            let keyword = &regex[..regex.find(ASSIGNMENT_OPERATORS)?];
+            let widened = regex.contains(r"\.?[^0-9A-Za-z_") || is_operator_safe(regex);
+            (widened && has_keyword_wildcard(keyword)).then_some(id.as_str())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(found, KEYWORD_WILDCARD_RULES);
+}

@@ -220,6 +220,7 @@ _RUST_TARGETS = [
     "//crates/rustleaks-core:scan_semantics_test",
     "//crates/rustleaks-core:security_stress_test",
     "//crates/rustleaks-core:session_corpus_test",
+    "//crates/rustleaks-core:token_endings_test",
     "//crates/rustleaks-ffi:contract_test",
     "//crates/rustleaks-ffi:differential_test",
     "//crates/rustleaks-ffi:exports_fuzz_test",
