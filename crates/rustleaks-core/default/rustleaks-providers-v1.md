@@ -174,13 +174,24 @@ of the match; only the token is the secret.
 | Rule ID | Matches | Secret | Entropy or predicate |
 | --- | --- | --- | --- |
 | `circleci-project-token` | `CCIPRJ_`, 22 alphanumeric bytes, `_`, 40 lowercase hexadecimal bytes (70 bytes) | Whole match | None |
-| `deno-organization-token` | `ddo_` and 36 alphanumeric bytes (40 bytes) | Whole match | None |
-| `xai-api-key-80` | `xai-` and 80 alphanumeric bytes (84 bytes) | Whole match | None |
-| `postman-collection-token` | `PMAT-` and 26 alphanumeric bytes (31 bytes) | Whole match | None |
+| `deno-organization-token` | `ddo_` and 36 alphanumeric bytes (40 bytes) | Token | None |
+| `xai-api-key-80` | `xai-` and 80 alphanumeric bytes (84 bytes) | Token | None |
+| `postman-collection-token` | `PMAT-` and 26 alphanumeric bytes (31 bytes) | Token | None |
 
-- The forms are case-sensitive. The rules have no keywords, entropy check or
-  delimiters. A longer alphanumeric run can contain a match.
-- The source `MaxLen` equals the full match length. This is a rule on the
+- The forms are case-sensitive. The rules have no keywords or entropy check.
+- `circleci-project-token` has no boundaries, so a longer alphanumeric run
+  can contain a match.
+- The other 3 rules start at an ASCII word boundary, or right after an
+  escape that ends in a letter or a digit. Such an escape is a literal `\n`,
+  `\r`, `\t`, `\uXXXX` or `\xNN` escape, a percent escape such as `%20`, an
+  ANSI colour code such as `ESC[32m`, or a quoted-printable escape such as
+  `=3D`. The escape belongs to the match, not the secret. A token that directly follows
+  a letter, a digit or `_` is not reported. This is narrower than the source
+  expressions, which random Base64 text matches.
+- `deno-organization-token` and `postman-collection-token` also end at an
+  ASCII word boundary. `xai-api-key-80` has no end boundary, so it still
+  reports the first 84 bytes of a longer key.
+- The source `MaxLen` equals the token length. This is a rule on the
   expression only, not a claim of equal behavior with the source scanner's
   streaming code.
 - Low-entropy matches are reported when these rules run alone. Global
@@ -459,6 +470,12 @@ provenance JSON records the original pattern and every change for each rule.
   DevCycle client and mobile keys and ConfigCat SDK keys are not. Midtrans
   includes only `Mid-server-`. The 2 Endor Labs rules keep separate IDs and
   thresholds; 2 attributions for one occurrence are not 2 credentials.
+- `brave-search-api-key` starts at an ASCII word boundary. It ends at end of
+  input or before one byte other than an ASCII letter, a digit, `_`, `-`, `+`
+  or `/`; that byte belongs to the match, not the secret. The source
+  expression ends at a word boundary, which Base64 text satisfies before `+`
+  and `/` and inside a longer base64url run. A token followed by `+` or `/`
+  is not reported.
 - Ionic, Miro and Resend keep their source keywords, even when the token
   itself cannot contain that keyword. Voyage, DeepSeek, Kimi and Z.ai keep
   the source assignment context.

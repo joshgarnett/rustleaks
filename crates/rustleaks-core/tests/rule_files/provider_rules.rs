@@ -1580,24 +1580,30 @@ fn slack_session_bounds_padding_and_boundary_contracts_are_explicit() {
     assert_eq!(findings[0].match_range(), range(0, padded.len() + 1));
 }
 
-#[test]
-fn finite_apache_formats_preserve_prefix_matches_without_invented_delimiters() {
-    for (id, prefix, length, lower_hex_tail) in [
-        ("rustleaks.circleci-project-token", "CCIPRJ_", 22, true),
-        ("rustleaks.deno-organization-token", "ddo_", 36, false),
-        ("rustleaks.xai-api-key-80", "xai-", 80, false),
-        ("rustleaks.postman-collection-token", "PMAT-", 26, false),
+/// Checks that `secret` is reported after and before `!` and `?` and at the
+/// ends of the input, and after or before a word character only where the
+/// rule has no boundary on that side.
+fn assert_word_boundaries(id: &str, secret: &str, start_boundary: bool, end_boundary: bool) {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+    for (leading, trailing) in [
+        ("", ""),
+        ("_", "A"),
+        ("before", "after"),
+        ("!", "?"),
+        ("_", "?"),
+        ("!", "A"),
     ] {
-        let secret = if lower_hex_tail {
-            format!("{prefix}{}_{}", body(length), hex_body(40))
-        } else {
-            token(prefix, length)
-        };
-        assert!(scan(isolated(), &secret.as_bytes()[..secret.len() - 1]).is_empty());
-        for (leading, trailing) in [("", ""), ("_", "A"), ("before", "after"), ("!", "?")] {
-            let text = format!("{leading}{secret}{trailing}");
-            let findings = scan(isolated(), text.as_bytes());
-            assert_eq!(findings.len(), 1, "{id}");
+        let text = format!("{leading}{secret}{trailing}");
+        let findings = scan(isolated(), text.as_bytes());
+        let blocked_start = start_boundary && word(leading.chars().last());
+        let blocked_end = end_boundary && word(trailing.chars().next());
+        let reported = !(blocked_start || blocked_end);
+        assert_eq!(
+            findings.len(),
+            usize::from(reported),
+            "{id} {leading:?} {trailing:?}"
+        );
+        if reported {
             assert_eq!(findings[0].rule_id().as_bytes(), id.as_bytes());
             assert_eq!(findings[0].secret().as_bytes(), secret.as_bytes());
             assert_eq!(
@@ -1605,8 +1611,59 @@ fn finite_apache_formats_preserve_prefix_matches_without_invented_delimiters() {
                 range(leading.len(), leading.len() + secret.len())
             );
         }
-        let doubled = format!("{secret}{secret}");
-        assert_eq!(scan(isolated(), doubled.as_bytes()).len(), 2);
+    }
+    // Two tokens without a byte between them: the second one follows a word
+    // character, and the first one is followed by one.
+    let doubled = format!("{secret}{secret}");
+    let expected = if end_boundary {
+        0
+    } else if start_boundary {
+        1
+    } else {
+        2
+    };
+    assert_eq!(scan(isolated(), doubled.as_bytes()).len(), expected, "{id}");
+}
+
+#[test]
+fn finite_apache_formats_preserve_prefix_matches_without_invented_delimiters() {
+    // CircleCI has no boundaries. xAI starts at a word boundary, and Deno and
+    // Postman also end at one, because random Base64 text held their forms.
+    // A letter, a digit or `_` is a word character; `!` and `?` are not.
+    for (id, prefix, length, lower_hex_tail, start_boundary, end_boundary) in [
+        (
+            "rustleaks.circleci-project-token",
+            "CCIPRJ_",
+            22,
+            true,
+            false,
+            false,
+        ),
+        (
+            "rustleaks.deno-organization-token",
+            "ddo_",
+            36,
+            false,
+            true,
+            true,
+        ),
+        ("rustleaks.xai-api-key-80", "xai-", 80, false, true, false),
+        (
+            "rustleaks.postman-collection-token",
+            "PMAT-",
+            26,
+            false,
+            true,
+            true,
+        ),
+    ] {
+        let secret = if lower_hex_tail {
+            format!("{prefix}{}_{}", body(length), hex_body(40))
+        } else {
+            token(prefix, length)
+        };
+        assert!(scan(isolated(), &secret.as_bytes()[..secret.len() - 1]).is_empty());
+        assert_word_boundaries(id, &secret, start_boundary, end_boundary);
         let low = if lower_hex_tail {
             format!("{prefix}{}_{}", "0".repeat(length), "0".repeat(40))
         } else {

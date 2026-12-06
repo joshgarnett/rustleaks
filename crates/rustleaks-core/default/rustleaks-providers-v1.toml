@@ -218,21 +218,21 @@ keywords = []
 [[rules]]
 id = "rustleaks.deno-organization-token"
 description = "Deno organization token"
-regex = '''(ddo_[A-Za-z0-9]{36})'''
+regex = '''(?:\b|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\x1b\[[0-9;]*m|\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(ddo_[A-Za-z0-9]{36})\b'''
 secretGroup = 1
 keywords = []
 
 [[rules]]
 id = "rustleaks.xai-api-key-80"
 description = "xAI API key with 80-byte body"
-regex = '''(xai-[A-Za-z0-9]{80})'''
+regex = '''(?:\b|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\x1b\[[0-9;]*m|\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(xai-[A-Za-z0-9]{80})'''
 secretGroup = 1
 keywords = []
 
 [[rules]]
 id = "rustleaks.postman-collection-token"
 description = "Postman collection access token"
-regex = '''(PMAT-[A-Za-z0-9]{26})'''
+regex = '''(?:\b|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\x1b\[[0-9;]*m|\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(PMAT-[A-Za-z0-9]{26})\b'''
 secretGroup = 1
 keywords = []
 
@@ -2397,7 +2397,7 @@ paths = [
 [[rules]]
 id = "rustleaks.brave-search-api-key"
 description = "Search API subscription credential with quota access"
-regex = '''\b(BSA[A-Za-z0-9_-]{24,40})\b'''
+regex = '''\b(BSA[A-Za-z0-9_-]{24,40})(?:[^A-Za-z0-9+/_-]|$)'''
 secretGroup = 1
 keywords = ["bsa"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.2 }
