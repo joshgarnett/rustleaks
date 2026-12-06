@@ -459,7 +459,12 @@ fn context_vt_retains_source_endings_and_newline_trimming() {
             let text = format!("{}=\u{b}{}{end}", c.label, c.secret);
             let findings = scan(selected(), text.as_bytes(), c.path);
             if c.source == "okta-access-token" && matches!(end, "\\N" | "\\R") {
-                assert!(findings.is_empty());
+                // The Okta source endings accept only a lowercase `\n` or
+                // `\r` escape. The backslash still ends the token, because a
+                // token cannot continue with it, so the match ends after the
+                // backslash.
+                assert_eq!(findings.len(), 1, "{}, {end:?}", c.source);
+                assert_eq!(findings[0].match_range(), exact(0, text.len() - 1));
             } else {
                 assert_eq!(findings.len(), 1, "{}, {end:?}", c.source);
                 assert_eq!(findings[0].match_range(), exact(0, text.len()));

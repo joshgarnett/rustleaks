@@ -374,6 +374,7 @@ entry and a case in `tests/rule_files/rule_overlaps.rs`; see
 | `rule_files/shared_rule_deltas.rs`, `rule_files/contextual_rule_deltas.rs` | Delimiter companion rules in the provider rule file |
 | `rule_files/rule_file_format.rs`, `rule_files/native_predicates.rs` | The rule file loader, byte regexes, relations, entropy and predicates |
 | `rule_files/rule_overlaps.rs` | `[[overlaps]]` checks, the overlap filter and each reviewed pair |
+| `token_endings.rs` | The shared terminal delimiters of the Gitleaks-based and provider token rules |
 
 The tests under `tests/rule_files/` change rule file text, which only the
 crate can compile, so they are part of the crate's unit tests. Bazel runs

@@ -38,6 +38,7 @@ const MIB: usize = 1_024 * KIB;
 const GENERIC_ENTROPY: f64 = 3.5;
 const GENERIC_RULE: &str = "generic-api-key";
 const GITHUB_PAT_RULE: &str = "github-pat";
+const GITLAB_PAT_RULE: &str = "gitlab-pat";
 
 pub(super) const WORKLOADS: &[&str] = &[
     "core-admission-1-rules-4-mib",
@@ -63,7 +64,7 @@ pub(super) const WORKLOADS: &[&str] = &[
     "core-multibyte-cjk-4-mib",
     "core-multibyte-cyrillic-4-mib",
     "core-groupless-private-key-64-kib",
-    "core-groupless-ghp-4096",
+    "core-groupless-glpat-4096",
     "core-generic-filter-4096",
     "core-generic-filter-16384",
     "core-generic-filter-65536",
@@ -794,7 +795,7 @@ fn build(id: &str, config: &CompiledConfig) -> Fallible<Plan> {
         "core-multibyte-cjk-4-mib" => multibyte(&mut ctx, Script::Cjk, 4 * MIB, 8)?,
         "core-multibyte-cyrillic-4-mib" => multibyte(&mut ctx, Script::Cyrillic, 4 * MIB, 8)?,
         "core-groupless-private-key-64-kib" => groupless_private_key(&mut ctx, 64 * KIB)?,
-        "core-groupless-ghp-4096" => groupless_tokens(&mut ctx, 4_096)?,
+        "core-groupless-glpat-4096" => groupless_tokens(&mut ctx, 4_096)?,
         "core-minified-findings-1024-on-1-mib" => minified_one_line(&mut ctx, 1_024, MIB)?,
         "core-minified-findings-tail-256-kib" => minified_tail(&mut ctx, 1_024, 256 * KIB)?,
         "core-minified-findings-huge-secret-64-kib" => huge_secret(&mut ctx, 64 * KIB)?,
@@ -1457,16 +1458,18 @@ fn ghp_token(rng: &mut DefaultRuleRng) -> Vec<u8> {
     token
 }
 
-/// `github-pat` has no capture group and no content allowlist: each synthetic
-/// token is one candidate and its whole match is the secret.
+/// `gitlab-pat` (`glpat-[\w-]{20}`) has no capture group and no content
+/// allowlist: each synthetic token is one candidate and its whole match is
+/// the secret.
 fn groupless_tokens(ctx: &mut Context<'_>, tokens: usize) -> Fallible<(Scan, Value)> {
-    let rule = ctx.rule_index(GITHUB_PAT_RULE)?;
+    let rule = ctx.rule_index(GITLAB_PAT_RULE)?;
     let mut rng = DefaultRuleRng::new(0x6768_7030);
-    let mut raw = Vec::with_capacity(tokens * 41);
+    let mut raw = Vec::with_capacity(tokens * 27);
     let mut plants = Vec::with_capacity(tokens);
     for _ in 0..tokens {
         let start = raw.len();
-        raw.extend_from_slice(&ghp_token(&mut rng));
+        raw.extend_from_slice(b"glpat-");
+        raw.extend_from_slice(&rng.string(TOKEN_ALPHABET, 20));
         plants.push(Plant {
             rule,
             matched: (start, raw.len()),
@@ -1478,7 +1481,9 @@ fn groupless_tokens(ctx: &mut Context<'_>, tokens: usize) -> Fallible<(Scan, Val
     Ok((scan, json!({"tokens": tokens})))
 }
 
-/// Records of one synthetic token and `z` padding, with no newline anywhere.
+/// Records of one synthetic token, `z` padding and a space, with no newline
+/// anywhere. `github-pat` starts at a word boundary, so the space before the
+/// next token keeps it a finding.
 fn minified_tokens(
     ctx: &mut Context<'_>,
     rng: &mut DefaultRuleRng,
@@ -1497,7 +1502,8 @@ fn minified_tokens(
             secret: (start, raw.len()),
         });
         raw.push(b' ');
-        raw.resize(start + record, b'z');
+        raw.resize(start + record - 1, b'z');
+        raw.push(b' ');
     }
     Ok(plants)
 }
