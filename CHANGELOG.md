@@ -2,8 +2,8 @@
 
 ## [Unreleased]
 
-- Scans can report more findings, so that each secret occurrence has a
-  finding with its exact range. A baseline or ignore file does not cover
+- Scans can report more findings, so that more secret occurrences have a
+  finding with their exact range. A baseline or ignore file does not cover
   the new findings. Default rule changes below lists the rule changes.
 - Findings of `jwt-base64` and `microsoft-teams-webhook` change. The secret
   of a `jwt-base64` finding is now the token up to its first line break, and
@@ -15,8 +15,9 @@
   secret.
 - Stopwords and secret allowlists now read the token or URL of these two
   rules, as they read the secret of every other rule. This holds for the
-  global ones and for allowlists that you add. A token or URL that holds the
-  global stopword `abcdefghijklmnopqrstuvwxyz` is no longer reported, and an
+  global ones and for allowlists that you add. A token or URL that holds one
+  of the two global stopwords, `abcdefghijklmnopqrstuvwxyz` or the UUID
+  `014df517-39d1-4453-b7b3-9930c563627c`, is no longer reported, and an
   allowlist of yours can now hide a finding that it did not hide before.
 - If you turn off `curl-auth-user` with `disabledRules`, or hide some of its
   findings with a `targetRules = ["curl-auth-user"]` allowlist or with a rule
@@ -24,9 +25,9 @@
   `rustleaks.curl-auth-user-command`. Otherwise it reports those
   credentials.
 - When a newly reported `azure-ad-client-secret` finding comes right before
-  one that was reported before, the earlier finding's match no longer
-  starts with the delimiter between them. Its start column grows by 1, so
-  its baseline entry no longer matches.
+  one that earlier versions reported, the match of the finding that earlier
+  versions reported no longer starts with the delimiter between them. Its
+  start column grows by 1, so its baseline entry no longer matches.
 - A `generic-api-key` finding (or one of another rule with `generic` in its
   ID) is now dropped only when another rule's secret covers the same bytes.
   Before, it was dropped when another secret on the same line held the same
