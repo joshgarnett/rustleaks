@@ -15,7 +15,7 @@
 //! GitHub token rules, `rustleaks.xai-api-key-80`,
 //! `rustleaks.deno-organization-token` and
 //! `rustleaks.postman-collection-token` start at a word boundary or after a
-//! literal, percent, ANSI colour or quoted-printable escape, the last two
+//! literal, percent, ANSI or quoted-printable escape, the last two
 //! also end at a word
 //! boundary, and `rustleaks.brave-search-api-key` ends before a byte that
 //! Base64 text cannot hold. The expected values follow from the rule
@@ -517,11 +517,12 @@ fn bounded_rules_report_a_token_after_a_boundary_or_an_escape() {
         // (text before the token, bytes of it that the match holds). After
         // a space, a quote or `-` the token starts at a word boundary. A
         // literal `\n`, `\r`, `\t`, `\uXXXX` or `\xNN` escape, a percent
-        // escape, an ANSI colour code and a quoted-printable escape end in a
-        // letter or a digit, so no word boundary follows them; the escape
-        // then belongs to the match, not to the secret. Random Base64 text
-        // holds none of these escapes. Brave starts only at a word boundary,
-        // so it reports none of these.
+        // escape, an ANSI escape sequence, also with its escape byte written
+        // as an escape, and a quoted-printable escape end in a letter or a
+        // digit, so no word boundary follows them; the escape then belongs
+        // to the match, not to the secret. Random Base64 text holds none of
+        // these escapes. Brave starts only at a word boundary, so it reports
+        // none of these.
         let brave = token.rule == "rustleaks.brave-search-api-key";
         for (before, escape) in [
             ("key ", 0),
@@ -536,6 +537,12 @@ fn bounded_rules_report_a_token_after_a_boundary_or_an_escape() {
             ("{\"a\":\"x\\x22", 4),
             ("\u{1b}[1;32m", 7),
             ("\u{1b}[0m", 4),
+            ("\u{1b}[K", 3),
+            ("{\"line\":\"\\u001b[32m", 10),
+            ("{\"line\":\"\\u001B[1m", 9),
+            ("printf '\\x1b[1m", 7),
+            ("echo -e '\\033[0;31m", 10),
+            ("echo -e '\\e[K", 4),
             ("Subject: =3D", 3),
         ] {
             let text = format!("{before}{} next", token.secret);

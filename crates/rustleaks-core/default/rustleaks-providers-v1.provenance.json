@@ -1979,7 +1979,7 @@
     {
       "entropy": null,
       "id": "rustleaks.deno-organization-token",
-      "native_pattern": "(?:\\b|\\\\[nrt]|\\\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\\x1b\\[[0-9;]*m|\\\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(ddo_[A-Za-z0-9]{36})\\b",
+      "native_pattern": "(?:\\b|\\\\[nrt]|\\\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|(?:\\x1b|\\\\u001[bB]|\\\\x1[bB]|\\\\033|\\\\e)\\[[0-9;]*[A-Za-z]|\\\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(ddo_[A-Za-z0-9]{36})\\b",
       "secret_group": 1,
       "source": {
         "line": 35,
@@ -2003,7 +2003,7 @@
     {
       "entropy": null,
       "id": "rustleaks.xai-api-key-80",
-      "native_pattern": "(?:\\b|\\\\[nrt]|\\\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\\x1b\\[[0-9;]*m|\\\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(xai-[A-Za-z0-9]{80})",
+      "native_pattern": "(?:\\b|\\\\[nrt]|\\\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|(?:\\x1b|\\\\u001[bB]|\\\\x1[bB]|\\\\033|\\\\e)\\[[0-9;]*[A-Za-z]|\\\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(xai-[A-Za-z0-9]{80})",
       "secret_group": 1,
       "source": {
         "line": 47,
@@ -2028,7 +2028,7 @@
     {
       "entropy": null,
       "id": "rustleaks.postman-collection-token",
-      "native_pattern": "(?:\\b|\\\\[nrt]|\\\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\\x1b\\[[0-9;]*m|\\\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(PMAT-[A-Za-z0-9]{26})\\b",
+      "native_pattern": "(?:\\b|\\\\[nrt]|\\\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|(?:\\x1b|\\\\u001[bB]|\\\\x1[bB]|\\\\033|\\\\e)\\[[0-9;]*[A-Za-z]|\\\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(PMAT-[A-Za-z0-9]{26})\\b",
       "secret_group": 1,
       "source": {
         "line": 46,
@@ -26829,6 +26829,7 @@
     "Add a start boundary to xai-api-key-80, postman-collection-token and deno-organization-token: an ASCII word boundary, a literal backslash escape n, r, t, uXXXX or xNN, a percent escape, an ANSI colour escape or a quoted-printable =NN escape before the token. Add a trailing ASCII word boundary to postman-collection-token and deno-organization-token. The escape belongs to the match, not the secret.",
     "Replace the trailing word boundary of brave-search-api-key with a consumed end guard: end of input or one byte other than an ASCII letter, digit, underscore, hyphen, plus or slash.",
     "In 55 rules that find a value after a keyword and an assignment operator, and whose value can hold the keyword, the widened terminal group does not end a value at a comma, colon, greater-than sign, vertical bar or question mark, and a period ends a value only before a character other than whitespace, a quote, a backtick or one of these operators. A name that holds the keyword can then not end at an operator and hide the value after it. 36 keyword rules whose value cannot hold the keyword keep the full widened group.",
-    "ibm-cloud-user-api-key keeps the source terminal group without the widened alternatives."
+    "ibm-cloud-user-api-key keeps the source terminal group without the widened alternatives.",
+    "The start boundary of xai-api-key-80, postman-collection-token and deno-organization-token also accepts an ANSI escape sequence that ends in a letter, raw or with its escape byte written as \\u001b, \\x1b, \\033 or \\e, instead of an ANSI colour code that ends in m."
   ]
 }

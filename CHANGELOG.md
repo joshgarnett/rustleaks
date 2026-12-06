@@ -364,10 +364,12 @@
 - `github-pat`, `github-oauth`, `github-app-token`, `github-refresh-token`,
   `rustleaks.deno-organization-token`, `rustleaks.postman-collection-token`
   and `rustleaks.xai-api-key-80`: the token must start at an ASCII word
-  boundary, or right after a literal `\n`, `\r`, `\t`, `\uXXXX` or `\xNN`
-  escape, a percent escape, an ANSI colour code or a quoted-printable
-  escape. The escape is part of the match and not of the secret.
-  `rustleaks.deno-organization-token` and
+  boundary, or right after an escape that ends in a letter or a digit. Such an
+  escape is a literal `\n`, `\r`, `\t`, `\uXXXX` or `\xNN` escape, a percent
+  escape such as `%20`, or a quoted-printable escape such as `=3D`. It can
+  also be an ANSI escape sequence such as `ESC[32m` or `ESC[K`, also with its
+  escape byte written as `\u001b`, `\x1b`, `\033` or `\e`. The escape is part
+  of the match and not of the secret. `rustleaks.deno-organization-token` and
   `rustleaks.postman-collection-token` must also end at an ASCII word
   boundary. The GitHub rules and `rustleaks.xai-api-key-80` have no end
   boundary, so they still report the start of a longer token.

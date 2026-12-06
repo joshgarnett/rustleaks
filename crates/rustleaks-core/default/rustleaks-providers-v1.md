@@ -181,13 +181,15 @@ of the match; only the token is the secret.
 - The forms are case-sensitive. The rules have no keywords or entropy check.
 - `circleci-project-token` has no boundaries, so a longer alphanumeric run
   can contain a match.
-- The other 3 rules start at an ASCII word boundary, or right after an
-  escape that ends in a letter or a digit. Such an escape is a literal `\n`,
-  `\r`, `\t`, `\uXXXX` or `\xNN` escape, a percent escape such as `%20`, an
-  ANSI colour code such as `ESC[32m`, or a quoted-printable escape such as
-  `=3D`. The escape belongs to the match, not the secret. A token that directly follows
-  a letter, a digit or `_` is not reported. This is narrower than the source
-  expressions, which random Base64 text matches.
+- The other 3 rules start at an ASCII word boundary, or right after an escape
+  that ends in a letter or a digit. Such an escape is a literal `\n`, `\r`,
+  `\t`, `\uXXXX` or `\xNN` escape, a percent escape such as `%20`, or a
+  quoted-printable escape such as `=3D`. It can also be an ANSI escape
+  sequence such as `ESC[32m` or `ESC[K`, also with its escape byte written as
+  `\u001b`, `\x1b`, `\033` or `\e`. The escape belongs to the match, not the
+  secret. A token that directly follows a letter, a digit or `_` is not
+  reported. This is narrower than the source expressions, which random Base64
+  text matches.
 - `deno-organization-token` and `postman-collection-token` also end at an
   ASCII word boundary. `xai-api-key-80` has no end boundary, so it still
   reports the first 84 bytes of a longer key.
