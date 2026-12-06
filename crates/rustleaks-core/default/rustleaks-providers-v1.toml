@@ -134,7 +134,7 @@ keywords = ["checkout"]
 [[rules]]
 id = "rustleaks.crates-io-api-key"
 description = "crates.io API key in assignment context"
-regex = '''(?:[cC][rR][aA][tT][eE][sS](?:[_.-]?[iI][oO])?)(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([cC][iI][oO][A-Za-z0-9]{32})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:[cC][rR][aA][tT][eE][sS](?:[_.-]?[iI][oO])?)(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([cC][iI][oO][A-Za-z0-9]{32})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["crates"]
 
@@ -149,7 +149,7 @@ entropy = 3.5
 [[rules]]
 id = "rustleaks.databento-api-key"
 description = "Databento API key in assignment context"
-regex = '''(?:[dD][aA][tT][aA][bB][eE][nN][tT][oO])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([dD][bB]-[A-Za-z0-9]{29})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:[dD][aA][tT][aA][bB][eE][nN][tT][oO])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([dD][bB]-[A-Za-z0-9]{29})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["databento"]
 
@@ -171,7 +171,7 @@ keywords = ["x-figma-token", "xfigmatoken", "x_figma_token"]
 [[rules]]
 id = "rustleaks.ollama-api-key"
 description = "Ollama API key in assignment context"
-regex = '''(?:[oO][lL][lL][aA][mM][aA])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([a-fA-F0-9]{32}\.[a-zA-Z0-9_-]{24})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:[oO][lL][lL][aA][mM][aA])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([a-fA-F0-9]{32}\.[a-zA-Z0-9_-]{24})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["ollama"]
 entropy = 3.5
@@ -203,7 +203,7 @@ entropy = 3.5
 [[rules]]
 id = "rustleaks.stability-ai-api-key"
 description = "Stability AI API key in assignment context"
-regex = '''(?:[sS][tT][aA][bB][iI][lL][iI][tT][yY])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([sS][kK]-[A-Za-z0-9]{48})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:[sS][tT][aA][bB][iI][lL][iI][tT][yY])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([sS][kK]-[A-Za-z0-9]{48})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["stability"]
 entropy = 3.5
@@ -1104,7 +1104,7 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.beamer-api-token-context-vt"
 description = "beamer api token with vertical tab in assignment whitespace"
-regex = '''[A-Za-z0-9_.-]{0,50}?(?:[bB][eE][aA][mM][eE][rR])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([bB]_[A-Za-z0-9=_\-]{44})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''[A-Za-z0-9_.-]{0,50}?(?:[bB][eE][aA][mM][eE][rR])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([bB]_[A-Za-z0-9=_\-]{44})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["beamer"]
 
@@ -1156,7 +1156,7 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.defined-networking-api-token-context-vt"
 description = "defined networking api token with vertical tab in assignment whitespace"
-regex = '''[A-Za-z0-9_.-]{0,50}?(?:[dD][nN][kK][eE][yY])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([dD][nN][kK][eE][yY]-[A-Za-z0-9=_\-]{26}-[A-Za-z0-9=_\-]{52})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''[A-Za-z0-9_.-]{0,50}?(?:[dD][nN][kK][eE][yY])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([dD][nN][kK][eE][yY]-[A-Za-z0-9=_\-]{26}-[A-Za-z0-9=_\-]{52})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["dnkey"]
 
@@ -1210,7 +1210,7 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.hashicorp-tf-password-context-vt"
 description = "hashicorp tf password with vertical tab in assignment whitespace"
-regex = '''[A-Za-z0-9_.-]{0,50}?(?:(?:[aA][dD][mM][iI][nN][iI][sS][tT][rR][aA][tT][oO][rR]_[lL][oO][gG][iI][nN]_[pP][aA][sS][sS][wW][oO][rR][dD]|[pP][aA][sS][sS][wW][oO][rR][dD]))[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))("[A-Za-z0-9=_\-]{8,20}")(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|"(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'\x60"(+./=\[{\-])|\.$)'''
+regex = '''[A-Za-z0-9_.-]{0,50}?(?:(?:[aA][dD][mM][iI][nN][iI][sS][tT][rR][aA][tT][oO][rR]_[lL][oO][gG][iI][nN]_[pP][aA][sS][sS][wW][oO][rR][dD]|[pP][aA][sS][sS][wW][oO][rR][dD]))[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))("[A-Za-z0-9=_\-]{8,20}")(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|"(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'\x60"(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["administrator_login_password", "password"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "le", threshold = 2.0 }
@@ -1577,7 +1577,7 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.okta-access-token-context-vt"
 description = "okta access token with vertical tab in assignment whitespace"
-regex = '''[A-Za-z0-9_.-]{0,50}?[A-Za-z0-9_.-]{0,50}?(?:(?:[Oo]kta|OKTA))[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))(00[A-Za-z0-9_=\-]{40})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''[A-Za-z0-9_.-]{0,50}?[A-Za-z0-9_.-]{0,50}?(?:(?:[Oo]kta|OKTA))[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))(00[A-Za-z0-9_=\-]{40})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["okta"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "le", threshold = 4.0 }
@@ -1786,7 +1786,7 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.sonar-api-token-context-vt"
 description = "sonar api token with vertical tab in assignment whitespace"
-regex = '''[A-Za-z0-9_.-]{0,50}?(?:[sS][oO][nN][aA][rR][_.-]?([lL][oO][gG][iI][nN]|[tT][oO][kK][eE][nN]))[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))((?:[sS][qQ][uUpPaA]_)?[A-Za-z0-9=_\-]{40})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''[A-Za-z0-9_.-]{0,50}?(?:[sS][oO][nN][aA][rR][_.-]?([lL][oO][gG][iI][nN]|[tT][oO][kK][eE][nN]))[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))((?:[sS][qQ][uUpPaA]_)?[A-Za-z0-9=_\-]{40})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 2
 keywords = ["sonar"]
 
@@ -1890,7 +1890,7 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.telegram-bot-api-token-context-vt"
 description = "telegram bot api token with vertical tab in assignment whitespace"
-regex = '''[A-Za-z0-9_.-]{0,50}?(?:[tT][eE][lL][eE][gG][rR])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([0-9]{5,16}:A[A-Za-z0-9_\-]{34})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''[A-Za-z0-9_.-]{0,50}?(?:[tT][eE][lL][eE][gG][rR])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([0-9]{5,16}:A[A-Za-z0-9_\-]{34})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["telegr"]
 
@@ -1942,7 +1942,7 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.typeform-api-token-context-vt"
 description = "typeform api token with vertical tab in assignment whitespace"
-regex = '''[A-Za-z0-9_.-]{0,50}?(?:[tT][yY][pP][eE][fF][oO][rR][mM])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([tT][fF][pP]_[A-Za-z0-9\-_\.=]{59})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''[A-Za-z0-9_.-]{0,50}?(?:[tT][yY][pP][eE][fF][oO][rR][mM])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([tT][fF][pP]_[A-Za-z0-9\-_\.=]{59})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["tfp_"]
 
@@ -1994,7 +1994,7 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.yandex-access-token-context-vt"
 description = "yandex access token with vertical tab in assignment whitespace"
-regex = '''[A-Za-z0-9_.-]{0,50}?(?:[yY][aA][nN][dD][eE][xX])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([tT]1\.[A-Za-z0-9_-]+={0,2}\.[A-Za-z0-9_-]{86}={0,2})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''[A-Za-z0-9_.-]{0,50}?(?:[yY][aA][nN][dD][eE][xX])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([tT]1\.[A-Za-z0-9_-]+={0,2}\.[A-Za-z0-9_-]{86}={0,2})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["yandex"]
 
@@ -2046,7 +2046,7 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.yandex-api-key-context-vt"
 description = "yandex api key with vertical tab in assignment whitespace"
-regex = '''[A-Za-z0-9_.-]{0,50}?(?:[yY][aA][nN][dD][eE][xX])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([aA][qQ][vV][nN][A-Za-z0-9_\-]{35,38})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''[A-Za-z0-9_.-]{0,50}?(?:[yY][aA][nN][dD][eE][xX])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([aA][qQ][vV][nN][A-Za-z0-9_\-]{35,38})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["yandex"]
 
@@ -2098,7 +2098,7 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.yandex-aws-access-token-context-vt"
 description = "yandex aws access token with vertical tab in assignment whitespace"
-regex = '''[A-Za-z0-9_.-]{0,50}?(?:[yY][aA][nN][dD][eE][xX])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([yY][cC][A-Za-z0-9_\-]{38})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''[A-Za-z0-9_.-]{0,50}?(?:[yY][aA][nN][dD][eE][xX])[ \tA-Za-z0-9_.-]{0,20}(?:(?:[\x09\x0a\x0c\x0d '\"]{0}\x0b[\x09-\x0d '\"]{0,2}|[\x09\x0a\x0c\x0d '\"]{1}\x0b[\x09-\x0d '\"]{0,1}|[\x09\x0a\x0c\x0d '\"]{2}\x0b[\x09-\x0d '\"]{0,0})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}|[\x09\x0a\x0c\x0d '\"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)(?:[\x60'"\x09\x0a\x0c\x0d =]{0}\x0b[\x60'"\x09-\x0d =]{0,4}|[\x60'"\x09\x0a\x0c\x0d =]{1}\x0b[\x60'"\x09-\x0d =]{0,3}|[\x60'"\x09\x0a\x0c\x0d =]{2}\x0b[\x60'"\x09-\x0d =]{0,2}|[\x60'"\x09\x0a\x0c\x0d =]{3}\x0b[\x60'"\x09-\x0d =]{0,1}|[\x60'"\x09\x0a\x0c\x0d =]{4}\x0b[\x60'"\x09-\x0d =]{0,0}))([yY][cC][A-Za-z0-9_\-]{38})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["yandex"]
 
@@ -2733,7 +2733,7 @@ paths = [
 [[rules]]
 id = "rustleaks.clickup-personal-api-token"
 description = "User API authentication token, not a publishable key despite pk_"
-regex = '''(?:[cC][lL][iI][cC][kK][uU][pP])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([pP][kK]_[0-9]{8,9}_[a-zA-Z0-9]{32})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:[cC][lL][iI][cC][kK][uU][pP])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([pP][kK]_[0-9]{8,9}_[a-zA-Z0-9]{32})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["clickup"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }
@@ -3349,7 +3349,7 @@ paths = [
 [[rules]]
 id = "rustleaks.endorlabs-api-key"
 description = "Key component of a two-part API credential; issuer stores both key and secret as secrets"
-regex = '''(?:[eE][nN][dD][oO][rR](?:[lL][aA][bB][sS])?|[kK][eE][yY])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([eE][nN][dD][rR]\+[A-Za-z0-9-]{16})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:[eE][nN][dD][oO][rR](?:[lL][aA][bB][sS])?|[kK][eE][yY])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([eE][nN][dD][rR]\+[A-Za-z0-9-]{16})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["endr+"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.0 }
@@ -3405,7 +3405,7 @@ paths = [
 [[rules]]
 id = "rustleaks.endorlabs-api-secret"
 description = "Secret component of a two-part API credential; authentication also requires its paired key"
-regex = '''(?:[eE][nN][dD][oO][rR](?:[lL][aA][bB][sS])?|[sS][eE][cC][rR][eE][tT])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([eE][nN][dD][rR]\+[A-Za-z0-9-]{16})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:[eE][nN][dD][oO][rR](?:[lL][aA][bB][sS])?|[sS][eE][cC][rR][eE][tT])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([eE][nN][dD][rR]\+[A-Za-z0-9-]{16})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["endr+"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }
@@ -3517,7 +3517,7 @@ paths = [
 [[rules]]
 id = "rustleaks.fullstory-api-key"
 description = "Fullstory server API credential, not the public browser organization identifier"
-regex = '''(?:(?:[fF][uU][lL][lL][sS][tT][oO][rR][yY]|[fF][sS]_[aA][pP][iI]|[fF][uU][lL][lL][sS][tT][oO][rR][yY]_[aA][pP][iI]))(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}((?:[nN][aA]1|[eE][uU]1)\.[A-Za-z0-9]{20,})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:(?:[fF][uU][lL][lL][sS][tT][oO][rR][yY]|[fF][sS]_[aA][pP][iI]|[fF][uU][lL][lL][sS][tT][oO][rR][yY]_[aA][pP][iI]))(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}((?:[nN][aA]1|[eE][uU]1)\.[A-Za-z0-9]{20,})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["fullstory", "fs_api"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.3 }
@@ -3573,7 +3573,7 @@ paths = [
 [[rules]]
 id = "rustleaks.highnote-secret-live-key"
 description = "Highnote live secret API key, not a public client token"
-regex = '''(?:(?:[hH][iI][gG][hH][nN][oO][tT][eE](?:[_. -]*(?:[aA][pP][iI]))?[_. -]*(?:[sS][eE][cC][rR][eE][tT]|[kK][eE][yY]|[tT][oO][kK][eE][nN]|[sS][kK][_. -]*[lL][iI][vV][eE]))(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}(sk_live_a2V5Xz[A-Za-z0-9+/]{69}={0,2})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:(?:[hH][iI][gG][hH][nN][oO][tT][eE](?:[_. -]*(?:[aA][pP][iI]))?[_. -]*(?:[sS][eE][cC][rR][eE][tT]|[kK][eE][yY]|[tT][oO][kK][eE][nN]|[sS][kK][_. -]*[lL][iI][vV][eE]))(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}(sk_live_a2V5Xz[A-Za-z0-9+/]{69}={0,2})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["highnote"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }
@@ -3853,7 +3853,7 @@ paths = [
 [[rules]]
 id = "rustleaks.kagi-api-key"
 description = "Kagi API usage credential"
-regex = '''(?:[kK][aA][gG][iI])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([a-zA-Z0-9_-]{11}\.[a-zA-Z0-9_-]{43})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:[kK][aA][gG][iI])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([a-zA-Z0-9_-]{11}\.[a-zA-Z0-9_-]{43})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["kagi"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }
@@ -3909,7 +3909,7 @@ paths = [
 [[rules]]
 id = "rustleaks.klaviyo-api-key"
 description = "Klaviyo private account API credential despite the pk_ prefix"
-regex = '''(?:[kK][lL][aA][vV][iI][yY][oO])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([pP][kK]_[a-zA-Z0-9]{34})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:[kK][lL][aA][vV][iI][yY][oO])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([pP][kK]_[a-zA-Z0-9]{34})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["klaviyo"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }
@@ -4357,7 +4357,7 @@ paths = [
 [[rules]]
 id = "rustleaks.mem0-api-key"
 description = "Mem0 memory-service API credential"
-regex = '''(?:(?:[mM][eE][mM]0)(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}(m0-[A-Za-z0-9]{24,44})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:(?:[mM][eE][mM]0)(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}(m0-[A-Za-z0-9]{24,44})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["mem0"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.0 }
@@ -4525,7 +4525,7 @@ paths = [
 [[rules]]
 id = "rustleaks.midtrans-production-server-key"
 description = "Production server API credential; client-key alternative is intentionally excluded"
-regex = '''(?:[mM][iI][dD][tT][rR][aA][nN][sS]|[mM][iI][dD][_-]?)(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([mM][iI][dD]-[sS][eE][rR][vV][eE][rR]-[A-Za-z0-9_]{10,20})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:[mM][iI][dD][tT][rR][aA][nN][sS]|[mM][iI][dD][_-]?)(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([mM][iI][dD]-[sS][eE][rR][vV][eE][rR]-[A-Za-z0-9_]{10,20})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["mid-server-"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 2.8 }
@@ -4637,7 +4637,7 @@ paths = [
 [[rules]]
 id = "rustleaks.ngrok-api-key"
 description = "ngrok API credential or agent authtoken, both access-bearing roles"
-regex = '''(?:(?:[nN][gG][rR][oO][kK][_. -]*(?:(?:[aA][pP][iI]|[aA][gG][eE][nN][tT])[_. -]*)?(?:[sS][eE][cC][rR][eE][tT]|[kK][eE][yY]|[tT][oO][kK][eE][nN]|[aA][uU][tT][hH][tT][oO][kK][eE][nN]))(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}(2[A-Za-z0-9]{26}_[0-9][A-Za-z0-9]{20})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:(?:[nN][gG][rR][oO][kK][_. -]*(?:(?:[aA][pP][iI]|[aA][gG][eE][nN][tT])[_. -]*)?(?:[sS][eE][cC][rR][eE][tT]|[kK][eE][yY]|[tT][oO][kK][eE][nN]|[aA][uU][tT][hH][tT][oO][kK][eE][nN]))(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}(2[A-Za-z0-9]{26}_[0-9][A-Za-z0-9]{20})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["ngrok"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }
@@ -5141,7 +5141,7 @@ paths = [
 [[rules]]
 id = "rustleaks.pagerduty-authorization-token"
 description = "PagerDuty authorization token, which may allow access to PagerDuty account and incident data."
-regex = '''(?:(?:[pP][aA][gG][eE][rR][dD][uU][tT][yY])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}(u\+[A-Za-z0-9_+-]{18})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:(?:[pP][aA][gG][eE][rR][dD][uU][tT][yY])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}(u\+[A-Za-z0-9_+-]{18})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["pagerduty"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }
@@ -6604,7 +6604,7 @@ paths = [
 [[rules]]
 id = "rustleaks.telnyx-api-v2-key"
 description = "Telnyx API v2 key."
-regex = '''(?:(?:[tT][eE][lL][nN][yY][xX](?:[_. -]*(?:[aA][pP][iI]))?[_. -]*(?:[sS][eE][cC][rR][eE][tT]|[kK][eE][yY]|[tT][oO][kK][eE][nN]))(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}(KEY[0-9A-Za-z_-]{55})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:(?:[tT][eE][lL][nN][yY][xX](?:[_. -]*(?:[aA][pP][iI]))?[_. -]*(?:[sS][eE][cC][rR][eE][tT]|[kK][eE][yY]|[tT][oO][kK][eE][nN]))(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}(KEY[0-9A-Za-z_-]{55})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["telnyx"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }
@@ -6772,7 +6772,7 @@ paths = [
 [[rules]]
 id = "rustleaks.voyageai-api-key"
 description = "Detected a Voyage AI API key, which may expose embedding and retrieval model access to unauthorized parties."
-regex = '''(?:(?:[vV][oO][yY][aA][gG][eE])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}((?:pa|al)-[A-Za-z0-9_-]{43})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:(?:[vV][oO][yY][aA][gG][eE])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}((?:pa|al)-[A-Za-z0-9_-]{43})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["voyage"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 4.0 }
@@ -7108,7 +7108,7 @@ paths = [
 [[rules]]
 id = "rustleaks.workos-production-api-key"
 description = "WorkOS production API key."
-regex = '''(?:(?:[wW][oO][rR][kK][oO][sS](?:[_. -]*(?:[aA][pP][iI]))?[_. -]*(?:[sS][eE][cC][rR][eE][tT]|[kK][eE][yY]|[tT][oO][kK][eE][nN]))(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}(sk_live_a2V5Xz[A-Za-z0-9+/]{69}={0,2})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:(?:[wW][oO][rR][kK][oO][sS](?:[_. -]*(?:[aA][pP][iI]))?[_. -]*(?:[sS][eE][cC][rR][eE][tT]|[kK][eE][yY]|[tT][oO][kK][eE][nN]))(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3})(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}(sk_live_a2V5Xz[A-Za-z0-9+/]{69}={0,2})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["workos"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }
@@ -7818,7 +7818,7 @@ paths = [
 [[rules]]
 id = "rustleaks.kimi-api-key"
 description = "Detected a Kimi API key, which may expose Moonshot AI model access and usage to unauthorized parties."
-regex = '''(?:[kK][iI][mM][iI]|[mM][oO][oO][nN][sS][hH][oO][tT])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([sS][kK]-[A-Za-za-zA-Z0-9_-]{48})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:[kK][iI][mM][iI]|[mM][oO][oO][nN][sS][hH][oO][tT])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([sS][kK]-[A-Za-za-zA-Z0-9_-]{48})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["kimi", "moonshot"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "le", threshold = 3.5 }
@@ -7874,7 +7874,7 @@ paths = [
 [[rules]]
 id = "rustleaks.zai-api-key"
 description = "Detected a Z.ai API key, which may expose GLM model access and usage to unauthorized parties."
-regex = '''(?:[zZ][aA][iI]|[zZ]_[aA][iI]|[zZ]\.[aA][iI]|[gG][lL][mM]|[zZ][lL][mM])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([a-fA-F0-9]{32}\.[a-zA-Z0-9]{16})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s'"\x60(+./=\[{\-])|\.$)'''
+regex = '''(?:[zZ][aA][iI]|[zZ]_[aA][iI]|[zZ]\.[aA][iI]|[gG][lL][mM]|[zZ][lL][mM])(?:[ \tA-Za-z0-9_.-]{0,20})[\x09-\x0d '"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\x09-\x0d =]{0,5}([a-fA-F0-9]{32}\.[a-zA-Z0-9]{16})(?:\\?['"\x60]|[\x09-\x0d ;]|\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\[{\-]|\.[^0-9A-Za-z_,:>?|\s\x0b'"\x60(+./=\[{\-])|\.$)'''
 secretGroup = 1
 keywords = ["zai", "z_ai", "z.ai", "glm", "zlm"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "le", threshold = 3.5 }
@@ -8066,7 +8066,7 @@ paths = ["(?:gitleaks\\.toml)", "(?:(?i)\\.(?:bmp|gif|jpe?g|png|svg|tiff?)$)", "
 [[rules]]
 id = "rustleaks.etsy-open-api-key"
 description = "Etsy keystring and shared-secret pair in API-key assignment context"
-regex = "(?:[eE][tT][sS][yY]|[xX]-[aA][pP][iI]-[kK][eE][yY])(?:[ \\tA-Za-z0-9_.-]{0,20})[\\x09-\\x0d '\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\x09-\\x0d =]{0,5}([a-zA-Z0-9]{24}:[a-zA-Z0-9]{10,64})(?:\\\\?['\"\\x60]|[\\x09-\\x0d ;]|\\\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)"
+regex = "(?:[eE][tT][sS][yY]|[xX]-[aA][pP][iI]-[kK][eE][yY])(?:[ \\tA-Za-z0-9_.-]{0,20})[\\x09-\\x0d '\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\x09-\\x0d =]{0,5}([a-zA-Z0-9]{24}:[a-zA-Z0-9]{10,64})(?:\\\\?['\"\\x60]|[\\x09-\\x0d ;]|\\\\[nNrR]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)"
 secretGroup = 1
 keywords = ["etsy", "x-api-key"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.0 }
@@ -8194,7 +8194,7 @@ paths = ["(?:gitleaks\\.toml)", "(?:(?i)\\.(?:bmp|gif|jpe?g|png|svg|tiff?)$)", "
 [[rules]]
 id = "rustleaks.monday-api-token"
 description = "Monday API token in provider assignment context"
-regex = "(?:(?:[mM][oO][nN][dD][aA][yY])(?:[ \\tA-Za-z0-9_.-]{0,20})[\\x09-\\x0d '\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\x09-\\x0d =]{0,5}(eyJ[A-Za-z0-9_-]{10,200}\\.eyJ[A-Za-z0-9_-]{50,1000}\\.[A-Za-z0-9_-]{20,500})(?:\\\\?['\"\\x60]|[\\x09-\\x0d ;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)"
+regex = "(?:(?:[mM][oO][nN][dD][aA][yY])(?:[ \\tA-Za-z0-9_.-]{0,20})[\\x09-\\x0d '\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\x09-\\x0d =]{0,5}(eyJ[A-Za-z0-9_-]{10,200}\\.eyJ[A-Za-z0-9_-]{50,1000}\\.[A-Za-z0-9_-]{20,500})(?:\\\\?['\"\\x60]|[\\x09-\\x0d ;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)"
 secretGroup = 1
 keywords = ["monday"]
 entropy = { algorithm = "byte-shannon-f64-v1", reject = "lt", threshold = 3.5 }
@@ -8521,7 +8521,7 @@ edges = [{ id = "rustleaks.association.helper.artifactory-jfrog-url", relation =
 [[rules]]
 id = "rustleaks.association.helper.auth0-client-id-v1"
 description = "Association support: auth0 client id"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:auth0[_.-]?(?:client[_.-]?)?(?:id|identifier))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9_-]{32,60})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:auth0[_.-]?(?:client[_.-]?)?(?:id|identifier))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9_-]{32,60})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["auth0"]
 skipReport = true
@@ -8538,7 +8538,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.auth0-client-secret-v1"
 description = "Associated credential: auth0 client secret"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:auth0[_.-]?(?:client[_.-]?)?(?:secret|private|key|token))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9_-]{64,128})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:auth0[_.-]?(?:client[_.-]?)?(?:secret|private|key|token))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9_-]{64,128})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["auth0"]
 skipReport = false
@@ -8591,7 +8591,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.helper.aws-secret-access-key"
 description = "Association support: aws secret access key"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:secret|access|key|token)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9/+=]{40})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:secret|access|key|token)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9/+=]{40})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["secret", "access", "key", "token"]
 skipReport = true
@@ -8660,7 +8660,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.browserstack-access-key-v1"
 description = "Associated credential: browserstack access key"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:browserstack[_.-]?(?:access[_.-]?)?(?:key|secret|token))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9]{20})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:browserstack[_.-]?(?:access[_.-]?)?(?:key|secret|token))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9]{20})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["browserstack"]
 skipReport = false
@@ -8680,7 +8680,7 @@ edges = [{ id = "rustleaks.association.helper.browserstack-username-v1", relatio
 [[rules]]
 id = "rustleaks.association.helper.browserstack-username-v1"
 description = "Association support: browserstack username"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:browserstack[_.-]?(?:username|user))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9][A-Za-z0-9._-]{2,39})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:browserstack[_.-]?(?:username|user))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9][A-Za-z0-9._-]{2,39})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["browserstack"]
 skipReport = true
@@ -8791,7 +8791,7 @@ edges = [{ id = "rustleaks.association.helper.exoscale-api-secret", relation = "
 [[rules]]
 id = "rustleaks.association.helper.exoscale-api-secret"
 description = "Association support: exoscale api secret"
-regex = { dialect = "bytes-v1", pattern = "(?i)(?:exoscale)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9_\\-]{40,60})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i)(?:exoscale)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9_\\-]{40,60})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["exoscale"]
 skipReport = true
@@ -8845,7 +8845,7 @@ edges = [{ id = "rustleaks.association.helper.langfuse-public-key-v1", relation 
 [[rules]]
 id = "rustleaks.association.helper.miro-client-id"
 description = "Association support: miro client id"
-regex = { dialect = "bytes-v1", pattern = "(?i)(?:miro[_. -]*client[_. -]*id)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([0-9]{15,21})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i)(?:miro[_. -]*client[_. -]*id)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([0-9]{15,21})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["miro"]
 skipReport = true
@@ -8862,7 +8862,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.miro-client-secret"
 description = "Associated credential: miro client secret"
-regex = { dialect = "bytes-v1", pattern = "(?i)(?:miro)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([a-z0-9]{32})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i)(?:miro)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([a-z0-9]{32})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["miro"]
 skipReport = false
@@ -8919,7 +8919,7 @@ edges = [{ id = "rustleaks.association.helper.mongodb-atlas-service-account-id",
 [[rules]]
 id = "rustleaks.association.helper.mux-access-token-id-v1"
 description = "Association support: mux access token id"
-regex = { dialect = "bytes-v1", pattern = "(?i)(?:mux[_.-]?(?:access[_.-]?)?token[_.-]?(?:id|identifier))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i)(?:mux[_.-]?(?:access[_.-]?)?token[_.-]?(?:id|identifier))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["mux"]
 skipReport = true
@@ -8936,7 +8936,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.mux-access-token-secret-v1"
 description = "Associated credential: mux access token secret"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:mux[_.-]?(?:access[_.-]?)?token[_.-]?(?:secret|private|key))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9+/]{75})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:mux[_.-]?(?:access[_.-]?)?token[_.-]?(?:secret|private|key))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9+/]{75})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["mux"]
 skipReport = false
@@ -8956,7 +8956,7 @@ edges = [{ id = "rustleaks.association.helper.mux-access-token-id-v1", relation 
 [[rules]]
 id = "rustleaks.association.helper.ovh-application-key"
 description = "Association support: ovh application key"
-regex = { dialect = "bytes-v1", pattern = "(?i)(?:app(?:lication)?[_.-]{0,1}key)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9-]{16})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i)(?:app(?:lication)?[_.-]{0,1}key)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9-]{16})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["ovh"]
 skipReport = true
@@ -8973,7 +8973,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.ovh-application-secret"
 description = "Associated credential: ovh application secret"
-regex = { dialect = "bytes-v1", pattern = "(?i)(?:app(?:lication)?[_.-]{0,1}secret)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9-]{32})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i)(?:app(?:lication)?[_.-]{0,1}secret)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9-]{32})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["ovh"]
 skipReport = false
@@ -8993,7 +8993,7 @@ edges = [{ id = "rustleaks.association.helper.ovh-application-key", relation = "
 [[rules]]
 id = "rustleaks.association.helper.ovh-consumer-key"
 description = "Association support: ovh consumer key"
-regex = { dialect = "bytes-v1", pattern = "(?i)(?:consumer[_.-]{0,1}key)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9-]{32})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i)(?:consumer[_.-]{0,1}key)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9-]{32})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["ovh"]
 skipReport = true
@@ -9010,7 +9010,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.helper.paypal-client-id-v1"
 description = "Association support: paypal client id"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:paypal[_.-]?(?:client[_.-]?)?(?:id|user))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}(A[A-Za-z0-9_-]{78,99})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:paypal[_.-]?(?:client[_.-]?)?(?:id|user))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}(A[A-Za-z0-9_-]{78,99})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["paypal"]
 skipReport = true
@@ -9027,7 +9027,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.paypal-client-secret-v1"
 description = "Associated credential: paypal client secret"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:paypal[_.-]?(?:client[_.-]?)?(?:secret|private|access|key|token))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9_.-]{78,120})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:paypal[_.-]?(?:client[_.-]?)?(?:secret|private|access|key|token))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9_.-]{78,120})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["paypal"]
 skipReport = false
@@ -9104,7 +9104,7 @@ edges = [{ id = "rustleaks.association.helper.polymarket-api-secret", relation =
 [[rules]]
 id = "rustleaks.association.helper.polymarket-api-secret"
 description = "Association support: polymarket api secret"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:poly.{0,20}secret)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([a-zA-Z0-9+/]{40,}={0,2})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:poly.{0,20}secret)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([a-zA-Z0-9+/]{40,}={0,2})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["poly"]
 skipReport = true
@@ -9121,7 +9121,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.helper.polymarket-passphrase"
 description = "Association support: polymarket passphrase"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:poly.{0,20}passphrase)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([a-zA-Z0-9_]{8,128})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:poly.{0,20}passphrase)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([a-zA-Z0-9_]{8,128})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["poly"]
 skipReport = true
@@ -9192,7 +9192,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.razorpay-key-secret-v1"
 description = "Associated credential: razorpay key secret"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:razorpay[_.-]?(?:(?:api|key)[_.-]?)?(?:secret|private|token))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9]{24})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:razorpay[_.-]?(?:(?:api|key)[_.-]?)?(?:secret|private|token))(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9]{24})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["razorpay"]
 skipReport = false
@@ -9285,7 +9285,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.helper.tableau-personal-access-token-name-v1"
 description = "Association support: tableau personal access token name"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:tableau(?:[_. -]*(?:personal[_. -]*access|pat))?[_. -]*(?:token[_. -]*)?name)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z][A-Za-z0-9_-]{2,50})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:tableau(?:[_. -]*(?:personal[_. -]*access|pat))?[_. -]*(?:token[_. -]*)?name)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z][A-Za-z0-9_-]{2,50})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["tableau"]
 skipReport = true
@@ -9337,7 +9337,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.upstash-redis-rest-token-v1"
 description = "Associated credential: upstash redis rest token"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:upstash)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}((?:[A-Za-z0-9]{32,48}|AYNgAS[A-Za-z0-9+/_-]{26,90}={0,2}))(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:upstash)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}((?:[A-Za-z0-9]{32,48}|AYNgAS[A-Za-z0-9+/_-]{26,90}={0,2}))(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["upstash"]
 skipReport = false
@@ -9373,7 +9373,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.helper.wiz-client-id-v1"
 description = "Association support: wiz client id"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:wiz)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9]{53,56})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:wiz)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9]{53,56})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["wiz"]
 skipReport = true
@@ -9390,7 +9390,7 @@ stopWords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules]]
 id = "rustleaks.association.wiz-client-secret-v1"
 description = "Associated credential: wiz client secret"
-regex = { dialect = "bytes-v1", pattern = "(?i:(?:wiz)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9]{64})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i:(?:wiz)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3})(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}([A-Za-z0-9]{64})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["wiz"]
 skipReport = false
@@ -9410,7 +9410,7 @@ edges = [{ id = "rustleaks.association.helper.wiz-client-id-v1", relation = "ful
 [[rules]]
 id = "rustleaks.association.helper.zoho-client-id-v1"
 description = "Association support: zoho client id"
-regex = { dialect = "bytes-v1", pattern = "(?i)(?:zoho)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}(1000\\.[a-z0-9]{30})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s'\"\\x60(+./=\\[{\\-])|\\.$)" }
+regex = { dialect = "bytes-v1", pattern = "(?i)(?:zoho)(?:[ \\t\\w.-]{0,20})[\\s'\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\s=]{0,5}(1000\\.[a-z0-9]{30})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|(?:[^0-9A-Za-z_,:>?|(+./=\\[{\\-]|\\.[^0-9A-Za-z_,:>?|\\s\\x0b'\"\\x60(+./=\\[{\\-])|\\.$)" }
 secretGroup = 0
 keywords = ["zoho"]
 skipReport = true
