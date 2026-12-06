@@ -79,6 +79,11 @@
   Postman token right after an escape, such as a literal `\n` or `%2F`, now
   has the escape in its match, so its start column is the column of the
   escape. The baseline entries of these findings no longer match.
+- `generic-api-key` no longer reports a value in a list of padded Base64
+  values, one on each line, such as digests or public keys. When a value
+  held `key`, `api` or `auth` by chance, the rule read its `=` padding as an
+  assignment and reported the next value. A value on the line after a name
+  such as `API_KEY=` or `myCompanyBackendCredentials=` is still reported.
 
 ### Default rule changes
 
@@ -340,6 +345,15 @@
   the input or by a character other than an ASCII letter, a digit, `_`, `-`,
   `+` or `/`. That character is part of the match and not of the secret. The
   rule used to end at a word boundary.
+- `generic-api-key`, new allowlist "Padded Base64 values on consecutive
+  lines": it hides a finding whose match is two lines that each hold one
+  padded Base64 or base64url value and nothing else, apart from indentation
+  and quotes. Each value is at least 20 characters and a multiple of four
+  long and ends as an encoder writes it. The first one also has a lowercase
+  letter next to an uppercase letter, and a digit, `+` or `/`. A name on its
+  own line that meets every condition, such as
+  `paymentGatewayV2Credentials=`, is read as a value, so a padded Base64
+  value alone on the next line is not reported.
 
 ## [0.3.1] - 2026-12-02
 
