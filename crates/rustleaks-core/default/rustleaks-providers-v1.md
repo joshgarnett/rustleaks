@@ -65,7 +65,8 @@ counts characters.
 - All 10 rules need a leading ASCII word boundary and a terminal delimiter.
   The delimiter is an ordinary or backslash-escaped single quote, double
   quote or backtick, ASCII whitespace (bytes 09 to 0d and 20), a semicolon, a
-  literal `\n` or `\r`, or end of input.
+  literal `\n` or `\r`, or end of input. The rules also accept the endings
+  under [Terminal delimiters](#shared-boundaries).
 - Groq, Cerebras, Replicate, NVIDIA, MiniMax, PostHog, Figma and Together
   accept ASCII case variants of the prefix and body, and also accept `\N` and
   `\R`. Cloudsmith and `gcp-gemini-api` prefixes are case-sensitive and
@@ -107,7 +108,9 @@ counts characters.
   the Gitleaks-based rule. The separator can be LF, so the secret can span
   lines.
 - OpenAI and Fly.io end at an ordinary or escaped quote or backtick, ASCII
-  whitespace, a semicolon, a literal lowercase `\n` or `\r`, or end of input.
+  whitespace, a semicolon, a literal lowercase `\n` or `\r`, or end of input,
+  and at the endings under [Terminal delimiters](#shared-boundaries). A comma
+  is part of a Fly.io body, so it does not end a Fly.io token.
 
 ### Contextual provider formats (9 rules)
 
@@ -207,8 +210,9 @@ of the match; only the token is the secret.
 - The first 5 rules need a leading ASCII word boundary and a terminal
   delimiter. The delimiter is an ordinary or escaped quote or backtick,
   ASCII whitespace, a semicolon, a literal lowercase `\n` or `\r`, or end of
-  input. Apify uses leading and trailing word boundaries and consumes no
-  delimiter.
+  input. They also accept the endings under [Terminal
+  delimiters](#shared-boundaries). Apify uses leading and trailing word
+  boundaries and consumes no delimiter.
 - An entropy exactly at 3.5 is accepted.
 - Deno account `ddp_` tokens are separate from the `ddo_` organization rule.
   Docker Hub personal and organization tokens are reported under separate
@@ -227,7 +231,9 @@ of the match; only the token is the secret.
 
 These rules add occurrences before a literal backslash and quote (single,
 double or backtick) or a vertical tab. Ordinary delimiters and end of input
-stay with the Gitleaks-based rules. No decoding pass is needed. Prefixes, token
+stay with the Gitleaks-based rules, which leave these two endings to the
+companions; see [Terminal delimiters](#shared-boundaries). No decoding pass is
+needed. Prefixes, token
 alphabets, bounds, alternatives and captures follow the pinned Betterleaks
 source. Each rule uses byte entropy with `reject = "le"`.
 
@@ -606,7 +612,10 @@ pinned Apache-2.0 Veles detectors.
 ### Associated credentials (56 rules, 30 hidden)
 
 26 reporting rules need 30 hidden helper rules through `buffer-v1` relations.
-All 56 rules use the `bytes-v1` dialect with the exact generated source
+All 56 rules use the `bytes-v1` dialect with the generated source pattern.
+The rules that end in the shared delimiter group and find a token by its
+own form also accept the endings under [Terminal
+delimiters](#shared-boundaries); nothing else differs from the source
 pattern. Rule IDs below leave out `rustleaks.association.`; helper IDs leave
 out `rustleaks.association.helper.`. A window of `0` has no line limit.
 
@@ -728,7 +737,8 @@ out `rustleaks.association.helper.`. A window of `0` has no line limit.
   scanning continues; the source returns an error instead.
 - Vercel: the prefix accepts ASCII case variants. The delimiters are an
   ordinary or escaped quote or backtick, ASCII whitespace, a semicolon, a
-  literal `\n` or `\r` in either case, or end of input. Pinned cl100k
+  literal `\n` or `\r` in either case, or end of input, and the endings under
+  [Terminal delimiters](#shared-boundaries). Pinned cl100k
   encoding must give at least 25 tokens; 24 tokens gives a ratio of exactly
   2.5 and is rejected. The predicate covers the full source alphabet and
   case range. It uses no dictionary or approximation.
@@ -787,6 +797,88 @@ ASCII and bytes:
   bytes. Raw byte ranges and decoded ranges keep the normal engine rules.
   `Fragment::new` starts locations at line one, and the location helper
   includes the LF before a line in its byte column origin.
+
+Terminal delimiters:
+
+- 80 rules of this file and 48 Gitleaks-based rules end in a shared delimiter
+  group. These are the rules that find a token by its own form. A rule that
+  finds a value after a keyword and an assignment operator, such as
+  `checkout-secret-key` or the Gitleaks-based `discord-client-secret`, keeps
+  the endings that it always had. The first alternatives of the group are the
+  ones it always had: a quote or backtick, ASCII whitespace, a semicolon, a
+  literal `\n` or `\r`, or end of input, and in this file also an escaped
+  quote or backtick. A match that these alternatives accept keeps its bytes.
+- After them the group accepts one character that cannot continue a token: any
+  character other than an ASCII letter, a digit, `_`, `+`, `/`, `=`, `.`, `-`,
+  `(`, `[` or `{`. So a token is also found before `,`, `)`, `]`, `}`, `&`,
+  `:`, `<`, `>`, `|`, `*`, `!`, `?`, `#`, `%`, `@`, `$`, `^`, `~` or a
+  backslash. It is also found before a control byte such as a vertical tab, or
+  before a non-ASCII character such as a no-break space, a curly quote or a
+  full-width comma.
+- A period ends a token only when one of these delimiters or the end of input
+  follows it, as at the end of a sentence. The period and the delimiter belong
+  to the match, not the secret.
+- A token followed by a letter, a digit, `_`, `+`, `/`, `=` or `-`, or by a
+  period and more text, is not reported. It can be part of a longer token, a
+  Base64 value or a file name. A token followed by `(`, `[` or `{` is not
+  reported either, because source code calls or indexes a name in this way.
+- A rule also leaves out each character that its own token can end in: `,` for
+  `rustleaks.flyio-flyv1`, a backslash for `jwt` and `:` for the Upstash URL
+  helper. Rule IDs in this list and the next ones are written in full.
+- In a Go dialect rule the delimiter is one whole character, also a multi-byte
+  one, or one invalid byte. In a `bytes-v1` rule it is one byte, so the match
+  can end inside a UTF-8 character.
+- A rule that has a companion rule leaves to it the endings that the companion
+  reports, so that one ending in the scanned text does not give two findings.
+  A token whose form the companion does not accept is then not reported before
+  those endings.
+  - These Gitleaks-based rules leave an escaped quote or backtick and a
+    vertical tab to their `-delimiter`, `-escaped`, `-vt` or other companion.
+    They accept a backslash only when the end of input or a character that
+    cannot begin or continue a token follows it, such as a space, `,` or
+    another backslash. The backslash and that character belong to the match.
+    So a backslash never takes the first character of a next token, as in a
+    token, `\`, a second token and a quote:
+    `adobe-client-secret`, `anthropic-admin-api-key`, `anthropic-api-key`,
+    `aws-amazon-bedrock-api-key-long-lived`, `databricks-api-token`,
+    `digitalocean-access-token`, `digitalocean-refresh-token`, `gcp-api-key`,
+    `grafana-api-key`, `grafana-cloud-api-token`,
+    `grafana-service-account-token`, `huggingface-access-token`,
+    `huggingface-organization-api-token`, `infracost-api-token`,
+    `intra42-client-secret`, `maxmind-license-key`, `notion-api-token`,
+    `octopus-deploy-api-key`, `openai-api-key`, `planetscale-api-token`,
+    `planetscale-oauth-token`, `planetscale-password`, `prefect-api-token`,
+    `pulumi-api-token`, `readme-api-token`, `rubygems-api-token`,
+    `scalingo-api-token`, `settlemint-application-access-token`,
+    `settlemint-personal-access-token`, `settlemint-service-access-token`,
+    `shippo-api-token`, `square-access-token`, `stripe-access-token`,
+    `vault-batch-token` and `vault-service-token`.
+  - These rules also leave `,`, `]`, `)` and `}` to their `-boundary`
+    companion:
+    `authress-service-client-access-key`, `digitalocean-pat`,
+    `heroku-api-key-v2`, `npm-access-token`, `postman-api-token`,
+    `sendgrid-api-token` and `sendinblue-api-token`.
+  - `rustleaks.openrouter-api-key` leaves `,`, `]`, `)` and `}` to
+    `rustleaks.openrouter-api-key-boundary`. `jwt` leaves a vertical tab to
+    `rustleaks.scalr-api-access-token-delimiter`. `planetscale-api-token` is
+    in the first list because `rustleaks.association.planetscale-api-token`
+    reports those endings when its helper is present.
+- A finding keeps its rule ID, with one exception. An 84-byte xAI key before
+  one of the new endings is reported by `rustleaks.xai-api-key-delimiter`,
+  which the overlap keeps, instead of `rustleaks.xai-api-key-80`.
+- These endings are about the scanned text. At a decode depth above 0, a token
+  before a percent escape such as `%2C` or a `\uXXXX` escape can give one
+  finding in the text as written, before the `%` or the backslash, and one in
+  the decoded text.
+- `jwt` has a second branch for the new endings, because its body accepts a
+  backslash. The first branch is the old expression, so a token before a
+  literal `\n` keeps the match that it had.
+- `generic-api-key`, `sourcegraph-access-token`, `alibaba-access-key-id` and
+  `perplexity-api-key` end in the same group or a variant of it and are not
+  changed. The generic rule would report names and expressions from source
+  code. The Sourcegraph rule accepts a bare 40-digit hexadecimal value and
+  would report commit hashes. `rustleaks.alibaba-access-key-id-boundary` and
+  the word boundary of the Perplexity rule already accept every ending.
 
 Entropy:
 
@@ -895,6 +987,8 @@ Changes made:
   source comparison: 151 rules reject below the threshold and 62 at or below
   it, including source scanner floors.
 - Companion rules select reviewed format and delimiter cases only.
+- The shared terminal delimiter group also accepts the endings under
+  [Terminal delimiters](#shared-boundaries).
 
 References:
 

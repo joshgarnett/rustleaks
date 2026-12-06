@@ -122,6 +122,21 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   the Go, Python and Node.js packages report a configuration error. Finite values, also negative ones, load as before.
 - [Using rustleaks-core](docs/user/library.md#redacting-or-rewriting-scanned-text)
   lists what to check when a program removes secrets from text.
+- Scans with the built-in rules report tokens that are followed by
+  punctuation or by a non-ASCII character. 128 built-in rules that find a
+  token by its own form needed a quote, a backtick, whitespace, a
+  semicolon, a literal `\n` or `\r` or the end of the input after a token.
+  So a key written as `<key>,`, `(<key>)`, `?key=<key>&next=1`, `<key>.` at
+  the end of a sentence, or `<key>` before a no-break space gave no
+  finding. These rules now also accept such endings. A baseline or ignore
+  file does not cover the new findings.
+- A finding that earlier versions reported keeps its rule ID, secret and
+  match, with two exceptions. `jwt` at the end of a sentence reported a
+  wrong part of the token, the payload, the signature and the period, and
+  now reports the whole token. An 84-byte xAI key before one of the new
+  endings is now reported by `rustleaks.xai-api-key-delimiter` instead of
+  `rustleaks.xai-api-key-80`. The baseline entries of these findings no
+  longer match.
 
 ### Default rule changes
 
@@ -168,6 +183,99 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   bytes. When a line holds two connection strings that each start with the
   password, the first password is now reported too. In decoded text both
   rules can report the same password.
+- 48 rules in `gitleaks.toml` and 80 rules in `rustleaks-providers-v1`,
+  listed below, end in the shared delimiter group and find a token by its
+  own form. After a token each of them also accepts one character other
+  than an ASCII letter, a digit, `_`, `+`, `/`, `=`, `.`, `-`, `(`, `[` or
+  `{`. It also accepts a period that is followed by such a character or by
+  the end of the input. The old endings come first, so a match that they
+  accept keeps its bytes. The rule still does not report a token that is
+  followed by one of the listed characters, or by a period and more text.
+  A rule with a companion rule for escaped quotes, a vertical tab or `,`,
+  `]`, `)` and `}` leaves those endings to the companion. Such a
+  Gitleaks-based rule accepts a backslash only before the end of the input
+  or before a character that cannot begin or continue a token. A rule also
+  leaves out a character that its own token can hold. The [provider rule
+  reference](crates/rustleaks-core/default/rustleaks-providers-v1.md#shared-boundaries)
+  lists these details. The rules in `gitleaks.toml`:
+  `adobe-client-secret`, `anthropic-admin-api-key`, `anthropic-api-key`,
+  `authress-service-client-access-key`,
+  `aws-amazon-bedrock-api-key-long-lived`, `cloudflare-origin-ca-key`,
+  `databricks-api-token`, `digitalocean-access-token`, `digitalocean-pat`,
+  `digitalocean-refresh-token`, `facebook-access-token`,
+  `facebook-page-access-token`, `flyio-access-token`, `gcp-api-key`,
+  `grafana-api-key`, `grafana-cloud-api-token`,
+  `grafana-service-account-token`, `heroku-api-key-v2`,
+  `huggingface-access-token`, `huggingface-organization-api-token`,
+  `infracost-api-token`, `intra42-client-secret`, `jwt`,
+  `maxmind-license-key`, `notion-api-token`, `npm-access-token`,
+  `octopus-deploy-api-key`, `openai-api-key`, `planetscale-api-token`,
+  `planetscale-oauth-token`, `planetscale-password`, `postman-api-token`,
+  `prefect-api-token`, `pulumi-api-token`, `readme-api-token`,
+  `rubygems-api-token`, `scalingo-api-token`, `sendgrid-api-token`,
+  `sendinblue-api-token`, `sentry-user-token`,
+  `settlemint-application-access-token`, `settlemint-personal-access-token`,
+  `settlemint-service-access-token`, `shippo-api-token`,
+  `square-access-token`, `stripe-access-token`, `vault-batch-token` and
+  `vault-service-token`.
+  The rules in `rustleaks-providers-v1`:
+  `rustleaks.association.aikido-client-secret`,
+  `rustleaks.association.exoscale-api-key`,
+  `rustleaks.association.helper.aikido-client-id`,
+  `rustleaks.association.helper.auth0-domain-v1`,
+  `rustleaks.association.helper.langfuse-public-key-v1`,
+  `rustleaks.association.helper.mongodb-atlas-service-account-id`,
+  `rustleaks.association.helper.ramp-client-id`,
+  `rustleaks.association.helper.razorpay-key-id-v1`,
+  `rustleaks.association.helper.upstash-redis-rest-url-v1`,
+  `rustleaks.association.langfuse-secret-key-v1`,
+  `rustleaks.association.mongodb-atlas-service-account-secret`,
+  `rustleaks.association.planetscale-api-token`,
+  `rustleaks.association.ramp-client-secret`,
+  `rustleaks.association.salesforce-access-token-v1`,
+  `rustleaks.association.supabase-project-api-key`,
+  `rustleaks.cartesia-api-key`, `rustleaks.cerebras-api-key`,
+  `rustleaks.cloudsmith-api-key`, `rustleaks.deno-account-token`,
+  `rustleaks.devin-personal-api-key`, `rustleaks.devin-service-api-key`,
+  `rustleaks.devin-service-user-token`,
+  `rustleaks.dockerhub-organization-access-token`,
+  `rustleaks.dockerhub-personal-access-token`,
+  `rustleaks.elastic-cloud-api-key`, `rustleaks.figma-personal-access-token`,
+  `rustleaks.flyio-flyv1`, `rustleaks.gcp-gemini-api`,
+  `rustleaks.grafana-api-key-base64`, `rustleaks.groq-api-key`,
+  `rustleaks.ionic-personal-access-token`, `rustleaks.labelbox-api-key`,
+  `rustleaks.labelbox-recursion-api-key`,
+  `rustleaks.lichess-personal-access-token`, `rustleaks.llama-cloud-api-key`,
+  `rustleaks.mailersend-api-token`, `rustleaks.mercury-production-api-token`,
+  `rustleaks.mergify-application-key`, `rustleaks.minimax-api-key`,
+  `rustleaks.miro-access-token`, `rustleaks.neon-api-key`,
+  `rustleaks.nuget-api-key`, `rustleaks.nvidia-api-key`,
+  `rustleaks.nylas-api-key`, `rustleaks.onesignal-rich-authentication-token`,
+  `rustleaks.onfido-live-api-token-ca`, `rustleaks.onfido-live-api-token-eu`,
+  `rustleaks.onfido-live-api-token-us`,
+  `rustleaks.openai-api-key-20-segment`, `rustleaks.openrouter-api-key`,
+  `rustleaks.paddle-live-api-key`, `rustleaks.persona-production-api-key`,
+  `rustleaks.pinecone-api-key-pcsk`, `rustleaks.pinterest-access-token`,
+  `rustleaks.polar-oauth-access-token`,
+  `rustleaks.polar-organization-access-token`,
+  `rustleaks.polar-personal-access-token`,
+  `rustleaks.posthog-personal-api-key`,
+  `rustleaks.proof-full-access-api-key`,
+  `rustleaks.redirect-pizza-api-token`, `rustleaks.render-api-key`,
+  `rustleaks.replicate-api-token`, `rustleaks.resend-api-key`,
+  `rustleaks.rootly-api-key`, `rustleaks.runpod-api-key`,
+  `rustleaks.samsara-api-token`, `rustleaks.segment-public-api-token`,
+  `rustleaks.supabase-management-token`, `rustleaks.temporal-cloud-api-key`,
+  `rustleaks.thunderstore-api-token`, `rustleaks.togetherai-api-key`,
+  `rustleaks.unkey-root-key`, `rustleaks.upcloud-api-token`,
+  `rustleaks.val-town-api-token`, `rustleaks.vercel-ai-gateway-key`,
+  `rustleaks.wakatime-api-key-prefixed`,
+  `rustleaks.workato-developer-api-token`, `rustleaks.xai-api-key-delimiter`,
+  `rustleaks.xendit-production-api-key` and
+  `rustleaks.zuplo-consumer-api-key`.
+- `jwt`: the same endings, as a second branch of the expression. The first
+  branch is the old expression, so a token before a literal `\n` keeps its
+  match.
 
 ## [0.3.1] - 2026-12-02
 

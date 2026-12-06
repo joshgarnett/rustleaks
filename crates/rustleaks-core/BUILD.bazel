@@ -117,6 +117,7 @@ _PLAIN_TESTS = [
     "location_lookup",
     "model",
     "scan_semantics",
+    "token_endings",
 ]
 
 # Tests of one rule file, each with only the case module of its rule file.

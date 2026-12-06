@@ -122,7 +122,7 @@ keywords = ["adobe"]
 [[rules]]
 id = "adobe-client-secret"
 description = "Discovered a potential Adobe Client Secret, which, if exposed, could allow unauthorized Adobe service access and data manipulation."
-regex = '''\b(p8e-(?i)[a-z0-9]{32})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(p8e-(?i)[a-z0-9]{32})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = ["p8e-"]
 
@@ -167,13 +167,13 @@ keywords = ["alibaba"]
 [[rules]]
 id = "anthropic-admin-api-key"
 description = "Detected an Anthropic Admin API Key, risking unauthorized access to administrative functions and sensitive AI model configurations."
-regex = '''\b(sk-ant-admin01-[a-zA-Z0-9_\-]{93}AA)(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(sk-ant-admin01-[a-zA-Z0-9_\-]{93}AA)(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 keywords = ["sk-ant-admin01"]
 
 [[rules]]
 id = "anthropic-api-key"
 description = "Identified an Anthropic API Key, which may compromise AI assistant integrations and expose sensitive data to unauthorized access."
-regex = '''\b(sk-ant-api03-[a-zA-Z0-9_\-]{93}AA)(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(sk-ant-api03-[a-zA-Z0-9_\-]{93}AA)(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 keywords = ["sk-ant-api03"]
 
 [[rules]]
@@ -217,7 +217,7 @@ keywords = [
 [[rules]]
 id = "authress-service-client-access-key"
 description = "Uncovered a possible Authress Service Client Access Key, which may compromise access control services and sensitive data."
-regex = '''\b((?:sc|ext|scauth|authress)_(?i)[a-z0-9]{5,30}\.[a-z0-9]{4,6}\.(?-i:acc)[_-][a-z0-9-]{10,32}\.[a-z0-9+/_=-]{30,120})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b((?:sc|ext|scauth|authress)_(?i)[a-z0-9]{5,30}\.[a-z0-9]{4,6}\.(?-i:acc)[_-][a-z0-9-]{10,32}\.[a-z0-9+/_=-]{30,120})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b()+,./=\[\\\]{}\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = [
     "sc_",
@@ -246,7 +246,7 @@ regexes = [
 [[rules]]
 id = "aws-amazon-bedrock-api-key-long-lived"
 description = "Identified a pattern that may indicate long-lived Amazon Bedrock API keys, risking unauthorized Amazon Bedrock usage"
-regex = '''\b(ABSK[A-Za-z0-9+/]{109,269}={0,2})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(ABSK[A-Za-z0-9+/]{109,269}={0,2})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["absk"]
 
@@ -338,7 +338,7 @@ keywords = ["cloudflare"]
 [[rules]]
 id = "cloudflare-origin-ca-key"
 description = "Detected a Cloudflare Origin CA Key, potentially compromising cloud application deployments and operational security."
-regex = '''\b(v1\.0-[a-f0-9]{24}-[a-f0-9]{146})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(v1\.0-[a-f0-9]{24}-[a-f0-9]{146})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)'''
 entropy = 2
 keywords = [
     "cloudflare",
@@ -411,7 +411,7 @@ regexes = [
 [[rules]]
 id = "databricks-api-token"
 description = "Uncovered a Databricks API token, which may compromise big data analytics platforms and sensitive data processing."
-regex = '''\b(dapi[a-f0-9]{32}(?:-\d)?)(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(dapi[a-f0-9]{32}(?:-\d)?)(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["dapi"]
 
@@ -430,21 +430,21 @@ keywords = ["dnkey"]
 [[rules]]
 id = "digitalocean-access-token"
 description = "Found a DigitalOcean OAuth Access Token, risking unauthorized cloud resource access and data compromise."
-regex = '''\b(doo_v1_[a-f0-9]{64})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(doo_v1_[a-f0-9]{64})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["doo_v1_"]
 
 [[rules]]
 id = "digitalocean-pat"
 description = "Discovered a DigitalOcean Personal Access Token, posing a threat to cloud infrastructure security and data privacy."
-regex = '''\b(dop_v1_[a-f0-9]{64})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(dop_v1_[a-f0-9]{64})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b()+,./=\[\\\]{}\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["dop_v1_"]
 
 [[rules]]
 id = "digitalocean-refresh-token"
 description = "Uncovered a DigitalOcean OAuth Refresh Token, which could allow prolonged unauthorized access and resource manipulation."
-regex = '''(?i)\b(dor_v1_[a-f0-9]{64})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''(?i)\b(dor_v1_[a-f0-9]{64})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 keywords = ["dor_v1_"]
 
 [[rules]]
@@ -536,14 +536,14 @@ keywords = ["etsy"]
 [[rules]]
 id = "facebook-access-token"
 description = "Discovered a Facebook Access Token, posing a risk of unauthorized access to Facebook accounts and personal data exposure."
-regex = '''(?i)\b(\d{15,16}(\||%)[0-9a-z\-_]{27,40})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''(?i)\b(\d{15,16}(\||%)[0-9a-z\-_]{27,40})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)'''
 entropy = 3
 keywords = ["facebook"]
 
 [[rules]]
 id = "facebook-page-access-token"
 description = "Discovered a Facebook Page Access Token, posing a risk of unauthorized access to Facebook accounts and personal data exposure."
-regex = '''\b(EAA[MC](?i)[a-z0-9]{100,})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(EAA[MC](?i)[a-z0-9]{100,})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)'''
 entropy = 4
 keywords = [
     "eaam",
@@ -611,7 +611,7 @@ keywords = ["flwseck_test"]
 [[rules]]
 id = "flyio-access-token"
 description = "Uncovered a Fly.io API key"
-regex = '''\b((?:fo1_[\w-]{43}|fm1[ar]_[a-zA-Z0-9+\/]{100,}={0,3}|fm2_[a-zA-Z0-9+\/]{100,}={0,3}))(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b((?:fo1_[\w-]{43}|fm1[ar]_[a-zA-Z0-9+\/]{100,}={0,3}|fm2_[a-zA-Z0-9+\/]{100,}={0,3}))(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)'''
 entropy = 4
 keywords = [
     "fo1_",
@@ -641,7 +641,7 @@ keywords = ["freshbooks"]
 [[rules]]
 id = "gcp-api-key"
 description = "Uncovered a GCP API key, which could lead to unauthorized access to Google Cloud services and data breaches."
-regex = '''\b(AIza[\w-]{35})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(AIza[\w-]{35})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 4
 keywords = ["aiza"]
 [[rules.allowlists]]
@@ -2373,21 +2373,21 @@ keywords = [
 [[rules]]
 id = "grafana-api-key"
 description = "Identified a Grafana API key, which could compromise monitoring dashboards and sensitive data analytics."
-regex = '''(?i)\b(eyJrIjoi[A-Za-z0-9]{70,400}={0,3})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''(?i)\b(eyJrIjoi[A-Za-z0-9]{70,400}={0,3})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["eyjrijoi"]
 
 [[rules]]
 id = "grafana-cloud-api-token"
 description = "Found a Grafana cloud API token, risking unauthorized access to cloud-based monitoring services and data exposure."
-regex = '''(?i)\b(glc_[A-Za-z0-9+/]{32,400}={0,3})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''(?i)\b(glc_[A-Za-z0-9+/]{32,400}={0,3})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["glc_"]
 
 [[rules]]
 id = "grafana-service-account-token"
 description = "Discovered a Grafana service account token, posing a risk of compromised monitoring services and data integrity."
-regex = '''(?i)\b(glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''(?i)\b(glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["glsa_"]
 
@@ -2427,7 +2427,7 @@ keywords = ["heroku"]
 [[rules]]
 id = "heroku-api-key-v2"
 description = "Detected a Heroku API Key, potentially compromising cloud application deployments and operational security."
-regex = '''\b((HRKU-AA[0-9a-zA-Z_-]{58}))(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b((HRKU-AA[0-9a-zA-Z_-]{58}))(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b()+,./=\[\\\]{}\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 4
 keywords = ["hrku-aa"]
 
@@ -2440,21 +2440,21 @@ keywords = ["hubspot"]
 [[rules]]
 id = "huggingface-access-token"
 description = "Discovered a Hugging Face Access token, which could lead to unauthorized access to AI models and sensitive data."
-regex = '''\b(hf_(?i:[a-z]{34}))(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(hf_(?i:[a-z]{34}))(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = ["hf_"]
 
 [[rules]]
 id = "huggingface-organization-api-token"
 description = "Uncovered a Hugging Face Organization API token, potentially compromising AI organization accounts and associated data."
-regex = '''\b(api_org_(?i:[a-z]{34}))(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(api_org_(?i:[a-z]{34}))(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = ["api_org_"]
 
 [[rules]]
 id = "infracost-api-token"
 description = "Detected an Infracost API Token, risking unauthorized access to cloud cost estimation tools and financial data."
-regex = '''\b(ico-[a-zA-Z0-9]{32})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(ico-[a-zA-Z0-9]{32})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["ico-"]
 
@@ -2467,7 +2467,7 @@ keywords = ["intercom"]
 [[rules]]
 id = "intra42-client-secret"
 description = "Found a Intra42 client secret, which could lead to unauthorized access to the 42School API and sensitive data."
-regex = '''\b(s-s4t2(?:ud|af)-(?i)[abcdef0123456789]{64})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(s-s4t2(?:ud|af)-(?i)[abcdef0123456789]{64})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = [
     "intra",
@@ -2500,7 +2500,7 @@ keywords = [
 [[rules]]
 id = "jwt"
 description = "Uncovered a JSON Web Token, which may lead to unauthorized access to web applications and sensitive user data."
-regex = '''\b(ey[a-zA-Z0-9]{17,}\.ey[a-zA-Z0-9\/\\_-]{17,}\.(?:[a-zA-Z0-9\/\\_-]{10,}={0,2})?)(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(ey[a-zA-Z0-9]{17,}\.ey[a-zA-Z0-9\/\\_-]{17,}\.(?:[a-zA-Z0-9\/\\_-]{10,}={0,2})?)(?:[\x60'"\s;]|\\[nr]|$)|\b(ey[a-zA-Z0-9]{17,}\.ey[a-zA-Z0-9\/\\_-]{17,}\.(?:[a-zA-Z0-9\/\\_-]{10,}={0,2})?)(?:\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$)'''
 entropy = 3
 keywords = ["ey"]
 
@@ -2664,7 +2664,7 @@ keywords = ["mattermost"]
 [[rules]]
 id = "maxmind-license-key"
 description = "Discovered a potential MaxMind license key."
-regex = '''\b([A-Za-z0-9]{6}_[A-Za-z0-9]{29}_mmk)(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b([A-Za-z0-9]{6}_[A-Za-z0-9]{29}_mmk)(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 4
 keywords = ["_mmk"]
 
@@ -2735,14 +2735,14 @@ keywords = ["nrak"]
 [[rules]]
 id = "notion-api-token"
 description = "Notion API token"
-regex = '''\b(ntn_[0-9]{11}[A-Za-z0-9]{32}[A-Za-z0-9]{3})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(ntn_[0-9]{11}[A-Za-z0-9]{32}[A-Za-z0-9]{3})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 4
 keywords = ["ntn_"]
 
 [[rules]]
 id = "npm-access-token"
 description = "Uncovered an npm access token, potentially compromising package management and code repository access."
-regex = '''(?i)\b(npm_[a-z0-9]{36})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''(?i)\b(npm_[a-z0-9]{36})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b()+,./=\[\\\]{}\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = ["npm_"]
 
@@ -2773,7 +2773,7 @@ keywords = [
 [[rules]]
 id = "octopus-deploy-api-key"
 description = "Discovered a potential Octopus Deploy API key, risking application deployments and operational security."
-regex = '''\b(API-[A-Z0-9]{26})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(API-[A-Z0-9]{26})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["api-"]
 
@@ -2787,7 +2787,7 @@ keywords = ["okta"]
 [[rules]]
 id = "openai-api-key"
 description = "Found an OpenAI API Key, posing a risk of unauthorized access to AI services and data manipulation."
-regex = '''\b(sk-(?:proj|svcacct|admin)-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})\b|sk-[a-zA-Z0-9]{20}T3BlbkFJ[a-zA-Z0-9]{20})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(sk-(?:proj|svcacct|admin)-(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})T3BlbkFJ(?:[A-Za-z0-9_-]{74}|[A-Za-z0-9_-]{58})\b|sk-[a-zA-Z0-9]{20}T3BlbkFJ[a-zA-Z0-9]{20})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["t3blbkfj"]
 
@@ -2833,35 +2833,35 @@ keywords = ["plaid"]
 [[rules]]
 id = "planetscale-api-token"
 description = "Identified a PlanetScale API token, potentially compromising database management and operations."
-regex = '''\b(pscale_tkn_(?i)[\w=\.-]{32,64})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(pscale_tkn_(?i)[\w=\.-]{32,64})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["pscale_tkn_"]
 
 [[rules]]
 id = "planetscale-oauth-token"
 description = "Found a PlanetScale OAuth token, posing a risk to database access control and sensitive data integrity."
-regex = '''\b(pscale_oauth_[\w=\.-]{32,64})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(pscale_oauth_[\w=\.-]{32,64})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["pscale_oauth_"]
 
 [[rules]]
 id = "planetscale-password"
 description = "Discovered a PlanetScale password, which could lead to unauthorized database operations and data breaches."
-regex = '''(?i)\b(pscale_pw_(?i)[\w=\.-]{32,64})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''(?i)\b(pscale_pw_(?i)[\w=\.-]{32,64})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["pscale_pw_"]
 
 [[rules]]
 id = "postman-api-token"
 description = "Uncovered a Postman API token, potentially compromising API testing and development workflows."
-regex = '''\b(PMAK-(?i)[a-f0-9]{24}\-[a-f0-9]{34})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(PMAK-(?i)[a-f0-9]{24}\-[a-f0-9]{34})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b()+,./=\[\\\]{}\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["pmak-"]
 
 [[rules]]
 id = "prefect-api-token"
 description = "Detected a Prefect API token, risking unauthorized access to workflow management and automation services."
-regex = '''\b(pnu_[a-zA-Z0-9]{36})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(pnu_[a-zA-Z0-9]{36})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = ["pnu_"]
 
@@ -2885,7 +2885,7 @@ keywords = [
 [[rules]]
 id = "pulumi-api-token"
 description = "Found a Pulumi API token, posing a risk to infrastructure as code services and cloud resource management."
-regex = '''\b(pul-[a-f0-9]{40})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(pul-[a-f0-9]{40})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = ["pul-"]
 
@@ -2905,21 +2905,21 @@ keywords = ["rapidapi"]
 [[rules]]
 id = "readme-api-token"
 description = "Detected a Readme API token, risking unauthorized documentation management and content exposure."
-regex = '''\b(rdme_[a-z0-9]{70})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(rdme_[a-z0-9]{70})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = ["rdme_"]
 
 [[rules]]
 id = "rubygems-api-token"
 description = "Identified a Rubygem API token, potentially compromising Ruby library distribution and package management."
-regex = '''\b(rubygems_[a-f0-9]{48})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(rubygems_[a-f0-9]{48})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = ["rubygems_"]
 
 [[rules]]
 id = "scalingo-api-token"
 description = "Found a Scalingo API token, posing a risk to cloud platform services and application deployment security."
-regex = '''\b(tk-us-[\w-]{48})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(tk-us-[\w-]{48})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = ["tk-us-"]
 
@@ -2938,14 +2938,14 @@ keywords = ["sendbird"]
 [[rules]]
 id = "sendgrid-api-token"
 description = "Detected a SendGrid API token, posing a risk of unauthorized email service operations and data exposure."
-regex = '''\b(SG\.(?i)[a-z0-9=_\-\.]{66})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(SG\.(?i)[a-z0-9=_\-\.]{66})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b()+,./=\[\\\]{}\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = ["sg."]
 
 [[rules]]
 id = "sendinblue-api-token"
 description = "Identified a Sendinblue API token, which may compromise email marketing services and subscriber data privacy."
-regex = '''\b(xkeysib-[a-f0-9]{64}\-(?i)[a-z0-9]{16})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(xkeysib-[a-f0-9]{64}\-(?i)[a-z0-9]{16})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b()+,./=\[\\\]{}\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = ["xkeysib-"]
 
@@ -2966,35 +2966,35 @@ keywords = ["sntrys_eyjpyxqio"]
 [[rules]]
 id = "sentry-user-token"
 description = "Found a Sentry.io User Token, risking unauthorized access to error tracking services and sensitive application data."
-regex = '''\b(sntryu_[a-f0-9]{64})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(sntryu_[a-f0-9]{64})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)'''
 entropy = 3.5
 keywords = ["sntryu_"]
 
 [[rules]]
 id = "settlemint-application-access-token"
 description = "Found a Settlemint Application Access Token."
-regex = '''\b(sm_aat_[a-zA-Z0-9]{16})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(sm_aat_[a-zA-Z0-9]{16})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["sm_aat"]
 
 [[rules]]
 id = "settlemint-personal-access-token"
 description = "Found a Settlemint Personal Access Token."
-regex = '''\b(sm_pat_[a-zA-Z0-9]{16})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(sm_pat_[a-zA-Z0-9]{16})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["sm_pat"]
 
 [[rules]]
 id = "settlemint-service-access-token"
 description = "Found a Settlemint Service Access Token."
-regex = '''\b(sm_sat_[a-zA-Z0-9]{16})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(sm_sat_[a-zA-Z0-9]{16})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3
 keywords = ["sm_sat"]
 
 [[rules]]
 id = "shippo-api-token"
 description = "Discovered a Shippo API token, potentially compromising shipping services and customer order data."
-regex = '''\b(shippo_(?:live|test)_[a-fA-F0-9]{40})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(shippo_(?:live|test)_[a-fA-F0-9]{40})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = ["shippo_"]
 
@@ -3144,7 +3144,7 @@ keywords = [
 [[rules]]
 id = "square-access-token"
 description = "Detected a Square Access Token, risking unauthorized payment processing and financial transaction exposure."
-regex = '''\b((?:EAAA|sq0atp-)[\w-]{22,60})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b((?:EAAA|sq0atp-)[\w-]{22,60})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = [
     "sq0atp-",
@@ -3160,7 +3160,7 @@ keywords = ["squarespace"]
 [[rules]]
 id = "stripe-access-token"
 description = "Found a Stripe Access Token, posing a risk to payment processing services and sensitive financial data."
-regex = '''\b((?:sk|rk)_(?:test|live|prod)_[a-zA-Z0-9]{10,99})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b((?:sk|rk)_(?:test|live|prod)_[a-zA-Z0-9]{10,99})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 2
 keywords = [
     "sk_test",
@@ -3249,14 +3249,14 @@ keywords = ["tfp_"]
 [[rules]]
 id = "vault-batch-token"
 description = "Detected a Vault Batch Token, risking unauthorized access to secret management services and sensitive data."
-regex = '''\b(hvb\.[\w-]{138,300})(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b(hvb\.[\w-]{138,300})(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 4
 keywords = ["hvb."]
 
 [[rules]]
 id = "vault-service-token"
 description = "Identified a Vault Service Token, potentially compromising infrastructure security and access to sensitive credentials."
-regex = '''\b((?:hvs\.[\w-]{90,120}|s\.(?i:[a-z0-9]{24})))(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''\b((?:hvs\.[\w-]{90,120}|s\.(?i:[a-z0-9]{24})))(?:[\x60'"\s;]|\\[nr]|$|\.?[^0-9A-Za-z_\x0b(+./=\[\\{\-]|\.$|\\(?:[^0-9A-Za-z_"'(+./=\[\x60{\-]|$))'''
 entropy = 3.5
 keywords = [
     "hvs.",
