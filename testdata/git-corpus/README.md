@@ -12,7 +12,9 @@ history, allowlisted commits, cancellation, Git failures and remote URLs.
   `archives`), or `empty` for a new empty folder. Optional fields set
   `log_options`, `staged`, a `mutation` of the working tree before the run,
   a `detect` configuration (`config_fixture`), `max_archive_depth`,
-  `allow_commits`, and the remote URL for `remote` cases.
+  `allow_commits`, and the remote URL for `remote` cases. `config_fixture`
+  names a file under `../fixtures/upstream/testdata/config/`, except that
+  `simple.toml` loads [`../configs/simple.toml`](../configs/README.md).
 - `outcomes-v1.jsonl`: the expected result of each case. `fragments` lists
   the fragments in the order the source emits them, and
   `canonical_fragments` lists them in a fixed order. `findings` lists the

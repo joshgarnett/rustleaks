@@ -126,10 +126,8 @@ fn default_engine() -> Engine {
 fn every_keyword_combination_runs_the_same_rules_in_rule_order() {
     // Rules share keywords, need none, have only an empty keyword, check only
     // the path, or have a keyword with a Go-lowercase rune.
-    let engine = Engine::builder(
-        ConfigLoader::new()
-            .load_toml(
-                r#"
+    let engine = Engine::builder(config_with_empty_keywords(
+        r#"
 [[rules]]
 id = "a-two"
 regex = 'A[0-9]{3}'
@@ -144,11 +142,11 @@ regex = 'C[0-9]{3}'
 [[rules]]
 id = "d-empty"
 regex = 'D[0-9]{3}'
-keywords = [""]
+keywords = ["<empty>"]
 [[rules]]
 id = "e-empty-and-real"
 regex = 'E[0-9]{3}'
-keywords = ["", "gamma"]
+keywords = ["<empty>", "gamma"]
 [[rules]]
 id = "f-path-only"
 path = '\.pem$'
@@ -161,9 +159,7 @@ id = "h-go-lowercase"
 regex = 'H[0-9]{3}'
 keywords = ["\U0000212Aey"]
 "#,
-            )
-            .unwrap(),
-    )
+    ))
     .build()
     .unwrap();
     let keywords = ["alpha", "beta", "gamma", "delta", "key"];

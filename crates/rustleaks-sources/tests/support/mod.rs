@@ -91,6 +91,19 @@ pub fn fixture_root() -> PathBuf {
     workspace_root().join("testdata/fixtures/upstream")
 }
 
+/// The configuration that a corpus case names in `config_fixture`.
+///
+/// The copied `simple.toml` has two `google` rules, so it fails to load.
+/// Cases that name it use the Rustleaks copy in `testdata/configs/`, which
+/// leaves out the first one, as Gitleaks did when it loaded the file.
+pub fn config_fixture(name: &str) -> PathBuf {
+    if name == "simple.toml" {
+        workspace_root().join("testdata/configs/simple.toml")
+    } else {
+        fixture_root().join("testdata/config").join(name)
+    }
+}
+
 /// Copies the folder `source` and its files to `destination`.
 pub fn copy_tree(source: &Path, destination: &Path) {
     fs::create_dir_all(destination).expect("create copied folder");

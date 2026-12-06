@@ -83,6 +83,9 @@ fn basic_connection_toml() -> &'static str {
     static SOURCE: OnceLock<String> = OnceLock::new();
     SOURCE.get_or_init(|| {
         let mut value: toml::Value = toml::from_str(CONNECTION_RULES_V1).unwrap();
+        // The ordinary loader rejects the rule file field `overlaps` as an
+        // unknown key.
+        value.as_table_mut().unwrap().remove("overlaps");
         value["rules"]
             .as_array_mut()
             .unwrap()

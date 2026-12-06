@@ -2,6 +2,83 @@
 
 ## [Unreleased]
 
+Some configurations that loaded before now fail to load, because a value in
+them turned detection off without a sign. The CLI exits with 1, and the
+library and the Go, Python and Node.js packages return a configuration
+error. Each error names the rule or allowlist and the value, and says how
+to fix it. Unknown keys and duplicate rule IDs fail in the file that has
+them. The other values are checked after `[extend]`, so a value of a base
+configuration that the extending file turns off with `disabledRules` or
+replaces does not fail. See [Values that fail to
+load](docs/user/configuration.md#values-that-fail-to-load).
+
+- A key that the configuration format does not have is an error, at any
+  level (`ConfigError::UnknownKey`). Before, Rustleaks ignored it, so a
+  typo such as `[[rule]]` for `[[rules]]` gave a configuration with no
+  rules. The error suggests a similar key. Keys are still compared without
+  ASCII case. A key that a newer Gitleaks added also fails to load now,
+  even with a newer `minVersion`.
+- A copy of the `rustleaks-extra-v1` rule file (`EXTRA_RULES_V1`) no
+  longer loads as a configuration, because its `[[overlaps]]` is an
+  unknown key there, like the other two Rustleaks rule files, which already
+  failed. Use `useDefault = true`, or `select_rules` in the library.
+- A top-level `$schema` key, which editors use for the JSON Schema of the
+  format, loads and is ignored. The unknown key error says what to use
+  instead of some keys from other tools or in the wrong table, such as a
+  top-level `disabledRules`, `whitelist`, `matchCondition`, `files`, or a
+  rule's `enabled`.
+- Two or more `[[rules]]` entries with the same ID in one configuration
+  are an error (`ConfigError::DuplicateRuleId`). Before, only the last one
+  took effect. A rule with the ID of a rule in an `[extend]` base still
+  changes that rule.
+- A rule whose `keywords` are all empty is an error
+  (`ConfigError::EmptyKeyword`). An empty keyword never matched, so the
+  rule never ran. An empty keyword beside one that is not empty still
+  loads.
+- A rule `entropy` of 7.5 or more is an error
+  (`ConfigError::UnreachableEntropy`). No secret reaches that entropy: an
+  ASCII secret reaches at most 7, and no secret reaches about 7.41. The rule
+  never reported. Values below 7.5 still load, and so does any value on a
+  rule without a `regex`, which has no entropy check.
+- An allowlist that hides every finding because of a `regexes` or `paths`
+  pattern that matches every value, such as `''`, `a*`,
+  `(test|example|)` or `^` alone, is an error
+  (`ConfigError::AllowlistMatchesEverything`). That is so under the
+  default `OR` condition, and under `AND` when every criterion of the
+  allowlist has such a pattern. Under `AND` beside a criterion that can
+  fail, the allowlist still loads. A `regexes` pattern does not check the
+  findings of a rule without a `regex`, so it loads on such a rule. An
+  allowlist that a base defines loads when the extending file turns its
+  rule off or replaces the rule. Empty `commits` and `stopwords` entries
+  still load.
+- A negative `withinLines` in `[[rules.required]]` is an error
+  (`ConfigError::NegativeRequiredDistance`). Its rule never reported. A
+  rule without a `regex` does not use `[[rules.required]]` and is not
+  checked.
+- A negative `withinColumns` in `[[rules.required]]` is an error too
+  (`ConfigError::NegativeRequiredDistance`). Its rule never reported. A
+  library caller that scanned a fragment marked with
+  `inherited_from_finding` got findings from a rule with a negative
+  distance; its configuration now fails to load.
+- A rule with `skipReport = true` that no other rule of the configuration
+  requires is an error (`ConfigError::UnrequiredSkipReportRule`). It never
+  reported. The check runs after `[extend]`, and skips the built-in rules
+  and the helpers of rules that `disabledRules` turns off. When an
+  extending rule that changes a base rule lists the helper in
+  `[[rules.required]]`, the error says that this list is ignored. A library
+  caller that scanned a fragment marked with `inherited_from_finding` got
+  findings from such a rule; its configuration now fails to load.
+- The CLI logs a warning when the configuration has no rules and does not
+  extend the built-in rules, for example a `.gitleaks.toml` with only an
+  allowlist. Such a scan finds nothing. Set `useDefault = true` in
+  `[extend]` to scan with the built-in rules.
+- The CLI shows the message of a configuration error in
+  `RUSTLEAKS_CONFIG_TOML` or `GITLEAKS_CONFIG_TOML`, as it does for a
+  `--config` file, instead of only "validation error". Parse and decode
+  errors still show only their kind and position. For a file read through
+  `[extend]`, the new errors leave out the key, pattern or value of that
+  file.
+
 - Scans can report more findings, so that each secret occurrence has a
   finding with its exact range. A baseline or ignore file does not cover
   the new findings. Default rule changes below lists the rule changes.
@@ -40,9 +117,8 @@
 - A rule `entropy` that is not a finite number, such as `inf`, `-inf`,
   `nan` or the string `"NaN"`, fails to load with the new
   `ConfigError::NonFiniteEntropy`, which names the rule. Before, `inf`
-  silently hid every finding of the rule. The CLI reports it as a
-  validation error, and the Go, Python and Node.js packages as a
-  configuration error. Finite values, also negative ones, load as before.
+  silently hid every finding of the rule. The CLI shows the message, and
+  the Go, Python and Node.js packages report a configuration error. Finite values, also negative ones, load as before.
 - [Using rustleaks-core](docs/user/library.md#redacting-or-rewriting-scanned-text)
   lists what to check when a program removes secrets from text.
 

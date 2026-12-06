@@ -22,7 +22,9 @@ including nested and corrupt archives.
 
   Optional fields set `max_archive_depth`, `max_file_size`,
   `follow_symlinks`, `skip_paths_base64`, `worker_limit`, cancellation, and
-  `detect` with `config_fixture` to also run detection.
+  `detect` with `config_fixture` to also run detection. `config_fixture`
+  names a file under `../fixtures/upstream/testdata/config/`, except that
+  `simple.toml` loads [`../configs/simple.toml`](../configs/README.md).
 - `outcomes-v1.jsonl`: the expected result of each case. `fragments` lists
   the fragments in the order the source emits them, and
   `canonical_fragments` lists them in a fixed order. Each fragment has its

@@ -114,6 +114,7 @@ struct Response {
 #[derive(Deserialize)]
 struct OracleError {
     class: String,
+    message: String,
 }
 
 #[test]
@@ -139,12 +140,13 @@ fn composite_and_redaction_corpus_matches_expected_outcomes() {
         }
         match request.operation.as_str() {
             "detect" => {
-                if response
+                if let Some(error) = response
                     .error
                     .as_ref()
-                    .is_some_and(|error| error.class == "config")
+                    .filter(|error| error.class == "config")
                 {
-                    assert!(load_config(&request).is_err(), "{}", request.id);
+                    let message = load_config(&request).map(drop).unwrap_err();
+                    assert_eq!(message, error.message, "{}", request.id);
                     continue;
                 }
                 assert!(response.error.is_none(), "{}: recorded error", request.id);

@@ -32,6 +32,10 @@ configurations.
 other `method` cases (for example an allowlist that was never validated), so
 the test counts them and checks the totals. The test also checks the number
 of cases of each kind, so update those counts when you add or remove a case.
+A `detect` case whose configuration Rustleaks rejects has no findings and an
+`error` with `class` `config` and the expected `message`. A `method` case
+whose allowlist Rustleaks rejects has a failed `validation` with the
+expected error.
 
 ## Origin and changes
 

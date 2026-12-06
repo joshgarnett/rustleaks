@@ -110,7 +110,7 @@ fn replacements_and_implicit_base_mutations_are_rejected() {
 }
 
 #[test]
-fn native_unknown_fields_fail_before_the_config_loader_can_discard_them() {
+fn native_unknown_fields_fail_without_naming_the_field() {
     const RULE: &str = "[[rules]]\nid = 'rustleaks.strict'\nregex = 'marker=([A-Z0-9]{8})'\n";
     const PRIVATE_FIELD: &str = "private_field_sentinel = 'private_value_sentinel'\n";
     let cases = [
@@ -127,7 +127,16 @@ fn native_unknown_fields_fail_before_the_config_loader_can_discard_them() {
         ),
     ];
     for contents in cases {
-        assert!(ConfigLoader::new().parse_toml(&contents, None).is_ok());
+        // The configuration loader also rejects the field, and names it.
+        let error = ConfigLoader::new().parse_toml(&contents, None).unwrap_err();
+        assert!(
+            matches!(
+                &error,
+                rustleaks_core::config::ConfigError::UnknownKey { key, .. }
+                    if key == "private_field_sentinel"
+            ),
+            "{error:?}"
+        );
         let error = native::compile_rule_files(&[&contents]).unwrap_err();
         assert!(matches!(error, RuleFileError::UnknownPackField));
         assert_eq!(error.to_string(), "unknown rule file field");
@@ -622,9 +631,11 @@ skipReport = true
 
     #[test]
     fn native_tables_fail_ordinary_compilation_and_validate_every_relation_field() {
+        // The configuration loader rejects the rule file fields of a
+        // `buffer-v1` table as unknown keys.
         assert!(matches!(
             ConfigLoader::new().load_toml(TUPLES),
-            Err(ConfigError::EmptyRequiredRuleId { .. })
+            Err(ConfigError::UnknownKey { .. })
         ));
         for invalid in [
             TUPLES.replace("buffer-v1", "buffer-v2"),

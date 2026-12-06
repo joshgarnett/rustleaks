@@ -281,9 +281,7 @@ fn load_config(request: &Request) -> Option<CompiledConfig> {
     if request.config_fixture.is_empty() {
         return None;
     }
-    let path = fixture_root()
-        .join("testdata/config")
-        .join(&request.config_fixture);
+    let path = support::config_fixture(&request.config_fixture);
     Some(
         ConfigLoader::new()
             .with_resolver(FileSystemResolver::new())

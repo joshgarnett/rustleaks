@@ -6,7 +6,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use rustleaks_core::Engine;
-use rustleaks_core::config::{ConfigLoader, ConfigOrigin, VirtualResolver};
+use rustleaks_core::config::{
+    CompiledConfig, ConfigError, ConfigLoader, ConfigOrigin, VirtualResolver,
+};
 use rustleaks_core::model::{CommitMetadata, Fragment, ScanOptions};
 use serde::Deserialize;
 
@@ -138,7 +140,16 @@ fn allowlist_corpus_matches_expected_outcomes() {
     for (request, response) in requests.iter().zip(&responses) {
         assert_eq!(request.id, response.id);
         assert_eq!(request.operation, response.operation);
-        assert!(response.error.is_none(), "{}: recorded error", request.id);
+        if let Some(error) = &response.error {
+            // The configuration of the case does not load.
+            assert_eq!(request.operation, "detect", "{}", request.id);
+            assert_eq!(error["class"], "config", "{}: recorded error", request.id);
+            let message = load_detector_config(request).map(drop).unwrap_err();
+            assert_eq!(message.to_string(), error["message"], "{}", request.id);
+            assert!(response.findings.is_empty(), "{}", request.id);
+            detector_rows += 1;
+            continue;
+        }
         match request.operation.as_str() {
             "method" => {
                 let disposition = method_disposition(request);
@@ -301,7 +312,7 @@ fn toml_string(value: &str) -> String {
 }
 
 fn assert_detector(request: &Request, response: &Response) {
-    let config = load_detector_config(request);
+    let config = load_detector_config(request).unwrap();
     let engine = Engine::builder(config).build().unwrap();
     let source = request.fragment.as_ref().unwrap();
     let author = decode_base64(&source.author_base64);
@@ -352,9 +363,9 @@ fn assert_detector(request: &Request, response: &Response) {
     assert_eq!(actual, expected, "detector corpus case {}", request.id);
 }
 
-fn load_detector_config(request: &Request) -> rustleaks_core::config::CompiledConfig {
+fn load_detector_config(request: &Request) -> Result<CompiledConfig, ConfigError> {
     if request.use_default {
-        return ConfigLoader::new().load_default().unwrap();
+        return ConfigLoader::new().load_default();
     }
     if !request.config_fixture.is_empty() {
         let fixture = fixture_root().join(&request.config_fixture);
@@ -366,8 +377,7 @@ fn load_detector_config(request: &Request) -> rustleaks_core::config::CompiledCo
                     "../testdata/config/{}",
                     request.config_fixture
                 ))),
-            )
-            .unwrap();
+            );
     }
     if !request.config_entry.is_empty() {
         let mut resolver = VirtualResolver::new();
@@ -376,12 +386,9 @@ fn load_detector_config(request: &Request) -> rustleaks_core::config::CompiledCo
         }
         return ConfigLoader::new()
             .with_resolver(resolver)
-            .load_resolved(&request.config_entry)
-            .unwrap();
+            .load_resolved(&request.config_entry);
     }
-    ConfigLoader::new()
-        .load_toml(&go_string(&decode_base64(&request.config_base64)))
-        .unwrap()
+    ConfigLoader::new().load_toml(&go_string(&decode_base64(&request.config_base64)))
 }
 
 fn fixture_root() -> PathBuf {

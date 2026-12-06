@@ -349,7 +349,7 @@ use rustleaks_core::{Engine, ScanBudget, ScanControl};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     ConfigLoader::new().load_toml(
-        "[[allowlists]]\nregexes = ['(?P<x>a){0}', '\\b\\pL\\b']\n",
+        "[[allowlists]]\nregexes = ['(?P<x>a){0}b', '\\b\\pL\\b']\n",
     )?;
     for (path, field, pattern, message) in [
         ("(", "path", "(", "regexp compile error: error parsing regex"),

@@ -13,6 +13,7 @@ use crate::go_unicode::lowercase as go_lowercase;
 use crate::native::{NativeKeyword, compile_builtin_rules};
 use crate::regex::{GoRegex, NativeByteRegex, PatternCheck};
 
+use super::checks::{self, MergeNotes};
 use super::compiled::{CompiledAllowlist, CompiledConfig, CompiledRule};
 use super::raw::{AllowlistSpec, Condition, RawConfig, RawGlobalAllowlist, RegexTarget, RuleSpec};
 use super::{ConfigExtension, DEFAULT_CONFIG};
@@ -630,6 +631,167 @@ pub enum ConfigError {
         /// Why the value is not a version.
         message: String,
     },
+    /// A table has a key that the configuration format does not have, such
+    /// as `[[rule]]` for `[[rules]]`. Keys are compared without ASCII case.
+    #[error(
+        "{scope} has unknown key '{}'{}{}",
+        shown(.key),
+        did_you_mean(.suggestion.as_deref()),
+        note_suffix(.note.as_deref())
+    )]
+    UnknownKey {
+        /// The table: `config` for the top level, `[extend]`, `[allowlist]`,
+        /// `[[allowlists]]`, or `<rule ID>: ` followed by `[[rules]]`,
+        /// `[rules.allowlist]`, `[[rules.allowlists]]` or
+        /// `[[rules.required]]`. A rule without an ID is named
+        /// `[[rules]] entry <n>`, counted from 1.
+        scope: String,
+        /// The key as written. The message shows at most its first 64
+        /// characters.
+        key: String,
+        /// A known key with a similar name, or the key that has the meaning
+        /// of a key from another tool, in its documented spelling.
+        suggestion: Option<String>,
+        /// What to do instead when the key belongs in another table or has
+        /// no key of its own, such as `it belongs in [extend]` for a top-level
+        /// `disabledRules`.
+        note: Option<String>,
+    },
+    /// Two or more `[[rules]]` tables in one configuration have the same ID.
+    /// Only the last would take effect.
+    #[error(
+        "{rule_id}: rule ID is used by {count} [[rules]] entries, and only the last would \
+         take effect. Give each rule its own ID, or remove the entries you do not want. To \
+         change a rule of a base configuration, use [extend] and define the rule once. To \
+         turn one off, list it in [extend] disabledRules."
+    )]
+    DuplicateRuleId {
+        /// The rule ID.
+        rule_id: String,
+        /// The number of `[[rules]]` entries with the ID.
+        count: usize,
+    },
+    /// Every keyword of a rule is empty. An empty keyword never matches, so
+    /// the rule never runs.
+    #[error(
+        "{rule_id}: |keywords| has only empty keywords, which never match, so the rule \
+         never runs; remove |keywords| to run the rule on all input, or add a keyword that \
+         is not empty"
+    )]
+    EmptyKeyword {
+        /// The rule ID.
+        rule_id: String,
+    },
+    /// An allowlist `paths` or `regexes` pattern matches every input, such as
+    /// `''`, `a*`, `(test|example|)` or `^` alone, so the allowlist hides
+    /// every finding that it is checked against: under the default OR
+    /// condition, or under AND when each of its criteria has such a pattern.
+    #[error(
+        "{scope} {field} pattern '{}' matches everything, so the allowlist hides every \
+         finding it is checked against; remove it or make it more specific, and to turn off \
+         a rule, remove the rule or list its ID in [extend] disabledRules",
+        shown(.pattern)
+    )]
+    AllowlistMatchesEverything {
+        /// The allowlist, as in [`ConfigError::EmptyAllowlist`].
+        scope: String,
+        /// The field with the pattern: `path` or `regex`.
+        field: &'static str,
+        /// The pattern. The message shows at most its first 64 characters.
+        pattern: String,
+    },
+    /// A rule's `entropy` is 7.5 or more. No secret reaches an entropy that
+    /// high, so the rule never reports.
+    #[error(
+        "{rule_id}: |entropy| is {}, which is above the highest entropy any secret can \
+         reach (about 7.41), so the rule would never report. Use a value below 7 (typical \
+         values are 2 to 5), or 0 for no check. To turn the rule off, remove it or list it \
+         in [extend] disabledRules.",
+        shown_number(*.value)
+    )]
+    UnreachableEntropy {
+        /// The rule ID.
+        rule_id: String,
+        /// The configured threshold. The message shows a value of a million
+        /// or more in exponent form, such as `1e308`.
+        value: f64,
+    },
+    /// A `[[rules.required]]` distance, `withinLines` or `withinColumns`, is
+    /// negative, so the rule never reports.
+    #[error(
+        "{rule_id}: [[rules.required]] rule ID '{required_id}' has a negative |{field}| \
+         {value}, so the rule never reports; use 0 or more, or leave |{field}| out to \
+         allow any distance"
+    )]
+    NegativeRequiredDistance {
+        /// The ID of the rule with the entry.
+        rule_id: String,
+        /// The required rule ID.
+        required_id: String,
+        /// The field: `withinLines` or `withinColumns`.
+        field: &'static str,
+        /// The configured distance.
+        value: i64,
+    },
+    /// A rule with `skipReport = true` that no other rule of the final
+    /// configuration lists in `[[rules.required]]`, so it never has an
+    /// effect. The built-in rules are not checked, nor a rule that only a
+    /// rule removed by `[extend] disabledRules` required.
+    #[error(
+        "{rule_id}: |skipReport| is true but no other rule lists it in [[rules.required]], \
+         so the rule has no effect; delete the rule, or, to turn off a rule of a base \
+         config, list its ID in [extend] disabledRules{}",
+        ignored_required_note(.ignored_required_on.as_deref())
+    )]
+    UnrequiredSkipReportRule {
+        /// The rule ID.
+        rule_id: String,
+        /// A rule that lists this rule in `[[rules.required]]` but overrides
+        /// a rule of a base configuration. An override keeps the
+        /// `[[rules.required]]` of the base rule and ignores its own.
+        ignored_required_on: Option<String>,
+    },
+}
+
+fn ignored_required_note(rule: Option<&str>) -> String {
+    rule.map(|rule| {
+        format!(
+            "; [[rules.required]] on '{rule}' is ignored, because '{rule}' overrides a rule \
+             of a base config"
+        )
+    })
+    .unwrap_or_default()
+}
+
+fn did_you_mean(suggestion: Option<&str>) -> String {
+    suggestion
+        .map(|suggestion| format!(" (did you mean '{suggestion}'?)"))
+        .unwrap_or_default()
+}
+
+/// Characters of a key or pattern that the new errors show.
+const SHOWN_CHARS: usize = 64;
+
+/// `text`, or its first [`SHOWN_CHARS`] characters and an ellipsis.
+fn shown(text: &str) -> std::borrow::Cow<'_, str> {
+    match text.char_indices().nth(SHOWN_CHARS) {
+        Some((end, _)) => format!("{}\u{2026}", &text[..end]).into(),
+        None => text.into(),
+    }
+}
+
+/// `value` as written, or in exponent form from a million on, so that a
+/// value such as `1e308` does not print 309 digits.
+fn shown_number(value: f64) -> String {
+    if value.abs() >= 1e6 {
+        format!("{value:e}")
+    } else {
+        value.to_string()
+    }
+}
+
+fn note_suffix(note: Option<&str>) -> String {
+    note.map(|note| format!("; {note}")).unwrap_or_default()
 }
 
 /// Reentrant configuration loader. It owns no mutable process-global state.
@@ -740,12 +902,15 @@ impl ConfigLoader {
         Ok(self)
     }
 
-    /// Decodes permissive, case-insensitive raw TOML without compiling it.
+    /// Decodes raw TOML without compiling it. Keys are compared without
+    /// ASCII case, and values are weakly typed.
     ///
     /// # Errors
     ///
-    /// Returns [`ConfigError::Parse`] for malformed TOML and
-    /// [`ConfigError::Decode`] for incompatible weakly decoded values.
+    /// Returns [`ConfigError::Parse`] for malformed TOML,
+    /// [`ConfigError::Decode`] for incompatible weakly decoded values, and
+    /// [`ConfigError::UnknownKey`] for a key that the configuration format
+    /// does not have.
     pub fn parse_toml(
         &self,
         contents: &str,
@@ -756,7 +921,11 @@ impl ConfigLoader {
                 at: origin_suffix(origin),
                 source: TomlError::new(source, Some(contents)),
             })?;
-        Self::parse_value(value, origin)
+        // A decode error comes before an unknown key.
+        let keys = checks::check_keys(&value);
+        let raw = Self::parse_value(value, origin)?;
+        keys?;
+        Ok(raw)
     }
 
     /// Decodes an already parsed TOML document like [`Self::parse_toml`].
@@ -823,9 +992,12 @@ impl ConfigLoader {
         origin: Option<ConfigOrigin>,
         check: PatternCheck,
     ) -> Result<CompiledConfig, ConfigError> {
-        let mut config = self.compile_level(raw, origin, 0, check)?;
+        let mut notes = MergeNotes::default();
+        let mut config = self.compile_level(raw, origin, 0, check, &mut notes)?;
         validate_effective_rules(&config.rules)?;
+        checks::check_candidates(&config.rules, std::mem::take(&mut notes.candidates))?;
         attach_targeted_allowlists(&mut config)?;
+        checks::check_skip_report(&config.rules, &notes)?;
         Ok(config)
     }
 
@@ -883,14 +1055,25 @@ impl ConfigLoader {
         Ok(config)
     }
 
+    // `notes` collects what the merge of bases tells the `skipReport`
+    // check.
     fn compile_level(
         &self,
         raw: RawConfig,
         origin: Option<ConfigOrigin>,
         depth: usize,
         check: PatternCheck,
+        notes: &mut MergeNotes,
     ) -> Result<CompiledConfig, ConfigError> {
+        // A duplicate rule ID fails here, after the errors of compiling the
+        // file. The values that would turn detection off are checked on the
+        // merged rules, in `compile_checked`.
+        let duplicates = checks::check_duplicate_rule_ids(&raw);
+        notes
+            .candidates
+            .extend(checks::value_candidates(&raw, depth));
         let mut config = self.compile_local(raw, origin, None, check)?;
+        duplicates?;
         if depth < MAX_EXTEND_DEPTH {
             if !config.extension.path.is_empty() && config.extension.use_default {
                 return Err(ConfigError::ConflictingExtension);
@@ -901,6 +1084,11 @@ impl ConfigLoader {
             } else {
                 None
             };
+            if let Some(builtin) = &builtin {
+                notes
+                    .exempt_skip_report
+                    .extend(builtin.rules.keys().cloned());
+            }
             let base = if builtin.is_some() {
                 builtin
             } else if config.extension.use_default {
@@ -913,6 +1101,7 @@ impl ConfigLoader {
                         Some(ConfigOrigin::EmbeddedDefault),
                         depth + 1,
                         self.default_check(),
+                        notes,
                     )
                     .map_err(|error| ConfigError::Extended(Box::new(error)))?,
                 )
@@ -925,14 +1114,20 @@ impl ConfigLoader {
                     .parse_toml(&resolved.contents, Some(&resolved.origin))
                     .map_err(|error| ConfigError::Extended(Box::new(error)))?;
                 Some(
-                    self.compile_level(raw, Some(resolved.origin), depth + 1, PatternCheck::Full)
-                        .map_err(|error| ConfigError::Extended(Box::new(error)))?,
+                    self.compile_level(
+                        raw,
+                        Some(resolved.origin),
+                        depth + 1,
+                        PatternCheck::Full,
+                        notes,
+                    )
+                    .map_err(|error| ConfigError::Extended(Box::new(error)))?,
                 )
             } else {
                 None
             };
             if let Some(base) = base {
-                merge_extension(&mut config, base);
+                merge_extension(&mut config, base, notes);
             }
         }
         Ok(config)
@@ -1333,7 +1528,7 @@ fn attach_targeted_allowlists(config: &mut CompiledConfig) -> Result<(), ConfigE
     Ok(())
 }
 
-fn merge_extension(current: &mut CompiledConfig, mut base: CompiledConfig) {
+fn merge_extension(current: &mut CompiledConfig, mut base: CompiledConfig, notes: &mut MergeNotes) {
     let disabled: BTreeSet<&str> = current
         .extension
         .disabled_rules
@@ -1347,6 +1542,11 @@ fn merge_extension(current: &mut CompiledConfig, mut base: CompiledConfig) {
     let mut disabled_rules = BTreeMap::new();
     for (id, mut base_rule) in std::mem::take(&mut base.rules) {
         if disabled.contains(id.as_str()) {
+            // A helper of a disabled rule can be left with no rule that
+            // needs it. That is the effect of `disabledRules`, not a mistake.
+            notes
+                .exempt_skip_report
+                .extend(base_rule.helper_ids().map(str::to_owned));
             disabled_rules.insert(id, base_rule);
             continue;
         }
@@ -1356,6 +1556,12 @@ fn merge_extension(current: &mut CompiledConfig, mut base: CompiledConfig) {
             .native_replaced_by
             .retain(|keeper| !disabled.contains(keeper.as_str()));
         if let Some(current_rule) = current.rules.remove(&id) {
+            for required in &current_rule.required {
+                notes
+                    .ignored_required
+                    .entry(required.id.clone())
+                    .or_insert_with(|| id.clone());
+            }
             if !current_rule.description.is_empty() {
                 base_rule.description = current_rule.description;
             }

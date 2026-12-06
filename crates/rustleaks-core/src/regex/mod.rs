@@ -710,6 +710,41 @@ impl GoRegex {
         Ok(translated.capture_names.len() - 1)
     }
 
+    /// Whether a valid Go pattern finds a match in every input.
+    ///
+    /// That is so when the pattern can match the empty string and every
+    /// look-around assertion in it holds at the start of any input, or every
+    /// one holds at the end: none at all, as in `a*`, only `^` or `\A`, or
+    /// only `$` or `\z`. `^$` and `\b` patterns do not qualify. The check
+    /// uses the minimum length and look-around set of the syntax tree, so it
+    /// can miss some such patterns, such as `^|$`, but never flags a pattern
+    /// that can fail to match. A pattern that does not parse gives `false`.
+    pub(crate) fn matches_every_input(source: &str) -> bool {
+        use regex_syntax::hir::{Look, LookSet};
+
+        fn analyze(pattern: &str) -> Result<bool, GoRegexError> {
+            let hir = GoRegex::parse_hir(pattern, true, false)?;
+            let properties = hir.properties();
+            if properties.minimum_len() != Some(0) {
+                return Ok(false);
+            }
+            let looks = properties.look_set();
+            let start = LookSet::empty()
+                .insert(Look::Start)
+                .insert(Look::StartLF)
+                .insert(Look::StartCRLF);
+            let end = LookSet::empty()
+                .insert(Look::End)
+                .insert(Look::EndLF)
+                .insert(Look::EndCRLF);
+            Ok(looks.subtract(start).is_empty() || looks.subtract(end).is_empty())
+        }
+
+        Self::translate(source)
+            .and_then(|translated| Self::on_compile_stack(&translated.pattern, analyze))
+            .unwrap_or(false)
+    }
+
     fn translate(source: &str) -> Result<Translation, GoRegexError> {
         if source.len() > PATTERN_SIZE_LIMIT {
             return Err(GoRegexError::PatternTooLarge {

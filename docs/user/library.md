@@ -128,6 +128,15 @@ error without the quoted text. The `Display` text of a parse or decode
 error can quote the configuration. A `ConfigError::Decode` error has no
 line or column.
 
+`ConfigLoader::parse_toml` and the `load_*` methods reject a key that the
+format does not have with `ConfigError::UnknownKey`, which names the table,
+with the rule ID for a rule table, and the key, but not the key's value.
+Loading also rejects values that turn detection
+off without a sign, such as an empty keyword; [Values that fail to
+load](configuration.md#values-that-fail-to-load) lists them. These checks
+apply to the configurations you give the loader and to the `RawConfig`
+values you compile, not to the built-in rules.
+
 `minVersion` in a configuration names a Gitleaks version. The loader ignores
 it unless you set a current version. To check it as the CLI does, call
 `ConfigLoader::new().with_current_version("8.30.0")?`: 8.30.0 is the Gitleaks
@@ -460,9 +469,10 @@ built-in rule.
 The built-in rules are kept in four files: `gitleaks.toml`
 (`config::DEFAULT_CONFIG`) and three Rustleaks rule files
 (`config::EXTRA_RULES_V1`, `config::PROVIDER_RULES_V1` and
-`config::CONNECTION_RULES_V1`). The provider and connection rule files use
-fields that only built-in rule files can use, so `ConfigLoader` rejects
-their text, and a configuration of your own cannot use those fields. To scan
+`config::CONNECTION_RULES_V1`). The three Rustleaks rule files use fields
+that only built-in rule files can use, such as `[[overlaps]]`, so
+`ConfigLoader` rejects their text (for `EXTRA_RULES_V1`, as an unknown key
+`overlaps`), and a configuration of your own cannot use those fields. To scan
 with some of the built-in rules, load the default and keep the rules you want
 with `select_rules`:
 

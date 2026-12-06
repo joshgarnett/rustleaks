@@ -289,24 +289,6 @@ path = '''\.env$'''
 }
 
 #[test]
-fn an_empty_keyword_never_activates_its_rule() {
-    let engine = build_engine(
-        r#"
-[[rules]]
-id = "empty-keyword"
-regex = '''TOKEN'''
-keywords = [""]
-"#,
-    );
-    assert!(
-        engine
-            .scan_fragment(&Fragment::new(b"TOKEN"), &ScanOptions::default())
-            .findings()
-            .is_empty()
-    );
-}
-
-#[test]
 fn shared_scans_are_deterministic_and_arbitrary_bytes_do_not_panic() {
     let engine = build_engine(
         r#"

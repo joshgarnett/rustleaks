@@ -34,6 +34,8 @@ non-UTF-8 input.
 - `//crates/rustleaks-core:rustleaks_core_unit_test` replays the `decode`
   cases (in `src/decoder/mod.rs`) and checks that there are 204 of them.
 - `//crates/rustleaks-core:detect_corpus_test` replays the `detect` cases.
+  A case whose configuration Rustleaks rejects has no findings and an
+  `error` with `class` `config` and the expected `message`.
 
 ## Origin and changes
 
