@@ -866,29 +866,33 @@ Terminal delimiters:
     another backslash. The backslash and that character belong to the match.
     So a backslash never takes the first character of a next token, as in a
     token, `\`, a second token and a quote:
-    `adobe-client-secret`, `anthropic-admin-api-key`, `anthropic-api-key`,
-    `aws-amazon-bedrock-api-key-long-lived`, `beamer-api-token`,
-    `databricks-api-token`, `datadog-access-token`,
-    `defined-networking-api-token`, `digitalocean-access-token`,
-    `digitalocean-refresh-token`, `gcp-api-key`, `gocardless-api-token`,
-    `grafana-api-key`, `grafana-cloud-api-token`,
-    `grafana-service-account-token`, `hashicorp-tf-password`,
-    `heroku-api-key`, `hubspot-api-key`, `huggingface-access-token`,
-    `huggingface-organization-api-token`, `infracost-api-token`,
-    `intra42-client-secret`, `lob-api-key`, `mailchimp-api-key`,
-    `mailgun-private-api-token`, `mailgun-signing-key`,
-    `maxmind-license-key`, `notion-api-token`, `octopus-deploy-api-key`,
-    `okta-access-token`, `openai-api-key`, `plaid-api-token`,
-    `planetscale-api-token`, `planetscale-oauth-token`,
-    `planetscale-password`, `prefect-api-token`, `pulumi-api-token`,
-    `readme-api-token`, `rubygems-api-token`, `scalingo-api-token`,
-    `settlemint-application-access-token`,
-    `settlemint-personal-access-token`, `settlemint-service-access-token`,
-    `shippo-api-token`, `sidekiq-secret`, `snyk-api-token`,
-    `sonar-api-token`, `square-access-token`, `squarespace-access-token`,
-    `stripe-access-token`, `telegram-bot-api-token`, `typeform-api-token`,
-    `vault-batch-token`, `vault-service-token`, `yandex-access-token`,
-    `yandex-api-key` and `yandex-aws-access-token`.
+    - `adobe-client-secret`, `anthropic-admin-api-key`, `anthropic-api-key`,
+      `aws-amazon-bedrock-api-key-long-lived`
+    - `beamer-api-token`
+    - `databricks-api-token`, `datadog-access-token`,
+      `defined-networking-api-token`, `digitalocean-access-token`,
+      `digitalocean-refresh-token`
+    - `gcp-api-key`, `gocardless-api-token`, `grafana-api-key`,
+      `grafana-cloud-api-token`, `grafana-service-account-token`
+    - `hashicorp-tf-password`, `heroku-api-key`, `hubspot-api-key`,
+      `huggingface-access-token`, `huggingface-organization-api-token`
+    - `infracost-api-token`, `intra42-client-secret`
+    - `lob-api-key`
+    - `mailchimp-api-key`, `mailgun-private-api-token`, `mailgun-signing-key`,
+      `maxmind-license-key`
+    - `notion-api-token`
+    - `octopus-deploy-api-key`, `okta-access-token`, `openai-api-key`
+    - `plaid-api-token`, `planetscale-api-token`, `planetscale-oauth-token`,
+      `planetscale-password`, `prefect-api-token`, `pulumi-api-token`
+    - `readme-api-token`, `rubygems-api-token`
+    - `scalingo-api-token`, `settlemint-application-access-token`,
+      `settlemint-personal-access-token`, `settlemint-service-access-token`,
+      `shippo-api-token`, `sidekiq-secret`, `snyk-api-token`,
+      `sonar-api-token`, `square-access-token`, `squarespace-access-token`,
+      `stripe-access-token`
+    - `telegram-bot-api-token`, `typeform-api-token`
+    - `vault-batch-token`, `vault-service-token`
+    - `yandex-access-token`, `yandex-api-key`, `yandex-aws-access-token`
   - These rules also leave `,`, `]`, `)` and `}` to their `-boundary`
     companion:
     `authress-service-client-access-key`, `digitalocean-pat`,
