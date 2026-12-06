@@ -5,19 +5,28 @@
 - Scans can report more findings, so that each secret occurrence has a
   finding with its exact range. A baseline or ignore file does not cover
   the new findings. Default rule changes below lists the rule changes.
-- Findings of `jwt-base64` and `microsoft-teams-webhook` change: their
-  secret is now the whole token or URL, so their `Secret`, `Entropy` and
-  secret range change, while their match, lines and columns stay the same.
-  A baseline made with an earlier version no longer matches these findings,
-  so make the baseline again. Ignore file entries keep working, because a
-  fingerprint holds the file, rule and line, not the secret.
-- Some findings of these two rules are no longer reported. The entropy
-  check and the global stopwords now apply to the whole token or URL, not
-  to a short part of it. So a `jwt-base64` placeholder whose whole token
-  has an entropy of about 2 or less, such as a valid prefix followed by one
-  repeated character, is no longer reported. Neither is a Teams webhook URL
-  that holds the global stopword `abcdefghijklmnopqrstuvwxyz`. Other
-  findings are not lost.
+- Findings of `jwt-base64` and `microsoft-teams-webhook` change. The secret
+  of a `jwt-base64` finding is now the token up to its first line break, and
+  the secret of a `microsoft-teams-webhook` finding is the whole URL. Their
+  `Secret`, `Entropy` and secret range change, while their match, lines and
+  columns stay the same. A baseline made with an earlier version no longer
+  matches these findings, so make the baseline again. Ignore file entries
+  keep working, because a fingerprint holds the file, rule and line, not the
+  secret.
+- Stopwords and secret allowlists now read the token or URL of these two
+  rules, as they read the secret of every other rule. This holds for the
+  global ones and for allowlists that you add. A token or URL that holds the
+  global stopword `abcdefghijklmnopqrstuvwxyz` is no longer reported, and an
+  allowlist of yours can now hide a finding that it did not hide before.
+- If you turn off `curl-auth-user` with `disabledRules`, or hide some of its
+  findings with a `targetRules = ["curl-auth-user"]` allowlist or with a rule
+  allowlist in an extending configuration, do the same for the new rule
+  `rustleaks.curl-auth-user-command`. Otherwise it reports those
+  credentials.
+- When a newly reported `azure-ad-client-secret` finding comes right before
+  one that was reported before, the earlier finding's match no longer
+  starts with the delimiter between them. Its start column grows by 1, so
+  its baseline entry no longer matches.
 - A `generic-api-key` finding (or one of another rule with `generic` in its
   ID) is now dropped only when another rule's secret covers the same bytes.
   Before, it was dropped when another secret on the same line held the same
@@ -66,10 +75,14 @@
 - `sidekiq-sensitive-url`: the host can end at any byte that cannot
   continue a host name, also a line break, a quote or a space. A URL at the
   end of a line was missed.
-- `microsoft-teams-webhook` and `jwt-base64`: the secret is now the whole
-  URL or token. It used to be a short part of it, such as one group of the
-  webhook ID or the encoded header name. Their groups are now
-  non-capturing.
+- `jwt-base64`: the secret is the token up to its first line break, or the
+  whole match when the first line holds fewer than 40 body bytes. It used
+  to be the encoded header name. The match is unchanged and still runs over
+  line breaks. The rule no longer has an entropy check: the check read the
+  header name, whose entropy is always above 2.5, so it never rejected a
+  match.
+- `microsoft-teams-webhook`: the secret is the whole URL. It used to be one
+  group of the webhook ID. Its groups are now non-capturing.
 - `rustleaks.connection-string.password.password-first`: the line
   exclusion for a password between two host properties is replaced by four
   reviewed overlaps with `rustleaks.connection-string.password.double-quoted`,

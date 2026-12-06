@@ -2795,7 +2795,7 @@ mod tests {
             .iter()
             .max_by_key(|pattern| pattern.len())
             .expect("default contains regex patterns");
-        assert_eq!(longest_default.len(), 931);
+        assert_eq!(longest_default.len(), 1300);
 
         let repeat_1000 = GoRegex::compile("a{1000}").unwrap();
         let deep = "(?:".repeat(super::NEST_LIMIT as usize)

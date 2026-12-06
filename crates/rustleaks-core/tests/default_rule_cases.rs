@@ -694,7 +694,7 @@ fn microsoft_teams_webhook_reports_the_whole_url() {
 }
 
 #[test]
-fn jwt_base64_reports_the_whole_token() {
+fn jwt_base64_reports_the_token_up_to_its_first_line_break() {
     const RULE: &str = "jwt-base64";
     // `ZXlK` and an encoded `alg` header key, then 40 or more body bytes.
     let token = format!("ZXlKaGJHY2lPaU{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 48));
@@ -704,16 +704,84 @@ fn jwt_base64_reports_the_whole_token() {
         [at(&input, &token, 0, 7, 7 + token.len())]
     );
     assert_whole_match_finding(RULE, &input, &token);
-    // The entropy check of 2 reads the whole token, so a placeholder body of
-    // one repeated byte is not reported.
+    // The rule has no entropy check, so a placeholder body of one repeated
+    // byte is reported, as before.
     let placeholder = format!("ZXlKaGJHY2lPaU{}", "A".repeat(48));
-    assert!(spans(RULE, &format!("token: {placeholder}\n")).is_empty());
+    let input = format!("token: {placeholder}\n");
+    assert_eq!(
+        spans(RULE, &input),
+        [at(&input, &placeholder, 0, 7, 7 + placeholder.len())]
+    );
     // 39 body bytes are too few, and an unknown header key does not match.
     // A line break is a body byte, so the quotes end these tokens.
     let short = &token[..token.len() - 9];
     assert!(spans(RULE, &format!("token: \"{short}\"\n")).is_empty());
     let unknown = token.replacen("aGJHY2lPaU", "zzzzzzzzzz", 1);
     assert!(spans(RULE, &format!("token: \"{unknown}\"\n")).is_empty());
+}
+
+/// The secret and match ranges of the one `jwt-base64` finding on `input`.
+fn jwt_ranges(input: &str) -> (FindingRange, FindingRange) {
+    let findings = scan(&single_rule("jwt-base64"), input.as_bytes(), 0);
+    assert_eq!(findings.len(), 1);
+    (findings[0].secret_range(), findings[0].match_range())
+}
+
+#[test]
+fn jwt_base64_does_not_read_the_lines_after_the_token() {
+    let token = format!("ZXlKaGJHY2lPaU{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 48));
+    let start = "SESSION=".len();
+    let end = start + token.len();
+    // The body allows line breaks, so the match runs into the next line up
+    // to the `=` there, as in Gitleaks. The secret stops at the line break.
+    let input = format!("SESSION={token}\nDATABASE_HOST=db.internal\n");
+    let line_end = input.find("db.internal").unwrap();
+    assert_eq!(
+        jwt_ranges(&input),
+        (exact(start, end), exact(start, line_end))
+    );
+    // Text after the token does not reach the rule's stopwords or secret
+    // allowlists: a stopword in the next line does not hide the token.
+    let config = ConfigLoader::new()
+        .load_toml(
+            "[extend]\nuseDefault = true\n[[rules]]\nid = 'jwt-base64'\n\
+             [[rules.allowlists]]\nstopwords = ['test']\n",
+        )
+        .unwrap();
+    let extended = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
+        .build()
+        .unwrap();
+    let flag = format!("SESSION={token}\nTEST_MODE=false\n");
+    let found = scan(&extended, flag.as_bytes(), 0);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].secret_range(), exact(start, end));
+    // Lines of filler after the token are part of the match only.
+    let filler = format!(
+        "SESSION={token}\n{}\n{}\n{}\n",
+        "-".repeat(40),
+        "_".repeat(40),
+        "/".repeat(40)
+    );
+    assert_eq!(jwt_ranges(&filler).0, exact(start, end));
+    // A token wrapped after 40 or more body bytes: the secret is the first
+    // line, and the match covers the wrapped lines.
+    let (first, rest) = token.split_at(60);
+    let wrapped = format!("SESSION={first}\n{rest}\n");
+    assert_eq!(
+        jwt_ranges(&wrapped),
+        (
+            exact(start, start + first.len()),
+            exact(start, wrapped.len() - 1)
+        )
+    );
+    // A token wrapped before 40 body bytes has no first-line secret, so the
+    // secret is the whole match.
+    let (head, tail) = token.split_at(30);
+    let early = format!("SESSION={head}\n{tail}\n");
+    assert_eq!(
+        jwt_ranges(&early),
+        (exact(start, early.len() - 1), exact(start, early.len() - 1))
+    );
 }
 
 #[test]

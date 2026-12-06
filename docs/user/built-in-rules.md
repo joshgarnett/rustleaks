@@ -84,10 +84,11 @@ gets a finding at its own place:
   when its secret holds a mount option such as `id=`. The one for JavaScript
   import statements hides findings only on a line that is one import
   statement. In Gitleaks they hide every finding on such a line.
-- `microsoft-teams-webhook` and `jwt-base64` report the whole URL or token as
-  the secret. In Gitleaks the secret is a short part of it. The entropy
-  check and the global stopwords now read the whole value, so a
-  `jwt-base64` placeholder with a low entropy is not reported.
+- `microsoft-teams-webhook` reports the whole URL as the secret, and
+  `jwt-base64` the token up to its first line break. In Gitleaks the secret
+  is a short part of it. Stopwords and secret allowlists read that value.
+  `jwt-base64` has no entropy check; in Gitleaks the check read the short
+  part and never rejected a match.
 - `azure-ad-client-secret` reports each secret of a list separated by single
   spaces, commas or line breaks, and a secret after `;`.
 - `sidekiq-sensitive-url` reports a URL that is followed by a line break, a
