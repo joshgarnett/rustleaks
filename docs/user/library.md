@@ -341,8 +341,11 @@ check these points:
   `secret_range()`.
 - A secret range covers the secret, not always the whole credential text.
   For a `jwt-base64` token wrapped over lines, the secret range ends at the
-  first line break, and the later lines are only in `match_range()`. Redact
-  the match range too when a rule's match can hold more of the credential.
+  first line break, and the later lines are only in `match_range()`. Several
+  unpadded `jwt-base64` tokens on consecutive lines also give one finding,
+  whose secret is the first token. So for `jwt-base64` redact
+  `match_range()`, and redact the match range of any other rule whose match
+  can hold more of the credential.
 - A finding in decoded text, with `max_decode_depth` above 0, has no exact
   range: its `secret_range()` is `FindingRange::Unavailable`, because the
   secret is not in the input as written. Its `location()` gives the line and
