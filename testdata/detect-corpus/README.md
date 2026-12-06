@@ -35,7 +35,11 @@ the `gitleaks:allow` marker and the target size limit.
 - `//crates/rustleaks-core:detect_corpus_test` replays `requests-v1.jsonl`
   and the first three bootstrap cases, and checks that
   `malformed-regex-panic` and the three non-finite entropy cases are
-  configuration errors in Rustleaks.
+  configuration errors in Rustleaks. A case whose configuration Rustleaks
+  rejects has no findings and an `error` with `class` `config` and the
+  expected `message`. A case whose configuration is the copied
+  `simple.toml`, which has two rules with the ID `google`, scans with
+  [`../configs/simple.toml`](../configs/README.md) instead.
 - `//crates/rustleaks-sources:git_scm_test` builds the source link of
   `custom-basic` and compares it with the recorded `link_base64`.
 

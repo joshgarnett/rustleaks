@@ -143,6 +143,9 @@ pub(crate) fn assemble(
     if full.requires_newer_version() {
         warnings.push(minimum_version_warning(&full, &origin));
     }
+    if full.rules().is_empty() {
+        warnings.push(no_rules_warning(&origin));
+    }
     let mut errors = missing_required_rule_errors(&selected);
     let named = invocation.options.ignore_path.as_path();
     let source = if invocation.command == CommandKind::Stdin {
@@ -201,6 +204,16 @@ fn minimum_version_warning(config: &CompiledConfig, origin: &str) -> String {
          {IMPLEMENTED_GITLEAKS_VERSION}, the newest configuration version that Rustleaks supports, \
          so some settings may not be supported; config path={origin}",
         config.min_version(),
+    )
+}
+
+/// A configuration with no rules, such as a `.gitleaks.toml` with only an
+/// allowlist and no `[extend]`, loads but detects nothing.
+fn no_rules_warning(origin: &str) -> String {
+    format!(
+        "config has no rules and does not extend the built-in rules, so the scan will find \
+         nothing; to scan with the built-in rules, set useDefault = true in [extend]; \
+         config path={origin}"
     )
 }
 
@@ -313,8 +326,8 @@ fn load_config(
                 .ok_or_else(|| format!("{source} is not valid UTF-8"))?;
             let config = loader.load_toml_at(contents, None).map_err(|error| {
                 format!(
-                    "could not load config from {source} ({})",
-                    config_error_category(&error)
+                    "could not load config from {source}: {}",
+                    config_error_summary(&error)
                 )
             })?;
             Ok((config, source.to_owned()))
@@ -366,8 +379,10 @@ fn load_path(
 /// A parse or decode error message can quote the file, and a configuration
 /// found in the scanned folder can name any readable file in `[extend]` or
 /// through a symbolic link. These errors show only their kind and position.
-/// Other errors are reported after the file decoded as a configuration and
-/// keep their full message.
+/// An error in a file read through `[extend]` also leaves out the keys,
+/// patterns and values of that file; see [`extended_error_summary`]. Other
+/// errors are reported after the file decoded as a configuration and keep
+/// their full message.
 fn config_error_summary(error: &ConfigError) -> String {
     match error {
         ConfigError::Parse { at, source } | ConfigError::Decode { at, source } => {
@@ -381,9 +396,34 @@ fn config_error_summary(error: &ConfigError) -> String {
         ConfigError::Extended(inner) => format!(
             "{}: {}",
             config_error_category(error),
-            config_error_summary(inner)
+            extended_error_summary(inner)
         ),
         _ => error.to_string(),
+    }
+}
+
+/// Describes an error of a file read through `[extend]`, which can be any
+/// file that the user can read. A key, pattern or value of that file is left
+/// out; the table or rule ID and the kind of problem remain, as in the other
+/// errors of such a file.
+fn extended_error_summary(error: &ConfigError) -> String {
+    match error {
+        ConfigError::UnknownKey { scope, .. } => format!("{scope} has an unknown key"),
+        ConfigError::AllowlistMatchesEverything { scope, field, .. } => {
+            format!("{scope} has a {field} pattern that matches everything")
+        }
+        ConfigError::NegativeRequiredDistance {
+            rule_id,
+            required_id,
+            field,
+            ..
+        } => format!(
+            "{rule_id}: [[rules.required]] rule ID '{required_id}' has a negative |{field}|"
+        ),
+        ConfigError::UnreachableEntropy { rule_id, .. } => {
+            format!("{rule_id}: |entropy| is above the highest entropy any secret can reach")
+        }
+        _ => config_error_summary(error),
     }
 }
 
@@ -922,6 +962,38 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// One rule, so that a test configuration warns only for what it tests.
+    const RULE: &str = "[[rules]]\nid = 'token'\nregex = 'token'\n";
+
+    #[test]
+    fn a_config_without_rules_warns_once() {
+        let root = temporary_directory("no-rules");
+        let warning = "config has no rules and does not extend the built-in rules, so the \
+                       scan will find nothing; to scan with the built-in rules, set \
+                       useDefault = true in [extend]; config path=RUSTLEAKS_CONFIG_TOML";
+        for config in [
+            "title = 'no rules'\n",
+            "title = 'allowlist only'\n[allowlist]\npaths = ['vendor/']\n",
+            "[[allowlists]]\nregexes = ['example']\n",
+        ] {
+            let assembly = assemble_inline(&root, Some(config));
+            assert!(assembly.full.rules().is_empty(), "{config}");
+            assert_eq!(assembly.warnings, [warning], "{config}");
+        }
+        for config in [
+            RULE,
+            "[extend]\nuseDefault = true\n[allowlist]\npaths = ['vendor/']\n",
+        ] {
+            let assembly = assemble_inline(&root, Some(config));
+            assert!(
+                assembly.warnings.is_empty(),
+                "{config}: {:?}",
+                assembly.warnings
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn minimum_version_warns_only_above_the_implemented_gitleaks_version() {
         let root = temporary_directory("minimum-version");
@@ -932,7 +1004,7 @@ mod tests {
             "v8.30.0-rc.1",
             "v8.30.0+meta",
         ] {
-            let config = format!("minVersion = '{satisfied}'\n");
+            let config = format!("minVersion = '{satisfied}'\n{RULE}");
             let assembly = assemble_inline(&root, Some(&config));
             assert!(!assembly.full.requires_newer_version(), "{satisfied}");
             assert!(assembly.warnings.is_empty(), "{satisfied}");
@@ -947,7 +1019,7 @@ mod tests {
                 "config minVersion v99.0.0 is newer than Gitleaks 8.30.0, the newest configuration version that Rustleaks supports, so some settings may not be supported; config path=RUSTLEAKS_CONFIG_TOML",
             ),
         ] {
-            let config = format!("minVersion = '{required}'\n");
+            let config = format!("minVersion = '{required}'\n{RULE}");
             let assembly = assemble_inline(&root, Some(&config));
             assert!(assembly.full.requires_newer_version(), "{required}");
             assert_eq!(assembly.warnings, [expected]);

@@ -4272,6 +4272,26 @@ fn with_commit_metadata(builder: FindingBuilder, fragment: &Fragment) -> Finding
     }
 }
 
+/// Loads `toml` and makes every keyword written as `<empty>` empty. The
+/// loader rejects an empty keyword, and the engine still handles one, so the
+/// engine tests make one this way.
+#[cfg(test)]
+fn config_with_empty_keywords(toml: &str) -> CompiledConfig {
+    const EMPTY: &str = "<empty>";
+    let mut config = crate::config::ConfigLoader::new().load_toml(toml).unwrap();
+    for rule in config.rules.values_mut() {
+        for keyword in &mut rule.keywords {
+            if keyword == EMPTY {
+                keyword.clear();
+            }
+        }
+    }
+    if config.keywords.remove(EMPTY) {
+        config.keywords.insert(String::new());
+    }
+    config
+}
+
 #[cfg(test)]
 mod literal_anchor_tests;
 

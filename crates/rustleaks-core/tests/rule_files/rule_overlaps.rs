@@ -363,14 +363,20 @@ keywords = ["eyjrijoi"]
 
 #[test]
 fn a_configuration_file_cannot_declare_overlaps() {
-    // The normal loader ignores an unknown top-level key, so both findings stay.
+    // The configuration loader rejects the rule file field as an unknown key.
     let contents = format!(
         "{}{OVERLAP}",
         RULES.replace("rustleaks.example-", "example-")
     );
-    let config = ConfigLoader::new().load_toml(&contents).unwrap();
-    let engine = Engine::builder(config).build().unwrap();
-    assert_eq!(scan(&engine, "use=tok_AB12CD34").len(), 2);
+    let error = ConfigLoader::new().load_toml(&contents).unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            rustleaks_core::config::ConfigError::UnknownKey { scope, key, .. }
+                if scope == "config" && key == "overlaps"
+        ),
+        "{error:?}"
+    );
 }
 
 fn builtin() -> &'static Engine {

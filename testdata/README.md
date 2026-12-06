@@ -22,6 +22,7 @@ contributors. For how to run and add tests, see
 | `session-corpus/` | Baselines, ignore files and fingerprints | `//crates/rustleaks-core:session_corpus_test` |
 | `source-corpus/` | Readers, files, directories, symlinks and archives | `//crates/rustleaks-sources:source_corpus_test` |
 | `fixtures/` | Copied fixture files with their licenses | Many tests |
+| `configs/` | Configurations written for Rustleaks tests, such as a copy of a copied fixture that fails to load | `//crates/rustleaks-core:config_test`, `//crates/rustleaks-sources:git_corpus_test`, `//crates/rustleaks-sources:source_corpus_test` |
 | `quality-corpus/` | Synthetic detection quality cases and their baseline (generated) | `//crates/rustleaks-eval:rustleaks_eval_unit_test`, `just quality-eval` |
 | `public-api/` | The `rustleaks-core` public API snapshot (generated) | `cargo xtask public-api-check` |
 | `BUILD.bazel` | The `all`, `corpora` and `fixtures` file groups that tests use as data | Bazel |
@@ -61,6 +62,13 @@ archives under `fixtures/archives/` keep their own licenses beside them. See
 
 `config-corpus/default-gitleaks.toml` is the Gitleaks default configuration
 at that commit. Only the configuration cases use it.
+
+`configs/simple.toml` is a Rustleaks copy of
+`fixtures/upstream/testdata/config/simple.toml` (MIT, see
+[`NOTICE`](../NOTICE)). The copied file has two rules with the ID `google`,
+so Rustleaks does not load it. The copy leaves out the first of them, which
+the second replaced when Gitleaks loaded the file. See
+[`configs/README.md`](configs/README.md).
 
 ## Changing a case
 

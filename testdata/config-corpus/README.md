@@ -17,11 +17,12 @@ and `[extend]`.
 - `inputs-v1.jsonl`: 66 configuration files that `[extend]` paths can name,
   with `path` and the file in `config_base64`. 50 are the upstream fixtures
   and 16 are extra files for the focused cases.
-- `outcomes-v1.jsonl`: the expected result of each case. 73 cases load:
+- `outcomes-v1.jsonl`: the expected result of each case. 62 cases load:
   `effective` is the loaded configuration, with rules in order, keywords,
-  allowlists and the `[extend]` settings. 39 cases fail: `error.class`
-  names the error, such as `parse`, `unmarshal`, `rule`, `allowlist`,
-  `required-rule`, `extension` or `panic` (an invalid regular expression).
+  allowlists and the `[extend]` settings. 50 cases fail: `error.class`
+  names the error, such as `parse`, `unmarshal`, `key` (an unknown key),
+  `rule`, `allowlist`, `required-rule`, `extension` or `panic` (an invalid
+  regular expression).
   `diagnostics` lists log messages; the test does not compare them.
 - `default-gitleaks.toml`: the Gitleaks default configuration at the commit
   below. The test uses it as the default configuration for these cases. It
@@ -33,8 +34,14 @@ and `[extend]`.
 ## Tests
 
 `//crates/rustleaks-core:config_test` replays every case and checks that 112
-cases ran. For `allowlist`, `rule` and `required-rule` errors it also
+cases ran. For `key`, `allowlist`, `rule` and `required-rule` errors it also
 compares `error.message` with the Rustleaks error text.
+
+The copied `simple.toml` has two rules with the ID `google`, so the case
+`fixture/simple` and the seven `fixture/valid/extend_rule_override_*` cases,
+whose fixtures extend it, expect that error. Other tests load the override
+fixtures with [`../configs/simple.toml`](../configs/README.md) as their
+base.
 
 ## Origin and changes
 

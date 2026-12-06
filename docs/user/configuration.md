@@ -6,9 +6,17 @@ finds it, and the ways to hide findings you have already reviewed.
 
 ## The configuration file
 
-Rustleaks uses the Gitleaks TOML configuration format. A Gitleaks
-configuration file works without changes. Without a configuration, Rustleaks
-scans with all of its [built-in rules](built-in-rules.md).
+Rustleaks uses the Gitleaks TOML configuration format. Most Gitleaks
+configuration files work without changes. A file that has one of the
+[values that fail to load](#values-that-fail-to-load), such as an unknown
+field or two rules with the same ID, needs a fix first. Without a
+configuration, Rustleaks scans with all of its [built-in
+rules](built-in-rules.md).
+
+A configuration file replaces the built-in rules unless it sets
+`useDefault = true` in `[extend]`. A file with no rules of its own, such as
+one with only an allowlist, then finds nothing, and the CLI logs a warning
+about it.
 
 A small configuration that adds one rule to the built-in rules looks like
 this:
@@ -48,6 +56,7 @@ stopwords = ["placeholder"]
 | `[extend]` | Builds this configuration on top of another one. See [Extending a configuration](#extending-a-configuration). |
 | `[[rules]]` | One table for each rule. |
 | `[[allowlists]]` | Global allowlists. They apply to every rule, or to the rules listed in `targetRules`. The older single `[allowlist]` table is also accepted. It cannot be used in the same file as `[[allowlists]]`. |
+| `$schema` | A JSON Schema address for editors. Rustleaks ignores it. |
 
 ### Rule fields
 
@@ -66,7 +75,8 @@ stopwords = ["placeholder"]
 | `skipReport` | When `true`, the rule is used only as a required rule and its own findings are not reported. |
 
 Field names are not case sensitive, so `secretGroup` and `secretgroup` mean
-the same thing.
+the same thing. A field that this page does not list fails to load; see
+[Unknown fields](#unknown-fields).
 
 ### Allowlist fields
 
@@ -92,6 +102,7 @@ The `[extend]` table builds your configuration on top of a base:
 | `useDefault` | When `true`, the base is every built-in rule. |
 | `path` | The path to a base configuration file. |
 | `disabledRules` | Rule IDs from the base to leave out. A rule that another rule needs through `[[rules.required]]` stays, but reports no findings of its own. |
+| `url` | Accepted for Gitleaks configurations and ignored. Rustleaks does not load a base from a URL. |
 
 You cannot set both `useDefault` and `path`.
 
@@ -112,9 +123,109 @@ Rustleaks does not warn about it.
 `minVersion` names the Gitleaks version that the configuration was written
 for. Rustleaks supports the configuration settings of Gitleaks 8.30.0. When
 `minVersion` is newer, Rustleaks prints a warning, because the configuration
-may use settings that it does not support, and still runs the scan. A `minVersion`
-that is not a valid version, such as `minVersion = "latest"`, is an error.
-The built-in rules ask for `v8.25.0`, so they do not cause a warning.
+may use settings that it does not support, and still runs the scan. A field
+that Rustleaks does not know still fails to load, as an [unknown
+field](#unknown-fields). A `minVersion` that is not a valid version, such as
+`minVersion = "latest"`, is an error. The built-in rules ask for `v8.25.0`,
+so they do not cause a warning.
+
+### Values that fail to load
+
+Some values load in Gitleaks but turn detection off without a sign.
+Rustleaks stops with an error when a configuration, or a configuration that
+it extends, has one of them. The error names the rule or allowlist and the
+value, and says how to get the effect you want. To turn off a rule, list
+its ID in `[extend] disabledRules`, or delete it from your own file. To
+change a rule of a base configuration, add a rule with the same ID, as
+[Extending a configuration](#extending-a-configuration) describes.
+
+Unknown fields and duplicate rule IDs fail in the file that has them. The
+other values are checked after Rustleaks applies `[extend]`: a value of a
+base configuration fails only when it is still in effect, not when your
+file turns its rule off with `disabledRules` or replaces the value. An
+error for a value of a base configuration starts with `failed to load
+extended config`.
+
+#### Unknown fields
+
+A field that this page does not list is an error, at any level. A typo such
+as `[[rule]]` for `[[rules]]` or `secret_group` for `secretGroup` would
+otherwise be ignored, and `[[rule]]` would leave a configuration with no
+rules. The error suggests a listed field with a similar name, for example
+`config has unknown key 'rule' (did you mean 'rules'?)`. It also names the
+field to use for some fields from other tools or in the wrong table. A
+top-level `disabledRules` belongs in `[extend]`, and `stopwords` under a rule
+belongs in `[[rules.allowlists]]`. Use `allowlist` for `whitelist`,
+`condition` for `matchCondition`, `paths` for `files`, and `targetRules` for
+an allowlist's `rules` or `targets`. A rule has no `enabled` or `disabled`
+field: remove the rule or list its ID in `[extend] disabledRules`. Case does
+not matter. A field written with the Kelvin sign (U+212A) for `k`, the long s
+(U+017F) for `s` or the capital I with a dot (U+0130) for `i`, which
+Gitleaks reads as that letter, loads and is ignored.
+
+#### Duplicate rule IDs
+
+When two or more `[[rules]]` entries in one file have the same ID, only the
+last would take effect, and the others would be dropped without a sign.
+Give each rule its own ID, or remove the entries you do not want. To change
+a rule of a base configuration, define it once in the file that extends the
+base, as [Extending a configuration](#extending-a-configuration) describes.
+To turn a rule off, list its ID in `[extend] disabledRules`.
+
+#### Empty keywords
+
+An empty keyword never matches, so a rule whose keywords are all empty, as
+in `keywords = [""]`, never runs. To run a rule on all input, leave out
+`keywords`. An empty keyword beside one that is not empty, as in
+`keywords = ["token", ""]` or the string `keywords = "token,"`, which is
+split at commas, loads.
+
+#### Entropy of 7.5 or more
+
+The scan drops a finding whose secret has a Shannon entropy at or below the
+rule's `entropy`. An ASCII secret reaches at most 7, and no secret reaches
+about 7.41, so a rule with `entropy` of 7.5 or more never reports. Use a
+value below 7, typically from 2 to 5, or `0` for no check. Values below 7.5,
+and negative values, load. A rule without a `regex` reports the file and
+has no entropy check, so its `entropy` is not checked.
+
+#### Allowlist patterns that match everything
+
+A `regexes` or `paths` pattern can match every value. Examples are an empty
+pattern, `a*`, `(test|example|)` with its empty last choice, and `^` or `$`
+alone. Rustleaks treats a pattern as matching everything when it can match
+an empty string with no anchor, or with only start anchors or only end
+anchors. A pattern that can still fail to match, such as `^$` or
+`\btest\b`, is not.
+
+Such a pattern makes the allowlist hide every finding that it is checked
+against: under the default `OR` condition, or under `AND` when each of its
+criteria has such a pattern and it has no `commits` or `stopwords`.
+Rustleaks rejects the allowlist then. Under `AND` beside a criterion that
+can fail, such as `paths = [".*"]` with `regexes = ["example"]`, the
+allowlist loads. Empty `commits` and `stopwords` entries load, because they
+never match.
+
+#### Negative withinLines or withinColumns
+
+No finding is a negative number of lines or columns away, so a
+`[[rules.required]]` entry with a negative `withinLines` or `withinColumns`
+keeps its rule from ever reporting. Use `0` for the same line or column, or
+leave the field out to allow any distance. A rule without a `regex` reports
+the file and does not use `[[rules.required]]`, so its distances are not
+checked.
+
+#### skipReport rules that no rule requires
+
+A rule with `skipReport = true` reports nothing of its own. It is useful
+only when another rule lists it in `[[rules.required]]`. Rustleaks checks
+this after it applies `[extend]`, so a base configuration can define a
+helper that a rule of your file requires. Your file must then also have a
+`[[rules]]` entry with the helper's ID, because `[[rules.required]]` names
+only rules of its own file. Rustleaks does not check the built-in rules, or
+a helper of a rule that `disabledRules` turns off. `[[rules.required]]` on
+a rule that changes a rule of a base configuration is ignored, and the
+error says so.
 
 ## Where Rustleaks finds the configuration
 

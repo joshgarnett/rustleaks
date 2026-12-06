@@ -11,12 +11,21 @@ pub fn rustleaks_core::config::Condition::serialize<S>(&self, S) -> core::result
 impl<'de> serde_core::de::Deserialize<'de> for rustleaks_core::config::Condition
 pub fn rustleaks_core::config::Condition::deserialize<D>(D) -> core::result::Result<Self, <D as serde_core::de::Deserializer>::Error> where D: serde_core::de::Deserializer<'de>
 #[non_exhaustive] pub enum rustleaks_core::config::ConfigError
+pub rustleaks_core::config::ConfigError::AllowlistMatchesEverything
+pub rustleaks_core::config::ConfigError::AllowlistMatchesEverything::field: &'static str
+pub rustleaks_core::config::ConfigError::AllowlistMatchesEverything::pattern: alloc::string::String
+pub rustleaks_core::config::ConfigError::AllowlistMatchesEverything::scope: alloc::string::String
 pub rustleaks_core::config::ConfigError::ConflictingExtension
 pub rustleaks_core::config::ConfigError::Decode
 pub rustleaks_core::config::ConfigError::Decode::at: alloc::string::String
 pub rustleaks_core::config::ConfigError::Decode::source: rustleaks_core::config::TomlError
+pub rustleaks_core::config::ConfigError::DuplicateRuleId
+pub rustleaks_core::config::ConfigError::DuplicateRuleId::count: usize
+pub rustleaks_core::config::ConfigError::DuplicateRuleId::rule_id: alloc::string::String
 pub rustleaks_core::config::ConfigError::EmptyAllowlist
 pub rustleaks_core::config::ConfigError::EmptyAllowlist::scope: alloc::string::String
+pub rustleaks_core::config::ConfigError::EmptyKeyword
+pub rustleaks_core::config::ConfigError::EmptyKeyword::rule_id: alloc::string::String
 pub rustleaks_core::config::ConfigError::EmptyRequiredRuleId
 pub rustleaks_core::config::ConfigError::EmptyRequiredRuleId::rule_id: alloc::string::String
 pub rustleaks_core::config::ConfigError::EmptyRuleId
@@ -48,6 +57,11 @@ pub rustleaks_core::config::ConfigError::MissingRulePattern
 pub rustleaks_core::config::ConfigError::MissingRulePattern::rule_id: alloc::string::String
 pub rustleaks_core::config::ConfigError::MissingTargetRuleId
 pub rustleaks_core::config::ConfigError::MissingTargetRuleId::rule_id: alloc::string::String
+pub rustleaks_core::config::ConfigError::NegativeRequiredDistance
+pub rustleaks_core::config::ConfigError::NegativeRequiredDistance::field: &'static str
+pub rustleaks_core::config::ConfigError::NegativeRequiredDistance::required_id: alloc::string::String
+pub rustleaks_core::config::ConfigError::NegativeRequiredDistance::rule_id: alloc::string::String
+pub rustleaks_core::config::ConfigError::NegativeRequiredDistance::value: i64
 pub rustleaks_core::config::ConfigError::NonFiniteEntropy
 pub rustleaks_core::config::ConfigError::NonFiniteEntropy::rule_id: alloc::string::String
 pub rustleaks_core::config::ConfigError::Parse
@@ -56,6 +70,17 @@ pub rustleaks_core::config::ConfigError::Parse::source: rustleaks_core::config::
 pub rustleaks_core::config::ConfigError::Resolve(rustleaks_core::config::ResolverError)
 pub rustleaks_core::config::ConfigError::RuleAllowlistConflict
 pub rustleaks_core::config::ConfigError::RuleAllowlistConflict::rule_id: alloc::string::String
+pub rustleaks_core::config::ConfigError::UnknownKey
+pub rustleaks_core::config::ConfigError::UnknownKey::key: alloc::string::String
+pub rustleaks_core::config::ConfigError::UnknownKey::note: core::option::Option<alloc::string::String>
+pub rustleaks_core::config::ConfigError::UnknownKey::scope: alloc::string::String
+pub rustleaks_core::config::ConfigError::UnknownKey::suggestion: core::option::Option<alloc::string::String>
+pub rustleaks_core::config::ConfigError::UnreachableEntropy
+pub rustleaks_core::config::ConfigError::UnreachableEntropy::rule_id: alloc::string::String
+pub rustleaks_core::config::ConfigError::UnreachableEntropy::value: f64
+pub rustleaks_core::config::ConfigError::UnrequiredSkipReportRule
+pub rustleaks_core::config::ConfigError::UnrequiredSkipReportRule::ignored_required_on: core::option::Option<alloc::string::String>
+pub rustleaks_core::config::ConfigError::UnrequiredSkipReportRule::rule_id: alloc::string::String
 #[non_exhaustive] pub enum rustleaks_core::config::ConfigOrigin
 pub rustleaks_core::config::ConfigOrigin::EmbeddedDefault
 pub rustleaks_core::config::ConfigOrigin::Path(std::path::PathBuf)

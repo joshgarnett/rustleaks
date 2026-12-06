@@ -33,7 +33,9 @@ redaction percentages.
   Rustleaks cannot represent, and six large `resource-*` cases, and it
   lists the skipped case IDs. Separate tests in the same file replay five of
   the `resource-*` cases only when the `RUSTLEAKS_BOUNDED_RESOURCE_TEST`
-  environment variable names the test.
+  environment variable names the test. A `detect` case whose
+  configuration Rustleaks rejects has an `error` with `class` `config` and
+  the expected `message`.
 - `//crates/rustleaks-core:rustleaks_core_unit_test` replays the
   `filter_probe` cases (in `src/engine/tests.rs`) and the `mask_secret`
   cases (in `src/model.rs`).

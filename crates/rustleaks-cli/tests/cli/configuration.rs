@@ -70,6 +70,98 @@ fn explicit_config_wins_and_inline_errors_do_not_disclose_contents() {
 }
 
 #[test]
+fn inline_config_errors_show_the_message_but_not_parse_text() {
+    let fixture = Fixture::new();
+    for name in ["RUSTLEAKS_CONFIG_TOML", "GITLEAKS_CONFIG_TOML"] {
+        let result = command(&fixture.0)
+            .args(["stdin", "--no-banner"])
+            .env(name, "[[rule]]\nid = 'x'\nregex = 'x'\n")
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(1), "{name}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains(&format!(
+                "could not load config from {name}: config has unknown key 'rule' \
+                 (did you mean 'rules'?)"
+            )),
+            "{name}: {stderr}"
+        );
+    }
+    // A parse error shows its kind and position only.
+    let marker = "SECRET_MARKER_DO_NOT_PRINT";
+    let result = command(&fixture.0)
+        .args(["stdin", "--no-banner"])
+        .env(
+            "RUSTLEAKS_CONFIG_TOML",
+            format!("title = 'x'\ninvalid=[{marker}\n"),
+        )
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!stderr.contains(marker), "{stderr}");
+    assert!(
+        stderr.contains("could not load config from RUSTLEAKS_CONFIG_TOML: parse error at line 2"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn errors_of_an_extended_file_do_not_echo_its_keys_patterns_or_values() {
+    let marker = "SECRET_MARKER_DO_NOT_PRINT";
+    let fixture = Fixture::new();
+    let rule = "[[rules]]\nid = 'base-rule'\nregex = 'x'\n";
+    let cases = [
+        (
+            format!("{marker} = 'value here'\n{rule}"),
+            "extended config error: config has an unknown key",
+        ),
+        (
+            format!("{rule}[[allowlists]]\nregexes = ['''({marker}|)''']\n"),
+            "extended config error: [[allowlists]] has a regex pattern that matches everything",
+        ),
+        (
+            format!("{rule}entropy = 7654321\n"),
+            "extended config error: base-rule: |entropy| is above the highest entropy any \
+             secret can reach",
+        ),
+        (
+            "[[rules]]\nid = 'base-rule'\nregex = 'x'\n[[rules.required]]\nid = 'helper'\n\
+             withinLines = -7654321\n[[rules]]\nid = 'helper'\nregex = 'y'\n\
+             skipReport = true\n"
+                .to_owned(),
+            "extended config error: base-rule: [[rules.required]] rule ID 'helper' has a \
+             negative |withinLines|",
+        ),
+    ];
+    for (base, expected) in cases {
+        fixture.write("private.toml", &base);
+        fixture.write("extends.toml", "[extend]\npath = 'private.toml'\n");
+        let result = output(
+            &fixture.0,
+            &["stdin", "--no-banner", "--config", "extends.toml"],
+        );
+        assert_eq!(result.status.code(), Some(1), "{base}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(expected), "{base}: {stderr}");
+        for text in [marker, "value here", "7654321"] {
+            assert!(!stderr.contains(text), "{base}: {stderr}");
+        }
+    }
+    // The same errors in the file named with --config keep their detail.
+    fixture.write("direct.toml", format!("{marker} = 'value here'\n{rule}"));
+    let result = output(
+        &fixture.0,
+        &["stdin", "--no-banner", "--config", "direct.toml"],
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains(&format!("config has unknown key '{marker}'")),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn config_file_errors_show_position_but_not_file_text() {
     let marker = "SECRET_MARKER_DO_NOT_PRINT";
     let fixture = Fixture::new();
@@ -132,14 +224,21 @@ fn a_non_finite_entropy_fails_to_load_and_names_the_rule() {
         stderr.contains("probe: |entropy| must be a finite number"),
         "{stderr}"
     );
-    // An inline configuration gives only the error kind.
+    // An inline configuration gives the same message.
     let inline = command(&fixture.0)
         .args(["stdin", "--no-banner"])
         .env("GITLEAKS_CONFIG_TOML", config)
         .output()
         .unwrap();
     assert_eq!(inline.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&inline.stderr).contains("validation error"));
+    assert!(
+        String::from_utf8_lossy(&inline.stderr).contains(
+            "could not load config from GITLEAKS_CONFIG_TOML: probe: |entropy| must be a \
+             finite number"
+        ),
+        "{}",
+        String::from_utf8_lossy(&inline.stderr)
+    );
 }
 
 #[cfg(unix)]
@@ -208,6 +307,44 @@ fn a_newer_min_version_warns_against_the_supported_gitleaks_version() {
         stderr.contains(" is newer than Gitleaks 8.30.0, the newest configuration version"),
         "{stderr}"
     );
+}
+
+#[test]
+fn a_source_local_config_without_rules_warns_once() {
+    // A legacy `.gitleaks.toml` with only an allowlist and no `[extend]`
+    // loads, but has no rules, so the scan finds nothing.
+    let fixture = Fixture::new();
+    fixture.write(
+        ".gitleaks.toml",
+        "title = 'allowlist only'\n[allowlist]\npaths = ['vendor/']\n",
+    );
+    let result = output(&fixture.0, &["dir", ".", "--no-banner"]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(0), "{stderr}");
+    let warnings = stderr
+        .lines()
+        .filter(|line| line.contains("config has no rules"))
+        .collect::<Vec<_>>();
+    assert_eq!(warnings.len(), 1, "{stderr}");
+    assert!(warnings[0].contains("warn"), "{stderr}");
+    assert!(
+        warnings[0].contains(
+            "config has no rules and does not extend the built-in rules, so the scan will \
+             find nothing; to scan with the built-in rules, set useDefault = true in \
+             [extend]; config path="
+        ),
+        "{stderr}"
+    );
+    assert!(warnings[0].ends_with(".gitleaks.toml"), "{stderr}");
+
+    // With `[extend] useDefault = true`, the built-in rules apply.
+    fixture.write(
+        ".gitleaks.toml",
+        "[extend]\nuseDefault = true\n[allowlist]\npaths = ['vendor/']\n",
+    );
+    let result = output(&fixture.0, &["dir", ".", "--no-banner"]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!stderr.contains("config has no rules"), "{stderr}");
 }
 
 #[test]

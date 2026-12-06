@@ -128,10 +128,10 @@ configuration.
 
 ## Copying a Rustleaks rule file
 
-The providers and connections rule files use fields that only the built-in
-loader reads, such as byte-based entropy checks. If you pass a copy of one
-with `--config`, a configuration variable or an `extend` path, loading fails.
-Use `useDefault = true` instead.
+The Rustleaks rule files use fields that only the built-in loader reads,
+such as byte-based entropy checks and `[[overlaps]]`. If you pass a copy of
+one with `--config`, a configuration variable or an `extend` path, loading
+fails. Use `useDefault = true` instead.
 
 ## Built-in rules in the library
 

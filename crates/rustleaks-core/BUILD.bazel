@@ -133,12 +133,16 @@ _RULE_SCAN_TESTS = [
     "generic_recall",
 ]
 
-# Tests that read files under testdata/.
-_TESTDATA_TESTS = [
-    "config",
-    "default_rule_cases",
-    "default_rule_corpus",
-]
+# Tests that read files under testdata/, with the other files that each
+# reads. The config test loads the configuration examples of the user guides.
+_TESTDATA_TESTS = {
+    "config": [
+        "//:docs/user/built-in-rules.md",
+        "//:docs/user/configuration.md",
+    ],
+    "default_rule_cases": [],
+    "default_rule_corpus": [],
+}
 
 # Tests that read a corpus under testdata/ with the shared corpus module.
 _CORPUS_TESTS = [
@@ -181,10 +185,10 @@ _CORPUS_TESTS = [
     rustleaks_integration_test(
         name = test + "_test",
         src = "tests/" + test + ".rs",
-        data = ["//testdata:all"],
+        data = ["//testdata:all"] + other_data,
         deps = [":rustleaks_core"],
     )
-    for test in _TESTDATA_TESTS
+    for test, other_data in _TESTDATA_TESTS.items()
 ]
 
 [
@@ -220,7 +224,7 @@ test_suite(
     name = "all_tests",
     tests = [
         ":" + test + "_test"
-        for test in _PLAIN_TESTS + list(_RULE_FILE_TESTS) + _RULE_SCAN_TESTS + _TESTDATA_TESTS + _CORPUS_TESTS
+        for test in _PLAIN_TESTS + list(_RULE_FILE_TESTS) + _RULE_SCAN_TESTS + list(_TESTDATA_TESTS) + _CORPUS_TESTS
     ] + [
         ":guides_doc_test",
         ":rule_files_format_test",

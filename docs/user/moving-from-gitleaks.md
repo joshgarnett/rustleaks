@@ -13,7 +13,10 @@ output. See [NOTICE](../../NOTICE) for attribution.
 
 - **Configuration files.** A configuration written for Gitleaks 8.30.0 or
   earlier loads without changes, including `[extend]`, allowlists, required
-  rules and `minVersion`. See [Configuration](configuration.md).
+  rules and `minVersion`, unless it has a value that turns detection off.
+  See [Configuration values that fail to
+  load](#configuration-values-that-fail-to-load) and
+  [Configuration](configuration.md).
 - **Ignore files and baselines.** `.gitleaksignore` files and JSON reports
   used as baselines work, with the same fingerprint format. See [Ignore
   files](configuration.md#ignore-files) and
@@ -104,7 +107,8 @@ See [Using Rustleaks in CI and Git hooks](ci.md) for examples.
 `rustleaks version` and `rustleaks --version` print the Rustleaks version,
 such as `0.2.0`, not a Gitleaks version. A configuration with a
 `minVersion` newer than 8.30.0 still loads, but Rustleaks prints a warning,
-because it may not support newer settings.
+because it may not support newer settings. A field that a newer Gitleaks
+added fails to load, as an [unknown key](#configuration-values-that-fail-to-load).
 
 ## SARIF and JUnit reports
 
@@ -142,6 +146,53 @@ In a few error cases, Rustleaks stops or fails where Gitleaks does not:
 - A rule `entropy` that is not a finite number, such as `inf`, `-inf`, `nan`
   or the string `"NaN"`, fails to load. Gitleaks loads it: `inf` then hides
   every finding of the rule, and `-inf` and `nan` check nothing.
+
+### Configuration values that fail to load
+
+Gitleaks accepts the values below, but they turn detection off without a
+sign. Rustleaks stops with an error and exit code 1 when a configuration,
+or a configuration that it extends, has one of them. The error names the
+rule or allowlist and the value. See [Values that fail to
+load](configuration.md#values-that-fail-to-load).
+
+- **Unknown keys.** Gitleaks ignores a key it does not know, so `[[rule]]`
+  for `[[rules]]` gives a configuration with no rules, and `secret_group`
+  for `secretGroup` has no effect. Rustleaks rejects the key and suggests
+  the key you probably meant. Both compare keys without case. Gitleaks
+  also reads a key written with the Kelvin sign (U+212A) for `k`, the long
+  s (U+017F) for `s` or the capital I with a dot (U+0130) for `i`;
+  Rustleaks loads such a key and ignores it. To fix the error, use the
+  suggested key, or delete the key.
+- **Duplicate rule IDs.** When one file has two or more `[[rules]]`
+  entries with the same ID, Gitleaks keeps the last one and drops the
+  others without a sign. Its own test configuration
+  `testdata/config/simple.toml` has two `google` rules, so the Google API
+  key rule there never runs. Rustleaks rejects the file. Give each rule its
+  own ID, or remove the entries you do not want. A rule with the ID of a
+  rule in an `[extend]` base still changes that rule.
+- **Only empty keywords.** `keywords = [""]`. In Rustleaks an empty
+  keyword never matches, so a rule with only empty keywords never ran.
+  Leave out `keywords` to run the rule on all input. An empty keyword
+  beside one that is not empty loads.
+- **`entropy` of 7.5 or more.** No secret reaches that entropy, so the rule
+  never reports. Gitleaks's own test configuration
+  `testdata/config/valid/extend_rule_override_entropy.toml` sets `999`. Use
+  a value below 7, typically from 2 to 5, or `0` for no check.
+- **Allowlist patterns that match everything.** A `regexes` or `paths`
+  pattern such as `''`, `a*`, `(test|example|)` or `^` alone matches every
+  value. Under the default `OR` condition, or under `AND` when every
+  criterion of the allowlist has such a pattern, the allowlist hid every
+  finding that it was checked against. Make the pattern more specific, or
+  delete it. To turn off a rule, list its ID in `[extend] disabledRules`,
+  or delete the rule from your own file.
+- **Negative `withinLines` or `withinColumns`.** A `[[rules.required]]`
+  entry with a negative distance keeps its rule from ever reporting. Use
+  `0` for the same line or column, or leave the field out to allow any
+  distance.
+- **`skipReport` rules that no rule requires.** A rule with
+  `skipReport = true` that no other rule lists in `[[rules.required]]`
+  never reports. To turn off a rule of a base configuration, list its ID in
+  `[extend] disabledRules`. Delete such a rule from your own file.
 
 ## Findings that can differ
 

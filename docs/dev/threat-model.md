@@ -87,9 +87,16 @@ meta engine, its caches and the reverse NFA fallback.
 - A configuration found in the scanned folder is input from that folder. It
   can turn off rules, allow findings, and read any file the user can read
   through `[extend]` or a symbolic link. The CLI shows only the kind and
-  position of a parse or decode error, never the file text. Pass `--config`
-  to keep a scanned folder from choosing its own configuration.
-- The `Display` text of a parse or decode `ConfigError` quotes the file.
+  position of a parse or decode error, never the file text. For an error in
+  a file read through `[extend]`, it also leaves out the unknown key, the
+  allowlist pattern or the value that the error is about, and shows only
+  the table or rule ID and the kind of problem. Pass `--config` to keep a
+  scanned folder from choosing its own configuration.
+- A configuration from `RUSTLEAKS_CONFIG_TOML` or `GITLEAKS_CONFIG_TOML` is
+  the user's own, like a `--config` file, and its errors are shown the same
+  way.
+- The `Display` text of a parse or decode `ConfigError` quotes the file, and
+  the text of other errors can name its keys, rule IDs, patterns and values.
   Library callers that show it own that disclosure.
 - Configuration is untrusted, so literal-anchor analysis is capped by choice
   and step counts, and the full keyword DFA is used only within the keyword

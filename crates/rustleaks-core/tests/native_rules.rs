@@ -14,7 +14,12 @@ use extra_rule_cases::{KEY, MONGODB_URIS, azure_fields, curl_commands};
 const PACK: &str = rustleaks_core::config::EXTRA_RULES_V1;
 
 fn engine() -> Engine {
-    Engine::builder(ConfigLoader::new().load_toml(PACK).unwrap())
+    // The ordinary loader rejects the rule file field `overlaps` as an
+    // unknown key, so the test leaves it out.
+    let mut value: toml::Value = toml::from_str(PACK).unwrap();
+    value.as_table_mut().unwrap().remove("overlaps");
+    let text = toml::to_string(&value).unwrap();
+    Engine::builder(ConfigLoader::new().load_toml(&text).unwrap())
         .build()
         .unwrap()
 }

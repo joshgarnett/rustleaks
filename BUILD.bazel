@@ -9,6 +9,9 @@ exports_files([
     "LICENSE",
     "NOTICE",
     "cargo-bazel-lock.json",
+    # The core config test loads the configuration examples of these guides.
+    "docs/user/built-in-rules.md",
+    "docs/user/configuration.md",
     # The core guide doc test runs the examples in this guide.
     "docs/user/library.md",
     # The Go checks in bazel/go read the dry-run program.

@@ -1,8 +1,11 @@
 //! Raw and compiled Rustleaks configuration in the Gitleaks TOML format.
 //!
-//! Parsing is deliberately permissive at the [`RawConfig`] boundary. User
-//! supplied patterns are retained as strings here; the private matching
-//! backend is introduced when the configuration is compiled.
+//! Parsing compares keys without ASCII case and reads values weakly typed,
+//! but rejects a key that the format does not have. User supplied patterns
+//! are retained as strings in [`RawConfig`]; the private matching backend is
+//! introduced when the configuration is compiled. Loading also rejects
+//! values that would turn detection off without a sign, such as an empty
+//! keyword; see [`ConfigError`].
 //!
 //! Load a configuration with one custom rule and scan with a cancellation
 //! flag and a budget:
@@ -36,6 +39,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod checks;
 mod compiled;
 mod loader;
 mod raw;

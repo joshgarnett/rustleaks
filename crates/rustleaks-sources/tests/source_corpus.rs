@@ -739,9 +739,8 @@ fn bytes_path(bytes: Vec<u8>) -> PathBuf {
 
 fn load_config(request: &Request) -> Option<CompiledConfig> {
     if !request.config_fixture.is_empty() {
-        let bytes =
-            fs::read(upstream_fixture("testdata/config").join(request.config_fixture.as_str()))
-                .expect("read config fixture");
+        let bytes = fs::read(support::config_fixture(&request.config_fixture))
+            .expect("read config fixture");
         return Some(
             ConfigLoader::new()
                 .load_toml(std::str::from_utf8(&bytes).expect("UTF-8 config"))

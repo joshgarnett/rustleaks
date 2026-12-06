@@ -41,6 +41,18 @@ fn testdata() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata")
 }
 
+/// The copied `simple.toml` has two `google` rules, so it fails to load.
+/// A case with that configuration scans with the Rustleaks copy in
+/// `testdata/configs/`, as the core corpus tests do.
+fn loadable(config: Vec<u8>) -> Vec<u8> {
+    let simple = testdata().join("fixtures/upstream/testdata/config/simple.toml");
+    if config == std::fs::read(simple).expect("read simple.toml") {
+        std::fs::read(testdata().join("configs/simple.toml")).expect("read the copy")
+    } else {
+        config
+    }
+}
+
 /// One scan request.
 #[derive(Clone, Debug)]
 struct Case {
@@ -145,14 +157,16 @@ fn load_corpus(name: &str, groups: &mut Groups, counts: &mut Counts) {
             let path = testdata()
                 .join("fixtures/upstream/testdata/config")
                 .join(fixture);
-            Some(std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display())))
+            Some(loadable(std::fs::read(&path).unwrap_or_else(|error| {
+                panic!("{}: {error}", path.display())
+            })))
         } else {
             let config = field_base64(&request, "config_base64");
             if config.is_empty() {
                 counts.skip("no configuration");
                 continue;
             }
-            Some(config)
+            Some(loadable(config))
         };
         let fragment = &request["fragment"];
         let metadata = [

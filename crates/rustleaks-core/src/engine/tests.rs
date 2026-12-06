@@ -250,7 +250,7 @@ fn prefilter_keyword_ids(config: &CompiledConfig) -> BTreeMap<String, usize> {
 
 #[test]
 fn keyword_indexes_match_the_reference_lookup_for_every_matched_subset() {
-    let detector = engine(
+    let detector = Engine::builder(config_with_empty_keywords(
         r#"
 [[rules]]
 id = "a-two"
@@ -266,17 +266,19 @@ regex = "C"
 [[rules]]
 id = "d-empty"
 regex = "D"
-keywords = [""]
+keywords = ["<empty>"]
 [[rules]]
 id = "e-empty-and-real"
 regex = "E"
-keywords = ["", "gamma"]
+keywords = ["<empty>", "gamma"]
 [[rules]]
 id = "f-go-lowercase"
 regex = "F"
 keywords = ["\U0000212Aey", "\U00000130x"]
 "#,
-    );
+    ))
+    .build()
+    .unwrap();
     let keyword_ids = prefilter_keyword_ids(&detector.config);
     assert_eq!(
         keyword_ids.keys().map(String::as_str).collect::<Vec<_>>(),
@@ -358,7 +360,7 @@ fn default_rule_keyword_indexes_match_the_reference_lookup() {
 
 #[test]
 fn keyword_gates_and_work_units_are_pinned() {
-    let detector = engine(
+    let detector = Engine::builder(config_with_empty_keywords(
         r#"
 [[rules]]
 id = "a-two"
@@ -374,13 +376,15 @@ regex = "TOK"
 [[rules]]
 id = "d-empty"
 regex = "TOK"
-keywords = [""]
+keywords = ["<empty>"]
 [[rules]]
 id = "e-miss"
 regex = "TOK"
 keywords = ["gamma"]
 "#,
-    );
+    ))
+    .build()
+    .unwrap();
     let outcome = detector.scan_fragment(&Fragment::new(b"beta TOK"), &ScanOptions::default());
     assert!(outcome.is_complete());
     assert_eq!(
@@ -1402,6 +1406,8 @@ stopwords = [""]
 
 #[test]
 fn allowlist_phases_path_only_bypass_and_windows_guard_are_explicit() {
+    // `^$` matches the empty secret of a path-only finding, so the finding
+    // is reported only because regex allowlists skip path-only findings.
     let path_only = engine(
         r#"
 [[rules]]
@@ -1409,7 +1415,7 @@ id = "path-only"
 path = '''secret\.txt$'''
 
 [[rules.allowlists]]
-regexes = ['''.*''']
+regexes = ['''^$''']
 "#,
     );
     assert_eq!(
@@ -2647,4 +2653,30 @@ fn deferred_byte_matchers_count_captures_like_their_built_matchers() {
             "{pattern}"
         );
     }
+}
+
+/// The entropy check rejects `entropy` of 7.5 or more as unreachable. An ASCII
+/// secret reaches at most 7, but non-ASCII runes count as one symbol each
+/// over the length in bytes, so a mix goes above 7, though not to 7.5.
+#[test]
+fn the_scalar_entropy_goes_above_7_only_with_non_ascii_runes() {
+    let ascii = (0_u8..128).collect::<Vec<_>>();
+    assert_eq!(shannon_entropy(&ascii).to_bits(), 7.0_f64.to_bits());
+    assert_eq!(
+        shannon_entropy(&ascii.repeat(30)).to_bits(),
+        7.0_f64.to_bits()
+    );
+    let mut mixed = ascii.repeat(30);
+    for code in 0x80_u32..0x800 {
+        let mut buffer = [0; 4];
+        mixed.extend_from_slice(
+            char::from_u32(code)
+                .unwrap()
+                .encode_utf8(&mut buffer)
+                .as_bytes(),
+        );
+    }
+    assert_eq!(mixed.len(), 128 * 30 + 1_920 * 2);
+    let entropy = shannon_entropy(&mixed);
+    assert!(entropy > 7.22 && entropy < 7.23, "{entropy}");
 }

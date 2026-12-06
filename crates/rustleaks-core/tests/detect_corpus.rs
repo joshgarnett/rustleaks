@@ -154,7 +154,7 @@ fn replay_detector_corpus(corpus: &Path) {
             assert_eq!(error["class"], "config", "{}: recorded error", request.id);
             assert!(response.findings.is_empty(), "{}", request.id);
             let message = ConfigLoader::new()
-                .load_toml(std::str::from_utf8(&decode_base64(&request.config_base64)).unwrap())
+                .load_toml(&config_text(&request))
                 .unwrap_err()
                 .to_string();
             assert_eq!(error["message"], message.as_str(), "{}", request.id);
@@ -168,17 +168,30 @@ fn replay_detector_corpus(corpus: &Path) {
     }
 }
 
-fn scan_detector_request(request: &Request) -> Vec<CanonicalFinding> {
-    let config_bytes = if request.config_fixture.is_empty() {
+/// The configuration of a case.
+///
+/// The copied `simple.toml` has two `google` rules, so it fails to load. A
+/// case whose configuration is that file scans with the Rustleaks copy in
+/// `testdata/configs/`, which leaves out the first one, as Gitleaks did when
+/// it loaded the file.
+fn config_text(request: &Request) -> String {
+    let testdata = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata");
+    let fixtures = testdata.join("fixtures/upstream/testdata/config");
+    let mut config_bytes = if request.config_fixture.is_empty() {
         decode_base64(&request.config_base64)
     } else {
-        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../testdata/fixtures/upstream/testdata/config")
-            .join(&request.config_fixture);
-        fs::read(fixture).unwrap()
+        fs::read(fixtures.join(&request.config_fixture)).unwrap()
     };
-    let config_text = std::str::from_utf8(&config_bytes).unwrap();
-    let config = ConfigLoader::new().load_toml(config_text).unwrap();
+    if config_bytes == fs::read(fixtures.join("simple.toml")).unwrap() {
+        config_bytes = fs::read(testdata.join("configs/simple.toml")).unwrap();
+    }
+    String::from_utf8(config_bytes).unwrap()
+}
+
+fn scan_detector_request(request: &Request) -> Vec<CanonicalFinding> {
+    let config = ConfigLoader::new()
+        .load_toml(&config_text(request))
+        .unwrap();
     let engine = Engine::builder(config).build().unwrap();
 
     let content = decode_base64(&request.fragment.content_base64);

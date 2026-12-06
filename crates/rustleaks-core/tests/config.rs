@@ -65,8 +65,12 @@ fn fixture_resolver() -> VirtualResolver {
 }
 
 fn load_fixture(relative: &str) -> Result<CompiledConfig, String> {
+    load_fixture_with(fixture_resolver(), relative)
+}
+
+fn load_fixture_with(resolver: VirtualResolver, relative: &str) -> Result<CompiledConfig, String> {
     ConfigLoader::new()
-        .with_resolver(fixture_resolver())
+        .with_resolver(resolver)
         .load_toml_at(
             &fixture(relative),
             Some(ConfigOrigin::virtual_path(format!(
@@ -74,6 +78,33 @@ fn load_fixture(relative: &str) -> Result<CompiledConfig, String> {
             ))),
         )
         .map_err(|error| error.to_string())
+}
+
+/// The folder of the Rustleaks copy of the copied `simple.toml`.
+fn rustleaks_configs() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/configs")
+}
+
+/// The copied fixtures, with the Rustleaks copy of `simple.toml` in place of
+/// the copied one. The copied one has two `google` rules, so it fails to
+/// load; the copy leaves out the first, which the second replaced in
+/// Gitleaks.
+fn fixture_resolver_with_simple_copy() -> VirtualResolver {
+    let simple = fs::read_to_string(rustleaks_configs().join("simple.toml")).unwrap();
+    let mut resolver = fixture_resolver();
+    resolver.insert("simple.toml", simple.clone());
+    resolver.insert("../testdata/config/simple.toml", simple);
+    resolver
+}
+
+/// The message of a duplicate rule ID error.
+fn duplicate_message(id: &str, count: usize) -> String {
+    format!(
+        "{id}: rule ID is used by {count} [[rules]] entries, and only the last would take \
+         effect. Give each rule its own ID, or remove the entries you do not want. To change a \
+         rule of a base configuration, use [extend] and define the rule once. To turn one off, \
+         list it in [extend] disabledRules."
+    )
 }
 
 fn sha256_hex(input: &[u8]) -> String {
@@ -250,16 +281,22 @@ fn config_error_class(error: &ConfigError) -> &'static str {
         | ConfigError::EmptyAllowlist { .. }
         | ConfigError::InvalidAllowlistCondition { .. }
         | ConfigError::InvalidRegexTarget { .. }
-        | ConfigError::MissingTargetRuleId { .. } => "allowlist",
-        ConfigError::EmptyRequiredRuleId { .. } | ConfigError::MissingRequiredRuleId { .. } => {
-            "required-rule"
-        }
+        | ConfigError::MissingTargetRuleId { .. }
+        | ConfigError::AllowlistMatchesEverything { .. } => "allowlist",
+        ConfigError::EmptyRequiredRuleId { .. }
+        | ConfigError::MissingRequiredRuleId { .. }
+        | ConfigError::NegativeRequiredDistance { .. } => "required-rule",
         ConfigError::InvalidPattern { .. } => "panic",
         ConfigError::EmptyRuleId { .. }
         | ConfigError::MissingRulePattern { .. }
         | ConfigError::InvalidSecretGroup { .. }
-        | ConfigError::NonFiniteEntropy { .. } => "rule",
+        | ConfigError::NonFiniteEntropy { .. }
+        | ConfigError::EmptyKeyword { .. }
+        | ConfigError::UnrequiredSkipReportRule { .. }
+        | ConfigError::DuplicateRuleId { .. }
+        | ConfigError::UnreachableEntropy { .. } => "rule",
         ConfigError::InvalidMinVersion { .. } => "version",
+        ConfigError::UnknownKey { .. } => "key",
         _ => panic!("no class for config error: {error}"),
     }
 }
@@ -309,14 +346,12 @@ fn assert_canonical_config_eq(id: &str, actual: &serde_json::Value, expected: &s
 fn config_raw_is_constructible_permissive_and_serializable() {
     let text = r#"
         TITLE = "case insensitive"
-        unknownTopLevel = 42
         MinVERSION = "v8.25.0"
         [[RuLeS]]
         ID = "example"
         ReGeX = "(secret)"
         SecretGROUP = 1
         KeyWORDS = ["AWS"]
-        unknownRuleField = true
     "#;
     let loader = ConfigLoader::new();
     let raw = loader.parse_toml(text, None).unwrap();
@@ -496,52 +531,16 @@ fn non_finite_entropy_fails_to_load_at_every_level() {
         assert_eq!(findings(entropy, "xaaaa"), 1, "{entropy}");
     }
     assert_eq!(findings("1", "xaaaa"), 0);
-    // Large finite values load too. The 95 printable ASCII characters, each
-    // once, have an entropy of log2(95), about 6.57.
+    // Large finite values below 7.5 load too. The 95 printable ASCII
+    // characters, each once, have an entropy of log2(95), about 6.57. A value
+    // of 7.5 or more fails as unreachable.
     let printable = (0x20_u8..0x7f).map(char::from).collect::<String>();
     assert_eq!(findings("6.5", &format!("x{printable}")), 1);
     assert_eq!(findings("6.6", &format!("x{printable}")), 0);
-    assert_eq!(findings("1e300", &format!("x{printable}")), 0);
-}
-
-#[test]
-fn config_compile_preserves_duplicate_order_and_final_lookup() {
-    let config = ConfigLoader::new()
-        .compile(RawConfig {
-            rules: vec![
-                RuleSpec {
-                    id: "same".into(),
-                    regex: "first".into(),
-                    keywords: vec!["EARLIER".into()],
-                    ..RuleSpec::default()
-                },
-                RuleSpec {
-                    id: "same".into(),
-                    regex: "second".into(),
-                    keywords: vec!["Later".into()],
-                    ..RuleSpec::default()
-                },
-            ],
-            ..RawConfig::default()
-        })
-        .unwrap();
-    assert_eq!(config.ordered_rule_ids(), ["same", "same"]);
-    assert_eq!(config.rule("same").unwrap().regex(), Some("second"));
-    assert_eq!(
-        config
-            .keywords()
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
-        ["earlier", "later"]
-    );
-    assert_eq!(
-        config
-            .ordered_rules()
-            .map(|rule| rule.regex().unwrap())
-            .collect::<Vec<_>>(),
-        ["second", "second"]
-    );
+    assert!(matches!(
+        loader.load_toml(&rule("1e300")),
+        Err(ConfigError::UnreachableEntropy { .. })
+    ));
 }
 
 #[test]
@@ -788,14 +787,9 @@ fn standalone_regex_error_precedes_joined_path_nesting_error() {
 }
 
 #[test]
-fn allowlist_validation_preserves_singleton_duplicate_and_empty_sources() {
+fn allowlist_validation_preserves_singleton_and_duplicate_sources() {
     for local in [false, true] {
-        for sources in [
-            vec![""],
-            vec!["same"],
-            vec!["same", "same"],
-            vec!["", "same"],
-        ] {
+        for sources in [vec!["same"], vec!["same", "same"]] {
             let sources = sources.into_iter().map(str::to_owned).collect::<Vec<_>>();
             let raw = pattern_allowlist_config(local, sources.clone(), sources.clone());
             let config = ConfigLoader::new().compile(raw).unwrap();
@@ -824,19 +818,58 @@ fn config_extend_matches_merge_matrix_and_is_reentrant() {
     assert!(disabled.rule("custom-rule1").is_none());
     assert!(disabled.rule("aws-secret-key").is_some());
 
+    // The override fixtures extend the copied `simple.toml`, which has two
+    // `google` rules, so they fail as copied. With the Rustleaks copy of
+    // `simple.toml` as their base, they show how an extending rule changes
+    // `aws-access-key`.
+    let overrides = [
+        "valid/extend_rule_override_description.toml",
+        "valid/extend_rule_override_entropy.toml",
+        "valid/extend_rule_override_keywords.toml",
+        "valid/extend_rule_override_path.toml",
+        "valid/extend_rule_override_regex.toml",
+        "valid/extend_rule_override_secret_group.toml",
+        "valid/extend_rule_override_tags.toml",
+    ];
+    for relative in overrides {
+        assert_eq!(
+            load_fixture(relative).unwrap_err(),
+            format!(
+                "failed to load extended config, err: {}",
+                duplicate_message("google", 2)
+            ),
+            "{relative}"
+        );
+    }
+    let load_override = |relative| load_fixture_with(fixture_resolver_with_simple_copy(), relative);
+    // The copied entropy override sets 999, which no secret reaches, so it
+    // fails over the Rustleaks copy too. A Rustleaks-written variant with a
+    // reachable value shows the override.
+    assert_eq!(
+        load_override("valid/extend_rule_override_entropy.toml").unwrap_err(),
+        entropy_message("aws-access-key", "999")
+    );
+    let entropy = ConfigLoader::new()
+        .with_resolver(fixture_resolver_with_simple_copy())
+        .load_toml_at(
+            "title = \"override a built-in rule's entropy\"\n\n[extend]\n\
+             path = \"../testdata/config/simple.toml\"\n\n[[rules]]\n\
+             id = \"aws-access-key\"\nentropy = 4.5\n",
+            Some(ConfigOrigin::virtual_path(
+                "../testdata/config/valid/rustleaks_override_entropy.toml",
+            )),
+        )
+        .unwrap();
+    let rule = entropy.rule("aws-access-key").unwrap();
+    assert_eq!(rule.entropy(), 4.5);
+    assert_eq!(rule.description(), "AWS Access Key");
+    assert_eq!(rule.secret_group(), 0);
     let cases = [
         (
             "valid/extend_rule_override_description.toml",
             "Puppy Doggy",
             None,
             0.0,
-            0,
-        ),
-        (
-            "valid/extend_rule_override_entropy.toml",
-            "AWS Access Key",
-            None,
-            999.0,
             0,
         ),
         (
@@ -855,7 +888,7 @@ fn config_extend_matches_merge_matrix_and_is_reentrant() {
         ),
     ];
     for (relative, description, path, entropy, group) in cases {
-        let config = load_fixture(relative).unwrap();
+        let config = load_override(relative).unwrap();
         let rule = config.rule("aws-access-key").unwrap();
         assert_eq!(rule.description(), description, "{relative}");
         assert_eq!(rule.path(), path, "{relative}");
@@ -863,19 +896,19 @@ fn config_extend_matches_merge_matrix_and_is_reentrant() {
         assert_eq!(rule.secret_group(), group, "{relative}");
     }
     assert_eq!(
-        load_fixture("valid/extend_rule_override_regex.toml")
+        load_override("valid/extend_rule_override_regex.toml")
             .unwrap()
             .rule("aws-access-key")
             .unwrap()
             .regex(),
         Some("(?:a)")
     );
-    let keywords = load_fixture("valid/extend_rule_override_keywords.toml").unwrap();
+    let keywords = load_override("valid/extend_rule_override_keywords.toml").unwrap();
     assert_eq!(
         keywords.rule("aws-access-key").unwrap().keywords(),
         ["puppy"]
     );
-    let tags = load_fixture("valid/extend_rule_override_tags.toml").unwrap();
+    let tags = load_override("valid/extend_rule_override_tags.toml").unwrap();
     assert_eq!(
         tags.rule("aws-access-key").unwrap().tags(),
         ["key", "AWS", "puppy"]
@@ -963,7 +996,24 @@ fn config_extend_resolvers_are_explicit_and_origin_aware() {
             .contains("external configuration I/O is disabled")
     );
 
-    let origin = fixture_root().join("in-memory-top.toml");
+    // The path is relative to the folder of the extending config. The
+    // copied `simple.toml` fails for its two `google` rules; the Rustleaks
+    // copy loads.
+    let error = ConfigLoader::new()
+        .with_resolver(FileSystemResolver::new())
+        .load_toml_at(
+            extending,
+            Some(ConfigOrigin::path(
+                fixture_root().join("in-memory-top.toml"),
+            )),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&error, ConfigError::Extended(inner)
+            if matches!(**inner, ConfigError::DuplicateRuleId { .. })),
+        "{error:?}"
+    );
+    let origin = rustleaks_configs().join("in-memory-top.toml");
     let config = ConfigLoader::new()
         .with_resolver(FileSystemResolver::new())
         .load_toml_at(extending, Some(ConfigOrigin::path(origin)))
@@ -1172,11 +1222,24 @@ fn all_copied_config_fixtures_are_exercised() {
         "encoded.toml",
         "generic.toml",
         "generic_with_py_path.toml",
-        "simple.toml",
     ];
     for relative in top_level_valid {
         assert!(load_fixture(relative).is_ok(), "{relative}");
     }
+    // It has two `google` rules. The Rustleaks copy without the first loads,
+    // and has the rules that took effect in Gitleaks.
+    assert_eq!(
+        load_fixture("simple.toml").unwrap_err(),
+        duplicate_message("google", 2)
+    );
+    let simple = ConfigLoader::new()
+        .load_toml(&fs::read_to_string(rustleaks_configs().join("simple.toml")).unwrap())
+        .unwrap();
+    assert_eq!(simple.rules().len(), 36);
+    assert_eq!(
+        simple.rule("google").unwrap().description(),
+        "Google (GCP) Service Account"
+    );
     let mut count = 0;
     let mut directories = vec![root];
     while let Some(directory) = directories.pop() {
@@ -1266,8 +1329,10 @@ fn config_corpus_matches_all_112_expected_outcomes() {
             };
             let expected_class = expected["error"]["class"].as_str().unwrap();
             assert_eq!(config_error_class(&error), expected_class, "{id}: {error}");
-            if matches!(expected_class, "allowlist" | "rule" | "required-rule")
-                || id == "focused/extend-default-path-conflict"
+            if matches!(
+                expected_class,
+                "allowlist" | "key" | "rule" | "required-rule"
+            ) || id == "focused/extend-default-path-conflict"
             {
                 assert_eq!(
                     error.to_string(),
@@ -1535,4 +1600,1169 @@ fn resolve_errors_say_whether_the_config_was_extended() {
     assert_eq!(top_level, same);
     assert_ne!(extended, same);
     assert!(format!("{extended:?}").contains("extension: true"));
+}
+
+// Values that load in Gitleaks but turn detection off without a sign. Each
+// group below covers one check and its error.
+
+fn load_error(text: &str) -> ConfigError {
+    ConfigLoader::new().load_toml(text).unwrap_err()
+}
+
+/// Every key that Gitleaks reads at b58d3f1 and Rustleaks documents, in
+/// every table, with `case` applied to each key and table name.
+fn every_key_config(case: fn(&str) -> String) -> String {
+    let text = r#"
+title = "every key"
+description = "d"
+minVersion = "v8.25.0"
+
+[extend]
+path = ""
+url = "https://example.invalid/base.toml"
+useDefault = false
+disabledRules = []
+
+[[rules]]
+id = "primary"
+description = "p"
+path = '''\.env$'''
+regex = '''token=([a-z]{8})'''
+secretGroup = 1
+entropy = 1.0
+keywords = ["token"]
+tags = ["t"]
+skipReport = false
+
+[[rules.allowlists]]
+description = "a"
+condition = "AND"
+commits = ["c0ffee"]
+paths = ['''^vendor/''']
+regexTarget = "match"
+regexes = ['''example''']
+stopwords = ["example"]
+
+[[rules.required]]
+id = "helper"
+withinLines = 1
+withinColumns = 2
+
+[[rules]]
+id = "helper"
+regex = '''user=([a-z]+)'''
+skipReport = true
+
+[rules.allowlist]
+paths = ['''^test/''']
+
+[[allowlists]]
+description = "g"
+targetRules = ["primary"]
+condition = "OR"
+commits = ["abc"]
+paths = ['''^docs/''']
+regexTarget = "line"
+regexes = ['''sample''']
+stopwords = ["sample"]
+"#;
+    text.lines()
+        .map(|line| {
+            if line.starts_with('[') {
+                case(line)
+            } else if let Some((key, value)) = line.split_once(" = ") {
+                format!("{} = {value}", case(key))
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn every_documented_key_loads_in_any_ascii_case() {
+    let cases: [fn(&str) -> String; 3] = [
+        str::to_owned,
+        str::to_ascii_lowercase,
+        str::to_ascii_uppercase,
+    ];
+    for case in cases {
+        let text = every_key_config(case);
+        let config = ConfigLoader::new()
+            .load_toml(&text)
+            .unwrap_or_else(|error| panic!("{error}\n{text}"));
+        assert_eq!(config.title(), "every key");
+        assert_eq!(config.extension().url, "https://example.invalid/base.toml");
+        let primary = config.rule("primary").unwrap();
+        assert_eq!(primary.secret_group(), 1);
+        assert_eq!(primary.entropy(), 1.0);
+        assert_eq!(primary.keywords(), ["token"]);
+        assert_eq!(primary.tags(), ["t"]);
+        assert_eq!(primary.required_rules()[0].within_lines, Some(1));
+        assert_eq!(primary.required_rules()[0].within_columns, Some(2));
+        // Its own allowlist and the targeted global allowlist.
+        assert_eq!(primary.allowlists().len(), 2);
+        assert_eq!(primary.allowlists()[0].condition(), &Condition::And);
+        assert_eq!(primary.allowlists()[0].regex_target(), &RegexTarget::Match);
+        assert_eq!(
+            primary.allowlists()[1].stop_words().collect::<Vec<_>>(),
+            ["sample"]
+        );
+        let helper = config.rule("helper").unwrap();
+        assert!(helper.skip_report());
+        assert_eq!(helper.allowlists()[0].paths(), ["^test/"]);
+    }
+
+    // The singular global allowlist.
+    let config = ConfigLoader::new()
+        .load_toml(
+            "[[rules]]\nid = 'r'\nregex = 'x'\n[allowlist]\ndescription = 'd'\n\
+             condition = 'OR'\ncommits = ['abc']\npaths = ['^docs/']\n\
+             regexTarget = 'secret'\nregexes = ['sample']\nstopwords = ['sample']\n\
+             targetRules = ['r']\n",
+        )
+        .unwrap();
+    assert_eq!(config.rule("r").unwrap().allowlists().len(), 1);
+}
+
+#[test]
+fn unknown_keys_are_rejected_with_a_suggestion() {
+    for (text, message) in [
+        (
+            "[[rule]]\nid = 'r'\nregex = 'x'\n",
+            "config has unknown key 'rule' (did you mean 'rules'?)",
+        ),
+        (
+            "title = 't'\nseverity = 'high'\n",
+            "config has unknown key 'severity'",
+        ),
+        (
+            "[extend]\nuseDefaults = true\n",
+            "[extend] has unknown key 'useDefaults' (did you mean 'useDefault'?)",
+        ),
+        (
+            "[[rules]]\nid = 'r'\nregex = 'x'\nsecret_group = 1\n",
+            "r: [[rules]] has unknown key 'secret_group' (did you mean 'secretGroup'?)",
+        ),
+        (
+            "[[rules]]\nregex = 'a'\n[[rules]]\nregex = 'x'\nkeyword = ['x']\n",
+            "[[rules]] entry 2 has unknown key 'keyword' (did you mean 'keywords'?)",
+        ),
+        (
+            "[[rules]]\n\"\u{131}d\" = 'r'\nregex = 'x'\n",
+            "[[rules]] entry 1 has unknown key '\u{131}d' (did you mean 'id'?)",
+        ),
+        (
+            "[[rules]]\nid = 'r'\nregex = 'x'\n[[rules.allowlists]]\nstopword = ['x']\n",
+            "r: [[rules.allowlists]] has unknown key 'stopword' (did you mean 'stopwords'?)",
+        ),
+        (
+            "[[rules]]\nid = 'r'\nregex = 'x'\n[rules.allowlist]\nregex = ['x']\n",
+            "r: [rules.allowlist] has unknown key 'regex' (did you mean 'regexes'?)",
+        ),
+        (
+            "[[rules]]\nid = 'p'\nregex = 'x'\n[[rules.required]]\nid = 'h'\n\
+             within_lines = 1\n[[rules]]\nid = 'h'\nregex = 'y'\nskipReport = true\n",
+            "p: [[rules.required]] has unknown key 'within_lines' (did you mean 'withinLines'?)",
+        ),
+        (
+            "[[rules]]\nid = 'r'\nregex = 'x'\n[[allowlists]]\ntargetRule = ['r']\n\
+             paths = ['a']\n",
+            "[[allowlists]] has unknown key 'targetRule' (did you mean 'targetRules'?)",
+        ),
+        (
+            "[allowlist]\npath = ['a']\n",
+            "[allowlist] has unknown key 'path' (did you mean 'paths'?)",
+        ),
+    ] {
+        let error = load_error(text);
+        assert!(matches!(error, ConfigError::UnknownKey { .. }), "{error:?}");
+        assert_eq!(error.to_string(), message, "{text}");
+    }
+
+    let error = load_error("[[rule]]\nid = 'r'\nregex = 'x'\n");
+    let ConfigError::UnknownKey {
+        scope,
+        key,
+        suggestion,
+        note,
+    } = error
+    else {
+        unreachable!("an unknown key");
+    };
+    assert_eq!(
+        (scope.as_str(), key.as_str(), suggestion.as_deref(), note),
+        ("config", "rule", Some("rules"), None)
+    );
+
+    // A key in an extended config, which names a key but never a value.
+    let error = ConfigLoader::new()
+        .with_resolver(VirtualResolver::new().with_file("base.toml", "token = 'value'\n"))
+        .load_toml("[extend]\npath = 'base.toml'\n")
+        .unwrap_err();
+    assert!(matches!(error, ConfigError::Extended(_)), "{error:?}");
+    assert_eq!(
+        error.to_string(),
+        "failed to load extended config, err: config has unknown key 'token'"
+    );
+}
+
+#[test]
+fn keys_from_other_tools_and_other_tables_get_fixed_hints() {
+    let rule = "[[rules]]\nid = 'r'\nregex = 'x'\n";
+    let off = "to turn a rule off, remove it or list its ID in [extend] disabledRules";
+    for (text, message, suggestion, note) in [
+        (
+            "disabledRules = ['r']\n".to_owned(),
+            "config has unknown key 'disabledRules'; it belongs in [extend]",
+            None,
+            Some("it belongs in [extend]"),
+        ),
+        (
+            "[whitelist]\npaths = ['a']\n".to_owned(),
+            "config has unknown key 'whitelist' (did you mean 'allowlist'?)",
+            Some("allowlist"),
+            None,
+        ),
+        (
+            "[[whitelists]]\npaths = ['a']\n".to_owned(),
+            "config has unknown key 'whitelists' (did you mean 'allowlists'?)",
+            Some("allowlists"),
+            None,
+        ),
+        (
+            format!("{rule}[rules.whitelist]\npaths = ['a']\n"),
+            "r: [[rules]] has unknown key 'whitelist' (did you mean 'allowlist'?)",
+            Some("allowlist"),
+            None,
+        ),
+        (
+            format!("{rule}[[allowlists]]\nrules = ['r']\npaths = ['a']\n"),
+            "[[allowlists]] has unknown key 'rules' (did you mean 'targetRules'?)",
+            Some("targetRules"),
+            None,
+        ),
+        (
+            format!("{rule}[[allowlists]]\ntargets = ['r']\npaths = ['a']\n"),
+            "[[allowlists]] has unknown key 'targets' (did you mean 'targetRules'?)",
+            Some("targetRules"),
+            None,
+        ),
+        (
+            format!("{rule}[[rules.allowlists]]\ntargetRules = ['r']\npaths = ['a']\n"),
+            "r: [[rules.allowlists]] has unknown key 'targetRules'; targetRules belongs in \
+             [[allowlists]]",
+            None,
+            Some("targetRules belongs in [[allowlists]]"),
+        ),
+        (
+            format!("{rule}[[rules.allowlists]]\nrules = ['r']\npaths = ['a']\n"),
+            "r: [[rules.allowlists]] has unknown key 'rules'; targetRules belongs in \
+             [[allowlists]]",
+            None,
+            Some("targetRules belongs in [[allowlists]]"),
+        ),
+        (
+            "[allowlist]\nmatchCondition = 'AND'\npaths = ['a']\n".to_owned(),
+            "[allowlist] has unknown key 'matchCondition' (did you mean 'condition'?)",
+            Some("condition"),
+            None,
+        ),
+        (
+            format!("{rule}[[rules.allowlists]]\nfiles = ['a']\n"),
+            "r: [[rules.allowlists]] has unknown key 'files' (did you mean 'paths'?)",
+            Some("paths"),
+            None,
+        ),
+        (
+            "[[allowlists]]\nfile = 'a'\n".to_owned(),
+            "[[allowlists]] has unknown key 'file' (did you mean 'paths'?)",
+            Some("paths"),
+            None,
+        ),
+        (
+            "[[rules]]\nid = 'r'\nfile = 'a'\n".to_owned(),
+            "r: [[rules]] has unknown key 'file' (did you mean 'path'?)",
+            Some("path"),
+            None,
+        ),
+        (
+            format!("{rule}stopwords = ['example']\n"),
+            "r: [[rules]] has unknown key 'stopwords'; it belongs in [[rules.allowlists]]",
+            None,
+            Some("it belongs in [[rules.allowlists]]"),
+        ),
+        (
+            format!("{rule}requires = []\n"),
+            "r: [[rules]] has unknown key 'requires' (did you mean 'required'?)",
+            Some("required"),
+            None,
+        ),
+        (
+            format!("{rule}enabled = false\n"),
+            "r: [[rules]] has unknown key 'enabled'; to turn a rule off, remove it or list \
+             its ID in [extend] disabledRules",
+            None,
+            Some(off),
+        ),
+        (
+            format!("{rule}Disabled = true\n"),
+            "r: [[rules]] has unknown key 'Disabled'; to turn a rule off, remove it or list \
+             its ID in [extend] disabledRules",
+            None,
+            Some(off),
+        ),
+    ] {
+        let error = load_error(&text);
+        let ConfigError::UnknownKey {
+            suggestion: found_suggestion,
+            note: found_note,
+            ..
+        } = &error
+        else {
+            panic!("{text}: {error:?}");
+        };
+        assert_eq!(found_suggestion.as_deref(), suggestion, "{text}");
+        assert_eq!(found_note.as_deref(), note, "{text}");
+        assert_eq!(error.to_string(), message, "{text}");
+    }
+}
+
+#[test]
+fn a_top_level_schema_key_loads_and_is_ignored() {
+    let config = ConfigLoader::new()
+        .load_toml(
+            "\"$schema\" = 'https://json.schemastore.org/gitleaks.json'\n\
+             [[rules]]\nid = 'r'\nregex = 'x'\n",
+        )
+        .unwrap();
+    assert_eq!(config.ordered_rule_ids(), ["r"]);
+    // Only at the top level.
+    let error = load_error("[[rules]]\nid = 'r'\nregex = 'x'\n\"$schema\" = 'x'\n");
+    assert_eq!(error.to_string(), "r: [[rules]] has unknown key '$schema'");
+}
+
+#[test]
+fn unknown_keys_come_after_decode_errors_and_before_rule_errors() {
+    let error = load_error("title = []\nunknown = 1\n");
+    assert!(matches!(error, ConfigError::Decode { .. }), "{error:?}");
+    // The unknown key comes before the error for the missing rule ID.
+    let error = load_error("[[rules]]\nrule_id = 'r'\nregex = 'x'\n");
+    assert!(matches!(error, ConfigError::UnknownKey { .. }), "{error:?}");
+}
+
+#[test]
+fn kelvin_sign_long_s_and_dotted_i_keys_load_and_stay_ignored() {
+    // Gitleaks reads these spellings as the key, through Go lowercasing and
+    // case folding. Rustleaks loads them and ignores their values.
+    let config = ConfigLoader::new()
+        .load_toml(
+            "\"T\u{130}TLE\" = 'dotted'\n[[rules]]\nid = 'r'\nregex = 'x'\n\
+             \"\u{212A}eywords\" = ['kw']\n\"\u{17F}kipReport\" = true\n\
+             \"Entropy\" = 3.0\n\"Descr\u{130}ption\" = 'dotted'\n",
+        )
+        .unwrap();
+    assert_eq!(config.title(), "");
+    let rule = config.rule("r").unwrap();
+    assert!(rule.keywords().is_empty());
+    assert!(!rule.skip_report());
+    assert_eq!(rule.entropy(), 3.0);
+    assert_eq!(rule.description(), "");
+}
+
+#[test]
+fn rules_with_only_empty_keywords_are_rejected() {
+    let message = "r: |keywords| has only empty keywords, which never match, so the rule never \
+                   runs; remove |keywords| to run the rule on all input, or add a keyword that \
+                   is not empty";
+    for keywords in ["['']", "['', '']", "','"] {
+        let error = load_error(&format!(
+            "[[rules]]\nid = 'r'\nregex = 'x'\nkeywords = {keywords}\n"
+        ));
+        assert!(
+            matches!(&error, ConfigError::EmptyKeyword { rule_id } if rule_id == "r"),
+            "{error:?}"
+        );
+        assert_eq!(error.to_string(), message, "{keywords}");
+    }
+
+    // In an extended config.
+    let error = ConfigLoader::new()
+        .with_resolver(VirtualResolver::new().with_file(
+            "base.toml",
+            "[[rules]]\nid = 'r'\nregex = 'x'\nkeywords = ['']\n",
+        ))
+        .load_toml("[extend]\npath = 'base.toml'\n")
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!("failed to load extended config, err: {message}")
+    );
+    // A constructed configuration.
+    let error = ConfigLoader::new()
+        .compile(RawConfig {
+            rules: vec![RuleSpec {
+                id: "r".into(),
+                regex: "x".into(),
+                keywords: vec![String::new()],
+                ..RuleSpec::default()
+            }],
+            ..RawConfig::default()
+        })
+        .unwrap_err();
+    assert!(
+        matches!(error, ConfigError::EmptyKeyword { .. }),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn keywords_with_a_nonempty_entry_and_absent_keywords_still_load() {
+    for (keywords, expected) in [
+        ("[' ']", vec![" "]),
+        ("[]", vec![]),
+        ("''", vec![]),
+        ("'token'", vec!["token"]),
+        // An empty keyword beside a real one does no harm.
+        ("['token', '']", vec!["token", ""]),
+        ("'token,'", vec!["token", ""]),
+        ("'token,,other'", vec!["token", "", "other"]),
+    ] {
+        let config = ConfigLoader::new()
+            .load_toml(&format!(
+                "[[rules]]\nid = 'r'\nregex = 'x'\nkeywords = {keywords}\n"
+            ))
+            .unwrap();
+        assert_eq!(config.rule("r").unwrap().keywords(), expected.as_slice());
+    }
+}
+
+fn everything_message(scope: &str, field: &str, pattern: &str) -> String {
+    format!(
+        "{scope} {field} pattern '{pattern}' matches everything, so the allowlist hides every \
+         finding; remove it or make it more specific, and to turn off a rule, remove the rule \
+         or list its ID in [extend] disabledRules"
+    )
+}
+
+#[test]
+fn allowlist_patterns_that_match_everything_are_rejected() {
+    let rule = "[[rules]]\nid = 'r'\nregex = 'x'\n";
+    for (allowlist, scope, field, pattern) in [
+        (
+            "[[rules.allowlists]]\nregexes = ['''(example|test|)''']\n",
+            "r: [[rules.allowlists]]",
+            "regex",
+            "(example|test|)",
+        ),
+        (
+            "[rules.allowlist]\npaths = ['a*']\n",
+            "r: [[rules.allowlists]]",
+            "path",
+            "a*",
+        ),
+        (
+            "[[allowlists]]\nregexes = ['']\n",
+            "[[allowlists]]",
+            "regex",
+            "",
+        ),
+        (
+            "[allowlist]\npaths = ['^']\n",
+            "[[allowlists]]",
+            "path",
+            "^",
+        ),
+        (
+            "[[allowlists]]\npaths = ['ok/', '$']\n",
+            "[[allowlists]]",
+            "path",
+            "$",
+        ),
+        (
+            "[[allowlists]]\nregexTarget = 'line'\nregexes = ['(?m)^']\n",
+            "[[allowlists]]",
+            "regex",
+            "(?m)^",
+        ),
+        (
+            "[[allowlists]]\ntargetRules = ['r']\nregexes = ['.*']\n",
+            "[[allowlists]]",
+            "regex",
+            ".*",
+        ),
+        // Under AND, when every criterion matches everything.
+        (
+            "[[allowlists]]\ncondition = 'AND'\npaths = ['''^(docs/)?''']\n\
+             regexes = ['', 'example']\n",
+            "[[allowlists]]",
+            "path",
+            "^(docs/)?",
+        ),
+        (
+            "[[allowlists]]\ncondition = 'AND'\nregexes = ['.*']\n",
+            "[[allowlists]]",
+            "regex",
+            ".*",
+        ),
+    ] {
+        let error = load_error(&format!("{rule}{allowlist}"));
+        assert!(
+            matches!(error, ConfigError::AllowlistMatchesEverything { .. }),
+            "{error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            everything_message(scope, field, pattern),
+            "{allowlist}"
+        );
+    }
+
+    let error = ConfigLoader::new()
+        .compile(RawConfig {
+            rules: vec![RuleSpec {
+                id: "r".into(),
+                regex: "x".into(),
+                ..RuleSpec::default()
+            }],
+            allowlists: vec![RawGlobalAllowlist {
+                target_rules: Vec::new(),
+                allowlist: AllowlistSpec {
+                    paths: vec![String::new()],
+                    ..AllowlistSpec::default()
+                },
+            }],
+            ..RawConfig::default()
+        })
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        everything_message("[[allowlists]]", "path", "")
+    );
+}
+
+#[test]
+fn allowlist_patterns_that_can_fail_still_load() {
+    for pattern in [
+        "^$",
+        r"\btest\b",
+        r"\b",
+        "(?i)example",
+        "^[^0-9]*$",
+        ".+",
+        "(?:^|/)vendor/",
+    ] {
+        ConfigLoader::new()
+            .load_toml(&format!(
+                "[[rules]]\nid = 'r'\nregex = 'x'\n[[allowlists]]\nregexes = ['''{pattern}''']\n\
+                 paths = ['''{pattern}''']\n"
+            ))
+            .unwrap_or_else(|error| panic!("{pattern}: {error}"));
+    }
+    // Under AND, a pattern that matches everything beside a criterion that
+    // does not leaves the allowlist useful.
+    for allowlist in [
+        "condition = 'AND'\npaths = ['.*']\nregexes = ['zzz']\n",
+        "condition = 'AND'\nregexes = ['']\nstopwords = ['example']\n",
+        "condition = 'AND'\npaths = ['^']\ncommits = ['abc']\n",
+    ] {
+        ConfigLoader::new()
+            .load_toml(&format!(
+                "[[rules]]\nid = 'r'\nregex = 'x'\n[[allowlists]]\n{allowlist}"
+            ))
+            .unwrap_or_else(|error| panic!("{allowlist}: {error}"));
+    }
+    // An empty commit or stopword never matches, so it is not rejected.
+    let config = ConfigLoader::new()
+        .load_toml(
+            "[[rules]]\nid = 'r'\nregex = 'x'\n[[allowlists]]\ncommits = ['']\nstopwords = ['']\n",
+        )
+        .unwrap();
+    assert_eq!(config.allowlists().len(), 1);
+    // The built-in rules and the Gitleaks-based rules on their own.
+    ConfigLoader::new().load_default().unwrap();
+    ConfigLoader::new()
+        .load_toml("[extend]\nuseDefault = true\n")
+        .unwrap();
+    ConfigLoader::new()
+        .with_default_config(DEFAULT_CONFIG)
+        .load_default()
+        .unwrap();
+}
+
+fn distance_message(field: &str, value: &str) -> String {
+    format!(
+        "p: [[rules.required]] rule ID 'h' has a negative |{field}| {value}, so the rule \
+         never reports; use 0 or more, or leave |{field}| out to allow any distance"
+    )
+}
+
+fn required_config(distances: &str) -> String {
+    format!(
+        "[[rules]]\nid = 'p'\nregex = 'x'\n[[rules.required]]\nid = 'h'\n{distances}\n\
+         [[rules]]\nid = 'h'\nregex = 'y'\nskipReport = true\n"
+    )
+}
+
+#[test]
+fn negative_required_distances_are_rejected() {
+    for (distance, field, value) in [
+        ("withinLines = -1", "withinLines", "-1"),
+        ("withinLines = '-2'", "withinLines", "-2"),
+        (
+            "withinLines = -9223372036854775808",
+            "withinLines",
+            "-9223372036854775808",
+        ),
+        ("withinColumns = -1", "withinColumns", "-1"),
+        ("withinColumns = '-3'", "withinColumns", "-3"),
+        ("withinLines = 2\nwithinColumns = -4", "withinColumns", "-4"),
+        // The first negative field is named.
+        ("withinLines = -5\nwithinColumns = -6", "withinLines", "-5"),
+    ] {
+        let error = load_error(&required_config(distance));
+        assert!(
+            matches!(
+                &error,
+                ConfigError::NegativeRequiredDistance { field: found, .. } if *found == field
+            ),
+            "{error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            distance_message(field, value),
+            "{distance}"
+        );
+    }
+}
+
+#[test]
+fn other_required_distances_still_load() {
+    for distances in [
+        "",
+        "withinLines = 0",
+        "withinLines = 3\nwithinColumns = 0",
+        "withinColumns = 5",
+    ] {
+        ConfigLoader::new()
+            .load_toml(&required_config(distances))
+            .unwrap_or_else(|error| panic!("{distances}: {error}"));
+    }
+}
+
+fn skip_message(id: &str) -> String {
+    format!(
+        "{id}: |skipReport| is true but no other rule lists it in [[rules.required]], so the \
+         rule has no effect; delete the rule, or, to turn off a rule of a base config, list \
+         its ID in [extend] disabledRules"
+    )
+}
+
+#[test]
+fn skip_report_rules_that_no_rule_requires_are_rejected() {
+    for text in [
+        "[[rules]]\nid = 'h'\nregex = 'y'\nskipReport = true\n",
+        "[[rules]]\nid = 'h'\nregex = 'y'\nskipReport = true\n[[rules.required]]\nid = 'h'\n",
+        // `p` requires `h`, but nothing requires `p`.
+        "[[rules]]\nid = 'p'\nregex = 'x'\nskipReport = true\n[[rules.required]]\nid = 'h'\n\
+         [[rules]]\nid = 'h'\nregex = 'y'\nskipReport = true\n",
+    ] {
+        let error = load_error(text);
+        assert!(
+            matches!(error, ConfigError::UnrequiredSkipReportRule { .. }),
+            "{error:?}"
+        );
+        let id = if text.contains("id = 'p'") { "p" } else { "h" };
+        assert_eq!(error.to_string(), skip_message(id), "{text}");
+    }
+
+    // A helper of a base config that the extending config does not require.
+    let error = ConfigLoader::new()
+        .with_resolver(VirtualResolver::new().with_file(
+            "base.toml",
+            "[[rules]]\nid = 'h'\nregex = 'y'\nskipReport = true\n",
+        ))
+        .load_toml("[extend]\npath = 'base.toml'\n[[rules]]\nid = 'r'\nregex = 'x'\n")
+        .unwrap_err();
+    assert_eq!(error.to_string(), skip_message("h"));
+
+    let error = ConfigLoader::new()
+        .compile(RawConfig {
+            rules: vec![RuleSpec {
+                id: "h".into(),
+                regex: "y".into(),
+                skip_report: true,
+                ..RuleSpec::default()
+            }],
+            ..RawConfig::default()
+        })
+        .unwrap_err();
+    assert_eq!(error.to_string(), skip_message("h"));
+}
+
+#[test]
+fn the_skip_report_error_names_an_ignored_required_list() {
+    // An override keeps the `[[rules.required]]` of the base rule, so the
+    // helper that the override lists is left with no rule that requires it.
+    let error = ConfigLoader::new()
+        .with_resolver(
+            VirtualResolver::new()
+                .with_file("base.toml", "[[rules]]\nid = 'primary'\nregex = 'x'\n"),
+        )
+        .load_toml(
+            "[extend]\npath = 'base.toml'\n[[rules]]\nid = 'primary'\n\
+             [[rules.required]]\nid = 'helper'\n[[rules]]\nid = 'helper'\nregex = 'y'\n\
+             skipReport = true\n",
+        )
+        .unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            ConfigError::UnrequiredSkipReportRule { rule_id, ignored_required_on: Some(on) }
+                if rule_id == "helper" && on == "primary"
+        ),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "{}; [[rules.required]] on 'primary' is ignored, because 'primary' overrides a \
+             rule of a base config",
+            skip_message("helper")
+        )
+    );
+}
+
+#[test]
+fn skip_report_rules_are_checked_on_the_merged_config() {
+    let base = "[[rules]]\nid = 'h'\nregex = 'y'\nskipReport = true\n";
+    let resolver = VirtualResolver::new()
+        .with_file("helper.toml", base)
+        .with_file(
+            "composite.toml",
+            "[[rules]]\nid = 'p'\nregex = 'x'\n[[rules.required]]\nid = 'h'\n\
+             [[rules]]\nid = 'h'\nregex = 'y'\nskipReport = true\n",
+        );
+    let loader = ConfigLoader::new().with_resolver(resolver);
+    // The base alone has a helper that nothing requires.
+    assert_eq!(
+        loader.load_resolved("helper.toml").unwrap_err().to_string(),
+        skip_message("h")
+    );
+    // The extending config requires the helper of its base.
+    let config = loader
+        .load_toml(
+            "[extend]\npath = 'helper.toml'\n[[rules]]\nid = 'h'\n[[rules]]\nid = 'p'\n\
+             regex = 'x'\n[[rules.required]]\nid = 'h'\n",
+        )
+        .unwrap();
+    assert!(config.rule("h").unwrap().skip_report());
+    // The rule that required the helper is disabled.
+    let config = loader
+        .load_toml("[extend]\npath = 'composite.toml'\ndisabledRules = ['p']\n")
+        .unwrap();
+    assert!(config.rule("p").is_none());
+    // The same for a built-in rule and its built-in helper.
+    let config = ConfigLoader::new()
+        .load_toml(
+            "[extend]\nuseDefault = true\n\
+             disabledRules = ['rustleaks.association.aikido-client-secret']\n",
+        )
+        .unwrap();
+    assert!(
+        config
+            .rule("rustleaks.association.aikido-client-secret")
+            .is_none()
+    );
+    assert!(
+        config
+            .rule("rustleaks.association.helper.aikido-client-id")
+            .unwrap()
+            .skip_report()
+    );
+}
+
+/// The TOML blocks of the user guides load as written.
+#[test]
+fn the_configuration_examples_of_the_guides_load() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/user");
+    let mut examples = 0;
+    for guide in ["built-in-rules.md", "configuration.md"] {
+        let text = fs::read_to_string(docs.join(guide)).unwrap();
+        for block in text.split("```toml\n").skip(1) {
+            let example = block.split("```").next().unwrap();
+            ConfigLoader::new()
+                .load_toml(example)
+                .unwrap_or_else(|error| panic!("{guide}: {error}\n{example}"));
+            examples += 1;
+        }
+    }
+    assert_eq!(examples, 2);
+}
+
+/// The corpus case `focused/weak-numeric-and-pointer-fields` fails for its
+/// `skipReport` rule that nothing requires. The same weak values, with
+/// `skipReport` on the required rule, decode.
+#[test]
+fn weak_values_decode_in_a_composite_rule() {
+    let config = ConfigLoader::new()
+        .load_toml(
+            r#"
+[[rules]]
+id = "primary"
+regex = "(a)(b)"
+secretGroup = 1.9
+entropy = "2.5"
+[[rules.required]]
+id = 123
+withinLines = true
+withinColumns = "0x2"
+[[rules]]
+id = 123
+regex = 123
+skipReport = "1"
+"#,
+        )
+        .unwrap();
+    let primary = config.rule("primary").unwrap();
+    assert_eq!(primary.secret_group(), 1);
+    assert_eq!(primary.entropy(), 2.5);
+    assert!(!primary.skip_report());
+    assert_eq!(
+        primary.required_rules(),
+        [RequiredRuleSpec {
+            id: "123".into(),
+            within_lines: Some(1),
+            within_columns: Some(2),
+        }]
+    );
+    let helper = config.rule("123").unwrap();
+    assert_eq!(helper.regex(), Some("123"));
+    assert!(helper.skip_report());
+}
+
+#[test]
+fn duplicate_rule_ids_in_one_config_are_rejected() {
+    for text in [
+        "[[rules]]\nid = 'same'\nregex = 'first'\n[[rules]]\nid = 'same'\nregex = 'second'\n",
+        "[[rules]]\nid = 'same'\nregex = 'x'\n[[rules]]\nid = 'other'\nregex = 'y'\n\
+         [[rules]]\nid = 'same'\npath = 'z'\n[[rules]]\nid = 'same'\npath = 'w'\n",
+        // Also when the config extends a base.
+        "[extend]\nuseDefault = true\n[[rules]]\nid = 'same'\nregex = 'x'\n\
+         [[rules]]\nid = 'same'\nregex = 'y'\n",
+    ] {
+        let count = text.matches("id = 'same'").count();
+        let error = load_error(text);
+        assert!(
+            matches!(
+                &error,
+                ConfigError::DuplicateRuleId { rule_id, count: found }
+                    if rule_id == "same" && *found == count
+            ),
+            "{error:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            duplicate_message("same", count),
+            "{text}"
+        );
+    }
+    // The first duplicate ID in rule order.
+    let error = load_error(
+        "[[rules]]\nid = 'b'\nregex = 'x'\n[[rules]]\nid = 'a'\nregex = 'x'\n\
+         [[rules]]\nid = 'a'\nregex = 'y'\n[[rules]]\nid = 'b'\nregex = 'y'\n",
+    );
+    assert_eq!(error.to_string(), duplicate_message("b", 2));
+    let error = ConfigLoader::new()
+        .compile(RawConfig {
+            rules: vec![
+                RuleSpec {
+                    id: "same".into(),
+                    regex: "first".into(),
+                    ..RuleSpec::default()
+                },
+                RuleSpec {
+                    id: "same".into(),
+                    regex: "second".into(),
+                    ..RuleSpec::default()
+                },
+            ],
+            ..RawConfig::default()
+        })
+        .unwrap_err();
+    assert_eq!(error.to_string(), duplicate_message("same", 2));
+}
+
+#[test]
+fn a_rule_with_the_id_of_a_base_rule_still_replaces_it() {
+    let config = ConfigLoader::new()
+        .with_resolver(VirtualResolver::new().with_file(
+            "base.toml",
+            "[[rules]]\nid = 'same'\nregex = 'base'\ndescription = 'base'\n",
+        ))
+        .load_toml("[extend]\npath = 'base.toml'\n[[rules]]\nid = 'same'\nregex = 'override'\n")
+        .unwrap();
+    assert_eq!(config.rule("same").unwrap().regex(), Some("override"));
+    assert_eq!(config.rule("same").unwrap().description(), "base");
+    // A built-in rule.
+    ConfigLoader::new()
+        .load_toml("[extend]\nuseDefault = true\n[[rules]]\nid = 'aws-access-token'\nkeywords = ['akia']\n")
+        .unwrap();
+    // Rules without an ID fail for the missing ID, not as duplicates.
+    let error = load_error("[[rules]]\nregex = 'x'\n[[rules]]\nregex = 'y'\n");
+    assert!(
+        matches!(error, ConfigError::EmptyRuleId { .. }),
+        "{error:?}"
+    );
+}
+
+fn entropy_message(id: &str, value: &str) -> String {
+    format!(
+        "{id}: |entropy| is {value}, which is above the highest entropy any secret can reach \
+         (about 7.41), so the rule would never report. Use a value below 7 (typical values are \
+         2 to 5), or 0 for no check. To turn the rule off, remove it or list it in [extend] \
+         disabledRules."
+    )
+}
+
+#[test]
+fn unreachable_entropy_thresholds_are_rejected() {
+    for (entropy, value) in [
+        ("7.5", "7.5"),
+        ("999", "999"),
+        ("8", "8"),
+        ("'7.75'", "7.75"),
+        ("1e10", "10000000000"),
+    ] {
+        let error = load_error(&format!(
+            "[[rules]]\nid = 'r'\nregex = 'x'\nentropy = {entropy}\n"
+        ));
+        assert!(
+            matches!(error, ConfigError::UnreachableEntropy { .. }),
+            "{error:?}"
+        );
+        assert_eq!(error.to_string(), entropy_message("r", value), "{entropy}");
+    }
+    // An override of a built-in rule.
+    let error = load_error(
+        "[extend]\nuseDefault = true\n[[rules]]\nid = 'aws-access-token'\nentropy = 999\n",
+    );
+    assert_eq!(
+        error.to_string(),
+        entropy_message("aws-access-token", "999")
+    );
+    // In an extended config.
+    let error = ConfigLoader::new()
+        .with_resolver(VirtualResolver::new().with_file(
+            "base.toml",
+            "[[rules]]\nid = 'r'\nregex = 'x'\nentropy = 7.5\n",
+        ))
+        .load_toml("[extend]\npath = 'base.toml'\n")
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "failed to load extended config, err: {}",
+            entropy_message("r", "7.5")
+        )
+    );
+    // A constructed configuration.
+    let error = ConfigLoader::new()
+        .compile(RawConfig {
+            rules: vec![RuleSpec {
+                id: "r".into(),
+                regex: "x".into(),
+                entropy: 7.5,
+                ..RuleSpec::default()
+            }],
+            ..RawConfig::default()
+        })
+        .unwrap_err();
+    assert_eq!(error.to_string(), entropy_message("r", "7.5"));
+}
+
+#[test]
+fn reachable_entropy_thresholds_still_load() {
+    for (entropy, value) in [
+        ("7.49", 7.49),
+        ("7.4", 7.4),
+        ("7", 7.0),
+        ("4.5", 4.5),
+        ("0", 0.0),
+        ("-1", -1.0),
+        ("'-2.5'", -2.5),
+    ] {
+        let config = ConfigLoader::new()
+            .load_toml(&format!(
+                "[[rules]]\nid = 'r'\nregex = 'x'\nentropy = {entropy}\n"
+            ))
+            .unwrap_or_else(|error| panic!("{entropy}: {error}"));
+        assert_eq!(config.rule("r").unwrap().entropy(), value, "{entropy}");
+    }
+}
+
+#[test]
+fn long_keys_and_patterns_are_shortened_in_messages() {
+    let key = format!("k{}", "e".repeat(99));
+    let error = load_error(&format!("{key} = 1\n"));
+    let ConfigError::UnknownKey { key: full, .. } = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(full, &key);
+    assert_eq!(
+        error.to_string(),
+        format!("config has unknown key '{}\u{2026}'", &key[..64])
+    );
+
+    let pattern = format!("({}|)", "\u{e9}".repeat(70));
+    let error = load_error(&format!(
+        "[[rules]]\nid = 'r'\nregex = 'x'\n[[allowlists]]\nregexes = ['{pattern}']\n"
+    ));
+    let shown = pattern.chars().take(64).collect::<String>();
+    assert_eq!(
+        error.to_string(),
+        everything_message("[[allowlists]]", "regex", &format!("{shown}\u{2026}"))
+    );
+    // A key of exactly 64 characters is shown whole.
+    let key = "x".repeat(64);
+    assert_eq!(
+        load_error(&format!("{key} = 1\n")).to_string(),
+        format!("config has unknown key '{key}'")
+    );
+}
+
+/// A loader whose `base.toml` has `rule` and whose `deeper.toml` extends it.
+fn base_loader(rule: &str) -> ConfigLoader {
+    ConfigLoader::new().with_resolver(
+        VirtualResolver::new()
+            .with_file("base.toml", rule)
+            .with_file("deeper.toml", "[extend]\npath = 'base.toml'\n"),
+    )
+}
+
+#[test]
+fn a_base_value_that_the_extending_file_turns_off_or_replaces_loads() {
+    let entropy = "[[rules]]\nid = 'x'\nregex = 'x(.+)'\nentropy = 999\n";
+    let keywords = "[[rules]]\nid = 'x'\nregex = 'x'\nkeywords = ['']\n";
+    let distance = "[[rules]]\nid = 'x'\nregex = 'x'\n[[rules.required]]\nid = 'h'\n\
+                    withinLines = -1\n[[rules]]\nid = 'h'\nregex = 'y'\nskipReport = true\n";
+    let allowlist = "[[rules]]\nid = 'x'\nregex = 'x'\n[[rules.allowlists]]\nregexes = ['.*']\n";
+    for base in [entropy, keywords, distance, allowlist] {
+        // Turned off.
+        let config = base_loader(base)
+            .load_toml("[extend]\npath = 'base.toml'\ndisabledRules = ['x']\n")
+            .unwrap_or_else(|error| panic!("{base}: {error}"));
+        assert!(config.rule("x").is_none(), "{base}");
+    }
+    // Replaced.
+    let config = base_loader(entropy)
+        .load_toml("[extend]\npath = 'base.toml'\n[[rules]]\nid = 'x'\nentropy = 1.5\n")
+        .unwrap();
+    assert_eq!(config.rule("x").unwrap().entropy(), 1.5);
+    let config = base_loader(keywords)
+        .load_toml("[extend]\npath = 'base.toml'\n[[rules]]\nid = 'x'\nkeywords = ['xx']\n")
+        .unwrap();
+    assert_eq!(config.rule("x").unwrap().keywords(), ["", "xx"]);
+    // Only empty keywords added to a built-in rule, which has keywords.
+    ConfigLoader::new()
+        .load_toml(
+            "[extend]\nuseDefault = true\n[[rules]]\nid = 'aws-access-token'\nkeywords = ['']\n",
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_base_value_in_effect_fails_as_an_extended_config_error() {
+    let base = "[[rules]]\nid = 'x'\nregex = 'x(.+)'\nentropy = 999\n";
+    let message = entropy_message("x", "999");
+    let error = base_loader(base)
+        .load_toml("[extend]\npath = 'base.toml'\n")
+        .unwrap_err();
+    assert!(matches!(&error, ConfigError::Extended(_)), "{error:?}");
+    assert_eq!(
+        error.to_string(),
+        format!("failed to load extended config, err: {message}")
+    );
+    // Two levels down.
+    let error = base_loader(base)
+        .load_toml("[extend]\npath = 'deeper.toml'\n")
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "failed to load extended config, err: failed to load extended config, err: \
+             {message}"
+        )
+    );
+    // An override that adds a regex to a path-only base rule puts the base
+    // entropy in effect.
+    let error = base_loader("[[rules]]\nid = 'x'\npath = 'a'\nentropy = 999\n")
+        .load_toml("[extend]\npath = 'base.toml'\n[[rules]]\nid = 'x'\nregex = 'x(.+)'\n")
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!("failed to load extended config, err: {message}")
+    );
+    // A value of the extending file comes first.
+    let error = base_loader(base)
+        .load_toml("[extend]\npath = 'base.toml'\n[[rules]]\nid = 'x'\nentropy = 8\n")
+        .unwrap_err();
+    assert_eq!(error.to_string(), entropy_message("x", "8"));
+}
+
+#[test]
+fn rule_errors_come_before_errors_for_values_that_turn_detection_off() {
+    for (text, expected) in [
+        (
+            "[[rules]]\nid = ' '\nregex = 'x'\nentropy = 999\n",
+            "rule |id| is missing or empty",
+        ),
+        (
+            "[[rules]]\nid = 'r'\nkeywords = ['']\n",
+            "r: both |regex| and |path| are empty",
+        ),
+        (
+            "[[rules]]\nid = 'r'\nregex = 'x'\nsecretGroup = 3\nentropy = 999\n",
+            "r: invalid regex secret group 3",
+        ),
+    ] {
+        let error = load_error(text);
+        assert!(error.to_string().starts_with(expected), "{text}: {error}");
+    }
+}
+
+#[test]
+fn entropy_and_distances_of_path_only_rules_are_not_checked() {
+    // A rule without a regex reports the file: it has no entropy check and
+    // does not enforce `[[rules.required]]`.
+    let config = ConfigLoader::new()
+        .load_toml(
+            "[[rules]]\nid = 'p'\npath = '''\\.pem$'''\nentropy = 999\n\
+             [[rules.required]]\nid = 'h'\nwithinLines = -1\nwithinColumns = -2\n\
+             [[rules]]\nid = 'h'\nregex = 'y'\nskipReport = true\n",
+        )
+        .unwrap();
+    assert_eq!(config.rule("p").unwrap().entropy(), 999.0);
+    // With a regex, both fail.
+    let error = load_error("[[rules]]\nid = 'p'\npath = 'a'\nregex = 'x'\nentropy = 999\n");
+    assert_eq!(error.to_string(), entropy_message("p", "999"));
+    let error = load_error(&required_config("withinLines = -1"));
+    assert!(
+        matches!(error, ConfigError::NegativeRequiredDistance { .. }),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn an_infinite_entropy_fails_as_non_finite_not_as_unreachable() {
+    for entropy in ["inf", "'+Inf'"] {
+        let error = load_error(&format!(
+            "[[rules]]\nid = 'r'\nregex = 'x'\nentropy = {entropy}\n"
+        ));
+        assert!(
+            matches!(error, ConfigError::NonFiniteEntropy { .. }),
+            "{entropy}: {error:?}"
+        );
+    }
 }
