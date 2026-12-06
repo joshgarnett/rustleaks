@@ -660,7 +660,12 @@ fn the_host_first_rule_keeps_a_password_between_two_hosts() {
     let (a, b) = (&password, &other);
     let line = format!("Pwd={a};Server=db1; Pwd={b};Server=db2;");
     assert_alone(&line, &password, &first_property_rule);
-    assert_replaced(&line, &other, &[rule("unquoted").as_str()], &first_property_rule);
+    assert_replaced(
+        &line,
+        &other,
+        &[rule("unquoted").as_str()],
+        &first_property_rule,
+    );
 }
 
 #[test]
