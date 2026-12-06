@@ -145,10 +145,12 @@ load](docs/user/configuration.md#values-that-fail-to-load).
     payload, the signature and the period. It now reports the whole token.
   - An 84-byte xAI key before one of the new endings is now reported by
     `rustleaks.xai-api-key-delimiter` instead of `rustleaks.xai-api-key-80`.
-  - A Terraform password in a `.tf` or `.hcl` file whose closing quote is
-    followed by `)`, `]`, `}` or another new ending that is not an assignment
-    operator was reported by `generic-api-key` without its quotes. It is now
-    reported by `hashicorp-tf-password`, whose secret holds the quotes.
+  - A value that `generic-api-key` reported can now be reported by the
+    specific rule of its keyword instead. Examples are a value before a
+    literal `\N` or `\R`, as for `rustleaks.ngrok-api-key` and
+    `rustleaks.telnyx-api-v2-key`, and a Terraform password in a `.tf` or
+    `.hcl` file whose closing quote is followed by `)`, `]` or `}`.
+    `hashicorp-tf-password` reports such a password with its quotes.
   - A `rustleaks.brave-search-api-key` match now holds the byte after the key,
     when there is one, so its end column grows by 1.
   - A `github-pat`, `github-oauth`, `github-app-token`,
@@ -412,8 +414,10 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   - `rustleaks.zai-api-key`
 - 28 rules in `gitleaks.toml` and 36 rules in `rustleaks-providers-v1` find a
   value after a keyword and an assignment operator, and their value cannot
-  hold the keyword. They get the endings of the rules above. The rules in
-  `gitleaks.toml`:
+  hold the keyword. They get the endings of the rules above.
+  `rustleaks.instantly-api-key` is one of them although its value can hold the
+  keyword: the value ends in `==`, and the rule does not accept `=` between
+  the keyword and the operator. The rules in `gitleaks.toml`:
   - `adobe-client-id`, `asana-client-id`
   - `cisco-meraki-api-key`, `cloudflare-global-api-key`
   - `discord-api-token`, `discord-client-id`

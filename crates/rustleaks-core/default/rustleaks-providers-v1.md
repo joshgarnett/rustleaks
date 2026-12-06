@@ -844,8 +844,10 @@ Terminal delimiters:
   as in `discord,<name with discord>,<value>`. In these rules a period ends a
   value only before a character other than whitespace, a quote, a backtick or
   one of these operators. They are 55 rules of this file and 72 Gitleaks-based
-  rules. The 64 keyword rules whose value cannot hold the keyword accept every
-  ending above. `rustleaks.ibm-cloud-user-api-key` keeps the endings that it
+  rules. The 64 other keyword rules accept every ending above. Their value
+  cannot hold the keyword, except for `rustleaks.instantly-api-key`: its value
+  ends in `==`, and the rule does not accept `=` between the keyword and the
+  operator. `rustleaks.ibm-cloud-user-api-key` keeps the endings that it
   always had.
 - A rule also leaves out each character that its own token can end in: `%` for
   `twitter-bearer-token`, `,` for `rustleaks.flyio-flyv1`, a backslash for
