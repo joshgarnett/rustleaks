@@ -57,7 +57,7 @@ stopwords = ["placeholder"]
 | `description` | Text that appears in reports. |
 | `regex` | The pattern to find. It uses Go regular expression syntax. |
 | `secretGroup` | The capture group in `regex` that holds the secret. |
-| `entropy` | The secret must have a Shannon entropy above this value. A secret at or below it is dropped. `0`, the default, turns the check off. |
+| `entropy` | The secret must have a Shannon entropy above this value. A secret at or below it is dropped. `0`, the default, or a negative value turns the check off. A value that is not a finite number, such as `inf`, `nan` or `"NaN"`, fails to load. |
 | `keywords` | The rule runs only when one of these words appears in the input. Case does not matter. |
 | `path` | A Go regular expression for the file path. With `regex`, both must match. Without `regex`, the rule reports the file itself. |
 | `tags` | Labels copied into each finding. |

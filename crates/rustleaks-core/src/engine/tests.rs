@@ -1535,27 +1535,61 @@ fn generic_filter_ignores_file_columns_and_end_geometry() {
 // Simple quadratic filters that the optimized code is compared with. The
 // explicit cases below state the expected results independently.
 fn reference_filter_findings(findings: Vec<Finding>, redact: usize) -> Vec<Finding> {
-    let include = reference_include(&findings);
+    let include = reference_include(&findings, findings.len());
     apply_finding_filter(findings, include, redact)
 }
 
-fn reference_include(findings: &[Finding]) -> Vec<bool> {
-    findings
+fn reference_is_generic(finding: &Finding) -> bool {
+    contains_bytes(
+        &go_lowercase_bytes(finding.rule_id().as_bytes()),
+        b"generic",
+    )
+}
+
+/// Whether `other` suppresses the generic `finding`, written from the
+/// definition: another non-generic rule on the same start line and commit
+/// whose secret contains the generic secret, and whose exact secret range
+/// contains the generic one. Two findings without an exact range compare
+/// bytes only, unless both are in decoded text, which also needs
+/// overlapping locations. One with an exact range never suppresses or is
+/// suppressed by one without.
+fn reference_suppresses(finding: &Finding, other: &Finding) -> bool {
+    let decoded = |finding: &Finding| {
+        finding
+            .tags()
+            .iter()
+            .any(|tag| tag.as_bytes().starts_with(b"decoded:"))
+    };
+    let ranges = match (finding.secret_range(), other.secret_range()) {
+        (FindingRange::Exact(generic), FindingRange::Exact(specific)) => {
+            specific.start() <= generic.start() && generic.end() <= specific.end()
+        }
+        (FindingRange::Unavailable, FindingRange::Unavailable) => {
+            let (a, b) = (finding.location(), other.location());
+            let overlap = (a.start_line(), a.start_column()) <= (b.last_line(), b.last_column())
+                && (b.start_line(), b.start_column()) <= (a.last_line(), a.last_column());
+            !(decoded(finding) && decoded(other)) || overlap
+        }
+        _ => false,
+    };
+    finding.location().start_line() == other.location().start_line()
+        && finding.commit() == other.commit()
+        && finding.rule_id() != other.rule_id()
+        && contains_bytes(other.secret().as_bytes(), finding.secret().as_bytes())
+        && !reference_is_generic(other)
+        && ranges
+}
+
+/// The retained flags of the first `prefix` findings when only those are
+/// returned: a generic finding is removed only by a finding in the prefix.
+fn reference_include(findings: &[Finding], prefix: usize) -> Vec<bool> {
+    findings[..prefix]
         .iter()
         .map(|finding| {
-            if !contains_bytes(
-                &go_lowercase_bytes(finding.rule_id().as_bytes()),
-                b"generic",
-            ) {
-                return true;
-            }
-            !findings.iter().any(|other| {
-                finding.location().start_line() == other.location().start_line()
-                    && finding.commit() == other.commit()
-                    && finding.rule_id() != other.rule_id()
-                    && contains_bytes(other.secret().as_bytes(), finding.secret().as_bytes())
-                    && !contains_bytes(&go_lowercase_bytes(other.rule_id().as_bytes()), b"generic")
-            })
+            !reference_is_generic(finding)
+                || !findings[..prefix]
+                    .iter()
+                    .any(|other| reference_suppresses(finding, other))
         })
         .collect()
 }
@@ -1568,28 +1602,20 @@ fn reference_include(findings: &[Finding]) -> Vec<bool> {
 /// spent on the index and, for each finding, the poll count after which
 /// it is decided.
 fn expected_filter_polls(findings: &[Finding]) -> (usize, Vec<usize>) {
-    let is_generic = |finding: &Finding| {
-        contains_bytes(
-            &go_lowercase_bytes(finding.rule_id().as_bytes()),
-            b"generic",
-        )
-    };
-    let any_generic = findings.iter().any(is_generic);
+    let any_generic = findings.iter().any(reference_is_generic);
     let index = findings.len() * if any_generic { 2 } else { 1 };
     let mut polls = index;
     let mut decided = Vec::new();
     for finding in findings {
         polls += 1;
-        if is_generic(finding) {
+        if reference_is_generic(finding) {
             for other in findings.iter().filter(|other| {
-                !is_generic(other)
+                !reference_is_generic(other)
                     && other.location().start_line() == finding.location().start_line()
                     && other.commit() == finding.commit()
             }) {
                 polls += 1;
-                if other.rule_id() != finding.rule_id()
-                    && contains_bytes(other.secret().as_bytes(), finding.secret().as_bytes())
-                {
+                if reference_suppresses(finding, other) {
                     break;
                 }
             }
@@ -1610,6 +1636,27 @@ fn filter_probe(rule_id: &[u8], start_line: usize, commit: &[u8], secret: &[u8])
         .unwrap()
 }
 
+/// A probe whose secret has an exact range that starts at `start`.
+fn filter_probe_at(
+    rule_id: &[u8],
+    start_line: usize,
+    commit: &[u8],
+    secret: &[u8],
+    start: usize,
+) -> Finding {
+    let range = FindingRange::Exact(ByteRange::from_start_len(start, secret.len()).unwrap());
+    Finding::builder()
+        .rule_id(rule_id)
+        .location(Location::new(start_line, start_line, 1, 1).unwrap())
+        .commit(commit)
+        .match_text(secret)
+        .secret(secret)
+        .match_range(range)
+        .secret_range(range)
+        .build()
+        .unwrap()
+}
+
 fn generic_filter_prototypes() -> Vec<Finding> {
     vec![
         filter_probe(b"generic-a", 1, b"c", b"ab"),
@@ -1623,7 +1670,31 @@ fn generic_filter_prototypes() -> Vec<Finding> {
         filter_probe(b"specific-line", 2, b"c", b"xaby"),
         filter_probe(b"specific-commit", 1, b"d", b"xaby"),
         filter_probe(b"specific-miss", 1, b"c", b"zz"),
+        // Exact ranges: `ab` at 11..13, inside `xaby` at 10..14 and not
+        // inside `xaby` at 20..24.
+        filter_probe_at(b"generic-at", 1, b"c", b"ab", 11),
+        filter_probe_at(b"specific-around", 1, b"c", b"xaby", 10),
+        filter_probe_at(b"specific-elsewhere", 1, b"c", b"xaby", 20),
+        // Findings in decoded text: one encoded value at columns 5 to 9 and
+        // another at columns 20 to 24.
+        decoded_probe(b"generic-decoded", b"ab", 5),
+        decoded_probe(b"specific-decoded", b"xaby", 5),
+        decoded_probe(b"specific-other-value", b"xaby", 20),
     ]
+}
+
+/// A probe found in decoded text, with the location of an encoded value
+/// that starts at column `column` of line 1.
+fn decoded_probe(rule_id: &[u8], secret: &[u8], column: usize) -> Finding {
+    Finding::builder()
+        .rule_id(rule_id)
+        .location(Location::new(1, 1, column, column + 4).unwrap())
+        .commit(b"c")
+        .match_text(secret)
+        .secret(secret)
+        .tags(["decoded:base64", "decode-depth:1"])
+        .build()
+        .unwrap()
 }
 
 fn assert_generic_filters_match_reference(findings: &[Finding]) {
@@ -1645,8 +1716,6 @@ fn assert_generic_filters_match_reference(findings: &[Finding]) {
         (complete.clone(), None),
         "{findings:?}",
     );
-    // The retained flags of the complete reference filter, by list index.
-    let retained = reference_include(findings);
     let (index_polls, decided) = expected_filter_polls(findings);
     let total = decided.last().copied().unwrap_or(index_polls);
     let run = |limit: usize| {
@@ -1694,8 +1763,8 @@ fn assert_generic_filters_match_reference(findings: &[Finding]) {
         let prefix = decided.iter().filter(|&&after| after <= limit).count();
         let expected = findings[..prefix]
             .iter()
-            .zip(&retained)
-            .filter(|(_, kept)| **kept)
+            .zip(reference_include(findings, prefix))
+            .filter(|(_, kept)| *kept)
             .map(|(finding, _)| finding.clone())
             .collect::<Vec<_>>();
         assert_eq!(
@@ -1919,9 +1988,10 @@ fn generic_suppression_outcomes_and_poll_counts_are_explicit() {
         (6, Vec::new()),
         (7, plain.clone()),
         (8, plain.clone()),
-        // The generic finding is finalized as suppressed; the specific one
-        // is not yet finalized, so it is outside the returned prefix.
-        (9, plain.clone()),
+        // The generic finding is decided as suppressed, but the specific
+        // finding is not yet decided, so it is outside the returned prefix.
+        // The generic finding is put back, so its secret is still reported.
+        (9, vec![b"plain".to_vec(), b"generic-a".to_vec()]),
     ] {
         let polls = AtomicUsize::new(0);
         let cancel = || polls.fetch_add(1, Ordering::SeqCst) >= limit;
@@ -1948,6 +2018,112 @@ fn generic_suppression_outcomes_and_poll_counts_are_explicit() {
     );
     assert_eq!(termination, None);
     assert_eq!(ids(&filtered), [b"plain".to_vec(), b"specific".to_vec()]);
+}
+
+#[test]
+fn generic_suppression_compares_exact_ranges() {
+    let generic = || filter_probe(b"generic-a", 7, b"same", b"abc");
+    let specific = || filter_probe(b"specific", 7, b"same", b"xxabcxx");
+    let generic_at = |start| filter_probe_at(b"generic-a", 7, b"same", b"abc", start);
+    let specific_at = |start| filter_probe_at(b"specific", 7, b"same", b"xxabcxx", start);
+    let both: &[&[u8]] = &[b"generic-a", b"specific"];
+    for (findings, retained) in [
+        // `abc` at 12..15 is inside `xxabcxx` at 10..17.
+        (
+            vec![generic_at(12), specific_at(10)],
+            &[b"specific".as_slice()][..],
+        ),
+        // The same bytes at 30..33, outside 10..17.
+        (vec![generic_at(30), specific_at(10)], both),
+        // A range that ends one byte past the specific range.
+        (vec![generic_at(15), specific_at(10)], both),
+        // A finding with an exact range and one without are at different
+        // places, in either role.
+        (vec![generic_at(12), specific()], both),
+        (vec![generic(), specific_at(10)], both),
+        // Two findings in decoded text: from the same encoded value, and
+        // from two values on one line.
+        (
+            vec![
+                decoded_probe(b"generic-a", b"abc", 5),
+                decoded_probe(b"specific", b"xxabcxx", 5),
+            ],
+            &[b"specific".as_slice()][..],
+        ),
+        (
+            vec![
+                decoded_probe(b"generic-a", b"abc", 5),
+                decoded_probe(b"specific", b"xxabcxx", 20),
+            ],
+            both,
+        ),
+    ] {
+        // A signal that never cancels takes the polling path.
+        let never = || false;
+        let (cancellable, termination) = filter_findings_cancellable(
+            &ReplacedBy::default(),
+            findings.clone(),
+            0,
+            ScanControl::cancellable(&never),
+        );
+        assert_eq!(termination, None);
+        for filtered in [
+            filter_findings(&ReplacedBy::default(), findings.clone(), 0),
+            cancellable,
+        ] {
+            let ids = filtered
+                .iter()
+                .map(|finding| finding.rule_id().as_bytes())
+                .collect::<Vec<_>>();
+            assert_eq!(ids, retained, "{findings:?}");
+        }
+    }
+}
+
+#[test]
+fn a_cancelled_filter_keeps_a_generic_finding_whose_suppressor_is_not_returned() {
+    // The generic secret at 12..15 is inside the specific secret at 10..17.
+    let generic = filter_probe_at(b"generic-a", 7, b"same", b"abc", 12);
+    let specific = filter_probe_at(b"specific", 7, b"same", b"xxabcxx", 10);
+    let run = |findings: Vec<Finding>, limit: usize| {
+        let polls = AtomicUsize::new(0);
+        let cancel = || polls.fetch_add(1, Ordering::SeqCst) >= limit;
+        let (filtered, termination) = filter_findings_cancellable(
+            &ReplacedBy::default(),
+            findings,
+            0,
+            ScanControl::cancellable(&cancel),
+        );
+        assert_eq!(termination, Some(ScanTermination::Cancelled));
+        filtered
+            .iter()
+            .map(|finding| finding.rule_id().as_bytes().to_vec())
+            .collect::<Vec<_>>()
+    };
+    // Polls 0 to 3 build the index, 4 enters the generic finding, 5
+    // compares it with the specific finding and 6 enters the specific
+    // finding. Cancelling at 6 decides only the generic finding, which is
+    // put back because its suppressor is not returned.
+    assert_eq!(
+        run(vec![generic.clone(), specific.clone()], 6),
+        [b"generic-a".to_vec()]
+    );
+    // When the suppressor comes first, it is decided before the generic
+    // finding, so a prefix that holds the generic finding holds it too.
+    // Cancelling at 6, before the comparison, decides only the specific
+    // finding.
+    assert_eq!(
+        run(vec![specific.clone(), generic.clone()], 6),
+        [b"specific".to_vec()]
+    );
+    // Without cancellation the generic finding is suppressed.
+    assert_eq!(
+        filter_findings(&ReplacedBy::default(), vec![generic, specific], 0)
+            .iter()
+            .map(|finding| finding.rule_id().as_bytes().to_vec())
+            .collect::<Vec<_>>(),
+        [b"specific".to_vec()]
+    );
 }
 
 #[test]

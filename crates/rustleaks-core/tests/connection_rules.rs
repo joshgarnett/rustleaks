@@ -915,9 +915,9 @@ fn database_uri_userinfo_host_bounds_and_content_boundaries_are_explicit() {
 fn database_uri_retains_all_source_rejection_families_without_confidence_suppression() {
     // Independently authored representatives of the retained global and local predicates.
     for secret in [
-        "TrUeSuffix",
-        "prefixFALSEsuffix",
-        "prefixNULL",
+        "TrUe",
+        "FALSE",
+        "null",
         "AAAA",
         "****",
         "....",
@@ -956,6 +956,15 @@ fn database_uri_retains_all_source_rejection_families_without_confidence_suppres
     ] {
         let input = format!("postgres://app:{secret}@db.invalid/");
         assert!(scan(isolated(), input.as_bytes()).is_empty(), "{secret:?}");
+    }
+    // The `true`, `false` and `null` predicate matches only these whole
+    // values.
+    for (index, value) in ["TrUeSuffix", "prefixFALSEsuffix", "prefixNULL"]
+        .into_iter()
+        .enumerate()
+    {
+        let input = format!("postgres://app:{value}@db.invalid/");
+        assert_eq!(scan(isolated(), input.as_bytes()).len(), 1, "value {index}");
     }
     for host in [
         "example",
@@ -1867,11 +1876,10 @@ fn connection_matrix_has_independent_outcomes_under_all_and_default_rules() {
 }
 
 #[test]
-fn global_allowlist_suppresses_slack_token_containing_false() {
-    // The packaged global allowlist regex `(?i)^true|false|null$` anchors
-    // only `true` at the start and only `null` at the end, so any secret that
-    // contains `false` is suppressed. Rustleaks keeps this on purpose; this
-    // test records it and must not weaken it.
+fn global_allowlist_hides_only_the_whole_values_true_false_and_null() {
+    // The global allowlist regex `(?i)^(?:true|false|null)$` and its copies
+    // in the rule files match only these whole values. A token that contains
+    // `false` is reported by every composition.
     let token = [
         "xoxb-",
         "284719365012",
@@ -1884,41 +1892,46 @@ fn global_allowlist_suppresses_slack_token_containing_false() {
     .concat();
     let control = token.replace("false", "fa1se");
     assert_eq!(token.len(), 50);
-    let isolated = Engine::builder(
+    let options = ScanOptions::default();
+    for engine in [default_rules(), all_rules()] {
+        for secret in [&token, &control] {
+            assert_eq!(
+                outcomes(engine, &format!("{secret}\n"), &options),
+                [exact("slack-bot-token", secret, 0)],
+                "{}",
+                if *secret == token { "token" } else { "control" }
+            );
+        }
+    }
+    // A rule without entropy or keywords that extends the built-in rules
+    // gets the global allowlist: only the whole words are hidden, in any
+    // ASCII case.
+    let extended = Engine::builder(
         ConfigLoader::new()
             .load_toml(
-                "[[rules]]\nid = 'slack-bot-token'\n\
-                 regex = '''xoxb-[0-9]{10,13}-[0-9]{10,13}[a-zA-Z0-9-]*'''\n\
-                 entropy = 3\nkeywords = ['xoxb']\n",
+                "[extend]\nuseDefault = true\n\
+                 [[rules]]\nid = 'flag'\nregex = '''flag=([A-Za-z0-9]+)'''\nsecretGroup = 1\n",
             )
             .unwrap(),
     )
     .build()
     .unwrap();
-    let options = ScanOptions::default();
-    for (engine, suppressed) in [
-        (default_rules(), true),
-        (all_rules(), true),
-        (&isolated, false),
+    for (value, reported) in [
+        ("true", false),
+        ("False", false),
+        ("NULL", false),
+        ("trueValue7", true),
+        ("xfalsex7", true),
+        ("Value7null", true),
+        ("truefalse", true),
     ] {
-        for (secret, expected) in [(&token, !suppressed), (&control, true)] {
-            let found = outcomes(engine, &format!("{secret}\n"), &options);
-            let want = if expected {
-                vec![(
-                    "slack-bot-token".to_owned(),
-                    secret.clone(),
-                    Some((0, secret.len())),
-                )]
-            } else {
-                Vec::new()
-            };
-            assert_eq!(
-                found,
-                want,
-                "{} suppressed={suppressed}",
-                if *secret == token { "token" } else { "control" }
-            );
-        }
+        let input = format!("flag={value}\n");
+        let expected = if reported {
+            vec![exact("flag", value, 5)]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(outcomes(&extended, &input, &options), expected, "{value}");
     }
 }
 
@@ -2296,6 +2309,16 @@ fn password_first_leaves_host_first_passwords_to_the_host_first_rules() {
             "jdbc:sqlserver://h;password=Winter2026;Server=y;",
             vec![("unquoted", "Winter2026", 28)],
         ),
+        // Two password-first connections on one line: the second password
+        // is also between two host properties, so the host-first rule
+        // reports it, and the first keeps its password-first finding.
+        (
+            "Password=Winter2026;Server=db1; Password=Summer2027;Server=db2;",
+            vec![
+                ("password-first", "Winter2026", 9),
+                ("unquoted", "Summer2027", 41),
+            ],
+        ),
         // A host-first connection with no later host property does not hide
         // a password-first connection before it.
         (
@@ -2313,7 +2336,8 @@ fn password_first_leaves_host_first_passwords_to_the_host_first_rules() {
                 ("password-first", "Winter2026", 41),
             ],
         ),
-        // The exclusion reads only the line of the match.
+        // Host properties on another line do not change a password-first
+        // connection.
         (
             "Host=one;Pwd=R7!q;Host=two;\nPwd=T8!w;Server=three;",
             vec![("unquoted", "R7!q", 13), ("password-first", "T8!w", 32)],
@@ -2334,6 +2358,45 @@ fn password_first_leaves_host_first_passwords_to_the_host_first_rules() {
             "{input:?}"
         );
     }
+}
+
+#[test]
+fn password_first_reports_a_password_that_no_host_first_rule_reports() {
+    // More than 200 bytes between the first host property and the password
+    // is more than the host-first middle segment allows, so only the
+    // password-first rule reports the password.
+    let password = ["Winter", "2026"].concat();
+    let before = format!("Server=a;A={};Pwd=", "x".repeat(250));
+    let input = format!("{before}{password};Host=b;");
+    assert_eq!(
+        outcomes(all_rules(), &input, &ScanOptions::default()),
+        vec![exact(PASSWORD_FIRST, &password, before.len())]
+    );
+    // In decoded text the overlap does not apply, so a password between two
+    // host properties gets both findings.
+    let encoded = String::from_utf8(
+        format!("Server=a;Pwd={password};Host=b;")
+            .bytes()
+            .flat_map(|byte| format!("%{byte:02X}").into_bytes())
+            .collect(),
+    )
+    .unwrap();
+    let mut rules = outcomes(
+        all_rules(),
+        &encoded,
+        &ScanOptions::builder().max_decode_depth(1).build(),
+    )
+    .into_iter()
+    .map(|(rule, _, range)| (rule, range))
+    .collect::<Vec<_>>();
+    rules.sort();
+    assert_eq!(
+        rules,
+        [
+            (PASSWORD_FIRST.to_owned(), None),
+            (format!("{PREFIX}unquoted"), None),
+        ]
+    );
 }
 
 #[test]

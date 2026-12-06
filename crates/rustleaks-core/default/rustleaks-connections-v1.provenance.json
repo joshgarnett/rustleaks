@@ -36,7 +36,7 @@
           "description": "Independently scoped source global secret exclusions",
           "regexTarget": "secret",
           "regexes": [
-            "(?:(?i)^true|false|null$)",
+            "(?:(?i)^(?:true|false|null)$)",
             "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)",
             "(?:^\\$(?:\\d+|{\\d+})$)",
             "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)",
@@ -1579,7 +1579,7 @@
       ],
       "native_pattern": "\\b(?:[pP][oO][sS][tT][gG][rR][eE][sS](?:[qQ][lL])?|[mM][yY][sS][qQ][lL]|[mM][aA][rR][iI][aA][dD][bB])://[\\x00-\\x08\\x0e-\\x1f\\x21\\x23-\\x26\\x28-\\x2e\\x30-\\x39\\x3b-\\x3f\\x41-\\x5f\\x61-\\x7f]{0,128}:([\\x00-\\x08\\x0e-\\x1f\\x21\\x23-\\x26\\x28-\\x2e\\x30-\\x3f\\x41-\\x5f\\x61-\\x7f]{1,256})@(?:\\[[0-9A-Fa-f:.%]+\\]|[A-Za-z0-9][A-Za-z0-9._-]{0,252})(?::[0-9]{1,5})?(?:,(?:\\[[0-9A-Fa-f:.%]+\\]|[A-Za-z0-9][A-Za-z0-9._-]{0,252})(?::[0-9]{1,5})?)*(?:[/?][A-Za-z0-9._~!$&(*+,;=:@%/?-]*)?(?:[\\x09-\\x0d\\x20\\'\"\\x60#<>{}\\[\\],;)]|\\\\[nNrR]|$)",
       "native_secret_regexes": [
-        "(?:(?i)^true|false|null$)",
+        "(?:(?i)^(?:true|false|null)$)",
         "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)",
         "(?:^\\$(?:[0-9]+|{[0-9]+})$)",
         "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)",
@@ -2095,8 +2095,8 @@
     {
       "id": "rustleaks.connection-string.password.password-first",
       "intentional_native_selection": {
-        "allowlists": "The 43 unquoted-rule stopwords, the instructional and non-literal secret predicates of the URI rules, and a line exclusion for a host-first connection whose password is followed by another host property, so one password is not reported twice.",
-        "boundary": "The password key starts at the start of the input, after a listed byte, or at an ASCII word boundary, as in the host-first rules. The line exclusion is anchored to the end of the line slice, because the inherited line target of a last line without a line break starts at the start of the fragment.",
+        "allowlists": "The 43 unquoted-rule stopwords and the instructional and non-literal secret predicates of the URI rules. Four reviewed overlaps drop the finding when a host-first semicolon rule reports the same password at the same bytes, so one password is not reported twice and every other password on the line keeps its finding.",
+        "boundary": "The password key starts at the start of the input, after a listed byte, or at an ASCII word boundary, as in the host-first rules.",
         "capture": "First participating group: the double-quoted, single-quoted, braced or unquoted password, without its quotes or braces.",
         "domain": "Semicolon form with a Password or Pwd property before a nonempty Server, Host, Data Source or DSN property on the same line; ASCII case variants of the keys.",
         "limits": "Password 4..128 bytes or braced units; one optional middle segment of at most 200 bytes; host value 1..128 bytes. Byte classes match the Kingfisher host-first semicolon rules."
@@ -2191,6 +2191,8 @@
     "Unroll the capture-free JDBC preceding-option repetition into sixteen sequential greedy optional groups; preserve 0 through 16 options without exceeding the existing nested-repeat product limit.",
     "Map the complete case-insensitive secret substring exclusions to rule-local secret stopwords; preserve absent keywords as an empty list and omit the zero entropy floor.",
     "Retain raw percent spelling and doubled ODBC braces; inherit unchanged Rustleaks source policy, global allowlists, finding geometry, decoding, and resource controls.",
-    "Add a zero-width ASCII word boundary as the last host-key start alternative in the four semicolon forms, so a semicolon consumed by one match does not hide the next connection."
+    "Add a zero-width ASCII word boundary as the last host-key start alternative in the four semicolon forms, so a semicolon consumed by one match does not hide the next connection.",
+    "Group the alternatives of the inherited `true`, `false` and `null` secret exclusion as `(?i)^(?:true|false|null)$`, so it matches only these whole values. The source text `(?i)^true|false|null$`, kept in the source fields, also matched any secret that starts with `true`, contains `false` or ends with `null`.",
+    "Replace the password-first line exclusion for a password between two host properties with reviewed overlaps that keep the host-first finding of the same password at the same bytes; the line exclusion also hid other password-first passwords on the same line."
   ]
 }

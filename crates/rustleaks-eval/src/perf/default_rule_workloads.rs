@@ -989,7 +989,9 @@ const NEAR_MISS_LINES: usize = 4_096;
 const NEAR_MISS_VALUE: usize = 59;
 const NEAR_MISS_ENTROPY_ALPHABET: &[u8] = b"0123456789a";
 const NEAR_MISS_STOPWORD: &[u8] = b"000000";
-const NEAR_MISS_GLOBAL_WORD: &[u8] = b"false";
+/// A stopword of the first global allowlist, which no rule stopword or
+/// keyword occurs in.
+const NEAR_MISS_GLOBAL_WORD: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
 const NEAR_MISS_PLANT_AT: usize = 20;
 
 /// The single filter expected to reject every candidate of a near-miss input.
@@ -1012,7 +1014,7 @@ impl Killer {
             Self::Stopword => (NEAR_MISS_PLANT_AT + 2, b'x'),
             // A digit leaves the letters-only `^[a-zA-Z_.-]+$` allowlist.
             Self::RuleAllowlist => (0, b'7'),
-            // Breaks `false`, the unanchored global `^true|false|null$` branch.
+            // Breaks the planted global stopword.
             Self::GlobalAllowlist => (NEAR_MISS_PLANT_AT + 2, b'7'),
         }
     }

@@ -371,8 +371,8 @@ pub const CASES: &[Case] = &[
     Case { name: "vercel-underscore-hyphen-letter", rule: "rustleaks.vercel-ai-gateway-key", input: r"vck__-a7M2r5N8\&t4P6w3R1\&x0T9y8V7\&z6K5a4B3\&c2D1e0F9\&g8H7j6L5\&m4N3p2", path: "src/settings.txt", count: 1, found: &[Found { secret: r"vck__-a7M2r5N8\&t4P6w3R1\&x0T9y8V7\&z6K5a4B3\&c2D1e0F9\&g8H7j6L5\&m4N3p2", at: Only, match_at: Span(0, 60), line: Span(0, 60), location: Some([0, 0, 1, 60]), required: Some(&[]), ..FOUND }], ..CASE },
     Case { name: "vercel-hyphen-letter", rule: "rustleaks.vercel-ai-gateway-key", input: r"vck_B-AbM2r5N8\&t4P6w3R1\&x0T9y8V7\&z6K5a4B3\&c2D1e0F9\&g8H7j6L5\&m4N3p2", path: "src/settings.txt", count: 1, found: &[Found { secret: r"vck_B-AbM2r5N8\&t4P6w3R1\&x0T9y8V7\&z6K5a4B3\&c2D1e0F9\&g8H7j6L5\&m4N3p2", at: Only, match_at: Span(0, 60), line: Span(0, 60), location: Some([0, 0, 1, 60]), required: Some(&[]), ..FOUND }], ..CASE },
     Case { name: "vercel-entropy-unmasked", rule: "rustleaks.vercel-ai-gateway-key", input: r"vck_\[A1;28]", path: "src/settings.txt", control: Some(Control { rule: "", field: "entropy", regex: r"", count: 1 }), ..CASE },
-    Case { name: "vercel-source-filter-false-branch", rule: "rustleaks.vercel-ai-gateway-key", input: r"vck_Z9q7M2r5\&N8t4P6w3\&false9y8\&V7z6K5a4\&B3c2D1e0\&F9g8H7j6\&L5m4N3p2", path: "src/settings.txt", ..CASE },
-    Case { name: "vercel-source-filter-null-tail", rule: "rustleaks.vercel-ai-gateway-key", input: r"vck_Z9q7M2r5\&N8t4P6w3\&R1x0T9y8\&V7z6K5a4\&B3c2D1e0\&F9g8H7j6\&L5m4null", path: "src/settings.txt", ..CASE },
+    Case { name: "vercel-false-substring-reported", rule: "rustleaks.vercel-ai-gateway-key", input: r"vck_Z9q7M2r5\&N8t4P6w3\&false9y8\&V7z6K5a4\&B3c2D1e0\&F9g8H7j6\&L5m4N3p2", path: "src/settings.txt", count: 1, found: &[Found { at: Span(0, 60), ..FOUND }], ..CASE },
+    Case { name: "vercel-null-tail-reported", rule: "rustleaks.vercel-ai-gateway-key", input: r"vck_Z9q7M2r5\&N8t4P6w3\&R1x0T9y8\&V7z6K5a4\&B3c2D1e0\&F9g8H7j6\&L5m4null", path: "src/settings.txt", count: 1, found: &[Found { at: Span(0, 60), ..FOUND }], ..CASE },
     Case { name: "vercel-source-filter-alphabet-stopword", rule: "rustleaks.vercel-ai-gateway-key", input: r"vck_abcdefgh\&ijklmnop\&qrstuvwx\&yzz6K5a4\&B3c2D1e0\&F9g8H7j6\&L5m4N3p2", path: "src/settings.txt", ..CASE },
     Case { name: "vercel-source-path-gitleaks.toml", rule: "rustleaks.vercel-ai-gateway-key", input: r"vck_Z9q7M2r5\&N8t4P6w3\&R1x0T9y8\&V7z6K5a4\&B3c2D1e0\&F9g8H7j6\&L5m4N3p2", path: "gitleaks.toml", ..CASE },
     Case { name: "vercel-source-path-src/image.png", rule: "rustleaks.vercel-ai-gateway-key", input: r"vck_Z9q7M2r5\&N8t4P6w3\&R1x0T9y8\&V7z6K5a4\&B3c2D1e0\&F9g8H7j6\&L5m4N3p2", path: "src/image.png", ..CASE },
@@ -445,7 +445,7 @@ pub const SOURCE_PATHS: &[&str] = &[
 /// The secret filter regexes of the Mapbox and Vercel rules, in order.
 #[rustfmt::skip]
 pub const SOURCE_SECRET_REGEXES: &[&str] = &[
-    r"(?:(?i)^true|false|null$)",
+    r"(?:(?i)^(?:true|false|null)$)",
     r"(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\*+|\.+)$)",
     r"(?:^\$(?:\d+|{\d+})$)",
     r"(?:^\$(?:[A-Z_]+|[a-z_]+)$)",
@@ -463,9 +463,9 @@ pub const SOURCE_SECRET_REGEXES: &[&str] = &[
 /// A value that each secret filter regex rejects, with the index of the regex.
 #[rustfmt::skip]
 pub const SOURCE_SECRET_SAMPLES: &[(&str, usize)] = &[
-    (r"trueFixt\&ure", 0),
-    (r"xxfalsexx", 0),
-    (r"Fixturenull", 0),
+    (r"true", 0),
+    (r"False", 0),
+    (r"NULL", 0),
     (r"AAAAAAAA", 1),
     (r"$12", 2),
     (r"${12}", 2),

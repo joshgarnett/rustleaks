@@ -11,7 +11,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use rustleaks_core::Engine;
 use rustleaks_core::config::ConfigLoader;
-use rustleaks_core::config::PROVIDER_RULES_V1;
+use rustleaks_core::config::{CONNECTION_RULES_V1, EXTRA_RULES_V1, PROVIDER_RULES_V1};
 use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, ScanOptions};
 use serde_json::Value;
 
@@ -276,6 +276,11 @@ const INTENDED_OVERLAPS: &[(&str, &str, &str)] = &[
         "the session token sample also holds an access key ID",
     ),
     (
+        "rustleaks.curl-auth-user-command",
+        "curl-auth-user",
+        "the default rule reports the later of two curl commands",
+    ),
+    (
         "rustleaks.gitlab-pat-routable-versioned",
         "gitlab-pat",
         "a versioned token starts with a classic token",
@@ -295,7 +300,7 @@ const INTENDED_OVERLAPS: &[(&str, &str, &str)] = &[
 /// Reviewed cases where another rule's finding replaces the owner's finding.
 /// Rustleaks drops a finding of a rule whose ID contains `generic` when a
 /// finding of a non-generic rule starts on the same line and its secret
-/// contains the generic secret.
+/// contains the generic secret at the same place.
 const INTENDED_OVERRIDES: &[(&str, &str)] = &[("generic-api-key", "clojars-api-token")];
 
 /// Reviewed rule pairs `(drop, keep)` that can report the same secret at the
@@ -347,11 +352,30 @@ const INTENDED_REPLACEMENTS: &[(&str, &str)] = &[
     ),
     ("jwt", "rustleaks.temporal-cloud-api-key"),
     ("jwt", "rustleaks.monday-api-token"),
+    // The same curl credential; the default rule keeps its ID.
+    ("rustleaks.curl-auth-user-command", "curl-auth-user"),
+    // A password between two host properties belongs to the host-first rule.
+    (
+        "rustleaks.connection-string.password.password-first",
+        "rustleaks.connection-string.password.double-quoted",
+    ),
+    (
+        "rustleaks.connection-string.password.password-first",
+        "rustleaks.connection-string.password.single-quoted",
+    ),
+    (
+        "rustleaks.connection-string.password.password-first",
+        "rustleaks.connection-string.password.odbc-braced",
+    ),
+    (
+        "rustleaks.connection-string.password.password-first",
+        "rustleaks.connection-string.password.unquoted",
+    ),
 ];
 
 // Reasons a generic finding sits next to the owner's finding. Rustleaks drops
 // a generic finding only when a specific finding starts on the same line and
-// its secret contains the generic secret.
+// its secret contains the generic secret at the same place.
 /// Gitleaks XML sample `<nameToken>`, LF, indented secret, LF, closing tag:
 /// the generic match starts on the tag line, the owner's match on the next.
 const XML: &str = "XML sample: generic starts on the tag line";
@@ -364,8 +388,13 @@ const YAML: &str = "Kubernetes sample: owner starts at an earlier key";
 /// An association sample with a second credential-like value that the owner
 /// does not report.
 const SECOND: &str = "association sample: a second value";
+/// A sample whose other credential values repeat part of the owner's secret.
+/// The owner's finding does not cover their places, so `generic-api-key`
+/// reports them.
+const REPEATED: &str = "sample: another value repeats part of the owner's secret";
 
-/// Reviewed owners whose cases may also hold one `generic-api-key` finding.
+/// Reviewed owners whose cases may also hold one `generic-api-key` finding,
+/// or the number in `GENERIC_COFINDING_COUNTS`.
 const GENERIC_COFINDINGS: &[(&str, &str)] = &[
     ("1password-secret-key", XML),
     ("airtable-personnal-access-token", XML),
@@ -425,8 +454,12 @@ const GENERIC_COFINDINGS: &[(&str, &str)] = &[
     ("pypi-upload-token", XML),
     ("readme-api-token", XML),
     ("rubygems-api-token", XML),
+    ("rustleaks.association.auth0-client-secret-v1", REPEATED),
+    ("rustleaks.association.aws-session-token", REPEATED),
     ("rustleaks.association.mux-access-token-secret-v1", SECOND),
+    ("rustleaks.association.ovh-application-secret", REPEATED),
     ("rustleaks.association.polymarket-api-key", SECOND),
+    ("rustleaks.gcp-adc-refresh-token", REPEATED),
     ("scalingo-api-token", XML),
     ("sendgrid-api-token", XML),
     ("sendinblue-api-token", XML),
@@ -449,6 +482,12 @@ const GENERIC_COFINDINGS: &[(&str, &str)] = &[
     ("vault-batch-token", XML),
 ];
 
+/// Reviewed owners whose cases hold more than one `generic-api-key` finding.
+/// The OVH sample repeats the owner's secret in its application key and its
+/// consumer key.
+const GENERIC_COFINDING_COUNTS: &[(&str, usize)] =
+    &[("rustleaks.association.ovh-application-secret", 2)];
+
 fn is_generic(rule: &[u8]) -> bool {
     rule.to_ascii_lowercase()
         .windows(b"generic".len())
@@ -462,33 +501,63 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
             .any(|window| window == needle)
 }
 
-/// The generic suppression predicate, written from its definition.
-fn suppresses(specific: &Finding, rule: &str, secret: &[u8], start_line: usize) -> bool {
+/// The generic suppression predicate, written from its definition: a
+/// non-generic finding on the same start line whose secret contains the
+/// generic secret and, when both have an exact range, whose range contains
+/// the generic range. Two findings in decoded text, without an exact range,
+/// need overlapping locations, and a finding with an exact range and one
+/// without never suppress each other.
+fn suppresses(specific: &Finding, generic: &Finding) -> bool {
+    let ranges = match (
+        generic.secret_range().exact(),
+        specific.secret_range().exact(),
+    ) {
+        (Some(inner), Some(outer)) => outer.start() <= inner.start() && inner.end() <= outer.end(),
+        (None, None) => {
+            let decoded = |finding: &Finding| {
+                finding
+                    .tags()
+                    .iter()
+                    .any(|tag| tag.as_bytes().starts_with(b"decoded:"))
+            };
+            let (a, b) = (generic.location(), specific.location());
+            let overlap = (a.start_line(), a.start_column()) <= (b.last_line(), b.last_column())
+                && (b.start_line(), b.start_column()) <= (a.last_line(), a.last_column());
+            !(decoded(generic) && decoded(specific)) || overlap
+        }
+        _ => false,
+    };
     !is_generic(specific.rule_id().as_bytes())
-        && specific.rule_id().as_bytes() != rule.as_bytes()
-        && specific.location().start_line() == start_line
-        && contains(specific.secret().as_bytes(), secret)
+        && specific.rule_id() != generic.rule_id()
+        && specific.location().start_line() == generic.location().start_line()
+        && contains(specific.secret().as_bytes(), generic.secret().as_bytes())
+        && ranges
 }
 
 fn rule_text(finding: &Finding) -> String {
     String::from_utf8_lossy(finding.rule_id().as_bytes()).into_owned()
 }
 
-/// The `(drop, keep)` pairs of the provider rule file's `[[overlaps]]`.
-fn provider_overlaps() -> BTreeSet<(&'static str, &'static str)> {
+/// The `(drop, keep)` pairs of the `[[overlaps]]` of the rule files.
+fn rule_file_overlaps() -> BTreeSet<(&'static str, &'static str)> {
     static PAIRS: OnceLock<Vec<(String, String)>> = OnceLock::new();
     PAIRS
         .get_or_init(|| {
-            let pack: toml::Value = toml::from_str(PROVIDER_RULES_V1).unwrap();
-            pack["overlaps"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|entry| {
-                    (
-                        entry["drop"].as_str().unwrap().to_owned(),
-                        entry["keep"].as_str().unwrap().to_owned(),
-                    )
+            [EXTRA_RULES_V1, PROVIDER_RULES_V1, CONNECTION_RULES_V1]
+                .into_iter()
+                .flat_map(|text| {
+                    let pack: toml::Value = toml::from_str(text).unwrap();
+                    pack["overlaps"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|entry| {
+                            (
+                                entry["drop"].as_str().unwrap().to_owned(),
+                                entry["keep"].as_str().unwrap().to_owned(),
+                            )
+                        })
+                        .collect::<Vec<_>>()
                 })
                 .collect()
         })
@@ -559,16 +628,7 @@ fn check_case(
         let rule = rule_text(finding);
         // A generic rule reports beside specific rules unless the generic
         // suppression applies, which must have removed the finding.
-        if is_generic(rule.as_bytes())
-            && findings.iter().any(|other| {
-                suppresses(
-                    other,
-                    &rule,
-                    finding.secret().as_bytes(),
-                    finding.location().start_line(),
-                )
-            })
-        {
+        if is_generic(rule.as_bytes()) && findings.iter().any(|other| suppresses(other, finding)) {
             failures.push(format!(
                 "{}: {rule} finding was not suppressed",
                 positive.name
@@ -592,11 +652,19 @@ fn check_case(
                 .then(|| seen_overlaps.insert((positive.rule.clone(), rule.clone())))
                 .is_some()
         };
+        let expected = if is_generic(rule.as_bytes()) {
+            GENERIC_COFINDING_COUNTS
+                .iter()
+                .find(|(owner, _)| *owner == positive.rule)
+                .map_or(1, |(_, count)| *count)
+        } else {
+            1
+        };
         if !reviewed {
             failures.push(format!("{}: unreviewed {rule} finding", positive.name));
-        } else if count != 1 {
+        } else if count != expected {
             failures.push(format!(
-                "{}: {count} {rule} findings, expected one",
+                "{}: {count} {rule} findings, expected {expected}",
                 positive.name
             ));
         }
@@ -656,10 +724,130 @@ fn every_positive_case_keeps_its_exact_finding_with_all_rules_active() {
             .iter()
             .copied()
             .collect::<BTreeSet<_>>(),
-        provider_overlaps()
+        rule_file_overlaps()
     );
     // Every reviewed entry is still needed.
     assert_eq!(seen_overlaps.len(), INTENDED_OVERLAPS.len());
     assert_eq!(seen_generic.len(), GENERIC_COFINDINGS.len());
     assert_eq!(seen_overrides.len(), INTENDED_OVERRIDES.len());
+}
+
+/// The rule IDs and exact secret ranges of the findings of all built-in
+/// rules on `input`, sorted.
+fn ranges(input: &[u8], decode_depth: usize) -> Vec<(String, FindingRange)> {
+    let outcome = all_rules().scan_fragment(
+        &Fragment::new(input),
+        &ScanOptions::builder()
+            .max_decode_depth(decode_depth)
+            .build(),
+    );
+    assert!(outcome.is_complete());
+    let mut found = outcome
+        .findings()
+        .iter()
+        .map(|finding| (rule_text(finding), finding.secret_range()))
+        .collect::<Vec<_>>();
+    found.sort_by_key(|(rule, range)| {
+        (
+            rule.clone(),
+            range.exact().map(|range| (range.start(), range.end())),
+        )
+    });
+    found
+}
+
+/// The byte range of the `nth` place of `needle` in `haystack`.
+fn place(haystack: &str, needle: &str, nth: usize) -> FindingRange {
+    let (start, _) = haystack.match_indices(needle).nth(nth).unwrap();
+    exact([start, start + needle.len()])
+}
+
+#[test]
+fn generic_findings_at_other_places_on_the_line_are_reported() {
+    // A synthetic hex value, built at run time. It has no stopword of
+    // `generic-api-key` and its entropy is above 3.5, also for its first 32
+    // characters.
+    let hex = ["7c3e9a1f5b0d8264", "e1b9d5f3a7c20846", "3f7b1d9e"].concat();
+    assert_eq!(hex.len(), 40);
+    let sendbird = "sendbird-access-token".to_owned();
+    let generic = "generic-api-key".to_owned();
+
+    // The same value twice on one line. `generic-api-key` also reports the
+    // first place, where the Sendbird finding covers it, so only its second
+    // finding stays.
+    let line = format!("sendbird_token = \"{hex}\" password = \"{hex}\"");
+    assert_eq!(
+        ranges(line.as_bytes(), 0),
+        [
+            (generic.clone(), place(&line, &hex, 1)),
+            (sendbird.clone(), place(&line, &hex, 0)),
+        ]
+    );
+
+    // The same in one line of JSON.
+    let json = format!("{{\"sendbird_token\":\"{hex}\",\"password\":\"{hex}\"}}");
+    assert_eq!(
+        ranges(json.as_bytes(), 0),
+        [
+            (generic.clone(), place(&json, &hex, 1)),
+            (sendbird.clone(), place(&json, &hex, 0)),
+        ]
+    );
+
+    // A generic value that is a part of the Sendbird secret.
+    let part = &hex[..32];
+    let substring = format!("sendbird_token = \"{hex}\" password = \"{part}\"");
+    let part_start = substring.rfind(part).unwrap();
+    assert_eq!(
+        ranges(substring.as_bytes(), 0),
+        [
+            (
+                generic.clone(),
+                exact([part_start, part_start + part.len()])
+            ),
+            (sendbird.clone(), place(&substring, &hex, 0)),
+        ]
+    );
+
+    // Control: on two lines, both were always reported.
+    let lines = format!("sendbird_token = \"{hex}\"\npassword = \"{hex}\"");
+    assert_eq!(
+        ranges(lines.as_bytes(), 0),
+        [
+            (generic.clone(), place(&lines, &hex, 1)),
+            (sendbird.clone(), place(&lines, &hex, 0)),
+        ]
+    );
+
+    // A generic finding in decoded text has no exact range, so the Sendbird
+    // finding in the raw text of the same line does not remove it.
+    let encoded = STANDARD.encode(format!("password = \"{hex}\""));
+    let mixed = format!("sendbird_token = \"{hex}\" {encoded}");
+    assert_eq!(
+        ranges(mixed.as_bytes(), 0),
+        [(sendbird.clone(), place(&mixed, &hex, 0))]
+    );
+    assert_eq!(
+        ranges(mixed.as_bytes(), 1),
+        [
+            (generic.clone(), FindingRange::Unavailable),
+            (sendbird.clone(), place(&mixed, &hex, 0)),
+        ]
+    );
+
+    // Two encoded values on one line: findings in decoded text have the
+    // location of their own encoded value, so a Sendbird finding in one does
+    // not remove the generic finding in the other. In the second value, the
+    // generic finding for the Sendbird token has the same location and is
+    // removed.
+    let first_blob = STANDARD.encode(format!("password = \"{hex}\""));
+    let second_blob = STANDARD.encode(format!("sendbird_token = \"{hex}\""));
+    let blobs = format!("{first_blob} {second_blob}");
+    assert_eq!(
+        ranges(blobs.as_bytes(), 1),
+        [
+            (generic, FindingRange::Unavailable),
+            (sendbird, FindingRange::Unavailable),
+        ]
+    );
 }

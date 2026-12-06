@@ -39,6 +39,15 @@ pub const MONGODB_URIS: [(&str, &str); 3] = [
     ),
 ];
 
+/// Two curl commands on one line, with the credential of each: the input,
+/// the first credential at byte 8, and the second.
+pub fn curl_commands() -> (String, String, String) {
+    let first = ["alice:", "Q7m2Z9v4", "L1c8R5s0"].concat();
+    let second = ["bob:", "N6b3X2k4", "H3k8P1w6"].concat();
+    let input = format!("curl -u {first} https://a.invalid && curl -u {second} https://b.invalid");
+    (input, first, second)
+}
+
 /// One positive case: name, owning rule, input, file path, secret, and the
 /// byte offset of the secret in the input.
 pub type Positive = (String, String, String, &'static str, String, usize);
@@ -58,6 +67,17 @@ pub fn positives() -> Vec<Positive> {
             start,
         ));
     }
+    // Two curl commands on one line: the command rule owns the first
+    // credential; `curl-auth-user` reports the second.
+    let (input, first, _) = curl_commands();
+    positives.push((
+        "rustleaks.curl-auth-user-command/two-commands".to_owned(),
+        "rustleaks.curl-auth-user-command".to_owned(),
+        input,
+        "",
+        first,
+        8,
+    ));
     for (index, (uri, password)) in MONGODB_URIS.into_iter().enumerate() {
         positives.push((
             format!("rustleaks.mongodb-password/{index}"),

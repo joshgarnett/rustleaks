@@ -2,7 +2,8 @@
 //!
 //! `default/gitleaks.toml` started from the Gitleaks default configuration.
 //! Rustleaks adds five allowlists to `generic-api-key` and one global
-//! allowlist. The first test names them. The other tests check what they do.
+//! allowlist, and narrows two line allowlists of `generic-api-key`. The
+//! first test names them. The other tests check what they do.
 //! Each case is a line that the default rules report when the added
 //! allowlists are removed, so the rule's keywords, regex and entropy check
 //! accept the value before any added allowlist applies. The expectation
@@ -121,9 +122,16 @@ fn the_default_rules_have_the_added_allowlists() {
         .iter()
         .map(|allowlist| allowlist.description.as_str())
         .collect::<Vec<_>>();
-    // The first four allowlists came with the rule; three have no
-    // description.
-    let mut expected = vec!["", "Allowlist for Generic API Keys", "", ""];
+    // The first allowlists came with the rule. Rustleaks split its line
+    // exclusions into the two described ones and narrowed them; two others
+    // have no description.
+    let mut expected = vec![
+        "",
+        "Allowlist for Generic API Keys",
+        "Options of a Docker BuildKit secret mount",
+        "Names in a JavaScript import statement",
+        "",
+    ];
     expected.extend(GENERIC_ADDITIONS);
     assert_eq!(descriptions, expected);
     let globals = shipped
@@ -609,4 +617,70 @@ fn rule_files_on_the_default_use_the_allowlists() {
     assert!(outcome.is_complete());
     assert!(outcome.findings().is_empty());
     assert!(findings(without_additions(), &line).contains(&(GENERIC.to_owned(), secret)));
+}
+
+/// The `generic-api-key` findings of the default rules on `line`.
+fn generic_secrets(line: &str) -> BTreeSet<String> {
+    findings(default_rules(), line)
+        .into_iter()
+        .filter(|(rule, _)| rule == GENERIC)
+        .map(|(_, secret)| secret)
+        .collect()
+}
+
+#[test]
+fn a_buildkit_secret_mount_hides_only_its_options() {
+    // Synthetic values, built from pieces.
+    let id = ["Q7m2Z9v4", "L1c8R5s0"].concat();
+    let token = ["H3k8P1w6", "X9d4T7n2", "B5c0"].concat();
+    let option = format!("id={id}");
+    // Without a secret mount, the same text is reported.
+    assert_eq!(
+        generic_secrets(&format!("RUN echo secret,{option} make\n")),
+        BTreeSet::from([option.clone()])
+    );
+    // The mount option is hidden.
+    assert!(generic_secrets(&format!("RUN --mount=type=secret,{option} make\n")).is_empty());
+    // An assignment on the same line is reported.
+    assert_eq!(
+        generic_secrets(&format!(
+            "RUN --mount=type=secret,{option} API_TOKEN={token} make\n"
+        )),
+        BTreeSet::from([token.clone()])
+    );
+    assert_eq!(
+        generic_secrets(&format!(
+            "RUN API_TOKEN={token} --mount=type=secret,id=npm make\n"
+        )),
+        BTreeSet::from([token])
+    );
+}
+
+#[test]
+fn an_import_statement_hides_its_names_only_when_it_is_the_whole_line() {
+    let name = ["Q7m2Z9v4", "L1c8R5s0"].concat();
+    let token = ["H3k8P1w6", "X9d4T7n2", "B5c0"].concat();
+    // Outside an import statement the name after `apiKey,` is reported.
+    assert_eq!(
+        generic_secrets(&format!("const {{ apiKey, {name} }} = config\n")),
+        BTreeSet::from([name.clone()])
+    );
+    for (index, line) in [
+        format!("import {{ apiKey, {name} }} from \"./config\"\n"),
+        format!("  import {{ apiKey, {name} }} from './config';\n"),
+        format!("x\nimport {{ apiKey, {name} }} from \"./config\";\r\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(generic_secrets(&line).is_empty(), "import line {index}");
+    }
+    // Another statement on the same line is reported, and so is the import
+    // statement before it.
+    assert_eq!(
+        generic_secrets(&format!(
+            "import {{ apiKey, {name} }} from \"./config\"; const token = \"{token}\";\n"
+        )),
+        BTreeSet::from([name, token])
+    );
 }

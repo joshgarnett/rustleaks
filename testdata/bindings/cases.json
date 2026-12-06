@@ -400,6 +400,44 @@
       "expect": {"error": "config", "findings": []}
     },
     {
+      "name": "nonfinite-entropy-is-a-config-error",
+      "engine": {"config": "configs/nonfinite-entropy.toml", "rules": null},
+      "scan": {"input": ["MARK-ABCD\n"]},
+      "expect": {"error": "config", "findings": []}
+    },
+    {
+      "name": "same-value-at-a-second-place-on-the-line",
+      "engine": {"config": null, "rules": null},
+      "scan": {
+        "input": ["sendbird_token = \"", "7c3e9a1f5b0d8264", "e1b9d5f3a7c20846", "3f7b1d9e", "\" password = \"", "7c3e9a1f5b0d8264", "e1b9d5f3a7c20846", "3f7b1d9e", "\"\n"]
+      },
+      "expect": {
+        "error": null,
+        "findings": [
+          {
+            "rule_id": "generic-api-key",
+            "secret": ["7c3e9a1f5b0d8264", "e1b9d5f3a7c20846", "3f7b1d9e"],
+            "match": ["password = \"", "7c3e9a1f5b0d8264", "e1b9d5f3a7c20846", "3f7b1d9e", "\""],
+            "start_line": 1,
+            "end_line": 1,
+            "start_column": 61,
+            "end_column": 113,
+            "secret_range": [72, 112]
+          },
+          {
+            "rule_id": "sendbird-access-token",
+            "secret": ["7c3e9a1f5b0d8264", "e1b9d5f3a7c20846", "3f7b1d9e"],
+            "match": ["sendbird_token = \"", "7c3e9a1f5b0d8264", "e1b9d5f3a7c20846", "3f7b1d9e", "\""],
+            "start_line": 1,
+            "end_line": 1,
+            "start_column": 1,
+            "end_column": 59,
+            "secret_range": [18, 58]
+          }
+        ]
+      }
+    },
+    {
       "name": "selected-builtin-rule-reports",
       "engine": {"config": null, "rules": ["aws-access-token"]},
       "scan": {"input": ["AKIA", "LALEMEL33243OLIB\n"]},

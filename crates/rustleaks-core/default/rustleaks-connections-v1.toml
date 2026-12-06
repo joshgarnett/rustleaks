@@ -248,7 +248,7 @@ keywords = ["postgres://", "postgresql://", "mysql://", "mariadb://"]
 description = "Source global and URI secret rejection predicates"
 regexTarget = "secret"
 regexes = [
-    '''(?:(?i)^true|false|null$)''',
+    '''(?:(?i)^(?:true|false|null)$)''',
     '''(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\*+|\.+)$)''',
     '''(?:^\$(?:[0-9]+|{[0-9]+})$)''',
     '''(?:^\$(?:[A-Z_]+|[a-z_]+)$)''',
@@ -335,7 +335,7 @@ skipReport = true
 [[rules.allowlists]]
 description = "Pinned source global secret predicates"
 regexTarget = "secret"
-regexes = ["(?:(?i)^true|false|null$)", "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)", "(?:^\\$(?:\\d+|{\\d+})$)", "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)", "(?:^\\${(?:[A-Z_]+|[a-z_]+)}$)", "(?:^\\{\\{[ \\t]*[\\w ().|]+[ \\t]*}}$)", "(?:^\\$\\{\\{[ \\t]*(?:(?:env|github|secrets|vars)(?:\\.[A-Za-z]\\w+)+[\\w \"'&./=|]*)[ \\t]*}}$)", "(?:^%(?:[A-Z_]+|[a-z_]+)%$)", "(?:^%[+\\-# 0]?[bcdeEfFgGoOpqstTUvxX]$)", "(?:^\\{\\d{0,2}}$)", "(?:^@(?:[A-Z_]+|[a-z_]+)@$)", "(?:^/Users/(?i)[a-z0-9]+/[\\w .-/]+$)", "(?:^/(?:bin|etc|home|opt|tmp|usr|var)/[\\w ./-]+$)"]
+regexes = ["(?:(?i)^(?:true|false|null)$)", "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)", "(?:^\\$(?:\\d+|{\\d+})$)", "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)", "(?:^\\${(?:[A-Z_]+|[a-z_]+)}$)", "(?:^\\{\\{[ \\t]*[\\w ().|]+[ \\t]*}}$)", "(?:^\\$\\{\\{[ \\t]*(?:(?:env|github|secrets|vars)(?:\\.[A-Za-z]\\w+)+[\\w \"'&./=|]*)[ \\t]*}}$)", "(?:^%(?:[A-Z_]+|[a-z_]+)%$)", "(?:^%[+\\-# 0]?[bcdeEfFgGoOpqstTUvxX]$)", "(?:^\\{\\d{0,2}}$)", "(?:^@(?:[A-Z_]+|[a-z_]+)@$)", "(?:^/Users/(?i)[a-z0-9]+/[\\w .-/]+$)", "(?:^/(?:bin|etc|home|opt|tmp|usr|var)/[\\w ./-]+$)"]
 stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c"]
 [[rules.allowlists]]
 description = "Pinned source path prefilter"
@@ -354,7 +354,7 @@ keywords = ["redis://", "rediss://", "amqp://", "amqps://", "ldap://", "ldaps://
 [[rules.allowlists]]
 description = "Pinned source global secret predicates"
 regexTarget = "secret"
-regexes = ["(?:(?i)^true|false|null$)", "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)", "(?:^\\$(?:\\d+|{\\d+})$)", "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)", "(?:^\\${(?:[A-Z_]+|[a-z_]+)}$)", "(?:^\\{\\{[ \\t]*[\\w ().|]+[ \\t]*}}$)", "(?:^\\$\\{\\{[ \\t]*(?:(?:env|github|secrets|vars)(?:\\.[A-Za-z]\\w+)+[\\w \"'&./=|]*)[ \\t]*}}$)", "(?:^%(?:[A-Z_]+|[a-z_]+)%$)", "(?:^%[+\\-# 0]?[bcdeEfFgGoOpqstTUvxX]$)", "(?:^\\{\\d{0,2}}$)", "(?:^@(?:[A-Z_]+|[a-z_]+)@$)", "(?:^/Users/(?i)[a-z0-9]+/[\\w .-/]+$)", "(?:^/(?:bin|etc|home|opt|tmp|usr|var)/[\\w ./-]+$)"]
+regexes = ["(?:(?i)^(?:true|false|null)$)", "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)", "(?:^\\$(?:\\d+|{\\d+})$)", "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)", "(?:^\\${(?:[A-Z_]+|[a-z_]+)}$)", "(?:^\\{\\{[ \\t]*[\\w ().|]+[ \\t]*}}$)", "(?:^\\$\\{\\{[ \\t]*(?:(?:env|github|secrets|vars)(?:\\.[A-Za-z]\\w+)+[\\w \"'&./=|]*)[ \\t]*}}$)", "(?:^%(?:[A-Z_]+|[a-z_]+)%$)", "(?:^%[+\\-# 0]?[bcdeEfFgGoOpqstTUvxX]$)", "(?:^\\{\\d{0,2}}$)", "(?:^@(?:[A-Z_]+|[a-z_]+)@$)", "(?:^/Users/(?i)[a-z0-9]+/[\\w .-/]+$)", "(?:^/(?:bin|etc|home|opt|tmp|usr|var)/[\\w ./-]+$)"]
 stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c"]
 [[rules.allowlists]]
 description = "Pinned source path prefilter"
@@ -426,10 +426,6 @@ stopwords = ["${", "$(", "#{", "{{", "$env:", "redacted", "masked", "filtered", 
 description = "Instructional placeholders and interpolated or masked values"
 regexTarget = "secret"
 regexes = ["(?:(?i)^(?:[a-z0-9]+[_.-])?(?:your[_.-]?(?:password|passwd|pwd)|(?:password|passwd|pwd)[_.-]goes[_.-]?here|replace[_.-]?me|insert[_.-].*[_.-]here|placeholder)$)", "(?:^\\*+$)", "(?:^\\.+$)", "(?:(?i)^x{4,}$)", "(?:^•+$)", "(?:(?i)^\\[?(?:redacted|masked|filtered)\\]?$)", "(?:^\\$\\{.*}$)", "(?:^\\$\\([^\\r\\n]+\\)$)", "(?:^#\\{[^}\\r\\n]+}$)", "(?:^\\{\\{[ \\t]*.+[ \\t]*}}$)", "(?:^%\\{[^}]+}$)", "(?:^\\$[A-Za-z_][A-Za-z0-9_]*$)", "(?:(?i)^\\$env:[A-Za-z_][A-Za-z0-9_]*$)", "(?:^%[A-Za-z_][A-Za-z0-9_]*%$)", "(?:^<[^>]+>$)", "(?:^\\[[A-Za-z_][A-Za-z0-9_.-]*]$)", "(?:^\\{[^}]+}$)", "(?:(?:\\$\\{|#\\{|\\{\\{|%\\{))"]
-[[rules.allowlists]]
-description = "A password between two host properties belongs to the host-first rules"
-regexTarget = "line"
-regexes = ["(?i)(?:(?:^|[^a-z0-9_])(?:server|host|data[\\t ]+source|dsn)[\\t ]*=|jdbc:sqlserver://)[^;\"'\\r\\n{}]*;[^\"'\\r\\n{}]*(?:password|pwd)[\\t ]*=[\\t ]*(?:\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|\\{[^\\r\\n]*?\\}|[^\"'{}\\r\\n;]*)[\\t ]*;[^\"'\\r\\n{}]*(?:server|host|data[\\t ]+source|dsn)[\\t ]*=[^\\r\\n]*\\r?$"]
 
 [[rules]]
 id = "rustleaks.connection-string.password.jdbc-oracle"
@@ -444,7 +440,7 @@ stopwords = ["${", "$(", "#{", "{{", "$env:", "redacted", "masked", "filtered", 
 [[rules.allowlists]]
 description = "Database URI secret rejection predicates"
 regexTarget = "secret"
-regexes = ["(?:(?i)^true|false|null$)", "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)", "(?:^\\$(?:[0-9]+|{[0-9]+})$)", "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)", "(?:^\\${(?:[A-Z_]+|[a-z_]+)}$)", "(?:^\\{\\{[ \\t]*[A-Za-z0-9_ ().|]+[ \\t]*}}$)", "(?:^\\$\\{\\{[ \\t]*(?:(?:env|github|secrets|vars)(?:\\.[A-Za-z][A-Za-z0-9_]+)+[A-Za-z0-9_ \"'&./=|]*)[ \\t]*}}$)", "(?:^%(?:[A-Z_]+|[a-z_]+)%$)", "(?:^%[+\\-# 0]?[bcdeEfFgGoOpqstTUvxX]$)", "(?:^\\{[0-9]{0,2}}$)", "(?:^@(?:[A-Z_]+|[a-z_]+)@$)", "(?:^/Users/(?i)[a-z0-9]+/[A-Za-z0-9_ .-/]+$)", "(?:^/(?:bin|etc|home|opt|tmp|usr|var)/[A-Za-z0-9_ ./-]+$)", "(?:(?i)^(?:[a-z0-9]+[_.-])?(?:your[_.-]?(?:password|passwd|pwd)|(?:password|passwd|pwd)[_.-]goes[_.-]?here|replace[_.-]?me|insert[_.-].*[_.-]here|placeholder)$)", "(?:^\\*+$)", "(?:^\\.+$)", "(?:(?i)^x{4,}$)", "(?:^•+$)", "(?:(?i)^\\[?(?:redacted|masked|filtered)\\]?$)", "(?:^\\$\\{.*}$)", "(?:^\\$\\([^\\r\\n]+\\)$)", "(?:^#\\{[^}\\r\\n]+}$)", "(?:^\\{\\{[ \\t]*.+[ \\t]*}}$)", "(?:^%\\{[^}]+}$)", "(?:^\\$[A-Za-z_][A-Za-z0-9_]*$)", "(?:(?i)^\\$env:[A-Za-z_][A-Za-z0-9_]*$)", "(?:^%[A-Za-z_][A-Za-z0-9_]*%$)", "(?:^<[^>]+>$)", "(?:^\\[[A-Za-z_][A-Za-z0-9_.-]*]$)", "(?:^\\{[^}]+}$)", "(?:(?:\\$\\{|#\\{|\\{\\{|%\\{))"]
+regexes = ["(?:(?i)^(?:true|false|null)$)", "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)", "(?:^\\$(?:[0-9]+|{[0-9]+})$)", "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)", "(?:^\\${(?:[A-Z_]+|[a-z_]+)}$)", "(?:^\\{\\{[ \\t]*[A-Za-z0-9_ ().|]+[ \\t]*}}$)", "(?:^\\$\\{\\{[ \\t]*(?:(?:env|github|secrets|vars)(?:\\.[A-Za-z][A-Za-z0-9_]+)+[A-Za-z0-9_ \"'&./=|]*)[ \\t]*}}$)", "(?:^%(?:[A-Z_]+|[a-z_]+)%$)", "(?:^%[+\\-# 0]?[bcdeEfFgGoOpqstTUvxX]$)", "(?:^\\{[0-9]{0,2}}$)", "(?:^@(?:[A-Z_]+|[a-z_]+)@$)", "(?:^/Users/(?i)[a-z0-9]+/[A-Za-z0-9_ .-/]+$)", "(?:^/(?:bin|etc|home|opt|tmp|usr|var)/[A-Za-z0-9_ ./-]+$)", "(?:(?i)^(?:[a-z0-9]+[_.-])?(?:your[_.-]?(?:password|passwd|pwd)|(?:password|passwd|pwd)[_.-]goes[_.-]?here|replace[_.-]?me|insert[_.-].*[_.-]here|placeholder)$)", "(?:^\\*+$)", "(?:^\\.+$)", "(?:(?i)^x{4,}$)", "(?:^•+$)", "(?:(?i)^\\[?(?:redacted|masked|filtered)\\]?$)", "(?:^\\$\\{.*}$)", "(?:^\\$\\([^\\r\\n]+\\)$)", "(?:^#\\{[^}\\r\\n]+}$)", "(?:^\\{\\{[ \\t]*.+[ \\t]*}}$)", "(?:^%\\{[^}]+}$)", "(?:^\\$[A-Za-z_][A-Za-z0-9_]*$)", "(?:(?i)^\\$env:[A-Za-z_][A-Za-z0-9_]*$)", "(?:^%[A-Za-z_][A-Za-z0-9_]*%$)", "(?:^<[^>]+>$)", "(?:^\\[[A-Za-z_][A-Za-z0-9_.-]*]$)", "(?:^\\{[^}]+}$)", "(?:(?:\\$\\{|#\\{|\\{\\{|%\\{))"]
 stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c"]
 [[rules.allowlists]]
 description = "Example tuples and example hosts"
@@ -475,7 +471,7 @@ keywords = ["mssql://", "sqlserver://", "oracle://", "clickhouse://", "cockroach
 [[rules.allowlists]]
 description = "Source global and URI secret rejection predicates"
 regexTarget = "secret"
-regexes = ["(?:(?i)^true|false|null$)", "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)", "(?:^\\$(?:[0-9]+|{[0-9]+})$)", "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)", "(?:^\\${(?:[A-Z_]+|[a-z_]+)}$)", "(?:^\\{\\{[ \\t]*[A-Za-z0-9_ ().|]+[ \\t]*}}$)", "(?:^\\$\\{\\{[ \\t]*(?:(?:env|github|secrets|vars)(?:\\.[A-Za-z][A-Za-z0-9_]+)+[A-Za-z0-9_ \"'&./=|]*)[ \\t]*}}$)", "(?:^%(?:[A-Z_]+|[a-z_]+)%$)", "(?:^%[+\\-# 0]?[bcdeEfFgGoOpqstTUvxX]$)", "(?:^\\{[0-9]{0,2}}$)", "(?:^@(?:[A-Z_]+|[a-z_]+)@$)", "(?:^/Users/(?i)[a-z0-9]+/[A-Za-z0-9_ .-/]+$)", "(?:^/(?:bin|etc|home|opt|tmp|usr|var)/[A-Za-z0-9_ ./-]+$)", "(?:(?i)^(?:[a-z0-9]+[_.-])?(?:your[_.-]?(?:password|passwd|pwd)|(?:password|passwd|pwd)[_.-]goes[_.-]?here|replace[_.-]?me|insert[_.-].*[_.-]here|placeholder)$)", "(?:^\\*+$)", "(?:^\\.+$)", "(?:(?i)^x{4,}$)", "(?:^•+$)", "(?:(?i)^\\[?(?:redacted|masked|filtered)\\]?$)", "(?:^\\$\\{.*}$)", "(?:^\\$\\([^\\r\\n]+\\)$)", "(?:^#\\{[^}\\r\\n]+}$)", "(?:^\\{\\{[ \\t]*.+[ \\t]*}}$)", "(?:^%\\{[^}]+}$)", "(?:^\\$[A-Za-z_][A-Za-z0-9_]*$)", "(?:(?i)^\\$env:[A-Za-z_][A-Za-z0-9_]*$)", "(?:^%[A-Za-z_][A-Za-z0-9_]*%$)", "(?:^<[^>]+>$)", "(?:^\\[[A-Za-z_][A-Za-z0-9_.-]*]$)", "(?:^\\{[^}]+}$)", "(?:(?:\\$\\{|#\\{|\\{\\{|%\\{))"]
+regexes = ["(?:(?i)^(?:true|false|null)$)", "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)", "(?:^\\$(?:[0-9]+|{[0-9]+})$)", "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)", "(?:^\\${(?:[A-Z_]+|[a-z_]+)}$)", "(?:^\\{\\{[ \\t]*[A-Za-z0-9_ ().|]+[ \\t]*}}$)", "(?:^\\$\\{\\{[ \\t]*(?:(?:env|github|secrets|vars)(?:\\.[A-Za-z][A-Za-z0-9_]+)+[A-Za-z0-9_ \"'&./=|]*)[ \\t]*}}$)", "(?:^%(?:[A-Z_]+|[a-z_]+)%$)", "(?:^%[+\\-# 0]?[bcdeEfFgGoOpqstTUvxX]$)", "(?:^\\{[0-9]{0,2}}$)", "(?:^@(?:[A-Z_]+|[a-z_]+)@$)", "(?:^/Users/(?i)[a-z0-9]+/[A-Za-z0-9_ .-/]+$)", "(?:^/(?:bin|etc|home|opt|tmp|usr|var)/[A-Za-z0-9_ ./-]+$)", "(?:(?i)^(?:[a-z0-9]+[_.-])?(?:your[_.-]?(?:password|passwd|pwd)|(?:password|passwd|pwd)[_.-]goes[_.-]?here|replace[_.-]?me|insert[_.-].*[_.-]here|placeholder)$)", "(?:^\\*+$)", "(?:^\\.+$)", "(?:(?i)^x{4,}$)", "(?:^•+$)", "(?:(?i)^\\[?(?:redacted|masked|filtered)\\]?$)", "(?:^\\$\\{.*}$)", "(?:^\\$\\([^\\r\\n]+\\)$)", "(?:^#\\{[^}\\r\\n]+}$)", "(?:^\\{\\{[ \\t]*.+[ \\t]*}}$)", "(?:^%\\{[^}]+}$)", "(?:^\\$[A-Za-z_][A-Za-z0-9_]*$)", "(?:(?i)^\\$env:[A-Za-z_][A-Za-z0-9_]*$)", "(?:^%[A-Za-z_][A-Za-z0-9_]*%$)", "(?:^<[^>]+>$)", "(?:^\\[[A-Za-z_][A-Za-z0-9_.-]*]$)", "(?:^\\{[^}]+}$)", "(?:(?:\\$\\{|#\\{|\\{\\{|%\\{))"]
 stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c"]
 [[rules.allowlists]]
 description = "Source synthetic URI and ignored-host rejection predicates"
@@ -491,7 +487,7 @@ keywords = ["nats://", "mqtt://", "mqtts://", "memcached://", "memcache://"]
 [[rules.allowlists]]
 description = "Pinned source global secret predicates"
 regexTarget = "secret"
-regexes = ["(?:(?i)^true|false|null$)", "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)", "(?:^\\$(?:\\d+|{\\d+})$)", "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)", "(?:^\\${(?:[A-Z_]+|[a-z_]+)}$)", "(?:^\\{\\{[ \\t]*[\\w ().|]+[ \\t]*}}$)", "(?:^\\$\\{\\{[ \\t]*(?:(?:env|github|secrets|vars)(?:\\.[A-Za-z]\\w+)+[\\w \"'&./=|]*)[ \\t]*}}$)", "(?:^%(?:[A-Z_]+|[a-z_]+)%$)", "(?:^%[+\\-# 0]?[bcdeEfFgGoOpqstTUvxX]$)", "(?:^\\{\\d{0,2}}$)", "(?:^@(?:[A-Z_]+|[a-z_]+)@$)", "(?:^/Users/(?i)[a-z0-9]+/[\\w .-/]+$)", "(?:^/(?:bin|etc|home|opt|tmp|usr|var)/[\\w ./-]+$)"]
+regexes = ["(?:(?i)^(?:true|false|null)$)", "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)", "(?:^\\$(?:\\d+|{\\d+})$)", "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)", "(?:^\\${(?:[A-Z_]+|[a-z_]+)}$)", "(?:^\\{\\{[ \\t]*[\\w ().|]+[ \\t]*}}$)", "(?:^\\$\\{\\{[ \\t]*(?:(?:env|github|secrets|vars)(?:\\.[A-Za-z]\\w+)+[\\w \"'&./=|]*)[ \\t]*}}$)", "(?:^%(?:[A-Z_]+|[a-z_]+)%$)", "(?:^%[+\\-# 0]?[bcdeEfFgGoOpqstTUvxX]$)", "(?:^\\{\\d{0,2}}$)", "(?:^@(?:[A-Z_]+|[a-z_]+)@$)", "(?:^/Users/(?i)[a-z0-9]+/[\\w .-/]+$)", "(?:^/(?:bin|etc|home|opt|tmp|usr|var)/[\\w ./-]+$)"]
 stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c"]
 [[rules.allowlists]]
 description = "Pinned source path prefilter"
@@ -527,3 +523,23 @@ regexes = ["(?:(?i)^[a-z][a-z0-9+.-]*://[^@\\s]+@(?:(?:[a-z0-9_-]+\\.)*example(?
 description = "Original URI mechanically non-literal password rejection"
 regexTarget = "secret"
 regexes = ["(?:^\\*+$)", "(?:^\\.+$)", "(?:(?i)^x{4,}$)", "(?:^•+$)", "(?:(?i)^\\[?(?:redacted|masked|filtered)\\]?$)", "(?:^\\$\\{.*}$)", "(?:^\\$\\([^\\r\\n]+\\)$)", "(?:^#\\{[^}\\r\\n]+}$)", "(?:^\\{\\{[ \\t]*.+[ \\t]*}}$)", "(?:^%\\{[^}]+}$)", "(?:^\\$[A-Za-z_][A-Za-z0-9_]*$)", "(?:(?i)^\\$env:[A-Za-z_][A-Za-z0-9_]*$)", "(?:^%[A-Za-z_][A-Za-z0-9_]*%$)", "(?:^<[^>]+>$)", "(?:^\\[[A-Za-z_][A-Za-z0-9_.-]*]$)", "(?:^\\{[^}]+}$)", "(?:(?:\\$\\{|#\\{|\\{\\{|%\\{))"]
+
+[[overlaps]]
+description = "A password between two host properties; the host-first rule names it"
+keep = "rustleaks.connection-string.password.double-quoted"
+drop = "rustleaks.connection-string.password.password-first"
+
+[[overlaps]]
+description = "A password between two host properties; the host-first rule names it"
+keep = "rustleaks.connection-string.password.single-quoted"
+drop = "rustleaks.connection-string.password.password-first"
+
+[[overlaps]]
+description = "A password between two host properties; the host-first rule names it"
+keep = "rustleaks.connection-string.password.odbc-braced"
+drop = "rustleaks.connection-string.password.password-first"
+
+[[overlaps]]
+description = "A password between two host properties; the host-first rule names it"
+keep = "rustleaks.connection-string.password.unquoted"
+drop = "rustleaks.connection-string.password.password-first"

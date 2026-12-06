@@ -382,23 +382,17 @@ fn builtin() -> &'static Engine {
     })
 }
 
-/// The built-in rules with the provider rule file's `[[overlaps]]` removed.
+/// The built-in rules with the `[[overlaps]]` of every rule file removed.
 fn without_overlaps() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        let mut providers: toml::Value = toml::from_str(PROVIDER_RULES_V1).unwrap();
-        assert!(
-            providers
-                .as_table_mut()
-                .unwrap()
-                .remove("overlaps")
-                .is_some()
-        );
-        rule_file_engine(&[
-            EXTRA_RULES_V1,
-            &toml::to_string(&providers).unwrap(),
-            CONNECTION_RULES_V1,
-        ])
+        let [extra, providers, connections] =
+            [EXTRA_RULES_V1, PROVIDER_RULES_V1, CONNECTION_RULES_V1].map(|text| {
+                let mut file: toml::Value = toml::from_str(text).unwrap();
+                assert!(file.as_table_mut().unwrap().remove("overlaps").is_some());
+                toml::to_string(&file).unwrap()
+            });
+        rule_file_engine(&[&extra, &providers, &connections])
     })
 }
 
@@ -422,15 +416,19 @@ fn sorted(rules: &[&str]) -> Vec<String> {
 
 /// Checks that the built-in rules report `secret` at its first place in
 /// `input` only from `kept`, and that without the reviewed overlaps
-/// `dropped` also reports it there.
+/// `dropped` also reports it there. Messages name rules, not input bytes.
 fn assert_replaced(input: &str, secret: &str, kept: &[&str], dropped: &str) {
-    assert_eq!(rules_at(builtin(), input, secret), sorted(kept), "{input}");
+    assert_eq!(
+        rules_at(builtin(), input, secret),
+        sorted(kept),
+        "kept {kept:?} over {dropped}"
+    );
     let mut both = kept.to_vec();
     both.push(dropped);
     assert_eq!(
         rules_at(without_overlaps(), input, secret),
         sorted(&both),
-        "{input}"
+        "without overlaps: {kept:?} and {dropped}"
     );
 }
 
@@ -438,7 +436,7 @@ fn assert_replaced(input: &str, secret: &str, kept: &[&str], dropped: &str) {
 /// `input` only from `rule`, with or without the reviewed overlaps.
 fn assert_alone(input: &str, secret: &str, rule: &str) {
     for engine in [builtin(), without_overlaps()] {
-        assert_eq!(rules_at(engine, input, secret), [rule], "{input}");
+        assert_eq!(rules_at(engine, input, secret), [rule], "only {rule}");
     }
 }
 
@@ -634,4 +632,54 @@ fn the_provider_rule_keeps_its_finding_over_a_broader_pattern() {
         "jwt",
     );
     assert_alone(&format!("OTHER_TOKEN={monday}\n"), &monday, "jwt");
+}
+
+#[test]
+fn the_host_first_rule_keeps_a_password_between_two_hosts() {
+    let rule = |suffix: &str| format!("rustleaks.connection-string.password.{suffix}");
+    let first_property_rule = rule("password-first");
+    let password = ["Winter", "2026"].concat();
+    for (form, before, after) in [
+        ("unquoted", "", ""),
+        ("double-quoted", "\"", "\""),
+        ("single-quoted", "'", "'"),
+        ("odbc-braced", "{", "}"),
+    ] {
+        assert_replaced(
+            &format!("Server=a;Pwd={before}{password}{after};Host=b;"),
+            &password,
+            &[rule(form).as_str()],
+            &first_property_rule,
+        );
+    }
+    // Without a host property before it, only the password-first rule
+    // reports the password, and each password on the line has a finding.
+    let other = ["Summer", "2027"].concat();
+    // One-letter names, so that the source line holds no braced value that
+    // a connection rule accepts.
+    let (a, b) = (&password, &other);
+    let line = format!("Pwd={a};Server=db1; Pwd={b};Server=db2;");
+    assert_alone(&line, &password, &first_property_rule);
+    assert_replaced(
+        &line,
+        &other,
+        &[rule("unquoted").as_str()],
+        &first_property_rule,
+    );
+}
+
+#[test]
+fn the_gitleaks_curl_rule_keeps_the_same_credential() {
+    let gitleaks = "curl-auth-user";
+    let command = "rustleaks.curl-auth-user-command";
+    let first = ["alice:", "Q7m2Z9v4", "L1c8R5s0"].concat();
+    let second = ["bob:", "N6b3X2k4", "H3k8P1w6"].concat();
+    // One command: both rules report the credential at the same bytes.
+    let one = format!("curl -u {first} https://a.invalid\n");
+    assert_replaced(&one, &first, &[gitleaks], command);
+    // Two commands on one line: the Gitleaks-based rule reports only the
+    // later credential, so the earlier one keeps the command rule's finding.
+    let two = format!("curl -u {first} https://a.invalid && curl -u {second} https://b.invalid\n");
+    assert_alone(&two, &first, command);
+    assert_replaced(&two, &second, &[gitleaks], command);
 }

@@ -1,6 +1,7 @@
 //! Default rule cases that the recorded generator samples do not cover: the
-//! two Dropbox rules without samples, and every positive sample
-//! after one or two layers of encoding.
+//! two Dropbox rules without samples, every positive sample after one or two
+//! layers of encoding, and the rules that Rustleaks changed so that each
+//! secret has a finding with its exact range.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
@@ -583,4 +584,261 @@ fn private_key_placeholders_follow_the_body_length_rule() {
     // Without the END armor nothing matches, however long the body is.
     let open = format!("{}\n{}\n", armor("BEGIN", "PRIVATE KEY"), key_body(8, "\n"));
     assert_private_keys("no end", &open, &[]);
+}
+
+// Rules that Rustleaks changed so that each secret has a finding with its
+// exact range. Each expected finding is (secret, secret start, match start,
+// match end) on line 0 of the input.
+
+type Spans = (String, usize, usize, usize);
+
+fn spans(rule: &str, input: &str) -> Vec<Spans> {
+    scan(&single_rule(rule), input.as_bytes(), 0)
+        .iter()
+        .map(|finding| {
+            assert_eq!(finding.rule_id().as_bytes(), rule.as_bytes());
+            let secret = finding.secret_range().exact().unwrap();
+            let matched = finding.match_range().exact().unwrap();
+            assert_eq!(
+                finding.match_text().as_bytes(),
+                &input.as_bytes()[matched.as_range()]
+            );
+            assert_eq!(
+                finding.secret().as_bytes(),
+                &input.as_bytes()[secret.as_range()]
+            );
+            let location = finding.location();
+            if location.start_line() == 0 {
+                assert_eq!(
+                    location,
+                    Location::new(0, 0, matched.start() + 1, matched.end()).unwrap()
+                );
+            }
+            (
+                finding.secret().to_string_lossy().into_owned(),
+                secret.start(),
+                matched.start(),
+                matched.end(),
+            )
+        })
+        .collect()
+}
+
+/// The expected spans of `secret` at its `nth` place in `input`, with the
+/// match from `match_start` to `match_end`.
+fn at(input: &str, secret: &str, nth: usize, match_start: usize, match_end: usize) -> Spans {
+    let (start, _) = input.match_indices(secret).nth(nth).unwrap();
+    (secret.to_owned(), start, match_start, match_end)
+}
+
+/// Shannon entropy of ASCII text as a finding reports it: symbol counts
+/// over the length, in binary64, then converted to binary32.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "short test inputs; findings report binary32"
+)]
+fn reported_entropy(text: &str) -> f32 {
+    let mut counts = BTreeMap::<u8, usize>::new();
+    for byte in text.bytes() {
+        *counts.entry(byte).or_default() += 1;
+    }
+    let length = text.len() as f64;
+    counts
+        .into_values()
+        .map(|count| {
+            let frequency = count as f64 / length;
+            -frequency * frequency.log2()
+        })
+        .sum::<f64>() as f32
+}
+
+/// Checks the secret, match and entropy of the one finding of `rule` on
+/// `input`. A baseline compares these fields, so a baseline made before
+/// the secret became the whole match does not cover the finding.
+fn assert_whole_match_finding(rule: &str, input: &str, value: &str) {
+    let findings = scan(&single_rule(rule), input.as_bytes(), 0);
+    assert_eq!(findings.len(), 1, "{rule}");
+    let finding = &findings[0];
+    assert_eq!(finding.secret().as_bytes(), value.as_bytes(), "{rule}");
+    assert_eq!(finding.match_text().as_bytes(), value.as_bytes(), "{rule}");
+    assert_eq!(
+        finding.entropy().to_bits(),
+        reported_entropy(value).to_bits(),
+        "{rule}"
+    );
+}
+
+#[test]
+fn microsoft_teams_webhook_reports_the_whole_url() {
+    const RULE: &str = "microsoft-teams-webhook";
+    let id = |seed: &str| [8, 4, 4, 4, 12].map(|length| body(seed, length)).join("-");
+    let url = [
+        "https://acme.webhook.office.com/webhookb2/",
+        &id("q7m2z9v4l1c8"),
+        "@",
+        &id("r5s0n6b3x2k4"),
+        "/IncomingWebhook/",
+        &body("h3k8p1w6x9d4t7n2", 32),
+        "/",
+        &id("b5c0q7m2z9v4"),
+    ]
+    .concat();
+    let input = format!("url: {url}\n");
+    assert_eq!(spans(RULE, &input), [at(&input, &url, 0, 5, 5 + url.len())]);
+    assert_whole_match_finding(RULE, &input, &url);
+    // Two groups of four in the first ID instead of three.
+    let short = url.replacen("-q7m2-", "-", 1);
+    assert_ne!(short, url);
+    assert!(spans(RULE, &format!("url: {short}\n")).is_empty());
+}
+
+#[test]
+fn jwt_base64_reports_the_token_up_to_its_first_line_break() {
+    const RULE: &str = "jwt-base64";
+    // `ZXlK` and an encoded `alg` header key, then 40 or more body bytes.
+    let token = format!("ZXlKaGJHY2lPaU{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 48));
+    let input = format!("token: {token}\n");
+    assert_eq!(
+        spans(RULE, &input),
+        [at(&input, &token, 0, 7, 7 + token.len())]
+    );
+    assert_whole_match_finding(RULE, &input, &token);
+    // The rule has no entropy check, so a placeholder body of one repeated
+    // byte is reported, as before.
+    let placeholder = format!("ZXlKaGJHY2lPaU{}", "A".repeat(48));
+    let input = format!("token: {placeholder}\n");
+    assert_eq!(
+        spans(RULE, &input),
+        [at(&input, &placeholder, 0, 7, 7 + placeholder.len())]
+    );
+    // 39 body bytes are too few, and an unknown header key does not match.
+    // A line break is a body byte, so the quotes end these tokens.
+    let short = &token[..token.len() - 9];
+    assert!(spans(RULE, &format!("token: \"{short}\"\n")).is_empty());
+    let unknown = token.replacen("aGJHY2lPaU", "zzzzzzzzzz", 1);
+    assert!(spans(RULE, &format!("token: \"{unknown}\"\n")).is_empty());
+}
+
+/// The secret and match ranges of the one `jwt-base64` finding on `input`.
+fn jwt_ranges(input: &str) -> (FindingRange, FindingRange) {
+    let findings = scan(&single_rule("jwt-base64"), input.as_bytes(), 0);
+    assert_eq!(findings.len(), 1);
+    (findings[0].secret_range(), findings[0].match_range())
+}
+
+#[test]
+fn jwt_base64_does_not_read_the_lines_after_the_token() {
+    let token = format!("ZXlKaGJHY2lPaU{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 48));
+    let start = "SESSION=".len();
+    let end = start + token.len();
+    // The body allows line breaks, so the match runs into the next line up
+    // to the `=` there, as in Gitleaks. The secret stops at the line break.
+    let input = format!("SESSION={token}\nDATABASE_HOST=db.internal\n");
+    let line_end = input.find("db.internal").unwrap();
+    assert_eq!(
+        jwt_ranges(&input),
+        (exact(start, end), exact(start, line_end))
+    );
+    // Text after the token does not reach the rule's stopwords or secret
+    // allowlists: a stopword in the next line does not hide the token.
+    let config = ConfigLoader::new()
+        .load_toml(
+            "[extend]\nuseDefault = true\n[[rules]]\nid = 'jwt-base64'\n\
+             [[rules.allowlists]]\nstopwords = ['test']\n",
+        )
+        .unwrap();
+    let extended = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
+        .build()
+        .unwrap();
+    let flag = format!("SESSION={token}\nTEST_MODE=false\n");
+    let found = scan(&extended, flag.as_bytes(), 0);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].secret_range(), exact(start, end));
+    // Lines of filler after the token are part of the match only.
+    let filler = format!(
+        "SESSION={token}\n{}\n{}\n{}\n",
+        "-".repeat(40),
+        "_".repeat(40),
+        "/".repeat(40)
+    );
+    assert_eq!(jwt_ranges(&filler).0, exact(start, end));
+    // A token wrapped after 40 or more body bytes: the secret is the first
+    // line, and the match covers the wrapped lines.
+    let (first, rest) = token.split_at(60);
+    let wrapped = format!("SESSION={first}\n{rest}\n");
+    assert_eq!(
+        jwt_ranges(&wrapped),
+        (
+            exact(start, start + first.len()),
+            exact(start, wrapped.len() - 1)
+        )
+    );
+    // A token wrapped before 40 body bytes has no first-line secret, so the
+    // secret is the whole match.
+    let (head, tail) = token.split_at(30);
+    let early = format!("SESSION={head}\n{tail}\n");
+    assert_eq!(
+        jwt_ranges(&early),
+        (exact(start, early.len() - 1), exact(start, early.len() - 1))
+    );
+}
+
+#[test]
+fn azure_ad_client_secrets_next_to_each_other_each_have_a_finding() {
+    const RULE: &str = "azure-ad-client-secret";
+    let secret = |head: &str| format!("{head}8Q~{}", body("Q7m2Z9v4L1c8R5s0N6b3X-_.~", 34));
+    let [one, two, three] = ["abc", "Def", "g_h"].map(secret);
+    // Secrets that start with `~` or `.` after a consumed delimiter.
+    let [tilde_two, dot_three] = ["~bc", ".de"].map(secret);
+    for list in [[&one, &two, &three], [&one, &tilde_two, &dot_three]] {
+        for separator in [" ", "\n", ",", "\r\n"] {
+            let input = format!("{}{separator}{}{separator}{}\n", list[0], list[1], list[2]);
+            // Secret start and length; `spans` checks that each secret is
+            // the input bytes at its range.
+            let ranges = spans(RULE, &input)
+                .iter()
+                .map(|(secret, start, _, _)| (*start, secret.len()))
+                .collect::<Vec<_>>();
+            let expected = list.map(|secret| (input.find(secret.as_str()).unwrap(), secret.len()));
+            assert_eq!(ranges, expected, "separator {separator:?}");
+        }
+    }
+    // `;` before the secret, and a secret that starts with `~` or `.` at the
+    // start of a line.
+    let input = format!("key;{two}\n");
+    assert_eq!(spans(RULE, &input), [at(&input, &two, 0, 3, 4 + two.len())]);
+    let tilde = secret("~ab");
+    let input = format!("{one}\n{tilde}\n");
+    let found = spans(RULE, &input);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[1].0, tilde);
+    // Near misses: inside a longer word, and with one body byte too many.
+    assert!(spans(RULE, &format!("x{one}\n")).is_empty());
+    assert!(spans(RULE, &format!("{one}Q2Z9\n")).is_empty());
+}
+
+#[test]
+fn sidekiq_sensitive_url_ends_at_any_byte_outside_a_host_name() {
+    const RULE: &str = "sidekiq-sensitive-url";
+    let credentials = ["c0ffee12", ":", "5eed4bad"].concat();
+    let url = format!("https://{credentials}@gems.contribsys.com");
+    for tail in ["\n", "", "/", "\"", " ", ")"] {
+        let input = format!("source {url}{tail}");
+        // The match takes one byte after the host, except a final line
+        // break, which is trimmed, and the end of the input.
+        let consumed = usize::from(!matches!(tail, "\n" | ""));
+        assert_eq!(
+            spans(RULE, &input),
+            [at(&input, &credentials, 0, 7, 7 + url.len() + consumed)],
+            "{tail:?}"
+        );
+    }
+    // Near misses: the host name goes on.
+    for tail in ["pany\n", ".evil\n", "-x\n", "_x\n"] {
+        assert!(
+            spans(RULE, &format!("source {url}{tail}")).is_empty(),
+            "{tail:?}"
+        );
+    }
 }

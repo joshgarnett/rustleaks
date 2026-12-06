@@ -474,11 +474,14 @@ fn exclusions_keyword_selection_and_finite_budgets_apply_before_admission() {
             1
         );
         assert_rule_allowlists_reject(case, &input);
+        // The inherited `true`, `false` and `null` exclusion hides the whole
+        // value `false`, and not a longer value that starts with it.
         let mut global = rule_value(case.id);
-        global["regex"] = toml::Value::String("(false[A-Za-z0-9]{64})".into());
+        global["regex"] = toml::Value::String("(false(?:[A-Za-z0-9]{64})?)".into());
         global["keywords"] = toml::Value::Array(vec![]);
         let global_engine = one_rule(global);
-        let excluded = format!(
+        assert!(scan(&global_engine, b"false").is_empty());
+        let longer = format!(
             "false{}",
             "Q7m2Z9v4L1c8R5s0N6b3X"
                 .chars()
@@ -486,7 +489,7 @@ fn exclusions_keyword_selection_and_finite_budgets_apply_before_admission() {
                 .take(64)
                 .collect::<String>()
         );
-        assert!(scan(&global_engine, excluded.as_bytes()).is_empty());
+        assert_eq!(scan(&global_engine, longer.as_bytes()).len(), 1);
         for budget in [
             ScanBudget::unlimited().max_finding_records(0),
             ScanBudget::unlimited().max_work_units(1),

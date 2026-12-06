@@ -144,12 +144,22 @@ fn replay_detector_corpus(corpus: &Path) {
         if request.config_base64.is_empty() && request.config_fixture.is_empty() {
             continue;
         }
-        assert!(response.error.is_none(), "{}: recorded error", request.id);
         assert!(
             !request.scope_disposition.contains("deferred"),
             "{}",
             request.id
         );
+        if let Some(error) = &response.error {
+            // A configuration that Rustleaks rejects, such as a NaN entropy.
+            assert_eq!(error["class"], "config", "{}: recorded error", request.id);
+            assert!(response.findings.is_empty(), "{}", request.id);
+            let message = ConfigLoader::new()
+                .load_toml(std::str::from_utf8(&decode_base64(&request.config_base64)).unwrap())
+                .unwrap_err()
+                .to_string();
+            assert_eq!(error["message"], message.as_str(), "{}", request.id);
+            continue;
+        }
         let mut actual = scan_detector_request(&request);
         actual.sort_by_cached_key(|finding| serde_json::to_string(finding).unwrap());
         let mut expected = response.findings;

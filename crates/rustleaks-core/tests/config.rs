@@ -185,13 +185,8 @@ fn canonical_config(config: &CompiledConfig) -> serde_json::Value {
         .rules()
         .values()
         .map(|rule| {
-            let entropy = if rule.entropy().is_nan() {
-                serde_json::json!("NaN")
-            } else if rule.entropy() == f64::INFINITY {
-                serde_json::json!("+Inf")
-            } else if rule.entropy() == f64::NEG_INFINITY {
-                serde_json::json!("-Inf")
-            } else if rule.entropy().fract() == 0.0
+            // A loaded configuration holds only finite entropy values.
+            let entropy = if rule.entropy().fract() == 0.0
                 && rule.entropy() >= -9_223_372_036_854_775_808.0
                 && rule.entropy() < 9_223_372_036_854_775_808.0
             {
@@ -262,7 +257,8 @@ fn config_error_class(error: &ConfigError) -> &'static str {
         ConfigError::InvalidPattern { .. } => "panic",
         ConfigError::EmptyRuleId { .. }
         | ConfigError::MissingRulePattern { .. }
-        | ConfigError::InvalidSecretGroup { .. } => "rule",
+        | ConfigError::InvalidSecretGroup { .. }
+        | ConfigError::NonFiniteEntropy { .. } => "rule",
         ConfigError::InvalidMinVersion { .. } => "version",
         _ => panic!("no class for config error: {error}"),
     }
@@ -402,6 +398,110 @@ fn config_compile_validates_and_normalizes_rules() {
         empty.to_string(),
         "empty-allowlist: [[rules.allowlists]] must contain at least one check for: commits, paths, regexes, or stopwords"
     );
+}
+
+#[test]
+fn non_finite_entropy_fails_to_load_at_every_level() {
+    use rustleaks_core::Engine;
+    use rustleaks_core::model::{Fragment, ScanOptions};
+
+    let rule = |entropy: &str| {
+        format!("[[rules]]\nid = \"probe\"\nregex = 'x(.+)'\nentropy = {entropy}\n")
+    };
+    let assert_rejected = |error: ConfigError, context: &str| {
+        assert!(
+            matches!(&error, ConfigError::NonFiniteEntropy { rule_id } if rule_id == "probe"),
+            "{context}: {error}"
+        );
+        assert_eq!(
+            error.to_string(),
+            "probe: |entropy| must be a finite number",
+            "{context}"
+        );
+    };
+    let loader = ConfigLoader::new();
+    // TOML floats, and the strings that weak decoding reads as numbers.
+    for entropy in [
+        "inf",
+        "+inf",
+        "-inf",
+        "nan",
+        "+nan",
+        "-nan",
+        "\"NaN\"",
+        "\"nan\"",
+        "\"Inf\"",
+        "\"+inf\"",
+        "\"-inf\"",
+        "\"Infinity\"",
+        "\"-Infinity\"",
+    ] {
+        assert_rejected(loader.load_toml(&rule(entropy)).unwrap_err(), entropy);
+    }
+    // A configuration built in code.
+    for entropy in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let error = loader
+            .compile(RawConfig {
+                rules: vec![RuleSpec {
+                    id: "probe".into(),
+                    regex: "x".into(),
+                    entropy,
+                    ..RuleSpec::default()
+                }],
+                ..RawConfig::default()
+            })
+            .unwrap_err();
+        assert_rejected(error, &format!("{entropy}"));
+    }
+    // An `[extend] path` base, and an extending rule over a base rule or over
+    // the built-in rules.
+    let resolver = VirtualResolver::new()
+        .with_file("base.toml", rule("inf"))
+        .with_file("finite.toml", rule("3"));
+    let extending = loader.clone().with_resolver(resolver);
+    let ConfigError::Extended(error) = extending
+        .load_toml("[extend]\npath = \"base.toml\"\n")
+        .unwrap_err()
+    else {
+        panic!("the base error is not wrapped");
+    };
+    assert_rejected(*error, "base");
+    assert_rejected(
+        extending
+            .load_toml(&format!(
+                "[extend]\npath = \"finite.toml\"\n{}",
+                rule("nan")
+            ))
+            .unwrap_err(),
+        "extending",
+    );
+    assert_rejected(
+        loader
+            .load_toml(&format!("[extend]\nuseDefault = true\n{}", rule("-inf")))
+            .unwrap_err(),
+        "extending the built-in rules",
+    );
+
+    // Finite values still load. Zero and negative values turn the check
+    // off, so a secret with one repeated byte (entropy zero) is reported.
+    let findings = |entropy: &str, input: &str| {
+        let config = loader.load_toml(&rule(entropy)).unwrap();
+        let engine = Engine::builder(config).build().unwrap();
+        let outcome =
+            engine.scan_fragment(&Fragment::new(input.as_bytes()), &ScanOptions::default());
+        assert!(outcome.is_complete());
+        outcome.findings().len()
+    };
+    for entropy in ["0", "-1", "-1e300", "\"-2.5\""] {
+        assert_eq!(findings(entropy, "xaaaa"), 1, "{entropy}");
+    }
+    assert_eq!(findings("1", "xaaaa"), 0);
+    // Large finite values load too. The 95 printable ASCII characters, each
+    // once, have an entropy of log2(95), about 6.57.
+    let printable = (0x20_u8..0x7f).map(char::from).collect::<String>();
+    assert_eq!(findings("6.5", &format!("x{printable}")), 1);
+    assert_eq!(findings("6.6", &format!("x{printable}")), 0);
+    assert_eq!(findings("1e300", &format!("x{printable}")), 0);
 }
 
 #[test]
@@ -1031,10 +1131,10 @@ fn default_config_is_exact_and_effective() {
     assert_eq!(default.keywords().len(), 244);
     assert_eq!(default.min_version(), "v8.25.0");
 
-    // The library default adds the 3 extra, 303 provider and 19 connection
+    // The library default adds the 4 extra, 303 provider and 19 connection
     // rules from the built-in rule files.
     let builtin = ConfigLoader::new().load_default().unwrap();
-    assert_eq!(builtin.rules().len(), 222 + 3 + 303 + 19);
+    assert_eq!(builtin.rules().len(), 222 + 4 + 303 + 19);
     assert_eq!(builtin.min_version(), "v8.25.0");
 }
 

@@ -2,6 +2,96 @@
 
 ## [Unreleased]
 
+- Scans can report more findings, so that each secret occurrence has a
+  finding with its exact range. A baseline or ignore file does not cover
+  the new findings. Default rule changes below lists the rule changes.
+- Findings of `jwt-base64` and `microsoft-teams-webhook` change. The secret
+  of a `jwt-base64` finding is now the token up to its first line break, and
+  the secret of a `microsoft-teams-webhook` finding is the whole URL. Their
+  `Secret`, `Entropy` and secret range change, while their match, lines and
+  columns stay the same. A baseline made with an earlier version no longer
+  matches these findings, so make the baseline again. Ignore file entries
+  keep working, because a fingerprint holds the file, rule and line, not the
+  secret.
+- Stopwords and secret allowlists now read the token or URL of these two
+  rules, as they read the secret of every other rule. This holds for the
+  global ones and for allowlists that you add. A token or URL that holds the
+  global stopword `abcdefghijklmnopqrstuvwxyz` is no longer reported, and an
+  allowlist of yours can now hide a finding that it did not hide before.
+- If you turn off `curl-auth-user` with `disabledRules`, or hide some of its
+  findings with a `targetRules = ["curl-auth-user"]` allowlist or with a rule
+  allowlist in an extending configuration, do the same for the new rule
+  `rustleaks.curl-auth-user-command`. Otherwise it reports those
+  credentials.
+- When a newly reported `azure-ad-client-secret` finding comes right before
+  one that was reported before, the earlier finding's match no longer
+  starts with the delimiter between them. Its start column grows by 1, so
+  its baseline entry no longer matches.
+- A `generic-api-key` finding (or one of another rule with `generic` in its
+  ID) is now dropped only when another rule's secret covers the same bytes.
+  Before, it was dropped when another secret on the same line held the same
+  text anywhere, so a password that repeated a token on the same line had
+  no finding. A generic finding in decoded text and a finding in the input
+  as written no longer drop each other. Two findings in decoded text drop
+  each other only when their locations overlap, as for findings from the
+  same encoded value.
+- When a scan is cancelled while findings are filtered, a generic finding
+  whose dropping finding is not returned stays in the partial result.
+- A rule `entropy` that is not a finite number, such as `inf`, `-inf`,
+  `nan` or the string `"NaN"`, fails to load with the new
+  `ConfigError::NonFiniteEntropy`, which names the rule. Before, `inf`
+  silently hid every finding of the rule. The CLI reports it as a
+  validation error, and the Go, Python and Node.js packages as a
+  configuration error. Finite values, also negative ones, load as before.
+- [Using rustleaks-core](docs/user/library.md#redacting-or-rewriting-scanned-text)
+  lists what to check when a program removes secrets from text.
+
+### Default rule changes
+
+- Global allowlist of `gitleaks.toml`, and its copies in the rule
+  allowlists of `rustleaks-providers-v1` and `rustleaks-connections-v1`:
+  the `true`, `false` and `null` regex is now `(?i)^(?:true|false|null)$`
+  and hides only these whole values. It used to hide every secret that
+  starts with `true`, contains `false` or ends with `null`.
+- `generic-api-key`: the line allowlist for `--mount=type=secret,` now also
+  needs the secret to hold a Docker BuildKit mount option: `id=`, `target=`,
+  `dst=`, `destination=`, `required=`, `mode=` or `env=`. The line allowlist
+  for `import { ... } from "..."` needs the whole line to be the import
+  statement. They used to hide every finding on such a line.
+- New rule `rustleaks.curl-auth-user-command` in `rustleaks-extra-v1`. It
+  is `curl-auth-user` with one change: the text between `curl` and `-u` or
+  `--user` cannot hold the word `curl`, so each curl command gives a
+  finding. `curl-auth-user` is unchanged and reports only the credential of
+  the later command when two are on one line. A reviewed overlap drops the
+  new rule's finding when `curl-auth-user` reports the same credential at
+  the same bytes. In decoded text both rules can report the same
+  credential.
+- `azure-ad-client-secret`: `;` can come before the secret, and `^` and `$`
+  match at line ends. A secret can also start where a previous match used
+  the delimiter: at a word boundary when it starts with a letter, digit or
+  `_`, and after another non-word byte when it starts with `~` or `.`. Each
+  secret of a list separated by single spaces, commas or line breaks is
+  reported; every second one was missed.
+- `sidekiq-sensitive-url`: the host can end at any byte that cannot
+  continue a host name, also a line break, a quote or a space. A URL at the
+  end of a line was missed.
+- `jwt-base64`: the secret is the token up to its first line break, or the
+  whole match when the first line holds fewer than 40 body bytes. It used
+  to be the encoded header name. The match is unchanged and still runs over
+  line breaks. The rule no longer has an entropy check: the check read the
+  header name, whose entropy is always above 2.5, so it never rejected a
+  match.
+- `microsoft-teams-webhook`: the secret is the whole URL. It used to be one
+  group of the webhook ID. Its groups are now non-capturing.
+- `rustleaks.connection-string.password.password-first`: the line
+  exclusion for a password between two host properties is replaced by four
+  reviewed overlaps with `rustleaks.connection-string.password.double-quoted`,
+  `single-quoted`, `odbc-braced` and `unquoted`. The password-first finding
+  is dropped only when one of them reports the same password at the same
+  bytes. When a line holds two connection strings that each start with the
+  password, the first password is now reported too. In decoded text both
+  rules can report the same password.
+
 ## [0.3.1] - 2026-12-02
 
 0.3.1 reports secrets that four built-in allowlists hid, and adds a way to
