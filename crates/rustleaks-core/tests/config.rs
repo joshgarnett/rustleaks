@@ -2041,8 +2041,8 @@ fn keywords_with_a_nonempty_entry_and_absent_keywords_still_load() {
 fn everything_message(scope: &str, field: &str, pattern: &str) -> String {
     format!(
         "{scope} {field} pattern '{pattern}' matches everything, so the allowlist hides every \
-         finding; remove it or make it more specific, and to turn off a rule, remove the rule \
-         or list its ID in [extend] disabledRules"
+         finding it is checked against; remove it or make it more specific, and to turn off a \
+         rule, remove the rule or list its ID in [extend] disabledRules"
     )
 }
 
@@ -2533,7 +2533,10 @@ fn unreachable_entropy_thresholds_are_rejected() {
         ("999", "999"),
         ("8", "8"),
         ("'7.75'", "7.75"),
-        ("1e10", "10000000000"),
+        ("1e10", "1e10"),
+        ("1e308", "1e308"),
+        ("'1234567.5'", "1.2345675e6"),
+        ("999999", "999999"),
     ] {
         let error = load_error(&format!(
             "[[rules]]\nid = 'r'\nregex = 'x'\nentropy = {entropy}\n"
@@ -2765,4 +2768,95 @@ fn an_infinite_entropy_fails_as_non_finite_not_as_unreachable() {
             "{entropy}: {error:?}"
         );
     }
+}
+
+#[test]
+fn allowlists_that_are_not_in_effect_or_hide_nothing_load() {
+    let base_rule_allowlist = "[[rules]]\nid = 'ok'\nregex = 'user=([a-z]+)'\n\
+                               [[rules]]\nid = 'x'\nregex = 'token=([a-z]{8})'\n\
+                               [[rules.allowlists]]\nregexes = ['.*']\n";
+    // (a) The extending file turns the base rule off and defines its own
+    // rule with the same ID, without the allowlist.
+    let config = base_loader(base_rule_allowlist)
+        .load_toml(
+            "[extend]\npath = 'base.toml'\ndisabledRules = ['x']\n\
+             [[rules]]\nid = 'x'\nregex = 'token=([a-z]{8})'\n",
+        )
+        .unwrap();
+    assert!(config.rule("x").unwrap().allowlists().is_empty());
+    // Without its own rule, the base allowlist is in effect.
+    let error = base_loader(base_rule_allowlist)
+        .load_toml("[extend]\npath = 'base.toml'\n[[rules]]\nid = 'x'\nentropy = 1.0\n")
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "failed to load extended config, err: {}",
+            everything_message("x: [[rules.allowlists]]", "regex", ".*")
+        )
+    );
+
+    // (b) A targeted global allowlist of a base whose rule is turned off.
+    // The merge also leaves out targeted allowlists of a base, so it loads
+    // when the rule is kept, too.
+    let base_targeted = "[[rules]]\nid = 'ok'\nregex = 'user=([a-z]+)'\n\
+                         [[rules]]\nid = 'x'\nregex = 'token=([a-z]{8})'\n\
+                         [[allowlists]]\ntargetRules = ['x']\nregexes = ['.*']\n";
+    for top in [
+        "[extend]\npath = 'base.toml'\ndisabledRules = ['x']\n",
+        "[extend]\npath = 'base.toml'\n",
+    ] {
+        base_loader(base_targeted)
+            .load_toml(top)
+            .unwrap_or_else(|error| panic!("{top}: {error}"));
+    }
+    // In the top file, it is in effect.
+    let error = load_error(base_targeted);
+    assert_eq!(
+        error.to_string(),
+        everything_message("[[allowlists]]", "regex", ".*")
+    );
+
+    // (c) A rule without a regex reports the file. Regex and stopword checks
+    // do not apply to its findings, so a regex-only allowlist hides nothing.
+    let path_only = "[[rules]]\nid = 'po'\npath = '''in\\.txt$'''\n";
+    for allowlist in [
+        "[[rules.allowlists]]\nregexes = ['.*']\n",
+        "[[rules.allowlists]]\nregexTarget = 'match'\nregexes = ['']\n",
+        "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['.*']\n",
+        "[[rules.allowlists]]\ncondition = 'AND'\npaths = ['.*']\nregexes = ['.*']\n",
+        "[[allowlists]]\ntargetRules = ['po']\nregexes = ['.*']\n",
+    ] {
+        ConfigLoader::new()
+            .load_toml(&format!("{path_only}{allowlist}"))
+            .unwrap_or_else(|error| panic!("{allowlist}: {error}"));
+    }
+    // A path pattern that matches everything hides its findings.
+    for (allowlist, scope) in [
+        (
+            "[[rules.allowlists]]\npaths = ['.*']\n",
+            "po: [[rules.allowlists]]",
+        ),
+        (
+            "[[rules.allowlists]]\ncondition = 'AND'\npaths = ['.*']\n",
+            "po: [[rules.allowlists]]",
+        ),
+        (
+            "[[allowlists]]\ntargetRules = ['po']\npaths = ['.*']\n",
+            "[[allowlists]]",
+        ),
+    ] {
+        let error = load_error(&format!("{path_only}{allowlist}"));
+        assert_eq!(
+            error.to_string(),
+            everything_message(scope, "path", ".*"),
+            "{allowlist}"
+        );
+    }
+    // A global allowlist without targetRules applies to every rule.
+    let error = load_error(&format!("{path_only}[[allowlists]]\nregexes = ['.*']\n"));
+    assert_eq!(
+        error.to_string(),
+        everything_message("[[allowlists]]", "regex", ".*")
+    );
 }

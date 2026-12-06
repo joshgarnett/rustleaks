@@ -144,7 +144,13 @@ other values are checked after Rustleaks applies `[extend]`: a value of a
 base configuration fails only when it is still in effect, not when your
 file turns its rule off with `disabledRules` or replaces the value. An
 error for a value of a base configuration starts with `failed to load
-extended config`.
+extended config`. A non-finite `entropy`, such as `inf`, fails in its own
+file, even when your file turns its rule off.
+
+For a base configuration, the CLI prints `extended config error:` and the
+table or rule, but not the key, pattern or value from that file, because a
+configuration in a scanned folder can extend any file that you can read.
+To see the whole message, run the scan with `--config` and the base file.
 
 #### Unknown fields
 
@@ -201,7 +207,10 @@ anchors. A pattern that can still fail to match, such as `^$` or
 Such a pattern makes the allowlist hide every finding that it is checked
 against: under the default `OR` condition, or under `AND` when each of its
 criteria has such a pattern and it has no `commits` or `stopwords`.
-Rustleaks rejects the allowlist then. Under `AND` beside a criterion that
+Rustleaks rejects the allowlist then. A finding of a rule without a `regex`
+is checked only against `commits` and `paths`, so a `regexes` pattern does
+not count for such a rule. A path pattern does not hide a finding that has
+no path, such as one from `stdin`. Under `AND` beside a criterion that
 can fail, such as `paths = [".*"]` with `regexes = ["example"]`, the
 allowlist loads. Empty `commits` and `stopwords` entries load, because they
 never match.

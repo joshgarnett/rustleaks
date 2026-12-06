@@ -688,8 +688,8 @@ pub enum ConfigError {
     /// condition, or under AND when each of its criteria has such a pattern.
     #[error(
         "{scope} {field} pattern '{}' matches everything, so the allowlist hides every \
-         finding; remove it or make it more specific, and to turn off a rule, remove the rule \
-         or list its ID in [extend] disabledRules",
+         finding it is checked against; remove it or make it more specific, and to turn off \
+         a rule, remove the rule or list its ID in [extend] disabledRules",
         shown(.pattern)
     )]
     AllowlistMatchesEverything {
@@ -703,15 +703,17 @@ pub enum ConfigError {
     /// A rule's `entropy` is 7.5 or more. No secret reaches an entropy that
     /// high, so the rule never reports.
     #[error(
-        "{rule_id}: |entropy| is {value}, which is above the highest entropy any secret can \
+        "{rule_id}: |entropy| is {}, which is above the highest entropy any secret can \
          reach (about 7.41), so the rule would never report. Use a value below 7 (typical \
          values are 2 to 5), or 0 for no check. To turn the rule off, remove it or list it \
-         in [extend] disabledRules."
+         in [extend] disabledRules.",
+        shown_number(*.value)
     )]
     UnreachableEntropy {
         /// The rule ID.
         rule_id: String,
-        /// The configured threshold.
+        /// The configured threshold. The message shows a value of a million
+        /// or more in exponent form, such as `1e308`.
         value: f64,
     },
     /// A `[[rules.required]]` distance, `withinLines` or `withinColumns`, is
@@ -775,6 +777,16 @@ fn shown(text: &str) -> std::borrow::Cow<'_, str> {
     match text.char_indices().nth(SHOWN_CHARS) {
         Some((end, _)) => format!("{}\u{2026}", &text[..end]).into(),
         None => text.into(),
+    }
+}
+
+/// `value` as written, or in exponent form from a million on, so that a
+/// value such as `1e308` does not print 309 digits.
+fn shown_number(value: f64) -> String {
+    if value.abs() >= 1e6 {
+        format!("{value:e}")
+    } else {
+        value.to_string()
     }
 }
 

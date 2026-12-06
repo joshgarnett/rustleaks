@@ -4273,8 +4273,8 @@ fn with_commit_metadata(builder: FindingBuilder, fragment: &Fragment) -> Finding
 }
 
 /// Loads `toml` and makes every keyword written as `<empty>` empty. The
-/// loader rejects an empty keyword, and the engine still handles one, so the
-/// engine tests make one this way.
+/// loader rejects a rule whose keywords are all empty, and the engine still
+/// handles one, so the engine tests make one this way.
 #[cfg(test)]
 fn config_with_empty_keywords(toml: &str) -> CompiledConfig {
     const EMPTY: &str = "<empty>";

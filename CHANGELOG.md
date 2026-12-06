@@ -18,6 +18,10 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   rules. The error suggests a similar key. Keys are still compared without
   ASCII case. A key that a newer Gitleaks added also fails to load now,
   even with a newer `minVersion`.
+- A copy of the `rustleaks-extra-v1` rule file (`EXTRA_RULES_V1`) no
+  longer loads as a configuration, because its `[[overlaps]]` is an
+  unknown key there, like the other two Rustleaks rule files, which already
+  failed. Use `useDefault = true`, or `select_rules` in the library.
 - A top-level `$schema` key, which editors use for the JSON Schema of the
   format, loads and is ignored. The unknown key error says what to use
   instead of some keys from other tools or in the wrong table, such as a
@@ -42,8 +46,10 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   (`ConfigError::AllowlistMatchesEverything`). That is so under the
   default `OR` condition, and under `AND` when every criterion of the
   allowlist has such a pattern. Under `AND` beside a criterion that can
-  fail, the allowlist still loads. A regex allowlist does not check the
-  findings of path-only rules. Empty `commits` and `stopwords` entries
+  fail, the allowlist still loads. A `regexes` pattern does not check the
+  findings of a rule without a `regex`, so it loads on such a rule. An
+  allowlist that a base defines loads when the extending file turns its
+  rule off or replaces the rule. Empty `commits` and `stopwords` entries
   still load.
 - A negative `withinLines` in `[[rules.required]]` is an error
   (`ConfigError::NegativeRequiredDistance`). Its rule never reported. A

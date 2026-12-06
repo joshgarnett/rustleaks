@@ -469,9 +469,10 @@ built-in rule.
 The built-in rules are kept in four files: `gitleaks.toml`
 (`config::DEFAULT_CONFIG`) and three Rustleaks rule files
 (`config::EXTRA_RULES_V1`, `config::PROVIDER_RULES_V1` and
-`config::CONNECTION_RULES_V1`). The provider and connection rule files use
-fields that only built-in rule files can use, so `ConfigLoader` rejects
-their text, and a configuration of your own cannot use those fields. To scan
+`config::CONNECTION_RULES_V1`). The three Rustleaks rule files use fields
+that only built-in rule files can use, such as `[[overlaps]]`, so
+`ConfigLoader` rejects their text (for `EXTRA_RULES_V1`, as an unknown key
+`overlaps`), and a configuration of your own cannot use those fields. To scan
 with some of the built-in rules, load the default and keep the rules you want
 with `select_rules`:
 
