@@ -218,21 +218,21 @@ keywords = []
 [[rules]]
 id = "rustleaks.deno-organization-token"
 description = "Deno organization token"
-regex = '''(?:\b|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\x1b\[[0-9;]*m|\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(ddo_[A-Za-z0-9]{36})\b'''
+regex = '''(?:\b|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|(?:\x1b|\\u001[bB]|\\x1[bB]|\\033|\\e)\[[0-9;]*[A-Za-z]|\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(ddo_[A-Za-z0-9]{36})\b'''
 secretGroup = 1
 keywords = []
 
 [[rules]]
 id = "rustleaks.xai-api-key-80"
 description = "xAI API key with 80-byte body"
-regex = '''(?:\b|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\x1b\[[0-9;]*m|\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(xai-[A-Za-z0-9]{80})'''
+regex = '''(?:\b|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|(?:\x1b|\\u001[bB]|\\x1[bB]|\\033|\\e)\[[0-9;]*[A-Za-z]|\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(xai-[A-Za-z0-9]{80})'''
 secretGroup = 1
 keywords = []
 
 [[rules]]
 id = "rustleaks.postman-collection-token"
 description = "Postman collection access token"
-regex = '''(?:\b|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\x1b\[[0-9;]*m|\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(PMAT-[A-Za-z0-9]{26})\b'''
+regex = '''(?:\b|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|(?:\x1b|\\u001[bB]|\\x1[bB]|\\033|\\e)\[[0-9;]*[A-Za-z]|\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(PMAT-[A-Za-z0-9]{26})\b'''
 secretGroup = 1
 keywords = []
 
