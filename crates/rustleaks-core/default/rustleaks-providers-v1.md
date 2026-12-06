@@ -612,12 +612,11 @@ pinned Apache-2.0 Veles detectors.
 ### Associated credentials (56 rules, 30 hidden)
 
 26 reporting rules need 30 hidden helper rules through `buffer-v1` relations.
-All 56 rules use the `bytes-v1` dialect with the generated source pattern.
-The rules that end in the shared delimiter group and find a token by its
-own form also accept the endings under [Terminal
-delimiters](#shared-boundaries); nothing else differs from the source
-pattern. Rule IDs below leave out `rustleaks.association.`; helper IDs leave
-out `rustleaks.association.helper.`. A window of `0` has no line limit.
+All 56 rules use the `bytes-v1` dialect with the generated source pattern. The
+41 rules that end in the shared delimiter group also accept the endings under
+[Terminal delimiters](#shared-boundaries); nothing else differs from the
+source pattern. Rule IDs below leave out `rustleaks.association.`; helper IDs
+leave out `rustleaks.association.helper.`. A window of `0` has no line limit.
 
 | Reporting rule | Hidden helpers | Window | Entropy or predicate |
 | --- | --- | --- | --- |
@@ -800,14 +799,11 @@ ASCII and bytes:
 
 Terminal delimiters:
 
-- 80 rules of this file and 48 Gitleaks-based rules end in a shared delimiter
-  group. These are the rules that find a token by its own form. A rule that
-  finds a value after a keyword and an assignment operator, such as
-  `checkout-secret-key` or the Gitleaks-based `discord-client-secret`, keeps
-  the endings that it always had. The first alternatives of the group are the
-  ones it always had: a quote or backtick, ASCII whitespace, a semicolon, a
-  literal `\n` or `\r`, or end of input, and in this file also an escaped
-  quote or backtick. A match that these alternatives accept keeps its bytes.
+- 172 rules of this file and 148 Gitleaks-based rules end in a shared
+  delimiter group. The first alternatives of the group are the ones it always
+  had: a quote or backtick, ASCII whitespace, a semicolon, a literal `\n` or
+  `\r`, or end of input, and in this file also an escaped quote or backtick. A
+  match that these alternatives accept keeps its bytes.
 - After them the group accepts one character that cannot continue a token: any
   character other than an ASCII letter, a digit, `_`, `+`, `/`, `=`, `.`, `-`,
   `(`, `[` or `{`. So a token is also found before `,`, `)`, `]`, `}`, `&`,
@@ -822,9 +818,11 @@ Terminal delimiters:
   period and more text, is not reported. It can be part of a longer token, a
   Base64 value or a file name. A token followed by `(`, `[` or `{` is not
   reported either, because source code calls or indexes a name in this way.
-- A rule also leaves out each character that its own token can end in: `,` for
-  `rustleaks.flyio-flyv1`, a backslash for `jwt` and `:` for the Upstash URL
-  helper. Rule IDs in this list and the next ones are written in full.
+- A rule also leaves out each character that its own token can end in: `%` for
+  `twitter-bearer-token`, `,` for `rustleaks.flyio-flyv1`, a backslash for
+  `jwt`, `:` for the Upstash URL helper and a double quote for the two
+  Terraform password rules. Rule IDs in this list and the next ones are
+  written in full.
 - In a Go dialect rule the delimiter is one whole character, also a multi-byte
   one, or one invalid byte. In a `bytes-v1` rule it is one byte, so the match
   can end inside a UTF-8 character.
@@ -840,29 +838,41 @@ Terminal delimiters:
     So a backslash never takes the first character of a next token, as in a
     token, `\`, a second token and a quote:
     `adobe-client-secret`, `anthropic-admin-api-key`, `anthropic-api-key`,
-    `aws-amazon-bedrock-api-key-long-lived`, `databricks-api-token`,
-    `digitalocean-access-token`, `digitalocean-refresh-token`, `gcp-api-key`,
+    `aws-amazon-bedrock-api-key-long-lived`, `beamer-api-token`,
+    `databricks-api-token`, `datadog-access-token`,
+    `defined-networking-api-token`, `digitalocean-access-token`,
+    `digitalocean-refresh-token`, `gcp-api-key`, `gocardless-api-token`,
     `grafana-api-key`, `grafana-cloud-api-token`,
-    `grafana-service-account-token`, `huggingface-access-token`,
+    `grafana-service-account-token`, `hashicorp-tf-password`,
+    `heroku-api-key`, `hubspot-api-key`, `huggingface-access-token`,
     `huggingface-organization-api-token`, `infracost-api-token`,
-    `intra42-client-secret`, `maxmind-license-key`, `notion-api-token`,
-    `octopus-deploy-api-key`, `openai-api-key`, `planetscale-api-token`,
-    `planetscale-oauth-token`, `planetscale-password`, `prefect-api-token`,
-    `pulumi-api-token`, `readme-api-token`, `rubygems-api-token`,
-    `scalingo-api-token`, `settlemint-application-access-token`,
+    `intra42-client-secret`, `lob-api-key`, `mailchimp-api-key`,
+    `mailgun-private-api-token`, `mailgun-signing-key`,
+    `maxmind-license-key`, `notion-api-token`, `octopus-deploy-api-key`,
+    `okta-access-token`, `openai-api-key`, `plaid-api-token`,
+    `planetscale-api-token`, `planetscale-oauth-token`,
+    `planetscale-password`, `prefect-api-token`, `pulumi-api-token`,
+    `readme-api-token`, `rubygems-api-token`, `scalingo-api-token`,
+    `settlemint-application-access-token`,
     `settlemint-personal-access-token`, `settlemint-service-access-token`,
-    `shippo-api-token`, `square-access-token`, `stripe-access-token`,
-    `vault-batch-token` and `vault-service-token`.
+    `shippo-api-token`, `sidekiq-secret`, `snyk-api-token`,
+    `sonar-api-token`, `square-access-token`, `squarespace-access-token`,
+    `stripe-access-token`, `telegram-bot-api-token`, `typeform-api-token`,
+    `vault-batch-token`, `vault-service-token`, `yandex-access-token`,
+    `yandex-api-key` and `yandex-aws-access-token`.
   - These rules also leave `,`, `]`, `)` and `}` to their `-boundary`
     companion:
     `authress-service-client-access-key`, `digitalocean-pat`,
     `heroku-api-key-v2`, `npm-access-token`, `postman-api-token`,
     `sendgrid-api-token` and `sendinblue-api-token`.
   - `rustleaks.openrouter-api-key` leaves `,`, `]`, `)` and `}` to
-    `rustleaks.openrouter-api-key-boundary`. `jwt` leaves a vertical tab to
-    `rustleaks.scalr-api-access-token-delimiter`. `planetscale-api-token` is
-    in the first list because `rustleaks.association.planetscale-api-token`
-    reports those endings when its helper is present.
+    `rustleaks.openrouter-api-key-boundary`. `cloudflare-api-key` leaves a
+    comma to `rustleaks.cloudflare-api-token-context`. `jwt` leaves a vertical
+    tab to `rustleaks.scalr-api-access-token-delimiter`. `etsy-access-token`
+    leaves a colon to `rustleaks.etsy-open-api-key`, which reports the
+    keystring and shared secret pair. `planetscale-api-token` is in the first
+    list because `rustleaks.association.planetscale-api-token` reports those
+    endings when its helper is present.
 - A finding keeps its rule ID, with one exception. An 84-byte xAI key before
   one of the new endings is reported by `rustleaks.xai-api-key-delimiter`,
   which the overlap keeps, instead of `rustleaks.xai-api-key-80`.
