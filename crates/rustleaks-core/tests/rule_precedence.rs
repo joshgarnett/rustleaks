@@ -851,3 +851,165 @@ fn generic_findings_at_other_places_on_the_line_are_reported() {
         ]
     );
 }
+
+/// The assignment operators of the rules that find a value after a keyword.
+const ASSIGNMENT_OPERATORS: &str = r"(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)";
+
+/// Operators that join a name to its value in every such rule.
+const OPERATOR_SEPARATORS: [&str; 10] = [",", ", ", ":", ": ", ":=", ">", "=>", "||", "?=", "="];
+
+/// The keyword rules that the probe reaches: their value can hold a word
+/// that names it, and they have a positive case to build the probe from.
+const PROBED_KEYWORD_RULES: usize = 105;
+
+/// Scans `input` with one rule, at decode depth 0.
+fn rule_scan(engine: &Engine, input: &[u8], path: Option<&Vec<u8>>) -> Vec<Finding> {
+    let mut fragment = Fragment::builder(input.to_vec());
+    if let Some(path) = path {
+        fragment = fragment.file_path(path.clone());
+    }
+    let outcome = engine.scan_fragment(&fragment.build(), &ScanOptions::default());
+    assert!(outcome.is_complete());
+    outcome.findings().to_vec()
+}
+
+fn reports(findings: &[Finding], rule: &str, secret: &[u8]) -> bool {
+    findings.iter().any(|finding| {
+        finding.rule_id().as_bytes() == rule.as_bytes() && finding.secret().as_bytes() == secret
+    })
+}
+
+/// Words that can name the value of a rule in `context`: the rule's
+/// keywords and the runs of name characters in the context, and their parts
+/// between `_`, `.` and `-`, each as written, in lowercase and in uppercase.
+fn name_candidates(keywords: &[String], context: &[u8]) -> BTreeSet<Vec<u8>> {
+    let mut words = keywords
+        .iter()
+        .map(|keyword| keyword.as_bytes().to_vec())
+        .collect::<Vec<_>>();
+    for run in context.split(|byte| !(byte.is_ascii_alphanumeric() || b"_.-".contains(byte))) {
+        words.push(run.to_vec());
+        words.extend(run.split(|byte| b"_.-".contains(byte)).map(<[u8]>::to_vec));
+    }
+    words
+        .into_iter()
+        .filter(|word| word.len() >= 2)
+        .flat_map(|word| {
+            [
+                word.clone(),
+                word.to_ascii_lowercase(),
+                word.to_ascii_uppercase(),
+            ]
+        })
+        .collect()
+}
+
+/// One probe: the rule reports VALUE in `<context><NAME><operator><VALUE>`.
+/// Returns `None` when `word` does not name the value or NAME does not have
+/// the shape of a value, so the probe does not apply.
+fn probe_failures(
+    engine: &Engine,
+    id: &str,
+    positive: &Positive,
+    value: &[u8],
+    start: usize,
+    word: &[u8],
+) -> Option<Vec<String>> {
+    if word.len() >= value.len() {
+        return None;
+    }
+    let prefix = &positive.input[..start];
+    let suffix = &positive.input[start + value.len()..];
+    let line_start = prefix
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |at| at + 1);
+    let outer = &prefix[..line_start];
+    let path = positive.path.as_ref();
+    // The word names the value: the rule reports `<word>=<VALUE>`.
+    let assignment = [outer, word, b"=", value, suffix].concat();
+    if !reports(&rule_scan(engine, &assignment, path), id, value) {
+        return None;
+    }
+    // NAME has the shape of a value: the rule reports it in the place of
+    // the value.
+    let name = [&value[..value.len() - word.len()], word].concat();
+    let alone = [prefix, &name, suffix].concat();
+    if name == value || !reports(&rule_scan(engine, &alone, path), id, &name) {
+        return None;
+    }
+    Some(
+        OPERATOR_SEPARATORS
+            .iter()
+            .filter(|separator| {
+                let text = [prefix, &name, separator.as_bytes(), value, suffix].concat();
+                !reports(&rule_scan(engine, &text, path), id, value)
+            })
+            .map(|separator| format!("{id}: {separator:?} after {}", positive.name))
+            .collect(),
+    )
+}
+
+#[test]
+fn a_name_that_holds_the_keyword_does_not_hide_the_value_after_it() {
+    // A rule that finds a value after a keyword and an assignment operator
+    // must report the value in `<context><NAME><operator><VALUE>`, where NAME
+    // has the shape of a value and ends with a word that names the value, so
+    // that the word, the operator and VALUE also form an assignment. If the
+    // rule ended NAME at the operator, it would report NAME, its match would
+    // take the word, and VALUE would be lost. VALUE is the secret of a
+    // positive case of the rule, and NAME is that secret with its end
+    // replaced by the word, so both are built at run time.
+    let config = ConfigLoader::new().load_default().unwrap();
+    let positives = default_positives()
+        .into_iter()
+        .chain(pack_positives())
+        .chain(authored_pack_positives())
+        .filter(|positive| positive.decode_depth == 0)
+        .collect::<Vec<_>>();
+    let mut probed = BTreeSet::new();
+    let mut failures = Vec::new();
+    for (id, rule) in config.rules() {
+        let is_keyword_rule = rule
+            .regex()
+            .is_some_and(|regex| regex.contains(ASSIGNMENT_OPERATORS));
+        if !is_keyword_rule || rule.skip_report() || is_generic(id.as_bytes()) {
+            continue;
+        }
+        let engine = Engine::builder(config.select_rules([id.as_str()]).unwrap())
+            .build()
+            .unwrap();
+        'positives: for positive in positives.iter().filter(|positive| positive.rule == *id) {
+            for expected in positive
+                .expected
+                .iter()
+                .filter(|expected| expected.rule == *id)
+            {
+                let value = expected.secret.as_slice();
+                let Some(start) = positive
+                    .input
+                    .windows(value.len().max(1))
+                    .position(|window| window == value)
+                else {
+                    continue;
+                };
+                let line_start = positive.input[..start]
+                    .iter()
+                    .rposition(|byte| *byte == b'\n')
+                    .map_or(0, |at| at + 1);
+                let context = &positive.input[line_start..start];
+                for word in name_candidates(rule.keywords(), context) {
+                    if let Some(found) = probe_failures(&engine, id, positive, value, start, &word)
+                    {
+                        probed.insert(id.clone());
+                        failures.extend(found);
+                        break 'positives;
+                    }
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    println!("{} keyword rules probed: {probed:?}", probed.len());
+    assert!(probed.len() >= PROBED_KEYWORD_RULES, "{}", probed.len());
+}

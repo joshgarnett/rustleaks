@@ -54,8 +54,11 @@ fn body(alphabet: &str, length: usize) -> String {
 // operator, up to five quote, space or `=` bytes, the secret group, and one
 // terminator: a quote, backtick, whitespace, `;`, an escaped `n` or `r`, the
 // end of the text, a character other than an ASCII letter, digit, `_`, `(`,
-// `+`, `.`, `/`, `=`, `[`, `{` or `-`, or a period before such a character or
-// the end. The secret is the first capture group.
+// `+`, `.`, `/`, `=`, `[`, `{`, `-`, `,`, `:`, `>`, `|` or `?`, or a period
+// before such a character that is not whitespace, a quote or a backtick, or a
+// period at the end. A Dropbox value can hold the keyword, and `,`, `:`, `>`,
+// `|` and `?` are also assignment operators, so they do not end the value.
+// The secret is the first capture group.
 fn assert_dropbox(rule: &str, secret: &str) {
     let engine = single_rule(rule);
     // (bytes before the match, match up to the secret, bytes after the
@@ -70,11 +73,11 @@ fn assert_dropbox(rule: &str, secret: &str) {
         ("x\n", "DROPBOX_TOKEN=", "", 0),
         ("x\n", "dropbox_key => ", "\\n", 2),
         ("x\n  ", "dropbox: ", " # comment", 1),
-        // Punctuation that cannot continue a token ends it, and a period
-        // ends it when a delimiter follows, as at the end of a sentence.
+        // Punctuation that cannot continue a token and is not an operator
+        // ends it, and so does a period before such a character.
         ("", "dropbox_token = ", "!", 1),
         ("keys(", "dropbox=", "), next", 1),
-        ("x\n", "Dropbox: ", ". Next", 2),
+        ("x\n", "Dropbox: ", ".)", 2),
     ] {
         let input = format!("{before}{assignment}{secret}{tail}");
         let findings = scan(&engine, input.as_bytes(), 0);
@@ -191,6 +194,20 @@ fn dropbox_token_near_misses_are_not_reported() {
         (
             "dropbox-long-lived-api-token",
             format!("TOKEN = \"{long_head}AAAAAAAAAA{long_tail}\""),
+        ),
+        // An assignment operator, or a period before a space, does not end
+        // a value that can hold the keyword.
+        (
+            "dropbox-long-lived-api-token",
+            format!("DROPBOX_TOKEN = {long_head}AAAAAAAAAA{long_tail}, next"),
+        ),
+        (
+            "dropbox-long-lived-api-token",
+            format!("DROPBOX_TOKEN = {long_head}AAAAAAAAAA{long_tail}: next"),
+        ),
+        (
+            "dropbox-long-lived-api-token",
+            format!("DROPBOX_TOKEN = {long_head}AAAAAAAAAA{long_tail}. Next"),
         ),
     ];
     // The first case of each rule is the positive control.

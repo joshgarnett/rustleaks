@@ -816,7 +816,7 @@ ASCII and bytes:
 
 Terminal delimiters:
 
-- 172 rules of this file and 148 Gitleaks-based rules end in a shared
+- 171 rules of this file and 148 Gitleaks-based rules end in a shared
   delimiter group. The first alternatives of the group are the ones it always
   had: a quote or backtick, ASCII whitespace, a semicolon, a literal `\n` or
   `\r`, or end of input, and in this file also an escaped quote or backtick. A
@@ -835,6 +835,16 @@ Terminal delimiters:
   period and more text, is not reported. It can be part of a longer token, a
   Base64 value or a file name. A token followed by `(`, `[` or `{` is not
   reported either, because source code calls or indexes a name in this way.
+- 127 rules that find a value after a keyword and an assignment operator, and
+  whose value can hold the keyword, do not end a value at `,`, `:`, `>`, `|`
+  or `?`. These characters are also assignment operators, so a name that holds
+  the keyword could otherwise end at one of them and hide the value after it,
+  as in `discord,<name with discord>,<value>`. In these rules a period ends a
+  value only before a character other than whitespace, a quote, a backtick or
+  one of these operators. They are 55 rules of this file and 72 Gitleaks-based
+  rules. The 64 keyword rules whose value cannot hold the keyword accept every
+  ending above. `rustleaks.ibm-cloud-user-api-key` keeps the endings that it
+  always had.
 - A rule also leaves out each character that its own token can end in: `%` for
   `twitter-bearer-token`, `,` for `rustleaks.flyio-flyv1`, a backslash for
   `jwt`, `:` for the Upstash URL helper and a double quote for the two

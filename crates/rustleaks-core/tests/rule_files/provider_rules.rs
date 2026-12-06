@@ -1285,6 +1285,14 @@ fn followup_exact_match_secret_locations_and_invalid_bytes_are_independent() {
     }
 }
 
+/// The contextual follow-up rules whose value can hold their label.
+const OPERATOR_SAFE_CONTEXTUAL_RULES: [&str; 4] = [
+    "rustleaks.crates-io-api-key",
+    "rustleaks.databento-api-key",
+    "rustleaks.ollama-api-key",
+    "rustleaks.stability-ai-api-key",
+];
+
 fn assert_contextual_labels_delimiters_and_case(case: &FollowupCase) {
     assert!(
         scan(isolated(), case.secret.as_bytes()).is_empty(),
@@ -1307,7 +1315,15 @@ fn assert_contextual_labels_delimiters_and_case(case: &FollowupCase) {
         assert_eq!(findings[0].secret().as_bytes(), case.secret.as_bytes());
         assert_eq!(findings[0].match_range(), range(0, input.len()));
     }
-    for suffix in ["/", "("] {
+    // These rules can hold their label in their value. `,`, `:`, `>`, `|`
+    // and `?` are also assignment operators, so they do not end such a
+    // value, and a period before a space does not either.
+    let holds_label = OPERATOR_SAFE_CONTEXTUAL_RULES.contains(&case.id);
+    let mut near_misses = vec!["/", "("];
+    if holds_label {
+        near_misses.extend([",", ":", ">", "|", "?", ". next"]);
+    }
+    for suffix in near_misses {
         assert!(
             scan(
                 isolated(),
@@ -1318,12 +1334,14 @@ fn assert_contextual_labels_delimiters_and_case(case: &FollowupCase) {
             case.id
         );
     }
-    // `?`, a backslash and a no-break space cannot continue a token, so each
-    // ends it. A folded rule also ends at a whole `\N` or `\R`; in the other
-    // rules the backslash alone ends the token. These rules use the Go
-    // dialect, so the no-break space is one character of two bytes.
+    // `?` (in the other rules), a backslash and a no-break space cannot
+    // continue a token, so each ends it. A folded rule also ends at a whole
+    // `\N` or `\R`; in the other rules the backslash alone ends the token.
+    // These rules use the Go dialect, so the no-break space is one character
+    // of two bytes.
+    let question = if holds_label { "!" } else { "?" };
     for (suffix, ending) in [
-        ("?", "?"),
+        (question, question),
         ("\\x", "\\"),
         ("\\\\\"", "\\"),
         ("\u{a0}", "\u{a0}"),

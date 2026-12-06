@@ -54,9 +54,15 @@
   the end of a sentence, or `<key>` before a no-break space gave no
   finding. These rules now also accept such endings. A baseline or ignore
   file does not cover the new findings.
-- 192 more built-in rules, which find a value after a keyword and an
+- 191 more built-in rules, which find a value after a keyword and an
   assignment operator, such as `discord_secret = <value>`, also accept these
-  endings.
+  endings, with one difference. When the value of such a rule can hold its
+  keyword, `,`, `:`, `>`, `|` and `?` do not end it. These are also assignment
+  operators, so a name that holds the keyword could otherwise end at one of
+  them and hide the value after it, as in
+  `discord,<name with discord>,<value>`. A period then ends the value only
+  before a character other than whitespace, a quote, a backtick or an
+  operator.
 - A finding that earlier versions reported keeps its rule ID, secret and
   match, with two exceptions. `jwt` at the end of a sentence reported a
   wrong part of the token, the payload, the signature and the period, and
@@ -223,114 +229,138 @@
 - `jwt`: the same endings, as a second branch of the expression. The first
   branch is the old expression, so a token before a literal `\n` keeps its
   match.
-- 100 rules in `gitleaks.toml` and 92 rules in
-  `rustleaks-providers-v1` that end in the shared delimiter group and find a
-  value after a keyword and an assignment operator: the same endings as the
-  rules above. The rules in `gitleaks.toml`:
-  `adafruit-api-key`, `adobe-client-id`, `airtable-api-key`,
-  `algolia-api-key`, `alibaba-secret-key`, `asana-client-id`,
-  `asana-client-secret`, `atlassian-api-token`, `beamer-api-token`,
-  `bitbucket-client-id`, `bitbucket-client-secret`, `bittrex-access-key`,
-  `bittrex-secret-key`, `cisco-meraki-api-key`, `cloudflare-api-key`,
-  `cloudflare-global-api-key`, `codecov-access-token`, `cohere-api-token`,
-  `coinbase-access-token`, `confluent-access-token`, `confluent-secret-key`,
-  `contentful-delivery-api-token`, `datadog-access-token`,
-  `defined-networking-api-token`, `discord-api-token`, `discord-client-id`,
-  `discord-client-secret`, `droneci-access-token`, `dropbox-api-token`,
-  `dropbox-long-lived-api-token`, `dropbox-short-lived-api-token`,
-  `etsy-access-token`, `facebook-secret`, `fastly-api-token`,
-  `finicity-api-token`, `finicity-client-secret`, `finnhub-access-token`,
-  `flickr-access-token`, `freshbooks-access-token`, `gitter-access-token`,
-  `gocardless-api-token`, `hashicorp-tf-password`, `heroku-api-key`,
-  `hubspot-api-key`, `intercom-api-key`, `jfrog-api-key`,
-  `jfrog-identity-token`, `kraken-access-token`, `kucoin-access-token`,
-  `kucoin-secret-key`, `launchdarkly-access-token`, `linear-client-secret`,
-  `linkedin-client-id`, `linkedin-client-secret`, `lob-api-key`,
-  `lob-pub-api-key`, `looker-client-id`, `looker-client-secret`,
-  `mailchimp-api-key`, `mailgun-private-api-token`, `mailgun-pub-key`,
-  `mailgun-signing-key`, `mapbox-api-token`, `mattermost-access-token`,
-  `messagebird-api-token`, `messagebird-client-id`, `netlify-access-token`,
-  `new-relic-browser-api-token`, `new-relic-insert-key`,
-  `new-relic-user-api-id`, `new-relic-user-api-key`, `nytimes-access-token`,
-  `okta-access-token`, `plaid-api-token`, `plaid-client-id`,
-  `plaid-secret-key`, `privateai-api-token`, `rapidapi-access-token`,
-  `sendbird-access-id`, `sendbird-access-token`, `sentry-access-token`,
-  `sidekiq-secret`, `snyk-api-token`, `sonar-api-token`,
-  `squarespace-access-token`, `sumologic-access-id`,
-  `sumologic-access-token`, `telegram-bot-api-token`,
-  `travisci-access-token`, `twitch-api-token`, `twitter-access-secret`,
-  `twitter-access-token`, `twitter-api-key`, `twitter-api-secret`,
-  `twitter-bearer-token`, `typeform-api-token`, `yandex-access-token`,
-  `yandex-api-key`, `yandex-aws-access-token` and `zendesk-secret-key`.
+- 72 rules in `gitleaks.toml` and 55 rules in `rustleaks-providers-v1` find a
+  value after a keyword and an assignment operator, and their value can hold
+  the keyword. They get the endings of the rules above, except that `,`, `:`,
+  `>`, `|` and `?` do not end a value. These are also assignment operators, so
+  a name that holds the keyword could otherwise hide the value after it. A
+  period ends a value only before a character other than whitespace, a quote,
+  a backtick or an operator. The rules in `gitleaks.toml`:
+  - `adafruit-api-key`, `airtable-api-key`, `algolia-api-key`,
+    `alibaba-secret-key`, `asana-client-secret`, `atlassian-api-token`
+  - `beamer-api-token`, `bitbucket-client-id`, `bitbucket-client-secret`,
+    `bittrex-access-key`, `bittrex-secret-key`
+  - `cloudflare-api-key`, `codecov-access-token`, `cohere-api-token`,
+    `coinbase-access-token`, `confluent-access-token`, `confluent-secret-key`,
+    `contentful-delivery-api-token`
+  - `datadog-access-token`, `defined-networking-api-token`,
+    `discord-client-secret`, `droneci-access-token`, `dropbox-api-token`,
+    `dropbox-long-lived-api-token`, `dropbox-short-lived-api-token`
+  - `etsy-access-token`
+  - `fastly-api-token`, `finicity-client-secret`, `finnhub-access-token`,
+    `flickr-access-token`, `freshbooks-access-token`
+  - `gitter-access-token`, `gocardless-api-token`
+  - `hashicorp-tf-password`
+  - `intercom-api-key`
+  - `jfrog-api-key`, `jfrog-identity-token`
+  - `kraken-access-token`
+  - `launchdarkly-access-token`, `linkedin-client-id`,
+    `linkedin-client-secret`, `looker-client-id`, `looker-client-secret`
+  - `mapbox-api-token`, `mattermost-access-token`, `messagebird-api-token`
+  - `netlify-access-token`, `new-relic-insert-key`, `new-relic-user-api-id`,
+    `new-relic-user-api-key`, `nytimes-access-token`
+  - `okta-access-token`
+  - `plaid-client-id`, `plaid-secret-key`, `privateai-api-token`
+  - `rapidapi-access-token`
+  - `sonar-api-token`, `sumologic-access-id`, `sumologic-access-token`
+  - `telegram-bot-api-token`, `travisci-access-token`, `twitch-api-token`,
+    `twitter-access-secret`, `twitter-access-token`, `twitter-api-key`,
+    `twitter-api-secret`, `twitter-bearer-token`, `typeform-api-token`
+  - `yandex-access-token`, `yandex-api-key`, `yandex-aws-access-token`
+  - `zendesk-secret-key`
   The rules in `rustleaks-providers-v1`:
-  `rustleaks.abuseipdb-api-key`,
-  `rustleaks.association.auth0-client-secret-v1`,
-  `rustleaks.association.browserstack-access-key-v1`,
-  `rustleaks.association.ebay-client-secret`,
-  `rustleaks.association.helper.auth0-client-id-v1`,
-  `rustleaks.association.helper.aws-secret-access-key`,
-  `rustleaks.association.helper.browserstack-username-v1`,
-  `rustleaks.association.helper.exoscale-api-secret`,
-  `rustleaks.association.helper.miro-client-id`,
-  `rustleaks.association.helper.mux-access-token-id-v1`,
-  `rustleaks.association.helper.ovh-application-key`,
-  `rustleaks.association.helper.ovh-consumer-key`,
-  `rustleaks.association.helper.paypal-client-id-v1`,
-  `rustleaks.association.helper.polymarket-api-secret`,
-  `rustleaks.association.helper.polymarket-passphrase`,
-  `rustleaks.association.helper.tableau-personal-access-token-name-v1`,
-  `rustleaks.association.helper.wiz-client-id-v1`,
-  `rustleaks.association.helper.zoho-client-id-v1`,
-  `rustleaks.association.miro-client-secret`,
-  `rustleaks.association.mux-access-token-secret-v1`,
-  `rustleaks.association.ovh-application-secret`,
-  `rustleaks.association.paypal-client-secret-v1`,
-  `rustleaks.association.polymarket-api-key`,
-  `rustleaks.association.razorpay-key-secret-v1`,
-  `rustleaks.association.upstash-redis-rest-token-v1`,
-  `rustleaks.association.wiz-client-secret-v1`,
-  `rustleaks.association.zoho-client-secret-v1`,
-  `rustleaks.beamer-api-token-context-vt`, `rustleaks.checkout-secret-key`,
-  `rustleaks.clickup-personal-api-token`, `rustleaks.crates-io-api-key`,
-  `rustleaks.cursor-api-key`, `rustleaks.databento-api-key`,
-  `rustleaks.datadog-api-key`, `rustleaks.deepseek-api-key`,
-  `rustleaks.defined-networking-api-token-context-vt`,
-  `rustleaks.elevenlabs-api-key`, `rustleaks.endorlabs-api-key`,
-  `rustleaks.endorlabs-api-secret`, `rustleaks.etsy-open-api-key`,
-  `rustleaks.fal-api-key`, `rustleaks.figma-personal-access-header-token`,
-  `rustleaks.fullstory-api-key`,
-  `rustleaks.hashicorp-tf-password-context-vt`,
-  `rustleaks.heroku-api-key-context-vt`,
-  `rustleaks.highnote-secret-live-key`,
-  `rustleaks.hubspot-api-key-context-vt`, `rustleaks.hunter-api-key`,
-  `rustleaks.ibm-cloud-user-api-key`, `rustleaks.instantly-api-key`,
-  `rustleaks.kagi-api-key`, `rustleaks.kimi-api-key`,
-  `rustleaks.klaviyo-api-key`, `rustleaks.lob-api-key-context-vt`,
-  `rustleaks.mailchimp-api-key-context-vt`,
-  `rustleaks.mailgun-private-api-token-context-vt`,
-  `rustleaks.mailgun-signing-key-context-vt`, `rustleaks.mem0-api-key`,
-  `rustleaks.midtrans-production-server-key`, `rustleaks.monday-api-token`,
-  `rustleaks.ngrok-api-key`, `rustleaks.okta-access-token-context-vt`,
-  `rustleaks.ollama-api-key`, `rustleaks.opsgenie-api-key`,
-  `rustleaks.pagerduty-authorization-token`,
-  `rustleaks.pinecone-api-key-uuid`, `rustleaks.plaid-api-token-context-vt`,
-  `rustleaks.polymarket-private-key`, `rustleaks.postmark-api-token`,
-  `rustleaks.rainforest-pay-production-api-key`, `rustleaks.retell-api-key`,
-  `rustleaks.scaleway-secret-key`, `rustleaks.sidekiq-secret-context-vt`,
-  `rustleaks.snyk-api-token-context-vt`,
-  `rustleaks.sonar-api-token-context-vt`,
-  `rustleaks.squarespace-access-token-context-vt`,
-  `rustleaks.stability-ai-api-key`,
-  `rustleaks.telegram-bot-api-token-context-vt`,
-  `rustleaks.telnyx-api-v2-key`, `rustleaks.typeform-api-token-context-vt`,
-  `rustleaks.virustotal-api-key`, `rustleaks.voyageai-api-key`,
-  `rustleaks.vultr-api-key`, `rustleaks.wakatime-api-key-uuid`,
-  `rustleaks.woocommerce-consumer-secret`,
-  `rustleaks.workos-production-api-key`,
-  `rustleaks.yandex-access-token-context-vt`,
-  `rustleaks.yandex-api-key-context-vt`,
-  `rustleaks.yandex-aws-access-token-context-vt`, `rustleaks.zai-api-key`,
-  `rustleaks.zoho-oauth-token` and `rustleaks.zoho-zapi-key`.
+  - `rustleaks.association.auth0-client-secret-v1`,
+    `rustleaks.association.browserstack-access-key-v1`,
+    `rustleaks.association.helper.auth0-client-id-v1`,
+    `rustleaks.association.helper.aws-secret-access-key`,
+    `rustleaks.association.helper.browserstack-username-v1`,
+    `rustleaks.association.helper.exoscale-api-secret`,
+    `rustleaks.association.helper.miro-client-id`,
+    `rustleaks.association.helper.mux-access-token-id-v1`,
+    `rustleaks.association.helper.ovh-application-key`,
+    `rustleaks.association.helper.ovh-consumer-key`,
+    `rustleaks.association.helper.paypal-client-id-v1`,
+    `rustleaks.association.helper.polymarket-api-secret`,
+    `rustleaks.association.helper.polymarket-passphrase`,
+    `rustleaks.association.helper.tableau-personal-access-token-name-v1`,
+    `rustleaks.association.helper.wiz-client-id-v1`,
+    `rustleaks.association.helper.zoho-client-id-v1`,
+    `rustleaks.association.miro-client-secret`,
+    `rustleaks.association.mux-access-token-secret-v1`,
+    `rustleaks.association.ovh-application-secret`,
+    `rustleaks.association.paypal-client-secret-v1`,
+    `rustleaks.association.razorpay-key-secret-v1`,
+    `rustleaks.association.upstash-redis-rest-token-v1`,
+    `rustleaks.association.wiz-client-secret-v1`
+  - `rustleaks.beamer-api-token-context-vt`
+  - `rustleaks.clickup-personal-api-token`, `rustleaks.crates-io-api-key`
+  - `rustleaks.databento-api-key`,
+    `rustleaks.defined-networking-api-token-context-vt`
+  - `rustleaks.endorlabs-api-key`, `rustleaks.endorlabs-api-secret`,
+    `rustleaks.etsy-open-api-key`
+  - `rustleaks.fullstory-api-key`
+  - `rustleaks.hashicorp-tf-password-context-vt`,
+    `rustleaks.highnote-secret-live-key`
+  - `rustleaks.kagi-api-key`, `rustleaks.kimi-api-key`,
+    `rustleaks.klaviyo-api-key`
+  - `rustleaks.mem0-api-key`, `rustleaks.midtrans-production-server-key`,
+    `rustleaks.monday-api-token`
+  - `rustleaks.ngrok-api-key`
+  - `rustleaks.okta-access-token-context-vt`, `rustleaks.ollama-api-key`
+  - `rustleaks.pagerduty-authorization-token`
+  - `rustleaks.sonar-api-token-context-vt`, `rustleaks.stability-ai-api-key`
+  - `rustleaks.telegram-bot-api-token-context-vt`,
+    `rustleaks.telnyx-api-v2-key`, `rustleaks.typeform-api-token-context-vt`
+  - `rustleaks.voyageai-api-key`
+  - `rustleaks.workos-production-api-key`
+  - `rustleaks.yandex-access-token-context-vt`,
+    `rustleaks.yandex-api-key-context-vt`,
+    `rustleaks.yandex-aws-access-token-context-vt`
+  - `rustleaks.zai-api-key`
+- 28 rules in `gitleaks.toml` and 36 rules in `rustleaks-providers-v1` find a
+  value after a keyword and an assignment operator, and their value cannot
+  hold the keyword. They get the endings of the rules above. The rules in
+  `gitleaks.toml`:
+  - `adobe-client-id`, `asana-client-id`
+  - `cisco-meraki-api-key`, `cloudflare-global-api-key`
+  - `discord-api-token`, `discord-client-id`
+  - `facebook-secret`, `finicity-api-token`
+  - `heroku-api-key`, `hubspot-api-key`
+  - `kucoin-access-token`, `kucoin-secret-key`
+  - `linear-client-secret`, `lob-api-key`, `lob-pub-api-key`
+  - `mailchimp-api-key`, `mailgun-private-api-token`, `mailgun-pub-key`,
+    `mailgun-signing-key`, `messagebird-client-id`
+  - `new-relic-browser-api-token`
+  - `plaid-api-token`
+  - `sendbird-access-id`, `sendbird-access-token`, `sentry-access-token`,
+    `sidekiq-secret`, `snyk-api-token`, `squarespace-access-token`
+  The rules in `rustleaks-providers-v1`:
+  - `rustleaks.abuseipdb-api-key`
+  - `rustleaks.association.ebay-client-secret`,
+    `rustleaks.association.polymarket-api-key`,
+    `rustleaks.association.zoho-client-secret-v1`
+  - `rustleaks.checkout-secret-key`, `rustleaks.cursor-api-key`
+  - `rustleaks.datadog-api-key`, `rustleaks.deepseek-api-key`
+  - `rustleaks.elevenlabs-api-key`
+  - `rustleaks.fal-api-key`, `rustleaks.figma-personal-access-header-token`
+  - `rustleaks.heroku-api-key-context-vt`,
+    `rustleaks.hubspot-api-key-context-vt`, `rustleaks.hunter-api-key`
+  - `rustleaks.instantly-api-key`
+  - `rustleaks.lob-api-key-context-vt`
+  - `rustleaks.mailchimp-api-key-context-vt`,
+    `rustleaks.mailgun-private-api-token-context-vt`,
+    `rustleaks.mailgun-signing-key-context-vt`
+  - `rustleaks.opsgenie-api-key`
+  - `rustleaks.pinecone-api-key-uuid`, `rustleaks.plaid-api-token-context-vt`,
+    `rustleaks.polymarket-private-key`, `rustleaks.postmark-api-token`
+  - `rustleaks.rainforest-pay-production-api-key`, `rustleaks.retell-api-key`
+  - `rustleaks.scaleway-secret-key`, `rustleaks.sidekiq-secret-context-vt`,
+    `rustleaks.snyk-api-token-context-vt`,
+    `rustleaks.squarespace-access-token-context-vt`
+  - `rustleaks.virustotal-api-key`, `rustleaks.vultr-api-key`
+  - `rustleaks.wakatime-api-key-uuid`, `rustleaks.woocommerce-consumer-secret`
+  - `rustleaks.zoho-oauth-token`, `rustleaks.zoho-zapi-key`
+- `rustleaks.ibm-cloud-user-api-key` keeps the endings that it always had.
 - `github-pat`, `github-oauth`, `github-app-token`, `github-refresh-token`,
   `rustleaks.deno-organization-token`, `rustleaks.postman-collection-token`
   and `rustleaks.xai-api-key-80`: the token must start at an ASCII word

@@ -129,12 +129,17 @@ delimiter after the token:
   can be part of a longer token, a Base64 value, a file name or a name in
   source code.
 
-This applies to the rules that find a token by its own form, such as a
-prefix like `sk_live_`, and to the rules that find a value after a keyword
-and an assignment operator, such as `discord-client-secret` in
-`discord_secret = <value>`. `generic-api-key`,
-`sourcegraph-access-token`, `alibaba-access-key-id` and
-`perplexity-api-key` are not changed. The [provider rule
+This applies to the rules that find a token by its own form, such as a prefix
+like `sk_live_`, and to the rules that find a value after a keyword and an
+assignment operator, such as `discord-client-secret` in
+`discord_secret = <value>`. When the value of such a rule can hold its
+keyword, as for `discord-client-secret`, `,`, `:`, `>`, `|` and `?` do not end
+the value. These characters are also assignment operators: in
+`discord,<name with discord>,<value>` the name would otherwise end at the
+comma and hide the value. A period then ends the value only before a character
+other than whitespace, a quote, a backtick or an operator. `generic-api-key`,
+`sourcegraph-access-token`, `alibaba-access-key-id` and `perplexity-api-key`
+are not changed. The [provider rule
 reference](../../crates/rustleaks-core/default/rustleaks-providers-v1.md#shared-boundaries)
 lists the rules that leave some endings to a companion rule.
 
