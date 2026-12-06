@@ -332,13 +332,14 @@ fn assert_encoded_samples(chain: &[Encoding]) -> (usize, usize) {
             continue;
         }
         restored += 1;
-        let [expected] = sample.findings.as_slice() else {
-            panic!("{}: one recorded finding", sample.case_id);
-        };
-        let [finding] = decoded.as_slice() else {
+        // Most samples record one finding. Two Fly.io samples record two
+        // macaroons that a comma joins. The decoded findings are the recorded
+        // ones, in order.
+        assert!(!sample.findings.is_empty(), "{}", sample.case_id);
+        if decoded.len() != sample.findings.len() {
             failures.push(format!("{}: {} findings", sample.case_id, decoded.len()));
             continue;
-        };
+        }
         let mut expected_tags = Vec::new();
         for encoding in [
             Encoding::Percent,
@@ -351,18 +352,20 @@ fn assert_encoded_samples(chain: &[Encoding]) -> (usize, usize) {
             }
         }
         expected_tags.push(format!("decode-depth:{}", chain.len()).into_bytes());
-        // The encoded text is one line, so the location covers all of it.
-        if finding.rule_id().as_bytes() != sample.rule_id.as_bytes()
-            || finding.match_text().as_bytes()
-                != STANDARD.decode(&expected.match_base64).unwrap().as_slice()
-            || finding.secret().as_bytes()
-                != STANDARD.decode(&expected.secret_base64).unwrap().as_slice()
-            || tags(finding) != expected_tags.iter().map(Vec::as_slice).collect::<Vec<_>>()
-            || finding.location() != Location::new(0, 0, 1, encoded.len()).unwrap()
-            || finding.match_range() != FindingRange::Unavailable
-            || finding.secret_range() != FindingRange::Unavailable
-        {
-            failures.push(format!("{}: decoded finding differs", sample.case_id));
+        for (finding, expected) in decoded.iter().zip(&sample.findings) {
+            // The encoded text is one line, so the location covers all of it.
+            if finding.rule_id().as_bytes() != sample.rule_id.as_bytes()
+                || finding.match_text().as_bytes()
+                    != STANDARD.decode(&expected.match_base64).unwrap().as_slice()
+                || finding.secret().as_bytes()
+                    != STANDARD.decode(&expected.secret_base64).unwrap().as_slice()
+                || tags(finding) != expected_tags.iter().map(Vec::as_slice).collect::<Vec<_>>()
+                || finding.location() != Location::new(0, 0, 1, encoded.len()).unwrap()
+                || finding.match_range() != FindingRange::Unavailable
+                || finding.secret_range() != FindingRange::Unavailable
+            {
+                failures.push(format!("{}: decoded finding differs", sample.case_id));
+            }
         }
     }
     assert!(failures.is_empty(), "{chain:?}: {failures:#?}");

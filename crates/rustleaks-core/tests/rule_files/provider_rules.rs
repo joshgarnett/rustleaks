@@ -95,10 +95,12 @@ fn body_bounds_alphabets_and_prefixes_reject_near_misses() {
             );
         }
         let secret = token(prefix, minimum);
+        // A token cannot end before a byte that can continue a Base64 value
+        // or a path, such as `/` or `+`.
         for input in [
             format!("_{secret};"),
-            format!("{secret}!,"),
-            format!("{secret}?;"),
+            format!("{secret}/,"),
+            format!("{secret}+;"),
             format!("{};", secret.replacen(prefix, "wrong_", 1)),
             format!(
                 "{prefix}{}!{};",
@@ -107,6 +109,15 @@ fn body_bounds_alphabets_and_prefixes_reject_near_misses() {
             ),
         ] {
             assert!(scan(isolated(), input.as_bytes()).is_empty(), "{id}");
+        }
+        // `!` and `?` cannot continue a token, so each ends it and belongs
+        // to the match.
+        for end in ["!", "?"] {
+            let input = format!("{secret}{end},");
+            let findings = scan(isolated(), input.as_bytes());
+            assert_eq!(findings.len(), 1, "{id}, {end}");
+            assert_eq!(findings[0].secret_range(), range(0, secret.len()));
+            assert_eq!(findings[0].match_range(), range(0, secret.len() + 1));
         }
     }
     let nvidia = format!("nvapi-{}_{}-{};", body(20), body(20), body(18));
@@ -460,13 +471,21 @@ fn escaped_companions_add_only_three_delimiters_and_keep_default_rule_findings()
             let input = format!("{prefix}{}{tail}\\\"", companion_body(prefix, length));
             assert!(scan(composed(), input.as_bytes()).is_empty(), "{id}");
         }
-        for input in [
-            format!("_{secret}\\\""),
-            format!("{secret}\\\\\""),
-            format!("{secret}\\x"),
-            format!("{secret}!\\\""),
-        ] {
+        // A backslash before a letter could start a next token, so it does
+        // not end this one.
+        for input in [format!("_{secret}\\\""), format!("{secret}\\x")] {
             assert!(scan(composed(), input.as_bytes()).is_empty(), "{id}");
+        }
+        // The companion reports only the three escaped quotes. The base rule
+        // reports a token before a backslash and a byte that cannot begin or
+        // continue a token, such as a second backslash, or before a
+        // character that cannot continue a token, such as `!`. The backslash
+        // and the byte after it, or the `!`, end the match.
+        for (suffix, ending) in [("\\\\\"", "\\\\"), ("!\\\"", "!")] {
+            let input = format!("lead\nx {secret}{suffix}");
+            let findings = scan(composed(), input.as_bytes());
+            assert_eq!(findings.len(), 1, "{id}, {suffix:?}");
+            assert_companion_geometry(&findings[0], base_id, &secret, ending);
         }
     }
 }
@@ -778,8 +797,15 @@ fn companion_source_filters_and_multiline_capture_are_preserved() {
     let allowed_alphabet = format!("sk-proj-_-{}T3BlbkFJ{}_;", body(18), body(19));
     assert_eq!(scan(isolated(), allowed_alphabet.as_bytes()).len(), 1);
     for secret in [openai("proj", 20, 20), format!("FlyV1 {}", body(100))] {
+        // The source endings leave out an uppercase `\N` or `\R`, `?` and an
+        // escaped backslash. A backslash or `?` cannot continue a token, so
+        // it ends the token and is the last byte of the match.
         for suffix in ["\\N", "\\R", "?", "\\\\\""] {
-            assert!(scan(isolated(), format!("{secret}{suffix}").as_bytes()).is_empty());
+            let findings = scan(isolated(), format!("{secret}{suffix}").as_bytes());
+            assert_eq!(findings.len(), 1, "{suffix:?}");
+            assert_eq!(findings[0].secret().as_bytes(), secret.as_bytes());
+            assert_eq!(findings[0].secret_range(), range(0, secret.len()));
+            assert_eq!(findings[0].match_range(), range(0, secret.len() + 1));
         }
     }
     // The final LF gives the location helper the ending line; the
@@ -818,13 +844,19 @@ fn standalone_provider_bounds_delimiters_and_geometry_are_independent() {
                     assert_companion_geometry(&findings[0], id, &secret, suffix);
                 }
             }
+            // A rule with folded escapes ends at `\N` or `\R`. In the other
+            // rules the backslash alone ends the token, because a token
+            // cannot continue with it.
             for suffix in ["\\N", "\\R"] {
                 let input = format!("lead\nx {secret}{suffix}");
                 let findings = scan(isolated(), input.as_bytes());
-                assert_eq!(findings.len(), usize::from(folded));
-                if folded {
-                    assert_companion_geometry(&findings[0], id, &secret, suffix);
-                }
+                assert_eq!(
+                    findings.len(),
+                    1,
+                    "{id}, length {length}, suffix {suffix:?}"
+                );
+                let ending = if folded { suffix } else { "\\" };
+                assert_companion_geometry(&findings[0], id, &secret, ending);
             }
             let upper = format!("{};", secret.to_ascii_uppercase());
             assert_eq!(
@@ -842,11 +874,18 @@ fn standalone_provider_bounds_delimiters_and_geometry_are_independent() {
         let secret = standalone_secret(prefix, minimum);
         for text in [
             format!("_{secret};"),
-            format!("{secret}?;"),
-            format!("{secret}\\\\\""),
-            format!("{secret}\\x"),
+            format!("{secret}/;"),
+            format!("{secret}+;"),
         ] {
             assert!(scan(isolated(), text.as_bytes()).is_empty(), "{id}");
+        }
+        // `?` and a backslash cannot continue a token, so each ends it and is
+        // the last byte of the match.
+        for suffix in ["?;", "\\\\\"", "\\x"] {
+            let input = format!("lead\nx {secret}{suffix}");
+            let findings = scan(isolated(), input.as_bytes());
+            assert_eq!(findings.len(), 1, "{id}, {suffix:?}");
+            assert_companion_geometry(&findings[0], id, &secret, &suffix[..1]);
         }
         for (suffix, retained) in [("\n", ""), ("\r\n", "\r")] {
             let input = format!("lead\nx {secret}{suffix}");
@@ -2123,7 +2162,26 @@ fn byte_provider_formats_have_independent_bounds_delimiters_and_exact_spans() {
                     assert_companion_geometry(finding, id, &secret, consumed);
                 }
             }
-            for suffix in ["?", "\\N", "\\R", "\u{a0}"] {
+            // `?`, a backslash and a no-break space cannot continue a token,
+            // so each ends it. These rules use the Go dialect, so the
+            // no-break space is one character of two bytes. Apify consumes
+            // no delimiter.
+            for (suffix, ending) in [
+                ("?", "?"),
+                ("\\N", "\\"),
+                ("\\R", "\\"),
+                ("\u{a0}", "\u{a0}"),
+            ] {
+                let findings = scan(native_selected(), format!("{secret}{suffix}").as_bytes());
+                assert_eq!(findings.len(), 1, "{id}, {suffix:?}");
+                let consumed = if apify { 0 } else { ending.len() };
+                assert_eq!(
+                    findings[0].match_range(),
+                    range(0, secret.len() + consumed),
+                    "{id}, {suffix:?}"
+                );
+            }
+            for suffix in ["/", "+", ".x"] {
                 let findings = scan(native_selected(), format!("{secret}{suffix}").as_bytes());
                 assert_eq!(findings.len(), usize::from(apify), "{id}, {suffix:?}");
             }
@@ -2514,11 +2572,14 @@ fn xai_delimiter_rule_accepts_70_to_120_bytes_and_one_delimiter() {
     assert_widened(XAI, &format!("XAI-{}", body(80)), ";", ";");
     assert_widened(XAI, &format!("xAi-{}", body(80)), ";", ";");
     assert_widened(XAI, &format!("xai-{}_-{}", body(39), body(39)), ";", ";");
+    // A comma ends the key, and so does a period at the end of the input.
+    assert_widened(XAI, &format!("xai-{}", body(80)), ",", ",");
+    assert_widened(XAI, &format!("xai-{}", body(80)), ".", ".");
     for input in [
         format!("xai-{}\n", body(69)),
         format!("xai-{}\n", body(121)),
-        format!("xai-{}.", body(80)),
-        format!("xai-{},", body(80)),
+        format!("xai-{}.x\n", body(80)),
+        format!("xai-{}/\n", body(80)),
         format!("axai-{}\n", body(80)),
         format!("xai-{}\n", "0".repeat(80)),
     ] {

@@ -98,6 +98,31 @@ gets a finding at its own place:
 reports only the credential of the later one. The Rustleaks rule
 `rustleaks.curl-auth-user-command` reports the credential of each command.
 
+Rustleaks has also changed where a token can end, for the rules that need a
+delimiter after the token:
+
+- They accept a quote, a backtick, whitespace, a semicolon, a literal `\n`
+  or `\r` and the end of the input, as before.
+- They also accept any other character that cannot be part of a token.
+  Examples are `,`, `)`, `]`, `}`, `&`, `:`, `<`, `>`, `|`, `*`, `!`, `?`,
+  `#`, `%`, `@` and a backslash, and a non-ASCII character such as a
+  no-break space, a curly quote or a full-width comma.
+- They accept a period only at the end of a sentence: when a delimiter or
+  the end of the input follows it.
+- They do not report a token that is followed by a letter, a digit, `_`, `+`,
+  `/`, `=`, `-`, `(`, `[` or `{`, or by a period and more text. Such a value
+  can be part of a longer token, a Base64 value, a file name or a name in
+  source code.
+
+This applies to the rules that find a token by its own form, such as a
+prefix like `sk_live_`. The rules that find a value after a keyword and an
+assignment operator, such as `discord-client-secret` in
+`discord_secret = <value>`, keep the Gitleaks endings. `generic-api-key`,
+`sourcegraph-access-token`, `alibaba-access-key-id` and
+`perplexity-api-key` are not changed. The [provider rule
+reference](../../crates/rustleaks-core/default/rustleaks-providers-v1.md#shared-boundaries)
+lists the rules that leave some endings to a companion rule.
+
 ## With a configuration file
 
 A configuration file replaces the built-in rules. To keep them and add your
