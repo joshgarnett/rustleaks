@@ -492,13 +492,14 @@ load](docs/user/configuration.md#values-that-fail-to-load).
 - `generic-api-key`, new allowlist "Padded Base64 values on consecutive
   lines": it hides a finding whose match is two lines that each hold one
   padded Base64 or base64url value and nothing else, apart from indentation
-  and quotes. Each value is at least 20 characters and a multiple of four
-  long and ends as an encoder writes it. The first one also ends in `==`,
-  or holds a `+`, or holds `key` written as `KEy`, `kEY`, `KeY` or `kEy`
-  (`kEy` not before `e`). A name on its own line is read as a value only
-  when it has one of these three signs, as `backend+service+credentials=`
-  and `apiKEyForBackendCredentials=` do, so a padded Base64 value alone on
-  the next line is not reported.
+  and quotes. Each value is at least 20 characters and a multiple of four long
+  and ends as an encoder writes it. The first one also ends in `==`, or holds
+  a `+`, or holds `key` written as `KEy`, `kEY`, `KeY` or `kEy` (`KEy` and
+  `kEy` not before `e`, so that names such as `SDKEyeTrackerSecretKeys=` and
+  `blackEyeKeys=` do not count). A name on its own line is read as a value
+  only when it has one of these three signs, as `backend+service+credentials=`
+  and `apiKEyForBackendCredentials=` do, so a padded Base64 value alone on the
+  next line is not reported.
 
 ## [0.3.1] - 2026-12-02
 

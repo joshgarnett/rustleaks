@@ -874,13 +874,13 @@ const UNPROBED_OPERATOR_SAFE_RULES: [&str; 2] = [
 ];
 
 /// Keyword rules with the new endings whose keyword can run past a
-/// delimiter, through a `.`, a negated class or a class that starts at NUL.
-/// A name that holds the first word of such a keyword could end at a new
-/// ending and hide the value after it, so a rule is listed here only when
-/// its value cannot start the keyword. These values are hexadecimal digits
-/// with fixed separators, such as a UUID, `0x` and 64 digits, or 32 digits
-/// and `-us`, so they cannot hold the first word of the keyword, and they are
-/// longer than the wildcard can span.
+/// delimiter, through a wildcard that `has_keyword_wildcard` finds. A name
+/// that holds the first word of such a keyword could end at a new ending and
+/// hide the value after it, so a rule is listed here only when its value
+/// cannot start the keyword. These values are hexadecimal digits with fixed
+/// separators, such as a UUID, `0x` and 64 digits, or 32 digits and `-us`,
+/// so they cannot hold the first word of the keyword, and they are longer
+/// than the wildcard can span.
 const KEYWORD_WILDCARD_RULES: [&str; 6] = [
     "mailchimp-api-key",
     "rustleaks.association.polymarket-api-key",
@@ -890,33 +890,122 @@ const KEYWORD_WILDCARD_RULES: [&str; 6] = [
     "rustleaks.scaleway-secret-key",
 ];
 
+/// Characters that end a statement, an item or a call. A class that admits
+/// more than half of them can run past a delimiter.
+const DELIMITERS: &[u8] = b";,()[]{}<>&|!#%*@$^~?:=";
+
+/// The ASCII bytes that a perl class such as `\w` admits, or `None` for any
+/// other escape.
+fn perl_class(letter: u8) -> Option<[bool; 128]> {
+    let test: fn(u8) -> bool = match letter.to_ascii_lowercase() {
+        b'd' => |byte| byte.is_ascii_digit(),
+        b's' => |byte| b"\t\n\x0b\x0c\r ".contains(&byte),
+        b'w' => |byte| byte.is_ascii_alphanumeric() || byte == b'_',
+        _ => return None,
+    };
+    let negated = letter.is_ascii_uppercase();
+    Some(std::array::from_fn(|byte| {
+        test(u8::try_from(byte).unwrap()) != negated
+    }))
+}
+
+/// One member of a class body at `at`: a byte, or a perl class. Returns the
+/// member and the index after it.
+fn class_member(body: &[u8], at: usize) -> (Result<u8, [bool; 128]>, usize) {
+    if body[at] != b'\\' || at + 1 == body.len() {
+        return (Ok(body[at]), at + 1);
+    }
+    let escaped = body[at + 1];
+    if let Some(class) = perl_class(escaped) {
+        return (Err(class), at + 2);
+    }
+    let byte = match escaped {
+        b'x' => body
+            .get(at + 2..at + 4)
+            .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok())
+            .unwrap_or(b'x'),
+        b't' => b'\t',
+        b'n' => b'\n',
+        b'r' => b'\r',
+        b'f' => 0x0c,
+        b'v' => 0x0b,
+        other => other,
+    };
+    (Ok(byte), if escaped == b'x' { at + 4 } else { at + 2 })
+}
+
+/// The ASCII bytes that the body of a class, between `[` and `]`, admits.
+fn class_bytes(body: &[u8]) -> [bool; 128] {
+    let mut admitted = [false; 128];
+    let mut at = 0;
+    while at < body.len() {
+        let (member, next) = class_member(body, at);
+        at = next;
+        match member {
+            Err(class) => {
+                for (byte, admits) in class.into_iter().enumerate() {
+                    admitted[byte] |= admits;
+                }
+            }
+            Ok(low) if body.get(at) == Some(&b'-') && at + 1 < body.len() => {
+                let (high, next) = class_member(body, at + 1);
+                at = next;
+                let high = high.unwrap_or(low);
+                for byte in low..=high.min(127) {
+                    admitted[usize::from(byte)] = true;
+                }
+            }
+            Ok(byte) => {
+                if let Some(admits) = admitted.get_mut(usize::from(byte)) {
+                    *admits = true;
+                }
+            }
+        }
+    }
+    admitted
+}
+
 /// Whether the keyword part of a regex has a wildcard that can match a
-/// delimiter: a `.` outside a class, a negated class, or a class that starts
-/// at NUL.
+/// delimiter: a `.` outside a class, `\S`, `\W` or `\D`, a negated class, or
+/// a class that admits more than half of `DELIMITERS`.
 fn has_keyword_wildcard(part: &str) -> bool {
     let bytes = part.as_bytes();
-    let mut in_class = false;
     let mut at = 0;
     while at < bytes.len() {
         match bytes[at] {
             b'\\' => {
-                if in_class && part[at..].starts_with(r"\x00-") {
+                if bytes
+                    .get(at + 1)
+                    .is_some_and(|letter| b"SWD".contains(letter))
+                {
                     return true;
                 }
                 at += 2;
-                continue;
             }
-            b'[' if !in_class => {
-                if bytes.get(at + 1) == Some(&b'^') {
+            b'[' => {
+                let start = at + 1;
+                if bytes.get(start) == Some(&b'^') {
                     return true;
                 }
-                in_class = true;
+                // The class ends at the first `]` that is not escaped and
+                // not its first member.
+                let mut end = start + 1;
+                while end < bytes.len() && bytes[end] != b']' {
+                    end += if bytes[end] == b'\\' { 2 } else { 1 };
+                }
+                let admitted = class_bytes(&bytes[start..end.min(bytes.len())]);
+                let delimiters = DELIMITERS
+                    .iter()
+                    .filter(|byte| admitted[usize::from(**byte)])
+                    .count();
+                if delimiters * 2 > DELIMITERS.len() {
+                    return true;
+                }
+                at = end + 1;
             }
-            b']' if in_class => in_class = false,
-            b'.' if !in_class => return true,
-            _ => {}
+            b'.' => return true,
+            _ => at += 1,
         }
-        at += 1;
     }
     false
 }
@@ -1271,6 +1360,27 @@ fn a_widened_keyword_does_not_run_past_a_delimiter() {
     // `poly_secret = polypoly) secret = <value>`: the name is reported, its
     // match takes `poly`, and the value is lost. Rules with such a keyword
     // keep their old endings unless their value cannot start the keyword.
+    for (part, wildcard) in [
+        (r"(?:poly.{0,20}secret)", true),
+        (r"(?:poly\S{0,20}secret)", true),
+        (r"(?:poly\W?secret)", true),
+        (r"(?:poly\D{0,20}secret)", true),
+        (r"(?:poly[^a-z]{0,20}secret)", true),
+        (r"(?:poly[\x00-\x09\x0b-\x7f]{0,20}secret)", true),
+        (r"(?:poly[!-~]{0,20}secret)", true),
+        (r"(?:poly[\s;,()&|#<>=!*]{0,20}secret)", true),
+        (
+            r#"(?:poly[_.-]?secret)(?:[ \t\w.-]{0,20})[\s'"]{0,3}"#,
+            false,
+        ),
+        (
+            r#"(?:[pP][oO][lL][yY][_. -]*[sS][eE][cC])[\x09-\x0d '"]{0,3}"#,
+            false,
+        ),
+        (r"(?i)[\w.-]{0,50}?(?:poly\.secret)", false),
+    ] {
+        assert_eq!(has_keyword_wildcard(part), wildcard, "{part}");
+    }
     let config = ConfigLoader::new().load_default().unwrap();
     let found = config
         .rules()

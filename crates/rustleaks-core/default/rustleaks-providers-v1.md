@@ -631,11 +631,13 @@ pinned Apache-2.0 Veles detectors.
 ### Associated credentials (56 rules, 30 hidden)
 
 26 reporting rules need 30 hidden helper rules through `buffer-v1` relations.
-All 56 rules use the `bytes-v1` dialect with the generated source pattern. The
-41 rules that end in the shared delimiter group also accept the endings under
-[Terminal delimiters](#shared-boundaries); nothing else differs from the
-source pattern. Rule IDs below leave out `rustleaks.association.`; helper IDs
-leave out `rustleaks.association.helper.`. A window of `0` has no line limit.
+All 56 rules use the `bytes-v1` dialect with the generated source pattern. 39
+of the 41 rules that end in the shared delimiter group also accept the endings
+under [Terminal delimiters](#shared-boundaries); the helpers
+`polymarket-api-secret` and `polymarket-passphrase` keep their old endings.
+Nothing else differs from the source pattern. Rule IDs below leave out
+`rustleaks.association.`; helper IDs leave out
+`rustleaks.association.helper.`. A window of `0` has no line limit.
 
 | Reporting rule | Hidden helpers | Window | Entropy or predicate |
 | --- | --- | --- | --- |

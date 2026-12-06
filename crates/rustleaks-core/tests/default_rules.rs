@@ -607,8 +607,8 @@ fn a_value_after_a_value_with_a_plus_or_a_mixed_case_key_is_hidden() {
     let mut names = Values(24);
     // Values of 20 and 32 encoded bytes, which end in one `=`. The first
     // value holds a `+` and a keyword as a name writes it, or `key` in one
-    // of the four mixes of cases that names do not use. `kEy` counts when
-    // the next character is not `e`.
+    // of the four mixes of cases that names do not use. `KEy` and `kEy`
+    // count when the next character is not `e`.
     for (alphabet_name, alphabet, plain) in [
         ("base64", BASE64, PLAIN64),
         ("base64url", BASE64URL, PLAIN64URL),
@@ -622,6 +622,7 @@ fn a_value_after_a_value_with_a_plus_or_a_mixed_case_key_is_hidden() {
                 ("a plus in the first group", "Q+", "KeyZx7Q"),
                 ("a plus in the second group", "Qw7x9+", "ApiZx7Q"),
                 ("KEy at the start of a group", "Qw", "KEyZx7Q"),
+                ("KEy and a digit", "Qw", "KEy7x7Q"),
                 ("kEY at the start of a group", "Qw", "kEYZx7Q"),
                 ("KeY at the start of a group", "Qw", "KeYZx7Q"),
                 ("kEy and a letter other than e", "Qw", "kEyZx7Q"),
@@ -674,12 +675,13 @@ fn a_value_after_a_value_that_could_be_a_name_is_still_reported() {
     // `+`, and hold the keyword only as a name can write it. They have
     // digits, `/`, `-` or `_`, and lowercase letters next to uppercase
     // letters. `keY` can be a word that ends in `ke` before a word that
-    // starts with `Y`, and `kEye` a word that ends in `k` before `Eye`.
+    // starts with `Y`, `kEye` a word that ends in `k` before `Eye`, and
+    // `KEye` an acronym that ends in `K` before `Eye`.
     for (alphabet_name, plain) in [("base64", PLAIN64), ("base64url", PLAIN64URL)] {
         for length in [27, 43] {
             for keyword in [
                 "keyZx7", "KeyZx7", "KEYZX7", "apiZx7", "ApiZx7", "APIZX7", "authZ7", "AuthZ7",
-                "keYZx7", "kEyex7",
+                "keYZx7", "kEyex7", "KEyex7",
             ] {
                 let case = format!("{alphabet_name}, {length} characters, {keyword}");
                 let (text, secret) = draw_pair(
@@ -1065,6 +1067,26 @@ fn a_mixed_case_name_of_letters_is_still_a_name() {
         "Service-Account-Credentials=",
         "Third_Party_Crm_Credentials=",
     ] {
+        let template = format!("{name}\n{{}}\n");
+        let (text, secret) = draw(name, || format!("{}Q=", values.base62(42)), &template);
+        assert_pair_reported(name, &text, secret);
+    }
+}
+
+#[test]
+fn a_name_with_an_acronym_before_eye_is_still_a_name() {
+    // An acronym that ends in `K` before a word that starts with `Eye`
+    // writes `KEye`, and a word that ends in `k` before it writes `kEye`.
+    // Neither counts as a mixed-case `key`, so the value alone on the next
+    // line is reported. Each name line is one padded Base64 value by its
+    // form.
+    let mut values = Values(29);
+    for name in [
+        "SDKEyeTrackerSecretKeys=",
+        "JDKEyeballServiceTokens=",
+        "sdkEyeTrackerSecretKeys=",
+    ] {
+        assert!(reads_as_a_padded_value(name), "{name}");
         let template = format!("{name}\n{{}}\n");
         let (text, secret) = draw(name, || format!("{}Q=", values.base62(42)), &template);
         assert_pair_reported(name, &text, secret);

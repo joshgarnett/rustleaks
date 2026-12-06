@@ -79,7 +79,8 @@ in its own releases. Rustleaks has added these allowlists:
     with its padding, and ends in a character that an encoder writes
     there. The first value must also have one of three signs that a name
     before `=` does not have. It ends in `==`, it holds a `+`, or it holds
-    `key` written as `KEy`, `kEY`, `KeY` or `kEy` (`kEy` not before `e`).
+    `key` written as `KEy`, `kEY`, `KeY` or `kEy` (`KEy` and `kEy` not
+    before `e`).
     A value on the line after a name, such as `API_KEY=`,
     `AWS_SECRET_ACCESS_KEY=`, `myCompanyBackendCredentials=` or
     `paymentGatewayV2Credentials=`, is still reported. A list value that
