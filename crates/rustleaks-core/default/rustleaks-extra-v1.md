@@ -6,8 +6,8 @@ rules](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/built-in-rul
 
 This rule file adds 4 namespaced rules for Azure Service Bus and Event Hubs
 keys, Azure App Configuration keys, MongoDB URI passwords and the credentials
-of each curl command. It has no hidden helper rules. Every scan uses these rules unless a configuration
-replaces the built-in rules. They run locally.
+of each curl command. It has no hidden helper rules. Every scan uses these
+rules unless a configuration replaces the built-in rules. They run locally.
 They do not contact a provider or check whether a credential is active. They
 use the normal matching, allowlist, overlap filtering and decoding behavior.
 
