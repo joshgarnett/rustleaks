@@ -1979,7 +1979,7 @@
     {
       "entropy": null,
       "id": "rustleaks.deno-organization-token",
-      "native_pattern": "(ddo_[A-Za-z0-9]{36})",
+      "native_pattern": "(?:\\b|\\\\[nrt]|\\\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\\x1b\\[[0-9;]*m|\\\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(ddo_[A-Za-z0-9]{36})\\b",
       "secret_group": 1,
       "source": {
         "line": 35,
@@ -2003,7 +2003,7 @@
     {
       "entropy": null,
       "id": "rustleaks.xai-api-key-80",
-      "native_pattern": "(xai-[A-Za-z0-9]{80})",
+      "native_pattern": "(?:\\b|\\\\[nrt]|\\\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\\x1b\\[[0-9;]*m|\\\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(xai-[A-Za-z0-9]{80})",
       "secret_group": 1,
       "source": {
         "line": 47,
@@ -2028,7 +2028,7 @@
     {
       "entropy": null,
       "id": "rustleaks.postman-collection-token",
-      "native_pattern": "(PMAT-[A-Za-z0-9]{26})",
+      "native_pattern": "(?:\\b|\\\\[nrt]|\\\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\\x1b\\[[0-9;]*m|\\\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(PMAT-[A-Za-z0-9]{26})\\b",
       "secret_group": 1,
       "source": {
         "line": 46,
@@ -4608,7 +4608,7 @@
         "(?:verification-metadata\\.xml)",
         "(?:Database.refactorlog)"
       ],
-      "native_pattern": "\\b(BSA[A-Za-z0-9_-]{24,40})\\b",
+      "native_pattern": "\\b(BSA[A-Za-z0-9_-]{24,40})(?:[^A-Za-z0-9+/_-]|$)",
       "role": "Search API subscription credential with quota access",
       "secret_group": 1,
       "source_filter": "entropy(finding[\"secret\"]) < 3.2\n",
@@ -26825,6 +26825,8 @@
     "Inherit unchanged Rustleaks base global allowlists. For MIT-derived rules, source secret-regex and stopword filters match those defaults for this ASCII domain. Apache finite expressions inherit those native exclusions as native policy. Source-path policy remains Rustleaks policy.",
     "Group the alternatives of the inherited `true`, `false` and `null` secret exclusion as `(?i)^(?:true|false|null)$`, so it matches only these whole values. The source text `(?i)^true|false|null$`, kept in the source fields, also matched any secret that starts with `true`, contains `false` or ends with `null`.",
     "Widen the shared terminal delimiter group of the 80 rules that end in it and find a token by its own form, without a keyword and an assignment operator before it. After the source alternatives the group accepts an optional period and one character other than an ASCII letter, digit, underscore, plus, slash, equals sign, period, hyphen or opening bracket, or a period at the end of input. The source alternatives stay first, so a match that the source group accepts keeps its bytes. Each native_pattern records the widened group.",
-    "Widen the shared terminal delimiter group of the 92 rules that end in it and find a value after a keyword and an assignment operator. After the source alternatives the group accepts an optional period and one character other than an ASCII letter, digit, underscore, plus, slash, equals sign, period, hyphen or opening bracket, or a period at the end of input. The source alternatives stay first, so a match that the source group accepts keeps its bytes. Each native_pattern records the widened group."
+    "Widen the shared terminal delimiter group of the 92 rules that end in it and find a value after a keyword and an assignment operator. After the source alternatives the group accepts an optional period and one character other than an ASCII letter, digit, underscore, plus, slash, equals sign, period, hyphen or opening bracket, or a period at the end of input. The source alternatives stay first, so a match that the source group accepts keeps its bytes. Each native_pattern records the widened group.",
+    "Add a start boundary to xai-api-key-80, postman-collection-token and deno-organization-token: an ASCII word boundary, a literal backslash escape n, r, t, uXXXX or xNN, a percent escape, an ANSI colour escape or a quoted-printable =NN escape before the token. Add a trailing ASCII word boundary to postman-collection-token and deno-organization-token. The escape belongs to the match, not the secret.",
+    "Replace the trailing word boundary of brave-search-api-key with a consumed end guard: end of input or one byte other than an ASCII letter, digit, underscore, hyphen, plus or slash."
   ]
 }

@@ -140,6 +140,21 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   endings is now reported by `rustleaks.xai-api-key-delimiter` instead of
   `rustleaks.xai-api-key-80`. The baseline entries of these findings no
   longer match.
+- Eight rules report fewer tokens inside random Base64 and base64url text.
+  `github-pat`, `github-oauth`, `github-app-token`, `github-refresh-token`,
+  `rustleaks.deno-organization-token`, `rustleaks.postman-collection-token`
+  and `rustleaks.xai-api-key-80` had no boundary before the token, so
+  random Base64 and base64url text gave findings. A token that directly
+  follows a letter, a digit or `_` is no longer reported.
+  `rustleaks.brave-search-api-key` no longer reports a token that is
+  directly followed by `+` or `/`, or a part of a longer run of letters,
+  digits, `_` and `-`. Before you upgrade, check that you do not rely on
+  such a finding.
+- The match of a `rustleaks.brave-search-api-key` finding now holds the
+  byte after the key, so its end column grows by 1. A GitHub, xAI, Deno or
+  Postman token right after an escape, such as a literal `\n` or `%2F`, now
+  has the escape in its match, so its start column is the column of the
+  escape. The baseline entries of these findings no longer match.
 
 ### Default rule changes
 
@@ -387,6 +402,20 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `rustleaks.yandex-api-key-context-vt`,
   `rustleaks.yandex-aws-access-token-context-vt`, `rustleaks.zai-api-key`,
   `rustleaks.zoho-oauth-token` and `rustleaks.zoho-zapi-key`.
+- `github-pat`, `github-oauth`, `github-app-token`, `github-refresh-token`,
+  `rustleaks.deno-organization-token`, `rustleaks.postman-collection-token`
+  and `rustleaks.xai-api-key-80`: the token must start at an ASCII word
+  boundary, or right after a literal `\n`, `\r`, `\t`, `\uXXXX` or `\xNN`
+  escape, a percent escape, an ANSI colour code or a quoted-printable
+  escape. The escape is part of the match and not of the secret.
+  `rustleaks.deno-organization-token` and
+  `rustleaks.postman-collection-token` must also end at an ASCII word
+  boundary. The GitHub rules and `rustleaks.xai-api-key-80` have no end
+  boundary, so they still report the start of a longer token.
+- `rustleaks.brave-search-api-key`: the token must be followed by the end of
+  the input or by a character other than an ASCII letter, a digit, `_`, `-`,
+  `+` or `/`. That character is part of the match and not of the secret. The
+  rule used to end at a word boundary.
 
 ## [0.3.1] - 2026-12-02
 

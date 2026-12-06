@@ -123,6 +123,14 @@ and an assignment operator, such as `discord-client-secret` in
 reference](../../crates/rustleaks-core/default/rustleaks-providers-v1.md#shared-boundaries)
 lists the rules that leave some endings to a companion rule.
 
+`github-pat`, `github-oauth`, `github-app-token` and `github-refresh-token`
+report a token only at a word boundary, or right after an escape that ends
+in a letter or a digit. Such an escape is a literal `\n`, `\r`, `\t`,
+`\uXXXX` or `\xNN` escape, a percent escape such as `%20`, an ANSI colour
+code such as `ESC[32m`, or a quoted-printable escape such as `=3D`. A token that directly
+follows a letter, a digit or `_` is not reported, because random Base64 text
+holds such runs. The token can still be followed by any character.
+
 ## With a configuration file
 
 A configuration file replaces the built-in rules. To keep them and add your

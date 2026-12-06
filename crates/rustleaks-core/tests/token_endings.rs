@@ -1,4 +1,4 @@
-//! Where the built-in token rules end a token.
+//! Where the built-in token rules start and end a token.
 //!
 //! Most built-in token rules need a delimiter after the token. They accept
 //! the delimiters that they always had: a quote, a backtick, whitespace,
@@ -9,8 +9,17 @@
 //! The tests check each kind of ending with three rules: a Gitleaks-based
 //! rule, a Rustleaks provider rule in the Go dialect and a Rustleaks
 //! provider rule in the `bytes-v1` dialect. In the Go dialect the delimiter
-//! is one whole character, and in `bytes-v1` it is one byte. The expected
-//! values follow from the rule expressions and these endings.
+//! is one whole character, and in `bytes-v1` it is one byte.
+//!
+//! Eight rules that random Base64 text matched have a boundary instead: the
+//! GitHub token rules, `rustleaks.xai-api-key-80`,
+//! `rustleaks.deno-organization-token` and
+//! `rustleaks.postman-collection-token` start at a word boundary or after a
+//! literal, percent, ANSI colour or quoted-printable escape, the last two
+//! also end at a word
+//! boundary, and `rustleaks.brave-search-api-key` ends before a byte that
+//! Base64 text cannot hold. The expected values follow from the rule
+//! expressions, these endings and these boundaries.
 #![forbid(unsafe_code)]
 
 use std::sync::OnceLock;
@@ -438,5 +447,174 @@ fn jwt_ends_at_the_new_endings_in_its_second_branch() {
     for after in ["+", "(", "=x"] {
         let text = format!("token: {token}{after}");
         assert!(scan(&engine, text.as_bytes()).is_empty(), "{after:?}");
+    }
+}
+
+/// A token of a rule that random Base64 or base64url text used to match:
+/// its prefix and body, built at run time.
+struct Bounded {
+    rule: &'static str,
+    secret: String,
+    /// Whether the rule also needs the token to end at a word boundary.
+    end_boundary: bool,
+}
+
+fn bounded() -> [Bounded; 8] {
+    let alnum = "Q7m2Z9v4L1c8R5s0N6b3XaYkWpEdTfUgHj";
+    [
+        // `(ghp_[0-9a-zA-Z]{36})` and the other GitHub forms, entropy 3.
+        Bounded {
+            rule: "github-pat",
+            secret: format!("ghp_{}", cycle(alnum, 36)),
+            end_boundary: false,
+        },
+        Bounded {
+            rule: "github-oauth",
+            secret: format!("gho_{}", cycle(alnum, 36)),
+            end_boundary: false,
+        },
+        Bounded {
+            rule: "github-app-token",
+            secret: format!("ghs_{}", cycle(alnum, 36)),
+            end_boundary: false,
+        },
+        Bounded {
+            rule: "github-refresh-token",
+            secret: format!("ghr_{}", cycle(alnum, 36)),
+            end_boundary: false,
+        },
+        // `(xai-[A-Za-z0-9]{80})`, no keywords.
+        Bounded {
+            rule: "rustleaks.xai-api-key-80",
+            secret: format!("xai-{}", cycle(alnum, 80)),
+            end_boundary: false,
+        },
+        // `(ddo_[A-Za-z0-9]{36})\b` and `(PMAT-[A-Za-z0-9]{26})\b`.
+        Bounded {
+            rule: "rustleaks.deno-organization-token",
+            secret: format!("ddo_{}", cycle(alnum, 36)),
+            end_boundary: true,
+        },
+        Bounded {
+            rule: "rustleaks.postman-collection-token",
+            secret: format!("PMAT-{}", cycle(alnum, 26)),
+            end_boundary: true,
+        },
+        // `\b(BSA[A-Za-z0-9_-]{24,40})` and its end guard. The body has the
+        // longest length, so a letter after it cannot be part of the key.
+        Bounded {
+            rule: "rustleaks.brave-search-api-key",
+            secret: format!("BSA{}", cycle(alnum, 40)),
+            end_boundary: true,
+        },
+    ]
+}
+
+#[test]
+fn bounded_rules_report_a_token_after_a_boundary_or_an_escape() {
+    for token in bounded() {
+        let engine = single_rule(token.rule);
+        // (text before the token, bytes of it that the match holds). After
+        // a space, a quote or `-` the token starts at a word boundary. A
+        // literal `\n`, `\r`, `\t`, `\uXXXX` or `\xNN` escape, a percent
+        // escape, an ANSI colour code and a quoted-printable escape end in a
+        // letter or a digit, so no word boundary follows them; the escape
+        // then belongs to the match, not to the secret. Random Base64 text
+        // holds none of these escapes. Brave starts only at a word boundary,
+        // so it reports none of these.
+        let brave = token.rule == "rustleaks.brave-search-api-key";
+        for (before, escape) in [
+            ("key ", 0),
+            ("key=\"", 0),
+            ("a-", 0),
+            ("{\"a\":\"line\\n", 2),
+            ("{\"a\":\"line\\r", 2),
+            ("{\"a\":\"cell\\t", 2),
+            ("{\"a\":\"x\\u0026", 6),
+            ("https://h/p%2F", 3),
+            ("https://h/p?q=%3d", 3),
+            ("{\"a\":\"x\\x22", 4),
+            ("\u{1b}[1;32m", 7),
+            ("\u{1b}[0m", 4),
+            ("Subject: =3D", 3),
+        ] {
+            let text = format!("{before}{} next", token.secret);
+            let findings = scan(&engine, text.as_bytes());
+            let label = format!("{} after {before:?}", token.rule);
+            if brave && escape > 0 {
+                assert!(findings.is_empty(), "{label}");
+                continue;
+            }
+            assert_eq!(findings.len(), 1, "{label}");
+            let start = before.len();
+            let end = start + token.secret.len();
+            // The Brave end guard holds the space after the token.
+            let match_end = end + usize::from(brave);
+            assert_eq!(
+                findings[0].secret().as_bytes(),
+                token.secret.as_bytes(),
+                "{label}"
+            );
+            assert_eq!(findings[0].secret_range(), exact(start, end), "{label}");
+            assert_eq!(
+                findings[0].match_range(),
+                exact(start - escape, match_end),
+                "{label}"
+            );
+        }
+    }
+}
+
+#[test]
+fn bounded_rules_do_not_report_a_token_inside_a_longer_run() {
+    for token in bounded() {
+        let engine = single_rule(token.rule);
+        // Random base64url text: a letter, a digit or `_` directly before the
+        // token.
+        for before in ["9", "x", "Ab3_", "QUJD+abc"] {
+            let text = format!("{before}{}x9", token.secret);
+            assert!(
+                scan(&engine, text.as_bytes()).is_empty(),
+                "{} after {before:?}",
+                token.rule
+            );
+        }
+        // A letter or a digit after the token. The GitHub rules and xAI have
+        // no end boundary, so they still report the start of a longer token.
+        for after in ["x", "7"] {
+            let text = format!("key {}{after}", token.secret);
+            let findings = scan(&engine, text.as_bytes());
+            assert_eq!(
+                findings.len(),
+                usize::from(!token.end_boundary),
+                "{} before {after:?}",
+                token.rule
+            );
+            if let Some(finding) = findings.first() {
+                assert_eq!(finding.secret().as_bytes(), token.secret.as_bytes());
+            }
+        }
+    }
+}
+
+#[test]
+fn brave_keys_end_before_a_byte_that_base64_text_cannot_hold() {
+    let token = &bounded()[7];
+    assert_eq!(token.rule, "rustleaks.brave-search-api-key");
+    let engine = single_rule(token.rule);
+    // `+` and `/` continue Base64 text, so the key is not reported.
+    for after in ["+", "/", "+abc"] {
+        let text = format!("key {}{after}", token.secret);
+        assert!(scan(&engine, text.as_bytes()).is_empty(), "{after:?}");
+    }
+    // Base64 padding, punctuation and the end of the input end the key. The
+    // byte after the key belongs to the match.
+    for (after, consumed) in [("=", 1), (",", 1), ("\"", 1), ("", 0)] {
+        let text = format!("key {}{after}", token.secret);
+        let findings = scan(&engine, text.as_bytes());
+        assert_eq!(findings.len(), 1, "{after:?}");
+        let end = 4 + token.secret.len();
+        assert_eq!(findings[0].secret_range(), exact(4, end));
+        assert_eq!(findings[0].match_range(), exact(4, end + consumed));
     }
 }
