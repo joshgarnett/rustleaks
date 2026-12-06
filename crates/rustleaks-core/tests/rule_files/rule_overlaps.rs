@@ -637,7 +637,7 @@ fn the_provider_rule_keeps_its_finding_over_a_broader_pattern() {
 #[test]
 fn the_host_first_rule_keeps_a_password_between_two_hosts() {
     let rule = |suffix: &str| format!("rustleaks.connection-string.password.{suffix}");
-    let password_first = rule("password-first");
+    let first_property_rule = rule("password-first");
     let password = ["Winter", "2026"].concat();
     for (form, before, after) in [
         ("unquoted", "", ""),
@@ -649,7 +649,7 @@ fn the_host_first_rule_keeps_a_password_between_two_hosts() {
             &format!("Server=a;Pwd={before}{password}{after};Host=b;"),
             &password,
             &[rule(form).as_str()],
-            &password_first,
+            &first_property_rule,
         );
     }
     // Without a host property before it, only the password-first rule
@@ -659,8 +659,8 @@ fn the_host_first_rule_keeps_a_password_between_two_hosts() {
     // a connection rule accepts.
     let (a, b) = (&password, &other);
     let line = format!("Pwd={a};Server=db1; Pwd={b};Server=db2;");
-    assert_alone(&line, &password, &password_first);
-    assert_replaced(&line, &other, &[rule("unquoted").as_str()], &password_first);
+    assert_alone(&line, &password, &first_property_rule);
+    assert_replaced(&line, &other, &[rule("unquoted").as_str()], &first_property_rule);
 }
 
 #[test]
