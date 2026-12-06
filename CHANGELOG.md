@@ -169,18 +169,19 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   directly followed by `+` or `/`, or a part of a longer run of letters,
   digits, `_` and `-`. Before you upgrade, check that you do not rely on
   such a finding.
-- `generic-api-key` reports fewer values in a list of padded Base64
-  values, one on each line, such as digests or public keys. When a value
-  held `key`, `api` or `auth` by chance, the rule read its `=` padding as an
-  assignment and reported the next value. That value is no longer reported
-  when the value before it ends in `==`, holds a `+`, or holds `key` in a
-  mix of cases that names do not use, such as `kEY`. So a list of values
-  that end in `==` gives no such finding, and a list of values that end in
-  one `=` gives fewer. A value on the line after a name such as `API_KEY=`,
+- `generic-api-key` reports fewer values in a list of padded Base64 values,
+  one on each line, such as digests or public keys. When a value held `key`,
+  `api` or `auth` by chance, the rule read its `=` padding as an assignment
+  and reported the next value. That value is no longer reported when the value
+  before it ends in `==` or holds a `+`. So a list of values that end in `==`
+  gives no such finding, and a list of Base64 values that end in one `=` gives
+  fewer. A Base64url list of values that end in one `=` gives the same
+  findings as before. A value on the line after a name such as `API_KEY=`,
   `myCompanyBackendCredentials=` or `paymentGatewayV2Credentials=` is still
   reported. A name alone on its line that has one of these signs, such as
   `backend+service+credentials=`, is read as a value, and a padded value on
-  the next line is then not reported.
+  the next line is then not reported. So is the left side of a comparison that
+  ends in `==` on its own line.
 
 ### Default rule changes
 
@@ -493,13 +494,11 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   lines": it hides a finding whose match is two lines that each hold one
   padded Base64 or base64url value and nothing else, apart from indentation
   and quotes. Each value is at least 20 characters and a multiple of four long
-  and ends as an encoder writes it. The first one also ends in `==`, or holds
-  a `+`, or holds `key` written as `KEy`, `kEY`, `KeY` or `kEy` (`KEy` and
-  `kEy` not before `e`, so that names such as `SDKEyeTrackerSecretKeys=` and
-  `blackEyeKeys=` do not count). A name on its own line is read as a value
-  only when it has one of these three signs, as `backend+service+credentials=`
-  and `apiKEyForBackendCredentials=` do, so a padded Base64 value alone on the
-  next line is not reported.
+  and ends as an encoder writes it. The first one also ends in `==` or holds a
+  `+`. A name before `=` does neither, in whatever mix of cases it writes its
+  words. A name on its own line is read as a value only when it has one of
+  these two signs, as `backend+service+credentials=` does, so a padded Base64
+  value alone on the next line is not reported.
 
 ## [0.3.1] - 2026-12-02
 

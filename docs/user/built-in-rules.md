@@ -69,28 +69,26 @@ in its own releases. Rustleaks has added these allowlists:
     `keycloak.client-id`. Names that contain `secret`, such as `secret_id`,
     and key names such as `api_key` are not affected. Some tools treat these
     identifiers as secrets; Rustleaks does not;
-  - a padded Base64 value on the line after another padded Base64 value,
-    as in a list of digests or public keys with one value on each line. In
-    such a list, a value can hold `key`, `api` or `auth` by chance, and the
-    rule then reads its `=` padding as an assignment to the next line.
-    Each of the two lines must hold one value and nothing else, apart from
-    indentation and quotes. A value is Base64 or Base64url text that ends
-    in `=` or `==`, is at least 20 characters and a multiple of four long
-    with its padding, and ends in a character that an encoder writes
-    there. The first value must also have one of three signs that a name
-    before `=` does not have. It ends in `==`, it holds a `+`, or it holds
-    `key` written as `KEy`, `kEY`, `KeY` or `kEy` (`KEy` and `kEy` not
-    before `e`).
-    A value on the line after a name, such as `API_KEY=`,
-    `AWS_SECRET_ACCESS_KEY=`, `myCompanyBackendCredentials=` or
-    `paymentGatewayV2Credentials=`, is still reported. A list value that
-    ends in one `=` and has none of the three signs cannot be told apart
-    from a name, so the value after it is also still reported. A list of
-    values that end in `==` therefore gives no such finding, and a list of
-    values that end in one `=` gives fewer. A line is read as a value only
-    when it is alone on its line and has one of the three signs, as
-    `backend+service+credentials=` and `apiKEyForBackendCredentials=` do; a
-    padded Base64 value alone on the next line is then not reported.
+  - a padded Base64 value on the line after another padded Base64 value, as in
+    a list of digests or public keys with one value on each line. In such a
+    list, a value can hold `key`, `api` or `auth` by chance, and the rule then
+    reads its `=` padding as an assignment to the next line. Each of the two
+    lines must hold one value and nothing else, apart from indentation and
+    quotes. A value is Base64 or Base64url text that ends in `=` or `==`, is
+    at least 20 characters and a multiple of four long with its padding, and
+    ends in a character that an encoder writes there. The first value must
+    also have one of two signs that a name before `=` does not have: it ends
+    in `==`, or it holds a `+`. A value on the line after a name, such as
+    `API_KEY=`, `AWS_SECRET_ACCESS_KEY=`, `myCompanyBackendCredentials=` or
+    `paymentGatewayV2Credentials=`, is still reported. A list value that ends
+    in one `=` and holds no `+` cannot be told apart from a name, so the value
+    after it is also still reported. A list of values that end in `==`
+    therefore gives no such finding, and a list of Base64 values that end in
+    one `=` gives fewer. A Base64url list of values that end in one `=` gives
+    the same findings as before, because Base64url has no `+`. A line is read
+    as a value when it is alone on its line and has one of the two signs, as
+    `backend+service+credentials=` does; a padded Base64 value alone on the
+    next line is then not reported.
 - A global allowlist hides, from every rule, the exact example values that
   Discord, Azurite, Telegram, Slack and Google publish in their
   documentation.

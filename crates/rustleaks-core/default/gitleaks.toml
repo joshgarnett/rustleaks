@@ -2214,26 +2214,28 @@ regexes = [
 # - ends as an encoder writes it: the character before `==` is one of
 #   `AQgw`, and the character before a single `=` is one of
 #   `AEIMQUYcgkosw048`, because the unused bits of the last character are 0.
-# The first value must also differ from a name before `=` in one of three
-# ways:
-# - it ends in `==`;
-# - it holds a `+`; or
-# - it holds `key` in a mix of cases that names do not use: `kEY`, `KeY`,
-#   or `KEy` or `kEy` when the next character is not `e`, so that names
-#   such as blackEyeKeys and SDKEyeTrackerKeys do not count.
+# The first value must also have one of two signs that a name before `=`
+# does not have:
+# - it ends in `==`; or
+# - it holds a `+`.
 # A name such as AWS_SECRET_ACCESS_KEY, myCompanyBackendCredentials,
-# paymentGatewayV2Credentials or x509Sha256TokenKeys ends in one `=`, holds
-# no `+`, and writes the word as key, Key or KEY, so a value on the line
-# after `NAME=` is still reported. A first value that ends in one `=` and
-# has neither a `+` nor one of these four spellings is not told apart from
-# a name, so the value after it is still reported. The regex lists each
-# place of the `+` or of the mixed-case `key`: in one four-character group,
-# across two groups, or in the padded end.
+# paymentGatewayV2Credentials or x509Sha256TokenKeys ends in one `=` and
+# holds no `+`, so a value on the line after `NAME=` is still reported.
+# The spelling of a word is not a sign: a name can join words and acronyms
+# into any mix of cases, as checkEYSCredentials and NIKEyamlCredentials do.
+# A first value that ends in one `=` and holds no `+` is not told apart
+# from a name, so the value after it is still reported. Every Base64url
+# value that ends in one `=` is such a value. A line that is alone and has
+# one of the two signs is read as a value even when it is a name, such as
+# backend+service+credentials, or the left side of a comparison that ends
+# in `==`. The regex lists each place of the `+` in a four-character group.
+# A `+` in the last three characters stands after every keyword, so the
+# rule has no match there to hide.
 [[rules.allowlists]]
 description = "Padded Base64 values on consecutive lines"
 regexTarget = "line"
 regexes = [
-    '''\A\n?[ \t]*['"\x60]?(?:(?:[\w+/-]{4}){4,}[\w+/-][AQgw]==|(?:(?:(?:\+[\w+/-]{3}|[\w+/-]\+[\w+/-]{2}|[\w+/-]{2}\+[\w+/-]|[\w+/-]{3}\+)(?:[\w+/-]{4}){3,}|(?:[\w+/-]{4})(?:\+[\w+/-]{3}|[\w+/-]\+[\w+/-]{2}|[\w+/-]{2}\+[\w+/-]|[\w+/-]{3}\+)(?:[\w+/-]{4}){2,}|(?:[\w+/-]{4}){2}(?:\+[\w+/-]{3}|[\w+/-]\+[\w+/-]{2}|[\w+/-]{2}\+[\w+/-]|[\w+/-]{3}\+)(?:[\w+/-]{4})+|(?:[\w+/-]{4}){3,}(?:\+[\w+/-]{3}|[\w+/-]\+[\w+/-]{2}|[\w+/-]{2}\+[\w+/-]|[\w+/-]{3}\+)(?:[\w+/-]{4})*)[\w+/-]{2}[AEIMQUYcgkosw048]=|(?:[\w+/-]{4}){4,}(?:\+[\w+/-]|[\w+/-]\+)[AEIMQUYcgkosw048]=)|(?:(?:(?:(?:(?:kEY|KeY)[\w+/-]|(?:KEy|kEy)[0-9A-Za-df-z_+/-])|[\w+/-](?:kEY|KeY))(?:[\w+/-]{4}){3,}|(?:[\w+/-]{4})(?:(?:(?:kEY|KeY)[\w+/-]|(?:KEy|kEy)[0-9A-Za-df-z_+/-])|[\w+/-](?:kEY|KeY))(?:[\w+/-]{4}){2,}|(?:[\w+/-]{4}){2}(?:(?:(?:kEY|KeY)[\w+/-]|(?:KEy|kEy)[0-9A-Za-df-z_+/-])|[\w+/-](?:kEY|KeY))(?:[\w+/-]{4})+|(?:[\w+/-]{4}){3,}(?:(?:(?:kEY|KeY)[\w+/-]|(?:KEy|kEy)[0-9A-Za-df-z_+/-])|[\w+/-](?:kEY|KeY))(?:[\w+/-]{4})*)[\w+/-]{2}[AEIMQUYcgkosw048]=|(?:(?:[\w+/-](?:KEy|kEy)[0-9A-Za-df-z_+/-][\w+/-]{3}|[\w+/-]{2}(?:(?:kEY|KeY)[\w+/-]|(?:KEy|kEy)[0-9A-Za-df-z_+/-])[\w+/-]{2}|[\w+/-]{3}(?:(?:kEY|KeY)[\w+/-]|(?:KEy|kEy)[0-9A-Za-df-z_+/-])[\w+/-])(?:[\w+/-]{4}){2,}|(?:[\w+/-]{4})(?:[\w+/-](?:KEy|kEy)[0-9A-Za-df-z_+/-][\w+/-]{3}|[\w+/-]{2}(?:(?:kEY|KeY)[\w+/-]|(?:KEy|kEy)[0-9A-Za-df-z_+/-])[\w+/-]{2}|[\w+/-]{3}(?:(?:kEY|KeY)[\w+/-]|(?:KEy|kEy)[0-9A-Za-df-z_+/-])[\w+/-])(?:[\w+/-]{4})+|(?:[\w+/-]{4}){2,}(?:[\w+/-](?:KEy|kEy)[0-9A-Za-df-z_+/-][\w+/-]{3}|[\w+/-]{2}(?:(?:kEY|KeY)[\w+/-]|(?:KEy|kEy)[0-9A-Za-df-z_+/-])[\w+/-]{2}|[\w+/-]{3}(?:(?:kEY|KeY)[\w+/-]|(?:KEy|kEy)[0-9A-Za-df-z_+/-])[\w+/-])(?:[\w+/-]{4})*)[\w+/-]{2}[AEIMQUYcgkosw048]=|(?:[\w+/-]{4}){3,}(?:[\w+/-]{2}(?:(?:kEY|KeY)[\w+/-]|(?:KEy|kEy)[0-9A-Za-df-z_+/-])[AEIMQUYcgkosw048]|[\w+/-]{3}(?:KEy|kEY|KeY|kEy)[AEIMQUYcgkosw048]|[\w+/-](?:KEy|kEy)[0-9A-Za-df-z_+/-][\w+/-][AEIMQUYcgkosw048])=|(?:[\w+/-]{4}){4,}(?:kEY|KeY)=))['"\x60]?[ \t]*\r?\n[ \t]*['"\x60]?(?:[\w+/-]{4}){4,}(?:[\w+/-][AQgw]==|[\w+/-]{2}[AEIMQUYcgkosw048]=)['"\x60]?[ \t]*\r?\z''',
+    '''\A\n?[ \t]*['"\x60]?(?:(?:[\w+/-]{4}){4,}[\w+/-][AQgw]==|(?:(?:\+[\w+/-]{3}|[\w+/-]\+[\w+/-]{2}|[\w+/-]{2}\+[\w+/-]|[\w+/-]{3}\+)(?:[\w+/-]{4}){3,}|(?:[\w+/-]{4})(?:\+[\w+/-]{3}|[\w+/-]\+[\w+/-]{2}|[\w+/-]{2}\+[\w+/-]|[\w+/-]{3}\+)(?:[\w+/-]{4}){2,}|(?:[\w+/-]{4}){2}(?:\+[\w+/-]{3}|[\w+/-]\+[\w+/-]{2}|[\w+/-]{2}\+[\w+/-]|[\w+/-]{3}\+)(?:[\w+/-]{4})+|(?:[\w+/-]{4}){3,}(?:\+[\w+/-]{3}|[\w+/-]\+[\w+/-]{2}|[\w+/-]{2}\+[\w+/-]|[\w+/-]{3}\+)(?:[\w+/-]{4})*)[\w+/-]{2}[AEIMQUYcgkosw048]=)['"\x60]?[ \t]*\r?\n[ \t]*['"\x60]?(?:[\w+/-]{4}){4,}(?:[\w+/-][AQgw]==|[\w+/-]{2}[AEIMQUYcgkosw048]=)['"\x60]?[ \t]*\r?\z''',
 ]
 
 [[rules]]
