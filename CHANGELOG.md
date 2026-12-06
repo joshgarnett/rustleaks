@@ -64,12 +64,23 @@
   before a character other than whitespace, a quote, a backtick or an
   operator.
 - A finding that earlier versions reported keeps its rule ID, secret and
-  match, with two exceptions. `jwt` at the end of a sentence reported a
-  wrong part of the token, the payload, the signature and the period, and
-  now reports the whole token. An 84-byte xAI key before one of the new
-  endings is now reported by `rustleaks.xai-api-key-delimiter` instead of
-  `rustleaks.xai-api-key-80`. The baseline entries of these findings no
-  longer match.
+  match, with these exceptions. Their baseline entries no longer match.
+  - `jwt` at the end of a sentence reported a wrong part of the token: the
+    payload, the signature and the period. It now reports the whole token.
+  - An 84-byte xAI key before one of the new endings is now reported by
+    `rustleaks.xai-api-key-delimiter` instead of `rustleaks.xai-api-key-80`.
+  - A Terraform password in a `.tf` or `.hcl` file whose closing quote is
+    followed by `)`, `]`, `}` or another new ending that is not an assignment
+    operator was reported by `generic-api-key` without its quotes. It is now
+    reported by `hashicorp-tf-password`, whose secret holds the quotes.
+  - A `rustleaks.brave-search-api-key` match now holds the byte after the key,
+    when there is one, so its end column grows by 1.
+  - A `github-pat`, `github-oauth`, `github-app-token`,
+    `github-refresh-token`, `rustleaks.xai-api-key-80`,
+    `rustleaks.deno-organization-token` or
+    `rustleaks.postman-collection-token` token right after an escape, such as
+    a literal `\n`, `%2F` or `ESC[0m`, has the escape in its match. Its start
+    column is the column of the escape.
 - Eight rules report fewer tokens inside random Base64 and base64url text.
   `github-pat`, `github-oauth`, `github-app-token`, `github-refresh-token`,
   `rustleaks.deno-organization-token`, `rustleaks.postman-collection-token`
@@ -80,11 +91,6 @@
   directly followed by `+` or `/`, or a part of a longer run of letters,
   digits, `_` and `-`. Before you upgrade, check that you do not rely on
   such a finding.
-- The match of a `rustleaks.brave-search-api-key` finding now holds the
-  byte after the key, so its end column grows by 1. A GitHub, xAI, Deno or
-  Postman token right after an escape, such as a literal `\n` or `%2F`, now
-  has the escape in its match, so its start column is the column of the
-  escape. The baseline entries of these findings no longer match.
 - `generic-api-key` no longer reports a value in a list of padded Base64
   values, one on each line, such as digests or public keys. When a value
   held `key`, `api` or `auth` by chance, the rule read its `=` padding as an
@@ -151,81 +157,92 @@
   leaves out a character that its own token can hold. The [provider rule
   reference](crates/rustleaks-core/default/rustleaks-providers-v1.md#shared-boundaries)
   lists these details. The rules in `gitleaks.toml`:
-  `adobe-client-secret`, `anthropic-admin-api-key`, `anthropic-api-key`,
-  `authress-service-client-access-key`,
-  `aws-amazon-bedrock-api-key-long-lived`, `cloudflare-origin-ca-key`,
-  `databricks-api-token`, `digitalocean-access-token`, `digitalocean-pat`,
-  `digitalocean-refresh-token`, `facebook-access-token`,
-  `facebook-page-access-token`, `flyio-access-token`, `gcp-api-key`,
-  `grafana-api-key`, `grafana-cloud-api-token`,
-  `grafana-service-account-token`, `heroku-api-key-v2`,
-  `huggingface-access-token`, `huggingface-organization-api-token`,
-  `infracost-api-token`, `intra42-client-secret`, `jwt`,
-  `maxmind-license-key`, `notion-api-token`, `npm-access-token`,
-  `octopus-deploy-api-key`, `openai-api-key`, `planetscale-api-token`,
-  `planetscale-oauth-token`, `planetscale-password`, `postman-api-token`,
-  `prefect-api-token`, `pulumi-api-token`, `readme-api-token`,
-  `rubygems-api-token`, `scalingo-api-token`, `sendgrid-api-token`,
-  `sendinblue-api-token`, `sentry-user-token`,
-  `settlemint-application-access-token`, `settlemint-personal-access-token`,
-  `settlemint-service-access-token`, `shippo-api-token`,
-  `square-access-token`, `stripe-access-token`, `vault-batch-token` and
-  `vault-service-token`.
+  - `adobe-client-secret`, `anthropic-admin-api-key`, `anthropic-api-key`,
+    `authress-service-client-access-key`,
+    `aws-amazon-bedrock-api-key-long-lived`
+  - `cloudflare-origin-ca-key`
+  - `databricks-api-token`, `digitalocean-access-token`, `digitalocean-pat`,
+    `digitalocean-refresh-token`
+  - `facebook-access-token`, `facebook-page-access-token`,
+    `flyio-access-token`
+  - `gcp-api-key`, `grafana-api-key`, `grafana-cloud-api-token`,
+    `grafana-service-account-token`
+  - `heroku-api-key-v2`, `huggingface-access-token`,
+    `huggingface-organization-api-token`
+  - `infracost-api-token`, `intra42-client-secret`
+  - `jwt`
+  - `maxmind-license-key`
+  - `notion-api-token`, `npm-access-token`
+  - `octopus-deploy-api-key`, `openai-api-key`
+  - `planetscale-api-token`, `planetscale-oauth-token`,
+    `planetscale-password`, `postman-api-token`, `prefect-api-token`,
+    `pulumi-api-token`
+  - `readme-api-token`, `rubygems-api-token`
+  - `scalingo-api-token`, `sendgrid-api-token`, `sendinblue-api-token`,
+    `sentry-user-token`, `settlemint-application-access-token`,
+    `settlemint-personal-access-token`, `settlemint-service-access-token`,
+    `shippo-api-token`, `square-access-token`, `stripe-access-token`
+  - `vault-batch-token`, `vault-service-token`
   The rules in `rustleaks-providers-v1`:
-  `rustleaks.association.aikido-client-secret`,
-  `rustleaks.association.exoscale-api-key`,
-  `rustleaks.association.helper.aikido-client-id`,
-  `rustleaks.association.helper.auth0-domain-v1`,
-  `rustleaks.association.helper.langfuse-public-key-v1`,
-  `rustleaks.association.helper.mongodb-atlas-service-account-id`,
-  `rustleaks.association.helper.ramp-client-id`,
-  `rustleaks.association.helper.razorpay-key-id-v1`,
-  `rustleaks.association.helper.upstash-redis-rest-url-v1`,
-  `rustleaks.association.langfuse-secret-key-v1`,
-  `rustleaks.association.mongodb-atlas-service-account-secret`,
-  `rustleaks.association.planetscale-api-token`,
-  `rustleaks.association.ramp-client-secret`,
-  `rustleaks.association.salesforce-access-token-v1`,
-  `rustleaks.association.supabase-project-api-key`,
-  `rustleaks.cartesia-api-key`, `rustleaks.cerebras-api-key`,
-  `rustleaks.cloudsmith-api-key`, `rustleaks.deno-account-token`,
-  `rustleaks.devin-personal-api-key`, `rustleaks.devin-service-api-key`,
-  `rustleaks.devin-service-user-token`,
-  `rustleaks.dockerhub-organization-access-token`,
-  `rustleaks.dockerhub-personal-access-token`,
-  `rustleaks.elastic-cloud-api-key`, `rustleaks.figma-personal-access-token`,
-  `rustleaks.flyio-flyv1`, `rustleaks.gcp-gemini-api`,
-  `rustleaks.grafana-api-key-base64`, `rustleaks.groq-api-key`,
-  `rustleaks.ionic-personal-access-token`, `rustleaks.labelbox-api-key`,
-  `rustleaks.labelbox-recursion-api-key`,
-  `rustleaks.lichess-personal-access-token`, `rustleaks.llama-cloud-api-key`,
-  `rustleaks.mailersend-api-token`, `rustleaks.mercury-production-api-token`,
-  `rustleaks.mergify-application-key`, `rustleaks.minimax-api-key`,
-  `rustleaks.miro-access-token`, `rustleaks.neon-api-key`,
-  `rustleaks.nuget-api-key`, `rustleaks.nvidia-api-key`,
-  `rustleaks.nylas-api-key`, `rustleaks.onesignal-rich-authentication-token`,
-  `rustleaks.onfido-live-api-token-ca`, `rustleaks.onfido-live-api-token-eu`,
-  `rustleaks.onfido-live-api-token-us`,
-  `rustleaks.openai-api-key-20-segment`, `rustleaks.openrouter-api-key`,
-  `rustleaks.paddle-live-api-key`, `rustleaks.persona-production-api-key`,
-  `rustleaks.pinecone-api-key-pcsk`, `rustleaks.pinterest-access-token`,
-  `rustleaks.polar-oauth-access-token`,
-  `rustleaks.polar-organization-access-token`,
-  `rustleaks.polar-personal-access-token`,
-  `rustleaks.posthog-personal-api-key`,
-  `rustleaks.proof-full-access-api-key`,
-  `rustleaks.redirect-pizza-api-token`, `rustleaks.render-api-key`,
-  `rustleaks.replicate-api-token`, `rustleaks.resend-api-key`,
-  `rustleaks.rootly-api-key`, `rustleaks.runpod-api-key`,
-  `rustleaks.samsara-api-token`, `rustleaks.segment-public-api-token`,
-  `rustleaks.supabase-management-token`, `rustleaks.temporal-cloud-api-key`,
-  `rustleaks.thunderstore-api-token`, `rustleaks.togetherai-api-key`,
-  `rustleaks.unkey-root-key`, `rustleaks.upcloud-api-token`,
-  `rustleaks.val-town-api-token`, `rustleaks.vercel-ai-gateway-key`,
-  `rustleaks.wakatime-api-key-prefixed`,
-  `rustleaks.workato-developer-api-token`, `rustleaks.xai-api-key-delimiter`,
-  `rustleaks.xendit-production-api-key` and
-  `rustleaks.zuplo-consumer-api-key`.
+  - `rustleaks.association.aikido-client-secret`,
+    `rustleaks.association.exoscale-api-key`,
+    `rustleaks.association.helper.aikido-client-id`,
+    `rustleaks.association.helper.auth0-domain-v1`,
+    `rustleaks.association.helper.langfuse-public-key-v1`,
+    `rustleaks.association.helper.mongodb-atlas-service-account-id`,
+    `rustleaks.association.helper.ramp-client-id`,
+    `rustleaks.association.helper.razorpay-key-id-v1`,
+    `rustleaks.association.helper.upstash-redis-rest-url-v1`,
+    `rustleaks.association.langfuse-secret-key-v1`,
+    `rustleaks.association.mongodb-atlas-service-account-secret`,
+    `rustleaks.association.planetscale-api-token`,
+    `rustleaks.association.ramp-client-secret`,
+    `rustleaks.association.salesforce-access-token-v1`,
+    `rustleaks.association.supabase-project-api-key`
+  - `rustleaks.cartesia-api-key`, `rustleaks.cerebras-api-key`,
+    `rustleaks.cloudsmith-api-key`
+  - `rustleaks.deno-account-token`, `rustleaks.devin-personal-api-key`,
+    `rustleaks.devin-service-api-key`, `rustleaks.devin-service-user-token`,
+    `rustleaks.dockerhub-organization-access-token`,
+    `rustleaks.dockerhub-personal-access-token`
+  - `rustleaks.elastic-cloud-api-key`
+  - `rustleaks.figma-personal-access-token`, `rustleaks.flyio-flyv1`
+  - `rustleaks.gcp-gemini-api`, `rustleaks.grafana-api-key-base64`,
+    `rustleaks.groq-api-key`
+  - `rustleaks.ionic-personal-access-token`
+  - `rustleaks.labelbox-api-key`, `rustleaks.labelbox-recursion-api-key`,
+    `rustleaks.lichess-personal-access-token`, `rustleaks.llama-cloud-api-key`
+  - `rustleaks.mailersend-api-token`,
+    `rustleaks.mercury-production-api-token`,
+    `rustleaks.mergify-application-key`, `rustleaks.minimax-api-key`,
+    `rustleaks.miro-access-token`
+  - `rustleaks.neon-api-key`, `rustleaks.nuget-api-key`,
+    `rustleaks.nvidia-api-key`, `rustleaks.nylas-api-key`
+  - `rustleaks.onesignal-rich-authentication-token`,
+    `rustleaks.onfido-live-api-token-ca`,
+    `rustleaks.onfido-live-api-token-eu`,
+    `rustleaks.onfido-live-api-token-us`,
+    `rustleaks.openai-api-key-20-segment`, `rustleaks.openrouter-api-key`
+  - `rustleaks.paddle-live-api-key`, `rustleaks.persona-production-api-key`,
+    `rustleaks.pinecone-api-key-pcsk`, `rustleaks.pinterest-access-token`,
+    `rustleaks.polar-oauth-access-token`,
+    `rustleaks.polar-organization-access-token`,
+    `rustleaks.polar-personal-access-token`,
+    `rustleaks.posthog-personal-api-key`,
+    `rustleaks.proof-full-access-api-key`
+  - `rustleaks.redirect-pizza-api-token`, `rustleaks.render-api-key`,
+    `rustleaks.replicate-api-token`, `rustleaks.resend-api-key`,
+    `rustleaks.rootly-api-key`, `rustleaks.runpod-api-key`
+  - `rustleaks.samsara-api-token`, `rustleaks.segment-public-api-token`,
+    `rustleaks.supabase-management-token`
+  - `rustleaks.temporal-cloud-api-key`, `rustleaks.thunderstore-api-token`,
+    `rustleaks.togetherai-api-key`
+  - `rustleaks.unkey-root-key`, `rustleaks.upcloud-api-token`
+  - `rustleaks.val-town-api-token`, `rustleaks.vercel-ai-gateway-key`
+  - `rustleaks.wakatime-api-key-prefixed`,
+    `rustleaks.workato-developer-api-token`
+  - `rustleaks.xai-api-key-delimiter`, `rustleaks.xendit-production-api-key`
+  - `rustleaks.zuplo-consumer-api-key`
 - `jwt`: the same endings, as a second branch of the expression. The first
   branch is the old expression, so a token before a literal `\n` keeps its
   match.
