@@ -52,8 +52,10 @@ fn body(alphabet: &str, length: usize) -> String {
 // Both Dropbox token rules share this prefix (from the default rule text):
 // `(?i)[\w.-]{0,50}?(?:dropbox)(?:[ \t\w.-]{0,20})[\s'"]{0,3}` then an
 // operator, up to five quote, space or `=` bytes, the secret group, and one
-// terminator: a quote, backtick, whitespace, `;`, an escaped `n` or `r`, or
-// the end of the text. The secret is the first capture group.
+// terminator: a quote, backtick, whitespace, `;`, an escaped `n` or `r`, the
+// end of the text, a character other than an ASCII letter, digit, `_`, `(`,
+// `+`, `.`, `/`, `=`, `[`, `{` or `-`, or a period before such a character or
+// the end. The secret is the first capture group.
 fn assert_dropbox(rule: &str, secret: &str) {
     let engine = single_rule(rule);
     // (bytes before the match, match up to the secret, bytes after the
@@ -68,6 +70,11 @@ fn assert_dropbox(rule: &str, secret: &str) {
         ("x\n", "DROPBOX_TOKEN=", "", 0),
         ("x\n", "dropbox_key => ", "\\n", 2),
         ("x\n  ", "dropbox: ", " # comment", 1),
+        // Punctuation that cannot continue a token ends it, and a period
+        // ends it when a delimiter follows, as at the end of a sentence.
+        ("", "dropbox_token = ", "!", 1),
+        ("keys(", "dropbox=", "), next", 1),
+        ("x\n", "Dropbox: ", ". Next", 2),
     ] {
         let input = format!("{before}{assignment}{secret}{tail}");
         let findings = scan(&engine, input.as_bytes(), 0);
@@ -175,9 +182,11 @@ fn dropbox_token_near_misses_are_not_reported() {
                 &long_tail[1..]
             ),
         ),
+        // A `/` can continue a Base64 value or a path, so it does not end
+        // the token.
         (
             "dropbox-long-lived-api-token",
-            format!("DROPBOX_TOKEN = \"{long_head}AAAAAAAAAA{long_tail}!\""),
+            format!("DROPBOX_TOKEN = \"{long_head}AAAAAAAAAA{long_tail}/\""),
         ),
         (
             "dropbox-long-lived-api-token",

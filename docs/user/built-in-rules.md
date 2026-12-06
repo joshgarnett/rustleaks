@@ -115,9 +115,9 @@ delimiter after the token:
   source code.
 
 This applies to the rules that find a token by its own form, such as a
-prefix like `sk_live_`. The rules that find a value after a keyword and an
-assignment operator, such as `discord-client-secret` in
-`discord_secret = <value>`, keep the Gitleaks endings. `generic-api-key`,
+prefix like `sk_live_`, and to the rules that find a value after a keyword
+and an assignment operator, such as `discord-client-secret` in
+`discord_secret = <value>`. `generic-api-key`,
 `sourcegraph-access-token`, `alibaba-access-key-id` and
 `perplexity-api-key` are not changed. The [provider rule
 reference](../../crates/rustleaks-core/default/rustleaks-providers-v1.md#shared-boundaries)

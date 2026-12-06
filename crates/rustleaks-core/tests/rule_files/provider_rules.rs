@@ -1307,21 +1307,35 @@ fn assert_contextual_labels_delimiters_and_case(case: &FollowupCase) {
         assert_eq!(findings[0].secret().as_bytes(), case.secret.as_bytes());
         assert_eq!(findings[0].match_range(), range(0, input.len()));
     }
-    for suffix in ["?", "\\x", "\\\\\"", "\u{a0}"] {
+    for suffix in ["/", "("] {
         assert!(
             scan(
                 isolated(),
                 format!("{}={}{suffix}", case.context, case.secret).as_bytes()
             )
-            .is_empty()
+            .is_empty(),
+            "{}, {suffix:?}",
+            case.id
         );
     }
-    for suffix in ["\\N", "\\R"] {
-        let findings = scan(
-            isolated(),
-            format!("{}={}{suffix}", case.context, case.secret).as_bytes(),
-        );
-        assert_eq!(findings.len(), usize::from(case.folded));
+    // `?`, a backslash and a no-break space cannot continue a token, so each
+    // ends it. A folded rule also ends at a whole `\N` or `\R`; in the other
+    // rules the backslash alone ends the token. These rules use the Go
+    // dialect, so the no-break space is one character of two bytes.
+    for (suffix, ending) in [
+        ("?", "?"),
+        ("\\x", "\\"),
+        ("\\\\\"", "\\"),
+        ("\u{a0}", "\u{a0}"),
+        ("\\N", if case.folded { "\\N" } else { "\\" }),
+        ("\\R", if case.folded { "\\R" } else { "\\" }),
+    ] {
+        let input = format!("{}={}{suffix}", case.context, case.secret);
+        let findings = scan(isolated(), input.as_bytes());
+        assert_eq!(findings.len(), 1, "{}, {suffix:?}", case.id);
+        assert_eq!(findings[0].secret().as_bytes(), case.secret.as_bytes());
+        let end = case.context.len() + 1 + case.secret.len() + ending.len();
+        assert_eq!(findings[0].match_range(), range(0, end), "{}", case.id);
     }
     let upper = format!("{}={};", case.context, case.secret).to_ascii_uppercase();
     assert_eq!(
