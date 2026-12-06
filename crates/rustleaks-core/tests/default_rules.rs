@@ -468,11 +468,12 @@ fn github_tokens_are_still_reported() {
 const BASE62: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const BASE64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const BASE64URL: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
-/// Base64 lengths before the padding, with the padding: 16, 20, 32 and 64
-/// encoded bytes.
-const PADDED_SIZES: [(usize, &str); 4] = [(22, "=="), (27, "="), (43, "="), (86, "==")];
+/// The Base64 and Base64url alphabets without `+` and without the letters
+/// of `key`, so a text drawn from one holds no `+` and no spelling of
+/// `key`.
+const PLAIN64: &[u8] = b"ABCDFGHIJLMNOPQRSTUVWXZabcdfghijlmnopqrstuvwxz0123456789/";
+const PLAIN64URL: &[u8] = b"ABCDFGHIJLMNOPQRSTUVWXZabcdfghijlmnopqrstuvwxz0123456789-_";
 
 /// A value of `length` characters and `padding`, as a Base64 encoder writes
 /// it. The last character of a padded value has its unused bits at 0, so it
@@ -493,23 +494,24 @@ fn padded_value(values: &mut Values, alphabet: &[u8], length: usize, padding: &s
     )
 }
 
-/// A padded value that the rule reads as a name: `head`, then drawn
-/// characters, then the keyword `kEy` and four characters that are not `+`
-/// or `/`, so that only name characters stand between the keyword and the
-/// padding. The value is `length` characters before `padding` and ends in
-/// `last`. An encoder can write `Q` before `=` and before `==`.
-fn padded_value_with_keyword(
+/// A padded value that the rule reads as a name: `head`, then characters
+/// drawn from `alphabet`, then `keyword`, a spelling of a keyword of the
+/// rule followed by name characters, then `last`. Only name characters
+/// stand between the keyword and the padding. The value is `length`
+/// characters before `padding`. An encoder can write `Q` before `=` and
+/// before `==`.
+fn first_value(
     values: &mut Values,
     alphabet: &[u8],
     head: &str,
+    keyword: &str,
     length: usize,
     last: char,
     padding: &str,
 ) -> String {
-    const KEYWORD: &str = "kEyZx7";
     format!(
-        "{head}{}{KEYWORD}{last}{padding}",
-        values.from(alphabet, length - head.len() - KEYWORD.len() - 1)
+        "{head}{}{keyword}{last}{padding}",
+        values.from(alphabet, length - head.len() - keyword.len() - 1)
     )
 }
 
@@ -549,37 +551,48 @@ fn assert_pair_reported(case: &str, text: &str, secret: String) {
     assert_eq!(shown, findings(without_additions(), text), "{case}");
 }
 
+/// Layouts of a first value, the reported value and two other values of a
+/// list.
+const LIST_LAYOUTS: [(&str, &str); 6] = [
+    ("bare", "<other>\n<first>\n<value>\n<other>\n"),
+    ("indented", "  <other>\n  <first>\n  <value>\n  <other>\n"),
+    (
+        "quoted",
+        "\"<other>\"\n\"<first>\"\n\"<value>\"\n\"<other>\"\n",
+    ),
+    ("crlf", "<other>\r\n<first>\r\n<value>\r\n<other>\r\n"),
+    ("first lines", "<first>\n<value>\n<other>\n"),
+    (
+        "last lines, no final line break",
+        "<other>\n<first>\n<value>",
+    ),
+];
+
 #[test]
-fn padded_base64_values_on_consecutive_lines_are_hidden() {
+fn a_value_after_a_value_that_ends_in_two_padding_characters_is_hidden() {
     let mut values = Values(15);
     let mut names = Values(16);
-    // A list of values. One holds a keyword before its padding, so the rule
-    // reads it as a name and the next value as its secret. The keyword line
-    // starts with an uppercase letter and a lowercase letter, so its first
-    // four-character group has the letter pair.
-    for (alphabet_name, alphabet) in [("base64", BASE64), ("base64url", BASE64URL)] {
-        for (length, padding) in PADDED_SIZES {
-            for (layout, template) in [
-                ("bare", "<other>\n<first>\n<value>\n<other>\n"),
-                ("indented", "  <other>\n  <first>\n  <value>\n  <other>\n"),
-                (
-                    "quoted",
-                    "\"<other>\"\n\"<first>\"\n\"<value>\"\n\"<other>\"\n",
-                ),
-                ("crlf", "<other>\r\n<first>\r\n<value>\r\n<other>\r\n"),
-                ("first lines", "<first>\n<value>\n<other>\n"),
-                (
-                    "last lines, no final line break",
-                    "<other>\n<first>\n<value>",
-                ),
-            ] {
-                let case = format!("{alphabet_name}, {length} characters, {layout}");
-                let other = padded_value(&mut values, alphabet, length, padding);
+    // A list of values of 16 and 64 encoded bytes. One holds a keyword as a
+    // name writes it, with letters and digits around it. A name before one
+    // `=` cannot end in `==`.
+    for (alphabet_name, alphabet, plain) in [
+        ("base64", BASE64, PLAIN64),
+        ("base64url", BASE64URL, PLAIN64URL),
+    ] {
+        for (length, keyword) in [
+            (22, "KeyZx7"),
+            (22, "ApiZx7"),
+            (86, "KEYZX7"),
+            (86, "authZ7"),
+        ] {
+            for (layout, template) in LIST_LAYOUTS {
+                let case = format!("{alphabet_name}, {length} characters, {keyword}, {layout}");
+                let other = padded_value(&mut values, alphabet, length, "==");
                 let template = template.replace("<other>", &other);
                 let (text, secret) = draw_pair(
                     &case,
-                    || padded_value_with_keyword(&mut names, alphabet, "Qw", length, 'Q', padding),
-                    || padded_value(&mut values, alphabet, length, padding),
+                    || first_value(&mut names, plain, "Qw", keyword, length, 'Q', "=="),
+                    || padded_value(&mut values, alphabet, length, "=="),
                     &template,
                 );
                 assert_pair_hidden(&case, &text, secret);
@@ -589,57 +602,172 @@ fn padded_base64_values_on_consecutive_lines_are_hidden() {
 }
 
 #[test]
-fn the_letter_pair_needs_three_groups_before_or_after_it() {
-    // First lines of 19 characters and `=`: four four-character groups and
-    // the padded group. The keyword is uppercase, so `wQ` is the only
-    // lowercase letter next to an uppercase letter. `<u>` is a drawn group
-    // of uppercase letters and digits.
+fn a_value_after_a_value_with_a_plus_or_a_mixed_case_key_is_hidden() {
     let mut values = Values(23);
     let mut names = Values(24);
-    for (case, first, hidden) in [
-        ("pair in the first group", "7wQ7<u>KEY7Z7A77ZQ=", true),
-        ("pair in the fourth group", "<u>KEY7Z7A77wQ77ZQ=", true),
-        // One group before the pair and two after it.
-        ("pair in the second group", "<u>7wQ7KEY7Z7A77ZQ=", false),
+    // Values of 20 and 32 encoded bytes, which end in one `=`. The first
+    // value holds a `+` and a keyword as a name writes it, or `key` in one
+    // of the four mixes of cases that names do not use. `kEy` counts when
+    // the next character is not `e`.
+    for (alphabet_name, alphabet, plain) in [
+        ("base64", BASE64, PLAIN64),
+        ("base64url", BASE64URL, PLAIN64URL),
     ] {
-        let (text, secret) = draw_pair(
-            case,
-            || first.replace("<u>", &names.from(b"0123456789BCDFGHJLMNPQRSVWXZ", 4)),
-            || padded_value(&mut values, BASE64, 43, "="),
-            "<first>\n<value>\n",
-        );
-        if hidden {
-            assert_pair_hidden(case, &text, secret);
-        } else {
-            assert_pair_reported(case, &text, secret);
+        for (length, padding) in [(27, "="), (43, "=")] {
+            // `tail` is the text from the keyword to the padding. Its length
+            // sets the place of the keyword in its four-character group:
+            // the values are 27 and 43 characters long, so a tail of 7
+            // starts a group, and each shorter tail starts one place later.
+            for (reason, head, tail) in [
+                ("a plus in the first group", "Q+", "KeyZx7Q"),
+                ("a plus in the second group", "Qw7x9+", "ApiZx7Q"),
+                ("KEy at the start of a group", "Qw", "KEyZx7Q"),
+                ("kEY at the start of a group", "Qw", "kEYZx7Q"),
+                ("KeY at the start of a group", "Qw", "KeYZx7Q"),
+                ("kEy and a letter other than e", "Qw", "kEyZx7Q"),
+                ("kEy and a digit", "Qw", "kEy7x7Q"),
+                (
+                    "KEy in the last three places of a group",
+                    "Qw",
+                    "KEyZx7Zx7Q",
+                ),
+                ("KeY across two groups", "Qw", "KeYZx7ZxQ"),
+                ("kEy across two groups", "Qw", "kEyZx7ZxQ"),
+                ("kEY from the last place of a group", "Qw", "kEYZx7Zx7ZxQ"),
+                ("kEy from the last place of a group", "Qw", "kEyZx7Zx7ZxQ"),
+                (
+                    "kEy from the second place of the last group",
+                    "Qw",
+                    "kEyZxQ",
+                ),
+                ("KeY from the third place of the last group", "Qw", "KeYZQ"),
+                ("kEy from the third place of the last group", "Qw", "kEyZQ"),
+                ("KEy from the last place of the last group", "Qw", "KEyQ"),
+                ("kEy from the last place of the last group", "Qw", "kEyQ"),
+                ("kEY at the padding", "Qw", "kEY"),
+                ("KeY at the padding", "Qw", "KeY"),
+            ] {
+                for (layout, template) in LIST_LAYOUTS {
+                    let case = format!("{alphabet_name}, {length} characters, {reason}, {layout}");
+                    let (keyword, last) = tail.split_at(tail.len() - 1);
+                    let last = last.chars().next().unwrap();
+                    let other = padded_value(&mut values, alphabet, length, padding);
+                    let template = template.replace("<other>", &other);
+                    let (text, secret) = draw_pair(
+                        &case,
+                        || first_value(&mut names, plain, head, keyword, length, last, padding),
+                        || padded_value(&mut values, alphabet, length, padding),
+                        &template,
+                    );
+                    assert_pair_hidden(&case, &text, secret);
+                }
+            }
         }
     }
 }
 
 #[test]
-fn a_padded_base64_list_has_no_generic_finding() {
-    // Sixty values of 32 encoded bytes. Every third one holds the keyword.
+fn a_value_after_a_value_that_could_be_a_name_is_still_reported() {
+    let mut values = Values(26);
+    let mut names = Values(27);
+    // First values of 20 and 32 encoded bytes that end in one `=`, hold no
+    // `+`, and hold the keyword only as a name can write it. They have
+    // digits, `/`, `-` or `_`, and lowercase letters next to uppercase
+    // letters. `keY` can be a word that ends in `ke` before a word that
+    // starts with `Y`, and `kEye` a word that ends in `k` before `Eye`.
+    for (alphabet_name, plain) in [("base64", PLAIN64), ("base64url", PLAIN64URL)] {
+        for length in [27, 43] {
+            for keyword in [
+                "keyZx7", "KeyZx7", "KEYZX7", "apiZx7", "ApiZx7", "APIZX7", "authZ7", "AuthZ7",
+                "keYZx7", "kEyex7",
+            ] {
+                let case = format!("{alphabet_name}, {length} characters, {keyword}");
+                let (text, secret) = draw_pair(
+                    &case,
+                    || first_value(&mut names, plain, "Qw7", keyword, length, 'Q', "="),
+                    || padded_value(&mut values, BASE64, length, "="),
+                    "<first>\n<value>\n",
+                );
+                assert_pair_reported(&case, &text, secret);
+            }
+        }
+    }
+}
+
+/// The `generic-api-key` findings of `engine` in `text`.
+fn generic_findings(engine: &Engine, text: &str) -> BTreeSet<(String, String)> {
+    findings(engine, text)
+        .into_iter()
+        .filter(|(rule, _)| rule == GENERIC)
+        .collect()
+}
+
+#[test]
+fn a_list_of_values_that_end_in_two_padding_characters_has_no_generic_finding() {
+    // Sixty values of 16 encoded bytes. Every third one holds the keyword
+    // as a name writes it.
     let mut values = Values(17);
     let lines = (0..60)
         .map(|index| {
             if index % 3 == 1 {
-                padded_value_with_keyword(&mut values, BASE64, "Qw", 43, 'Q', "=")
+                first_value(&mut values, PLAIN64, "Qw", "KeyZx7", 22, 'Q', "==")
             } else {
-                padded_value(&mut values, BASE64, 43, "=")
+                padded_value(&mut values, BASE64, 22, "==")
             }
         })
         .collect::<Vec<_>>();
     let text = format!("{}\n", lines.join("\n"));
-    let generic = |engine: &Engine| {
-        findings(engine, &text)
-            .into_iter()
-            .filter(|(rule, _)| rule == GENERIC)
-            .count()
-    };
     // The rules without the added allowlists report most of the 20 values
     // that follow a keyword line. A drawn value can hold a stopword.
-    assert!(generic(without_additions()) >= 10);
-    assert_eq!(generic(default_rules()), 0);
+    assert!(generic_findings(without_additions(), &text).len() >= 10);
+    assert!(generic_findings(default_rules(), &text).is_empty());
+}
+
+#[test]
+fn a_list_of_values_that_end_in_one_padding_character_keeps_the_findings_after_name_like_values() {
+    // Sixty values of 32 encoded bytes without a `+`. Every third one holds
+    // a keyword: in turn `kEY`, which no name holds, and `Key`. The value
+    // after a `kEY` line is hidden. The value after a `Key` line is
+    // reported, because that line could be a name.
+    let mut values = Values(28);
+    let mut lines = Vec::new();
+    let mut after_a_mixed_case_key = BTreeSet::new();
+    let mut after_a_name_like_value = BTreeSet::new();
+    for index in 0..60 {
+        if index % 3 == 1 {
+            let keyword = if index % 2 == 0 { "kEYZx7" } else { "KeyZx7" };
+            lines.push(first_value(
+                &mut values,
+                PLAIN64,
+                "Qw",
+                keyword,
+                43,
+                'Q',
+                "=",
+            ));
+        } else {
+            let value = padded_value(&mut values, PLAIN64, 43, "=");
+            if index % 3 == 2 {
+                let after = if index % 2 == 1 {
+                    &mut after_a_mixed_case_key
+                } else {
+                    &mut after_a_name_like_value
+                };
+                after.insert((GENERIC.to_owned(), value.clone()));
+            }
+            lines.push(value);
+        }
+    }
+    let text = format!("{}\n", lines.join("\n"));
+    let without = generic_findings(without_additions(), &text);
+    let reported = generic_findings(default_rules(), &text);
+    assert!(without.intersection(&after_a_mixed_case_key).count() >= 5);
+    assert!(reported.intersection(&after_a_name_like_value).count() >= 5);
+    let expected = without
+        .difference(&after_a_mixed_case_key)
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    assert_eq!(reported, expected);
 }
 
 /// The secret, match range, secret range and location of the single
@@ -765,18 +893,6 @@ fn a_quoted_value_on_the_line_after_its_name_is_still_reported() {
     assert_eq!(location, Location::new(2, 3, 2, 35).unwrap());
 }
 
-/// The first line of a near miss: a value that holds the keyword.
-#[derive(Clone, Copy)]
-enum First {
-    /// This many characters, then `=`. The letter pair is in the first
-    /// four-character group, and the value ends in this character.
-    WithPair(usize, char),
-    /// 43 characters without a lowercase letter, then `=`.
-    Uppercase,
-    /// 43 letters with the letter pair, then `=`: no digit, `+` or `/`.
-    Letters,
-}
-
 /// The second line of a near miss, which the rule reports.
 #[derive(Clone, Copy)]
 enum Second {
@@ -792,90 +908,75 @@ fn lines_that_are_not_two_padded_base64_values_are_still_reported() {
     let mut values = Values(20);
     let mut names = Values(21);
     let two_lines = "<first>\n<value>\n";
-    for (case, first, second, template) in [
+    // Each first value holds `kEY`, so the allowlist would apply to it as
+    // one padded value of this length before one `=` that ends in this
+    // character. Each case breaks one other condition.
+    for (case, length, last, second, template) in [
         // The rule reports the whole assignment as the secret.
         (
             "an assignment follows",
-            First::WithPair(43, 'Q'),
+            43,
+            'Q',
             Second::Assignment,
             two_lines,
         ),
         (
             "an unpadded value follows",
-            First::WithPair(43, 'Q'),
+            43,
+            'Q',
             Second::Unpadded,
             two_lines,
         ),
         (
             "the second value does not end as an encoder writes",
-            First::WithPair(43, 'Q'),
+            43,
+            'Q',
             Second::NotEncoderOutput,
             two_lines,
         ),
         (
             "a blank line between",
-            First::WithPair(43, 'Q'),
+            43,
+            'Q',
             Second::Padded,
             "<first>\n\n<value>\n",
         ),
         (
             "text before the first value",
-            First::WithPair(43, 'Q'),
+            43,
+            'Q',
             Second::Padded,
             "pkg-1.2.tar.gz <first>\n<value>\n",
         ),
         (
             "text after the second value",
-            First::WithPair(43, 'Q'),
+            43,
+            'Q',
             Second::Padded,
             "<first>\n<value> pkg-1.2.tar.gz\n",
         ),
         // 42 characters and one `=`: not a multiple of four.
         (
             "first value of another length",
-            First::WithPair(42, 'Q'),
+            42,
+            'Q',
             Second::Padded,
             two_lines,
         ),
         // 15 characters and one `=`: a multiple of four, under 20.
-        (
-            "short first value",
-            First::WithPair(15, 'Q'),
-            Second::Padded,
-            two_lines,
-        ),
+        ("short first value", 15, 'Q', Second::Padded, two_lines),
         // `R` follows `Q` in the alphabet, so its unused bits are not 0.
         (
             "the first value does not end as an encoder writes",
-            First::WithPair(43, 'R'),
-            Second::Padded,
-            two_lines,
-        ),
-        (
-            "first value without the letter pair",
-            First::Uppercase,
-            Second::Padded,
-            two_lines,
-        ),
-        (
-            "first value without a digit, `+` or `/`",
-            First::Letters,
+            43,
+            'R',
             Second::Padded,
             two_lines,
         ),
     ] {
         let (text, secret) = draw_pair(
             case,
-            || match first {
-                First::WithPair(length, last) => {
-                    padded_value_with_keyword(&mut names, BASE64, "Qw", length, last, "=")
-                }
-                First::Uppercase => format!(
-                    "{}KEY7Z7Q=",
-                    names.from(b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", 36)
-                ),
-                First::Letters => format!("Qw{}kEyZxQQ=", names.from(LETTERS, 34)),
-            },
+            || first_value(&mut names, PLAIN64, "Qw", "kEYZx7", length, last, "="),
             || match second {
                 Second::Padded => padded_value(&mut values, BASE64, 43, "="),
                 Second::NotEncoderOutput => format!("{}B=", values.base62(42)),
@@ -888,36 +989,75 @@ fn lines_that_are_not_two_padded_base64_values_are_still_reported() {
     }
 }
 
+/// Is `line` one padded Base64 value by its form: characters of Base64 or
+/// Base64url, one `=`, at least 20 characters and a multiple of four long,
+/// and a last character that an encoder writes before one `=`?
+fn reads_as_a_padded_value(line: &str) -> bool {
+    let Some(body) = line.strip_suffix('=') else {
+        return false;
+    };
+    line.len() >= 20
+        && line.len().is_multiple_of(4)
+        && body
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"+/-_".contains(&byte))
+        && body
+            .bytes()
+            .last()
+            .is_some_and(|byte| b"AEIMQUYcgkosw048".contains(&byte))
+}
+
 #[test]
-fn a_mixed_case_name_with_a_digit_that_is_valid_padded_base64_is_read_as_a_value() {
-    // The known limit of the allowlist. This name is 27 characters, so with
-    // the operator the line is 28 characters, a multiple of four. The line
-    // holds nothing else, `tG` is a lowercase letter next to an uppercase
-    // letter in its second four-character group, with four groups after it,
-    // the name holds the digit `2`, and an encoder can write `s` before `=`.
-    // With a padded Base64 value alone on the next line, the two lines are
-    // what the allowlist describes, and the value is not reported.
+fn a_mixed_case_name_with_digits_is_still_a_name() {
+    // Each name line is one padded Base64 value by its form: with the
+    // operator it is a multiple of four long and ends in a character that
+    // an encoder writes before one `=`. Each name has a lowercase letter
+    // next to an uppercase letter and one, two or three parts with digits.
+    // None ends in `==`, holds a `+` or writes `key` in a mix of cases, so
+    // the value alone on the next line is reported: a padded value of 32
+    // encoded bytes, and a padded value as long as the name line.
     let mut values = Values(22);
-    let (text, secret) = draw(
-        "name that reads as Base64",
-        || format!("{}Q=", values.base62(42)),
-        "paymentGatewayV2Credentials=\n{}\n",
-    );
-    assert_pair_hidden("name that reads as Base64", &text, secret);
-    // The same name with a value that has no padding is reported.
-    let (text, secret) = draw(
-        "value without padding",
-        || values.base62(40),
-        "paymentGatewayV2Credentials=\n{}\n",
-    );
-    assert_pair_reported("value without padding", &text, secret);
+    for name in [
+        "paymentGatewayV2Credentials=",
+        "x509Sha256TokenKeys=",
+        "x509Sha256V2ApiKeys=",
+        "aes256GcmSecretKeys=",
+        "ed25519SigningKeyV4=",
+        "k8sServiceAccountTokens=",
+        "Service-Account-V2-Api-Keys=",
+        "Oauth2_Client_Secret_Key_V4=",
+    ] {
+        assert!(reads_as_a_padded_value(name), "{name}");
+        let template = format!("{name}\n{{}}\n");
+        for length in [43, name.len() - 1] {
+            let case = format!("{name}, value of {length} characters and the padding");
+            let (text, secret) = draw(
+                &case,
+                || format!("{}Q=", values.base62(length - 1)),
+                &template,
+            );
+            assert_pair_reported(&case, &text, secret);
+        }
+    }
+    // Names of other lengths, which were never read as values.
+    for name in [
+        "x509Sha256Keys=",
+        "apiKeyV2=",
+        "hmacSha256SigningKeyBase64=",
+    ] {
+        assert!(!reads_as_a_padded_value(name), "{name}");
+        let template = format!("{name}\n{{}}\n");
+        let (text, secret) = draw(name, || format!("{}Q=", values.base62(42)), &template);
+        assert_pair_reported(name, &text, secret);
+    }
 }
 
 #[test]
 fn a_mixed_case_name_of_letters_is_still_a_name() {
-    // Each name is 27 characters with a letter pair and ends in `s`, so with
-    // the operator it reads as a padded Base64 value, but it holds no digit,
-    // `+` or `/`. The value alone on the next line is reported.
+    // Each name is 27 characters with a lowercase letter next to an
+    // uppercase letter and ends in `s`, so with the operator it is one
+    // padded Base64 value by its form. It ends in one `=` and holds no `+`
+    // and no mixed-case `key`. The value alone on the next line is reported.
     let mut values = Values(25);
     for name in [
         "myCompanyBackendCredentials=",
@@ -928,6 +1068,29 @@ fn a_mixed_case_name_of_letters_is_still_a_name() {
         let template = format!("{name}\n{{}}\n");
         let (text, secret) = draw(name, || format!("{}Q=", values.base62(42)), &template);
         assert_pair_reported(name, &text, secret);
+    }
+}
+
+#[test]
+fn a_name_with_a_plus_a_mixed_case_key_or_two_equals_signs_is_read_as_a_value() {
+    // The known limit of the allowlist. Each line is one padded Base64
+    // value by its form and has what the allowlist takes as the sign of a
+    // value: a `+`, `key` written `KEy`, or `==` at the end, as in a
+    // comparison that continues on the next line. With a padded Base64
+    // value alone on the next line, the value is not reported.
+    let mut values = Values(25);
+    for name in [
+        "backend+service+credentials=",
+        "apiKEyForBackendCredentials=",
+        "backendSecretKeyConfig==",
+    ] {
+        let template = format!("{name}\n{{}}\n");
+        let (text, secret) = draw(name, || format!("{}Q=", values.base62(42)), &template);
+        assert_pair_hidden(name, &text, secret);
+        // The same line with a value that has no padding is reported.
+        let case = format!("{name}, value without padding");
+        let (text, secret) = draw(&case, || values.base62(40), &template);
+        assert_pair_reported(&case, &text, secret);
     }
 }
 

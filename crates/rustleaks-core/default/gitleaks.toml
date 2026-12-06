@@ -2214,21 +2214,26 @@ regexes = [
 # - ends as an encoder writes it: the character before `==` is one of
 #   `AQgw`, and the character before a single `=` is one of
 #   `AEIMQUYcgkosw048`, because the unused bits of the last character are 0.
-# The first value also has a lowercase letter next to an uppercase letter
-# inside one of its four-character groups, and that group has three groups
-# after it or three groups before it. It also holds a digit, `+` or `/`.
-# A name such as AWS_SECRET_ACCESS_KEY or service_account_api_key has no
-# such letter pair, a name such as myCompanyBackendCredentials has no digit,
-# `+` or `/`, and clientSecretAccessKeyV2 ends in a character that an encoder
-# does not write there, so a value on the line after `NAME=` is still
-# reported. The regex lists each place of the digit, `+` or `/`: in a group
-# before the letter-pair group, in that group, in a group after it, or in
-# the padded end.
+# The first value must also differ from a name before `=` in one of three
+# ways:
+# - it ends in `==`;
+# - it holds a `+`; or
+# - it holds `key` in a mix of cases that names do not use: `KEy`, `kEY`,
+#   `KeY`, or `kEy` when the next character is not `e`, so that a name such
+#   as blackEyeKeys does not count.
+# A name such as AWS_SECRET_ACCESS_KEY, myCompanyBackendCredentials,
+# paymentGatewayV2Credentials or x509Sha256TokenKeys ends in one `=`, holds
+# no `+`, and writes the word as key, Key or KEY, so a value on the line
+# after `NAME=` is still reported. A first value that ends in one `=` and
+# has neither a `+` nor one of these four spellings is not told apart from
+# a name, so the value after it is still reported. The regex lists each
+# place of the `+` or of the mixed-case `key`: in one four-character group,
+# across two groups, or in the padded end.
 [[rules.allowlists]]
 description = "Padded Base64 values on consecutive lines"
 regexTarget = "line"
 regexes = [
-    '''\A\n?[ \t]*['"\x60]?(?:(?:[\w+/-]{4})*(?:[0-9+/][\w+/-]{3}|[\w+/-][0-9+/][\w+/-]{2}|[\w+/-]{2}[0-9+/][\w+/-]|[\w+/-]{3}[0-9+/])(?:[\w+/-]{4})*(?:(?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]{2}|[\w+/-](?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]|[\w+/-]{2}(?:[a-z][A-Z]|[A-Z][a-z]))(?:[\w+/-]{4}){3,}(?:[\w+/-][AQgw]==|[\w+/-]{2}[AEIMQUYcgkosw048]=)|(?:[\w+/-]{4})*(?:(?:[a-z][A-Z]|[A-Z][a-z])[0-9+/][\w+/-]|(?:[a-z][A-Z]|[A-Z][a-z])[\w+/-][0-9+/]|[0-9+/](?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]|[\w+/-](?:[a-z][A-Z]|[A-Z][a-z])[0-9+/]|[0-9+/][\w+/-](?:[a-z][A-Z]|[A-Z][a-z])|[\w+/-][0-9+/](?:[a-z][A-Z]|[A-Z][a-z]))(?:[\w+/-]{4}){3,}(?:[\w+/-][AQgw]==|[\w+/-]{2}[AEIMQUYcgkosw048]=)|(?:[\w+/-]{4})*(?:(?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]{2}|[\w+/-](?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]|[\w+/-]{2}(?:[a-z][A-Z]|[A-Z][a-z]))(?:(?:[0-9+/][\w+/-]{3}|[\w+/-][0-9+/][\w+/-]{2}|[\w+/-]{2}[0-9+/][\w+/-]|[\w+/-]{3}[0-9+/])(?:[\w+/-]{4}){2,}|[\w+/-]{4}(?:[0-9+/][\w+/-]{3}|[\w+/-][0-9+/][\w+/-]{2}|[\w+/-]{2}[0-9+/][\w+/-]|[\w+/-]{3}[0-9+/])(?:[\w+/-]{4}){1,}|(?:[\w+/-]{4}){2,}(?:[0-9+/][\w+/-]{3}|[\w+/-][0-9+/][\w+/-]{2}|[\w+/-]{2}[0-9+/][\w+/-]|[\w+/-]{3}[0-9+/])(?:[\w+/-]{4})*)(?:[\w+/-][AQgw]==|[\w+/-]{2}[AEIMQUYcgkosw048]=)|(?:[\w+/-]{4})*(?:(?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]{2}|[\w+/-](?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]|[\w+/-]{2}(?:[a-z][A-Z]|[A-Z][a-z]))(?:[\w+/-]{4}){3,}(?:[0-9+/][AQgw]==|[0-9+/][\w+/-][AEIMQUYcgkosw048]=|[\w+/-][0-9+/][AEIMQUYcgkosw048]=|[\w+/-]{2}[048]=)|(?:(?:[0-9+/][\w+/-]{3}|[\w+/-][0-9+/][\w+/-]{2}|[\w+/-]{2}[0-9+/][\w+/-]|[\w+/-]{3}[0-9+/])(?:[\w+/-]{4}){2,}|[\w+/-]{4}(?:[0-9+/][\w+/-]{3}|[\w+/-][0-9+/][\w+/-]{2}|[\w+/-]{2}[0-9+/][\w+/-]|[\w+/-]{3}[0-9+/])(?:[\w+/-]{4}){1,}|(?:[\w+/-]{4}){2,}(?:[0-9+/][\w+/-]{3}|[\w+/-][0-9+/][\w+/-]{2}|[\w+/-]{2}[0-9+/][\w+/-]|[\w+/-]{3}[0-9+/])(?:[\w+/-]{4})*)(?:(?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]{2}|[\w+/-](?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]|[\w+/-]{2}(?:[a-z][A-Z]|[A-Z][a-z]))(?:[\w+/-]{4})*(?:[\w+/-][AQgw]==|[\w+/-]{2}[AEIMQUYcgkosw048]=)|(?:[\w+/-]{4}){3,}(?:(?:[a-z][A-Z]|[A-Z][a-z])[0-9+/][\w+/-]|(?:[a-z][A-Z]|[A-Z][a-z])[\w+/-][0-9+/]|[0-9+/](?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]|[\w+/-](?:[a-z][A-Z]|[A-Z][a-z])[0-9+/]|[0-9+/][\w+/-](?:[a-z][A-Z]|[A-Z][a-z])|[\w+/-][0-9+/](?:[a-z][A-Z]|[A-Z][a-z]))(?:[\w+/-]{4})*(?:[\w+/-][AQgw]==|[\w+/-]{2}[AEIMQUYcgkosw048]=)|(?:[\w+/-]{4}){3,}(?:(?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]{2}|[\w+/-](?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]|[\w+/-]{2}(?:[a-z][A-Z]|[A-Z][a-z]))(?:[\w+/-]{4})*(?:[0-9+/][\w+/-]{3}|[\w+/-][0-9+/][\w+/-]{2}|[\w+/-]{2}[0-9+/][\w+/-]|[\w+/-]{3}[0-9+/])(?:[\w+/-]{4})*(?:[\w+/-][AQgw]==|[\w+/-]{2}[AEIMQUYcgkosw048]=)|(?:[\w+/-]{4}){3,}(?:(?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]{2}|[\w+/-](?:[a-z][A-Z]|[A-Z][a-z])[\w+/-]|[\w+/-]{2}(?:[a-z][A-Z]|[A-Z][a-z]))(?:[\w+/-]{4})*(?:[0-9+/][AQgw]==|[0-9+/][\w+/-][AEIMQUYcgkosw048]=|[\w+/-][0-9+/][AEIMQUYcgkosw048]=|[\w+/-]{2}[048]=))['"\x60]?[ \t]*\r?\n[ \t]*['"\x60]?(?:[\w+/-]{4}){4,}(?:[\w+/-][AQgw]==|[\w+/-]{2}[AEIMQUYcgkosw048]=)['"\x60]?[ \t]*\r?\z''',
+    '''\A\n?[ \t]*['"\x60]?(?:(?:[\w+/-]{4}){4,}[\w+/-][AQgw]==|(?:(?:(?:\+[\w+/-]{3}|[\w+/-]\+[\w+/-]{2}|[\w+/-]{2}\+[\w+/-]|[\w+/-]{3}\+)(?:[\w+/-]{4}){3,}|(?:[\w+/-]{4})(?:\+[\w+/-]{3}|[\w+/-]\+[\w+/-]{2}|[\w+/-]{2}\+[\w+/-]|[\w+/-]{3}\+)(?:[\w+/-]{4}){2,}|(?:[\w+/-]{4}){2}(?:\+[\w+/-]{3}|[\w+/-]\+[\w+/-]{2}|[\w+/-]{2}\+[\w+/-]|[\w+/-]{3}\+)(?:[\w+/-]{4})+|(?:[\w+/-]{4}){3,}(?:\+[\w+/-]{3}|[\w+/-]\+[\w+/-]{2}|[\w+/-]{2}\+[\w+/-]|[\w+/-]{3}\+)(?:[\w+/-]{4})*)[\w+/-]{2}[AEIMQUYcgkosw048]=|(?:[\w+/-]{4}){4,}(?:\+[\w+/-]|[\w+/-]\+)[AEIMQUYcgkosw048]=)|(?:(?:(?:(?:(?:KEy|kEY|KeY)[\w+/-]|kEy[0-9A-Za-df-z_+/-])|[\w+/-](?:KEy|kEY|KeY))(?:[\w+/-]{4}){3,}|(?:[\w+/-]{4})(?:(?:(?:KEy|kEY|KeY)[\w+/-]|kEy[0-9A-Za-df-z_+/-])|[\w+/-](?:KEy|kEY|KeY))(?:[\w+/-]{4}){2,}|(?:[\w+/-]{4}){2}(?:(?:(?:KEy|kEY|KeY)[\w+/-]|kEy[0-9A-Za-df-z_+/-])|[\w+/-](?:KEy|kEY|KeY))(?:[\w+/-]{4})+|(?:[\w+/-]{4}){3,}(?:(?:(?:KEy|kEY|KeY)[\w+/-]|kEy[0-9A-Za-df-z_+/-])|[\w+/-](?:KEy|kEY|KeY))(?:[\w+/-]{4})*)[\w+/-]{2}[AEIMQUYcgkosw048]=|(?:(?:[\w+/-]kEy[0-9A-Za-df-z_+/-][\w+/-]{3}|[\w+/-]{2}(?:(?:KEy|kEY|KeY)[\w+/-]|kEy[0-9A-Za-df-z_+/-])[\w+/-]{2}|[\w+/-]{3}(?:(?:KEy|kEY|KeY)[\w+/-]|kEy[0-9A-Za-df-z_+/-])[\w+/-])(?:[\w+/-]{4}){2,}|(?:[\w+/-]{4})(?:[\w+/-]kEy[0-9A-Za-df-z_+/-][\w+/-]{3}|[\w+/-]{2}(?:(?:KEy|kEY|KeY)[\w+/-]|kEy[0-9A-Za-df-z_+/-])[\w+/-]{2}|[\w+/-]{3}(?:(?:KEy|kEY|KeY)[\w+/-]|kEy[0-9A-Za-df-z_+/-])[\w+/-])(?:[\w+/-]{4})+|(?:[\w+/-]{4}){2,}(?:[\w+/-]kEy[0-9A-Za-df-z_+/-][\w+/-]{3}|[\w+/-]{2}(?:(?:KEy|kEY|KeY)[\w+/-]|kEy[0-9A-Za-df-z_+/-])[\w+/-]{2}|[\w+/-]{3}(?:(?:KEy|kEY|KeY)[\w+/-]|kEy[0-9A-Za-df-z_+/-])[\w+/-])(?:[\w+/-]{4})*)[\w+/-]{2}[AEIMQUYcgkosw048]=|(?:[\w+/-]{4}){3,}(?:[\w+/-]{2}(?:KEy|kEY|KeY)[\w+/-][AEIMQUYcgkosw048]|[\w+/-]{3}(?:KEy|kEY|KeY)[AEIMQUYcgkosw048]|[\w+/-]kEy[0-9A-Za-df-z_+/-][\w+/-][AEIMQUYcgkosw048]|[\w+/-]{2}kEy[0-9A-Za-df-z_+/-][AEIMQUYcgkosw048]|[\w+/-]{3}kEy[AEIMQUYcgkosw048])=|(?:[\w+/-]{4}){4,}(?:kEY|KeY)=))['"\x60]?[ \t]*\r?\n[ \t]*['"\x60]?(?:[\w+/-]{4}){4,}(?:[\w+/-][AQgw]==|[\w+/-]{2}[AEIMQUYcgkosw048]=)['"\x60]?[ \t]*\r?\z''',
 ]
 
 [[rules]]

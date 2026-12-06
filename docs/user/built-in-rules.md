@@ -77,13 +77,19 @@ in its own releases. Rustleaks has added these allowlists:
     indentation and quotes. A value is Base64 or Base64url text that ends
     in `=` or `==`, is at least 20 characters and a multiple of four long
     with its padding, and ends in a character that an encoder writes
-    there. The first value must also have a lowercase letter next to an
-    uppercase letter, and a digit, `+` or `/`. A value on the line after a
-    name, such as `API_KEY=`, `AWS_SECRET_ACCESS_KEY=` or
-    `myCompanyBackendCredentials=`, is still reported. A name is read as a
-    value only when it is alone on its line and meets every condition, as
-    `paymentGatewayV2Credentials=` does; a padded Base64 value alone on the
-    next line is then not reported.
+    there. The first value must also have one of three signs that a name
+    before `=` does not have. It ends in `==`, it holds a `+`, or it holds
+    `key` written as `KEy`, `kEY`, `KeY` or `kEy` (`kEy` not before `e`).
+    A value on the line after a name, such as `API_KEY=`,
+    `AWS_SECRET_ACCESS_KEY=`, `myCompanyBackendCredentials=` or
+    `paymentGatewayV2Credentials=`, is still reported. A list value that
+    ends in one `=` and has none of the three signs cannot be told apart
+    from a name, so the value after it is also still reported. A list of
+    values that end in `==` therefore gives no such finding, and a list of
+    values that end in one `=` gives fewer. A line is read as a value only
+    when it is alone on its line and has one of the three signs, as
+    `backend+service+credentials=` and `apiKEyForBackendCredentials=` do; a
+    padded Base64 value alone on the next line is then not reported.
 - A global allowlist hides, from every rule, the exact example values that
   Discord, Azurite, Telegram, Slack and Google publish in their
   documentation.

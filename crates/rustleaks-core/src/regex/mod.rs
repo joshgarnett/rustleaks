@@ -2832,7 +2832,7 @@ mod tests {
             .expect("default contains regex patterns");
         // The longest is the `generic-api-key` line allowlist for padded
         // Base64 values on consecutive lines.
-        assert_eq!(longest_default.len(), 2971);
+        assert_eq!(longest_default.len(), 2060);
 
         let repeat_1000 = GoRegex::compile("a{1000}").unwrap();
         let deep = "(?:".repeat(super::NEST_LIMIT as usize)
