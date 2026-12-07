@@ -337,7 +337,6 @@ pub(super) fn row(row: Row<'_>) -> Result<Phase> {
 
 const NOMINAL_BYTES: usize = 100_000;
 const READ_AHEAD_BYTES: usize = 25_000;
-const READER_FILL_BYTES: usize = 4_096;
 
 /// One fragment expected from the file chunking rule.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -369,70 +368,67 @@ fn suffix_is_safe(bytes: &[u8]) -> bool {
     false
 }
 
-/// Models `FileSource`: one 100,000-byte read, then read-ahead through a
-/// 4,096-byte buffered reader until a blank line or 25,000 appended bytes.
-/// Leftover buffered bytes are drained by the next nominal read, which is
-/// therefore short. The chunker sees whole-file bytes at once; every read is
-/// assumed to return the requested count unless end of input is reached.
+/// Models `FileSource` on the whole content. A fragment takes 100,000 bytes
+/// and ends there when the input ends within them or they end with a blank
+/// line. Otherwise it takes up to 25,000 more bytes and ends after the first
+/// blank line that the search finds in them, or at the end of the input.
+/// Without a blank line it ends after its last line feed, and the bytes after
+/// that line feed start the next fragment. A fragment without a line feed is
+/// cut at 125,000 bytes. Read sizes do not matter.
 #[expect(
     clippy::naive_bytecount,
     reason = "bounded fixture oracle outside timers"
 )]
 fn expected_chunks(content: &[u8]) -> Vec<Chunk> {
     let mut chunks = Vec::new();
-    let mut position = 0_usize;
-    let mut buffered = 0_usize;
+    let mut start = 0_usize;
     let mut total_lines = 0_usize;
-    loop {
-        let start = position;
-        if buffered > 0 {
-            position += buffered.min(NOMINAL_BYTES);
-            buffered -= buffered.min(NOMINAL_BYTES);
+    while start < content.len() {
+        let rest = &content[start..];
+        let length = if rest.len() <= NOMINAL_BYTES {
+            rest.len()
+        } else if suffix_is_safe(&rest[..NOMINAL_BYTES]) {
+            NOMINAL_BYTES
         } else {
-            let count = (content.len() - position).min(NOMINAL_BYTES);
-            if count == 0 {
-                break;
-            }
-            position += count;
-        }
-        let nominal_end = position;
-        if !suffix_is_safe(&content[start..position]) {
-            let mut newlines = 0_u8;
-            loop {
-                let last = content[position - 1];
-                if last == b'\n' {
-                    newlines += 1;
-                    if newlines >= 2 {
-                        break;
-                    }
-                } else if !boundary_whitespace(last) {
-                    newlines = 0;
+            let window = &rest[..rest.len().min(NOMINAL_BYTES + READ_AHEAD_BYTES)];
+            blank_line_end(window).unwrap_or_else(|| {
+                if window.len() < NOMINAL_BYTES + READ_AHEAD_BYTES {
+                    return window.len();
                 }
-                if position - nominal_end >= READ_AHEAD_BYTES {
-                    break;
-                }
-                if buffered == 0 {
-                    let available = (content.len() - position).min(READER_FILL_BYTES);
-                    if available == 0 {
-                        break;
-                    }
-                    buffered = available;
-                }
-                buffered -= 1;
-                position += 1;
-            }
-        }
+                window
+                    .iter()
+                    .rposition(|byte| *byte == b'\n')
+                    .map_or(window.len(), |line_feed| line_feed + 1)
+            })
+        };
         chunks.push(Chunk {
             start,
-            end: position,
+            end: start + length,
             start_line: total_lines + 1,
         });
-        total_lines += content[start..position]
-            .iter()
-            .filter(|byte| **byte == b'\n')
-            .count();
+        total_lines += rest[..length].iter().filter(|byte| **byte == b'\n').count();
+        start += length;
     }
     chunks
+}
+
+/// The length through the first blank line of the read-ahead: a line feed
+/// after the nominal bytes that follows another line feed with only spaces,
+/// tabs and carriage returns between them. The search starts at the last
+/// nominal byte.
+fn blank_line_end(window: &[u8]) -> Option<usize> {
+    let mut newlines = u8::from(window[NOMINAL_BYTES - 1] == b'\n');
+    for (index, byte) in window.iter().enumerate().skip(NOMINAL_BYTES) {
+        if *byte == b'\n' {
+            newlines += 1;
+            if newlines == 2 {
+                return Some(index + 1);
+            }
+        } else if !boundary_whitespace(*byte) {
+            newlines = 0;
+        }
+    }
+    None
 }
 
 /// Returns the absolute one-based line and reported column of a planted match.
@@ -642,17 +638,16 @@ fn line_chunking_fixture(blank_lines: bool) -> Result<DirectoryFixture> {
     )
 }
 
-/// One line of filler bytes, so read-ahead always reaches its 25,000-byte cap
-/// and every fragment keeps start line 1. The first fragment is 125,000 bytes,
-/// and every later one is 3,672 bytes of drained read-ahead plus 25,000 more.
+/// One line of filler bytes, so every fragment reads ahead to its limit of
+/// 125,000 bytes, is cut there and keeps start line 1.
 fn single_line_fixture() -> Result<DirectoryFixture> {
     let size = 64 * MIB / SCALE;
     let mut content = vec![b'x'; size];
     let chunks = expected_chunks(&content);
     assert_eq!(
         chunks.len(),
-        1 + (size - 125_000).div_ceil(28_672),
-        "single-line fragment count must match 125,000 plus 28,672-byte fragments"
+        size.div_ceil(125_000),
+        "single-line fragments must be 125,000 bytes"
     );
     let path = "input/single.txt";
     let mut findings = Vec::new();
@@ -1844,14 +1839,26 @@ mod tests {
                 with_blank_lines.push(b'\n');
             }
         }
+        // Lines of 30,000 bytes, and one short line before a line that is
+        // longer than a fragment.
+        let mut long_lines = Vec::new();
+        for _ in 0..12 {
+            long_lines.extend(std::iter::repeat_n(b'x', 29_999));
+            long_lines.push(b'\n');
+        }
+        let mut long_second_line = b"short\n".to_vec();
+        long_second_line.extend(std::iter::repeat_n(b'x', 300_000));
+        long_second_line.extend_from_slice(b"\nlast\n");
         for content in [
             vec![b'x'; 300_000],
             vec![b'x'; 125_001],
+            vec![b'x'; 125_000],
             vec![b'x'; 124_999],
             vec![b'x'; 100_000],
-            vec![b'x'; 28_672],
             no_blank_lines,
             with_blank_lines,
+            long_lines,
+            long_second_line,
             b"short\n".to_vec(),
         ] {
             assert_eq!(
@@ -1864,20 +1871,31 @@ mod tests {
     }
 
     #[test]
-    fn single_line_chunks_follow_the_documented_read_ahead_sizes() {
-        let chunks = expected_chunks(&vec![b'x'; 400_000]);
-        assert_eq!(
-            chunks
+    fn chunks_follow_the_documented_fragment_sizes() {
+        let sizes = |content: &[u8]| {
+            expected_chunks(content)
                 .iter()
-                .map(|chunk| chunk.end - chunk.start)
-                .collect::<Vec<_>>(),
-            // 400,000 - 125,000 - 9 * 28,672 = 16,952 bytes remain for the last read.
-            vec![
-                125_000, 28_672, 28_672, 28_672, 28_672, 28_672, 28_672, 28_672, 28_672, 28_672,
-                16_952
-            ]
+                .map(|chunk| (chunk.end - chunk.start, chunk.start_line))
+                .collect::<Vec<_>>()
+        };
+        // One line is cut every 125,000 bytes.
+        assert_eq!(
+            sizes(&vec![b'x'; 400_000]),
+            [(125_000, 1), (125_000, 1), (125_000, 1), (25_000, 1)]
         );
-        assert!(chunks.iter().all(|chunk| chunk.start_line == 1));
+        // Lines of 30,000 bytes: four whole lines fit in 125,000 bytes, and
+        // the 5,000 bytes read after them start the next fragment.
+        let mut lines = Vec::new();
+        for _ in 0..10 {
+            lines.extend(std::iter::repeat_n(b'x', 29_999));
+            lines.push(b'\n');
+        }
+        assert_eq!(sizes(&lines), [(120_000, 1), (120_000, 5), (60_000, 9)]);
+        // A blank line that ends at byte 100,010 ends the first fragment.
+        let mut blank = vec![b'x'; 300_000];
+        blank[100_008] = b'\n';
+        blank[100_009] = b'\n';
+        assert_eq!(sizes(&blank), [(100_010, 1), (125_000, 3), (74_990, 3)]);
     }
 
     #[test]

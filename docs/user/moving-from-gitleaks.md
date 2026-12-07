@@ -281,6 +281,17 @@ reasons for a difference:
   format. Like Gitleaks, Rustleaks still skips files whose content starts
   like a binary format. See [Files that are
   skipped](cli-reference.md#files-that-are-skipped).
+- **Parts of large files.** Both tools scan a file larger than 100,000
+  bytes in parts. When Gitleaks finds no blank line near the end of a part,
+  it cuts the file after a fixed number of bytes, also in the middle of a
+  line, and misses a secret that lies across the cut. Rustleaks ends a part
+  at a line break, so it reports such a secret. The parts of the two tools
+  differ, so a secret that takes several lines can be found by one tool and
+  missed by the other, and the columns of some findings in large files
+  differ. In a file without a line break, Gitleaks also checks the start of
+  each part for a binary format and skips the rest of the file on a match.
+  Rustleaks checks only the start of the file. See [Parts of a
+  file](resource-limits.md#parts-of-a-file).
 - **Last line without a final newline.** When a
   [piece](reports.md#line-and-column-numbers) of input does not end with a
   newline, for example a file without a final newline, Gitleaks takes the

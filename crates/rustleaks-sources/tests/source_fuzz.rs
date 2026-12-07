@@ -157,27 +157,38 @@ fn independent_chunk_and_read_ahead_reach_distinct_fragment_boundaries() {
     // Equivalence is asserted only for this finite synthetic ASCII stream with
     // EOF, no read errors, no MIME skip, and no callback control. Arbitrary
     // schedule/chunk changes can legitimately alter source semantics.
+    //
+    // Each instruction gives one byte, which fits any read, and the last one
+    // also reports the end of the input. So every chunk size and read-ahead
+    // sees the same 30 bytes. They hold no line feed, so each fragment is cut
+    // at the chunk size plus the read-ahead.
     let payload = b"abcdefghijklmnopqrstuvwxYZ1234";
-    let input = reader_input([3, 0, 0, 0, 0, 0], &[15, 0x2f], payload);
+    let mut schedule = vec![1; payload.len() - 1];
+    schedule.push(0x21);
+    let input = reader_input([3, 0, 0, 0, 0, 0], &schedule, payload);
     for profile in [Profile::Smoke, Profile::Deep] {
         let (baseline, fragments, issues) = capture_reader(&input, profile);
         assert_eq!(baseline.result, Ok(SourceControl::Continue));
         assert_eq!(fragments.concat(), payload);
         assert_eq!(
             fragments.iter().map(Vec::len).collect::<Vec<_>>(),
-            [4, 4, 4, 3, 4, 4, 4, 3]
+            [4, 4, 4, 4, 4, 4, 4, 2]
         );
         assert!(issues.is_empty());
+        // A chunk size of 8, or a chunk size of 4 with a read-ahead of 4.
         for (offset, value) in [(4, 7), (5, 4)] {
             let mut changed = input.clone();
             changed[offset] = value;
             let (observation, fragments, issues) = capture_reader(&changed, profile);
             assert_eq!(observation.result, Ok(SourceControl::Continue));
-            assert_eq!(observation.schedule_operations, 2);
+            assert_eq!(observation.schedule_operations, payload.len());
             assert_eq!(observation.payload_reads, payload.len());
             assert_eq!(observation.emitted_bytes, payload.len());
             assert_eq!(fragments.concat(), payload);
-            assert!(fragments.iter().any(|bytes| bytes.len() == 8));
+            assert_eq!(
+                fragments.iter().map(Vec::len).collect::<Vec<_>>(),
+                [8, 8, 8, 6]
+            );
             assert!(observation.events < baseline.events);
             assert!(issues.is_empty());
         }
@@ -235,6 +246,8 @@ fn reader_schedule_statuses_reach_data_and_structured_issues() {
             [(SourceStage::BoundaryRead, SourceIssueKind::BoundaryRead)]
         );
 
+        // Three reads of one byte, the last with the end of the input, are
+        // read into one fragment: the chunk size is 4.
         let input = reader_input([3, 0, 0, 0, 0, 0], &[1, 1, 0x21], b"abc");
         let (observation, fragments, issues) = capture_reader(&input, profile);
         assert_eq!(observation.result, Ok(SourceControl::Continue));
@@ -246,7 +259,7 @@ fn reader_schedule_statuses_reach_data_and_structured_issues() {
             ),
             (3, 3, 3)
         );
-        assert_eq!(fragments, [b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]);
+        assert_eq!(fragments, [b"abc".to_vec()]);
         assert!(issues.is_empty());
     }
 }
@@ -472,11 +485,25 @@ fn committed_and_generated_source_seeds_are_unframed() {
         GitFrame::decode(&git, Profile::Deep).encoding,
         Encoding::Unframed
     );
+    // The seed sets a chunk size of one byte and no read-ahead, so each of
+    // its 8,192 instructions is asked for one byte, which is one fragment.
     let observation = reader_harness::exercise(&reader, Profile::Deep);
     assert_eq!(observation.result, Ok(SourceControl::Continue));
     assert_eq!(observation.schedule_operations, 8192);
+    assert_eq!(observation.payload_reads, 8192);
+    assert_eq!(observation.emitted_bytes, 8192);
+    assert_eq!(observation.events, 8192);
+    // The same schedule and payload behind a header with a chunk size of 60
+    // bytes: a fragment takes four reads of 15 bytes, so every instruction
+    // gives all of its 15 bytes, in 2,048 fragments.
+    let (_, schedule, payload) = fuzz_profile::reader_parts(&reader, Profile::Deep);
+    let framed = reader_input([59, 0, 0, 0, 0, 0], schedule, payload);
+    let observation = reader_harness::exercise(&framed, Profile::Deep);
+    assert_eq!(observation.result, Ok(SourceControl::Continue));
+    assert_eq!(observation.schedule_operations, 8192);
     assert_eq!(observation.payload_reads, 8192 * 15);
-    assert_eq!(observation.emitted_bytes, observation.payload_reads);
+    assert_eq!(observation.emitted_bytes, 8192 * 15);
+    assert_eq!(observation.events, 2048);
     assert_eq!(
         git_harness::exercise(&git, Profile::Deep).parsed,
         Some((1, 1))

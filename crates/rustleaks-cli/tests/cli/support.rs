@@ -101,17 +101,28 @@ pub(crate) fn json_scan(cwd: &Path, arguments: &[&str]) -> Output {
 
 /// Runs `command` with `bytes` on standard input and returns its output.
 pub(crate) fn output_with_stdin(command: &mut Command, bytes: &[u8]) -> Output {
+    output_with_stdin_writes(command, bytes, bytes.len().max(1))
+}
+
+/// Runs `command` and writes `bytes` to its standard input in pieces of
+/// `size` bytes.
+pub(crate) fn output_with_stdin_writes(command: &mut Command, bytes: &[u8], size: usize) -> Output {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // The command may exit before it reads its input, for example when it
-    // refuses an argument; a broken pipe on this write is then expected.
-    if let Err(error) = child.stdin.take().unwrap().write_all(bytes) {
-        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "{error}");
+    let mut stdin = child.stdin.take().unwrap();
+    for piece in bytes.chunks(size) {
+        // The command may exit before it reads its input, for example when
+        // it refuses an argument; a broken pipe on a write is then expected.
+        if let Err(error) = stdin.write_all(piece) {
+            assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "{error}");
+            break;
+        }
     }
+    drop(stdin);
     child.wait_with_output().unwrap()
 }
 

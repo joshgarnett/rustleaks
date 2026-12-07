@@ -124,8 +124,8 @@ pub fn exercise_with(
             SourceControl::Continue
         })
     });
-    // A valid scheduled read can be buffered and split into one event per
-    // byte, followed by one zero-byte error event for a pending error status.
+    // The bytes of one scheduled read can give one fragment for each byte,
+    // followed by one empty fragment for its error status.
     let maximum_events = schedule
         .len()
         .saturating_mul(MAX_BYTES_PER_SCHEDULED_READ.saturating_add(1));

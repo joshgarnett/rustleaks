@@ -121,13 +121,22 @@ struct ScheduledReader {
 }
 
 impl SourceReader for ScheduledReader {
+    /// A step holds the bytes and the status of one recorded read. A read
+    /// with less room takes the first of those bytes, and the status comes
+    /// with the last of them.
     fn read_source(&mut self, buffer: &mut [u8]) -> ReadOutcome {
-        let Some(step) = self.steps.pop_front() else {
+        let Some(step) = self.steps.front_mut() else {
             return ReadOutcome::new(0, ReadStatus::Eof);
         };
-        assert!(step.bytes.len() <= buffer.len());
-        buffer[..step.bytes.len()].copy_from_slice(&step.bytes);
-        ReadOutcome::new(step.bytes.len(), step.status)
+        let count = step.bytes.len().min(buffer.len());
+        buffer[..count].copy_from_slice(&step.bytes[..count]);
+        step.bytes.drain(..count);
+        if !step.bytes.is_empty() {
+            return ReadOutcome::new(count, ReadStatus::Continue);
+        }
+        let status = step.status.clone();
+        self.steps.pop_front();
+        ReadOutcome::new(count, status)
     }
 }
 

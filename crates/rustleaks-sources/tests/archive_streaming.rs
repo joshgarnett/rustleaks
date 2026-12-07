@@ -1,11 +1,12 @@
 //! Streamed archive members give fixed fragments and findings, and large
 //! archives scan with bounded storage.
 //!
-//! Member reads fill the buffer unless the member ends, so fragments do not
-//! depend on how a decoder splits its output. 7z members are read one chunk
-//! at a time. The reference functions below rebuild both read patterns from
-//! the member bytes and the 7z decoder, independently of the archive source,
-//! and the tests compare fragments and findings.
+//! Fragments depend only on the bytes of a member, not on how a decoder
+//! splits its output. Member reads fill the buffer unless the member ends,
+//! and 7z members are read one chunk at a time. The reference functions below
+//! give the fragments of a `FileSource` for the member bytes, read whole and,
+//! for 7z, in the read sizes of the decoder. The tests compare the fragments
+//! and findings of the archive source with them.
 #![cfg(feature = "archives")]
 #![forbid(unsafe_code)]
 

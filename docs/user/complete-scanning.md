@@ -10,8 +10,16 @@ complete scan prints.
 A normal scan does not fail when it skips some input. Some inputs can be
 skipped or cut short without failing the scan:
 
-- Large files are read in pieces of about 100,000 bytes. A match that crosses
-  the edge of a piece can be missed.
+- Large files are read in pieces of about 100,000 bytes, and each piece is
+  scanned on its own. A piece ends at a line break where it can, so a secret
+  on one line is in one piece. Three kinds of finding can still be missed:
+  - a secret that takes several lines, when a piece ends inside it;
+  - a secret on a line longer than 125,000 bytes, where that line is cut;
+    and
+  - a secret whose rule needs a keyword from another line, when the keyword
+    is in another piece.
+
+  See [Parts of a file](resource-limits.md#parts-of-a-file).
 - A file that cannot be read, or an archive that is damaged, is reported in
   the log, and the scan can still exit with 0.
 - No limit is set on the total work, so one very large input can make a scan

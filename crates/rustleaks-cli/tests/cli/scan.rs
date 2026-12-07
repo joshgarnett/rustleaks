@@ -140,6 +140,69 @@ fn stdin_scans_and_rejects_positional_arguments_before_side_effects() {
     );
 }
 
+/// An input of several parts with a token on every line and no blank line.
+/// Each line is 30 bytes with the token at bytes 14 to 23, so byte 125,000,
+/// where the first part reaches its size limit, is inside the token of line
+/// 4,167. Parts end at line breaks, so `dir` and `stdin` report every token
+/// on its line, and `stdin` gives the same report however its input is
+/// written.
+#[test]
+fn every_line_token_of_a_large_input_is_found_by_dir_and_by_stdin_in_small_writes() {
+    let fixture = Fixture::new();
+    fixture.write("config.toml", matching_config());
+    let lines = 10_000;
+    let mut input = String::new();
+    for line in 0..lines {
+        writeln!(input, "{:14}token={line:04}     ", "").unwrap();
+    }
+    assert_eq!(input.len(), 30 * lines);
+    assert_eq!(&input.as_bytes()[124_994..125_004], b"token=4166");
+    fixture.write("input/large.txt", &input);
+    let expected = |file: &str| {
+        (0..lines)
+            .map(|line| {
+                (
+                    "fixture-token".to_owned(),
+                    file.to_owned(),
+                    i128::try_from(line + 1).unwrap(),
+                    format!("{line:04}"),
+                    String::new(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let from_dir = json_scan(&fixture.0, &["dir", "input"]);
+    assert_eq!(from_dir.status.code(), Some(1));
+    assert_eq!(report_rows(&from_dir), expected("input/large.txt"));
+
+    let stdin = |size: usize| {
+        let result = output_with_stdin_writes(
+            command(&fixture.0).args([
+                "stdin",
+                "--no-banner",
+                "-c",
+                "config.toml",
+                "--report-path",
+                "-",
+                "--report-format",
+                "json",
+                "--log-level",
+                "fatal",
+            ]),
+            input.as_bytes(),
+            size,
+        );
+        assert_eq!(result.status.code(), Some(1));
+        result.stdout
+    };
+    let one_write = stdin(input.len());
+    assert_eq!(json_report_rows(&one_write), expected(""));
+    for size in [1_000, 4_096, 65_537] {
+        assert!(stdin(size) == one_write, "write size {size}");
+    }
+}
+
 #[test]
 fn extended_base64_mode_is_opt_in_and_respects_decode_depth() {
     let fixture = Fixture::new();

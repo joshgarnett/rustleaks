@@ -199,6 +199,72 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `backend+service+credentials=`, is read as a value, and a padded value on
   the next line is then not reported. So is the left side of a comparison that
   ends in `==` on its own line.
+- Scans no longer miss a secret because a large input was cut in the middle
+  of its line. A file, standard input or an archive member larger than
+  100,000 bytes is scanned in parts. This holds for `dir` and `stdin` scans,
+  and for archive members in `git` scans with `--max-archive-depth` of 1 or
+  more. The added lines of Git history are not split and do not change. A
+  part with no blank line near its end was cut after a fixed number of
+  bytes, wherever that fell, and a secret across the cut was missed. A part
+  now ends after its last line break, and the rest of that line starts the
+  next part. In a 2,150,000-byte file with one GitHub token on each of its
+  50,000 lines, 63 tokens were missed before. A baseline or ignore file does
+  not cover the new findings. See [Parts of a
+  file](docs/user/resource-limits.md#parts-of-a-file).
+- The parts of an input no longer depend on how its bytes arrive. Before,
+  standard input from a pipe was cut where a read ended, so the same bytes
+  could give other findings than a file, and other findings from run to
+  run. The check that skips binary input also sees the same first bytes on
+  every run now. A 7z archive member is split like a file with the same
+  bytes. Rustleaks now scans a part of standard input only when the part is
+  full or the input ends. So a scan that `--timeout` stops while a program
+  still writes its output reports nothing from the part that was being
+  read, up to 125,000 bytes.
+- Every part now takes 100,000 bytes before it looks for its end. Before,
+  the parts after the first part of a file were under 30,000 bytes, and
+  often only 4,000 to 7,000 bytes in a file with regular blank lines. A
+  rule with `keywords` scans a part only when the part holds one of its
+  keywords. So in a large input, a rule whose pattern does not need its
+  keyword can now report a value that is far from the keyword. The entry
+  on lost findings below names such rules and gives numbers.
+- In a file without a line break, only the start of the file is checked for
+  a binary format. Before, the start of each part was checked, and the rest
+  of the file was skipped when a part happened to start like a binary file,
+  for example with `MZ`. The rest of such a file is now scanned.
+- Because the parts of an input larger than 100,000 bytes end in other
+  places, some findings in such inputs change once:
+  - `StartLine` and the fingerprint of a finding do not change, so ignore
+    file entries keep working.
+  - `StartColumn` and `EndColumn` change by 1 for a finding on a line that
+    was the first line of a part and no longer is, or that now is one.
+    Columns on the first line of a part are 1 lower than on later lines; see
+    [Line and column
+    numbers](docs/user/reports.md#line-and-column-numbers). For a finding
+    on a line that was cut, the columns counted from the cut. They now count
+    from the start of the line.
+  - `EndLine` and `EndColumn` change for a match that ran past the last
+    line break of its part, or that now does. For such a match, `EndLine`
+    is `StartLine` and `EndColumn` is 0.
+  - A baseline entry matches only when the columns are equal, so such a
+    finding comes back as new. Make the baseline again.
+- For the same reason, an input larger than 100,000 bytes can lose a finding
+  that an earlier version reported. There are three ways:
+  - A secret that takes several lines, such as a private key, when a part
+    now ends at one of its line breaks. In a test file of 3,000 key blocks
+    without blank lines, 35 blocks that were found are now missed, and 169
+    that were missed are now found.
+  - A secret on a line longer than 125,000 bytes, when that line is now cut
+    inside the secret. Such a line is cut every 125,000 bytes, about four
+    times less often than before.
+  - A value that is on another line than the keyword of its rule, when the
+    keyword is now in another part. This affects rules where one form of
+    the value needs no keyword, such as `rustleaks.ibm-cloud-user-api-key`
+    and `sourcegraph-access-token`. In 15 public repositories, one such
+    finding, in random test data, went away and 247 came in. A scan of the
+    whole file reports all 248.
+
+  A scan in parts can miss these three kinds of finding in any version. A
+  scan with `--complete-profile` reads each file as one part.
 - `serde_json` is updated from 1.0.154 to 1.0.157 in the lockfiles, so the
   released binaries and packages are built with it. Version 1.0.157 fixes
   RUSTSEC-2026-0649 and RUSTSEC-2026-0650. Both need the `raw_value` feature

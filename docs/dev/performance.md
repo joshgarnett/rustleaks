@@ -407,10 +407,9 @@ Notes for some workloads:
   built-in rules have 27 rules without keywords.
 - Run `core-decode-long-line-many-findings` only on a host with at least
   12 GiB of free memory.
-- The source scale fragment boundaries follow a model of `FileSource`: a
-  100,000-byte read, then read-ahead through a 4,096-byte buffer until a
-  blank line or 25,000 extra bytes. A file without line breaks gives one
-  125,000-byte fragment and then 28,672-byte fragments.
+- The source scale fragment boundaries follow a model of the `FileSource`
+  rules in [File fragments](engine-internals.md#file-fragments). A file
+  without line breaks gives 125,000-byte fragments.
 - The fragments family ends each fragment with one reviewed private-key
   sample. Every fragment must finish with one finding, no decoded bytes and
   no termination.
