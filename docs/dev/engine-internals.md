@@ -975,8 +975,9 @@ file before it is scanned. The CLI uses this for `--complete-profile`.
   ZIP, bounds a prefix scanned before the members under the ZIP's own path.
   Prefix bytes use ordinary file scanning and do not count as expansion.
   Only member traversal charges the entry count. If discovery fails, member
-  traversal continues with its normal issues; an invalid directory header
-  found only by discovery is reported after the members.
+  traversal continues with its normal issues. A discovery error is reported
+  after the members unless traversal already reported the same issue, even
+  if a later read succeeds.
 - Strict 7z member lengths:
   - In complete mode, lengths are always strict, even if
     `ArchiveOptions::strict_7z_member_lengths(false)` was set. A short member

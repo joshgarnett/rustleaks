@@ -296,7 +296,9 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   findings under the ZIP's own path, with source positions starting at the
   beginning of the ZIP input. Ordinary file limits and binary checks apply.
   The prefix is scanned only when its boundary can be established within
-  the archive entry limit. See [Archives](docs/user/configuration.md#archives).
+  the archive entry limit. A failure while finding that boundary gives an
+  archive issue, even if a later read succeeds. See
+  [Archives](docs/user/configuration.md#archives).
 
 ### Default rule changes
 

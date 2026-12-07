@@ -520,10 +520,10 @@ enum Account {
 
 enum ZipPrefix {
     Length(u64),
-    // Extraction reports the metadata error or entry limit in its usual order.
+    // Extraction reports the entry limit in its usual order.
     Unavailable,
-    // Extraction skips directories, so retain this additional validation error.
-    InvalidDirectory(SourceIssue),
+    // Retain discovery failures even if a later read succeeds.
+    Error(SourceIssue),
 }
 
 struct ArchiveState<'a> {
@@ -1430,14 +1430,32 @@ impl<'a> ArchiveState<'a> {
                 return Ok(SourceControl::Stop);
             }
         }
-        let control =
-            self.extract_zip_members(archive, buffer, logical, depth, cancellation, emit)?;
-        if control == SourceControl::Continue
-            && let ZipPrefix::InvalidDirectory(issue) = prefix
-        {
-            return emit_issue(issue, emit);
+        if let ZipPrefix::Error(issue) = prefix {
+            let mut reported = false;
+            let control = self.extract_zip_members(
+                archive,
+                buffer,
+                logical,
+                depth,
+                cancellation,
+                &mut |event| {
+                    reported |= match &event {
+                        SourceEvent::Issue(existing)
+                        | SourceEvent::Fragment {
+                            issue: Some(existing),
+                            ..
+                        } => existing == &issue,
+                        _ => false,
+                    };
+                    emit(event)
+                },
+            )?;
+            if control == SourceControl::Continue && !reported {
+                return emit_issue(issue, emit);
+            }
+            return Ok(control);
         }
-        Ok(control)
+        self.extract_zip_members(archive, buffer, logical, depth, cancellation, emit)
     }
 
     fn zip_prefix_length<R: rawzip::ReaderAt>(
@@ -1461,7 +1479,12 @@ impl<'a> ArchiveState<'a> {
             let entry = match entries.next_entry() {
                 Ok(Some(entry)) => entry,
                 Ok(None) => return Ok(ZipPrefix::Length(length)),
-                Err(_) => return Ok(ZipPrefix::Unavailable),
+                Err(error) => {
+                    return Ok(ZipPrefix::Error(corrupt(
+                        self.physical_path,
+                        error.to_string(),
+                    )));
+                }
             };
             if remaining == 0 {
                 return Ok(ZipPrefix::Unavailable);
@@ -1469,14 +1492,10 @@ impl<'a> ArchiveState<'a> {
             remaining -= 1;
             if entry.local_header_offset() < length {
                 if let Err(error) = archive.get_entry(entry.wayfinder()) {
-                    return Ok(if entry.is_dir() {
-                        ZipPrefix::InvalidDirectory(member_issue(
-                            self.physical_path,
-                            error.to_string(),
-                        ))
-                    } else {
-                        ZipPrefix::Unavailable
-                    });
+                    return Ok(ZipPrefix::Error(member_issue(
+                        self.physical_path,
+                        error.to_string(),
+                    )));
                 }
                 length = entry.local_header_offset();
             }
@@ -2759,6 +2778,172 @@ fn limit_issue(path: &Path, message: impl Into<String>) -> SourceIssue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct ScriptedZipReader {
+        bytes: Vec<u8>,
+        failure_offset: std::cell::Cell<u64>,
+        failures_remaining: std::cell::Cell<usize>,
+        failures_observed: std::cell::Cell<usize>,
+    }
+
+    impl rawzip::ReaderAt for ScriptedZipReader {
+        fn read_at(&self, output: &mut [u8], offset: u64) -> std::io::Result<usize> {
+            let remaining = self.failures_remaining.get();
+            if offset == self.failure_offset.get() && remaining > 0 {
+                self.failures_remaining.set(remaining - 1);
+                self.failures_observed.set(self.failures_observed.get() + 1);
+                return Err(std::io::Error::other("scripted ZIP metadata read failure"));
+            }
+            let offset = usize::try_from(offset).unwrap();
+            let bytes = self.bytes.get(offset..).unwrap_or_default();
+            let count = bytes.len().min(output.len());
+            output[..count].copy_from_slice(&bytes[..count]);
+            Ok(count)
+        }
+    }
+
+    fn zip_with_metadata_read_failures(
+        directory: bool,
+        failures: usize,
+    ) -> rawzip::ZipArchive<ScriptedZipReader> {
+        use std::io::Write as _;
+
+        let prefix = b"prefix\n";
+        let mut bytes = prefix.to_vec();
+        let mut writer = rawzip::ZipArchiveWriter::new(&mut bytes);
+        let (mut entry, config) = writer.new_file("leaf.txt").start().unwrap();
+        let mut content = config.wrap(&mut entry);
+        content.write_all(b"member\n").unwrap();
+        let (_, descriptor) = content.finish().unwrap();
+        entry.finish(descriptor).unwrap();
+        writer.finish().unwrap();
+        let length = u64::try_from(bytes.len()).unwrap();
+        let reader = ScriptedZipReader {
+            bytes,
+            failure_offset: std::cell::Cell::new(0),
+            failures_remaining: std::cell::Cell::new(0),
+            failures_observed: std::cell::Cell::new(0),
+        };
+        let archive = rawzip::ZipLocator::new()
+            .locate_in_reader(
+                reader,
+                &mut vec![0; rawzip::RECOMMENDED_BUFFER_SIZE],
+                length,
+            )
+            .map_err(|(_, error)| error)
+            .unwrap();
+        // Opening must succeed before the prescribed metadata read fails.
+        archive.get_ref().failure_offset.set(if directory {
+            archive.directory_offset()
+        } else {
+            u64::try_from(prefix.len()).unwrap()
+        });
+        archive.get_ref().failures_remaining.set(failures);
+        archive
+    }
+
+    fn extract_scripted_zip(
+        archive: &rawzip::ZipArchive<ScriptedZipReader>,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        let options = ArchiveOptions::default();
+        let budget = Budget::new(options.limits.total_bytes.get());
+        let mut nominal = Vec::new();
+        let path = Path::new("scripted.zip");
+        let mut state = ArchiveState {
+            physical_path: path,
+            symlink_path: None,
+            file_options: FileOptions::default(),
+            options: &options,
+            commit: None,
+            nominal: &mut nominal,
+            budget: &budget,
+        };
+        state.extract_zip(
+            archive,
+            &mut vec![0; rawzip::RECOMMENDED_BUFFER_SIZE],
+            &LogicalPath::from_native(path),
+            0,
+            &crate::CancellationToken::new(),
+            emit,
+        )
+    }
+
+    #[test]
+    fn zip_prefix_metadata_read_failures_remain_visible_without_duplicate_issues() {
+        for directory in [false, true] {
+            for failures in [1, usize::MAX] {
+                let archive = zip_with_metadata_read_failures(directory, failures);
+                let mut events = Vec::new();
+                let result = extract_scripted_zip(&archive, &mut |event| {
+                    match event {
+                        SourceEvent::Fragment {
+                            fragment,
+                            issue: None,
+                        } => {
+                            events.push("member");
+                            assert_eq!(fragment.file_path().as_bytes(), b"scripted.zip!leaf.txt");
+                            assert_eq!(fragment.content().as_bytes(), b"member\n");
+                        }
+                        SourceEvent::Issue(issue) => {
+                            events.push("issue");
+                            assert_eq!(
+                                issue.disposition(),
+                                crate::SourceIssueDisposition::CoverageFailure
+                            );
+                            assert_eq!(
+                                (issue.stage(), issue.kind()),
+                                if directory {
+                                    (SourceStage::Archive, SourceIssueKind::CorruptArchive)
+                                } else {
+                                    (SourceStage::ArchiveMember, SourceIssueKind::ArchiveMember)
+                                }
+                            );
+                            assert!(
+                                issue
+                                    .message()
+                                    .contains("scripted ZIP metadata read failure")
+                            );
+                        }
+                        _ => panic!("unexpected ZIP event"),
+                    }
+                    Ok(SourceControl::Continue)
+                });
+                assert_eq!(result, Ok(SourceControl::Continue));
+                if failures == 1 {
+                    assert_eq!(events, ["member", "issue"]);
+                    assert_eq!(archive.get_ref().failures_observed.get(), 1);
+                } else {
+                    assert_eq!(events, ["issue"]);
+                    assert_eq!(archive.get_ref().failures_observed.get(), 2);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stopping_after_a_recovered_zip_member_does_not_publish_the_deferred_issue() {
+        for directory in [false, true] {
+            let archive = zip_with_metadata_read_failures(directory, 1);
+            let mut events = 0;
+            let result = extract_scripted_zip(&archive, &mut |event| {
+                events += 1;
+                let SourceEvent::Fragment {
+                    fragment,
+                    issue: None,
+                } = event
+                else {
+                    panic!("only the recovered member is published before stop");
+                };
+                assert_eq!(fragment.file_path().as_bytes(), b"scripted.zip!leaf.txt");
+                assert_eq!(fragment.content().as_bytes(), b"member\n");
+                Ok(SourceControl::Stop)
+            });
+            assert_eq!(result, Ok(SourceControl::Stop));
+            assert_eq!(events, 1);
+            assert_eq!(archive.get_ref().failures_observed.get(), 1);
+        }
+    }
 
     enum DecodeFailure {
         Cancelled,
