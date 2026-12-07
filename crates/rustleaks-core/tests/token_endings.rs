@@ -515,22 +515,52 @@ fn bounded_rules_report_a_token_after_a_boundary_or_an_escape() {
     for token in bounded() {
         let engine = single_rule(token.rule);
         // (text before the token, bytes of it that the match holds). After
-        // a space, a quote or `-` the token starts at a word boundary. A
-        // literal `\n`, `\r`, `\t`, `\uXXXX` or `\xNN` escape, a percent
-        // escape, an ANSI escape sequence, also with its escape byte written
-        // as an escape, and a quoted-printable escape end in a letter or a
-        // digit, so no word boundary follows them; the escape then belongs
-        // to the match, not to the secret. Random Base64 text holds none of
-        // these escapes. Brave starts only at a word boundary, so it reports
-        // none of these.
+        // a space, a quote or `-` the token starts at a word boundary. An
+        // escape that ends in a letter or a digit has no word boundary after
+        // it; the escape then belongs to the match, not to the secret. The
+        // escapes are:
+        // - a backslash and one letter, as in the JSON escapes `\n`, `\r`,
+        //   `\t`, `\b` and `\f` and the C escapes `\v`, `\a` and `\e`;
+        // - a backslash and 1 to 3 digits, `\uXXXX`, `\UXXXXXXXX` and `\xNN`;
+        // - a backtick and one of `0abefnrtv`, the PowerShell escapes;
+        // - a percent escape and a quoted-printable escape, with hex digits
+        //   of either case;
+        // - an ANSI control sequence: `[`, parameter bytes `0` to `?`,
+        //   intermediate bytes space to `/` and a final letter. It can follow
+        //   its escape byte, raw or written as `\u001b`, `\x1b`, `\033`,
+        //   `\e`, `\E` or `^[`, and then the match holds that too. It can
+        //   also stand without one, as in a log from which the escape byte
+        //   was removed or replaced;
+        // - another escape sequence: the raw escape byte, intermediate
+        //   bytes and a final letter or digit, such as `ESC(B`.
+        // Base64 text holds no backslash, backtick, `%`, `[`, `^` or escape
+        // byte, and `=` only as padding at its end. Each escape ends in a
+        // letter or a digit, so where the token starts at a word boundary,
+        // as after `]` or `~`, the match is the token alone. Brave starts
+        // only at a word boundary, so it reports none of these.
         let brave = token.rule == "rustleaks.brave-search-api-key";
         for (before, escape) in [
             ("key ", 0),
             ("key=\"", 0),
             ("a-", 0),
+            // Brackets and sequences that end at a word boundary.
+            ("[12:34:56]", 0),
+            ("tokens[0]", 0),
+            ("[[", 0),
+            ("\u{1b}[1~", 0),
+            ("\u{1b}=", 0),
             ("{\"a\":\"line\\n", 2),
             ("{\"a\":\"line\\r", 2),
             ("{\"a\":\"cell\\t", 2),
+            ("{\"a\":\"x\\b", 2),
+            ("{\"a\":\"page\\f", 2),
+            ("printf 'x\\v", 2),
+            ("printf '\\a", 2),
+            ("printf '\\e", 2),
+            ("printf 'x\\0", 2),
+            ("printf 'x\\040", 4),
+            ("printf 'x\\012", 4),
+            ("print('\\U0001F511", 10),
             ("{\"a\":\"x\\u0026", 6),
             ("https://h/p%2F", 3),
             ("https://h/p?q=%3d", 3),
@@ -543,7 +573,30 @@ fn bounded_rules_report_a_token_after_a_boundary_or_an_escape() {
             ("printf '\\x1b[1m", 7),
             ("echo -e '\\033[0;31m", 10),
             ("echo -e '\\e[K", 4),
+            ("echo -e '\\E[0m", 5),
+            ("^[[32m", 6),
+            // Private parameters, colon parameters and an intermediate byte.
+            ("\u{1b}[?25l", 6),
+            ("\u{1b}[38:2:255:100:0m", 17),
+            ("\u{1b}[>4;2m", 7),
+            ("\u{1b}[2 q", 5),
+            ("{\"line\":\"\\u001b[?2004h", 13),
+            ("printf '\\x1B[38:5:1m", 12),
             ("Subject: =3D", 3),
+            ("Subject: =3d", 3),
+            ("Write-Host \"x`n", 2),
+            ("Write-Host \"x`t", 2),
+            // A control sequence without its escape byte, and after
+            // spellings of the escape byte that the rule does not name.
+            ("INFO [32m", 4),
+            ("[0m", 3),
+            ("?[?25l", 5),
+            ("\u{fffd}[1m", 3),
+            ("printf '\\u{1b}[32m", 4),
+            ("%1B[32m", 4),
+            // Other escape sequences that start with the escape byte.
+            ("\u{1b}[m\u{1b}(B", 3),
+            ("\u{1b}7", 2),
         ] {
             let text = format!("{before}{} next", token.secret);
             let findings = scan(&engine, text.as_bytes());
@@ -577,8 +630,34 @@ fn bounded_rules_do_not_report_a_token_inside_a_longer_run() {
     for token in bounded() {
         let engine = single_rule(token.rule);
         // Random base64url text: a letter, a digit or `_` directly before the
-        // token.
-        for before in ["9", "x", "Ab3_", "QUJD+abc"] {
+        // token. Then text that is not a whole escape, so the token still
+        // follows a letter or a digit: four digits or two letters after a
+        // backslash, two letters or a letter that is no PowerShell escape
+        // after a backtick, short `\u`, `\U` and `\x`
+        // escapes, a percent escape and a quoted-printable escape with a
+        // character that is not a hex digit, an escape without its
+        // backslash, and the end of a control sequence or of `ESC(B` without
+        // its `[` or its escape byte.
+        for before in [
+            "9",
+            "x",
+            "Ab3_",
+            "QUJD+abc",
+            "\\1234",
+            "\\ab",
+            "`ab",
+            "`x",
+            "\\u00G",
+            "\\U0001F60G",
+            "\\xG",
+            "%2G",
+            "=3G",
+            "u0026",
+            "x22",
+            "0m",
+            "32m",
+            "(B",
+        ] {
             let text = format!("{before}{}x9", token.secret);
             assert!(
                 scan(&engine, text.as_bytes()).is_empty(),
@@ -599,6 +678,47 @@ fn bounded_rules_do_not_report_a_token_inside_a_longer_run() {
             );
             if let Some(finding) = findings.first() {
                 assert_eq!(finding.secret().as_bytes(), token.secret.as_bytes());
+            }
+        }
+    }
+}
+
+/// Every built-in rule together, as a scan uses them, reports a token that
+/// starts a JSON string value after an escape. The text is what a JSON
+/// encoder writes for a value that starts with a backspace, a form feed, a
+/// line feed, a carriage return, a tab, a bell or a colour sequence. With
+/// decoding off the token has one finding. At the decode depth that the CLI
+/// uses, a decoder can add a finding in decoded text, which has no exact
+/// range; the finding in the input as written stays.
+#[test]
+fn default_rules_report_a_bounded_token_after_a_json_escape() {
+    let engine = Engine::builder(default_config().clone()).build().unwrap();
+    for token in bounded() {
+        if token.rule == "rustleaks.brave-search-api-key" {
+            continue;
+        }
+        for escape in ["\\b", "\\f", "\\n", "\\r", "\\t", "\\u0007", "\\u001b[1m"] {
+            let before = format!("{{\"line\":\"{escape}");
+            let text = format!("{before}{}\"}}", token.secret);
+            let start = before.len();
+            let end = start + token.secret.len();
+            for depth in [0, 5] {
+                let options = ScanOptions::builder().max_decode_depth(depth).build();
+                let outcome = engine.scan_fragment(&Fragment::new(text.as_bytes()), &options);
+                assert!(outcome.is_complete());
+                let label = format!("{} after {escape:?} at depth {depth}", token.rule);
+                let written = outcome
+                    .findings()
+                    .iter()
+                    .filter(|finding| finding.secret_range().exact().is_some())
+                    .collect::<Vec<_>>();
+                assert_eq!(written.len(), 1, "{label}");
+                assert_eq!(written[0].rule_id().as_bytes(), token.rule.as_bytes());
+                assert_eq!(written[0].secret().as_bytes(), token.secret.as_bytes());
+                assert_eq!(written[0].secret_range(), exact(start, end), "{label}");
+                if depth == 0 {
+                    assert_eq!(outcome.findings().len(), 1, "{label}");
+                }
             }
         }
     }

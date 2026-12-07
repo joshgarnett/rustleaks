@@ -369,7 +369,7 @@ fn reviewed_unsafe_packages() -> (BTreeSet<String>, BTreeSet<String>) {
         "regex-automata@0.4.19",
         "semver@1.0.28",
         "serde_core@1.0.229",
-        "serde_json@1.0.154",
+        "serde_json@1.0.157",
         "sha2@0.11.1",
         "syn@3.0.9",
         "toml_parser@1.1.5+spec-1.1.0",

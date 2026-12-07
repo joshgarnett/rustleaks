@@ -1979,7 +1979,7 @@
     {
       "entropy": null,
       "id": "rustleaks.deno-organization-token",
-      "native_pattern": "(?:\\b|\\\\[nrt]|\\\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|(?:\\x1b|\\\\u001[bB]|\\\\x1[bB]|\\\\033|\\\\e)\\[[0-9;]*[A-Za-z]|\\\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(ddo_[A-Za-z0-9]{36})\\b",
+      "native_pattern": "(?:\\b|\\\\(?:[A-Za-z]|[0-9]{1,3}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|x[0-9A-Fa-f]{2})|\\x60[0abefnrtv]|%[0-9A-Fa-f]{2}|(?:\\x1b|\\^\\[|\\\\(?:u001[bB]|x1[bB]|033|[eE]))?\\[[0-?]*[ -/]*[A-Za-z]|\\x1b[ -/]*[0-9A-Za-z]|=[0-9A-Fa-f]{2})(ddo_[A-Za-z0-9]{36})\\b",
       "secret_group": 1,
       "source": {
         "line": 35,
@@ -2003,7 +2003,7 @@
     {
       "entropy": null,
       "id": "rustleaks.xai-api-key-80",
-      "native_pattern": "(?:\\b|\\\\[nrt]|\\\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|(?:\\x1b|\\\\u001[bB]|\\\\x1[bB]|\\\\033|\\\\e)\\[[0-9;]*[A-Za-z]|\\\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(xai-[A-Za-z0-9]{80})",
+      "native_pattern": "(?:\\b|\\\\(?:[A-Za-z]|[0-9]{1,3}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|x[0-9A-Fa-f]{2})|\\x60[0abefnrtv]|%[0-9A-Fa-f]{2}|(?:\\x1b|\\^\\[|\\\\(?:u001[bB]|x1[bB]|033|[eE]))?\\[[0-?]*[ -/]*[A-Za-z]|\\x1b[ -/]*[0-9A-Za-z]|=[0-9A-Fa-f]{2})(xai-[A-Za-z0-9]{80})",
       "secret_group": 1,
       "source": {
         "line": 47,
@@ -2028,7 +2028,7 @@
     {
       "entropy": null,
       "id": "rustleaks.postman-collection-token",
-      "native_pattern": "(?:\\b|\\\\[nrt]|\\\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|(?:\\x1b|\\\\u001[bB]|\\\\x1[bB]|\\\\033|\\\\e)\\[[0-9;]*[A-Za-z]|\\\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(PMAT-[A-Za-z0-9]{26})\\b",
+      "native_pattern": "(?:\\b|\\\\(?:[A-Za-z]|[0-9]{1,3}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|x[0-9A-Fa-f]{2})|\\x60[0abefnrtv]|%[0-9A-Fa-f]{2}|(?:\\x1b|\\^\\[|\\\\(?:u001[bB]|x1[bB]|033|[eE]))?\\[[0-?]*[ -/]*[A-Za-z]|\\x1b[ -/]*[0-9A-Za-z]|=[0-9A-Fa-f]{2})(PMAT-[A-Za-z0-9]{26})\\b",
       "secret_group": 1,
       "source": {
         "line": 46,
@@ -26826,10 +26826,9 @@
     "Group the alternatives of the inherited `true`, `false` and `null` secret exclusion as `(?i)^(?:true|false|null)$`, so it matches only these whole values. The source text `(?i)^true|false|null$`, kept in the source fields, also matched any secret that starts with `true`, contains `false` or ends with `null`.",
     "Widen the shared terminal delimiter group of the 80 rules that end in it and find a token by its own form, without a keyword and an assignment operator before it. After the source alternatives the group accepts an optional period and one character other than an ASCII letter, digit, underscore, plus, slash, equals sign, period, hyphen or opening bracket, or a period at the end of input. The source alternatives stay first, so a match that the source group accepts keeps its bytes. Each native_pattern records the widened group.",
     "Widen the shared terminal delimiter group of 89 of the 92 rules that end in it and find a value after a keyword and an assignment operator. ibm-cloud-user-api-key, association.helper.polymarket-api-secret and association.helper.polymarket-passphrase keep the source group, as the note below says. After the source alternatives the group accepts an optional period and one character other than an ASCII letter, digit, underscore, plus, slash, equals sign, period, hyphen or opening bracket, or a period at the end of input. The source alternatives stay first, so a match that the source group accepts keeps its bytes. Each native_pattern records the widened group.",
-    "Add a start boundary to xai-api-key-80, postman-collection-token and deno-organization-token: an ASCII word boundary, a literal backslash escape n, r, t, uXXXX or xNN, a percent escape, an ANSI colour escape or a quoted-printable =NN escape before the token. Add a trailing ASCII word boundary to postman-collection-token and deno-organization-token. The escape belongs to the match, not the secret.",
+    "Add a start boundary to xai-api-key-80, postman-collection-token and deno-organization-token: an ASCII word boundary, or one of these escapes directly before the token: a backslash and one ASCII letter, a backslash and 1 to 3 digits, a backslash escape uXXXX, UXXXXXXXX or xNN, a backtick and one of 0, a, b, e, f, n, r, t or v, a percent escape, a quoted-printable =NN escape with hex digits of either case, an ANSI control sequence, or another escape sequence that starts with the raw escape byte. The control sequence is [, parameter bytes 0 to ?, intermediate bytes space to / and one final ASCII letter. It can follow its escape byte, raw or written as \\u001b, \\x1b, \\033, \\e, \\E or ^[, or stand without one, as in text from which the escape byte was removed. The other escape sequence is the raw escape byte, intermediate bytes space to / and one final ASCII letter or digit. Each of these escapes ends in a letter or a digit, so none of them applies where the token already starts at a word boundary. Add a trailing ASCII word boundary to postman-collection-token and deno-organization-token. The escape belongs to the match, not the secret.",
     "Replace the trailing word boundary of brave-search-api-key with a consumed end guard: end of input or one byte other than an ASCII letter, digit, underscore, hyphen, plus or slash.",
     "In 53 rules that find a value after a keyword and an assignment operator, and whose value can hold the keyword or, for association.helper.miro-client-id and association.helper.mux-access-token-id-v1, are kept with them to be safe, the widened terminal group does not end a value at a comma, colon, greater-than sign, vertical bar or question mark, and a period ends a value only before a character other than whitespace (also a vertical tab), a quote, a backtick or one of these operators. A name that holds the keyword can then not end at an operator and hide the value after it. 36 keyword rules keep the full widened group: their value cannot hold the keyword, or, for instantly-api-key, ends in ==, while the rule does not accept = between the keyword and the operator.",
-    "ibm-cloud-user-api-key, association.helper.polymarket-api-secret and association.helper.polymarket-passphrase keep the source terminal group without the widened alternatives. The keyword of the two Polymarket helpers, poly and up to 20 of any character before secret or passphrase, can run past a delimiter, so a name that holds poly could otherwise end at a new ending and hide the value after it.",
-    "The start boundary of xai-api-key-80, postman-collection-token and deno-organization-token also accepts an ANSI escape sequence that ends in a letter, raw or with its escape byte written as \\u001b, \\x1b, \\033 or \\e, instead of an ANSI colour code that ends in m."
+    "ibm-cloud-user-api-key, association.helper.polymarket-api-secret and association.helper.polymarket-passphrase keep the source terminal group without the widened alternatives. The keyword of the two Polymarket helpers, poly and up to 20 of any character before secret or passphrase, can run past a delimiter, so a name that holds poly could otherwise end at a new ending and hide the value after it."
   ]
 }

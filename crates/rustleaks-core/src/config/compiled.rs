@@ -91,6 +91,18 @@ impl CompiledAllowlist {
             .any(|stored| stored.as_bytes() == normalized)
     }
 
+    /// Whether a `paths` match is enough for this allowlist to hide every
+    /// finding of a file, whatever the commit and the content are.
+    fn path_alone_decides(&self) -> bool {
+        match self.condition {
+            Condition::Or => true,
+            Condition::And => {
+                self.commits.is_empty() && self.regexes.is_empty() && self.stop_words.is_empty()
+            }
+            Condition::Unknown(_) => false,
+        }
+    }
+
     pub(crate) fn path_allowed(&self, path: &[u8]) -> bool {
         !path.is_empty()
             && self
@@ -554,19 +566,23 @@ impl CompiledConfig {
         &self.allowlists
     }
 
-    /// Returns whether an early source-adapter path check matches any global
-    /// allowlist path expression.
+    /// Returns whether a source adapter can skip a file by its path, before
+    /// it reads the file.
     ///
-    /// This deliberately tests only path expressions. The file walker uses
-    /// this as an I/O pruning optimization before commit, content, and
-    /// stop-word criteria exist, so an allowlist's combination condition does
-    /// not participate. `windows_path` is the original native spelling used by
-    /// Windows in addition to the slash-normalized logical path.
+    /// The answer is `true` when the path alone hides every finding of the
+    /// file: a global allowlist without `targetRules` matches it with a
+    /// `paths` expression and needs nothing else. That is so under `OR`,
+    /// and under `AND` when `paths` is the only criterion of the allowlist.
+    /// Under `AND` beside `commits`, `regexes` or `stopwords`, the file is
+    /// not skipped, and the scan decides for each finding. `windows_path`
+    /// is the original native spelling used by Windows in addition to the
+    /// slash-normalized logical path.
     #[must_use]
     pub fn source_path_allowed(&self, path: &[u8], windows_path: Option<&[u8]>) -> bool {
         self.allowlists.iter().any(|allowlist| {
-            allowlist.path_allowed(path)
-                || windows_path.is_some_and(|candidate| allowlist.path_allowed(candidate))
+            allowlist.path_alone_decides()
+                && (allowlist.path_allowed(path)
+                    || windows_path.is_some_and(|candidate| allowlist.path_allowed(candidate)))
         })
     }
 

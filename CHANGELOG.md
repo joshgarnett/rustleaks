@@ -47,10 +47,14 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   default `OR` condition, and under `AND` when every criterion of the
   allowlist has such a pattern. Under `AND` beside a criterion that can
   fail, the allowlist still loads. A `regexes` pattern does not check the
-  findings of a rule without a `regex`, so it loads on such a rule. An
-  allowlist that a base defines loads when the extending file turns its
-  rule off or replaces the rule. Empty `commits` and `stopwords` entries
-  still load.
+  findings of a rule without a `regex`, so it loads on such a rule. A global
+  allowlist without `targetRules` fails when it hides every finding of at
+  least one rule, so a global `regexes` pattern loads when no rule has a
+  `regex`. An allowlist of a base rule loads when the extending file turns
+  the rule off with `disabledRules`, also when that file defines a rule with
+  the same ID. Without `disabledRules`, a rule with the same ID keeps the
+  allowlists of the base rule, so such an allowlist still fails. Empty
+  `commits` and `stopwords` entries still load.
 - A negative `withinLines` in `[[rules.required]]` is an error
   (`ConfigError::NegativeRequiredDistance`). Its rule never reported. A
   rule without a `regex` does not use `[[rules.required]]` and is not
@@ -122,6 +126,18 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   the Go, Python and Node.js packages report a configuration error. Finite values, also negative ones, load as before.
 - [Using rustleaks-core](docs/user/library.md#redacting-or-rewriting-scanned-text)
   lists what to check when a program removes secrets from text.
+- A `dir` scan, and a scan of the first level of an archive, follow
+  `condition = "AND"` on a global allowlist without `targetRules`. Before,
+  they skipped every file whose path matched its `paths`, without reading
+  it, also when `regexes`, `stopwords` or `commits` did not match, as
+  Gitleaks does. So a global allowlist such as `condition = "AND"`,
+  `paths = ['vendor/']` and `regexes = ['EXAMPLE']` hid every secret under
+  `vendor/`, and one with `paths = ['.*']` made the scan read no file. Such
+  files are now read, and the allowlist hides only findings that match
+  every field, as in a `git` scan and in the library. A scan with such an
+  allowlist can report new findings and take longer. To skip a folder
+  unread, use a global allowlist with only `paths`. An allowlist under
+  `OR`, or under `AND` with only `paths`, still skips files unread.
 - Scans with the built-in rules report tokens that are followed by
   punctuation or by a non-ASCII character. 128 built-in rules that find a
   token by its own form needed a quote, a backtick, whitespace, a
@@ -164,7 +180,8 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `rustleaks.deno-organization-token`, `rustleaks.postman-collection-token`
   and `rustleaks.xai-api-key-80` had no boundary before the token, so
   random Base64 and base64url text gave findings. A token that directly
-  follows a letter, a digit or `_` is no longer reported.
+  follows a letter, a digit or `_` is no longer reported, unless that
+  character ends an escape that Default rule changes below lists.
   `rustleaks.brave-search-api-key` no longer reports a token that is
   directly followed by `+` or `/`, or a part of a longer run of letters,
   digits, `_` and `-`. Before you upgrade, check that you do not rely on
@@ -248,6 +265,14 @@ load](docs/user/configuration.md#values-that-fail-to-load).
 
   A scan in parts can miss these three kinds of finding in any version. A
   scan with `--complete-profile` reads each file as one part.
+- `serde_json` is updated from 1.0.154 to 1.0.157 in the lockfiles, so the
+  released binaries and packages are built with it. Version 1.0.157 fixes
+  RUSTSEC-2026-0649 and RUSTSEC-2026-0650. Both need the `raw_value` feature
+  of `serde_json`, which Rustleaks does not turn on, so Rustleaks was not
+  affected. Findings, reports and baselines do not change. An application
+  that uses the library resolves its own `serde_json` version, and
+  `rustleaks-core` still accepts any 1.x version. The audit is in
+  `docs/dependency-audits/serde_json-1.0.157.md`.
 
 ### Default rule changes
 
@@ -262,13 +287,19 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   for `import { ... } from "..."` needs the whole line to be the import
   statement. They used to hide every finding on such a line.
 - New rule `rustleaks.curl-auth-user-command` in `rustleaks-extra-v1`. It
-  is `curl-auth-user` with one change: the text between `curl` and `-u` or
-  `--user` cannot hold the word `curl`, so each curl command gives a
-  finding. `curl-auth-user` is unchanged and reports only the credential of
-  the later command when two are on one line. A reviewed overlap drops the
-  new rule's finding when `curl-auth-user` reports the same credential at
-  the same bytes. In decoded text both rules can report the same
-  credential.
+  starts from `curl-auth-user`, but the text between `curl` and `-u` or
+  `--user` stays inside one curl command. That text cannot hold the word
+  `curl`, or `;`, `|`, `&`, `)` or a backtick outside quotes. It continues
+  over a line break only after a backslash, after a caret or a backtick
+  that follows a space, or when the next line starts with an option such as
+  `-H`. So the rule reports the credential of an earlier curl command too,
+  and not the `-u` value of another command, such as
+  `docker run -u user:group`, after one of these ends. It also reports a
+  `-u` that starts an indented line after 5 continued lines. `curl-auth-user` is unchanged and reports only the
+  credential of the later command when two are on one line. A reviewed
+  overlap drops the new rule's finding when `curl-auth-user` reports the
+  same credential at the same bytes. In decoded text both rules can report
+  the same credential.
 - `azure-ad-client-secret`: `;` can come before the secret, and `^` and `$`
   match at line ends. A secret can also start where a previous match used
   the delimiter: at a word boundary when it starts with a letter, digit or
@@ -544,11 +575,19 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `rustleaks.deno-organization-token`, `rustleaks.postman-collection-token`
   and `rustleaks.xai-api-key-80`: the token must start at an ASCII word
   boundary, or right after an escape that ends in a letter or a digit. Such an
-  escape is a literal `\n`, `\r`, `\t`, `\uXXXX` or `\xNN` escape, a percent
-  escape such as `%20`, or a quoted-printable escape such as `=3D`. It can
-  also be an ANSI escape sequence such as `ESC[32m` or `ESC[K`, also with its
-  escape byte written as `\u001b`, `\x1b`, `\033` or `\e`. The escape is part
-  of the match and not of the secret. `rustleaks.deno-organization-token` and
+  escape is a backslash and one letter, such as `\n`, `\t`, `\b` or `\f`, or
+  a backslash and 1 to 3 digits, such as `\0` or `\040`. It can be a
+  `\uXXXX`, `\UXXXXXXXX` or `\xNN` escape, a PowerShell escape such as
+  `` `n ``, a percent escape such as `%20`, or a quoted-printable escape such
+  as `=3D`. It can also be an ANSI control sequence such as `[32m`, `[K`,
+  `[?25l` or `[38:5:1m`, with or without the escape byte before it, so a
+  token is still reported in a log from which a tool removed that byte. The
+  escape byte can also be written as `\u001b`, `\x1b`, `\033`, `\e`, `\E`
+  or `^[`. Another sequence that starts with the escape byte, such as
+  `ESC(B`, counts too. So a token at the start of a JSON string value after
+  `\b` or `\f` is reported. The escape is part of the match and not of the
+  secret.
+  `rustleaks.deno-organization-token` and
   `rustleaks.postman-collection-token` must also end at an ASCII word
   boundary. The GitHub rules and `rustleaks.xai-api-key-80` have no end
   boundary, so they still report the start of a longer token.

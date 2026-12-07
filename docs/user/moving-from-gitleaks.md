@@ -236,6 +236,12 @@ reasons for a difference:
 - **Base64.** `--base64-mode compatible`, the default, decodes Base64 as
   Gitleaks 8.30.0 did. `--base64-mode extended` can find secrets that
   Gitleaks misses.
+- **Global allowlists under `AND`.** Gitleaks skips a file in a directory
+  scan, without reading it, when its path matches the `paths` of a global
+  allowlist, whatever the `condition` and the other fields are. Rustleaks
+  skips it only when `paths` alone decides: under `OR`, or under `AND` with
+  only `paths`. Otherwise it reads the file and hides only findings that
+  match every field, so it can report findings that Gitleaks does not.
 - **Git folders.** `dir` skips `.git` folders by default, as Gitleaks does.
   `--scan-git-metadata` also scans their text metadata files.
 - **Required rules.** When `--enable-rule` or `disabledRules` leaves out a
