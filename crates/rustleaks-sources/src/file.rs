@@ -15,7 +15,8 @@ use crate::{
 /// Default nominal file-fragment size in bytes.
 pub const DEFAULT_CHUNK_SIZE: usize = 100_000;
 
-/// Maximum number of bytes appended while seeking a safe split boundary.
+/// Maximum number of bytes that a fragment holds past its nominal size while
+/// it seeks a blank line.
 pub const MAX_BOUNDARY_READ_AHEAD: usize = 25_000;
 
 /// Fixed prefix inspected for MIME eligibility in complete-target mode.
@@ -23,8 +24,6 @@ pub const MAX_BOUNDARY_READ_AHEAD: usize = 25_000;
 /// The prefix is assembled independently of reader partitions. A shorter target
 /// is inspected through EOF. Bytes beyond this window do not affect eligibility.
 pub const COMPLETE_MIME_WINDOW: usize = 100_000;
-
-const BUFFERED_READER_CAPACITY: usize = 4_096;
 
 /// Status returned with bytes from a [`SourceReader`].
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -87,6 +86,11 @@ impl ReadOutcome {
 /// Standard Rust readers can use [`FileSource::new`]. This lower-level
 /// interface lets a caller report bytes and an error from one read, and lets
 /// tests inject read faults.
+///
+/// A [`FileSource`] reads again after a short read, until it has the bytes
+/// that a fragment needs. The first read that reports [`ReadStatus::Eof`] or
+/// an error, or that returns no bytes, ends the input of that visit. The
+/// bytes of that read count as read before its status.
 pub trait SourceReader: Send {
     /// Fills at most `buffer.len()` bytes and reports their status.
     fn read_source(&mut self, buffer: &mut [u8]) -> ReadOutcome;
@@ -108,8 +112,8 @@ fn standard_read(reader: &mut dyn Read, buffer: &mut [u8]) -> ReadOutcome {
     }
 }
 
-/// The read protocol behind [`BufferedSourceReader`], without the `Send`
-/// bound, so archive members can be read from borrowed decoders.
+/// The read protocol behind [`ChunkReader`], without the `Send` bound, so
+/// archive members can be read from borrowed decoders.
 trait RawSource {
     fn read_source(&mut self, buffer: &mut [u8]) -> ReadOutcome;
 }
@@ -131,114 +135,23 @@ impl RawSource for BorrowedReader<'_> {
     }
 }
 
-struct BufferedSourceReader<I> {
+/// One reader with the state that outlives a fragment.
+struct ChunkReader<I> {
     inner: I,
-    storage: Vec<u8>,
-    start: usize,
-    end: usize,
-    pending: Option<ReadStatus>,
-    overreported: Option<usize>,
+    /// The status of the read that ended the input: end of input or an
+    /// error. It applies after every byte read before it.
+    ended: Option<ReadStatus>,
+    /// Bytes read and not emitted when a visit stopped. The next visit
+    /// starts with them.
+    unread: Vec<u8>,
 }
 
-enum ByteOutcome {
-    Byte(u8),
-    Status(ReadStatus),
-    Overreported,
-}
-
-impl<I: RawSource> BufferedSourceReader<I> {
-    fn new(inner: I) -> Self {
+impl<I: RawSource> ChunkReader<I> {
+    const fn new(inner: I) -> Self {
         Self {
             inner,
-            storage: Vec::new(),
-            start: 0,
-            end: 0,
-            pending: None,
-            overreported: None,
-        }
-    }
-
-    /// Bytes already pulled from the inner reader and not yet delivered.
-    fn buffered(&self) -> &[u8] {
-        &self.storage[self.start..self.end]
-    }
-
-    fn consume(&mut self, count: usize) {
-        self.start += count;
-    }
-
-    fn drain_into(&mut self, output: &mut [u8]) -> usize {
-        let count = self.buffered().len().min(output.len());
-        output[..count].copy_from_slice(&self.buffered()[..count]);
-        self.consume(count);
-        count
-    }
-
-    fn read(&mut self, output: &mut [u8]) -> ReadOutcome {
-        if output.is_empty() {
-            return ReadOutcome::new(0, ReadStatus::Continue);
-        }
-        if let Some(count) = self.overreported.take() {
-            return ReadOutcome::new(count, ReadStatus::Continue);
-        }
-        if !self.buffered().is_empty() {
-            let count = self.drain_into(output);
-            return ReadOutcome::new(count, ReadStatus::Continue);
-        }
-        if let Some(status) = self.pending.take() {
-            return ReadOutcome::new(0, status);
-        }
-        if output.len() >= BUFFERED_READER_CAPACITY {
-            return self.inner.read_source(output);
-        }
-
-        self.fill();
-        if let Some(count) = self.overreported.take() {
-            return ReadOutcome::new(count, ReadStatus::Continue);
-        }
-        if self.buffered().is_empty() {
-            return ReadOutcome::new(0, self.pending.take().unwrap_or(ReadStatus::Continue));
-        }
-        let count = self.drain_into(output);
-        ReadOutcome::new(count, ReadStatus::Continue)
-    }
-
-    fn read_byte(&mut self) -> ByteOutcome {
-        if self.overreported.take().is_some() {
-            return ByteOutcome::Overreported;
-        }
-        if self.buffered().is_empty() {
-            if let Some(status) = self.pending.take() {
-                return ByteOutcome::Status(status);
-            }
-            self.fill();
-        }
-        if self.overreported.take().is_some() {
-            return ByteOutcome::Overreported;
-        }
-        if let Some(&byte) = self.buffered().first() {
-            self.consume(1);
-            return ByteOutcome::Byte(byte);
-        }
-        ByteOutcome::Status(self.pending.take().unwrap_or(ReadStatus::Continue))
-    }
-
-    /// Replaces the empty buffer with one read from the inner reader.
-    ///
-    /// The reader always receives a zeroed slice of the full capacity.
-    fn fill(&mut self) {
-        self.storage.clear();
-        self.storage.resize(BUFFERED_READER_CAPACITY, 0);
-        self.start = 0;
-        self.end = 0;
-        let outcome = self.inner.read_source(&mut self.storage);
-        if outcome.count > BUFFERED_READER_CAPACITY {
-            self.overreported = Some(outcome.count);
-            return;
-        }
-        self.end = outcome.count;
-        if !matches!(outcome.status, ReadStatus::Continue) {
-            self.pending = Some(outcome.status);
+            ended: None,
+            unread: Vec::new(),
         }
     }
 }
@@ -304,7 +217,9 @@ impl FileOptions {
         self.chunk_size.get()
     }
 
-    /// Sets the maximum bytes appended while seeking a safe split boundary.
+    /// Sets the maximum bytes that a fragment holds past the chunk size while
+    /// it seeks a blank line. A fragment is never longer than the chunk size
+    /// plus this value.
     #[must_use]
     pub const fn max_boundary_read_ahead(mut self, maximum: usize) -> Self {
         self.max_boundary_read_ahead = maximum;
@@ -323,8 +238,32 @@ impl Default for FileOptions {
 }
 
 /// One safe, synchronous reader-backed file source.
+///
+/// Without [`FileOptions::complete`], the source splits its input into
+/// fragments. Where a fragment ends depends only on the bytes of the input,
+/// not on how many bytes each read returns:
+///
+/// - A fragment starts where the fragment before it ended and takes
+///   [`FileOptions::chunk_size`] bytes. It ends there when the input ends
+///   within these bytes, or when they end with a blank line.
+/// - Otherwise the fragment takes up to
+///   [`FileOptions::max_boundary_read_ahead`] more bytes. It ends after the
+///   first blank line that the search finds in them, or at the end of the
+///   input.
+/// - When the fragment reaches that size without a blank line, it ends after
+///   its last line feed, and the bytes after that line feed start the next
+///   fragment. A fragment without a line feed is emitted whole, so only a
+///   line that is longer than a fragment is cut.
+///
+/// A blank line is two line feeds with only spaces, tabs and carriage returns
+/// between them. The search starts at the last of the chunk-size bytes and
+/// ends with the second line feed.
+///
+/// A read error, or a read without bytes before the end of the input, ends
+/// the input. A fragment that still needs bytes is then not emitted: an empty
+/// fragment at line 0 carries the issue.
 pub struct FileSource {
-    reader: BufferedSourceReader<Box<dyn SourceReader>>,
+    reader: ChunkReader<Box<dyn SourceReader>>,
     target: FileTarget,
     complete_consumed: bool,
 }
@@ -462,7 +401,7 @@ impl FileSource {
         options: FileOptions,
     ) -> Self {
         Self {
-            reader: BufferedSourceReader::new(reader),
+            reader: ChunkReader::new(reader),
             target: FileTarget::new(path.into(), options),
             complete_consumed: false,
         }
@@ -488,14 +427,16 @@ impl Source for FileSource {
 }
 
 impl FileSource {
-    /// Visits the file using a nominal read buffer retained by the caller.
+    /// Visits the file using a read buffer retained by the caller.
     ///
-    /// Sources that visit many files keep one buffer across them. The buffer
-    /// is resized and zeroed only when its length differs from the chunk size,
-    /// so callers must pass readers that do not inspect the supplied bytes.
+    /// Sources that visit many files keep one buffer across them. It holds
+    /// the chunk size, and grows once to the chunk size plus the read-ahead
+    /// when a fragment first reads ahead. The buffer is replaced and zeroed
+    /// only when its length is neither of the two, so callers must pass
+    /// readers that do not inspect the supplied bytes.
     pub(crate) fn visit_with_buffer(
         &mut self,
-        nominal: &mut Vec<u8>,
+        buffer: &mut Vec<u8>,
         cancellation: &dyn Cancellation,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
@@ -506,143 +447,337 @@ impl FileSource {
                     .terminal(SourceStage::Read, "complete source was already consumed"));
             }
             self.complete_consumed = true;
-            return visit_complete(&self.target, &mut self.reader, maximum, cancellation, emit);
+            return visit_complete(
+                &self.target,
+                &mut self.reader.inner,
+                maximum,
+                cancellation,
+                emit,
+            );
         }
-        visit_chunked(&self.target, &mut self.reader, nominal, cancellation, emit)
+        visit_chunked(&self.target, &mut self.reader, buffer, cancellation, emit)
     }
 }
 
 /// Scans one borrowed reader, such as an archive member, as one file.
 ///
-/// Chunked fragments follow the same read sizes as [`FileSource`], so a reader
-/// that returns the same bytes in the same read sizes gives the same fragments.
+/// Chunked fragments follow the rules of [`FileSource`], so a reader that
+/// returns the same bytes gives the same fragments, whatever its read sizes.
 #[cfg(feature = "archives")]
 pub(crate) fn visit_borrowed(
     reader: &mut dyn Read,
     target: &FileTarget,
-    nominal: &mut Vec<u8>,
+    buffer: &mut Vec<u8>,
     cancellation: &dyn Cancellation,
     emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
 ) -> Result<SourceControl, SourceError> {
-    let mut reader = BufferedSourceReader::new(BorrowedReader(reader));
+    let mut reader = ChunkReader::new(BorrowedReader(reader));
     if let Some(maximum) = target.options.complete_target_bytes() {
-        return visit_complete(target, &mut reader, maximum, cancellation, emit);
+        return visit_complete(target, &mut reader.inner, maximum, cancellation, emit);
     }
-    visit_chunked(target, &mut reader, nominal, cancellation, emit)
+    visit_chunked(target, &mut reader, buffer, cancellation, emit)
 }
 
 fn visit_chunked<I: RawSource>(
     target: &FileTarget,
-    reader: &mut BufferedSourceReader<I>,
-    nominal: &mut Vec<u8>,
+    reader: &mut ChunkReader<I>,
+    buffer: &mut Vec<u8>,
     cancellation: &dyn Cancellation,
     emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
 ) -> Result<SourceControl, SourceError> {
-    let mut total_lines = 0_usize;
-    if nominal.len() != target.options.chunk_size() {
-        *nominal = allocate_nominal(target.options.chunk_size(), &target.physical_path)?;
+    let chunk_size = target.options.chunk_size();
+    let limit = chunk_size.saturating_add(target.options.max_boundary_read_ahead);
+    if buffer.len() != chunk_size && buffer.len() != limit {
+        *buffer = allocate_buffer(chunk_size, &target.physical_path)?;
     }
-    let nominal = nominal.as_mut_slice();
-    loop {
-        if cancellation.is_cancelled() {
-            return Err(SourceError::Cancelled);
-        }
+    let mut chunker = Chunker {
+        target,
+        reader,
+        buffer,
+        chunk_size,
+        limit,
+        held: 0,
+        total_lines: 0,
+    };
+    let result = match chunker.restore() {
+        Ok(()) => chunker.visit(cancellation, emit),
+        Err(error) => Err(error),
+    };
+    chunker.keep_unread();
+    result
+}
 
-        let outcome = reader.read(nominal);
-        if outcome.count > nominal.len() {
-            let issue = target.issue(
-                SourceStage::Limit,
-                SourceIssueKind::Limit,
-                "reader returned more bytes than the supplied buffer",
-            );
-            return emit_event(SourceEvent::Issue(issue), emit);
-        }
-        if outcome.count == 0 {
-            if let ReadStatus::Error { message, .. } = outcome.status {
-                let issue = target.issue(SourceStage::Read, SourceIssueKind::Read, message);
-                return emit_event(
-                    SourceEvent::Fragment {
-                        fragment: Box::new(target.error_fragment()),
-                        issue: Some(issue),
-                    },
-                    emit,
-                );
-            }
-            return Ok(SourceControl::Continue);
-        }
+/// The fragments of one file, assembled in the read buffer.
+///
+/// [`FileSource`] documents where a fragment ends. Each fragment is built at
+/// the front of the buffer. The bytes that follow its end stay in the buffer
+/// and move to the front for the next fragment, so they count toward its
+/// chunk size and no fragment is longer than `limit`.
+struct Chunker<'a, I> {
+    target: &'a FileTarget,
+    reader: &'a mut ChunkReader<I>,
+    /// `chunk_size` bytes long, or `limit` bytes once a fragment read ahead.
+    buffer: &'a mut Vec<u8>,
+    chunk_size: usize,
+    /// The chunk size plus the read-ahead: the most bytes of one fragment.
+    limit: usize,
+    /// Bytes at the front of `buffer` that are read and not emitted.
+    held: usize,
+    total_lines: usize,
+}
 
-        let original = &nominal[..outcome.count];
-        if total_lines == 0 && mime::is_application(original) {
-            return Ok(SourceControl::Continue);
-        }
-
-        // Most fragments are a whole small file and need no read-ahead, so
-        // the buffer holds the read bytes only. The read-ahead reserves its
-        // own space when it first appends.
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(outcome.count)
-            .map_err(|error| fragment_allocation_error(&target.physical_path, &error))?;
-        bytes.extend_from_slice(original);
-        if let Err(failure) = read_until_safe_boundary(
-            reader,
-            outcome.count,
-            &mut bytes,
-            &target.physical_path,
-            target.options.max_boundary_read_ahead,
-            cancellation,
-        ) {
-            let issue = match failure {
-                BoundaryFailure::Issue(issue) => issue,
-                BoundaryFailure::Allocation(error) => {
-                    return Err(fragment_allocation_error(&target.physical_path, &error));
-                }
-            };
+impl<I: RawSource> Chunker<'_, I> {
+    fn visit(
+        &mut self,
+        cancellation: &dyn Cancellation,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        loop {
             if cancellation.is_cancelled() {
                 return Err(SourceError::Cancelled);
             }
-            return emit_event(
-                SourceEvent::Fragment {
-                    fragment: Box::new(target.error_fragment()),
-                    issue: Some(issue),
-                },
-                emit,
-            );
-        }
 
-        let start_line = total_lines.checked_add(1).ok_or_else(|| {
-            SourceError::terminal(
-                SourceStage::Limit,
-                Some(target.physical_path.clone()),
-                "fragment start line overflow",
-            )
-        })?;
-        let line_count = count_lf(&bytes);
-        total_lines = total_lines.checked_add(line_count).ok_or_else(|| {
-            SourceError::terminal(
-                SourceStage::Limit,
-                Some(target.physical_path.clone()),
-                "line count overflow",
-            )
-        })?;
-
-        let issue = match &outcome.status {
-            ReadStatus::Error { message, .. } => {
-                Some(target.issue(SourceStage::Read, SourceIssueKind::Read, message.clone()))
+            // Short reads are read again, so the bytes of a fragment do not
+            // depend on how the reader delivers them.
+            let mut stalled = false;
+            while self.held < self.chunk_size && self.reader.ended.is_none() && !stalled {
+                match self.read(self.chunk_size, cancellation)? {
+                    Some(count) => stalled = count == 0 && self.reader.ended.is_none(),
+                    None if self.held == 0 => {
+                        return emit_event(SourceEvent::Issue(self.overreported()), emit);
+                    }
+                    None => return self.emit_failure(self.overreported(), emit),
+                }
             }
-            ReadStatus::Continue | ReadStatus::Eof => None,
-        };
-        let fragment = Box::new(target.fragment(bytes, start_line));
-        let control = emit_event(SourceEvent::Fragment { fragment, issue }, emit)?;
-        if control == SourceControl::Stop || matches!(outcome.status, ReadStatus::Eof) {
-            return Ok(control);
+            if self.held < self.chunk_size {
+                return self.finish(stalled, emit);
+            }
+
+            if self.total_lines == 0 && mime::is_application(&self.buffer[..self.chunk_size]) {
+                self.held = 0;
+                return Ok(SourceControl::Continue);
+            }
+            let end = match self.find_end(cancellation)? {
+                Ok(end) => end,
+                Err(issue) => return self.emit_failure(issue, emit),
+            };
+            if self.emit_fragment(end, None, emit)? == SourceControl::Stop {
+                return Ok(SourceControl::Stop);
+            }
         }
+    }
+
+    /// Checks cancellation, then reads once into the buffer after the held
+    /// bytes, up to `end` held bytes. Returns the byte count, or `None` when
+    /// the reader reports more bytes than it had room for.
+    fn read(
+        &mut self,
+        end: usize,
+        cancellation: &dyn Cancellation,
+    ) -> Result<Option<usize>, SourceError> {
+        if cancellation.is_cancelled() {
+            return Err(SourceError::Cancelled);
+        }
+        let room = &mut self.buffer[self.held..end];
+        let capacity = room.len();
+        let outcome = self.reader.inner.read_source(room);
+        if outcome.count > capacity {
+            return Ok(None);
+        }
+        self.held += outcome.count;
+        if !matches!(outcome.status, ReadStatus::Continue) {
+            self.reader.ended = Some(outcome.status);
+        }
+        Ok(Some(outcome.count))
+    }
+
+    fn overreported(&self) -> SourceIssue {
+        self.target.issue(
+            SourceStage::Limit,
+            SourceIssueKind::Limit,
+            "reader returned more bytes than the supplied buffer",
+        )
+    }
+
+    /// Handles the bytes of an input that ended before a full chunk.
+    ///
+    /// At the end of the input they are the last fragment. After a read
+    /// error, or after a read without bytes (`stalled`), they are a fragment
+    /// that still needed bytes, as in a failed read-ahead: the issue comes
+    /// with an empty fragment and the bytes are not emitted. Bytes that end
+    /// with a blank line need no more bytes and are emitted, with the read
+    /// error when there is one.
+    fn finish(
+        &mut self,
+        stalled: bool,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        let error = match &self.reader.ended {
+            Some(ReadStatus::Error { message, .. }) => Some(message.clone()),
+            _ => None,
+        };
+        if error.is_some() {
+            self.reader.ended = None;
+        }
+        let read_issue = |target: &FileTarget, message: String| {
+            target.issue(SourceStage::Read, SourceIssueKind::Read, message)
+        };
+        if self.held == 0 {
+            return match error {
+                Some(message) => self.emit_failure(read_issue(self.target, message), emit),
+                None => Ok(SourceControl::Continue),
+            };
+        }
+        if self.total_lines == 0 && mime::is_application(&self.buffer[..self.held]) {
+            self.held = 0;
+            return Ok(SourceControl::Continue);
+        }
+        let ended = error.is_none() && !stalled;
+        if ended || suffix_is_safe(&self.buffer[..self.held]) {
+            let issue = error.map(|message| read_issue(self.target, message));
+            return self.emit_fragment(self.held, issue, emit);
+        }
+        let message = error.unwrap_or_else(|| NO_PROGRESS.to_owned());
+        self.emit_failure(self.boundary_issue(message), emit)
+    }
+
+    fn boundary_issue(&self, message: impl Into<String>) -> SourceIssue {
+        self.target.issue(
+            SourceStage::BoundaryRead,
+            SourceIssueKind::BoundaryRead,
+            message,
+        )
+    }
+
+    /// Reports an issue with the empty fragment, without the held bytes.
+    fn emit_failure(
+        &mut self,
+        issue: SourceIssue,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        self.held = 0;
+        emit_event(
+            SourceEvent::Fragment {
+                fragment: Box::new(self.target.error_fragment()),
+                issue: Some(issue),
+            },
+            emit,
+        )
+    }
+
+    /// Finds where the fragment at the front of the buffer ends, reading
+    /// ahead as far as needed. The buffer holds at least the chunk size.
+    ///
+    /// The inner error is the issue of a read-ahead that failed.
+    fn find_end(
+        &mut self,
+        cancellation: &dyn Cancellation,
+    ) -> Result<Result<usize, SourceIssue>, SourceError> {
+        if suffix_is_safe(&self.buffer[..self.chunk_size]) {
+            return Ok(Ok(self.chunk_size));
+        }
+        let mut newline_count = u8::from(self.buffer[self.chunk_size - 1] == b'\n');
+        let mut scanned = self.chunk_size;
+        loop {
+            let (count, found) =
+                scan_boundary(&self.buffer[scanned..self.held], &mut newline_count);
+            scanned += count;
+            if found {
+                return Ok(Ok(scanned));
+            }
+            if self.held >= self.limit {
+                // No blank line: end after the last line feed, and leave the
+                // rest of that line for the next fragment. A fragment
+                // without a line feed is one long line and is cut here.
+                let held = &self.buffer[..self.held];
+                return Ok(Ok(
+                    memchr::memrchr(b'\n', held).map_or(self.held, |lf| lf + 1)
+                ));
+            }
+            match &self.reader.ended {
+                Some(ReadStatus::Error { message, .. }) => {
+                    let issue = self.boundary_issue(message);
+                    self.reader.ended = None;
+                    return Ok(Err(issue));
+                }
+                Some(_) => return Ok(Ok(self.held)),
+                None => {}
+            }
+            self.grow()?;
+            match self.read(self.limit, cancellation)? {
+                Some(0) if self.reader.ended.is_none() => {
+                    return Ok(Err(self.boundary_issue(NO_PROGRESS)));
+                }
+                Some(_) => {}
+                None => return Ok(Err(self.overreported())),
+            }
+        }
+    }
+
+    /// Makes the buffer hold a whole fragment with its read-ahead.
+    fn grow(&mut self) -> Result<(), SourceError> {
+        let missing = self.limit - self.buffer.len();
+        if missing > 0 {
+            self.buffer
+                .try_reserve_exact(missing)
+                .map_err(|error| fragment_allocation_error(&self.target.physical_path, &error))?;
+            self.buffer.resize(self.limit, 0);
+        }
+        Ok(())
+    }
+
+    /// Emits the first `end` held bytes as one fragment and moves the rest
+    /// to the front of the buffer.
+    fn emit_fragment(
+        &mut self,
+        end: usize,
+        issue: Option<SourceIssue>,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        let start_line = self.total_lines.checked_add(1).ok_or_else(|| {
+            self.target
+                .terminal(SourceStage::Limit, "fragment start line overflow")
+        })?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(end)
+            .map_err(|error| fragment_allocation_error(&self.target.physical_path, &error))?;
+        bytes.extend_from_slice(&self.buffer[..end]);
+        self.total_lines = self
+            .total_lines
+            .checked_add(count_lf(&bytes))
+            .ok_or_else(|| {
+                self.target
+                    .terminal(SourceStage::Limit, "line count overflow")
+            })?;
+        self.buffer.copy_within(end..self.held, 0);
+        self.held -= end;
+        let fragment = Box::new(self.target.fragment(bytes, start_line));
+        emit_event(SourceEvent::Fragment { fragment, issue }, emit)
+    }
+
+    /// Starts with the bytes that an earlier visit read and did not emit.
+    fn restore(&mut self) -> Result<(), SourceError> {
+        let unread = std::mem::take(&mut self.reader.unread);
+        if unread.len() > self.buffer.len() {
+            self.grow()?;
+        }
+        self.buffer[..unread.len()].copy_from_slice(&unread);
+        self.held = unread.len();
+        Ok(())
+    }
+
+    /// Keeps the bytes that this visit read and did not emit.
+    fn keep_unread(&mut self) {
+        self.reader
+            .unread
+            .extend_from_slice(&self.buffer[..self.held]);
     }
 }
 
 fn visit_complete<I: RawSource>(
     target: &FileTarget,
-    reader: &mut BufferedSourceReader<I>,
+    reader: &mut I,
     maximum: usize,
     cancellation: &dyn Cancellation,
     emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
@@ -653,13 +788,13 @@ fn visit_complete<I: RawSource>(
         if cancellation.is_cancelled() {
             return Err(SourceError::Cancelled);
         }
-        // Bypass the chunked-mode buffered reader so it cannot pull extra bytes
-        // while probing exact-cap EOF. At most cap + 1 bytes are consumed.
+        // At most cap + 1 bytes are consumed, to tell an exact-cap target
+        // from a longer one.
         let requested = maximum
             .saturating_sub(bytes.len())
             .saturating_add(1)
             .min(buffer.len());
-        let outcome = reader.inner.read_source(&mut buffer[..requested]);
+        let outcome = reader.read_source(&mut buffer[..requested]);
         if cancellation.is_cancelled() {
             return Err(SourceError::Cancelled);
         }
@@ -707,7 +842,11 @@ fn visit_complete<I: RawSource>(
     }
 }
 
-fn allocate_nominal(size: usize, path: &Path) -> Result<Vec<u8>, SourceError> {
+/// The issue message for a read that returns no bytes before the end of the
+/// input, while a fragment still needs bytes.
+const NO_PROGRESS: &str = "reader made no progress during boundary read";
+
+fn allocate_buffer(size: usize, path: &Path) -> Result<Vec<u8>, SourceError> {
     let mut buffer = Vec::new();
     buffer.try_reserve_exact(size).map_err(|error| {
         SourceError::terminal(
@@ -720,134 +859,12 @@ fn allocate_nominal(size: usize, path: &Path) -> Result<Vec<u8>, SourceError> {
     Ok(buffer)
 }
 
-/// Why a boundary read did not finish.
-enum BoundaryFailure {
-    /// The read failed or was cancelled; the file gets an error fragment.
-    Issue(SourceIssue),
-    /// The fragment buffer could not grow; the source stops.
-    Allocation(TryReserveError),
-}
-
-impl From<SourceIssue> for BoundaryFailure {
-    fn from(issue: SourceIssue) -> Self {
-        Self::Issue(issue)
-    }
-}
-
 fn fragment_allocation_error(path: &Path, error: &TryReserveError) -> SourceError {
     SourceError::terminal(
         SourceStage::Limit,
         Some(path.to_path_buf()),
         format!("could not allocate fragment buffer: {error}"),
     )
-}
-
-/// Makes room for `additional` read-ahead bytes. The first append reserves
-/// the whole `remaining` read-ahead allowance, so a fragment grows at most
-/// once.
-fn reserve_read_ahead(
-    bytes: &mut Vec<u8>,
-    additional: usize,
-    remaining: usize,
-) -> Result<(), BoundaryFailure> {
-    if bytes.capacity() - bytes.len() < additional {
-        bytes
-            .try_reserve_exact(remaining)
-            .map_err(BoundaryFailure::Allocation)?;
-    }
-    Ok(())
-}
-
-fn read_until_safe_boundary<I: RawSource>(
-    reader: &mut BufferedSourceReader<I>,
-    nominal_count: usize,
-    bytes: &mut Vec<u8>,
-    path: &Path,
-    maximum: usize,
-    cancellation: &dyn Cancellation,
-) -> Result<(), BoundaryFailure> {
-    if bytes.is_empty() || suffix_is_safe(bytes) {
-        return Ok(());
-    }
-
-    let mut newline_count = 0_u8;
-    if boundary_reached(&mut newline_count, bytes[bytes.len() - 1]) {
-        return Ok(());
-    }
-    loop {
-        let appended = bytes.len().checked_sub(nominal_count).ok_or_else(|| {
-            SourceIssue::new(
-                SourceStage::Limit,
-                SourceIssueKind::Limit,
-                Some(path.to_path_buf()),
-                "boundary byte accounting underflow",
-            )
-        })?;
-        if appended >= maximum {
-            break;
-        }
-        if cancellation.is_cancelled() {
-            return Err(BoundaryFailure::Issue(SourceIssue::new(
-                SourceStage::BoundaryRead,
-                SourceIssueKind::Read,
-                Some(path.to_path_buf()),
-                "source cancelled during boundary read",
-            )));
-        }
-
-        // Copying bytes already pulled from the reader makes no reader call,
-        // so one buffered slice is one work unit between polls. The first byte
-        // after a refill stays separate because the refill itself can request
-        // cancellation before the next poll.
-        let window = reader.buffered();
-        if !window.is_empty() {
-            let window = &window[..window.len().min(maximum - appended)];
-            let (count, found) = scan_boundary(window, &mut newline_count);
-            reserve_read_ahead(bytes, count, maximum - appended)?;
-            bytes.extend_from_slice(&window[..count]);
-            reader.consume(count);
-            if found {
-                break;
-            }
-            continue;
-        }
-
-        match reader.read_byte() {
-            ByteOutcome::Byte(byte) => {
-                reserve_read_ahead(bytes, 1, maximum - appended)?;
-                bytes.push(byte);
-                if boundary_reached(&mut newline_count, byte) {
-                    break;
-                }
-            }
-            ByteOutcome::Status(ReadStatus::Eof) => break,
-            ByteOutcome::Status(ReadStatus::Error { message, .. }) => {
-                return Err(BoundaryFailure::Issue(SourceIssue::new(
-                    SourceStage::BoundaryRead,
-                    SourceIssueKind::BoundaryRead,
-                    Some(path.to_path_buf()),
-                    message,
-                )));
-            }
-            ByteOutcome::Status(ReadStatus::Continue) => {
-                return Err(BoundaryFailure::Issue(SourceIssue::new(
-                    SourceStage::BoundaryRead,
-                    SourceIssueKind::BoundaryRead,
-                    Some(path.to_path_buf()),
-                    "reader made no progress during boundary read",
-                )));
-            }
-            ByteOutcome::Overreported => {
-                return Err(BoundaryFailure::Issue(SourceIssue::new(
-                    SourceStage::Limit,
-                    SourceIssueKind::Limit,
-                    Some(path.to_path_buf()),
-                    "reader returned more bytes than the supplied buffer",
-                )));
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Applies one byte to the boundary state; returns true on the second newline
@@ -864,8 +881,8 @@ fn boundary_reached(newline_count: &mut u8, byte: u8) -> bool {
     }
 }
 
-/// Returns how many bytes of `window` to append and whether they end at a
-/// safe boundary.
+/// Returns how many bytes of `window` were searched and whether they end at
+/// a safe boundary.
 fn scan_boundary(window: &[u8], newline_count: &mut u8) -> (usize, bool) {
     for (index, byte) in window.iter().copied().enumerate() {
         if boundary_reached(newline_count, byte) {
@@ -903,6 +920,8 @@ fn count_lf(bytes: &[u8]) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use super::*;
     use crate::CancellationToken;
 
@@ -911,27 +930,6 @@ mod tests {
     impl SourceReader for OverreportingReader {
         fn read_source(&mut self, buffer: &mut [u8]) -> ReadOutcome {
             ReadOutcome::new(buffer.len().saturating_add(1), ReadStatus::Continue)
-        }
-    }
-
-    struct BurstThenError {
-        emitted: bool,
-    }
-
-    impl SourceReader for BurstThenError {
-        fn read_source(&mut self, buffer: &mut [u8]) -> ReadOutcome {
-            if self.emitted {
-                return ReadOutcome::new(0, ReadStatus::Eof);
-            }
-            self.emitted = true;
-            buffer[..15].fill(b'x');
-            ReadOutcome::new(
-                15,
-                ReadStatus::Error {
-                    kind: io::ErrorKind::InvalidData,
-                    message: "scheduled reader failure".to_owned(),
-                },
-            )
         }
     }
 
@@ -946,6 +944,33 @@ mod tests {
             })
             .expect("source visit succeeds");
         result
+    }
+
+    /// The bytes and start line of each fragment of `input`.
+    fn split(input: &[u8], options: FileOptions) -> Vec<(Vec<u8>, usize)> {
+        fragments(FileSource::with_options(
+            io::Cursor::new(input.to_vec()),
+            "input",
+            options,
+        ))
+        .iter()
+        .map(|fragment| {
+            (
+                fragment.content().as_bytes().to_vec(),
+                fragment.start_line(),
+            )
+        })
+        .collect()
+    }
+
+    fn options(chunk_size: usize, read_ahead: usize) -> FileOptions {
+        FileOptions::new(chunk_size)
+            .expect("positive")
+            .max_boundary_read_ahead(read_ahead)
+    }
+
+    fn part(bytes: &[u8], start_line: usize) -> (Vec<u8>, usize) {
+        (bytes.to_vec(), start_line)
     }
 
     #[test]
@@ -975,100 +1000,120 @@ mod tests {
         }
     }
 
-    fn boundary_buffer(input: &[u8], nominal: usize, maximum: usize) -> Vec<u8> {
-        let reader: Box<dyn SourceReader> =
-            Box::new(StandardReader(io::Cursor::new(input[nominal..].to_vec())));
-        let mut reader = BufferedSourceReader::new(reader);
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(nominal).expect("small buffer");
-        bytes.extend_from_slice(&input[..nominal]);
-        assert!(
-            read_until_safe_boundary(
-                &mut reader,
-                nominal,
-                &mut bytes,
-                Path::new("input"),
-                maximum,
-                &CancellationToken::new(),
-            )
-            .is_ok()
+    #[test]
+    fn a_fragment_without_a_blank_line_ends_after_its_last_line_feed() {
+        // Chunk size 8 and read-ahead 4, so a fragment holds at most 12
+        // bytes. The first 12 bytes are "ab\ncdefgh\nij": no blank line, and
+        // the last line feed is byte 9, so the fragment is 10 bytes and "ij"
+        // starts the next one. That one holds "ijklmnopqrst", 12 bytes of one
+        // line, and is cut there. The input then ends inside the chunk size.
+        assert_eq!(
+            split(b"ab\ncdefgh\nijklmnopqrstuv\nwx", options(8, 4)),
+            [
+                part(b"ab\ncdefgh\n", 1),
+                part(b"ijklmnopqrst", 3),
+                part(b"uv\nwx", 3),
+            ]
         );
-        bytes
     }
 
     #[test]
-    fn boundary_read_reserves_only_when_it_appends() {
-        // A whole file that ends without a safe boundary appends nothing,
-        // so the fragment keeps the capacity of its read bytes.
-        let whole = boundary_buffer(b"abc\ndef", 7, MAX_BOUNDARY_READ_AHEAD);
-        assert_eq!(whole, b"abc\ndef");
-        assert_eq!(whole.capacity(), 7);
-
-        // Read-ahead across several reader refills grows the buffer once, to
-        // the read bytes plus the whole read-ahead allowance.
-        let mut input = vec![b'a'; 5 + 3 * BUFFERED_READER_CAPACITY];
-        input.extend_from_slice(b"\n\nrest");
-        let split = boundary_buffer(&input, 5, MAX_BOUNDARY_READ_AHEAD);
-        assert_eq!(split, &input[..input.len() - 4]);
-        assert_eq!(split.capacity(), 5 + MAX_BOUNDARY_READ_AHEAD);
-
-        // The allowance still bounds the appended bytes.
-        let capped = boundary_buffer(&input, 5, 10);
-        assert_eq!(capped, &input[..15]);
-        assert_eq!(capped.capacity(), 15);
+    fn carried_bytes_count_toward_the_chunk_size() {
+        // Chunk size 8, read-ahead 4. The first fragment ends after byte 5,
+        // the last line feed of "abcde\nfghijk", and carries "fghijk". The
+        // second takes only two new bytes to reach the chunk size, then four
+        // of read-ahead: "fghijklm" and "n\nop". It ends after its line feed.
+        assert_eq!(
+            split(b"abcde\nfghijklmn\nopqrstuvwxyz", options(8, 4)),
+            [
+                part(b"abcde\n", 1),
+                part(b"fghijklmn\n", 2),
+                part(b"opqrstuvwxyz", 3),
+            ]
+        );
     }
 
     #[test]
-    fn hard_ceiling_is_exact() {
-        let input = vec![b'a'; DEFAULT_CHUNK_SIZE + MAX_BOUNDARY_READ_AHEAD + 1];
+    fn crlf_and_lone_lf_both_end_a_fragment_after_the_lf() {
+        // The first 12 bytes are "ab\r\ncdef\r\ngh": the fragment ends after
+        // the LF of the second CRLF, so no CRLF is split. A CR alone is not
+        // a line break: "ab\rcdefgh\rij" has no LF and is cut at 12 bytes.
+        assert_eq!(
+            split(b"ab\r\ncdef\r\nghij\r\nkl", options(8, 4)),
+            [part(b"ab\r\ncdef\r\n", 1), part(b"ghij\r\nkl", 3)]
+        );
+        assert_eq!(
+            split(b"ab\ncdef\r\nghij\nkl", options(8, 4)),
+            [part(b"ab\ncdef\r\n", 1), part(b"ghij\nkl", 3)]
+        );
+        assert_eq!(
+            split(b"ab\rcdefgh\rijkl", options(8, 4)),
+            [part(b"ab\rcdefgh\rij", 1), part(b"kl", 1)]
+        );
+    }
+
+    #[test]
+    fn regular_blank_lines_give_full_fragments() {
+        // Each paragraph is "abcdef\n\n", 8 bytes. With chunk size 16 every
+        // fragment is two paragraphs and ends with their blank line.
+        let input = b"abcdef\n\n".repeat(7);
+        let expected = (0..4)
+            .map(|index| {
+                let paragraphs = if index == 3 { 1 } else { 2 };
+                (b"abcdef\n\n".repeat(paragraphs), 1 + 4 * index)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(split(&input, options(16, 8)), expected);
+
+        // With chunk size 12 the blank line comes during the read-ahead, and
+        // the bytes read after it start the next fragment at full size:
+        // 16, 16, 16 and the last 8 bytes.
+        assert_eq!(split(&input, options(12, 8)), expected);
+    }
+
+    #[test]
+    fn a_line_longer_than_a_fragment_is_cut_at_the_limit() {
+        let input = vec![b'a'; 3 * 125_000 + 5];
         let actual = fragments(FileSource::new(io::Cursor::new(input), "input"));
-        assert_eq!(actual[0].content().len(), 125_000);
-        assert_eq!(actual[1].content().len(), 1);
-        assert_eq!(actual[0].start_line(), 1);
-        assert_eq!(actual[1].start_line(), 1);
+        assert_eq!(
+            actual
+                .iter()
+                .map(|fragment| fragment.content().len())
+                .collect::<Vec<_>>(),
+            [125_000, 125_000, 125_000, 5]
+        );
+        assert!(actual.iter().all(|fragment| fragment.start_line() == 1));
     }
 
     #[test]
     fn only_lf_advances_start_line() {
-        let options = FileOptions::new(3).expect("positive");
+        // The first fragment holds "a\r\n" and 25,000 bytes of the next
+        // line. It ends after its only LF, and the long line follows whole.
         let mut input = b"a\r\n".to_vec();
         input.extend(std::iter::repeat_n(b'x', MAX_BOUNDARY_READ_AHEAD));
         input.push(b'c');
-        let actual = fragments(FileSource::with_options(
-            io::Cursor::new(input),
-            "input",
-            options,
-        ));
-        assert_eq!(
-            actual.iter().map(Fragment::start_line).collect::<Vec<_>>(),
-            [1, 2]
-        );
+        let actual = split(&input, FileOptions::new(3).expect("positive"));
+        assert_eq!(actual, [part(b"a\r\n", 1), part(&input[3..], 2)]);
     }
 
     #[test]
     fn mime_check_repeats_until_a_lf_is_seen() {
-        let mut input = vec![b'x'; BUFFERED_READER_CAPACITY + MAX_BOUNDARY_READ_AHEAD];
+        let mut input = vec![b'x'; 4_096 + MAX_BOUNDARY_READ_AHEAD];
         input.extend_from_slice(b"%PDF remainder");
-        let options = FileOptions::new(BUFFERED_READER_CAPACITY).expect("positive");
+        let options = FileOptions::new(4_096).expect("positive");
         let actual = fragments(FileSource::with_options(
             io::Cursor::new(input),
             "input",
             options,
         ));
         assert_eq!(actual.len(), 1);
-        assert_eq!(
-            actual[0].content().len(),
-            BUFFERED_READER_CAPACITY + MAX_BOUNDARY_READ_AHEAD
-        );
+        assert_eq!(actual[0].content().len(), 4_096 + MAX_BOUNDARY_READ_AHEAD);
     }
 
     #[test]
-    fn buffered_reader_preserves_overreported_count_as_a_limit_issue() {
-        let options = FileOptions::new(1)
-            .expect("positive")
-            .max_boundary_read_ahead(0);
+    fn an_overreported_count_is_a_limit_issue() {
         let mut source =
-            FileSource::from_source_reader(Box::new(OverreportingReader), "input", options);
+            FileSource::from_source_reader(Box::new(OverreportingReader), "input", options(1, 0));
         let mut issues = Vec::new();
         source
             .visit(&CancellationToken::new(), &mut |event| {
@@ -1083,39 +1128,22 @@ mod tests {
         assert_eq!(issues[0].kind(), SourceIssueKind::Limit);
     }
 
-    #[test]
-    fn buffered_data_plus_error_can_emit_sixteen_events() {
-        let options = FileOptions::new(1)
-            .expect("positive")
-            .max_boundary_read_ahead(0);
-        let mut source = FileSource::from_source_reader(
-            Box::new(BurstThenError { emitted: false }),
-            "input",
-            options,
-        );
-        let mut events = 0_usize;
-        source
-            .visit(&CancellationToken::new(), &mut |_| {
-                events += 1;
-                Ok(SourceControl::Continue)
-            })
-            .expect("buffered burst is observable");
-        assert_eq!(events, 16);
+    /// What ended the input of a [`ScriptedReader`].
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    enum End {
+        Eof,
+        Error(String),
+        /// A read without bytes that was not the end of the input.
+        NoBytes,
+        Overreport,
     }
 
-    #[test]
-    fn single_line_chunking_follows_the_short_read_formula() {
-        // The nominal read takes 100,000 bytes and read-ahead takes 25,000 from
-        // 4,096-byte refills, which leaves 28,672 - 25,000 = 3,672 buffered
-        // bytes. Each later read returns only that leftover, then appends
-        // 25,000 more, so later fragments are 28,672 bytes.
-        let input = vec![b'a'; 125_000 + 3 * 28_672 + 5];
-        let actual = fragments(FileSource::new(io::Cursor::new(input), "input"));
-        let lengths = actual
-            .iter()
-            .map(|fragment| fragment.content().len())
-            .collect::<Vec<_>>();
-        assert_eq!(lengths, [125_000, 28_672, 28_672, 28_672, 5]);
+    /// What a [`ScriptedReader`] did: the bytes it delivered before the read
+    /// that ended the input, and that end.
+    #[derive(Debug, Default)]
+    struct Delivery {
+        end: Option<(usize, End)>,
+        calls_after_end: usize,
     }
 
     /// Reader whose calls, statuses and cancellation are fully scripted.
@@ -1126,6 +1154,7 @@ mod tests {
         call: usize,
         cancel_on_call: Option<usize>,
         token: CancellationToken,
+        delivery: Arc<Mutex<Delivery>>,
     }
 
     #[derive(Clone, Copy, Eq, PartialEq)]
@@ -1135,10 +1164,19 @@ mod tests {
         Overreport,
     }
 
+    impl ScriptedReader {
+        fn end(&self, end: End) {
+            self.delivery.lock().unwrap().end = Some((self.position, end));
+        }
+    }
+
     impl SourceReader for ScriptedReader {
         fn read_source(&mut self, buffer: &mut [u8]) -> ReadOutcome {
             let call = self.call;
             self.call += 1;
+            if self.delivery.lock().unwrap().end.is_some() {
+                self.delivery.lock().unwrap().calls_after_end += 1;
+            }
             if self.cancel_on_call == Some(call) {
                 self.token.cancel();
             }
@@ -1148,6 +1186,7 @@ mod tests {
                 .copied()
                 .unwrap_or((buffer.len(), ScriptedStatus::Normal));
             if status == ScriptedStatus::Overreport {
+                self.end(End::Overreport);
                 return ReadOutcome::new(buffer.len() + 1, ReadStatus::Continue);
             }
             let count = requested
@@ -1156,13 +1195,19 @@ mod tests {
             buffer[..count].copy_from_slice(&self.data[self.position..self.position + count]);
             self.position += count;
             let status = if status == ScriptedStatus::Error {
+                let message = format!("injected failure at call {call}");
+                self.end(End::Error(message.clone()));
                 ReadStatus::Error {
                     kind: io::ErrorKind::InvalidData,
-                    message: format!("injected failure at call {call}"),
+                    message,
                 }
             } else if self.position == self.data.len() {
+                self.end(End::Eof);
                 ReadStatus::Eof
             } else {
+                if count == 0 {
+                    self.end(End::NoBytes);
+                }
                 ReadStatus::Continue
             };
             ReadOutcome::new(count, status)
@@ -1205,11 +1250,12 @@ mod tests {
         (events, result)
     }
 
-    fn scripted(
+    fn scripted_with(
         data: &[u8],
         plan: Vec<(usize, ScriptedStatus)>,
         cancel_on_call: Option<usize>,
         token: &CancellationToken,
+        delivery: &Arc<Mutex<Delivery>>,
     ) -> Box<dyn SourceReader> {
         Box::new(ScriptedReader {
             data: data.to_vec(),
@@ -1218,7 +1264,17 @@ mod tests {
             call: 0,
             cancel_on_call,
             token: token.clone(),
+            delivery: Arc::clone(delivery),
         })
+    }
+
+    fn scripted(
+        data: &[u8],
+        plan: Vec<(usize, ScriptedStatus)>,
+        cancel_on_call: Option<usize>,
+        token: &CancellationToken,
+    ) -> Box<dyn SourceReader> {
+        scripted_with(data, plan, cancel_on_call, token, &Arc::default())
     }
 
     fn fragment_bytes(content: &[u8], start_line: usize) -> Recorded {
@@ -1230,62 +1286,61 @@ mod tests {
     }
 
     #[test]
-    fn cancellation_during_a_refill_is_seen_after_its_first_byte() {
-        // The refilled slice contains a boundary, but cancellation requested
-        // by the refill must win as soon as its first byte is appended.
-        let token = CancellationToken::new();
-        let plan = vec![(3, ScriptedStatus::Normal), (1_000, ScriptedStatus::Normal)];
-        let mut source = FileSource::from_source_reader(
-            scripted(b"abcd\n\nrest", plan, Some(1), &token),
-            "input",
-            FileOptions::new(3).unwrap(),
-        );
-        let (events, result) = visit_recording(&mut source, &token);
-        assert_eq!(events, []);
-        assert_eq!(result, Err(SourceError::Cancelled));
+    fn a_read_that_completes_a_fragment_emits_it_before_cancellation_is_seen() {
+        // Cancellation is checked before each read and before each fragment.
+        // The second read requests cancellation and returns the blank line
+        // that ends the fragment, so the fragment is emitted first.
+        for (data, first) in [
+            (b"abcd\n\nrest".as_slice(), b"abcd\n\n".as_slice()),
+            (b"ab\n\nrest".as_slice(), b"ab\n\n".as_slice()),
+        ] {
+            let token = CancellationToken::new();
+            let plan = vec![(3, ScriptedStatus::Normal), (1_000, ScriptedStatus::Normal)];
+            let mut source = FileSource::from_source_reader(
+                scripted(data, plan, Some(1), &token),
+                "input",
+                FileOptions::new(3).unwrap(),
+            );
+            let (events, result) = visit_recording(&mut source, &token);
+            assert_eq!(events, [fragment_bytes(first, 1)]);
+            assert_eq!(result, Err(SourceError::Cancelled));
+        }
     }
 
     #[test]
-    fn a_refill_whose_first_byte_ends_the_boundary_still_emits_before_cancelling() {
-        let token = CancellationToken::new();
-        let plan = vec![(3, ScriptedStatus::Normal), (1_000, ScriptedStatus::Normal)];
-        let mut source = FileSource::from_source_reader(
-            scripted(b"ab\n\nrest", plan, Some(1), &token),
-            "input",
-            FileOptions::new(3).unwrap(),
-        );
-        let (events, result) = visit_recording(&mut source, &token);
-        assert_eq!(events, [fragment_bytes(b"ab\n\n", 1)]);
-        assert_eq!(result, Err(SourceError::Cancelled));
+    fn cancellation_before_a_needed_read_emits_no_fragment() {
+        // The first read requests cancellation. Its bytes do not end a
+        // fragment, and the next read is not made.
+        for (chunk_size, first_read) in [(3, 3), (5, 3)] {
+            let token = CancellationToken::new();
+            let plan = vec![(first_read, ScriptedStatus::Normal)];
+            let delivery = Arc::default();
+            let mut source = FileSource::from_source_reader(
+                scripted_with(b"abcdefgh", plan, Some(0), &token, &delivery),
+                "input",
+                FileOptions::new(chunk_size).unwrap(),
+            );
+            let (events, result) = visit_recording(&mut source, &token);
+            assert_eq!(events, []);
+            assert_eq!(result, Err(SourceError::Cancelled));
+            assert_eq!(delivery.lock().unwrap().end, None);
+        }
     }
 
     #[test]
-    fn cancellation_before_read_ahead_discards_the_nominal_chunk() {
-        let token = CancellationToken::new();
-        let plan = vec![(3, ScriptedStatus::Normal)];
-        let mut source = FileSource::from_source_reader(
-            scripted(b"abcdefgh", plan, Some(0), &token),
-            "input",
-            FileOptions::new(3).unwrap(),
-        );
-        let (events, result) = visit_recording(&mut source, &token);
-        assert_eq!(events, []);
-        assert_eq!(result, Err(SourceError::Cancelled));
-    }
-
-    #[test]
-    fn boundary_search_stops_at_the_exact_byte_inside_a_buffered_slice() {
+    fn boundary_search_stops_at_the_exact_byte_inside_one_read() {
         // Only the whitespace-separated second newline ends the read-ahead,
         // and a newline before the nominal end does not count toward it.
+        // The bytes read after it are the next fragment.
         let input = b"ab\ncd \t\r\n \nrest";
-        let options = FileOptions::new(4).unwrap();
-        let actual = fragments(FileSource::with_options(input.as_slice(), "input", options));
-        assert_eq!(actual[0].content().as_bytes(), b"ab\ncd \t\r\n \n");
-        assert_eq!(actual[1].content().as_bytes(), b"rest");
+        assert_eq!(
+            split(input, FileOptions::new(4).unwrap()),
+            [part(b"ab\ncd \t\r\n \n", 1), part(b"rest", 4)]
+        );
     }
 
     #[test]
-    fn data_plus_error_during_read_ahead_is_a_boundary_issue_after_the_buffered_bytes() {
+    fn data_plus_error_during_read_ahead_is_a_boundary_issue_after_its_bytes() {
         let token = CancellationToken::new();
         let plan = vec![(3, ScriptedStatus::Normal), (2, ScriptedStatus::Error)];
         let mut source = FileSource::from_source_reader(
@@ -1310,87 +1365,258 @@ mod tests {
     }
 
     #[test]
-    fn one_nominal_buffer_serves_successive_files_without_stale_bytes() {
-        let options = FileOptions::new(8).unwrap();
-        let mut nominal = Vec::new();
+    fn an_error_applies_after_the_bytes_read_before_it() {
+        let token = CancellationToken::new();
+        let events = |data: &[u8], plan: Vec<(usize, ScriptedStatus)>, options: FileOptions| {
+            let mut source = FileSource::from_source_reader(
+                scripted(data, plan, None, &token),
+                "input",
+                options,
+            );
+            let (events, result) = visit_recording(&mut source, &token);
+            assert_eq!(result, Ok(SourceControl::Continue));
+            events
+        };
+        let failure = |content: &[u8], start_line, stage, kind| Recorded::Fragment {
+            content: content.to_vec(),
+            start_line,
+            issue: Some((stage, kind, "injected failure at call 1".to_owned())),
+        };
+
+        // The first read fills the chunk with "abc". The second, a read-ahead
+        // with room for 8 bytes, returns "\n\nde" with an error. Its blank
+        // line ends the first fragment, which is emitted without an issue.
+        // The next fragment holds "de" and needs more bytes, so the error
+        // fails it: the issue comes with an empty fragment at line 0.
+        let plan = vec![(3, ScriptedStatus::Normal), (4, ScriptedStatus::Error)];
+        assert_eq!(
+            events(b"abc\n\ndefgh", plan, options(3, 8)),
+            [
+                fragment_bytes(b"abc\n\n", 1),
+                failure(
+                    b"",
+                    0,
+                    SourceStage::BoundaryRead,
+                    SourceIssueKind::BoundaryRead
+                ),
+            ]
+        );
+
+        // Bytes that end with a blank line need no more bytes. They are
+        // emitted with the read issue.
+        let plan = vec![(4, ScriptedStatus::Normal), (5, ScriptedStatus::Error)];
+        assert_eq!(
+            events(b"abcd\n\ne\n\nfgh", plan, options(4, 8)),
+            [
+                fragment_bytes(b"abcd\n\n", 1),
+                failure(b"e\n\n", 3, SourceStage::Read, SourceIssueKind::Read),
+            ]
+        );
+
+        // An error at the start of a fragment is a read issue with the
+        // empty fragment.
+        let plan = vec![(5, ScriptedStatus::Normal), (0, ScriptedStatus::Error)];
+        assert_eq!(
+            events(b"abc\n\ndefgh", plan, options(5, 8)),
+            [
+                fragment_bytes(b"abc\n\n", 1),
+                failure(b"", 0, SourceStage::Read, SourceIssueKind::Read),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_read_without_bytes_ends_the_visit() {
+        let token = CancellationToken::new();
+        let events = |data: &[u8], first_read: usize, options: FileOptions| {
+            let plan = vec![
+                (first_read, ScriptedStatus::Normal),
+                (0, ScriptedStatus::Normal),
+            ];
+            let mut source = FileSource::from_source_reader(
+                scripted(data, plan, None, &token),
+                "input",
+                options,
+            );
+            let (events, result) = visit_recording(&mut source, &token);
+            assert_eq!(result, Ok(SourceControl::Continue));
+            events
+        };
+        let no_progress = || Recorded::Fragment {
+            content: Vec::new(),
+            start_line: 0,
+            issue: Some((
+                SourceStage::BoundaryRead,
+                SourceIssueKind::BoundaryRead,
+                "reader made no progress during boundary read".to_owned(),
+            )),
+        };
+
+        // At the start of a fragment the visit ends without an event.
+        assert_eq!(events(b"abcdefgh", 0, options(5, 8)), []);
+        // A fragment that still needs bytes fails, before a full chunk and
+        // during the read-ahead.
+        assert_eq!(events(b"abcdefgh", 2, options(5, 8)), [no_progress()]);
+        assert_eq!(events(b"abcdefgh", 2, options(2, 8)), [no_progress()]);
+        // Bytes that end with a blank line need no more bytes.
+        assert_eq!(
+            events(b"a\n\nbcdef", 3, options(5, 8)),
+            [fragment_bytes(b"a\n\n", 1)]
+        );
+    }
+
+    #[test]
+    fn a_second_visit_starts_with_the_bytes_that_a_stop_left_unread() {
+        // The first fragment ends after its blank line. The read-ahead also
+        // read "rest of the input", which the stopped visit did not emit.
+        let input = b"abc\n\nrest of the input";
+        let mut source = FileSource::with_options(input.as_slice(), "input", options(4, 32));
         let mut contents = Vec::new();
-        let mut retained = None;
-        for input in [b"first file body".as_slice(), b"b".as_slice()] {
+        let control = source
+            .visit(&CancellationToken::new(), &mut |event| {
+                if let SourceEvent::Fragment { fragment, .. } = event {
+                    contents.push(fragment.content().as_bytes().to_vec());
+                }
+                Ok(SourceControl::Stop)
+            })
+            .unwrap();
+        assert_eq!(control, SourceControl::Stop);
+        assert_eq!(contents, [b"abc\n\n".to_vec()]);
+        let control = source
+            .visit(&CancellationToken::new(), &mut |event| {
+                if let SourceEvent::Fragment { fragment, .. } = event {
+                    contents.push(fragment.content().as_bytes().to_vec());
+                }
+                Ok(SourceControl::Continue)
+            })
+            .unwrap();
+        assert_eq!(control, SourceControl::Continue);
+        assert_eq!(contents.concat(), input);
+        assert_eq!(contents.len(), 2);
+    }
+
+    #[test]
+    fn one_read_buffer_serves_successive_files_without_stale_bytes() {
+        let options = FileOptions::new(8).unwrap();
+        let mut buffer = Vec::new();
+        let visit = |input: &'static [u8], options: FileOptions, buffer: &mut Vec<u8>| {
+            let mut contents = Vec::new();
             FileSource::with_options(input, "input", options)
-                .visit_with_buffer(&mut nominal, &CancellationToken::new(), &mut |event| {
+                .visit_with_buffer(buffer, &CancellationToken::new(), &mut |event| {
                     if let SourceEvent::Fragment { fragment, .. } = event {
                         contents.push(fragment.content().as_bytes().to_vec());
                     }
                     Ok(SourceControl::Continue)
                 })
                 .unwrap();
-            let pointer = nominal.as_ptr();
-            assert_eq!(*retained.get_or_insert(pointer), pointer);
-            assert_eq!(nominal.len(), 8);
-        }
-        assert_eq!(contents.last().unwrap().as_slice(), b"b");
+            contents
+        };
 
+        // Files within the chunk size keep a buffer of the chunk size.
+        assert_eq!(visit(b"small", options, &mut buffer), [b"small".to_vec()]);
+        assert_eq!(buffer.len(), 8);
+        let pointer = buffer.as_ptr();
+        assert_eq!(visit(b"b", options, &mut buffer), [b"b".to_vec()]);
+        assert_eq!((buffer.as_ptr(), buffer.len()), (pointer, 8));
+
+        // The first fragment that reads ahead grows the buffer once, to the
+        // chunk size plus the read-ahead. Later files keep it.
+        assert_eq!(
+            visit(b"first file body", options, &mut buffer),
+            [b"first file body".to_vec()]
+        );
+        assert_eq!(buffer.len(), 8 + MAX_BOUNDARY_READ_AHEAD);
+        let pointer = buffer.as_ptr();
+        assert_eq!(visit(b"b", options, &mut buffer), [b"b".to_vec()]);
+        assert_eq!(
+            visit(b"second file body", options, &mut buffer),
+            [b"second file body".to_vec()]
+        );
+        assert_eq!(
+            (buffer.as_ptr(), buffer.len()),
+            (pointer, 8 + MAX_BOUNDARY_READ_AHEAD)
+        );
+
+        // Other options replace it.
         let larger = FileOptions::new(16).unwrap();
-        FileSource::with_options(b"c".as_slice(), "input", larger)
-            .visit_with_buffer(&mut nominal, &CancellationToken::new(), &mut |_| {
-                Ok(SourceControl::Continue)
-            })
-            .unwrap();
-        assert_eq!(nominal.len(), 16);
+        assert_eq!(visit(b"c", larger, &mut buffer), [b"c".to_vec()]);
+        assert_eq!(buffer.len(), 16);
     }
 
     #[test]
-    fn boundary_read_matches_the_retained_byte_at_a_time_reader() {
+    fn fragments_do_not_depend_on_read_sizes() {
+        // Lines of 1 to 40 bytes, with a blank line after every seventh.
+        let mut input = Vec::new();
+        for line in 0..400_usize {
+            let letter = b"abcdefghijklmnopqrstuvwxyz"[line % 26];
+            input.extend(std::iter::repeat_n(letter, line * 7 % 40));
+            input.push(b'\n');
+            if line % 7 == 6 {
+                input.push(b'\n');
+            }
+        }
+        let token = CancellationToken::new();
+        for options in [options(64, 16), options(100, 300), options(1_000, 0)] {
+            let whole = model::fragments(&input, &End::Eof, options);
+            assert!(whole.len() > 3);
+            for read_size in [1, 2, 7, 63, 64, 65, 1_000, usize::MAX] {
+                let plan = vec![(read_size, ScriptedStatus::Normal); input.len() + 1];
+                let mut source = FileSource::from_source_reader(
+                    scripted(&input, plan, None, &token),
+                    "input",
+                    options,
+                );
+                let (events, result) = visit_recording(&mut source, &token);
+                assert_eq!(events, whole, "read size {read_size}");
+                assert_eq!(result, Ok(SourceControl::Continue));
+            }
+        }
+    }
+
+    #[test]
+    fn scripted_reads_match_the_whole_input_model() {
         for seed in 0..4_000_u64 {
-            let scenario = reference::Scenario::generate(seed);
+            let scenario = model::Scenario::generate(seed);
             let token = CancellationToken::new();
+            let delivery = Arc::default();
             let mut source = FileSource::from_source_reader(
-                scripted(
+                scripted_with(
                     &scenario.data,
                     scenario.plan.clone(),
-                    scenario.cancel_on_call,
+                    None,
                     &token,
+                    &delivery,
                 ),
                 "input",
                 scenario.options,
             );
             let (events, result) = visit_recording(&mut source, &token);
+            assert_eq!(result, Ok(SourceControl::Continue), "seed {seed}");
 
-            let reference_token = CancellationToken::new();
-            let (expected_events, expected_result) = reference::visit(
-                scripted(
-                    &scenario.data,
-                    scenario.plan.clone(),
-                    scenario.cancel_on_call,
-                    &reference_token,
-                ),
-                scenario.options,
-                &reference_token,
-            );
-            assert_eq!(events, expected_events, "seed {seed}");
-            assert_eq!(result, expected_result, "seed {seed}");
+            // The events depend only on the bytes that the reader delivered
+            // and on what ended them, not on the size of each read.
+            let delivery = delivery.lock().unwrap();
+            assert_eq!(delivery.calls_after_end, 0, "seed {seed}");
+            let expected = match &delivery.end {
+                Some((delivered, end)) => {
+                    model::fragments(&scenario.data[..*delivered], end, scenario.options)
+                }
+                // Only a file that is skipped as binary stops before its end.
+                None => Vec::new(),
+            };
+            assert_eq!(events, expected, "seed {seed}");
         }
     }
 
-    /// A byte-at-a-time reference reader and boundary search that the tests
-    /// compare with, for fragment boundaries, statuses and cancellation.
-    mod reference {
-        use std::collections::VecDeque;
-
-        use super::{Recorded, ScriptedStatus, issue_parts};
-        use crate::file::{
-            BUFFERED_READER_CAPACITY, ReadOutcome, ReadStatus, SourceReader, count_lf,
-            is_boundary_whitespace, suffix_is_safe,
-        };
-        use crate::{
-            Cancellation, FileOptions, SourceControl, SourceError, SourceIssue, SourceIssueKind,
-            SourceStage, mime,
-        };
+    /// The fragment rules as a function of a whole input, for the tests to
+    /// compare with. It reads nothing and keeps no buffer.
+    mod model {
+        use super::{End, Recorded, ScriptedStatus};
+        use crate::{FileOptions, SourceIssueKind, SourceStage, mime};
 
         pub(super) struct Scenario {
             pub(super) data: Vec<u8>,
             pub(super) plan: Vec<(usize, ScriptedStatus)>,
-            pub(super) cancel_on_call: Option<usize>,
             pub(super) options: FileOptions,
         }
 
@@ -1423,13 +1649,17 @@ mod tests {
                     b"\n\n \n".as_slice(),
                     b"abcdefgh".as_slice(),
                     b"a\nb\r\n c\t\n".as_slice(),
+                    b"abcdefghijklmnopqrstuvwxyz0123456789 \n".as_slice(),
                 ]);
                 let data = (0..length).map(|_| random.pick(alphabet)).collect();
-                let plan = (0..16)
+                let steps = random.pick(&[0, 4, 16, 64]);
+                let plan = (0..steps)
                     .map(|_| {
                         let requested =
                             random.pick(&[0, 1, 3, 64, 1_000, 4_095, 4_096, 5_000, 100_000]);
                         let status = random.pick(&[
+                            ScriptedStatus::Normal,
+                            ScriptedStatus::Normal,
                             ScriptedStatus::Normal,
                             ScriptedStatus::Normal,
                             ScriptedStatus::Normal,
@@ -1440,7 +1670,6 @@ mod tests {
                         (requested, status)
                     })
                     .collect();
-                let cancel_on_call = (random.below(4) == 0).then(|| random.below(10));
                 let chunk = random.pick(&[1, 2, 5, 16, 64, 1_024, 4_095, 4_096, 4_097, 5_000]);
                 let ahead = random.pick(&[0, 1, 3, 16, 300, 5_000, 25_000]);
                 let options = FileOptions::new(chunk)
@@ -1449,245 +1678,171 @@ mod tests {
                 Self {
                     data,
                     plan,
-                    cancel_on_call,
                     options,
                 }
             }
         }
 
-        struct Reader {
-            inner: Box<dyn SourceReader>,
-            buffered: VecDeque<u8>,
-            pending: Option<ReadStatus>,
-            overreported: Option<usize>,
+        const fn blank(byte: u8) -> bool {
+            matches!(byte, b' ' | b'\t' | b'\r')
         }
 
-        enum ByteOutcome {
-            Byte(u8),
-            Status(ReadStatus),
-            Overreported,
+        fn line_feeds(bytes: &[u8]) -> usize {
+            bytes.split(|byte| *byte == b'\n').count() - 1
         }
 
-        impl Reader {
-            fn read(&mut self, output: &mut [u8]) -> ReadOutcome {
-                if output.is_empty() {
-                    return ReadOutcome::new(0, ReadStatus::Continue);
-                }
-                if let Some(count) = self.overreported.take() {
-                    return ReadOutcome::new(count, ReadStatus::Continue);
-                }
-                if !self.buffered.is_empty() {
-                    let count = self.drain(output);
-                    return ReadOutcome::new(count, ReadStatus::Continue);
-                }
-                if let Some(status) = self.pending.take() {
-                    return ReadOutcome::new(0, status);
-                }
-                if output.len() >= BUFFERED_READER_CAPACITY {
-                    return self.inner.read_source(output);
-                }
-                self.fill();
-                if let Some(count) = self.overreported.take() {
-                    return ReadOutcome::new(count, ReadStatus::Continue);
-                }
-                if self.buffered.is_empty() {
-                    return ReadOutcome::new(
-                        0,
-                        self.pending.take().unwrap_or(ReadStatus::Continue),
-                    );
-                }
-                let count = self.drain(output);
-                ReadOutcome::new(count, ReadStatus::Continue)
-            }
+        /// Whether `bytes` end with a blank line: their last run of spaces,
+        /// tabs, CR and LF holds two LF.
+        fn ends_with_blank_line(bytes: &[u8]) -> bool {
+            let run = bytes
+                .iter()
+                .rev()
+                .take_while(|byte| blank(**byte) || **byte == b'\n')
+                .copied()
+                .collect::<Vec<_>>();
+            line_feeds(&run) >= 2
+        }
 
-            fn drain(&mut self, output: &mut [u8]) -> usize {
-                let count = self.buffered.len().min(output.len());
-                for slot in &mut output[..count] {
-                    *slot = self.buffered.pop_front().expect("counted byte");
+        /// The length through the first LF at or after `chunk` that follows
+        /// another LF, at or after the last chunk byte, with only spaces,
+        /// tabs and CR between them.
+        fn first_blank_line(window: &[u8], chunk: usize) -> Option<usize> {
+            (chunk..window.len()).find_map(|second| {
+                if window[second] != b'\n' {
+                    return None;
                 }
-                count
-            }
-
-            fn read_byte(&mut self) -> ByteOutcome {
-                if self.overreported.take().is_some() {
-                    return ByteOutcome::Overreported;
-                }
-                if self.buffered.is_empty() {
-                    if let Some(status) = self.pending.take() {
-                        return ByteOutcome::Status(status);
-                    }
-                    self.fill();
-                }
-                if self.overreported.take().is_some() {
-                    return ByteOutcome::Overreported;
-                }
-                if let Some(byte) = self.buffered.pop_front() {
-                    return ByteOutcome::Byte(byte);
-                }
-                ByteOutcome::Status(self.pending.take().unwrap_or(ReadStatus::Continue))
-            }
-
-            fn fill(&mut self) {
-                let mut temporary = [0_u8; BUFFERED_READER_CAPACITY];
-                let outcome = self.inner.read_source(&mut temporary);
-                if outcome.count() > temporary.len() {
-                    self.overreported = Some(outcome.count());
-                    return;
-                }
-                self.buffered.extend(&temporary[..outcome.count()]);
-                if !matches!(outcome.status(), ReadStatus::Continue) {
-                    self.pending = Some(outcome.status().clone());
-                }
-            }
+                let first = window[chunk - 1..second]
+                    .iter()
+                    .rposition(|byte| !blank(*byte))?;
+                (window[chunk - 1 + first] == b'\n').then_some(second + 1)
+            })
         }
 
         fn issue(
+            content: &[u8],
+            start_line: usize,
             stage: SourceStage,
             kind: SourceIssueKind,
-            message: impl Into<String>,
-        ) -> SourceIssue {
-            SourceIssue::new(stage, kind, Some("input".into()), message)
+            message: &str,
+        ) -> Recorded {
+            Recorded::Fragment {
+                content: content.to_vec(),
+                start_line,
+                issue: Some((stage, kind, message.to_owned())),
+            }
         }
 
-        fn read_until_safe_boundary(
-            reader: &mut Reader,
-            nominal_count: usize,
-            bytes: &mut Vec<u8>,
-            maximum: usize,
-            cancellation: &dyn Cancellation,
-        ) -> Result<(), SourceIssue> {
-            if bytes.is_empty() || suffix_is_safe(bytes) {
-                return Ok(());
-            }
-            let mut newline_count = 0_u8;
+        /// The empty fragment and issue of a fragment that could not get
+        /// the bytes it still needed.
+        fn boundary(message: &str) -> Recorded {
+            issue(
+                b"",
+                0,
+                SourceStage::BoundaryRead,
+                SourceIssueKind::BoundaryRead,
+                message,
+            )
+        }
+
+        const OVERREPORT: &str = "reader returned more bytes than the supplied buffer";
+        const NO_PROGRESS: &str = "reader made no progress during boundary read";
+
+        /// The events for an input of `stream` bytes that `end` ended.
+        pub(super) fn fragments(stream: &[u8], end: &End, options: FileOptions) -> Vec<Recorded> {
+            let chunk = options.chunk_size();
+            let limit = chunk + options.max_boundary_read_ahead;
+            let mut events = Vec::new();
+            let mut start = 0;
+            let mut lines = 0;
             loop {
-                let last = bytes[bytes.len() - 1];
-                if last == b'\n' {
-                    newline_count += 1;
-                    if newline_count >= 2 {
-                        break;
-                    }
-                } else if !is_boundary_whitespace(last) {
-                    newline_count = 0;
-                }
-                if bytes.len() - nominal_count >= maximum {
-                    break;
-                }
-                if cancellation.is_cancelled() {
-                    return Err(issue(
-                        SourceStage::BoundaryRead,
-                        SourceIssueKind::Read,
-                        "source cancelled during boundary read",
-                    ));
-                }
-                match reader.read_byte() {
-                    ByteOutcome::Byte(byte) => bytes.push(byte),
-                    ByteOutcome::Status(ReadStatus::Eof) => break,
-                    ByteOutcome::Status(ReadStatus::Error { message, .. }) => {
-                        return Err(issue(
-                            SourceStage::BoundaryRead,
-                            SourceIssueKind::BoundaryRead,
-                            message,
-                        ));
-                    }
-                    ByteOutcome::Status(ReadStatus::Continue) => {
-                        return Err(issue(
-                            SourceStage::BoundaryRead,
-                            SourceIssueKind::BoundaryRead,
-                            "reader made no progress during boundary read",
-                        ));
-                    }
-                    ByteOutcome::Overreported => {
-                        return Err(issue(
+                let rest = &stream[start..];
+                let binary = |bytes: &[u8]| lines == 0 && mime::is_application(bytes);
+                if rest.len() < chunk {
+                    // The input ended before a full chunk.
+                    let complete = ends_with_blank_line(rest);
+                    match end {
+                        End::Overreport if rest.is_empty() => events.push(Recorded::Issue(
                             SourceStage::Limit,
                             SourceIssueKind::Limit,
-                            "reader returned more bytes than the supplied buffer",
-                        ));
+                            OVERREPORT.to_owned(),
+                        )),
+                        End::Overreport => events.push(issue(
+                            b"",
+                            0,
+                            SourceStage::Limit,
+                            SourceIssueKind::Limit,
+                            OVERREPORT,
+                        )),
+                        End::Error(message) if rest.is_empty() => events.push(issue(
+                            b"",
+                            0,
+                            SourceStage::Read,
+                            SourceIssueKind::Read,
+                            message,
+                        )),
+                        _ if rest.is_empty() || binary(rest) => {}
+                        End::Error(message) if complete => events.push(issue(
+                            rest,
+                            lines + 1,
+                            SourceStage::Read,
+                            SourceIssueKind::Read,
+                            message,
+                        )),
+                        End::Eof | End::NoBytes if matches!(end, End::Eof) || complete => {
+                            events.push(Recorded::Fragment {
+                                content: rest.to_vec(),
+                                start_line: lines + 1,
+                                issue: None,
+                            });
+                        }
+                        // A fragment that still needed bytes.
+                        End::Error(message) => events.push(boundary(message)),
+                        End::Eof | End::NoBytes => events.push(boundary(NO_PROGRESS)),
                     }
+                    return events;
                 }
-            }
-            Ok(())
-        }
-
-        pub(super) fn visit(
-            inner: Box<dyn SourceReader>,
-            options: FileOptions,
-            cancellation: &dyn Cancellation,
-        ) -> (Vec<Recorded>, Result<SourceControl, SourceError>) {
-            let mut reader = Reader {
-                inner,
-                buffered: VecDeque::new(),
-                pending: None,
-                overreported: None,
-            };
-            let mut events = Vec::new();
-            let mut nominal = vec![0; options.chunk_size()];
-            let mut total_lines = 0_usize;
-            loop {
-                if cancellation.is_cancelled() {
-                    return (events, Err(SourceError::Cancelled));
+                if binary(&rest[..chunk]) {
+                    return events;
                 }
-                let outcome = reader.read(&mut nominal);
-                if outcome.count() > nominal.len() {
-                    events.push(Recorded::Issue(
-                        SourceStage::Limit,
-                        SourceIssueKind::Limit,
-                        "reader returned more bytes than the supplied buffer".to_owned(),
-                    ));
-                    return (events, Ok(SourceControl::Continue));
-                }
-                if outcome.count() == 0 {
-                    if let ReadStatus::Error { message, .. } = outcome.status() {
-                        events.push(Recorded::Fragment {
-                            content: Vec::new(),
-                            start_line: 0,
-                            issue: Some((
-                                SourceStage::Read,
-                                SourceIssueKind::Read,
-                                message.clone(),
-                            )),
-                        });
-                    }
-                    return (events, Ok(SourceControl::Continue));
-                }
-                let original = &nominal[..outcome.count()];
-                if total_lines == 0 && mime::is_application(original) {
-                    return (events, Ok(SourceControl::Continue));
-                }
-                let mut bytes = original.to_vec();
-                if let Err(failure) = read_until_safe_boundary(
-                    &mut reader,
-                    outcome.count(),
-                    &mut bytes,
-                    options.max_boundary_read_ahead,
-                    cancellation,
-                ) {
-                    if cancellation.is_cancelled() {
-                        return (events, Err(SourceError::Cancelled));
-                    }
-                    events.push(Recorded::Fragment {
-                        content: Vec::new(),
-                        start_line: 0,
-                        issue: Some(issue_parts(&failure)),
+                let window = &rest[..rest.len().min(limit)];
+                let length = if ends_with_blank_line(&window[..chunk]) {
+                    chunk
+                } else if let Some(length) = first_blank_line(window, chunk) {
+                    length
+                } else if window.len() == limit {
+                    // No blank line in a full fragment: end after the last
+                    // LF, or cut a fragment that has none.
+                    window
+                        .iter()
+                        .rposition(|byte| *byte == b'\n')
+                        .map_or(limit, |index| index + 1)
+                } else {
+                    // The input ended during the read-ahead.
+                    events.push(match end {
+                        End::Eof => Recorded::Fragment {
+                            content: rest.to_vec(),
+                            start_line: lines + 1,
+                            issue: None,
+                        },
+                        End::Error(message) => boundary(message),
+                        End::NoBytes => boundary(NO_PROGRESS),
+                        End::Overreport => issue(
+                            b"",
+                            0,
+                            SourceStage::Limit,
+                            SourceIssueKind::Limit,
+                            OVERREPORT,
+                        ),
                     });
-                    return (events, Ok(SourceControl::Continue));
-                }
-                let start_line = total_lines + 1;
-                total_lines += count_lf(&bytes);
-                let read_issue = match outcome.status() {
-                    ReadStatus::Error { message, .. } => {
-                        Some((SourceStage::Read, SourceIssueKind::Read, message.clone()))
-                    }
-                    ReadStatus::Continue | ReadStatus::Eof => None,
+                    return events;
                 };
                 events.push(Recorded::Fragment {
-                    content: bytes,
-                    start_line,
-                    issue: read_issue,
+                    content: rest[..length].to_vec(),
+                    start_line: lines + 1,
+                    issue: None,
                 });
-                if matches!(outcome.status(), ReadStatus::Eof) {
-                    return (events, Ok(SourceControl::Continue));
-                }
+                lines += line_feeds(&rest[..length]);
+                start += length;
             }
         }
     }

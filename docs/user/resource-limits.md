@@ -27,7 +27,7 @@ cover](complete-scanning.md#what-a-complete-scan-does-not-cover).
 | Archive parts kept in memory | 64 MiB, or the member limit if it is lower | Fixed | Fixed | Warning; the member or archive is skipped. See [Archives](#archives). |
 | PPMd model size that a RAR3 member sets | 64 MiB | Fixed | Fixed | Warning; the member and the rest of the RAR archive are skipped. See [Archives](#archives). |
 | File size | No limit | `--max-target-megabytes N` (N times 1,000,000 bytes) | - | Warning; the file is skipped. |
-| Size of one scanned piece of a file | About 100,000 bytes | - | `target_bytes`, which makes each file one piece | Larger files are scanned in several pieces. |
+| Size of one scanned piece of a file | About 100,000 bytes, at most 125,000 | - | `target_bytes`, which makes each file one piece | Larger files are scanned in several pieces. See [Parts of a file](#parts-of-a-file). |
 | Symbolic link hops | 64 | Fixed | Fixed | Warning; the link is skipped. |
 | `git log` or `git diff` output for one commit | 1 GiB and 16,000,000 lines | - | `git_patch_bytes` and `git_patch_lines` | The scan stops with exit code 1. |
 | Git error output kept | 1 MiB, for all `git log` processes of a scan together | - | `git_stderr_bytes` | The scan stops with exit code 1. |
@@ -58,6 +58,38 @@ between releases, so measure them again before you reuse work limits.
 `--timeout` is checked between steps. A single long step, such as one pattern
 search over a large input, finishes before the scan stops. The timeout is not
 a hard deadline.
+
+### Parts of a file
+
+Without `--complete-profile`, Rustleaks reads a file, an archive member or
+standard input in parts and scans each part on its own. A smaller input is
+one part. A part ends by these rules:
+
+- A part takes 100,000 bytes. It ends there when the input ends, or when
+  these bytes end with a blank line.
+- Otherwise the part takes up to 25,000 more bytes and ends after the first
+  blank line in them. A blank line is two line breaks with only spaces and
+  tabs between them.
+- If these bytes hold no blank line, the part ends after its last line
+  break. The rest of that line starts the next part.
+- A part without a line break is one long line. It is cut at 125,000 bytes.
+
+A line break is a line feed, alone or after a carriage return. The parts
+depend only on the bytes of the input. A file, the same bytes on standard
+input and the same bytes in an archive give the same parts, however the
+bytes arrive.
+
+A secret on one line is in one part, unless its line is longer than 125,000
+bytes. These secrets can be missed:
+
+- A secret that takes several lines, such as a private key, when a part ends
+  at one of its line breaks. This can happen when the 25,000 bytes hold no
+  blank line, or when the secret holds a blank line itself.
+- A secret on a line that is longer than 125,000 bytes, when it lies across
+  the place where that line is cut.
+
+A complete scan reads each file as one part and has no such places. See
+[Complete scanning](complete-scanning.md).
 
 ### Git history
 
@@ -123,8 +155,8 @@ thread, but never more than 1,024. With a profile, `queue_capacity` sets
 this number. So memory grows with the thread count:
 
 - At most 2 times N plus 1 pieces are in memory when the queue holds N. A
-  piece of a file is about 100,000 bytes. A piece of Git history is one diff
-  hunk, which can be as large as one changed file.
+  piece of a file is at most 125,000 bytes. A piece of Git history is one
+  diff hunk, which can be as large as one changed file.
 - In a `dir` scan, the threads that read files hold a few more pieces. See
   [Reading files](#reading-files).
 - Each detection thread keeps its own pattern search caches. All threads

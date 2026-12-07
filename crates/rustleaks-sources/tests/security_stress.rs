@@ -270,10 +270,12 @@ fn longer_reader_schedule_is_consumed() {
     let outcome = reader_harness::exercise(&input, Profile::Deep);
     assert!(matches!(outcome.result, Ok(SourceControl::Continue)));
     assert_eq!(outcome.schedule_operations, 8192);
-    // Read buffering admits 15 bytes per instruction even with one-byte
-    // output fragments; count consumed bytes independently from fragments.
-    assert_eq!(outcome.payload_reads, 8192 * 15);
-    assert_eq!(outcome.emitted_bytes, outcome.payload_reads);
+    // The seed sets a chunk size of one byte and no read-ahead, so each
+    // instruction is asked for one byte. Count the consumed bytes
+    // independently from the fragments.
+    assert_eq!(outcome.payload_reads, 8192);
+    assert_eq!(outcome.emitted_bytes, 8192);
+    assert_eq!(outcome.events, 8192);
     println!(
         "{}",
         json!({"kind":"security-stress","case":"reader-long-schedule","status":"pass","input_bytes":input.len(),"smoke_input_bytes":Profile::Smoke.input_limit("reader_schedule").unwrap(),"schedule_operations":outcome.schedule_operations,"payload_reads":outcome.payload_reads,"emitted_bytes":outcome.emitted_bytes,"termination":"complete"})

@@ -2,17 +2,19 @@
 //! whole-file reading in complete-target mode.
 //!
 //! Expected values follow the documented reader rule (docs/user/reports.md and
-//! docs/dev/performance.md): the default reader takes a 100,000-byte part,
-//! then reads ahead through a 4,096-byte buffer until a blank line (two LF
-//! bytes with only spaces, tabs, CR or LF between them) or 25,000 extra bytes.
-//! The next part starts with the bytes left in that buffer, so a file without
-//! a blank line gives parts of 125,000 bytes and then 28,672 bytes. Parts are
-//! scanned on their own. The first line of a part counts columns from 1; later
-//! lines count from the preceding LF, so their columns are one higher.
+//! docs/dev/engine-internals.md). A part takes 100,000 bytes. If they do not
+//! end with a blank line (two LF bytes with only spaces, tabs and CR between
+//! them), the part takes up to 25,000 more bytes and ends after the first
+//! blank line in them. Without a blank line it ends after its last LF, and
+//! the rest of that line starts the next part. A part without any LF is cut
+//! at 125,000 bytes. The parts depend only on the bytes, not on how many bytes
+//! each read returns. Parts are scanned on their own. The first line of a part
+//! counts columns from 1; later lines count from the preceding LF, so their
+//! columns are one higher.
 
 #![forbid(unsafe_code)]
 
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 
 use rustleaks_core::Engine;
 use rustleaks_core::config::ConfigLoader;
@@ -25,17 +27,15 @@ use rustleaks_sources::{
 
 const PART: usize = 100_000;
 const READ_AHEAD: usize = 25_000;
-const BUFFER: usize = 4_096;
-// The read-ahead fills the buffer 7 times for 25,000 bytes and leaves
-// 7 * 4,096 - 25,000 = 3,672 bytes. The next part is those bytes plus a new
-// read-ahead of 25,000 bytes.
-const LEFTOVER: usize = 7 * BUFFER - READ_AHEAD;
-const LATER_PART: usize = LEFTOVER + READ_AHEAD;
+const LIMIT: usize = PART + READ_AHEAD;
 
 fn engine() -> Engine {
     Engine::builder(
         ConfigLoader::new()
-            .load_toml("[[rules]]\nid = 'planted'\nregex = '''PLANTED_[A-Z0-9]{20}'''\n")
+            .load_toml(
+                "[[rules]]\nid = 'planted'\nregex = '''PLANTED_[A-Z0-9]{20}'''\n\
+                 [[rules]]\nid = 'block'\nregex = '''BLOCK_[A-Z0-9]{10}\\nBLOCK_[A-Z0-9]{10}'''\n",
+            )
             .unwrap(),
     )
     .build()
@@ -44,6 +44,12 @@ fn engine() -> Engine {
 
 fn secret() -> Vec<u8> {
     b"PLANTED_Q7M2Z9V4L1C8R5S0N6B3".to_vec()
+}
+
+/// A secret of two lines: 16 bytes, an LF, and 16 bytes.
+fn block() -> Vec<u8> {
+    let line = format!("BLOCK_{}", "Q7M2Z9V4L1");
+    format!("{line}\n{line}").into_bytes()
 }
 
 /// A file of `length` bytes with an LF at every index in `newlines`, the
@@ -62,26 +68,45 @@ fn file(length: usize, newlines: impl IntoIterator<Item = usize>, at: usize) -> 
     bytes
 }
 
-fn part_lengths(bytes: &[u8], options: FileOptions) -> Vec<usize> {
-    let mut source = FileSource::with_options(Cursor::new(bytes.to_vec()), "parts.txt", options);
-    let mut lengths = Vec::new();
+/// The byte offset, length and start line of each part.
+fn parts_of(mut source: FileSource) -> Vec<(usize, usize, usize)> {
+    let mut parts = Vec::new();
+    let mut offset = 0;
     source
         .visit(&CancellationToken::new(), &mut |event| {
             match event {
                 SourceEvent::Fragment {
                     fragment,
                     issue: None,
-                } => lengths.push(fragment.content().as_bytes().len()),
+                } => {
+                    let length = fragment.content().as_bytes().len();
+                    parts.push((offset, length, fragment.start_line()));
+                    offset += length;
+                }
                 _ => panic!("unexpected source event"),
             }
             Ok(SourceControl::Continue)
         })
         .unwrap();
-    lengths
+    parts
 }
 
-fn scan(bytes: &[u8], options: FileOptions) -> Vec<Finding> {
-    let mut source = FileSource::with_options(Cursor::new(bytes.to_vec()), "parts.txt", options);
+fn parts(bytes: &[u8], options: FileOptions) -> Vec<(usize, usize, usize)> {
+    parts_of(FileSource::with_options(
+        Cursor::new(bytes.to_vec()),
+        "parts.txt",
+        options,
+    ))
+}
+
+fn part_lengths(bytes: &[u8], options: FileOptions) -> Vec<usize> {
+    parts(bytes, options)
+        .into_iter()
+        .map(|(_, length, _)| length)
+        .collect()
+}
+
+fn scan_source(mut source: FileSource) -> Vec<Finding> {
     let outcome = SourceRunner::new(1, 1).unwrap().run(
         &mut source,
         &engine(),
@@ -92,6 +117,45 @@ fn scan(bytes: &[u8], options: FileOptions) -> Vec<Finding> {
     assert_eq!(outcome.termination(), &SourceTermination::Completed);
     assert!(outcome.issues().is_empty());
     outcome.findings().to_vec()
+}
+
+fn scan(bytes: &[u8], options: FileOptions) -> Vec<Finding> {
+    scan_source(FileSource::with_options(
+        Cursor::new(bytes.to_vec()),
+        "parts.txt",
+        options,
+    ))
+}
+
+/// A reader that returns at most `size` bytes for each read, as a pipe that
+/// is written in small pieces does.
+struct ShortReads {
+    bytes: Vec<u8>,
+    position: usize,
+    size: usize,
+}
+
+impl Read for ShortReads {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let count = self
+            .size
+            .min(buffer.len())
+            .min(self.bytes.len() - self.position);
+        buffer[..count].copy_from_slice(&self.bytes[self.position..self.position + count]);
+        self.position += count;
+        Ok(count)
+    }
+}
+
+fn short_reads(bytes: &[u8], size: usize) -> FileSource {
+    FileSource::new(
+        ShortReads {
+            bytes: bytes.to_vec(),
+            position: 0,
+            size,
+        },
+        "parts.txt",
+    )
 }
 
 fn count_lf(bytes: &[u8]) -> usize {
@@ -143,35 +207,136 @@ fn a_blank_line_inside_the_read_ahead_keeps_a_straddling_secret_in_the_first_par
 }
 
 #[test]
-fn a_secret_across_the_read_ahead_limit_is_missed_by_parts_and_found_whole() {
-    // Single LF bytes are not part boundaries, so the read-ahead stops at its
-    // limit and the first part ends at byte 125,000, inside the secret.
+fn a_one_line_secret_across_the_part_limit_is_found_in_the_next_part() {
+    // Lines of 1,000 bytes with an LF at 499, 1,499 and so on, and no blank
+    // line. The secret crosses byte 125,000, where the first part reaches its
+    // limit. The last LF before that is byte 124,499, so the first part is
+    // 124,500 bytes and the line with the secret starts the second part. The
+    // input ends before the second part is full.
     let length = 200_000;
-    let at = PART + READ_AHEAD - 10;
-    let newlines = (499..length).step_by(1_000);
-    let bytes = file(length, newlines, at);
+    let at = LIMIT - 10;
+    let bytes = file(length, (499..length).step_by(1_000), at);
     assert_eq!(
-        part_lengths(&bytes, FileOptions::default())[..2],
-        [PART + READ_AHEAD, LATER_PART]
+        parts(&bytes, FileOptions::default()),
+        [(0, 124_500, 1), (124_500, 75_500, 126)]
     );
-    assert!(scan(&bytes, FileOptions::default()).is_empty());
+
+    let found = scan(&bytes, FileOptions::default());
+    // Line 126 is the first line of its part, so columns are positions:
+    // the secret starts 490 bytes into the line.
+    let expected = Location::new(126, 126, 491, 518).unwrap();
+    assert_eq!(location(&bytes, 124_500, 126, at), expected);
+    assert_one(&found, expected);
+    // Byte ranges count from the start of the part.
+    assert_eq!(
+        found[0].secret_range().exact().unwrap().as_range(),
+        490..518
+    );
+    assert_eq!(found[0].match_range().exact().unwrap().as_range(), 490..518);
+
+    // The whole file gives the same line. Line 126 is a later line there, so
+    // its columns are one higher.
     assert_eq!(part_lengths(&bytes, complete(&bytes)), [length]);
-    assert_one(&scan(&bytes, complete(&bytes)), location(&bytes, 0, 1, at));
+    assert_one(
+        &scan(&bytes, complete(&bytes)),
+        Location::new(126, 126, 492, 519).unwrap(),
+    );
 }
 
 #[test]
-fn later_parts_of_a_file_without_line_breaks_follow_the_short_read_rule() {
-    let length = 250_000;
-    let first = PART + READ_AHEAD;
-    let second = first + LATER_PART;
-    let third = second + LATER_PART;
+fn parts_without_blank_lines_end_at_line_breaks_and_carry_the_tail() {
+    // Lines of 997 bytes. A part holds 125 whole lines, 124,625 bytes: the
+    // next line would end after 125,622 bytes, past the limit. The 375 bytes
+    // read after the last LF start the next part and count toward its size,
+    // so every part starts at a line start and has the same length.
+    let length = 400_000;
+    let bytes = file(length, (996..length).step_by(997), 0);
+    let expected = [
+        (0, 124_625, 1),
+        (124_625, 124_625, 126),
+        (249_250, 124_625, 251),
+        (373_875, 26_125, 376),
+    ];
+    assert_eq!(parts(&bytes, FileOptions::default()), expected);
+    for (offset, length, _) in &expected[..3] {
+        assert_eq!(bytes[offset + length - 1], b'\n');
+    }
+
+    // A secret at the start, in the middle and at the end of the first line
+    // of each later part, and one that ends each earlier part.
+    for (offset, _, line) in &expected[1..] {
+        for (at, line) in [
+            (*offset, *line),
+            (offset + 400, *line),
+            (offset + 996 - secret().len(), *line),
+            (offset - 1 - secret().len(), line - 1),
+        ] {
+            let bytes = file(length, (996..length).step_by(997), at);
+            assert_eq!(parts(&bytes, FileOptions::default()), expected);
+            let found = scan(&bytes, FileOptions::default());
+            assert_eq!(found.len(), 1, "{at}");
+            assert_eq!(found[0].location().start_line(), line, "{at}");
+            let whole = scan(&bytes, complete(&bytes));
+            assert_eq!(whole.len(), 1, "{at}");
+            assert_eq!(whole[0].location().start_line(), line, "{at}");
+        }
+    }
+}
+
+#[test]
+fn crlf_and_lf_lines_are_not_split_at_a_part_end() {
+    // Lines of 96 bytes. The last LF in the first 125,000 bytes is byte
+    // 124,991, so the first part is 124,992 bytes. The secret starts the next
+    // line. With CRLF line breaks the part ends after the LF of a CRLF.
+    let length = 200_000;
+    let at = 124_992;
+    for crlf in [false, true] {
+        let mut bytes = file(length, (95..length).step_by(96), at);
+        if crlf {
+            for index in (94..length).step_by(96) {
+                bytes[index] = b'\r';
+            }
+        }
+        let parts = parts(&bytes, FileOptions::default());
+        assert_eq!(parts, [(0, 124_992, 1), (124_992, 75_008, 1_303)]);
+        if crlf {
+            assert_eq!(&bytes[124_990..124_992], b"\r\n");
+        }
+        // The secret opens the second part: column 1 there, and column 2 in
+        // the whole file, where the preceding byte is the LF.
+        assert_one(
+            &scan(&bytes, FileOptions::default()),
+            Location::new(1_303, 1_303, 1, 28).unwrap(),
+        );
+        assert_one(
+            &scan(&bytes, complete(&bytes)),
+            Location::new(1_303, 1_303, 2, 29).unwrap(),
+        );
+    }
+
+    // A CR alone is not a line break. A file with only CR bytes between its
+    // lines is one line, and is cut at the limit.
+    let mut bytes = vec![b'.'; length];
+    for index in (95..length).step_by(96) {
+        bytes[index] = b'\r';
+    }
+    assert_eq!(
+        parts(&bytes, FileOptions::default()),
+        [(0, LIMIT, 1), (LIMIT, 75_000, 1)]
+    );
+}
+
+#[test]
+fn a_line_longer_than_a_part_is_cut_at_the_part_limit() {
+    // One line of 300,000 bytes: parts of 125,000 bytes, cut inside the line.
+    let length = 300_000;
     let bytes = vec![b'.'; length];
     assert_eq!(
-        part_lengths(&bytes, FileOptions::default())[..4],
-        [first, LATER_PART, LATER_PART, LATER_PART]
+        parts(&bytes, FileOptions::default()),
+        [(0, LIMIT, 1), (LIMIT, LIMIT, 1), (2 * LIMIT, 50_000, 1)]
     );
-    for boundary in [first, second, third] {
-        // Across the boundary: missed by parts, found whole.
+    for boundary in [LIMIT, 2 * LIMIT] {
+        // Across the cut: missed by parts, found whole.
         let at = boundary - 10;
         let bytes = file(length, [], at);
         assert!(
@@ -179,7 +344,7 @@ fn later_parts_of_a_file_without_line_breaks_follow_the_short_read_rule() {
             "{boundary}"
         );
         assert_one(&scan(&bytes, complete(&bytes)), location(&bytes, 0, 1, at));
-        // Just after the boundary: found, with columns from the part start.
+        // Just after the cut: found, with columns from the part start.
         let at = boundary + 10;
         let bytes = file(length, [], at);
         assert_one(
@@ -187,19 +352,181 @@ fn later_parts_of_a_file_without_line_breaks_follow_the_short_read_rule() {
             location(&bytes, boundary, 1, at),
         );
         assert_one(&scan(&bytes, complete(&bytes)), location(&bytes, 0, 1, at));
-        // Just before the boundary, ending on its last byte: found.
+        // Just before the cut, ending on its last byte: found.
         let at = boundary - secret().len();
         let bytes = file(length, [], at);
-        let part_start = if boundary == first {
-            0
-        } else {
-            boundary - LATER_PART
-        };
         assert_one(
             &scan(&bytes, FileOptions::default()),
-            location(&bytes, part_start, 1, at),
+            location(&bytes, boundary - LIMIT, 1, at),
         );
     }
+}
+
+#[test]
+fn a_long_line_between_short_lines_is_cut_125_000_bytes_after_its_start() {
+    // An LF at byte 10, then one line up to the LF at byte 200,000, then
+    // lines of 100 bytes. The first part ends after byte 10, its only LF.
+    // The second part is 125,000 bytes of the long line, with no LF, and is
+    // cut at byte 125,011. The third part ends after byte 250,000, the last
+    // LF in its 125,000 bytes.
+    let length = 260_000;
+    let newlines = || [10].into_iter().chain((200_000..length).step_by(100));
+    let bytes = file(length, newlines(), 20);
+    assert_eq!(
+        parts(&bytes, FileOptions::default()),
+        [
+            (0, 11, 1),
+            (11, LIMIT, 2),
+            (125_011, 124_990, 2),
+            (250_001, 9_999, 503),
+        ]
+    );
+    assert_one(
+        &scan(&bytes, FileOptions::default()),
+        location(&bytes, 11, 2, 20),
+    );
+    // A secret across the cut inside the long line is missed by parts.
+    let bytes = file(length, newlines(), 125_000);
+    assert!(scan(&bytes, FileOptions::default()).is_empty());
+    assert_one(
+        &scan(&bytes, complete(&bytes)),
+        location(&bytes, 0, 1, 125_000),
+    );
+}
+
+#[test]
+fn regular_blank_lines_give_parts_of_full_size() {
+    // Paragraphs of 20 lines of 40 bytes and one blank line: 801 bytes. A
+    // part takes 100,000 bytes, which end inside paragraph 125, and reads on
+    // to the blank line that ends that paragraph, at 125 * 801 = 100,125
+    // bytes. Every part starts at a paragraph, so all four are that long.
+    let mut paragraph = Vec::new();
+    for _ in 0..20 {
+        paragraph.extend_from_slice(&[b'.'; 39]);
+        paragraph.push(b'\n');
+    }
+    paragraph.push(b'\n');
+    assert_eq!(paragraph.len(), 801);
+    let mut bytes = paragraph.repeat(500);
+    // 125 paragraphs hold 125 * 21 = 2,625 lines.
+    let expected = [
+        (0, 100_125, 1),
+        (100_125, 100_125, 2_626),
+        (200_250, 100_125, 5_251),
+        (300_375, 100_125, 7_876),
+    ];
+    assert_eq!(parts(&bytes, FileOptions::default()), expected);
+
+    // A secret on the first line of the third part, and one on the third
+    // line of its paragraph 63, which starts 62 * 801 bytes into the part.
+    let secret = secret();
+    let later = 200_250 + 62 * 801 + 2 * 40 + 5;
+    for at in [200_250, later] {
+        assert!(!bytes[at..at + secret.len()].contains(&b'\n'));
+        bytes[at..at + secret.len()].copy_from_slice(&secret);
+    }
+    assert_eq!(parts(&bytes, FileOptions::default()), expected);
+    let found = scan(&bytes, FileOptions::default());
+    assert_eq!(found.len(), 2);
+    // The first is at column 1 of the first line of its part. The second is
+    // 62 * 21 + 2 lines later, 5 bytes into its line: column 7.
+    assert_eq!(
+        found[0].location(),
+        Location::new(5_251, 5_251, 1, 28).unwrap()
+    );
+    assert_eq!(
+        found[1].location(),
+        Location::new(6_555, 6_555, 7, 34).unwrap()
+    );
+}
+
+#[test]
+fn small_reads_give_the_same_parts_and_findings_as_one_read() {
+    // Lines of 997 bytes, as above, with a secret on the line before and on
+    // the line after each part end, and one more in each part.
+    let length = 400_000;
+    let mut bytes = file(length, (996..length).step_by(997), 100);
+    let secret = secret();
+    let mut expected_lines = vec![1];
+    for line in [125, 126, 200, 250, 251, 300, 375, 376, 400] {
+        let at = (line - 1) * 997 + 100;
+        bytes[at..at + secret.len()].copy_from_slice(&secret);
+        expected_lines.push(line);
+    }
+    let expected_parts = [
+        (0, 124_625, 1),
+        (124_625, 124_625, 126),
+        (249_250, 124_625, 251),
+        (373_875, 26_125, 376),
+    ];
+    // Every secret is 100 bytes into its line: column 101 on the first line
+    // of a part, and 102 on a later line.
+    let expected = expected_lines
+        .iter()
+        .map(|line| {
+            let column = if [1, 126, 251, 376].contains(line) {
+                101
+            } else {
+                102
+            };
+            Location::new(*line, *line, column, column + secret.len() - 1).unwrap()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(parts(&bytes, FileOptions::default()), expected_parts);
+    for size in [1, 7, 777, 4_096, 65_536, 99_999, 100_001, usize::MAX] {
+        assert_eq!(
+            parts_of(short_reads(&bytes, size)),
+            expected_parts,
+            "{size}"
+        );
+        let found = scan_source(short_reads(&bytes, size));
+        assert_eq!(
+            found.iter().map(Finding::location).collect::<Vec<_>>(),
+            expected,
+            "{size}"
+        );
+    }
+}
+
+#[test]
+fn a_secret_over_two_lines_is_missed_when_a_part_ends_between_them() {
+    // Lines of 1,000 bytes with an LF at 499, 1,499 and so on. The two-line
+    // secret has its own LF at byte 124,499, the last LF in the first 125,000
+    // bytes. The first part ends there, so each part holds one of its lines.
+    let length = 200_000;
+    let block = block();
+    let at = 124_499 - 16;
+    let mut bytes = file(length, (499..length).step_by(1_000), 0);
+    bytes[at..at + block.len()].copy_from_slice(&block);
+    assert_eq!(bytes[124_499], b'\n');
+    assert_eq!(
+        parts(&bytes, FileOptions::default()),
+        [(0, 124_500, 1), (124_500, 75_500, 126)]
+    );
+    let by_parts = scan(&bytes, FileOptions::default());
+    assert_eq!(by_parts.len(), 1);
+    assert_eq!(by_parts[0].rule_id().as_bytes(), b"planted");
+    let whole = scan(&bytes, complete(&bytes));
+    assert_eq!(whole.len(), 2);
+    let found = whole
+        .iter()
+        .find(|finding| finding.rule_id().as_bytes() == b"block")
+        .unwrap();
+    assert_eq!(found.secret().as_bytes(), block.as_slice());
+    assert_eq!(found.location().start_line(), 125);
+
+    // A blank line after the secret, within the read-ahead, ends the part
+    // there instead, and the secret is found.
+    bytes[124_600] = b'\n';
+    bytes[124_601] = b'\n';
+    assert_eq!(part_lengths(&bytes, FileOptions::default())[0], 124_602);
+    let by_parts = scan(&bytes, FileOptions::default());
+    assert_eq!(by_parts.len(), 2);
+    assert!(
+        by_parts
+            .iter()
+            .any(|finding| finding.rule_id().as_bytes() == b"block")
+    );
 }
 
 #[test]
@@ -229,7 +556,8 @@ fn a_secret_right_after_a_blank_line_boundary_starts_the_next_part() {
 
 #[test]
 fn whitespace_between_the_two_line_feeds_still_ends_the_part() {
-    // A blank line may hold spaces, tabs and CR. Any other byte resets it.
+    // A blank line may hold spaces, tabs and CR. Any other byte resets it:
+    // the part then ends after its last LF, which is byte 120,000 here.
     for (gap, ends) in [
         (&b" \t\r"[..], true),
         (&b"\r"[..], true),
@@ -237,7 +565,7 @@ fn whitespace_between_the_two_line_feeds_still_ends_the_part() {
     ] {
         let at = PART - 10;
         let after = at + secret().len();
-        let mut bytes = file(140_000, (99..at).step_by(100), at);
+        let mut bytes = file(140_000, (99..at).step_by(100).chain([120_000]), at);
         bytes[after] = b'\n';
         bytes[after + 1..after + 1 + gap.len()].copy_from_slice(gap);
         bytes[after + 1 + gap.len()] = b'\n';
@@ -245,7 +573,7 @@ fn whitespace_between_the_two_line_feeds_still_ends_the_part() {
         if ends {
             assert_eq!(lengths[0], after + 2 + gap.len(), "{gap:?}");
         } else {
-            assert_eq!(lengths[0], PART + READ_AHEAD, "{gap:?}");
+            assert_eq!(lengths[0], 120_001, "{gap:?}");
         }
         assert_one(
             &scan(&bytes, FileOptions::default()),

@@ -182,6 +182,53 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `backend+service+credentials=`, is read as a value, and a padded value on
   the next line is then not reported. So is the left side of a comparison that
   ends in `==` on its own line.
+- `dir` and `stdin` scans no longer miss a secret because a large file was
+  cut in the middle of its line. A file, standard input or an archive member
+  larger than 100,000 bytes is scanned in parts. A part with no blank line
+  near its end was cut after a fixed number of bytes, wherever that fell,
+  and a secret across the cut was missed. A part now ends after its last
+  line break, and the rest of that line starts the next part. In a
+  2,150,000-byte file with one GitHub token on each of its 50,000 lines, 63
+  tokens were missed before. A baseline or ignore file does not cover the
+  new findings. See [Parts of a
+  file](docs/user/resource-limits.md#parts-of-a-file).
+- The parts of an input no longer depend on how its bytes arrive. Before,
+  standard input from a pipe was cut where a read ended, so the same bytes
+  could give other findings than a file, and other findings from run to
+  run. The check that skips binary input also sees the same first bytes on
+  every run now. A 7z archive member is split like a file with the same
+  bytes.
+- Every part now takes 100,000 bytes before it looks for its end. Before,
+  the parts after the first part of a file were under 30,000 bytes, and
+  often only 4,000 to 7,000 bytes in a file with regular blank lines. A
+  rule with `keywords` scans a part only when the part holds one of its
+  keywords. So in a large file, a rule whose pattern does not hold its
+  keyword, such as `sourcegraph-access-token`, can now report a value that
+  is far from the keyword. Such a finding can also go away, when the value
+  and the keyword are no longer in one part.
+- Because the parts of an input larger than 100,000 bytes end in other
+  places, some findings in such inputs change once:
+  - `StartLine` and the fingerprint of a finding do not change, so ignore
+    file entries keep working.
+  - `StartColumn` and `EndColumn` change by 1 for a finding on a line that
+    was the first line of a part and no longer is, or that now is one.
+    Columns on the first line of a part are 1 lower than on later lines; see
+    [Line and column
+    numbers](docs/user/reports.md#line-and-column-numbers). For a finding
+    on a line that was cut, the columns counted from the cut. They now count
+    from the start of the line.
+  - `EndLine` and `EndColumn` change for a match that ran past the last
+    line break of its part, or that now does. For such a match, `EndLine`
+    is `StartLine` and `EndColumn` is 0.
+  - A baseline entry matches only when the columns are equal, so such a
+    finding comes back as new. Make the baseline again.
+- A scan in parts can still miss two kinds of secret. One is a secret that
+  takes several lines, such as a private key, when a part ends at one of
+  its line breaks. The other is a secret on a line longer than 125,000
+  bytes, where that line is cut. Because the parts end in other places, a
+  secret over several lines that was found before can be missed now, and
+  the other way round. A scan with `--complete-profile` reads each file as
+  one part.
 
 ### Default rule changes
 
