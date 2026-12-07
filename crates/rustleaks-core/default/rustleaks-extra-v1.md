@@ -14,10 +14,9 @@ use the normal matching, allowlist, overlap filtering and decoding behavior.
 ## Loading the rule file
 
 - The rule file uses no native-only rule fields. Its one `[[overlaps]]`
-  entry works only in the built-in rules. The file also loads with
-  `--config` or `ConfigLoader`, but then it is a plain configuration with
-  only these 4 rules, without the other built-in rules and without the
-  overlap, which the normal loader ignores.
+  entry works only in the built-in rules. The normal configuration loader
+  (`ConfigLoader`, `--config`, inline configuration or joined TOML files)
+  rejects the file, because `overlaps` is an unknown key there.
 - `ConfigLoader::load_default` adds its rules after the rules of
   `gitleaks.toml`. Its text is `rustleaks_core::config::EXTRA_RULES_V1`.
 
@@ -38,7 +37,7 @@ rejected.
 | `azure-servicebus-key` | Public cloud `sb://` endpoint, a nonempty `SharedAccessKeyName` and a `SharedAccessKey` of 43 base64 characters plus padding, in any of the 6 orders of the 3 core fields, with an optional `EntityPath` between fields | Key value, including padding | Shannon entropy above 3.5 |
 | `azure-app-configuration-key` | Public cloud `https://` endpoint, a nonempty `Id` and a base64 `Secret`, in any of the 6 field orders | Secret value, including padding | Shannon entropy above 3.5 |
 | `mongodb-password` | Standard or SRV URI with a nonempty ASCII or percent-encoded user name and password. Standard URIs take a DNS or IPv4 host list; SRV URIs take one DNS host without a port | Password bytes as written, including percent escapes | None; an allowlist for template values |
-| `curl-auth-user-command` | `curl`, then within the same line or the next 5 lines `-u` or `--user` and a `user:password` value, as in the Gitleaks-based `curl-auth-user`, but the text before `-u` cannot hold the word `curl` | The credential, with its quotes when it is quoted | Shannon entropy above 2; the 6 placeholder exclusions of `curl-auth-user` |
+| `curl-auth-user-command` | `curl`, then within the same command `-u` or `--user` and a `user:password` value, as in the Gitleaks-based `curl-auth-user`, but the text before `-u` stays inside one curl command, as the curl notes say | The credential, with its quotes when it is quoted | Shannon entropy above 2; the 6 placeholder exclusions of `curl-auth-user` |
 
 Azure notes:
 
@@ -59,9 +58,43 @@ curl notes:
 
 - The Gitleaks-based rule `curl-auth-user` lets `.*` run to the last `-u`
   within 5 lines, so when two curl commands are on one line or on nearby
-  lines, it reports only the credential of the later one. This rule stops
-  each match at the next word `curl`, so each command gives a finding.
-  Within one command, both rules report the last `-u`.
+  lines, it reports only the credential of the later one. It also reports
+  the `-u` value of another command after a curl command, such as
+  `docker run -u user:group`. This rule keeps each match inside one curl
+  command, as far as the ends below tell where a command stops. So it
+  reports the credential of an earlier command too, and not the `-u` of
+  another command that follows one of these ends. Within one command, both
+  rules report the last `-u`.
+- The text between `curl` and `-u` ends at the next word `curl`, at `;`,
+  `|`, `&`, `)` or a backtick outside quotes, and at a line break (LF, CRLF
+  or CR). A quoted string that closes on its line and a backslash with the
+  character after it are part of the command, so `;` in a quoted header
+  does not end it.
+- A line break continues the command after a backslash, or when the next
+  line starts with an option, such as `-H` or `--data`. It also continues
+  after a caret or a backtick that follows a space or a tab, as cmd and
+  PowerShell write a continued line. A backtick right after other text
+  closes a command substitution or inline code, so it ends the command. A
+  line that starts with `- `, as an item of a YAML list does, is not an
+  option. The command can continue over 5 line breaks, and `-u` can start
+  the line after them, also when it is indented. `curl-auth-user` reports a
+  `-u` on that line only without indentation.
+- The rule does not follow the forms below before `-u`. For a command with
+  one of them, `curl-auth-user` alone decides and reports only the last
+  `-u`.
+  - An `&` or a closing parenthesis outside quotes, as in a URL that is
+    not quoted or in `$(date)`.
+  - A quote that does not close on its line, and a quoted value over
+    several lines.
+  - A separator inside quotes that are written as `\"`, as in a JSON
+    string.
+  - A next line that starts with other text than an option and has no
+    continuation character before the line break.
+- The rule can still report the `-u` of another command where none of
+  these ends comes between the two commands. That happens in a sentence
+  without them and after a separator written as an escape such as
+  `\u0026`. It also happens on a line that starts with `-`, as a removed
+  line of a diff does.
 - An `[[overlaps]]` entry drops this rule's finding when `curl-auth-user`
   reports the same credential at the same bytes, so a credential is
   reported once. An overlap needs exact ranges: in decoded text both rules

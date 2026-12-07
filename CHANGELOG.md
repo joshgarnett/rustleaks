@@ -171,7 +171,8 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `rustleaks.deno-organization-token`, `rustleaks.postman-collection-token`
   and `rustleaks.xai-api-key-80` had no boundary before the token, so
   random Base64 and base64url text gave findings. A token that directly
-  follows a letter, a digit or `_` is no longer reported.
+  follows a letter, a digit or `_` is no longer reported, unless that
+  character ends an escape that Default rule changes below lists.
   `rustleaks.brave-search-api-key` no longer reports a token that is
   directly followed by `+` or `/`, or a part of a longer run of letters,
   digits, `_` and `-`. Before you upgrade, check that you do not rely on
@@ -203,13 +204,19 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   for `import { ... } from "..."` needs the whole line to be the import
   statement. They used to hide every finding on such a line.
 - New rule `rustleaks.curl-auth-user-command` in `rustleaks-extra-v1`. It
-  is `curl-auth-user` with one change: the text between `curl` and `-u` or
-  `--user` cannot hold the word `curl`, so each curl command gives a
-  finding. `curl-auth-user` is unchanged and reports only the credential of
-  the later command when two are on one line. A reviewed overlap drops the
-  new rule's finding when `curl-auth-user` reports the same credential at
-  the same bytes. In decoded text both rules can report the same
-  credential.
+  starts from `curl-auth-user`, but the text between `curl` and `-u` or
+  `--user` stays inside one curl command. That text cannot hold the word
+  `curl`, or `;`, `|`, `&`, `)` or a backtick outside quotes. It continues
+  over a line break only after a backslash, after a caret or a backtick
+  that follows a space, or when the next line starts with an option such as
+  `-H`. So the rule reports the credential of an earlier curl command too,
+  and not the `-u` value of another command, such as
+  `docker run -u user:group`, after one of these ends. It also reports a
+  `-u` that starts an indented line after 5 continued lines. `curl-auth-user` is unchanged and reports only the
+  credential of the later command when two are on one line. A reviewed
+  overlap drops the new rule's finding when `curl-auth-user` reports the
+  same credential at the same bytes. In decoded text both rules can report
+  the same credential.
 - `azure-ad-client-secret`: `;` can come before the secret, and `^` and `$`
   match at line ends. A secret can also start where a previous match used
   the delimiter: at a word boundary when it starts with a letter, digit or
@@ -485,11 +492,19 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `rustleaks.deno-organization-token`, `rustleaks.postman-collection-token`
   and `rustleaks.xai-api-key-80`: the token must start at an ASCII word
   boundary, or right after an escape that ends in a letter or a digit. Such an
-  escape is a literal `\n`, `\r`, `\t`, `\uXXXX` or `\xNN` escape, a percent
-  escape such as `%20`, or a quoted-printable escape such as `=3D`. It can
-  also be an ANSI escape sequence such as `ESC[32m` or `ESC[K`, also with its
-  escape byte written as `\u001b`, `\x1b`, `\033` or `\e`. The escape is part
-  of the match and not of the secret. `rustleaks.deno-organization-token` and
+  escape is a backslash and one letter, such as `\n`, `\t`, `\b` or `\f`, or
+  a backslash and 1 to 3 digits, such as `\0` or `\040`. It can be a
+  `\uXXXX`, `\UXXXXXXXX` or `\xNN` escape, a PowerShell escape such as
+  `` `n ``, a percent escape such as `%20`, or a quoted-printable escape such
+  as `=3D`. It can also be an ANSI control sequence such as `[32m`, `[K`,
+  `[?25l` or `[38:5:1m`, with or without the escape byte before it, so a
+  token is still reported in a log from which a tool removed that byte. The
+  escape byte can also be written as `\u001b`, `\x1b`, `\033`, `\e`, `\E`
+  or `^[`. Another sequence that starts with the escape byte, such as
+  `ESC(B`, counts too. So a token at the start of a JSON string value after
+  `\b` or `\f` is reported. The escape is part of the match and not of the
+  secret.
+  `rustleaks.deno-organization-token` and
   `rustleaks.postman-collection-token` must also end at an ASCII word
   boundary. The GitHub rules and `rustleaks.xai-api-key-80` have no end
   boundary, so they still report the start of a longer token.
