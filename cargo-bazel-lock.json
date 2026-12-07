@@ -1,5 +1,5 @@
 {
-  "checksum": "62bf881a8c0d18aaa5654857c37b47b21d601637f9a18b01a038eb6b568002d4",
+  "checksum": "25bd69f5bbb6e9999eb000838deecd8bea87371fe6b2fa36af32b9a3ad0baab8",
   "crates": {
     "adler2 2.0.1": {
       "name": "adler2",
@@ -2142,7 +2142,7 @@
               "target": "serde"
             },
             {
-              "id": "serde_json 1.0.154",
+              "id": "serde_json 1.0.157",
               "target": "serde_json"
             },
             {
@@ -2198,7 +2198,7 @@
               "target": "serde"
             },
             {
-              "id": "serde_json 1.0.154",
+              "id": "serde_json 1.0.157",
               "target": "serde_json"
             }
           ],
@@ -2240,7 +2240,7 @@
         "deps_dev": {
           "common": [
             {
-              "id": "serde_json 1.0.154",
+              "id": "serde_json 1.0.157",
               "target": "serde_json"
             }
           ],
@@ -2326,7 +2326,7 @@
               "target": "base64"
             },
             {
-              "id": "serde_json 1.0.154",
+              "id": "serde_json 1.0.157",
               "target": "serde_json"
             }
           ],
@@ -2482,7 +2482,7 @@
               "target": "serde"
             },
             {
-              "id": "serde_json 1.0.154",
+              "id": "serde_json 1.0.157",
               "target": "serde_json"
             }
           ],
@@ -2794,14 +2794,14 @@
       ],
       "license_file": "LICENSE-APACHE"
     },
-    "serde_json 1.0.154": {
+    "serde_json 1.0.157": {
       "name": "serde_json",
-      "version": "1.0.154",
+      "version": "1.0.157",
       "package_url": "https://github.com/serde-rs/json",
       "repository": {
         "Http": {
-          "url": "https://static.crates.io/crates/serde_json/1.0.154/download",
-          "sha256": "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+          "url": "https://static.crates.io/crates/serde_json/1.0.157/download",
+          "sha256": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
         }
       },
       "targets": [
@@ -2877,7 +2877,7 @@
           "selects": {}
         },
         "edition": "2021",
-        "version": "1.0.154"
+        "version": "1.0.157"
       },
       "build_script_attrs": {
         "compile_data_glob": [
@@ -3981,7 +3981,7 @@
               "target": "semver"
             },
             {
-              "id": "serde_json 1.0.154",
+              "id": "serde_json 1.0.157",
               "target": "serde_json"
             },
             {
@@ -4234,7 +4234,7 @@
     "regex-syntax 0.8.12",
     "semver 1.0.28",
     "serde 1.0.229",
-    "serde_json 1.0.154",
+    "serde_json 1.0.157",
     "sha2 0.11.1",
     "tar 0.4.46",
     "thiserror 2.0.21",

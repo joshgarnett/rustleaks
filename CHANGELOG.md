@@ -182,6 +182,14 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `backend+service+credentials=`, is read as a value, and a padded value on
   the next line is then not reported. So is the left side of a comparison that
   ends in `==` on its own line.
+- `serde_json` is updated from 1.0.154 to 1.0.157 in the lockfiles, so the
+  released binaries and packages are built with it. Version 1.0.157 fixes
+  RUSTSEC-2026-0649 and RUSTSEC-2026-0650. Both need the `raw_value` feature
+  of `serde_json`, which Rustleaks does not turn on, so Rustleaks was not
+  affected. Findings, reports and baselines do not change. An application
+  that uses the library resolves its own `serde_json` version, and
+  `rustleaks-core` still accepts any 1.x version. The audit is in
+  `docs/dependency-audits/serde_json-1.0.157.md`.
 
 ### Default rule changes
 
