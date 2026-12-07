@@ -93,6 +93,14 @@ An allowlist hides a finding when its conditions match.
 | `condition` | `OR` (the default) hides the finding when any field matches. `AND` needs every field that is set to match. |
 | `targetRules` | Global allowlists only. The rule IDs that the allowlist applies to. Empty means all rules. |
 
+A directory scan and a scan inside an archive skip a file when its path
+matches a `paths` pattern of a global allowlist without `targetRules`. They
+check the path before they read the file, so the `condition` and the other
+fields of that allowlist do not count there: under `AND`, the file is skipped
+also when `regexes` would not match. To hide findings by path and by another
+field together, use an allowlist of a rule, or a global allowlist with
+`targetRules`.
+
 ### Extending a configuration
 
 The `[extend]` table builds your configuration on top of a base:
@@ -206,14 +214,33 @@ anchors. A pattern that can still fail to match, such as `^$` or
 
 Such a pattern makes the allowlist hide every finding that it is checked
 against: under the default `OR` condition, or under `AND` when each of its
-criteria has such a pattern and it has no `commits` or `stopwords`.
-Rustleaks rejects the allowlist then. A finding of a rule without a `regex`
-is checked only against `commits` and `paths`, so a `regexes` pattern does
-not count for such a rule. A path pattern does not hide a finding that has
-no path, such as one from `stdin`. Under `AND` beside a criterion that
-can fail, such as `paths = [".*"]` with `regexes = ["example"]`, the
-allowlist loads. Empty `commits` and `stopwords` entries load, because they
-never match.
+criteria has such a pattern and it has no `commits` or `stopwords`. Under
+`AND` beside a criterion that can fail, such as `regexes = [".*"]` with
+`paths = ["vendor/"]`, the allowlist loads. Empty `commits` and
+`stopwords` entries load, because they never match.
+
+Rustleaks rejects the allowlist when it hides every finding of a rule in
+this way. An allowlist of a rule is checked for that rule. A global
+allowlist is checked for each rule in its `targetRules`, or for every rule
+when it has none, and fails when it hides every finding of one of them. A
+finding of a rule without a `regex` is checked only against `commits` and
+`paths`, so a `regexes` pattern does not count for such a rule. A global
+allowlist with `regexes = [".*"]` loads when no rule has a `regex`, and
+fails when one has. A path pattern does not hide a finding that has no
+path, such as one from `stdin`.
+
+A global allowlist without `targetRules` whose `paths` and `regexes` both
+have such a pattern fails under `AND` too. It fails for any configuration
+that has a rule, also when no rule has a `regex`, because a directory scan
+skips every file on its `paths` alone, as [Allowlist
+fields](#allowlist-fields) says. The check does not cover a global `paths`
+pattern that matches everything under `AND` beside a criterion that can
+fail: such an allowlist loads, and a directory scan then reads no file.
+
+A rule in your file with the ID of a base rule keeps the allowlists of the
+base rule, so an allowlist of the base rule that hides every finding still
+fails. To leave it out, list the rule in `disabledRules` and define the
+rule again in your file.
 
 #### Negative withinLines or withinColumns
 

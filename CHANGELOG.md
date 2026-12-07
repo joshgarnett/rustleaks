@@ -47,10 +47,17 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   default `OR` condition, and under `AND` when every criterion of the
   allowlist has such a pattern. Under `AND` beside a criterion that can
   fail, the allowlist still loads. A `regexes` pattern does not check the
-  findings of a rule without a `regex`, so it loads on such a rule. An
-  allowlist that a base defines loads when the extending file turns its
-  rule off or replaces the rule. Empty `commits` and `stopwords` entries
-  still load.
+  findings of a rule without a `regex`, so it loads on such a rule. A global
+  allowlist without `targetRules` fails when it hides every finding of at
+  least one rule, so a global `regexes` pattern loads when no rule has a
+  `regex`. An allowlist of a base rule loads when the extending file turns
+  the rule off with `disabledRules`, also when that file defines a rule with
+  the same ID. Without `disabledRules`, a rule with the same ID keeps the
+  allowlists of the base rule, so such an allowlist still fails. A global
+  allowlist without `targetRules` whose `paths` pattern matches everything
+  also fails under `AND` beside such a `regexes` pattern, because a
+  directory scan skips a file on its `paths` alone. Empty `commits` and
+  `stopwords` entries still load.
 - A negative `withinLines` in `[[rules.required]]` is an error
   (`ConfigError::NegativeRequiredDistance`). Its rule never reported. A
   rule without a `regex` does not use `[[rules.required]]` and is not
