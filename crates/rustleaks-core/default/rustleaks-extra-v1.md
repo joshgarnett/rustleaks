@@ -81,20 +81,32 @@ curl notes:
   `-u` on that line only without indentation.
 - The rule does not follow the forms below before `-u`. For a command with
   one of them, `curl-auth-user` alone decides and reports only the last
-  `-u`.
-  - An `&` or a closing parenthesis outside quotes, as in a URL that is
-    not quoted or in `$(date)`.
-  - A quote that does not close on its line, and a quoted value over
-    several lines.
+  `-u` within its 5 lines.
+  - `;`, `|`, `&`, a closing parenthesis or a backtick outside quotes in
+    the command's own arguments, as in a URL that is not quoted, in
+    `$(date)` or in a backtick substitution.
+  - A quote that does not close on its line, such as a lone apostrophe,
+    and a quoted value over several lines.
   - A separator inside quotes that are written as `\"`, as in a JSON
     string.
   - A next line that starts with other text than an option and has no
     continuation character before the line break.
+- So the credential of the earlier of two curl commands is not reported
+  when its command has one of these forms and `curl-auth-user` runs past
+  it. That happens when the two commands are on one line, or when the
+  earlier one continues over lines with `-u` on a later line.
+  When the later command's `-u` holds a variable or a placeholder that the
+  allowlists hide, such as `"$USER:$PASS"`, nothing is reported for the
+  pair. Commands on separate lines with `-u` on the `curl` line are each
+  reported by `curl-auth-user`.
 - The rule can still report the `-u` of another command where none of
   these ends comes between the two commands. That happens in a sentence
   without them and after a separator written as an escape such as
   `\u0026`. It also happens on a line that starts with `-`, as a removed
-  line of a diff does.
+  line of a diff does, also before a removed `-curl` line.
+- `curl-auth-user` itself still reports the `-u` of another command after
+  a curl command when it is the last `-u` within its 5 lines, such as the
+  user and group of a `docker run` command after `&&`.
 - An `[[overlaps]]` entry drops this rule's finding when `curl-auth-user`
   reports the same credential at the same bytes, so a credential is
   reported once. An overlap needs exact ranges: in decoded text both rules
