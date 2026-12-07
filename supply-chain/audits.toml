@@ -355,6 +355,12 @@ criteria = "safe-to-deploy"
 delta = "1.0.151 -> 1.0.154"
 notes = "Complete production Rust, manifest, build-script and license delta review in docs/dependency-audits/maintenance-2026-11.md; integration checks are separate evidence"
 
+[[audits.serde_json]]
+who = "Claude Code"
+criteria = "safe-to-deploy"
+delta = "1.0.154 -> 1.0.157"
+notes = "Complete production Rust, manifest, build-script and license delta review in docs/dependency-audits/serde_json-1.0.157.md; integration checks are separate evidence"
+
 [[audits.serde_spanned]]
 who = "OpenAI Codex"
 criteria = "safe-to-deploy"
