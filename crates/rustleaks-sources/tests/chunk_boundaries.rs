@@ -42,7 +42,8 @@ fn engine() -> Engine {
     .unwrap()
 }
 
-fn secret() -> Vec<u8> {
+/// The planted value, which the `planted` rule reports as its secret.
+fn planted() -> Vec<u8> {
     b"PLANTED_Q7M2Z9V4L1C8R5S0N6B3".to_vec()
 }
 
@@ -59,12 +60,12 @@ fn file(length: usize, newlines: impl IntoIterator<Item = usize>, at: usize) -> 
     for index in newlines {
         bytes[index] = b'\n';
     }
-    let secret = secret();
+    let planted = planted();
     assert!(
-        !bytes[at..at + secret.len()].contains(&b'\n'),
-        "construction keeps the secret on one line"
+        !bytes[at..at + planted.len()].contains(&b'\n'),
+        "construction keeps the planted value on one line"
     );
-    bytes[at..at + secret.len()].copy_from_slice(&secret);
+    bytes[at..at + planted.len()].copy_from_slice(&planted);
     bytes
 }
 
@@ -176,12 +177,12 @@ fn location(bytes: &[u8], part_start: usize, part_line: usize, at: usize) -> Loc
         None => at - part_start + 1,
         Some(index) => at - part_start - index + 1,
     };
-    Location::new(line, line, column, column + secret().len() - 1).unwrap()
+    Location::new(line, line, column, column + planted().len() - 1).unwrap()
 }
 
 fn assert_one(findings: &[Finding], expected: Location) {
     assert_eq!(findings.len(), 1);
-    assert_eq!(findings[0].secret().as_bytes(), secret().as_slice());
+    assert_eq!(findings[0].secret().as_bytes(), planted().as_slice());
     assert_eq!(findings[0].location(), expected);
 }
 
@@ -190,7 +191,7 @@ fn a_blank_line_inside_the_read_ahead_keeps_a_straddling_secret_in_the_first_par
     // Lines of 100 bytes. The secret crosses byte 100,000 and is followed by
     // a blank line, so the first part ends after the second LF.
     let at = PART - 10;
-    let after = at + secret().len();
+    let after = at + planted().len();
     let length = 160_000;
     let newlines = (99..at)
         .step_by(100)
@@ -268,8 +269,8 @@ fn parts_without_blank_lines_end_at_line_breaks_and_carry_the_tail() {
         for (at, line) in [
             (*offset, *line),
             (offset + 400, *line),
-            (offset + 996 - secret().len(), *line),
-            (offset - 1 - secret().len(), line - 1),
+            (offset + 996 - planted().len(), *line),
+            (offset - 1 - planted().len(), line - 1),
         ] {
             let bytes = file(length, (996..length).step_by(997), at);
             assert_eq!(parts(&bytes, FileOptions::default()), expected);
@@ -353,7 +354,7 @@ fn a_line_longer_than_a_part_is_cut_at_the_part_limit() {
         );
         assert_one(&scan(&bytes, complete(&bytes)), location(&bytes, 0, 1, at));
         // Just before the cut, ending on its last byte: found.
-        let at = boundary - secret().len();
+        let at = boundary - planted().len();
         let bytes = file(length, [], at);
         assert_one(
             &scan(&bytes, FileOptions::default()),
@@ -465,11 +466,11 @@ fn regular_blank_lines_give_parts_of_full_size() {
 
     // A secret on the first line of the third part, and one on the third
     // line of its paragraph 63, which starts 62 * 801 bytes into the part.
-    let secret = secret();
+    let planted = planted();
     let later = 200_250 + 62 * 801 + 2 * 40 + 5;
     for at in [200_250, later] {
-        assert!(!bytes[at..at + secret.len()].contains(&b'\n'));
-        bytes[at..at + secret.len()].copy_from_slice(&secret);
+        assert!(!bytes[at..at + planted.len()].contains(&b'\n'));
+        bytes[at..at + planted.len()].copy_from_slice(&planted);
     }
     assert_eq!(parts(&bytes, FileOptions::default()), expected);
     let found = scan(&bytes, FileOptions::default());
@@ -492,11 +493,11 @@ fn small_reads_give_the_same_parts_and_findings_as_one_read() {
     // the line after each part end, and one more in each part.
     let length = 400_000;
     let mut bytes = file(length, (996..length).step_by(997), 100);
-    let secret = secret();
+    let planted = planted();
     let mut expected_lines = vec![1];
     for line in [125, 126, 200, 250, 251, 300, 375, 376, 400] {
         let at = (line - 1) * 997 + 100;
-        bytes[at..at + secret.len()].copy_from_slice(&secret);
+        bytes[at..at + planted.len()].copy_from_slice(&planted);
         expected_lines.push(line);
     }
     let expected_parts = [
@@ -515,7 +516,7 @@ fn small_reads_give_the_same_parts_and_findings_as_one_read() {
             } else {
                 102
             };
-            Location::new(*line, *line, column, column + secret.len() - 1).unwrap()
+            Location::new(*line, *line, column, column + planted.len() - 1).unwrap()
         })
         .collect::<Vec<_>>();
     assert_eq!(parts(&bytes, FileOptions::default()), expected_parts);
@@ -610,7 +611,7 @@ fn whitespace_between_the_two_line_feeds_still_ends_the_part() {
         (&b" x "[..], false),
     ] {
         let at = PART - 10;
-        let after = at + secret().len();
+        let after = at + planted().len();
         let mut bytes = file(140_000, (99..at).step_by(100).chain([120_000]), at);
         bytes[after] = b'\n';
         bytes[after + 1..after + 1 + gap.len()].copy_from_slice(gap);
