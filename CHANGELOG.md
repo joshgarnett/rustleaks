@@ -53,11 +53,8 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `regex`. An allowlist of a base rule loads when the extending file turns
   the rule off with `disabledRules`, also when that file defines a rule with
   the same ID. Without `disabledRules`, a rule with the same ID keeps the
-  allowlists of the base rule, so such an allowlist still fails. A global
-  allowlist without `targetRules` whose `paths` pattern matches everything
-  also fails under `AND` beside such a `regexes` pattern, because a
-  directory scan skips a file on its `paths` alone. Empty `commits` and
-  `stopwords` entries still load.
+  allowlists of the base rule, so such an allowlist still fails. Empty
+  `commits` and `stopwords` entries still load.
 - A negative `withinLines` in `[[rules.required]]` is an error
   (`ConfigError::NegativeRequiredDistance`). Its rule never reported. A
   rule without a `regex` does not use `[[rules.required]]` and is not
@@ -129,6 +126,18 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   the Go, Python and Node.js packages report a configuration error. Finite values, also negative ones, load as before.
 - [Using rustleaks-core](docs/user/library.md#redacting-or-rewriting-scanned-text)
   lists what to check when a program removes secrets from text.
+- A `dir` scan, and a scan of the first level of an archive, follow
+  `condition = "AND"` on a global allowlist without `targetRules`. Before,
+  they skipped every file whose path matched its `paths`, without reading
+  it, also when `regexes`, `stopwords` or `commits` did not match, as
+  Gitleaks does. So a global allowlist such as `condition = "AND"`,
+  `paths = ['vendor/']` and `regexes = ['EXAMPLE']` hid every secret under
+  `vendor/`, and one with `paths = ['.*']` made the scan read no file. Such
+  files are now read, and the allowlist hides only findings that match
+  every field, as in a `git` scan and in the library. A scan with such an
+  allowlist can report new findings and take longer. To skip a folder
+  unread, use a global allowlist with only `paths`. An allowlist under
+  `OR`, or under `AND` with only `paths`, still skips files unread.
 - Scans with the built-in rules report tokens that are followed by
   punctuation or by a non-ASCII character. 128 built-in rules that find a
   token by its own form needed a quote, a backtick, whitespace, a

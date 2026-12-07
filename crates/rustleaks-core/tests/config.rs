@@ -604,8 +604,17 @@ fn config_compile_handles_required_and_targeted_allowlists() {
     );
 }
 
+/// A source skips a file by its path, before reading it, only when the path
+/// alone hides every finding of the file: a `paths` match of a global
+/// allowlist without `targetRules` under OR, or under AND when `paths` is
+/// its only criterion. Under AND beside another criterion the file is read,
+/// and the scan decides for each finding.
 #[test]
-fn source_path_pruning_uses_only_global_path_expressions() {
+fn source_path_pruning_follows_the_condition_of_global_allowlists() {
+    let global = |allowlist: AllowlistSpec| RawGlobalAllowlist {
+        target_rules: Vec::new(),
+        allowlist,
+    };
     let config = ConfigLoader::new()
         .compile(RawConfig {
             rules: vec![RuleSpec {
@@ -614,15 +623,39 @@ fn source_path_pruning_uses_only_global_path_expressions() {
                 ..RuleSpec::default()
             }],
             allowlists: vec![
-                RawGlobalAllowlist {
-                    target_rules: Vec::new(),
-                    allowlist: AllowlistSpec {
-                        condition: Condition::And,
-                        paths: vec![r"(^|/)generated/".into(), r"\\vendor\\".into()],
-                        stop_words: vec!["generated".into()],
-                        ..AllowlistSpec::default()
-                    },
-                },
+                // OR: a path match is enough, also beside other criteria.
+                global(AllowlistSpec {
+                    paths: vec![r"(^|/)generated/".into(), r"\\vendor\\".into()],
+                    stop_words: vec!["generated".into()],
+                    ..AllowlistSpec::default()
+                }),
+                // AND with `paths` alone.
+                global(AllowlistSpec {
+                    condition: Condition::And,
+                    paths: vec![r"(^|/)build/".into()],
+                    ..AllowlistSpec::default()
+                }),
+                // AND beside a stopword, a regex and a commit: the path
+                // does not decide.
+                global(AllowlistSpec {
+                    condition: Condition::And,
+                    paths: vec![r"(^|/)fixtures/".into()],
+                    stop_words: vec!["example".into()],
+                    ..AllowlistSpec::default()
+                }),
+                global(AllowlistSpec {
+                    condition: Condition::And,
+                    paths: vec![r"(^|/)samples/".into()],
+                    regexes: vec!["EXAMPLE".into()],
+                    ..AllowlistSpec::default()
+                }),
+                global(AllowlistSpec {
+                    condition: Condition::And,
+                    paths: vec![r"(^|/)history/".into()],
+                    commits: vec!["abc123".into()],
+                    ..AllowlistSpec::default()
+                }),
+                // An allowlist with `targetRules` never skips a file.
                 RawGlobalAllowlist {
                     target_rules: vec!["rule".into()],
                     allowlist: AllowlistSpec {
@@ -640,8 +673,16 @@ fn source_path_pruning_uses_only_global_path_expressions() {
         b"C:/work/vendor/file.txt",
         Some(br"C:\work\vendor\file.txt")
     ));
-    assert!(!config.source_path_allowed(b"src/targeted/file.txt", None));
-    assert!(!config.source_path_allowed(b"src/main.rs", None));
+    assert!(config.source_path_allowed(b"out/build/file.txt", None));
+    for read in [
+        "test/fixtures/file.txt",
+        "docs/samples/file.txt",
+        "old/history/file.txt",
+        "src/targeted/file.txt",
+        "src/main.rs",
+    ] {
+        assert!(!config.source_path_allowed(read.as_bytes(), None), "{read}");
+    }
 }
 
 #[test]
@@ -2822,8 +2863,7 @@ fn allowlists_that_are_not_in_effect_or_hide_nothing_load() {
     // (c) A rule without a regex reports the file. Regex and stopword checks
     // do not apply to its findings, so an allowlist that needs a `regexes`
     // match hides nothing: on the rule, or global with or without
-    // `targetRules`. A global allowlist without `targetRules` must then
-    // have no `paths` pattern that matches everything; see below.
+    // `targetRules`.
     let path_only = "[[rules]]\nid = 'po'\npath = '''in\\.txt$'''\n";
     for allowlist in [
         "[[rules.allowlists]]\nregexes = ['.*']\n",
@@ -2834,11 +2874,18 @@ fn allowlists_that_are_not_in_effect_or_hide_nothing_load() {
         "[[allowlists]]\nregexes = ['.*']\n",
         "[allowlist]\nregexes = ['']\n",
         "[[allowlists]]\ncondition = 'AND'\nregexes = ['.*']\n",
+        "[[allowlists]]\ncondition = 'AND'\npaths = ['.*']\nregexes = ['.*']\n",
         "[[allowlists]]\ntargetRules = ['po']\ncondition = 'AND'\npaths = ['.*']\nregexes = ['.*']\n",
     ] {
         let config = ConfigLoader::new()
             .load_toml(&format!("{path_only}{allowlist}"))
             .unwrap_or_else(|error| panic!("{allowlist}: {error}"));
+        // A source does not skip the file either, so a directory scan
+        // reports it too.
+        assert!(
+            !config.source_path_allowed(b"src/in.txt", None),
+            "{allowlist}"
+        );
         assert_eq!(
             reported_rules(config, "src/in.txt", "text\n"),
             ["po"],
@@ -2864,14 +2911,6 @@ fn allowlists_that_are_not_in_effect_or_hide_nothing_load() {
             "[[allowlists]]\ncondition = 'AND'\npaths = ['.*']\n",
             "[[allowlists]]",
         ),
-        // Under AND beside `regexes`, no file finding matches the allowlist
-        // in the engine. But the directory and archive sources skip a file
-        // on the `paths` of a global allowlist without `targetRules` alone,
-        // so this one hides every file from them.
-        (
-            "[[allowlists]]\ncondition = 'AND'\npaths = ['.*']\nregexes = ['.*']\n",
-            "[[allowlists]]",
-        ),
     ] {
         let error = load_error(&format!("{path_only}{allowlist}"));
         assert_eq!(
@@ -2880,15 +2919,6 @@ fn allowlists_that_are_not_in_effect_or_hide_nothing_load() {
             "{allowlist}"
         );
     }
-    // The early path check of those sources reads `paths` alone: a file
-    // under `vendor/` is skipped although `regexes` cannot match.
-    let config = ConfigLoader::new()
-        .load_toml(&format!(
-            "{path_only}[[allowlists]]\ncondition = 'AND'\npaths = ['vendor/']\nregexes = ['zzz']\n"
-        ))
-        .unwrap();
-    assert!(config.source_path_allowed(b"vendor/in.txt", None));
-    assert!(!config.source_path_allowed(b"src/in.txt", None));
 }
 
 /// The IDs of the rules that report `content` in a file at `path`.

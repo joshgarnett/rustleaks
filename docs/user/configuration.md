@@ -93,13 +93,13 @@ An allowlist hides a finding when its conditions match.
 | `condition` | `OR` (the default) hides the finding when any field matches. `AND` needs every field that is set to match. |
 | `targetRules` | Global allowlists only. The rule IDs that the allowlist applies to. Empty means all rules. |
 
-A directory scan and a scan inside an archive skip a file when its path
-matches a `paths` pattern of a global allowlist without `targetRules`. They
-check the path before they read the file, so the `condition` and the other
-fields of that allowlist do not count there: under `AND`, the file is skipped
-also when `regexes` would not match. To hide findings by path and by another
-field together, use an allowlist of a rule, or a global allowlist with
-`targetRules`.
+A directory scan, and a scan of the first level of an archive, skip a file
+without reading it when the path alone hides every finding in it. That is
+so when its path matches a `paths` pattern of a global allowlist without
+`targetRules`, under `OR`, or under `AND` when `paths` is the only field of
+that allowlist. Under `AND` beside `regexes`, `stopwords` or `commits`, the
+file is read, and the allowlist hides only the findings that match every
+field.
 
 ### Extending a configuration
 
@@ -228,14 +228,6 @@ finding of a rule without a `regex` is checked only against `commits` and
 allowlist with `regexes = [".*"]` loads when no rule has a `regex`, and
 fails when one has. A path pattern does not hide a finding that has no
 path, such as one from `stdin`.
-
-A global allowlist without `targetRules` whose `paths` and `regexes` both
-have such a pattern fails under `AND` too. It fails for any configuration
-that has a rule, also when no rule has a `regex`, because a directory scan
-skips every file on its `paths` alone, as [Allowlist
-fields](#allowlist-fields) says. The check does not cover a global `paths`
-pattern that matches everything under `AND` beside a criterion that can
-fail: such an allowlist loads, and a directory scan then reads no file.
 
 A rule in your file with the ID of a base rule keeps the allowlists of the
 base rule, so an allowlist of the base rule that hides every finding still

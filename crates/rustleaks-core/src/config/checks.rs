@@ -484,12 +484,6 @@ impl DeadAllowlist {
         has_regex(rule) || self.hides_file_findings
     }
 
-    /// Whether `paths` has a pattern that matches every input. [`Self::of`]
-    /// names such a pattern before a `regexes` pattern.
-    fn has_path_pattern(&self) -> bool {
-        self.field == "path"
-    }
-
     /// Whether `rule` has, after the merge, an allowlist with the pattern
     /// that hides every finding of the rule.
     ///
@@ -555,24 +549,16 @@ impl Candidate {
     /// finding of a merged rule that it applies to.
     ///
     /// Without `targetRules` it applies to every rule, from a file at any
-    /// depth, because the merge keeps such allowlists of a base. The
-    /// directory and archive sources also skip a file on the `paths` of such
-    /// an allowlist alone, whatever its condition; see
-    /// [`CompiledConfig::source_path_allowed`](super::compiled::CompiledConfig::source_path_allowed).
-    /// So a `paths` pattern that matches everything hides the findings of
-    /// every rule from those sources, also under AND beside `regexes`.
-    ///
-    /// With `targetRules` it applies to the rules that it names and that
-    /// remain, and only from the top file, because the merge leaves out such
+    /// depth, because the merge keeps such allowlists of a base. With
+    /// `targetRules` it applies to the rules that it names and that remain,
+    /// and only from the top file, because the merge leaves out such
     /// allowlists of a base.
     fn global_allowlist_survives(&self, rules: &BTreeMap<String, CompiledRule>) -> bool {
         let Value::Allowlist { dead, targets } = &self.value else {
             return true;
         };
         if targets.is_empty() {
-            return rules
-                .values()
-                .any(|rule| dead.has_path_pattern() || dead.hides_everything_of(rule));
+            return rules.values().any(|rule| dead.hides_everything_of(rule));
         }
         self.depth == 0
             && targets

@@ -328,6 +328,55 @@ fn dash_separator_allows_a_source_beginning_with_dash() {
 }
 
 #[test]
+fn a_dir_scan_follows_the_condition_of_a_global_allowlist() {
+    // Under AND, the allowlist hides a finding only when the path and the
+    // secret both match. Gitleaks skips every file under `vendor/` unread.
+    let fixture = Fixture::new();
+    fixture.write("vendor/in.txt", "token=EXAM\ntoken=KEEP\n");
+    fixture.write("src/in.txt", "token=EXAM\n");
+    let row = |file: &str, line: i128, secret: &str| {
+        (
+            "fixture-token".to_owned(),
+            file.to_owned(),
+            line,
+            secret.to_owned(),
+            String::new(),
+        )
+    };
+    // (other fields of the allowlist, the findings)
+    for (fields, expected) in [
+        (
+            "condition = 'AND'\nregexes = ['^EXAM$']\n",
+            vec![
+                row("src/in.txt", 1, "EXAM"),
+                row("vendor/in.txt", 2, "KEEP"),
+            ],
+        ),
+        // With `paths` alone the path decides, so the folder is skipped.
+        ("condition = 'AND'\n", vec![row("src/in.txt", 1, "EXAM")]),
+        ("", vec![row("src/in.txt", 1, "EXAM")]),
+    ] {
+        fixture.write(
+            "config.toml",
+            format!(
+                "{}[[allowlists]]\npaths = ['^vendor/']\n{fields}",
+                matching_config()
+            ),
+        );
+        let result = json_scan(&fixture.0, &["dir", "."]);
+        assert_eq!(
+            result.status.code(),
+            Some(1),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let mut rows = report_rows(&result);
+        rows.sort();
+        assert_eq!(rows, expected, "{fields:?}");
+    }
+}
+
+#[test]
 fn archive_depth_zero_reads_archive_named_files_as_text() {
     // Gitleaks skips these files unread at archive depth 0, because each name
     // contains an archive or compression extension. Rustleaks reads them as
