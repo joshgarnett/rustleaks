@@ -325,20 +325,22 @@ boundary for archive codecs. No codec type crosses the source API, no codec
 enters `rustleaks-core`, and the default features resolve no codec. The codec
 graph is pinned exactly.
 
-- `lzma-rust2 0.25.0` has optimization turned off. `lz4_flex` uses its
+- `lzma-rust2 0.26.0` has optimization turned off. `lz4_flex` uses its
   checked, safe encode and decode features.
 - The bzip2, RAR and 7z forks in this repository forbid unsafe code.
-- RAR2 uses `compcol 0.8.0` with only `alloc` and `rar2`. That graph has no
-  normal dependencies, build script, native code or unsafe Rust. Version
-  0.8.0 streams decoded output from the fixed 1 MiB window instead of
-  building the whole member in memory. A synthetic archive regression keeps
+- RAR2 uses `compcol 0.8.1` with only `alloc` and `rar2`. That graph has no
+  normal dependencies, build script, native code or unsafe Rust. It
+  streams decoded output from the fixed 1 MiB window instead of building
+  the whole member in memory. A synthetic archive regression keeps
   expected bytes that were checked against the Go decoder. The
   [compcol 0.7.8 review](../dependency-audits/compcol-0.7.8.md) records the
   repeated-match correction and a notice issue in unselected bzip2 code,
   which Rustleaks neither compiles nor redistributes. The
   [0.8.0 delta review](../dependency-audits/maintenance-2026-11-20.md#compcol)
-  records the streaming change and why the exemption remains. Turning on
-  other codecs or distributing their sources reopens the review.
+  records the streaming change and why the exemption remains, and the
+  [0.8.1 review](../dependency-audits/maintenance-2026-12-07.md#compcol)
+  records that the selected files did not change. Turning on other codecs
+  or distributing their sources reopens the review.
 - XZ checksums use pinned `sha2`. Its portable and hardware dispatch is the
   main intended unsafe boundary for archives.
 - The Bazel workspace feature union turns on the SIMD checksum path in

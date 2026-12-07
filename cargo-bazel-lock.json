@@ -1,5 +1,5 @@
 {
-  "checksum": "25bd69f5bbb6e9999eb000838deecd8bea87371fe6b2fa36af32b9a3ad0baab8",
+  "checksum": "0c07519d628d70fa86c52f516b7f7de3ce2e1bd1608deae27cb196d65abd5e04",
   "crates": {
     "adler2 2.0.1": {
       "name": "adler2",
@@ -321,14 +321,14 @@
       ],
       "license_file": "LICENSE-APACHE"
     },
-    "brotli-decompressor 6.3.2": {
+    "brotli-decompressor 6.4.2": {
       "name": "brotli-decompressor",
-      "version": "6.3.2",
+      "version": "6.4.2",
       "package_url": "https://github.com/dropbox/rust-brotli-decompressor",
       "repository": {
         "Http": {
-          "url": "https://static.crates.io/crates/brotli-decompressor/6.3.2/download",
-          "sha256": "cc031cd87c6529082b0b65c604e86af0ed7744841b17ccfe60b1e31fa606179e"
+          "url": "https://static.crates.io/crates/brotli-decompressor/6.4.2/download",
+          "sha256": "968e28b51837a735d00f25c8d10cca6ab376cec4813a65bb8eab1bbce97502c2"
         }
       },
       "targets": [
@@ -371,7 +371,7 @@
           "selects": {}
         },
         "edition": "2015",
-        "version": "6.3.2"
+        "version": "6.4.2"
       },
       "license": "BSD-3-Clause/MIT",
       "license_ids": [
@@ -419,14 +419,14 @@
       ],
       "license_file": "LICENSE-APACHE"
     },
-    "compcol 0.8.0": {
+    "compcol 0.8.1": {
       "name": "compcol",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "package_url": "https://github.com/KarpelesLab/compcol",
       "repository": {
         "Http": {
-          "url": "https://static.crates.io/crates/compcol/0.8.0/download",
-          "sha256": "f4be160df80e77bdf4902bb026c6a0f6c700ec7793379c26305d45e293e17b8c"
+          "url": "https://static.crates.io/crates/compcol/0.8.1/download",
+          "sha256": "84c330b7f7245f93b23e795915fb19a6b8ed7cab7c4ae76eeccd3fd2e0c0ffc7"
         }
       },
       "targets": [
@@ -456,7 +456,7 @@
           "selects": {}
         },
         "edition": "2024",
-        "version": "0.8.0"
+        "version": "0.8.1"
       },
       "license": "MIT",
       "license_ids": [
@@ -1351,14 +1351,14 @@
       ],
       "license_file": "LICENSE"
     },
-    "lzma-rust2 0.25.0": {
+    "lzma-rust2 0.26.0": {
       "name": "lzma-rust2",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "package_url": "https://github.com/hasenbanck/lzma-rust2/",
       "repository": {
         "Http": {
-          "url": "https://static.crates.io/crates/lzma-rust2/0.25.0/download",
-          "sha256": "ef1d73c59a56771343712b22ea5615092c612c16ba291c0979e3105dfeec4890"
+          "url": "https://static.crates.io/crates/lzma-rust2/0.26.0/download",
+          "sha256": "4c7861572250348d13073a9035c6a83f3e583ec9a76a65ce92f338fe1107d8f5"
         }
       },
       "targets": [
@@ -1392,14 +1392,14 @@
         "deps": {
           "common": [
             {
-              "id": "sha2 0.11.1",
+              "id": "sha2 0.11.3",
               "target": "sha2"
             }
           ],
           "selects": {}
         },
         "edition": "2024",
-        "version": "0.25.0"
+        "version": "0.26.0"
       },
       "license": "Apache-2.0",
       "license_ids": [
@@ -1684,14 +1684,14 @@
       ],
       "license_file": "LICENSE-APACHE"
     },
-    "rawzip 0.5.2": {
+    "rawzip 0.5.3": {
       "name": "rawzip",
-      "version": "0.5.2",
+      "version": "0.5.3",
       "package_url": "https://github.com/nickbabcock/rawzip",
       "repository": {
         "Http": {
-          "url": "https://static.crates.io/crates/rawzip/0.5.2/download",
-          "sha256": "ac9999039f74cd73c03158cddfe4362991703c74efe5ce5c8073026f80a5e48c"
+          "url": "https://static.crates.io/crates/rawzip/0.5.3/download",
+          "sha256": "ebe3170012078772481d436f07d89252ed3334a1173de1ea99247459a2931313"
         }
       },
       "targets": [
@@ -1721,7 +1721,7 @@
           "selects": {}
         },
         "edition": "2024",
-        "version": "0.5.2"
+        "version": "0.5.3"
       },
       "license": "MIT",
       "license_ids": [
@@ -2150,7 +2150,7 @@
               "target": "thiserror"
             },
             {
-              "id": "toml 1.2.1+spec-1.1.0",
+              "id": "toml 1.2.3+spec-1.1.0",
               "target": "toml"
             }
           ],
@@ -2368,7 +2368,7 @@
         "deps": {
           "common": [
             {
-              "id": "brotli-decompressor 6.3.2",
+              "id": "brotli-decompressor 6.4.2",
               "target": "brotli_decompressor"
             },
             {
@@ -2376,7 +2376,7 @@
               "target": "lz4_flex"
             },
             {
-              "id": "lzma-rust2 0.25.0",
+              "id": "lzma-rust2 0.26.0",
               "target": "lzma_rust2"
             },
             {
@@ -2433,11 +2433,11 @@
         "deps": {
           "common": [
             {
-              "id": "brotli-decompressor 6.3.2",
+              "id": "brotli-decompressor 6.4.2",
               "target": "brotli_decompressor"
             },
             {
-              "id": "compcol 0.8.0",
+              "id": "compcol 0.8.1",
               "target": "compcol"
             },
             {
@@ -2445,7 +2445,7 @@
               "target": "lz4_flex"
             },
             {
-              "id": "lzma-rust2 0.25.0",
+              "id": "lzma-rust2 0.26.0",
               "target": "lzma_rust2"
             },
             {
@@ -2457,11 +2457,11 @@
               "target": "miniz_oxide"
             },
             {
-              "id": "rawzip 0.5.2",
+              "id": "rawzip 0.5.3",
               "target": "rawzip"
             },
             {
-              "id": "sha2 0.11.1",
+              "id": "sha2 0.11.3",
               "target": "sha2"
             },
             {
@@ -2953,14 +2953,14 @@
       ],
       "license_file": "LICENSE-APACHE"
     },
-    "sha2 0.11.1": {
+    "sha2 0.11.3": {
       "name": "sha2",
-      "version": "0.11.1",
+      "version": "0.11.3",
       "package_url": "https://github.com/RustCrypto/hashes",
       "repository": {
         "Http": {
-          "url": "https://static.crates.io/crates/sha2/0.11.1/download",
-          "sha256": "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
+          "url": "https://static.crates.io/crates/sha2/0.11.3/download",
+          "sha256": "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
         }
       },
       "targets": [
@@ -3011,7 +3011,7 @@
           }
         },
         "edition": "2024",
-        "version": "0.11.1"
+        "version": "0.11.3"
       },
       "license": "MIT OR Apache-2.0",
       "license_ids": [
@@ -3403,14 +3403,14 @@
       ],
       "license_file": "LICENSE-APACHE.md"
     },
-    "toml 1.2.1+spec-1.1.0": {
+    "toml 1.2.3+spec-1.1.0": {
       "name": "toml",
-      "version": "1.2.1+spec-1.1.0",
+      "version": "1.2.3+spec-1.1.0",
       "package_url": "https://github.com/toml-rs/toml",
       "repository": {
         "Http": {
-          "url": "https://static.crates.io/crates/toml/1.2.1+spec-1.1.0/download",
-          "sha256": "d5755c51863cdac711f1956baf8eb9588e060755f7d3c4c979e70ea1e1f32cd7"
+          "url": "https://static.crates.io/crates/toml/1.2.3+spec-1.1.0/download",
+          "sha256": "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
         }
       },
       "targets": [
@@ -3457,7 +3457,7 @@
               "target": "toml_datetime"
             },
             {
-              "id": "toml_parser 1.1.5+spec-1.1.0",
+              "id": "toml_parser 1.1.7+spec-1.1.0",
               "target": "toml_parser"
             },
             {
@@ -3472,7 +3472,7 @@
           "selects": {}
         },
         "edition": "2024",
-        "version": "1.2.1+spec-1.1.0"
+        "version": "1.2.3+spec-1.1.0"
       },
       "license": "MIT OR Apache-2.0",
       "license_ids": [
@@ -3537,14 +3537,14 @@
       ],
       "license_file": "LICENSE-APACHE"
     },
-    "toml_parser 1.1.5+spec-1.1.0": {
+    "toml_parser 1.1.7+spec-1.1.0": {
       "name": "toml_parser",
-      "version": "1.1.5+spec-1.1.0",
+      "version": "1.1.7+spec-1.1.0",
       "package_url": "https://github.com/toml-rs/toml",
       "repository": {
         "Http": {
-          "url": "https://static.crates.io/crates/toml_parser/1.1.5+spec-1.1.0/download",
-          "sha256": "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
+          "url": "https://static.crates.io/crates/toml_parser/1.1.7+spec-1.1.0/download",
+          "sha256": "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
         }
       },
       "targets": [
@@ -3583,7 +3583,7 @@
           "selects": {}
         },
         "edition": "2024",
-        "version": "1.1.5+spec-1.1.0"
+        "version": "1.1.7+spec-1.1.0"
       },
       "license": "MIT OR Apache-2.0",
       "license_ids": [
@@ -3985,7 +3985,7 @@
               "target": "serde_json"
             },
             {
-              "id": "sha2 0.11.1",
+              "id": "sha2 0.11.3",
               "target": "sha2"
             },
             {
@@ -3993,7 +3993,7 @@
               "target": "tar"
             },
             {
-              "id": "toml 1.2.1+spec-1.1.0",
+              "id": "toml 1.2.3+spec-1.1.0",
               "target": "toml"
             }
           ],
@@ -4222,24 +4222,24 @@
   "direct_deps": [
     "aho-corasick 1.1.5",
     "base64 0.23.1",
-    "brotli-decompressor 6.3.2",
-    "compcol 0.8.0",
+    "brotli-decompressor 6.4.2",
+    "compcol 0.8.1",
     "flate2 1.1.11",
     "lz4_flex 0.14.2",
-    "lzma-rust2 0.25.0",
+    "lzma-rust2 0.26.0",
     "memchr 2.8.3",
     "miniz_oxide 0.9.1",
-    "rawzip 0.5.2",
+    "rawzip 0.5.3",
     "regex-automata 0.4.19",
     "regex-syntax 0.8.12",
     "semver 1.0.28",
     "serde 1.0.229",
     "serde_json 1.0.157",
-    "sha2 0.11.1",
+    "sha2 0.11.3",
     "tar 0.4.46",
     "thiserror 2.0.21",
     "tinyvec 1.13.3",
-    "toml 1.2.1+spec-1.1.0",
+    "toml 1.2.3+spec-1.1.0",
     "zstd-zero 0.2.1"
   ],
   "direct_dev_deps": [

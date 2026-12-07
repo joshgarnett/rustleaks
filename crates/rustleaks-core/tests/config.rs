@@ -1607,6 +1607,27 @@ fn parse_errors_give_the_line_and_column_of_the_error() {
     assert!(std::error::Error::source(&source).is_none());
 }
 
+/// An array or inline table where an inline table needs a key is a parse
+/// error, and it does not lower the depth that the TOML parser counts for
+/// its nesting limit. Otherwise the deep array after it would overflow the
+/// stack and abort the process instead of failing to load.
+#[test]
+fn misplaced_containers_do_not_raise_the_nesting_limit() {
+    let loader = ConfigLoader::new();
+    let levels = 100_000;
+    for misplaced in ["[]", "{}"] {
+        let text = format!(
+            "v = {{{}}}\nw = {}{}\n",
+            misplaced.repeat(levels),
+            "[".repeat(levels),
+            "]".repeat(levels),
+        );
+        let Err(ConfigError::Parse { .. }) = loader.load_toml(&text) else {
+            panic!("{misplaced} repeated in an inline table is not a parse error");
+        };
+    }
+}
+
 /// A path that the resolver cannot give is a `Resolve` error for the path
 /// given to `load_resolved` and for an `[extend] path`. Only the second says
 /// "extended config".

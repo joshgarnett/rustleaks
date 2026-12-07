@@ -34,11 +34,13 @@ delta chain stays in it while the chain ends at a locked version.
 | `brotli-decompressor` | 5.0.3 | [runtime-compression-batch-42.md](runtime-compression-batch-42.md) | Full |
 | `brotli-decompressor` | 5.0.3 to 6.2.0 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `brotli-decompressor` | 6.2.0 to 6.3.2 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta |
+| `brotli-decompressor` | 6.3.2 to 6.4.2 | [maintenance-2026-12-07.md](maintenance-2026-12-07.md) | Delta |
 | `cfg-if` | 1.0.4 | [runtime-cfg-if-batch-16.md](runtime-cfg-if-batch-16.md) | Full |
 | `cfg-if` | 1.0.4 to 1.0.5 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `compcol` | 0.6.10 | [runtime-compcol-batch-39.md](runtime-compcol-batch-39.md) | Full |
 | `compcol` | 0.6.10 to 0.7.8 | [compcol-0.7.8.md](compcol-0.7.8.md) | Delta, for the cargo-vet exemption |
 | `compcol` | 0.7.8 to 0.8.0 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta, for the cargo-vet exemption |
+| `compcol` | 0.8.0 to 0.8.1 | [maintenance-2026-12-07.md](maintenance-2026-12-07.md) | Delta, for the cargo-vet exemption |
 | `const-oid` | 0.10.2 | [runtime-const-oid-batch-27.md](runtime-const-oid-batch-27.md) | Full |
 | `crc32fast` | 1.5.1 | [runtime-crc32fast-batch-25.md](runtime-crc32fast-batch-25.md) | Full |
 | `crc32fast` | 1.5.1 to 1.5.4 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
@@ -63,12 +65,14 @@ delta chain stays in it while the chain ends at a locked version.
 | `lz4_flex` | 0.14.0 to 0.14.2 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta |
 | `lzma-rust2` | 0.20.0 | [runtime-lzma-rust2-batch-36.md](runtime-lzma-rust2-batch-36.md) | Full |
 | `lzma-rust2` | 0.20.0 to 0.25.0 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
+| `lzma-rust2` | 0.25.0 to 0.26.0 | [maintenance-2026-12-07.md](maintenance-2026-12-07.md) | Delta |
 | `memchr` | 2.8.3 | [core-memchr-batch-6.md](core-memchr-batch-6.md) | Full |
 | `miniz_oxide` | 0.8.9 to 0.9.1 | [runtime-miniz-oxide-batch-29.md](runtime-miniz-oxide-batch-29.md) | Delta |
 | `proc-macro2` | 1.0.107 | [core-proc-macro-batch-3.md](core-proc-macro-batch-3.md) | Full |
 | `quote` | 1.0.47 | [core-proc-macro-batch-3.md](core-proc-macro-batch-3.md) | Full |
 | `rawzip` | 0.5.1 | [runtime-rawzip-batch-35.md](runtime-rawzip-batch-35.md) | Full |
 | `rawzip` | 0.5.1 to 0.5.2 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
+| `rawzip` | 0.5.2 to 0.5.3 | [maintenance-2026-12-07.md](maintenance-2026-12-07.md) | Delta |
 | `regex-automata` | 0.4.18 | [core-regex-automata-batch-14.md](core-regex-automata-batch-14.md) | Full |
 | `regex-automata` | 0.4.18 | [regex-meta-backend.md](regex-meta-backend.md) | Selected features |
 | `regex-automata` | 0.4.18 to 0.4.19 | [maintenance-2026-11-23.md](maintenance-2026-11-23.md) | Delta |
@@ -88,6 +92,7 @@ delta chain stays in it while the chain ends at a locked version.
 | `serde_spanned` | 1.1.2 to 1.1.3 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta |
 | `sha2` | 0.11.0 | [runtime-sha2-exception.md](runtime-sha2-exception.md) | Complete-source review, the base of the 0.11.1 audit |
 | `sha2` | 0.11.1 | [maintenance-2026-11.md](maintenance-2026-11.md) | Full |
+| `sha2` | 0.11.1 to 0.11.3 | [maintenance-2026-12-07.md](maintenance-2026-12-07.md) | Delta |
 | `simd-adler32` | 0.3.10 | [runtime-simd-adler32-batch-20.md](runtime-simd-adler32-batch-20.md) | Full |
 | `syn` | 3.0.4 | [core-syn-batch-15.md](core-syn-batch-15.md) | Full |
 | `syn` | 3.0.4 to 3.0.9 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
@@ -99,11 +104,13 @@ delta chain stays in it while the chain ends at a locked version.
 | `toml` | 1.1.4+spec-1.1.0 | [core-toml-batch-4.md](core-toml-batch-4.md) | Full |
 | `toml` | 1.1.4+spec-1.1.0 to 1.2.0+spec-1.1.0 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `toml` | 1.2.0+spec-1.1.0 to 1.2.1+spec-1.1.0 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta |
+| `toml` | 1.2.1+spec-1.1.0 to 1.2.3+spec-1.1.0 | [maintenance-2026-12-07.md](maintenance-2026-12-07.md) | Delta |
 | `toml_datetime` | 1.1.1+spec-1.1.0 | [core-leaves-batch-1.md](core-leaves-batch-1.md) | Full |
 | `toml_datetime` | 1.1.1+spec-1.1.0 to 1.1.2+spec-1.1.0 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `toml_datetime` | 1.1.2+spec-1.1.0 to 1.1.3+spec-1.1.0 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta |
 | `toml_parser` | 1.1.3+spec-1.1.0 | [core-toml-batch-4.md](core-toml-batch-4.md) | Full |
 | `toml_parser` | 1.1.3+spec-1.1.0 to 1.1.5+spec-1.1.0 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
+| `toml_parser` | 1.1.5+spec-1.1.0 to 1.1.7+spec-1.1.0 | [maintenance-2026-12-07.md](maintenance-2026-12-07.md) | Delta |
 | `toml_writer` | 1.1.2+spec-1.1.0 | [core-leaves-batch-1.md](core-leaves-batch-1.md) | Full |
 | `toml_writer` | 1.1.2+spec-1.1.0 to 1.2.0+spec-1.1.0 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `twox-hash` | 2.1.4 | [runtime-twox-hash-batch-31.md](runtime-twox-hash-batch-31.md) | Full |

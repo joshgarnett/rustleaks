@@ -24,19 +24,19 @@ archives = [
 ]
 
 [dependencies]
-brotli-decompressor = { version = "=6.3.2", default-features = false, features = ["std"], optional = true }
-compcol = { version = "=0.8.0", default-features = false, features = ["rar2"], optional = true }
+brotli-decompressor = { version = "=6.4.2", default-features = false, features = ["std"], optional = true }
+compcol = { version = "=0.8.1", default-features = false, features = ["rar2"], optional = true }
 memchr = "2.7"
 rustleaks-rar-codec = { path = "../rustleaks-rar-codec", version = "=0.9.3-rustleaks.1", optional = true }
 rustleaks-core = { path = "../rustleaks-core", version = "=0.3.1" }
 lz4_flex = { version = "=0.14.2", default-features = false, features = ["checked-decode", "frame", "safe-decode", "safe-encode", "std"], optional = true }
-lzma-rust2 = { version = "=0.25.0", default-features = false, features = ["std", "xz", "lzip"], optional = true }
+lzma-rust2 = { version = "=0.26.0", default-features = false, features = ["std", "xz", "lzip"], optional = true }
 miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"], optional = true }
-rawzip = { version = "=0.5.2", default-features = false, features = ["std"], optional = true }
+rawzip = { version = "=0.5.3", default-features = false, features = ["std"], optional = true }
 rustleaks-bzip2 = { path = "../rustleaks-bzip2", version = "=0.1.2-rustleaks.1", optional = true }
 rustleaks-sevenz = { path = "../rustleaks-sevenz", version = "=0.20.2-rustleaks.1", optional = true }
 # Not used directly. Pins the SHA-256 crate that lzma-rust2 uses for XZ checks.
-sha2 = { version = "=0.11.1", default-features = false, optional = true }
+sha2 = { version = "=0.11.3", default-features = false, optional = true }
 zstd-zero = { version = "=0.2.1", default-features = false, optional = true }
 
 [dev-dependencies]
