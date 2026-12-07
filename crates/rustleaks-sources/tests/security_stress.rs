@@ -266,8 +266,8 @@ fn archive_aggregate_boundary() {
 }
 
 fn longer_reader_schedule_is_consumed() {
-    let input = deep_seed("reader_schedule").unwrap();
-    let outcome = reader_harness::exercise(&input, Profile::Deep);
+    let seed = deep_seed("reader_schedule").unwrap();
+    let outcome = reader_harness::exercise(&seed, Profile::Deep);
     assert!(matches!(outcome.result, Ok(SourceControl::Continue)));
     assert_eq!(outcome.schedule_operations, 8192);
     // The seed sets a chunk size of one byte and no read-ahead, so each
@@ -276,6 +276,22 @@ fn longer_reader_schedule_is_consumed() {
     assert_eq!(outcome.payload_reads, 8192);
     assert_eq!(outcome.emitted_bytes, 8192);
     assert_eq!(outcome.events, 8192);
+
+    // The same schedule and payload behind a header with a chunk size of 60
+    // bytes and no read-ahead: a fragment takes four reads of 15 bytes, so
+    // every instruction gives all of its 15 bytes, in 2,048 fragments.
+    let (_, schedule, payload) = fuzz_profile::reader_parts(&seed, Profile::Deep);
+    let mut input = source_frame::READER_MAGIC.to_vec();
+    input.extend_from_slice(&[59, 0, 0, 0, 0, 0]);
+    input.extend_from_slice(&u16::try_from(schedule.len()).unwrap().to_le_bytes());
+    input.extend_from_slice(schedule);
+    input.extend_from_slice(payload);
+    let outcome = reader_harness::exercise(&input, Profile::Deep);
+    assert!(matches!(outcome.result, Ok(SourceControl::Continue)));
+    assert_eq!(outcome.schedule_operations, 8192);
+    assert_eq!(outcome.payload_reads, 8192 * 15);
+    assert_eq!(outcome.emitted_bytes, 8192 * 15);
+    assert_eq!(outcome.events, 2048);
     println!(
         "{}",
         json!({"kind":"security-stress","case":"reader-long-schedule","status":"pass","input_bytes":input.len(),"smoke_input_bytes":Profile::Smoke.input_limit("reader_schedule").unwrap(),"schedule_operations":outcome.schedule_operations,"payload_reads":outcome.payload_reads,"emitted_bytes":outcome.emitted_bytes,"termination":"complete"})

@@ -284,7 +284,7 @@ fn parts_without_blank_lines_end_at_line_breaks_and_carry_the_tail() {
 }
 
 #[test]
-fn crlf_and_lf_lines_are_not_split_at_a_part_end() {
+fn a_part_that_ends_at_a_line_break_keeps_lf_and_crlf_whole() {
     // Lines of 96 bytes. The last LF in the first 125,000 bytes is byte
     // 124,991, so the first part is 124,992 bytes. The secret starts the next
     // line. With CRLF line breaks the part ends after the LF of a CRLF.
@@ -360,6 +360,52 @@ fn a_line_longer_than_a_part_is_cut_at_the_part_limit() {
             location(&bytes, boundary - LIMIT, 1, at),
         );
     }
+}
+
+#[test]
+fn only_the_start_of_a_file_is_checked_for_a_binary_format() {
+    // One line of 400,000 bytes, cut every 125,000 bytes. The third part
+    // starts at byte 250,000 with "MZ", the first bytes of a Windows program.
+    // Only the first part is checked for a binary format, so the secret at
+    // byte 300,000 is found, 50,000 bytes into the third part.
+    let length = 400_000;
+    let mut bytes = file(length, [], 300_000);
+    bytes[250_000..250_002].copy_from_slice(b"MZ");
+    assert_eq!(
+        parts(&bytes, FileOptions::default()),
+        [
+            (0, LIMIT, 1),
+            (LIMIT, LIMIT, 1),
+            (2 * LIMIT, LIMIT, 1),
+            (3 * LIMIT, 25_000, 1),
+        ]
+    );
+    assert_one(
+        &scan(&bytes, FileOptions::default()),
+        Location::new(1, 1, 50_001, 50_028).unwrap(),
+    );
+    // The same bytes at the start of the file skip it.
+    bytes[..2].copy_from_slice(b"MZ");
+    assert!(parts(&bytes, FileOptions::default()).is_empty());
+}
+
+#[test]
+fn the_cut_of_a_long_line_can_fall_between_cr_and_lf() {
+    // A CR at byte 124,999 and the only LF at byte 125,000. The first part
+    // holds no LF and is cut after the CR. The second part holds the rest of
+    // the file, which is 125,000 bytes, and ends after its last LF, its first
+    // byte. The secret starts the third part, on line 2.
+    let length = 250_000;
+    let mut bytes = file(length, [125_000], 125_001);
+    bytes[124_999] = b'\r';
+    assert_eq!(
+        parts(&bytes, FileOptions::default()),
+        [(0, LIMIT, 1), (LIMIT, 1, 1), (125_001, 124_999, 2)]
+    );
+    assert_one(
+        &scan(&bytes, FileOptions::default()),
+        Location::new(2, 2, 1, 28).unwrap(),
+    );
 }
 
 #[test]

@@ -37,8 +37,8 @@ const THREADS: &[usize] = &[1, 2, 3, 4, 8];
 
 const CONFIG: &str = "[[rules]]\nid = 'planted'\nregex = '''PLANTED_[A-Z0-9]{20}'''\nkeywords = ['planted_']\n\n[allowlist]\npaths = ['''(^|/)skipped/''']\n";
 
-/// Padding line of 60 bytes plus a newline, with no blank lines, so large
-/// files split at the read-ahead limit.
+/// Padding line of 60 bytes plus a newline, with no blank lines, so each
+/// piece of a large file ends after the last newline in its 125,000 bytes.
 const FILLER: &str = "filler text that holds no secret and only pads the file 0000";
 
 /// A secret that the `planted` rule finds.

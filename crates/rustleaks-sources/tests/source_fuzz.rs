@@ -493,6 +493,17 @@ fn committed_and_generated_source_seeds_are_unframed() {
     assert_eq!(observation.payload_reads, 8192);
     assert_eq!(observation.emitted_bytes, 8192);
     assert_eq!(observation.events, 8192);
+    // The same schedule and payload behind a header with a chunk size of 60
+    // bytes: a fragment takes four reads of 15 bytes, so every instruction
+    // gives all of its 15 bytes, in 2,048 fragments.
+    let (_, schedule, payload) = fuzz_profile::reader_parts(&reader, Profile::Deep);
+    let framed = reader_input([59, 0, 0, 0, 0, 0], schedule, payload);
+    let observation = reader_harness::exercise(&framed, Profile::Deep);
+    assert_eq!(observation.result, Ok(SourceControl::Continue));
+    assert_eq!(observation.schedule_operations, 8192);
+    assert_eq!(observation.payload_reads, 8192 * 15);
+    assert_eq!(observation.emitted_bytes, 8192 * 15);
+    assert_eq!(observation.events, 2048);
     assert_eq!(
         git_harness::exercise(&git, Profile::Deep).parsed,
         Some((1, 1))

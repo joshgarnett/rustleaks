@@ -144,6 +144,9 @@ struct ChunkReader<I> {
     /// Bytes read and not emitted when a visit stopped. The next visit
     /// starts with them.
     unread: Vec<u8>,
+    /// Whether the first fragment of the input is still to come. Only that
+    /// fragment is checked for a binary format.
+    at_start: bool,
 }
 
 impl<I: RawSource> ChunkReader<I> {
@@ -152,6 +155,7 @@ impl<I: RawSource> ChunkReader<I> {
             inner,
             ended: None,
             unread: Vec::new(),
+            at_start: true,
         }
     }
 }
@@ -553,8 +557,7 @@ impl<I: RawSource> Chunker<'_, I> {
                 return self.finish(stalled, emit);
             }
 
-            if self.total_lines == 0 && mime::is_application(&self.buffer[..self.chunk_size]) {
-                self.held = 0;
+            if self.skips_binary(self.chunk_size) {
                 return Ok(SourceControl::Continue);
             }
             let end = match self.find_end(cancellation)? {
@@ -589,6 +592,20 @@ impl<I: RawSource> Chunker<'_, I> {
             self.reader.ended = Some(outcome.status);
         }
         Ok(Some(outcome.count))
+    }
+
+    /// Checks the start of the input for a binary format, in the first
+    /// `length` held bytes. Only the first fragment of an input is checked.
+    /// A binary input ends here: its bytes are not emitted or read further.
+    fn skips_binary(&mut self, length: usize) -> bool {
+        if !std::mem::take(&mut self.reader.at_start)
+            || !mime::is_application(&self.buffer[..length])
+        {
+            return false;
+        }
+        self.held = 0;
+        self.reader.ended = Some(ReadStatus::Eof);
+        true
     }
 
     fn overreported(&self) -> SourceIssue {
@@ -628,8 +645,7 @@ impl<I: RawSource> Chunker<'_, I> {
                 None => Ok(SourceControl::Continue),
             };
         }
-        if self.total_lines == 0 && mime::is_application(&self.buffer[..self.held]) {
-            self.held = 0;
+        if self.skips_binary(self.held) {
             return Ok(SourceControl::Continue);
         }
         let ended = error.is_none() && !stalled;
@@ -758,10 +774,10 @@ impl<I: RawSource> Chunker<'_, I> {
 
     /// Starts with the bytes that an earlier visit read and did not emit.
     fn restore(&mut self) -> Result<(), SourceError> {
-        let unread = std::mem::take(&mut self.reader.unread);
-        if unread.len() > self.buffer.len() {
+        if self.reader.unread.len() > self.buffer.len() {
             self.grow()?;
         }
+        let unread = std::mem::take(&mut self.reader.unread);
         self.buffer[..unread.len()].copy_from_slice(&unread);
         self.held = unread.len();
         Ok(())
@@ -1036,8 +1052,8 @@ mod tests {
     #[test]
     fn crlf_and_lone_lf_both_end_a_fragment_after_the_lf() {
         // The first 12 bytes are "ab\r\ncdef\r\ngh": the fragment ends after
-        // the LF of the second CRLF, so no CRLF is split. A CR alone is not
-        // a line break: "ab\rcdefgh\rij" has no LF and is cut at 12 bytes.
+        // the LF of the second CRLF and keeps its CR. A CR alone is not a
+        // line break: "ab\rcdefgh\rij" has no LF and is cut at 12 bytes.
         assert_eq!(
             split(b"ab\r\ncdef\r\nghij\r\nkl", options(8, 4)),
             [part(b"ab\r\ncdef\r\n", 1), part(b"ghij\r\nkl", 3)]
@@ -1049,6 +1065,37 @@ mod tests {
         assert_eq!(
             split(b"ab\rcdefgh\rijkl", options(8, 4)),
             [part(b"ab\rcdefgh\rij", 1), part(b"kl", 1)]
+        );
+        // The cut of a line that is longer than a fragment can fall between
+        // a CR and its LF: the first 12 bytes end with the CR.
+        assert_eq!(
+            split(b"abcdefghijk\r\nlm", options(8, 4)),
+            [part(b"abcdefghijk\r", 1), part(b"\nlm", 1)]
+        );
+    }
+
+    #[test]
+    fn a_blank_line_ends_a_fragment_only_where_the_search_sees_both_line_feeds() {
+        // The 8 chunk bytes end with a blank line and one space of the next
+        // line. The fragment ends there, so the next one starts inside a
+        // line, after that space.
+        assert_eq!(
+            split(b"abcde\n\n fghi\njkl", options(8, 4)),
+            [part(b"abcde\n\n ", 1), part(b"fghi\njkl", 3)]
+        );
+        // The blank line "\n \n" has its first LF before the last chunk
+        // byte and its second LF after the chunk. The search starts at the
+        // last chunk byte, the space, and sees one LF. So the fragment ends
+        // after its last LF, which here is that second LF.
+        assert_eq!(
+            split(b"abcdef\n \nghijklm", options(8, 4)),
+            [part(b"abcdef\n \n", 1), part(b"ghijklm", 3)]
+        );
+        // The same blank line before a later blank line: the fragment goes
+        // on to the later one.
+        assert_eq!(
+            split(b"abcdef\n \ng\n\nhi", options(8, 4)),
+            [part(b"abcdef\n \ng\n\n", 1), part(b"hi", 5)]
         );
     }
 
@@ -1097,17 +1144,48 @@ mod tests {
     }
 
     #[test]
-    fn mime_check_repeats_until_a_lf_is_seen() {
-        let mut input = vec![b'x'; 4_096 + MAX_BOUNDARY_READ_AHEAD];
-        input.extend_from_slice(b"%PDF remainder");
-        let options = FileOptions::new(4_096).expect("positive");
-        let actual = fragments(FileSource::with_options(
-            io::Cursor::new(input),
-            "input",
-            options,
+    fn only_the_start_of_an_input_is_checked_for_a_binary_format() {
+        // An input that starts like a PDF file is skipped, whether it fills
+        // a chunk or ends before one.
+        assert_eq!(split(b"%PDF-1.7 text", options(8, 4)), []);
+        assert_eq!(split(b"%PDF-1.7 text", options(64, 4)), []);
+        // The same bytes at the start of a later fragment are scanned. The
+        // input has no line feed, so its fragments are cut after 12 bytes.
+        assert_eq!(
+            split(b"xxxxxxxxxxxx%PDF-1.7 text", options(8, 4)),
+            [
+                part(b"xxxxxxxxxxxx", 1),
+                part(b"%PDF-1.7 tex", 1),
+                part(b"t", 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn unread_bytes_survive_a_buffer_that_cannot_grow() {
+        // A reader that holds more unread bytes than the chunk size needs the
+        // larger buffer. The read-ahead is too large to allocate, so the
+        // visit fails, and the unread bytes stay with the reader.
+        let target = FileTarget::new("input".into(), options(4, usize::MAX));
+        let mut reader =
+            ChunkReader::new(Box::new(StandardReader(io::empty())) as Box<dyn SourceReader>);
+        reader.unread = b"unread bytes".to_vec();
+        let mut buffer = Vec::new();
+        let result = visit_chunked(
+            &target,
+            &mut reader,
+            &mut buffer,
+            &CancellationToken::new(),
+            &mut |_| panic!("no event is expected"),
+        );
+        assert!(matches!(
+            result,
+            Err(SourceError::Terminal {
+                stage: SourceStage::Limit,
+                ..
+            })
         ));
-        assert_eq!(actual.len(), 1);
-        assert_eq!(actual[0].content().len(), 4_096 + MAX_BOUNDARY_READ_AHEAD);
+        assert_eq!(reader.unread, b"unread bytes");
     }
 
     #[test]
@@ -1756,7 +1834,8 @@ mod tests {
             let mut lines = 0;
             loop {
                 let rest = &stream[start..];
-                let binary = |bytes: &[u8]| lines == 0 && mime::is_application(bytes);
+                // Only the start of the input is checked for a binary format.
+                let binary = |bytes: &[u8]| start == 0 && mime::is_application(bytes);
                 if rest.len() < chunk {
                     // The input ended before a full chunk.
                     let complete = ends_with_blank_line(rest);

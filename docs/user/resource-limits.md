@@ -37,7 +37,7 @@ cover](complete-scanning.md#what-a-complete-scan-does-not-cover).
 | Changed files and diff hunks in one commit | 1,000,000 files, 2,000,000 hunks | - | `git_files` and `git_hunks` | The scan stops with exit code 1. |
 | Distinct commits counted | 100,000,000 | Fixed | Fixed | The scan stops with exit code 1. |
 | Source warnings and errors kept, such as unreadable or skipped files | 10,000 | - | `operation_issues` | Later ones are counted, not kept, and one log line gives their number. The scan goes on, and the exit code and report do not change. |
-| Time | No limit | `--timeout N` seconds | - | The scan stops with exit code 1 and reports what it found so far. |
+| Time | No limit | `--timeout N` seconds | - | The scan stops with exit code 1 and reports what it found so far. A part of standard input that was still being read is not scanned. |
 | Detection threads | One for each CPU that Rustleaks may use, up to 12 | `--jobs N` | `workers` | Not a coverage limit. Findings do not depend on it. See [Detection threads](#detection-threads). |
 | `git log` processes that read history at the same time | One for each detection thread, up to 6 | `--jobs N` | `workers` | Not a coverage limit. Findings do not depend on it. See [Git history](#git-history). |
 
@@ -57,36 +57,60 @@ between releases, so measure them again before you reuse work limits.
 
 `--timeout` is checked between steps. A single long step, such as one pattern
 search over a large input, finishes before the scan stops. The timeout is not
-a hard deadline.
+a hard deadline. Rustleaks scans a [part](#parts-of-a-file) of standard
+input only when the part is full or the input ends. So when a program
+writes its output slowly and the timeout stops the scan, the report holds
+nothing from the part that was still being read, up to 125,000 bytes.
 
 ### Parts of a file
 
 Without `--complete-profile`, Rustleaks reads a file, an archive member or
 standard input in parts and scans each part on its own. A smaller input is
-one part. A part ends by these rules:
+one part. This also holds for an archive member in a `git` scan with
+`--max-archive-depth` of 1 or more. The added lines of Git history are not
+split in this way. A part ends by these rules:
 
 - A part takes 100,000 bytes. It ends there when the input ends, or when
-  these bytes end with a blank line.
+  these bytes end with a blank line. Spaces, tabs and carriage returns can
+  follow that blank line.
 - Otherwise the part takes up to 25,000 more bytes and ends after the first
-  blank line in them. A blank line is two line breaks with only spaces and
-  tabs between them.
-- If these bytes hold no blank line, the part ends after its last line
-  break. The rest of that line starts the next part.
-- A part without a line break is one long line. It is cut at 125,000 bytes.
+  blank line that it finds from the last of the 100,000 bytes on.
+- If it finds no blank line, the part ends after its last line feed. The
+  rest of that line starts the next part.
+- A part without a line feed is one long line. It is cut at 125,000 bytes.
 
-A line break is a line feed, alone or after a carriage return. The parts
-depend only on the bytes of the input. A file, the same bytes on standard
-input and the same bytes in an archive give the same parts, however the
-bytes arrive.
+A blank line is two line feeds with only spaces, tabs and carriage returns
+between them. In the second rule, the first of the two line feeds must be
+the last of the 100,000 bytes or a later byte. A blank line that starts
+before that byte and ends after the 100,000 bytes does not end the part.
+A carriage return alone is not a line break.
+
+The parts depend only on the bytes of the input. A file, the same bytes on
+standard input and the same bytes in an archive give the same parts, however
+the bytes arrive.
+
+A part starts at the start of a line, with two exceptions:
+
+- After a blank line that ends a part at 100,000 bytes, the next part can
+  start after spaces, tabs or carriage returns of its first line.
+- After the cut of a line longer than 125,000 bytes, the next part starts
+  inside that line. The cut can fall between a carriage return and its line
+  feed.
 
 A secret on one line is in one part, unless its line is longer than 125,000
-bytes. These secrets can be missed:
+bytes. These findings can be missed:
 
 - A secret that takes several lines, such as a private key, when a part ends
-  at one of its line breaks. This can happen when the 25,000 bytes hold no
-  blank line, or when the secret holds a blank line itself.
+  at one of its line breaks. This can happen when the part finds no blank
+  line, or when the secret holds a blank line itself.
 - A secret on a line that is longer than 125,000 bytes, when it lies across
-  the place where that line is cut.
+  a place where that line is cut.
+- A secret that is on another line than the keyword of its rule, when the
+  keyword is in another part. A rule with `keywords` scans a part only when
+  the part holds one of them. For most rules the keyword is part of the
+  secret or next to it. For a few, such as
+  `rustleaks.ibm-cloud-user-api-key` and `sourcegraph-access-token`, one
+  form of the secret holds no keyword.
 
 A complete scan reads each file as one part and has no such places. See
 [Complete scanning](complete-scanning.md).

@@ -282,7 +282,10 @@ reasons for a difference:
   at a line break, so it reports such a secret. The parts of the two tools
   differ, so a secret that takes several lines can be found by one tool and
   missed by the other, and the columns of some findings in large files
-  differ. See [Parts of a file](resource-limits.md#parts-of-a-file).
+  differ. In a file without a line break, Gitleaks also checks the start of
+  each part for a binary format and skips the rest of the file on a match.
+  Rustleaks checks only the start of the file. See [Parts of a
+  file](resource-limits.md#parts-of-a-file).
 - **Last line without a final newline.** When a
   [piece](reports.md#line-and-column-numbers) of input does not end with a
   newline, for example a file without a final newline, Gitleaks takes the
