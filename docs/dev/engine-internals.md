@@ -54,16 +54,49 @@ The final filter that removes generic-rule findings charges no work units.
 With a cancellation flag it polls once for each finding it classifies and,
 when any finding is generic, once for each finding it indexes. It then polls
 once more for each finding, and before each comparison of a generic finding
-with a non-generic finding on the same line and commit. It compares a generic
-finding only with non-generic findings on the same line and commit. A
-non-generic finding removes it when its secret contains the generic secret
-and, when both have an exact secret range, its range contains the generic
-range. When neither has an exact range, the byte check decides, and two
-findings in decoded text must also have overlapping locations: the location
-of a finding in decoded text covers the encoded value that holds it. A
-finding with an exact range and one without never remove each other. When
-a scan is cancelled during the filter, a removed generic finding whose
-first remover is outside the returned prefix is put back.
+with another finding. It does not poll while it sorts the index or looks up
+the findings to compare with one generic finding.
+
+A non-generic finding on the same line and commit removes a generic finding
+when its secret contains the generic secret and, when both have an exact
+secret range, its range contains the generic range. When neither has an
+exact range, the byte check decides, and two findings in decoded text must
+also have overlapping locations: the location of a finding in decoded text
+covers the encoded value that holds it. A finding with an exact range and
+one without never remove each other.
+
+The filter compares a generic finding only with the non-generic findings on
+the same line and commit that can meet the range part of that rule:
+
+- A generic finding with an exact secret range is compared with the findings
+  whose exact secret range contains its range. For each line and commit, the
+  index sorts the exact ranges of the non-generic findings by start and keeps
+  a tree of the largest range end over that order. A lookup finds the
+  containing ranges without visiting the other findings on the line. Many
+  occurrences on one line, each with one generic and one non-generic
+  finding, cost one comparison for each occurrence.
+- A generic finding without an exact secret range is compared with the
+  findings without one.
+
+The comparisons for one generic finding stop at the first finding that
+removes it. With a cancellation flag, the filter compares in list order. For
+a generic finding with an exact range, it first takes every containing range
+from the tree and sorts them by their place in the list. Without a
+cancellation flag, the filter takes the containing ranges from the tree one
+at a time, in the order of the tree.
+
+The filter is not linear in every case. One generic range inside many
+non-generic ranges costs one comparison for each of them until one removes
+it, and so does a generic finding without an exact range among many findings
+without one. With a cancellation flag, the lookup also visits every
+containing range in the tree, whatever the number of comparisons. Only the
+number of findings bounds these cases, so a caller that needs a ceiling sets
+the finding-record budget.
+
+When a scan is cancelled during the filter, a removed generic finding is put
+back unless a finding that removes it is in the returned prefix. The first
+finding in the list that removes it decides that: when it is outside the
+prefix, so is every other one.
 
 The same filter removes findings named by reviewed rule overlaps (see
 [Rule authoring](rule-authoring.md#same-secret-from-two-rules)). It
