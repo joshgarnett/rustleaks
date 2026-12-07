@@ -63,8 +63,9 @@ tests can call.
 
 The normal loader (a configuration given to `ConfigLoader`, `--config`,
 configuration variables and `extend`) rejects the rule file tables
-described below. It ignores a top-level `overlaps` key, as it ignores any
-unknown top-level key, so a configuration file cannot declare overlaps.
+described below. It also rejects a top-level `overlaps` key, as it rejects
+any unknown key (`ConfigError::UnknownKey`), so a configuration file cannot
+declare overlaps.
 
 ## Rule file features
 

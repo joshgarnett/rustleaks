@@ -1603,10 +1603,12 @@ fn reference_include(findings: &[Finding], prefix: usize) -> Vec<bool> {
 /// The expected poll schedule of the cancellable filter, stated from its
 /// contract rather than its code: one poll per finding classified, one
 /// per finding indexed when any finding is generic, then per finding one
-/// poll plus, for a generic finding, one poll per bucket candidate
-/// compared up to and including the first suppressor. Returns the polls
-/// spent on the index and, for each finding, the poll count after which
-/// it is decided.
+/// poll plus, for a generic finding, one poll per candidate compared, in
+/// list order, up to and including the first suppressor. The candidates
+/// of a generic finding are the non-generic findings with its start line
+/// and commit whose range [`reference_ranges_can_suppress`] accepts.
+/// Returns the polls spent on the index and, for each finding, the poll
+/// count after which it is decided.
 fn expected_filter_polls(findings: &[Finding]) -> (usize, Vec<usize>) {
     let any_generic = findings.iter().any(reference_is_generic);
     let index = findings.len() * if any_generic { 2 } else { 1 };
@@ -1619,6 +1621,7 @@ fn expected_filter_polls(findings: &[Finding]) -> (usize, Vec<usize>) {
                 !reference_is_generic(other)
                     && other.location().start_line() == finding.location().start_line()
                     && other.commit() == finding.commit()
+                    && reference_ranges_can_suppress(finding, other)
             }) {
                 polls += 1;
                 if reference_suppresses(finding, other) {
@@ -1629,6 +1632,19 @@ fn expected_filter_polls(findings: &[Finding]) -> (usize, Vec<usize>) {
         decided.push(polls);
     }
     (index, decided)
+}
+
+/// Whether the secret ranges alone let `other` suppress the generic
+/// `finding`: neither has an exact range, or both have one and the range
+/// of `other` contains the generic range.
+fn reference_ranges_can_suppress(finding: &Finding, other: &Finding) -> bool {
+    match (finding.secret_range(), other.secret_range()) {
+        (FindingRange::Unavailable, FindingRange::Unavailable) => true,
+        (FindingRange::Exact(generic), FindingRange::Exact(specific)) => {
+            specific.start() <= generic.start() && generic.end() <= specific.end()
+        }
+        _ => false,
+    }
 }
 
 fn filter_probe(rule_id: &[u8], start_line: usize, commit: &[u8], secret: &[u8]) -> Finding {
@@ -1782,15 +1798,45 @@ fn assert_generic_filters_match_reference(findings: &[Finding]) {
     }
 }
 
-#[test]
-fn generic_buckets_match_the_reference_quadratic_filter_exhaustively() {
-    let prototypes = generic_filter_prototypes();
+/// Findings with exact secret ranges at and around `ab` at 11..13 of line 1.
+fn exact_range_filter_prototypes() -> Vec<Finding> {
+    vec![
+        // Generic findings: `ab` at 11..13, `xaby` at 10..14 and an empty
+        // secret at 12..12.
+        filter_probe_at(b"generic-at", 1, b"c", b"ab", 11),
+        filter_probe_at(b"generic-wide", 1, b"c", b"xaby", 10),
+        filter_probe_at(b"generic-empty", 1, b"c", b"", 12),
+        // Nested ranges that contain 11..13: 10..14 inside 9..15. Two rules
+        // have the identical range 10..14, and one has 11..13 itself.
+        filter_probe_at(b"specific-around", 1, b"c", b"xaby", 10),
+        filter_probe_at(b"specific-twin", 1, b"c", b"xaby", 10),
+        filter_probe_at(b"specific-outer", 1, b"c", b"wxabyz", 9),
+        filter_probe_at(b"specific-same", 1, b"c", b"ab", 11),
+        // An empty range at 12..12 contains only the empty generic range.
+        filter_probe_at(b"specific-empty", 1, b"c", b"", 12),
+        // 10..14 contains 11..13, but the bytes do not contain `ab`.
+        filter_probe_at(b"specific-other-bytes", 1, b"c", b"zzzz", 10),
+        // The bytes contain `ab`, but 9..12 and 12..15 only overlap 11..13.
+        filter_probe_at(b"specific-left", 1, b"c", b"xab", 9),
+        filter_probe_at(b"specific-right", 1, b"c", b"aby", 12),
+        // 10..14 on another line and in another commit.
+        filter_probe_at(b"specific-line", 2, b"c", b"xaby", 10),
+        filter_probe_at(b"specific-commit", 1, b"d", b"xaby", 10),
+        // No exact range, as a generic finding and as a candidate.
+        filter_probe(b"generic-a", 1, b"c", b"ab"),
+        filter_probe(b"specific-1", 1, b"c", b"xaby"),
+    ]
+}
+
+/// Compares the filters with the reference on every list of up to three
+/// prototypes, in every order, and on seeded lists of `longer` prototypes.
+fn assert_prototype_lists_match_reference(prototypes: &[Finding], longer: usize) {
     assert_generic_filters_match_reference(&[]);
-    for first in &prototypes {
+    for first in prototypes {
         assert_generic_filters_match_reference(std::slice::from_ref(first));
-        for second in &prototypes {
+        for second in prototypes {
             assert_generic_filters_match_reference(&[first.clone(), second.clone()]);
-            for third in &prototypes {
+            for third in prototypes {
                 assert_generic_filters_match_reference(&[
                     first.clone(),
                     second.clone(),
@@ -1799,10 +1845,10 @@ fn generic_buckets_match_the_reference_quadratic_filter_exhaustively() {
             }
         }
     }
-    // Deterministic longer lists exercise bucket order across repeated keys.
+    // Deterministic longer lists exercise candidate order across repeated keys.
     let mut state = 0x2545_f491_u32;
     for _ in 0..32 {
-        let list = (0..6)
+        let list = (0..longer)
             .map(|_| {
                 state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 let choice = usize::try_from(state >> 24).unwrap() % prototypes.len();
@@ -1814,24 +1860,169 @@ fn generic_buckets_match_the_reference_quadratic_filter_exhaustively() {
 }
 
 #[test]
+fn generic_buckets_match_the_reference_quadratic_filter_exhaustively() {
+    assert_prototype_lists_match_reference(&generic_filter_prototypes(), 6);
+}
+
+#[test]
+fn generic_range_candidates_match_the_reference_quadratic_filter_exhaustively() {
+    // A list of three puts a container before the generic finding, after it
+    // or on both sides. The longer lists hold several containers at once.
+    assert_prototype_lists_match_reference(&exact_range_filter_prototypes(), 12);
+}
+
+/// Runs the cancellable filter with a signal that never cancels, and returns
+/// the retained findings and the number of polls.
+fn filter_counting_polls(findings: &[Finding]) -> (Vec<Finding>, usize) {
+    let polls = AtomicUsize::new(0);
+    let count = || {
+        polls.fetch_add(1, Ordering::SeqCst);
+        false
+    };
+    let (filtered, termination) = filter_findings_cancellable(
+        &ReplacedBy::default(),
+        findings.to_vec(),
+        0,
+        ScanControl::cancellable(&count),
+    );
+    assert_eq!(termination, None);
+    (filtered, polls.load(Ordering::SeqCst))
+}
+
+fn rule_ids(findings: &[Finding]) -> Vec<String> {
+    findings
+        .iter()
+        .map(|finding| String::from_utf8(finding.rule_id().as_bytes().to_vec()).unwrap())
+        .collect()
+}
+
+#[test]
+fn generic_filter_matches_the_reference_on_seeded_overlapping_ranges() {
+    // A secret with an exact range is that part of this line, so its bytes
+    // contain the bytes of every range inside it. The line repeats, so the
+    // same bytes are also at other places.
+    const LINE: &[u8] = b"abcabcabcabcabca";
+    const RULES: [&[u8]; 6] = [
+        b"generic-a",
+        b"GENERIC-b",
+        b"specific-a",
+        b"specific-b",
+        b"specific-c",
+        b"specific-d",
+    ];
+    let mut state = 0x6a09_e667_u32;
+    let mut below = |bound: usize| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        usize::try_from(state >> 16).unwrap() % bound
+    };
+    for _ in 0..48 {
+        let length = below(33);
+        let findings = (0..length)
+            .map(|_| {
+                let rule = RULES[below(RULES.len())];
+                // One finding in eight is on another line, and one in eight
+                // in another commit.
+                let line = if below(8) == 0 { 2 } else { 1 };
+                let commit: &[u8] = if below(8) == 0 { b"d" } else { b"c" };
+                // Ranges from 0..0 to 0..16 overlap, nest and repeat.
+                let start = below(LINE.len() + 1);
+                let end = start + below(LINE.len() - start + 1);
+                // One secret in eight has other bytes than its range.
+                let filler = vec![b'z'; end - start];
+                let secret = if below(8) == 0 {
+                    filler.as_slice()
+                } else {
+                    &LINE[start..end]
+                };
+                // One finding in eight has no exact range.
+                if below(8) == 0 {
+                    filter_probe(rule, line, commit, secret)
+                } else {
+                    filter_probe_at(rule, line, commit, secret, start)
+                }
+            })
+            .collect::<Vec<_>>();
+        assert_generic_filters_match_reference(&findings);
+    }
+}
+
+#[test]
+fn generic_candidates_are_the_containing_ranges_in_start_then_list_order() {
+    // Ranges within 0..=8, from the seeded generator.
+    let mut state = 0xbb67_ae85_u32;
+    let mut below = |bound: usize| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        usize::try_from(state >> 16).unwrap() % bound
+    };
+    let probe = |rule: &[u8], start: usize, end: usize| {
+        filter_probe_at(rule, 1, b"c", &vec![b'a'; end - start], start)
+    };
+    // Every bucket size from 0 to 40 crosses each tree size up to 64 leaves.
+    for specifics in 0..=40 {
+        let mut findings = (0..specifics)
+            .map(|_| {
+                let start = below(9);
+                probe(b"specific", start, start + below(9 - start))
+            })
+            .collect::<Vec<_>>();
+        // One generic finding for every range within 0..=8.
+        let first_generic = findings.len();
+        for start in 0..=8 {
+            for end in start..=8 {
+                findings.push(probe(b"generic", start, end));
+            }
+        }
+        let suppression = GenericSuppression::new(&findings);
+        for (index, generic) in findings.iter().enumerate().skip(first_generic) {
+            let generic = generic.secret_range().exact().unwrap();
+            let mut expected = findings[..first_generic]
+                .iter()
+                .enumerate()
+                .filter_map(|(index, specific)| {
+                    let specific = specific.secret_range().exact().unwrap();
+                    (specific.start() <= generic.start() && generic.end() <= specific.end())
+                        .then_some((specific.start(), index))
+                })
+                .collect::<Vec<_>>();
+            expected.sort_unstable();
+            assert_eq!(
+                suppression.candidates(index).collect::<Vec<_>>(),
+                expected.iter().map(|&(_, index)| index).collect::<Vec<_>>(),
+                "{specifics} specific findings, generic range {generic:?}",
+            );
+        }
+    }
+}
+
+#[test]
 fn generic_filter_polls_before_each_comparison_and_stops_work_on_cancellation() {
-    let mut findings = vec![
+    let mut unranged = vec![
         filter_probe(b"plain", 1, b"", b"p"),
         filter_probe(b"generic", 7, b"same", b"absent"),
     ];
-    findings.extend((0..32).map(|_| filter_probe(b"specific", 7, b"same", b"other")));
+    unranged.extend((0..32).map(|_| filter_probe(b"specific", 7, b"same", b"other")));
+    // The same list with exact ranges: `absent` at 10..16, and 32 specific
+    // findings at 8..18 that contain that range and not its bytes.
+    let mut ranged = vec![
+        filter_probe(b"plain", 1, b"", b"p"),
+        filter_probe_at(b"generic", 7, b"same", b"absent", 10),
+    ];
+    ranged.extend((0..32).map(|_| filter_probe_at(b"specific", 7, b"same", b"otherother", 8)));
 
     // Polls 0 to 67 classify and index the 34 findings, 68 and 69 enter
     // the plain and generic findings, and 70 onward precede comparisons.
-    let first_comparison = 2 * findings.len() + 2;
+    let first_comparison = 2 * unranged.len() + 2;
     assert_eq!(first_comparison, 70);
-    for cancel_at in 0..first_comparison + 8 {
+    for (findings, cancel_at) in [unranged, ranged]
+        .iter()
+        .flat_map(|findings| (0..first_comparison + 8).map(move |cancel_at| (findings, cancel_at)))
+    {
         let polls = AtomicUsize::new(0);
         let comparisons = AtomicUsize::new(0);
         let cancel = || {
             let poll = polls.fetch_add(1, Ordering::SeqCst);
             // Each comparison poll must precede its comparison, including
-            // the poll that cancels. No bucket may be searched in advance.
+            // the poll that cancels. No candidate may be compared in advance.
             assert_eq!(
                 comparisons.load(Ordering::SeqCst),
                 poll.saturating_sub(first_comparison)
@@ -1904,6 +2095,119 @@ fn cancellable_generic_filter_polls_grow_linearly_and_match_the_plain_filter() {
         // with its suppressor. A full-list search would instead compare
         // each generic finding with every finding before its suppressor.
         assert_eq!(polls.load(Ordering::SeqCst), 10 * lines, "{lines} lines");
+    }
+}
+
+/// `count` occurrences on line 1: occurrence `n` has `xaby` at `10n..10n + 4`
+/// for the specific rule and `ab` inside it, at `10n + 1..10n + 3`, for the
+/// generic rule. The findings are in the rule-grouped order a scan produces,
+/// generic rule first.
+fn occurrences_on_one_line(count: usize) -> Vec<Finding> {
+    let generic = (0..count).map(|n| filter_probe_at(b"generic-a", 1, b"c", b"ab", 10 * n + 1));
+    let specific = (0..count).map(|n| filter_probe_at(b"specific", 1, b"c", b"xaby", 10 * n));
+    generic.chain(specific).collect()
+}
+
+#[test]
+fn generic_filter_polls_grow_linearly_with_occurrences_on_one_line() {
+    for count in [64, 128] {
+        let findings = occurrences_on_one_line(count);
+        let (filtered, polls) = filter_counting_polls(&findings);
+        // Each generic finding is inside the specific finding of its own
+        // occurrence, so the specific findings remain.
+        assert_eq!(filtered, findings[count..]);
+        assert_eq!(
+            filtered,
+            filter_findings(&ReplacedBy::default(), findings.clone(), 0)
+        );
+        assert_eq!(filtered, reference_filter_findings(findings, 0));
+        // 2 * count findings: two index polls and one outer poll each, plus
+        // one comparison per generic finding, with the only specific
+        // finding whose range contains its range. Comparing each generic
+        // finding with every specific finding on the line, up to its own,
+        // would instead take count * (count + 1) / 2 comparisons.
+        assert_eq!(polls, 7 * count, "{count} occurrences");
+    }
+}
+
+#[test]
+fn generic_filter_compares_one_container_when_one_finding_covers_the_line() {
+    for count in [64, 128] {
+        // One more specific finding covers the whole line, so each generic
+        // finding has two containers: this one and the specific finding of
+        // its own occurrence. The one that comes first in the list
+        // suppresses the generic finding, so the other is not compared:
+        // 2 * count + 1 findings with three polls each, plus one comparison
+        // per generic finding.
+        let whole_line =
+            filter_probe_at(b"specific-long", 1, b"c", &b"xaby      ".repeat(count), 0);
+        let occurrences = occurrences_on_one_line(count);
+        let expected_polls = 3 * (2 * count + 1) + count;
+
+        // The long finding is last, so each generic finding is compared
+        // with the specific finding of its own occurrence.
+        let mut findings = occurrences.clone();
+        findings.push(whole_line.clone());
+        let (filtered, polls) = filter_counting_polls(&findings);
+        assert_eq!(filtered, findings[count..]);
+        assert_eq!(
+            filtered,
+            filter_findings(&ReplacedBy::default(), findings.clone(), 0)
+        );
+        assert_eq!(filtered, reference_filter_findings(findings, 0));
+        assert_eq!(polls, expected_polls, "{count} occurrences");
+
+        // The long finding is first, so each generic finding is compared
+        // with it.
+        let mut findings = vec![whole_line];
+        findings.extend(occurrences);
+        let (filtered, polls) = filter_counting_polls(&findings);
+        assert_eq!(filtered, [&findings[..1], &findings[count + 1..]].concat());
+        assert_eq!(
+            filtered,
+            filter_findings(&ReplacedBy::default(), findings.clone(), 0)
+        );
+        assert_eq!(filtered, reference_filter_findings(findings, 0));
+        assert_eq!(polls, expected_polls, "{count} occurrences");
+    }
+}
+
+#[test]
+fn generic_filter_compares_one_of_many_containers_with_the_same_range() {
+    const RULES: usize = 20;
+    for count in [64, 128] {
+        // `ab` at `10n + 1..10n + 3` for the generic rule, as in
+        // `occurrences_on_one_line`, and twenty specific rules that each
+        // report the whole line, 0..10 * count.
+        let generic = (0..count)
+            .map(|n| filter_probe_at(b"generic-a", 1, b"c", b"ab", 10 * n + 1))
+            .collect::<Vec<_>>();
+        let line = b"xaby      ".repeat(count);
+        let whole_line = (0..RULES)
+            .map(|rule| {
+                filter_probe_at(format!("specific-{rule:02}").as_bytes(), 1, b"c", &line, 0)
+            })
+            .collect::<Vec<_>>();
+        // The specific findings come after the generic findings, and then
+        // before them.
+        for findings in [
+            [generic.as_slice(), &whole_line].concat(),
+            [whole_line.as_slice(), &generic].concat(),
+        ] {
+            let (filtered, polls) = filter_counting_polls(&findings);
+            // Every generic finding is inside every specific finding.
+            assert_eq!(filtered, whole_line);
+            assert_eq!(
+                filtered,
+                filter_findings(&ReplacedBy::default(), findings.clone(), 0)
+            );
+            assert_eq!(filtered, reference_filter_findings(findings, 0));
+            // count + 20 findings: two index polls and one outer poll each.
+            // Each generic finding has twenty containers. The first of them
+            // in the list suppresses it, so the other nineteen are not
+            // compared: one comparison per generic finding.
+            assert_eq!(polls, 3 * (count + RULES) + count, "{count} occurrences");
+        }
     }
 }
 
@@ -2083,6 +2387,218 @@ fn generic_suppression_compares_exact_ranges() {
                 .collect::<Vec<_>>();
             assert_eq!(ids, retained, "{findings:?}");
         }
+    }
+}
+
+#[test]
+fn generic_suppression_with_exact_ranges_compares_only_containing_ranges() {
+    // Findings, retained rule IDs, and polls with a counting signal.
+    type Case = (Vec<Finding>, Vec<&'static str>, usize);
+
+    // On line 7, `abc` at 12..15 is inside `xxabcxx` at 10..17, which is
+    // inside `wxxabcxxy` at 9..18.
+    let generic = || filter_probe_at(b"generic-a", 7, b"same", b"abc", 12);
+    let inner = || filter_probe_at(b"inner", 7, b"same", b"xxabcxx", 10);
+    let outer = || filter_probe_at(b"outer", 7, b"same", b"wxxabcxxy", 9);
+    // The same bytes at 30..37, and without an exact range.
+    let elsewhere = || filter_probe_at(b"elsewhere", 7, b"same", b"xxabcxx", 30);
+    let unranged = || filter_probe(b"unranged", 7, b"same", b"xxabcxx");
+    // 10..17 and 9..18 contain 12..15, but these bytes do not contain `abc`.
+    let other_bytes = || filter_probe_at(b"other-bytes", 7, b"same", b"zzzzzzz", 10);
+    let outer_other_bytes = || filter_probe_at(b"outer-other-bytes", 7, b"same", b"zzzzzzzzz", 9);
+
+    // Each case spends 3 polls per finding: 2 on the index (classify, then
+    // bucket), because each contains a generic finding, and 1 outer poll.
+    let cases: Vec<Case> = vec![
+        // The finding elsewhere on the line and the one without a range do
+        // not contain the generic range: 9 polls and nothing is compared.
+        (
+            vec![generic(), elsewhere(), unranged()],
+            vec!["generic-a", "elsewhere", "unranged"],
+            9,
+        ),
+        // Only `inner` contains the generic range: 12 + 1 compared.
+        (
+            vec![generic(), elsewhere(), unranged(), inner()],
+            vec!["elsewhere", "unranged", "inner"],
+            13,
+        ),
+        // Both containers suppress the generic finding. `inner` is first in
+        // the list, so `outer` is not compared, though it starts first:
+        // 9 + 1 compared.
+        (
+            vec![generic(), inner(), outer()],
+            vec!["inner", "outer"],
+            10,
+        ),
+        // `outer` is first in the list, so `inner` is not compared:
+        // 9 + 1 compared.
+        (
+            vec![outer(), generic(), inner()],
+            vec!["outer", "inner"],
+            10,
+        ),
+        // `inner` is first in the list, so `outer` is not compared, though
+        // it starts first: 9 + 1 compared.
+        (
+            vec![inner(), generic(), outer()],
+            vec!["inner", "outer"],
+            10,
+        ),
+        // A container with other bytes is compared and does not suppress:
+        // 6 + 1 compared.
+        (
+            vec![generic(), other_bytes()],
+            vec!["generic-a", "other-bytes"],
+            7,
+        ),
+        // The first container in the list does not suppress the generic
+        // finding, so `inner` is compared too: 9 + 2 compared.
+        (
+            vec![other_bytes(), generic(), inner()],
+            vec!["other-bytes", "inner"],
+            11,
+        ),
+        // The container with other bytes starts first but comes after
+        // `inner` in the list, so it is not compared: 9 + 1 compared.
+        (
+            vec![generic(), inner(), outer_other_bytes()],
+            vec!["inner", "outer-other-bytes"],
+            10,
+        ),
+    ];
+    for (findings, retained, expected_polls) in cases {
+        let (filtered, polls) = filter_counting_polls(&findings);
+        assert_eq!(polls, expected_polls, "{findings:?}");
+        assert_eq!(rule_ids(&filtered), retained, "{findings:?}");
+        assert_eq!(
+            rule_ids(&filter_findings(&ReplacedBy::default(), findings, 0)),
+            retained
+        );
+    }
+
+    // Polls are numbered from zero: 0 through 5 classify and index the
+    // three findings, 6 is the outer check for the generic finding, 7
+    // compares it with `inner`, which is first in the list and suppresses
+    // it, and 8 and 9 are the outer checks for `inner` and `outer`.
+    let findings = vec![generic(), inner(), outer()];
+    for (limit, expected) in [
+        // The generic finding is not decided before its comparison.
+        (7, Vec::new()),
+        // Only the generic finding is decided. `inner` is outside the
+        // returned prefix, so the generic finding is put back.
+        (8, vec!["generic-a"]),
+        // `inner` is decided too, so the generic finding stays removed.
+        (9, vec!["inner"]),
+    ] {
+        assert_eq!(
+            rule_ids_when_cancelled_at(&findings, limit),
+            expected,
+            "limit {limit}"
+        );
+    }
+}
+
+/// Runs the cancellable filter with a signal that cancels at the poll
+/// numbered `limit`, from zero, and returns the retained rule IDs.
+fn rule_ids_when_cancelled_at(findings: &[Finding], limit: usize) -> Vec<String> {
+    let polls = AtomicUsize::new(0);
+    let cancel = || polls.fetch_add(1, Ordering::SeqCst) >= limit;
+    let (filtered, termination) = filter_findings_cancellable(
+        &ReplacedBy::default(),
+        findings.to_vec(),
+        0,
+        ScanControl::cancellable(&cancel),
+    );
+    assert_eq!(
+        termination,
+        Some(ScanTermination::Cancelled),
+        "limit {limit}"
+    );
+    rule_ids(&filtered)
+}
+
+#[test]
+fn generic_filter_compares_containers_in_list_order_up_to_the_first_suppressor() {
+    // On line 7, `abc` at 12..15 is inside 10..17, which is inside 9..18.
+    // The bytes of `inner` and `outer` contain `abc`. The other two
+    // findings have the same ranges and other bytes.
+    let generic = filter_probe_at(b"generic-a", 7, b"same", b"abc", 12);
+    let inner = filter_probe_at(b"inner", 7, b"same", b"xxabcxx", 10);
+    let outer = filter_probe_at(b"outer", 7, b"same", b"wxxabcxxy", 9);
+    let inner_other = filter_probe_at(b"inner-other", 7, b"same", b"zzzzzzz", 10);
+    let outer_other = filter_probe_at(b"outer-other", 7, b"same", b"zzzzzzzzz", 9);
+
+    // All four contain the generic range. The first of them in the list
+    // does not suppress the generic finding, and the second does. The two
+    // that start at 9 are first in range order and last in the list.
+    let findings = vec![
+        generic.clone(),
+        inner_other.clone(),
+        inner.clone(),
+        outer_other.clone(),
+        outer.clone(),
+    ];
+    let mut compared = Vec::new();
+    let never = || false;
+    let (filtered, termination) = filter_findings_with_cancellation(
+        &ReplacedBy::default(),
+        findings.clone(),
+        0,
+        ScanControl::cancellable(&never),
+        |finding, other| {
+            compared.push(other.rule_id().as_bytes().to_vec());
+            suppresses_generic_finding(finding, other)
+        },
+    );
+    assert_eq!(termination, None);
+    assert_eq!(compared, [b"inner-other".to_vec(), b"inner".to_vec()]);
+    assert_eq!(
+        rule_ids(&filtered),
+        ["inner-other", "inner", "outer-other", "outer"]
+    );
+    // 5 findings with three polls each, plus the two comparisons.
+    assert_eq!(filter_counting_polls(&findings).1, 17);
+    // Complete and cancelled at every poll.
+    assert_generic_filters_match_reference(&findings);
+
+    // Polls are numbered from zero: 0 through 9 classify and index the
+    // five findings, 10 is the outer check for the generic finding, 11
+    // compares it with `inner_other`, 12 compares it with `inner`, and 13
+    // through 16 are the outer checks for the four containers.
+    for (limit, expected) in [
+        // The generic finding is not decided before its second comparison.
+        (12, Vec::new()),
+        // `inner` is outside the returned prefix, so the generic finding is
+        // put back.
+        (13, vec!["generic-a"]),
+        (14, vec!["generic-a", "inner-other"]),
+        // `inner` is in the returned prefix, so the generic finding stays
+        // removed.
+        (15, vec!["inner-other", "inner"]),
+        (16, vec!["inner-other", "inner", "outer-other"]),
+    ] {
+        assert_eq!(
+            rule_ids_when_cancelled_at(&findings, limit),
+            expected,
+            "limit {limit}"
+        );
+    }
+
+    // The same with the generic finding after the container that does not
+    // suppress it, after every container, and with only later suppressors.
+    for findings in [
+        vec![inner_other.clone(), generic.clone(), inner.clone()],
+        vec![
+            outer_other.clone(),
+            inner_other.clone(),
+            outer.clone(),
+            inner.clone(),
+            generic.clone(),
+        ],
+        vec![inner_other, generic, outer_other, outer, inner],
+    ] {
+        assert_generic_filters_match_reference(&findings);
     }
 }
 

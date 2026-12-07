@@ -2241,7 +2241,7 @@ regexes = [
 [[rules]]
 id = "github-app-token"
 description = "Identified a GitHub App Token, which may compromise GitHub application integrations and source code security."
-regex = '''(?:\b|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|(?:\x1b|\\u001[bB]|\\x1[bB]|\\033|\\e)\[[0-9;]*[A-Za-z]|\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})((?:ghu|ghs)_[0-9a-zA-Z]{36})'''
+regex = '''(?:\b|\\(?:[A-Za-z]|[0-9]{1,3}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|x[0-9A-Fa-f]{2})|\x60[0abefnrtv]|%[0-9A-Fa-f]{2}|(?:\x1b|\^\[|\\(?:u001[bB]|x1[bB]|033|[eE]))?\[[0-?]*[ -/]*[A-Za-z]|\x1b[ -/]*[0-9A-Za-z]|=[0-9A-Fa-f]{2})((?:ghu|ghs)_[0-9a-zA-Z]{36})'''
 entropy = 3
 keywords = [
     "ghu_",
@@ -2262,14 +2262,14 @@ keywords = ["github_pat_"]
 [[rules]]
 id = "github-oauth"
 description = "Discovered a GitHub OAuth Access Token, posing a risk of compromised GitHub account integrations and data leaks."
-regex = '''(?:\b|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|(?:\x1b|\\u001[bB]|\\x1[bB]|\\033|\\e)\[[0-9;]*[A-Za-z]|\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(gho_[0-9a-zA-Z]{36})'''
+regex = '''(?:\b|\\(?:[A-Za-z]|[0-9]{1,3}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|x[0-9A-Fa-f]{2})|\x60[0abefnrtv]|%[0-9A-Fa-f]{2}|(?:\x1b|\^\[|\\(?:u001[bB]|x1[bB]|033|[eE]))?\[[0-?]*[ -/]*[A-Za-z]|\x1b[ -/]*[0-9A-Za-z]|=[0-9A-Fa-f]{2})(gho_[0-9a-zA-Z]{36})'''
 entropy = 3
 keywords = ["gho_"]
 
 [[rules]]
 id = "github-pat"
 description = "Uncovered a GitHub Personal Access Token, potentially leading to unauthorized repository access and sensitive content exposure."
-regex = '''(?:\b|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|(?:\x1b|\\u001[bB]|\\x1[bB]|\\033|\\e)\[[0-9;]*[A-Za-z]|\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(ghp_[0-9a-zA-Z]{36})'''
+regex = '''(?:\b|\\(?:[A-Za-z]|[0-9]{1,3}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|x[0-9A-Fa-f]{2})|\x60[0abefnrtv]|%[0-9A-Fa-f]{2}|(?:\x1b|\^\[|\\(?:u001[bB]|x1[bB]|033|[eE]))?\[[0-?]*[ -/]*[A-Za-z]|\x1b[ -/]*[0-9A-Za-z]|=[0-9A-Fa-f]{2})(ghp_[0-9a-zA-Z]{36})'''
 entropy = 3
 keywords = ["ghp_"]
 [[rules.allowlists]]
@@ -2280,7 +2280,7 @@ paths = [
 [[rules]]
 id = "github-refresh-token"
 description = "Detected a GitHub Refresh Token, which could allow prolonged unauthorized access to GitHub services."
-regex = '''(?:\b|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|(?:\x1b|\\u001[bB]|\\x1[bB]|\\033|\\e)\[[0-9;]*[A-Za-z]|\\x[0-9A-Fa-f]{2}|=[0-9A-F]{2})(ghr_[0-9a-zA-Z]{36})'''
+regex = '''(?:\b|\\(?:[A-Za-z]|[0-9]{1,3}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|x[0-9A-Fa-f]{2})|\x60[0abefnrtv]|%[0-9A-Fa-f]{2}|(?:\x1b|\^\[|\\(?:u001[bB]|x1[bB]|033|[eE]))?\[[0-?]*[ -/]*[A-Za-z]|\x1b[ -/]*[0-9A-Za-z]|=[0-9A-Fa-f]{2})(ghr_[0-9a-zA-Z]{36})'''
 entropy = 3
 keywords = ["ghr_"]
 

@@ -3100,15 +3100,23 @@ fn filter_findings_cancellable(
     )
 }
 
-/// Applies the same bucketed selection as [`filter_findings`] with a
-/// cancellation poll before every visit to a finding.
+/// Applies the same selection as [`filter_findings`] with a cancellation
+/// poll before every visit to a finding.
 ///
 /// Index construction polls once per finding classified and, when any finding
-/// is generic, once per finding indexed. The filter then polls once per
-/// finding and once before each comparison with a candidate from the generic
-/// finding's bucket, so no bucket is searched in advance and the polls are
-/// linear in the findings plus the comparisons made. On cancellation the
-/// findings decided so far are returned, as a prefix of the list.
+/// is generic, once per finding indexed. Sorting the candidates of a bucket
+/// and building its tree are part of index construction and add no poll. The
+/// filter then polls once per finding and once before each comparison with a
+/// candidate from [`GenericSuppression::candidates_in_list_order`]. That
+/// lookup is index work and adds no poll. No candidate is compared in
+/// advance, so the polls are linear in the findings plus the comparisons
+/// made.
+///
+/// The candidates of a generic finding are compared in list order, up to and
+/// including the first suppressor, which therefore has the lowest list index
+/// among its suppressors. On cancellation the findings decided so far are
+/// returned, as a prefix of the list, and a generic finding stays when that
+/// suppressor is outside the prefix.
 fn filter_findings_with_cancellation(
     replaced_by: &ReplacedBy,
     findings: Vec<Finding>,
@@ -3125,6 +3133,9 @@ fn filter_findings_with_cancellation(
     let mut include = Vec::with_capacity(findings.len());
     // The lowest index of the finding that suppresses each generic finding.
     let mut suppressors = vec![None; findings.len()];
+    // The candidates of one generic finding that has an exact range, in
+    // list order. The buffer is reused across findings.
+    let mut containers = Vec::new();
     let mut cancelled = false;
     'findings: for (index, finding) in findings.iter().enumerate() {
         if control.is_cancelled() {
@@ -3140,7 +3151,7 @@ fn filter_findings_with_cancellation(
             continue;
         }
         let mut retained = true;
-        for &candidate in suppression.bucket(index) {
+        for &candidate in suppression.candidates_in_list_order(index, &mut containers) {
             if control.is_cancelled() {
                 cancelled = true;
                 break 'findings;
@@ -3157,8 +3168,8 @@ fn filter_findings_with_cancellation(
         // Only the decided prefix is returned. A finding removed for a
         // finding that is not in it stays, so its secret is still reported:
         // a replaced finding whose keeper is outside the prefix, and a
-        // generic finding whose first suppressor is outside it. A bucket
-        // lists candidates in list order, so when the first suppressor is
+        // generic finding whose first suppressor is outside it. Candidates
+        // are compared in list order, so when the first suppressor is
         // outside the prefix, no other suppressor is in it. Rules in overlaps
         // are never generic, so a finding has a keeper or a suppressor, not
         // both.
@@ -3175,10 +3186,9 @@ fn filter_findings_with_cancellation(
     (apply_finding_filter(findings, include, redact), termination)
 }
 
-/// Reports whether `other`, a finding from the generic finding's bucket in
-/// [`GenericSuppression`], suppresses the generic `finding`. The bucket
-/// already holds only non-generic findings with the same start line and
-/// commit.
+/// Reports whether `other`, a candidate for the generic `finding` from
+/// [`GenericSuppression`], suppresses it. A candidate is already a
+/// non-generic finding with the same start line and commit.
 ///
 /// The secret of `other` must contain the generic secret. When both secrets
 /// have an exact range, the range of `other` must also contain the generic
@@ -3216,12 +3226,26 @@ fn locations_overlap(left: Location, right: Location) -> bool {
 ///
 /// A finding can suppress a generic finding only when it is non-generic, has
 /// the same start line, and has the byte-identical commit. Each bucket holds
-/// exactly the non-generic findings for one such key, in list order, so the
-/// remaining predicate terms see the same candidates in the same order.
+/// exactly the non-generic findings for one such key. [`Self::candidates`]
+/// narrows a bucket to the findings that can pass the range terms of
+/// [`suppresses_generic_finding`], so a generic finding is not compared with
+/// findings at other places on its line.
+///
+/// A lookup for a generic finding with an exact secret range costs one binary
+/// search, then one search of the bucket's tree for each candidate it
+/// returns and one more to find the end. Many occurrences on one line, each
+/// generic range inside its own specific range only, therefore cost one
+/// comparison each. The filter is not linear in every case. Many findings
+/// whose ranges all contain one generic range cost one comparison each until
+/// one of them suppresses it, and so do the findings without an exact range
+/// for a generic finding without one. [`Self::candidates_in_list_order`]
+/// also takes every containing range from the tree before the first
+/// comparison. Only the number of findings bounds these cases;
+/// `max_finding_records` gives callers a ceiling.
 struct GenericSuppression<'a> {
     findings: &'a [Finding],
     generic: Vec<bool>,
-    specific_by_line_and_commit: BTreeMap<(usize, &'a [u8]), Vec<usize>>,
+    specific_by_line_and_commit: BTreeMap<(usize, &'a [u8]), SpecificBucket>,
 }
 
 impl<'a> GenericSuppression<'a> {
@@ -3231,7 +3255,8 @@ impl<'a> GenericSuppression<'a> {
 
     /// Builds the index, calling `cancelled` before each finding is
     /// classified and before each finding is indexed. Returns `None` as soon
-    /// as it reports cancellation.
+    /// as it reports cancellation. The ranged findings of each bucket are
+    /// then sorted and their tree built without further calls.
     fn build(findings: &'a [Finding], mut cancelled: impl FnMut() -> bool) -> Option<Self> {
         let mut generic = Vec::with_capacity(findings.len());
         // Findings arrive grouped by rule; the flag depends only on the ID bytes.
@@ -3248,18 +3273,28 @@ impl<'a> GenericSuppression<'a> {
             previous = Some((rule_id, flag));
             generic.push(flag);
         }
-        let mut specific_by_line_and_commit = BTreeMap::<_, Vec<usize>>::new();
+        let mut specific_by_line_and_commit = BTreeMap::<_, SpecificBucket>::new();
         if generic.contains(&true) {
             for (index, finding) in findings.iter().enumerate() {
                 if cancelled() {
                     return None;
                 }
                 if !generic[index] {
-                    specific_by_line_and_commit
+                    let bucket = specific_by_line_and_commit
                         .entry((finding.location().start_line(), finding.commit().as_bytes()))
-                        .or_default()
-                        .push(index);
+                        .or_default();
+                    match finding.secret_range().exact() {
+                        Some(range) => bucket.ranged.push(RangedSpecific {
+                            start: range.start(),
+                            end: range.end(),
+                            index,
+                        }),
+                        None => bucket.unranged.push(index),
+                    }
                 }
+            }
+            for bucket in specific_by_line_and_commit.values_mut() {
+                bucket.index_ranges();
             }
         }
         Some(Self {
@@ -3273,23 +3308,220 @@ impl<'a> GenericSuppression<'a> {
         self.generic[index]
     }
 
-    /// Returns, in list order, the non-generic findings with the same start
-    /// line and commit as the finding at `index`: the only findings that can
-    /// suppress it.
-    fn bucket(&self, index: usize) -> &[usize] {
+    /// Returns the list indexes of the findings to compare with the generic
+    /// finding at `index`: the non-generic findings with its start line and
+    /// commit that can pass the range terms of
+    /// [`suppresses_generic_finding`]. Every finding that suppresses it is
+    /// among them.
+    ///
+    /// For a generic finding without an exact secret range, these are the
+    /// findings without one, in list order. For a generic finding with an
+    /// exact secret range, these are the findings whose exact secret range
+    /// contains its range, ordered by range start and then list index.
+    fn candidates(&self, index: usize) -> Candidates<'_> {
         let finding = &self.findings[index];
-        self.specific_by_line_and_commit
-            .get(&(finding.location().start_line(), finding.commit().as_bytes()))
-            .map_or(&[], Vec::as_slice)
+        let bucket = self
+            .specific_by_line_and_commit
+            .get(&(finding.location().start_line(), finding.commit().as_bytes()));
+        match (bucket, finding.secret_range().exact()) {
+            (None, _) => Candidates::Unranged([].iter()),
+            (Some(bucket), None) => Candidates::Unranged(bucket.unranged.iter()),
+            (Some(bucket), Some(range)) => Candidates::Containers(bucket.containers(range)),
+        }
     }
 
-    /// Returns the lowest list index that suppresses the generic finding.
-    fn first_suppressor(&self, index: usize) -> Option<usize> {
+    /// Returns the list indexes of [`Self::candidates`] in list order, so
+    /// that the first one that suppresses the generic finding at `index` has
+    /// the lowest list index among its suppressors.
+    ///
+    /// The findings whose range contains an exact generic range come from
+    /// the tree in range order. All of them are taken into `containers`,
+    /// which the caller reuses across findings, and sorted there. Nothing is
+    /// compared here.
+    fn candidates_in_list_order<'b>(
+        &'b self,
+        index: usize,
+        containers: &'b mut Vec<usize>,
+    ) -> &'b [usize] {
+        match self.candidates(index) {
+            Candidates::Unranged(candidates) => candidates.as_slice(),
+            Candidates::Containers(found) => {
+                containers.clear();
+                containers.extend(found);
+                containers.sort_unstable();
+                containers
+            }
+        }
+    }
+
+    /// Reports whether any finding suppresses the generic finding at `index`.
+    /// The candidates are compared in the order of [`Self::candidates`], up
+    /// to the first that suppresses it.
+    fn is_suppressed(&self, index: usize) -> bool {
         let finding = &self.findings[index];
-        self.bucket(index)
-            .iter()
-            .copied()
-            .find(|&candidate| suppresses_generic_finding(finding, &self.findings[candidate]))
+        self.candidates(index)
+            .any(|candidate| suppresses_generic_finding(finding, &self.findings[candidate]))
+    }
+}
+
+/// A non-generic finding with an exact secret range: the range and the list
+/// index of the finding.
+struct RangedSpecific {
+    start: usize,
+    end: usize,
+    index: usize,
+}
+
+/// The non-generic findings with one start line and commit.
+#[derive(Default)]
+struct SpecificBucket {
+    /// The findings without an exact secret range, in list order.
+    unranged: Vec<usize>,
+    /// The findings with an exact secret range, sorted by range start and
+    /// then list index.
+    ranged: Vec<RangedSpecific>,
+    /// The inner nodes of a tree over the positions of `ranged`, padded to a
+    /// power of two leaves. Each node gives the largest range end among the
+    /// leaves under it. The root is node 1, node `n` has the children `2n`
+    /// and `2n + 1`, and the leaf of position `p` is node `leaves + p`.
+    /// Inner node `n` is at `n - 1` here. A leaf is not stored:
+    /// [`Self::max_end`] reads it from `ranged`, and a padding leaf reads 0.
+    inner_max_end: Vec<usize>,
+}
+
+impl SpecificBucket {
+    /// Sorts `ranged` and builds the tree over it. A bucket with at most one
+    /// ranged finding has no inner node and allocates nothing here.
+    fn index_ranges(&mut self) {
+        self.ranged
+            .sort_unstable_by_key(|specific| (specific.start, specific.index));
+        let leaves = self.leaves();
+        self.inner_max_end = vec![0; leaves - 1];
+        // The children of a node have higher numbers, so they are ready.
+        for node in (1..leaves).rev() {
+            let max_end = self.max_end(2 * node).max(self.max_end(2 * node + 1));
+            self.inner_max_end[node - 1] = max_end;
+        }
+    }
+
+    /// The number of leaves of the tree, at least 1.
+    fn leaves(&self) -> usize {
+        self.ranged.len().next_power_of_two()
+    }
+
+    /// Returns the largest range end among the leaves under `node`, or of
+    /// the leaf `node` itself. Padding counts as 0.
+    fn max_end(&self, node: usize) -> usize {
+        let leaves = self.leaves();
+        if node < leaves {
+            self.inner_max_end[node - 1]
+        } else {
+            self.ranged
+                .get(node - leaves)
+                .map_or(0, |specific| specific.end)
+        }
+    }
+
+    /// Returns the list indexes of the findings whose range contains
+    /// `range`, in the order of `ranged`.
+    fn containers(&self, range: ByteRange) -> Containers<'_> {
+        Containers {
+            bucket: self,
+            next: 0,
+            // `ranged` is sorted by start, so the findings that start at or
+            // before the range are the positions below this limit.
+            limit: self
+                .ranged
+                .partition_point(|specific| specific.start <= range.start()),
+            end: range.end(),
+        }
+    }
+
+    /// Returns the first position from `from` to below `limit` whose range
+    /// ends at or after `end`. `limit` is at most the length of `ranged`.
+    ///
+    /// The search goes up the tree and then down it, so its steps grow with
+    /// the height of the tree and not with the positions it skips.
+    fn next_ending_at_or_after(&self, from: usize, limit: usize, end: usize) -> Option<usize> {
+        if from >= limit {
+            return None;
+        }
+        let leaves = self.leaves();
+        // No position from `from` to below the first leaf under `node` ends
+        // at or after `end`. At the start, that leaf is `from` itself.
+        let mut node = leaves + from;
+        while self.max_end(node) < end {
+            // No leaf under `node` qualifies. A right child ends where its
+            // parent ends, so go up to the nearest left child and continue
+            // with its right sibling, which starts at the next leaf.
+            while node % 2 == 1 {
+                node /= 2;
+            }
+            if node == 0 {
+                // The climb passed the root, so `node` ended at the last
+                // leaf.
+                return None;
+            }
+            node += 1;
+        }
+        // A leaf under `node` qualifies. Go down to the first one.
+        while node < leaves {
+            node *= 2;
+            if self.max_end(node) < end {
+                node += 1;
+            }
+        }
+        // This is the first position at or after `from` whose range ends at
+        // or after `end`. The tree covers every position, so it can be at or
+        // past `limit`.
+        let position = node - leaves;
+        (position < limit).then_some(position)
+    }
+}
+
+/// The list indexes of the findings of one bucket whose exact secret range
+/// contains one range, ordered by range start and then list index. Each
+/// call to `next` searches the tree for one more finding.
+struct Containers<'a> {
+    bucket: &'a SpecificBucket,
+    /// The first position not yet searched.
+    next: usize,
+    /// The positions below this start at or before the contained range.
+    limit: usize,
+    /// The end of the contained range.
+    end: usize,
+}
+
+impl Iterator for Containers<'_> {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        let position = self
+            .bucket
+            .next_ending_at_or_after(self.next, self.limit, self.end)?;
+        self.next = position + 1;
+        Some(self.bucket.ranged[position].index)
+    }
+}
+
+/// The list indexes that [`GenericSuppression::candidates`] returns for one
+/// generic finding.
+enum Candidates<'a> {
+    /// Findings without an exact secret range, in list order.
+    Unranged(std::slice::Iter<'a, usize>),
+    /// Findings whose exact secret range contains the generic range, ordered
+    /// by range start and then list index.
+    Containers(Containers<'a>),
+}
+
+impl Iterator for Candidates<'_> {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        match self {
+            Self::Unranged(candidates) => candidates.next().copied(),
+            Self::Containers(containers) => containers.next(),
+        }
     }
 }
 
@@ -3322,7 +3554,7 @@ fn filter_findings(
     let include = (0..findings.len())
         .map(|index| {
             replaced[index].is_none()
-                && (!suppression.is_generic(index) || suppression.first_suppressor(index).is_none())
+                && !(suppression.is_generic(index) && suppression.is_suppressed(index))
         })
         .collect::<Vec<_>>();
 

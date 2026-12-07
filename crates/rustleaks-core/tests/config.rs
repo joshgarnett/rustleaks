@@ -23,6 +23,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
+use rustleaks_core::Engine;
 use rustleaks_core::config::{
     AllowlistSpec, BUILTIN_RULES_SHA256, CONNECTION_RULES_V1, CompiledAllowlist, CompiledConfig,
     Condition, ConfigError, ConfigExtension, ConfigLoader, ConfigOrigin, DEFAULT_CONFIG,
@@ -30,6 +31,7 @@ use rustleaks_core::config::{
     PROVIDER_RULES_V1, RawConfig, RawGlobalAllowlist, RegexTarget, RequiredRuleSpec, ResolverError,
     RuleSpec, VirtualResolver,
 };
+use rustleaks_core::model::{Fragment, ScanOptions};
 
 fn fixture_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/fixtures/upstream/testdata/config")
@@ -602,8 +604,17 @@ fn config_compile_handles_required_and_targeted_allowlists() {
     );
 }
 
+/// A source skips a file by its path, before reading it, only when the path
+/// alone hides every finding of the file: a `paths` match of a global
+/// allowlist without `targetRules` under OR, or under AND when `paths` is
+/// its only criterion. Under AND beside another criterion the file is read,
+/// and the scan decides for each finding.
 #[test]
-fn source_path_pruning_uses_only_global_path_expressions() {
+fn source_path_pruning_follows_the_condition_of_global_allowlists() {
+    let global = |allowlist: AllowlistSpec| RawGlobalAllowlist {
+        target_rules: Vec::new(),
+        allowlist,
+    };
     let config = ConfigLoader::new()
         .compile(RawConfig {
             rules: vec![RuleSpec {
@@ -612,15 +623,39 @@ fn source_path_pruning_uses_only_global_path_expressions() {
                 ..RuleSpec::default()
             }],
             allowlists: vec![
-                RawGlobalAllowlist {
-                    target_rules: Vec::new(),
-                    allowlist: AllowlistSpec {
-                        condition: Condition::And,
-                        paths: vec![r"(^|/)generated/".into(), r"\\vendor\\".into()],
-                        stop_words: vec!["generated".into()],
-                        ..AllowlistSpec::default()
-                    },
-                },
+                // OR: a path match is enough, also beside other criteria.
+                global(AllowlistSpec {
+                    paths: vec![r"(^|/)generated/".into(), r"\\vendor\\".into()],
+                    stop_words: vec!["generated".into()],
+                    ..AllowlistSpec::default()
+                }),
+                // AND with `paths` alone.
+                global(AllowlistSpec {
+                    condition: Condition::And,
+                    paths: vec![r"(^|/)build/".into()],
+                    ..AllowlistSpec::default()
+                }),
+                // AND beside a stopword, a regex and a commit: the path
+                // does not decide.
+                global(AllowlistSpec {
+                    condition: Condition::And,
+                    paths: vec![r"(^|/)fixtures/".into()],
+                    stop_words: vec!["example".into()],
+                    ..AllowlistSpec::default()
+                }),
+                global(AllowlistSpec {
+                    condition: Condition::And,
+                    paths: vec![r"(^|/)samples/".into()],
+                    regexes: vec!["EXAMPLE".into()],
+                    ..AllowlistSpec::default()
+                }),
+                global(AllowlistSpec {
+                    condition: Condition::And,
+                    paths: vec![r"(^|/)history/".into()],
+                    commits: vec!["abc123".into()],
+                    ..AllowlistSpec::default()
+                }),
+                // An allowlist with `targetRules` never skips a file.
                 RawGlobalAllowlist {
                     target_rules: vec!["rule".into()],
                     allowlist: AllowlistSpec {
@@ -638,8 +673,16 @@ fn source_path_pruning_uses_only_global_path_expressions() {
         b"C:/work/vendor/file.txt",
         Some(br"C:\work\vendor\file.txt")
     ));
-    assert!(!config.source_path_allowed(b"src/targeted/file.txt", None));
-    assert!(!config.source_path_allowed(b"src/main.rs", None));
+    assert!(config.source_path_allowed(b"out/build/file.txt", None));
+    for read in [
+        "test/fixtures/file.txt",
+        "docs/samples/file.txt",
+        "old/history/file.txt",
+        "src/targeted/file.txt",
+        "src/main.rs",
+    ] {
+        assert!(!config.source_path_allowed(read.as_bytes(), None), "{read}");
+    }
 }
 
 #[test]
@@ -2818,7 +2861,9 @@ fn allowlists_that_are_not_in_effect_or_hide_nothing_load() {
     );
 
     // (c) A rule without a regex reports the file. Regex and stopword checks
-    // do not apply to its findings, so a regex-only allowlist hides nothing.
+    // do not apply to its findings, so an allowlist that needs a `regexes`
+    // match hides nothing: on the rule, or global with or without
+    // `targetRules`.
     let path_only = "[[rules]]\nid = 'po'\npath = '''in\\.txt$'''\n";
     for allowlist in [
         "[[rules.allowlists]]\nregexes = ['.*']\n",
@@ -2826,10 +2871,26 @@ fn allowlists_that_are_not_in_effect_or_hide_nothing_load() {
         "[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['.*']\n",
         "[[rules.allowlists]]\ncondition = 'AND'\npaths = ['.*']\nregexes = ['.*']\n",
         "[[allowlists]]\ntargetRules = ['po']\nregexes = ['.*']\n",
+        "[[allowlists]]\nregexes = ['.*']\n",
+        "[allowlist]\nregexes = ['']\n",
+        "[[allowlists]]\ncondition = 'AND'\nregexes = ['.*']\n",
+        "[[allowlists]]\ncondition = 'AND'\npaths = ['.*']\nregexes = ['.*']\n",
+        "[[allowlists]]\ntargetRules = ['po']\ncondition = 'AND'\npaths = ['.*']\nregexes = ['.*']\n",
     ] {
-        ConfigLoader::new()
+        let config = ConfigLoader::new()
             .load_toml(&format!("{path_only}{allowlist}"))
             .unwrap_or_else(|error| panic!("{allowlist}: {error}"));
+        // A source does not skip the file either, so a directory scan
+        // reports it too.
+        assert!(
+            !config.source_path_allowed(b"src/in.txt", None),
+            "{allowlist}"
+        );
+        assert_eq!(
+            reported_rules(config, "src/in.txt", "text\n"),
+            ["po"],
+            "{allowlist}"
+        );
     }
     // A path pattern that matches everything hides its findings.
     for (allowlist, scope) in [
@@ -2845,6 +2906,11 @@ fn allowlists_that_are_not_in_effect_or_hide_nothing_load() {
             "[[allowlists]]\ntargetRules = ['po']\npaths = ['.*']\n",
             "[[allowlists]]",
         ),
+        ("[[allowlists]]\npaths = ['.*']\n", "[[allowlists]]"),
+        (
+            "[[allowlists]]\ncondition = 'AND'\npaths = ['.*']\n",
+            "[[allowlists]]",
+        ),
     ] {
         let error = load_error(&format!("{path_only}{allowlist}"));
         assert_eq!(
@@ -2853,10 +2919,158 @@ fn allowlists_that_are_not_in_effect_or_hide_nothing_load() {
             "{allowlist}"
         );
     }
-    // A global allowlist without targetRules applies to every rule.
-    let error = load_error(&format!("{path_only}[[allowlists]]\nregexes = ['.*']\n"));
-    assert_eq!(
-        error.to_string(),
-        everything_message("[[allowlists]]", "regex", ".*")
+}
+
+/// The IDs of the rules that report `content` in a file at `path`.
+fn reported_rules(config: CompiledConfig, path: &str, content: &str) -> Vec<String> {
+    let engine = Engine::builder(config).build().unwrap();
+    let fragment = Fragment::builder(content).file_path(path).build();
+    let outcome = engine.scan_fragment(&fragment, &ScanOptions::default());
+    assert!(outcome.is_complete());
+    outcome
+        .findings()
+        .iter()
+        .map(|finding| finding.rule_id().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// The message of an error with `message` in a file read through `[extend]`.
+fn extended_message(message: &str) -> String {
+    format!("failed to load extended config, err: {message}")
+}
+
+#[test]
+fn a_base_allowlist_is_checked_as_the_merged_rule_has_it() {
+    let rule = "[[rules]]\nid = 'r'\nregex = 'mark:([a-z]{4})'\n";
+    // The base allowlist hides every finding of its rule.
+    let base = format!("{rule}[[rules.allowlists]]\nregexes = ['.*']\n");
+    let hidden = everything_message("r: [[rules.allowlists]]", "regex", ".*");
+    // This allowlist has the same pattern, but hides a finding only in a
+    // file under `vendor/`.
+    let narrow = format!(
+        "{rule}[[rules.allowlists]]\ncondition = 'AND'\nregexes = ['.*']\npaths = ['vendor/']\n"
     );
+
+    // The rule with the narrow allowlist loads on its own, and as the rule
+    // of an extending file that turns the base rule off.
+    let replaced = format!("[extend]\npath = 'base.toml'\ndisabledRules = ['r']\n{narrow}");
+    for (name, config) in [
+        ("alone", ConfigLoader::new().load_toml(&narrow)),
+        ("replaced", base_loader(&base).load_toml(&replaced)),
+    ] {
+        let config = config.unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(config.rule("r").unwrap().allowlists().len(), 1, "{name}");
+        assert_eq!(
+            reported_rules(config.clone(), "src/in.txt", "mark:abcd\n"),
+            ["r"],
+            "{name}"
+        );
+        assert!(
+            reported_rules(config, "vendor/in.txt", "mark:abcd\n").is_empty(),
+            "{name}"
+        );
+    }
+
+    // A rule that replaces the base rule and has an allowlist that hides
+    // everything fails for its own allowlist, not as an extended config.
+    let error = base_loader(&base)
+        .load_toml(&format!(
+            "[extend]\npath = 'base.toml'\ndisabledRules = ['r']\n{base}"
+        ))
+        .unwrap_err();
+    assert_eq!(error.to_string(), hidden);
+
+    // Without `disabledRules`, the rule of the extending file changes the
+    // base rule, which keeps the base allowlist.
+    let error = base_loader(&base)
+        .load_toml(&format!("[extend]\npath = 'base.toml'\n{narrow}"))
+        .unwrap_err();
+    assert_eq!(error.to_string(), extended_message(&hidden));
+
+    // A rule without a regex. The base allowlist hides its findings by
+    // path. The allowlist of the rule that replaces it has the same path
+    // pattern, but under AND with `regexes`, which no finding of such a rule
+    // matches.
+    let path_only = "[[rules]]\nid = 'po'\npath = '''in\\.txt$'''\n";
+    let base = format!("{path_only}[[rules.allowlists]]\npaths = ['.*']\n");
+    let hidden = everything_message("po: [[rules.allowlists]]", "path", ".*");
+    let error = base_loader(&base)
+        .load_toml("[extend]\npath = 'base.toml'\n")
+        .unwrap_err();
+    assert_eq!(error.to_string(), extended_message(&hidden));
+    let config = base_loader(&base)
+        .load_toml(&format!(
+            "[extend]\npath = 'base.toml'\ndisabledRules = ['po']\n{path_only}\
+             [[rules.allowlists]]\ncondition = 'AND'\npaths = ['.*']\nregexes = ['.*']\n"
+        ))
+        .unwrap();
+    assert_eq!(reported_rules(config, "src/in.txt", "text\n"), ["po"]);
+
+    // A base `regexes` allowlist on a rule without a regex hides nothing,
+    // until an extending file gives the rule a regex.
+    let base = format!("{path_only}[[rules.allowlists]]\nregexes = ['.*']\n");
+    let hidden = everything_message("po: [[rules.allowlists]]", "regex", ".*");
+    let config = base_loader(&base)
+        .load_toml("[extend]\npath = 'base.toml'\n")
+        .unwrap();
+    assert_eq!(reported_rules(config, "src/in.txt", "text\n"), ["po"]);
+    let error = base_loader(&base)
+        .load_toml("[extend]\npath = 'base.toml'\n[[rules]]\nid = 'po'\nregex = 'mark'\n")
+        .unwrap_err();
+    assert_eq!(error.to_string(), extended_message(&hidden));
+}
+
+#[test]
+fn a_global_allowlist_without_target_rules_is_checked_against_every_merged_rule() {
+    let path_only = "[[rules]]\nid = 'po'\npath = '''in\\.txt$'''\n";
+    let with_regex = "[[rules]]\nid = 'r'\nregex = 'mark:([a-z]{4})'\n";
+    let regexes = "[[allowlists]]\nregexes = ['.*']\n";
+    let hidden = everything_message("[[allowlists]]", "regex", ".*");
+
+    // It hides every finding of a rule with a regex, also beside a rule
+    // without one, and of the built-in rules.
+    for rules in [
+        with_regex.to_owned(),
+        format!("{path_only}{with_regex}"),
+        "[extend]\nuseDefault = true\n".to_owned(),
+        format!("[extend]\nuseDefault = true\n{path_only}"),
+    ] {
+        let error = load_error(&format!("{rules}{regexes}"));
+        assert_eq!(error.to_string(), hidden, "{rules}");
+    }
+
+    // In a base, it applies to the rules of the extending file, at any
+    // depth. It hides nothing while no merged rule has a regex.
+    let base = format!("{path_only}{regexes}");
+    for (top, levels) in [("base.toml", 1), ("deeper.toml", 2)] {
+        let extend = format!("[extend]\npath = '{top}'\n");
+        let config = base_loader(&base)
+            .load_toml(&extend)
+            .unwrap_or_else(|error| panic!("{top}: {error}"));
+        assert_eq!(config.allowlists().len(), 1, "{top}");
+        assert_eq!(
+            reported_rules(config, "src/in.txt", "mark:abcd\n"),
+            ["po"],
+            "{top}"
+        );
+        let error = base_loader(&base)
+            .load_toml(&format!("{extend}{with_regex}"))
+            .unwrap_err();
+        let expected = (0..levels).fold(hidden.clone(), |message, _| extended_message(&message));
+        assert_eq!(error.to_string(), expected, "{top}");
+    }
+    // The allowlist of the extending file hides a base rule.
+    let error = base_loader(with_regex)
+        .load_toml(&format!("[extend]\npath = 'base.toml'\n{regexes}"))
+        .unwrap_err();
+    assert_eq!(error.to_string(), hidden);
+
+    // A configuration without rules has no finding to hide.
+    for allowlist in [regexes, "[[allowlists]]\npaths = ['.*']\n"] {
+        let config = ConfigLoader::new()
+            .load_toml(allowlist)
+            .unwrap_or_else(|error| panic!("{allowlist}: {error}"));
+        assert!(config.rules().is_empty(), "{allowlist}");
+        assert_eq!(config.allowlists().len(), 1, "{allowlist}");
+    }
 }

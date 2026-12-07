@@ -104,7 +104,7 @@ Pick the input that matches the question:
   and writing the report. Use a checkout you have, or the public
   repositories that [Comparison workloads](comparison-workloads.md) fetches.
 - **One benchmark runner workload.** The runner has 24 standard workloads and
-  214 representative workloads. Each one isolates one part of the work,
+  215 representative workloads. Each one isolates one part of the work,
   such as rule compiling, keyword search, decoding, dense findings, filters,
   directory reading, Git history shapes or CLI startup. Every workload checks
   its exact outcome. See [The benchmark runner](#the-benchmark-runner).
@@ -420,7 +420,10 @@ Notes for some workloads:
   folder.
 - The dense shapes run at sizes from 25,000 to 400,000 bytes, smallest first
   in each iteration. The time ratio between neighboring sizes is near 2 for
-  linear growth. `memory-many-findings-scan` and `memory-many-findings-json`
+  linear growth. `dense-generic-specific-one-line` repeats one value on one
+  line for a generic rule and a specific rule with the same regex, so its
+  scans include the filter that removes one generic finding for each
+  occurrence. `memory-many-findings-scan` and `memory-many-findings-json`
   differ only by the JSON report, so their peak RSS shows the memory that
   the JSON writer adds.
 - The Git shapes report the Git reader alone and the reader with detection.
