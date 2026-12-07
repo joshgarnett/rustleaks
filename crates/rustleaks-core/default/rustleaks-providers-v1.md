@@ -182,14 +182,25 @@ of the match; only the token is the secret.
 - `circleci-project-token` has no boundaries, so a longer alphanumeric run
   can contain a match.
 - The other 3 rules start at an ASCII word boundary, or right after an escape
-  that ends in a letter or a digit. Such an escape is a literal `\n`, `\r`,
-  `\t`, `\uXXXX` or `\xNN` escape, a percent escape such as `%20`, or a
-  quoted-printable escape such as `=3D`. It can also be an ANSI escape
-  sequence such as `ESC[32m` or `ESC[K`, also with its escape byte written as
-  `\u001b`, `\x1b`, `\033` or `\e`. The escape belongs to the match, not the
-  secret. A token that directly follows a letter, a digit or `_` is not
-  reported. This is narrower than the source expressions, which random Base64
-  text matches.
+  that ends in a letter or a digit. Such an escape is a backslash and one
+  letter, such as `\n`, `\t`, `\b` or `\f`, or a backslash and 1 to 3
+  digits, such as `\0` or `\040`. It can be a `\uXXXX`, `\UXXXXXXXX` or
+  `\xNN` escape, a PowerShell escape (a backtick and one of `0abefnrtv`),
+  a percent escape such as `%20`, or a quoted-printable escape such as
+  `=3D`, with hex digits of either case. It can also be an ANSI control
+  sequence such as `[32m`, `[K`, `[?25l` or `[38:5:1m`: `[`, parameter bytes
+  `0` to `?`, intermediate bytes space to `/` and one final letter. The
+  sequence counts with or without the escape byte before it, so a token is
+  still reported in a log from which that byte was removed. The escape byte
+  can also be written as `\u001b`, `\x1b`, `\033`, `\e`, `\E` or `^[`.
+  Another sequence that starts with the raw escape byte and ends in a
+  letter or a digit, such as `ESC(B`, counts too. The escape belongs to the
+  match, not the secret. Each escape ends in a letter or a digit, so a
+  token that starts at a word boundary keeps its match. A token that
+  directly follows a letter, a digit or `_` in any other text is not
+  reported. This is narrower than the source expressions, which random
+  Base64 text matches. Base64 text holds no backslash, backtick, `%`, `[`,
+  `^` or escape byte, and `=` only as padding at its end.
 - `deno-organization-token` and `postman-collection-token` also end at an
   ASCII word boundary. `xai-api-key-80` has no end boundary, so it still
   reports the first 84 bytes of a longer key.

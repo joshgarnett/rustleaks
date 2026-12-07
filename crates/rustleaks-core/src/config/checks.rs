@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::regex::GoRegex;
 
-use super::compiled::CompiledRule;
+use super::compiled::{CompiledAllowlist, CompiledRule};
 use super::loader::ConfigError;
 use super::raw::{AllowlistSpec, Condition, RawConfig, RequiredRuleSpec};
 
@@ -378,41 +378,129 @@ enum Value {
         field: &'static str,
         value: i64,
     },
-    Allowlist(DeadAllowlist),
+    /// An allowlist that hides every finding that it is checked against,
+    /// with the `targetRules` of a global allowlist.
+    Allowlist {
+        dead: DeadAllowlist,
+        targets: Vec<String>,
+    },
 }
 
-/// An allowlist that hides every finding that it is checked against.
+/// The parts of an allowlist that decide whether it hides every finding
+/// that it is checked against. They come from an allowlist of a file, or
+/// from one that a rule has after the merge; see [`DeadAllowlist::of`].
+struct Criteria<'a> {
+    and: bool,
+    /// Whether it has `commits` or `stopwords`. Neither matches everything.
+    has_commits_or_stopwords: bool,
+    paths: &'a [String],
+    regexes: &'a [String],
+}
+
+impl<'a> From<&'a AllowlistSpec> for Criteria<'a> {
+    fn from(allowlist: &'a AllowlistSpec) -> Self {
+        Self {
+            and: matches!(allowlist.condition, Condition::And),
+            has_commits_or_stopwords: !(allowlist.commits.is_empty()
+                && allowlist.stop_words.is_empty()),
+            paths: &allowlist.paths,
+            regexes: &allowlist.regexes,
+        }
+    }
+}
+
+impl<'a> From<&'a CompiledAllowlist> for Criteria<'a> {
+    fn from(allowlist: &'a CompiledAllowlist) -> Self {
+        Self {
+            and: matches!(allowlist.condition, Condition::And),
+            has_commits_or_stopwords: !(allowlist.commits.is_empty()
+                && allowlist.stop_words.is_empty()),
+            paths: &allowlist.paths,
+            regexes: &allowlist.regexes,
+        }
+    }
+}
+
+/// What makes an allowlist hide every finding that it is checked against.
 struct DeadAllowlist {
     /// The field, `path` or `regex`, and the pattern that the error names.
     field: &'static str,
     pattern: String,
-    /// Whether `paths` has a pattern that matches every input.
-    paths_match_everything: bool,
-    /// Whether the allowlist uses AND and has `regexes` or `stopwords`. A
-    /// finding of a rule without a regex has no secret for those checks, so
-    /// such an allowlist hides none of them.
-    and_with_secret_checks: bool,
-    /// The `targetRules` of a global allowlist.
-    targets: Vec<String>,
+    /// Whether the allowlist also hides the findings of a rule without a
+    /// regex. Such a rule reports the file, and only `commits` and `paths`
+    /// are checked against its findings. So `paths` must have a pattern
+    /// that matches everything, and under AND the allowlist must have no
+    /// `regexes`, which no such finding matches.
+    hides_file_findings: bool,
 }
 
 impl DeadAllowlist {
-    /// Whether the allowlist hides every finding of `rule`. A rule without
-    /// a regex reports the file, and only `commits` and `paths` apply to
-    /// its findings.
-    fn hides_everything_of(&self, rule: &CompiledRule) -> bool {
-        has_regex(rule) || (self.paths_match_everything && !self.and_with_secret_checks)
+    /// Returns what makes `allowlist` hide every finding that it is checked
+    /// against, or `None` when a finding can pass it. The allowlist is one
+    /// of a file, or one that a rule has after the merge.
+    ///
+    /// Under OR, one `paths` or `regexes` pattern that matches every input
+    /// is enough; see [`GoRegex::matches_every_input`]. Under AND, the
+    /// allowlist matches only when each criterion that it has matches, and
+    /// commits and stopwords never match everything.
+    fn of<'a>(allowlist: impl Into<Criteria<'a>>) -> Option<Self> {
+        let criteria = allowlist.into();
+        let everything = |patterns: &[String]| {
+            patterns
+                .iter()
+                .find(|pattern| GoRegex::matches_every_input(pattern))
+                .cloned()
+        };
+        let paths = everything(criteria.paths);
+        let regexes = everything(criteria.regexes);
+        if criteria.and
+            && (criteria.has_commits_or_stopwords
+                || (paths.is_none() && !criteria.paths.is_empty())
+                || (regexes.is_none() && !criteria.regexes.is_empty()))
+        {
+            return None;
+        }
+        let hides_file_findings = paths.is_some() && (!criteria.and || criteria.regexes.is_empty());
+        let (field, pattern) = paths
+            .map(|pattern| ("path", pattern))
+            .or_else(|| regexes.map(|pattern| ("regex", pattern)))?;
+        Some(Self {
+            field,
+            pattern,
+            hides_file_findings,
+        })
     }
 
-    /// Whether `rule` still has this allowlist after the merge.
-    fn is_on(&self, rule: &CompiledRule) -> bool {
+    fn error(&self, scope: &str) -> ConfigError {
+        ConfigError::AllowlistMatchesEverything {
+            scope: scope.to_owned(),
+            field: self.field,
+            pattern: self.pattern.clone(),
+        }
+    }
+
+    /// Whether the allowlist hides every finding of `rule`.
+    fn hides_everything_of(&self, rule: &CompiledRule) -> bool {
+        has_regex(rule) || self.hides_file_findings
+    }
+
+    /// Whether `rule` has, after the merge, an allowlist with the pattern
+    /// that hides every finding of the rule.
+    ///
+    /// The allowlists on the merged rule decide, not the allowlist that the
+    /// file has. An extending file can turn the base rule off and define
+    /// its own rule with the same ID. That rule lacks the base allowlist,
+    /// but one of its own allowlists can hold the same pattern beside a
+    /// criterion that can fail.
+    fn is_in_effect_on(&self, rule: &CompiledRule) -> bool {
         rule.allowlists.iter().any(|allowlist| {
             let patterns = if self.field == "path" {
-                allowlist.paths()
+                &allowlist.paths
             } else {
-                allowlist.regexes()
+                &allowlist.regexes
             };
             patterns.contains(&self.pattern)
+                && Self::of(allowlist).is_some_and(|dead| dead.hides_everything_of(rule))
         })
     }
 }
@@ -453,31 +541,30 @@ impl Candidate {
                                 .any(|(name, distance)| name == *field && distance == Some(*value))
                     })
             }
-            // An extending file can turn the base rule off and define its
-            // own rule with the same ID, which lacks the allowlist.
-            Value::Allowlist(allowlist) => {
-                allowlist.is_on(rule) && allowlist.hides_everything_of(rule)
-            }
+            Value::Allowlist { dead, .. } => dead.is_in_effect_on(rule),
         }
     }
 
-    /// Whether a global allowlist is in effect. An allowlist with
-    /// `targetRules` applies only in the top file, because the merge leaves
-    /// out such allowlists of a base, and only while one of its rules
-    /// remains. An allowlist without `targetRules` applies to every rule.
+    /// Whether a global allowlist is in effect: whether it hides every
+    /// finding of a merged rule that it applies to.
+    ///
+    /// Without `targetRules` it applies to every rule, from a file at any
+    /// depth, because the merge keeps such allowlists of a base. With
+    /// `targetRules` it applies to the rules that it names and that remain,
+    /// and only from the top file, because the merge leaves out such
+    /// allowlists of a base.
     fn global_allowlist_survives(&self, rules: &BTreeMap<String, CompiledRule>) -> bool {
-        let Value::Allowlist(allowlist) = &self.value else {
+        let Value::Allowlist { dead, targets } = &self.value else {
             return true;
         };
-        if allowlist.targets.is_empty() {
-            return true;
+        if targets.is_empty() {
+            return rules.values().any(|rule| dead.hides_everything_of(rule));
         }
         self.depth == 0
-            && allowlist
-                .targets
+            && targets
                 .iter()
                 .filter_map(|target| rules.get(target))
-                .any(|rule| allowlist.hides_everything_of(rule))
+                .any(|rule| dead.hides_everything_of(rule))
     }
 
     /// The error, wrapped once for each `[extend]` level.
@@ -604,82 +691,37 @@ fn unreachable_entropy(raw: &RawConfig, depth: usize, found: &mut Vec<Candidate>
 
 /// An allowlist that hides every finding it is checked against because of a
 /// `regexes` or `paths` pattern that matches every input, such as `''`, `a*`
-/// or `(test|example|)`. See [`GoRegex::matches_every_input`].
+/// or `(test|example|)`. See [`DeadAllowlist::of`].
 fn allowlists_that_match_everything(raw: &RawConfig, depth: usize, found: &mut Vec<Candidate>) {
     for rule in &raw.rules {
         let scope = format!("{}: [[rules.allowlists]]", rule.id);
         for allowlist in rule.allowlist.iter().chain(&rule.allowlists) {
-            if let Some((dead, error)) = hides_everything(allowlist, &scope, &[]) {
+            if let Some(dead) = DeadAllowlist::of(allowlist) {
                 found.push(Candidate {
                     depth,
                     rule_id: Some(rule.id.clone()),
-                    value: Value::Allowlist(dead),
-                    error,
+                    error: dead.error(&scope),
+                    value: Value::Allowlist {
+                        dead,
+                        targets: Vec::new(),
+                    },
                 });
             }
         }
     }
     for allowlist in raw.allowlist.iter().chain(&raw.allowlists) {
-        if let Some((dead, error)) = hides_everything(
-            &allowlist.allowlist,
-            "[[allowlists]]",
-            &allowlist.target_rules,
-        ) {
+        if let Some(dead) = DeadAllowlist::of(&allowlist.allowlist) {
             found.push(Candidate {
                 depth,
                 rule_id: None,
-                value: Value::Allowlist(dead),
-                error,
+                error: dead.error("[[allowlists]]"),
+                value: Value::Allowlist {
+                    dead,
+                    targets: allowlist.target_rules.clone(),
+                },
             });
         }
     }
-}
-
-fn hides_everything(
-    allowlist: &AllowlistSpec,
-    scope: &str,
-    targets: &[String],
-) -> Option<(DeadAllowlist, ConfigError)> {
-    let everything = |patterns: &[String]| {
-        patterns
-            .iter()
-            .find(|pattern| GoRegex::matches_every_input(pattern))
-            .cloned()
-    };
-    let paths = everything(&allowlist.paths);
-    let regexes = everything(&allowlist.regexes);
-    let and = matches!(allowlist.condition, Condition::And);
-    let hides_everything = if and {
-        // Under AND, the allowlist matches only when each criterion that it
-        // has matches. Commits and stopwords never match everything.
-        allowlist.commits.is_empty()
-            && allowlist.stop_words.is_empty()
-            && (allowlist.paths.is_empty() || paths.is_some())
-            && (allowlist.regexes.is_empty() || regexes.is_some())
-    } else {
-        true
-    };
-    if !hides_everything {
-        return None;
-    }
-    let paths_match_everything = paths.is_some();
-    let (field, pattern) = paths
-        .map(|pattern| ("path", pattern))
-        .or_else(|| regexes.map(|pattern| ("regex", pattern)))?;
-    let dead = DeadAllowlist {
-        field,
-        pattern: pattern.clone(),
-        paths_match_everything,
-        and_with_secret_checks: and
-            && !(allowlist.regexes.is_empty() && allowlist.stop_words.is_empty()),
-        targets: targets.to_vec(),
-    };
-    let error = ConfigError::AllowlistMatchesEverything {
-        scope: scope.to_owned(),
-        field,
-        pattern,
-    };
-    Some((dead, error))
 }
 
 /// What the loader learns while it compiles each file and merges `[extend]`

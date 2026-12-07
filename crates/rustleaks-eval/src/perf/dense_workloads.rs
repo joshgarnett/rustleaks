@@ -8,6 +8,11 @@
 //! affects every size alike. No upstream code or bytes are copied. Expected
 //! findings come from the plants and their byte offsets.
 //!
+//! `dense-generic-specific-one-line` is not from that script. It runs in the
+//! same series with its own two-rule configuration, so that its scans include
+//! the final filter that removes generic findings on a line with many
+//! occurrences.
+//!
 //! Shapes built from the support rules of the provider rule file
 //! (`skipReport = true`) produce many candidates and no reported finding. Each
 //! ends with one GitHub token line as the control finding, so a scan that skips
@@ -38,6 +43,7 @@ pub(super) const WORKLOADS: &[&str] = &[
     "dense-github-lines",
     "dense-github-one-line",
     "dense-filter-one-line",
+    "dense-generic-specific-one-line",
     "dense-base64-uris",
     "dense-long-line-sparse",
     "dense-planetscale-ids",
@@ -65,6 +71,10 @@ const MIB: usize = 1024 * 1024;
 const LONG_LINE_TOKENS: usize = 8;
 const MANY_FINDINGS: usize = 300_000 / SCALE;
 const MANY_CONFIG: &str = "[[rules]]\nid = 'perf-many'\ndescription = 'many findings'\nregex = 'tok_[0-9]{12}'\nkeywords = ['tok_']\n";
+/// Two rules with one regex. The first is a generic rule, because its ID
+/// holds `generic`.
+const GENERIC_PAIR_CONFIG: &str = "[[rules]]\nid = 'perf-generic-token'\ndescription = 'generic rule'\nregex = 'tok_[0-9]{12}'\nkeywords = ['tok_']\n\n[[rules]]\nid = 'perf-specific-token'\ndescription = 'specific rule'\nregex = 'tok_[0-9]{12}'\nkeywords = ['tok_']\n";
+const SPECIFIC_PAIR_RULE: &str = "perf-specific-token";
 const CLOUDFLARE_RULE: &str = "cloudflare-api-key";
 const PLANETSCALE_RULE: &str = "planetscale-api-token";
 const LOWER_ALNUM: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
@@ -83,6 +93,11 @@ pub(super) fn run(id: &str, iterations: usize) -> Result<Vec<Phase>> {
         | "dense-long-line-sparse" => {
             let config = crate::default_config()?;
             series(id, iterations, config, b"default".to_vec(), 0)
+        }
+        "dense-generic-specific-one-line" => {
+            let config = ConfigLoader::new().load_toml(GENERIC_PAIR_CONFIG)?;
+            let identity = GENERIC_PAIR_CONFIG.as_bytes().to_vec();
+            series(id, iterations, config, identity, 0)
         }
         "dense-base64-uris" => {
             let (config, _, identity) = rule_file_config(&["rustleaks-connections-v1"])?;
@@ -174,6 +189,30 @@ fn filter_one_line(size: usize) -> Shape {
         bytes,
         vec![key(CLOUDFLARE_RULE, "", "", 1, start + 1, CONTROL)],
     )
+}
+
+/// One `tok_` value repeated with single spaces on one line, for the two
+/// rules of `GENERIC_PAIR_CONFIG`. Both rules match every occurrence with
+/// the same secret range. The final filter removes each generic finding for
+/// the specific finding of its own occurrence, so one specific finding per
+/// occurrence is expected.
+fn generic_specific_one_line(size: usize) -> Shape {
+    let token = many_token(1);
+    let record = format!("{token} ");
+    let mut bytes = Vec::with_capacity(size);
+    let mut expected = Vec::new();
+    while bytes.len() + record.len() <= size {
+        expected.push(key(
+            SPECIFIC_PAIR_RULE,
+            "",
+            "",
+            1,
+            bytes.len() + 1,
+            token.as_bytes(),
+        ));
+        bytes.extend_from_slice(record.as_bytes());
+    }
+    finish(bytes, expected)
 }
 
 /// `mysql://user:<24 alphanumerics>@db.invalid/test ` repeated to three
@@ -412,6 +451,7 @@ fn series(
             "dense-github-lines" => github_lines(*size)?,
             "dense-github-one-line" => github_one_line(*size)?,
             "dense-filter-one-line" => filter_one_line(*size),
+            "dense-generic-specific-one-line" => generic_specific_one_line(*size),
             "dense-base64-uris" => base64_uris(*size),
             "dense-long-line-sparse" => long_line_sparse(&config, *size)?,
             "dense-planetscale-pairs" => planetscale_pairs(*size)?,
@@ -701,6 +741,10 @@ mod tests {
             let one = github_one_line(size).unwrap();
             assert_eq!(one.records, size / 41);
             assert!(one.bytes.iter().all(|byte| *byte != b'\n'));
+            // A 16-byte value and one space for each occurrence.
+            let pair = generic_specific_one_line(size);
+            assert_eq!(pair.records, size / 17);
+            assert!(pair.bytes.iter().all(|byte| *byte != b'\n'));
         }
         assert_eq!(filter_one_line(25_000).records, 1);
     }

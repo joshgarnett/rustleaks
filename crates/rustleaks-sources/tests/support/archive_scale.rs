@@ -221,16 +221,15 @@ impl Codec {
     }
 }
 
-/// Fragments for zero-filled input: read-ahead always hits its cap.
+/// Fragments for zero-filled input. It has no line feed, so every fragment
+/// reads ahead to its limit of 125,000 bytes and is cut there.
 fn zero_fragment_bytes(total: usize) -> Vec<usize> {
     let mut sizes = Vec::new();
     let mut remaining = total;
-    let mut first = true;
     while remaining > 0 {
-        let size = if first { 125_000 } else { 28_672 }.min(remaining);
+        let size = 125_000.min(remaining);
         sizes.push(size);
         remaining -= size;
-        first = false;
     }
     sizes
 }

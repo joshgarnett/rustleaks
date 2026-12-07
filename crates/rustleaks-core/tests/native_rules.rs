@@ -387,3 +387,191 @@ fn curl_command_rule_reports_each_command_once() {
     // Near miss: `-u` without a curl command.
     assert!(curl_findings(&format!("wget -u {first} https://a.invalid\n"), 0).is_empty());
 }
+
+/// The command rule's match stays inside one curl command, so a `-u` of
+/// another command between two curl commands is not a curl credential. In
+/// each input the first curl command has no `-u`: only the later curl
+/// credential is reported, by `curl-auth-user`, whose match runs to the last
+/// `-u`.
+#[test]
+fn curl_command_rule_does_not_report_the_option_of_another_command() {
+    let (_, first, second) = curl_commands();
+    // A user and group, as `docker run -u` takes them.
+    let group = ["appuser", ":appgroup"].concat();
+    let later = |input: &str| [(CURL_GITLEAKS.to_owned(), place(input, &second))];
+    // `;`, `|`, `||`, `&&`, `&` and a line break (LF, CRLF or CR) end a
+    // command.
+    for separator in [" ; ", " | ", " || ", " && ", " & ", "\n", "\r\n", "\r"] {
+        let input = format!(
+            "curl https://a.invalid{separator}docker run -u {group} image{separator}curl -u {second} https://b.invalid\n"
+        );
+        assert_eq!(curl_findings(&input, 0), later(&input), "{separator:?}");
+    }
+    for input in [
+        // The end of a command substitution.
+        format!(
+            "echo $(curl -s https://a.invalid) -u {group} ; curl -u {second} https://b.invalid\n"
+        ),
+        // The other command continues over a line break.
+        format!(
+            "curl https://a.invalid\ndocker run \\\n  -u {group} image\ncurl -u {second} https://b.invalid\n"
+        ),
+        // Items of a YAML list: `- ` does not start an option.
+        format!(
+            "- curl https://a.invalid\n- docker run -u {group} image\n- curl -u {second} https://b.invalid\n"
+        ),
+        // A backtick ends a command: inline code in Markdown, and a
+        // command substitution.
+        format!(
+            "Run `curl https://a.invalid` then `docker run -u {group} image` and `curl -u {second} https://b.invalid`\n"
+        ),
+        format!(
+            "docker run -e T=`curl -s https://a.invalid` -u {group} image && curl -u {second} https://b.invalid\n"
+        ),
+        // A backtick right after other text at a line end closes a command
+        // substitution or inline code. It does not continue the line.
+        format!(
+            "T=`curl -s https://a.invalid`\ndocker run -u {group} image\ncurl -u {second} https://b.invalid\n"
+        ),
+        format!(
+            "1. Use `curl https://a.invalid`\r\n   then docker run -u {group} image\r\n2. `curl -u {second} https://b.invalid`\n"
+        ),
+        // So does a caret without a space before it.
+        format!(
+            "curl https://a.invalid/x^\ndocker run -u {group} image\ncurl -u {second} https://b.invalid\n"
+        ),
+    ] {
+        assert_eq!(curl_findings(&input, 0), later(&input), "{input:?}");
+    }
+    // With a credential on both curl commands, each is reported once and
+    // the pair of the other command is not.
+    let both = format!(
+        "curl -u {first} https://a.invalid && docker run -u {group} image && curl -u {second} https://b.invalid\n"
+    );
+    assert_eq!(
+        curl_findings(&both, 0),
+        [
+            (CURL_GITLEAKS.to_owned(), place(&both, &second)),
+            (CURL_COMMAND.to_owned(), place(&both, &first)),
+        ]
+    );
+    // When the later curl credential is a placeholder that both rules
+    // exclude, nothing is reported.
+    let placeholder = ["worker", ":password"].concat();
+    let input = format!(
+        "curl https://a.invalid && docker run -u {group} image && curl -u {placeholder} https://b.invalid\n"
+    );
+    assert!(curl_findings(&input, 0).is_empty());
+}
+
+/// Quoted text, an escaped character and a continued line belong to the
+/// command. Each input has `-u` after such text in the first of two curl
+/// commands, so the command rule reports the first credential and
+/// `curl-auth-user` the second.
+#[test]
+fn curl_command_rule_follows_one_command_over_quotes_and_line_breaks() {
+    let (_, first, second) = curl_commands();
+    for before in [
+        // `;`, `|` and `&` inside quotes.
+        " -H \"Accept: a/b;q=0.9\" ",
+        " \"https://a.invalid/?x=1&&y=2\" ",
+        " -d 'x|y;z&w' ",
+        // A backslash and the character after it are text: an escaped
+        // quote and an escaped separator.
+        " -H \\\"X-Id: 7\\\" ",
+        " https://a.invalid/x\\;y ",
+        // A backslash before the line break, with LF and with CRLF.
+        " https://a.invalid \\\n  -H \"X-Id: 7\" \\\n  ",
+        " https://a.invalid \\\r\n  ",
+        // A backslash before a lone CR.
+        " https://a.invalid \\\r  ",
+        // A next line that starts with an option, without a backslash.
+        " https://a.invalid\n  -H \"X-Id: 7\"\n  ",
+        // A cmd caret and a PowerShell backtick after a space, before the
+        // line break, also before a next line that does not start with an
+        // option.
+        " ^\r\n  https://a.invalid ^\r\n  ",
+        " `\n  https://a.invalid `\n  ",
+    ] {
+        let input = format!(
+            "curl{before}-u {first} https://a.invalid && curl -u {second} https://b.invalid\n"
+        );
+        assert_eq!(
+            curl_findings(&input, 0),
+            [
+                (CURL_GITLEAKS.to_owned(), place(&input, &second)),
+                (CURL_COMMAND.to_owned(), place(&input, &first)),
+            ],
+            "{before:?}"
+        );
+    }
+    // When `-u` is the first text of the next line, `curl-auth-user` takes
+    // the line break as the whitespace before it and reports the first
+    // credential too, so the overlap drops the command rule's finding.
+    for before in [" https://a.invalid \\\n", " https://a.invalid\n"] {
+        let input = format!(
+            "curl{before}-u {first} https://a.invalid && curl -u {second} https://b.invalid\n"
+        );
+        assert_eq!(
+            curl_findings(&input, 0),
+            [
+                (CURL_GITLEAKS.to_owned(), place(&input, &first)),
+                (CURL_GITLEAKS.to_owned(), place(&input, &second)),
+            ],
+            "{before:?}"
+        );
+    }
+    // A quoted credential is reported with its quotes.
+    let double = format!("\"{first}\"");
+    let single = format!("'{second}'");
+    let quoted =
+        format!("curl -u {double} https://a.invalid && curl --user {single} https://b.invalid\n");
+    assert_eq!(
+        curl_findings(&quoted, 0),
+        [
+            (CURL_GITLEAKS.to_owned(), place(&quoted, &single)),
+            (CURL_COMMAND.to_owned(), place(&quoted, &double)),
+        ]
+    );
+    // The command can continue over 5 line breaks, and `-u` can start the
+    // line after them. One more continued line is outside the rule, as it
+    // is outside `curl-auth-user`.
+    let lines = |count: usize| {
+        let options = " \\\n  -H a".repeat(count);
+        format!("curl https://a.invalid{options} \\\n  -u {first}\n")
+    };
+    assert_eq!(
+        curl_findings(&lines(5), 0),
+        [(CURL_COMMAND.to_owned(), place(&lines(5), &first))]
+    );
+    assert!(curl_findings(&lines(6), 0).is_empty());
+}
+
+/// Text that the command rule does not follow is left to `curl-auth-user`,
+/// which still reports the last `-u`: an `&` outside quotes, a quote that
+/// does not close on its line, and a quoted value over several lines.
+#[test]
+fn curl_auth_user_still_reports_what_the_command_rule_leaves() {
+    let (_, first, second) = curl_commands();
+    // A limit of the command rule, not a goal: with such text before the
+    // `-u` of the first of two commands, only the later credential is
+    // reported, as by `curl-auth-user` alone.
+    let two = format!(
+        "curl https://a.invalid/?x=1&y=2 -u {first} && curl -u {second} https://b.invalid\n"
+    );
+    assert_eq!(
+        curl_findings(&two, 0),
+        [(CURL_GITLEAKS.to_owned(), place(&two, &second))]
+    );
+    for input in [
+        format!("curl https://a.invalid/?x=1&y=2 -u {first}\n"),
+        format!("curl https://a.invalid/it's -u {first}\n"),
+        format!("curl https://a.invalid -d '{{\n  \"x\": 1\n}}' -u {first}\n"),
+    ] {
+        assert_eq!(
+            curl_findings(&input, 0),
+            [(CURL_GITLEAKS.to_owned(), place(&input, &first))],
+            "{input:?}"
+        );
+    }
+}

@@ -258,10 +258,10 @@ fn plain_and_padded_base64_tokens_survive_normal_cut_positions() {
     let encoded = base64::engine::general_purpose::STANDARD.encode(secret);
     assert_eq!(encoded.len(), 56);
     assert!(encoded.ends_with("=="));
-    // These cuts model the observed nominal-plus-read-ahead cut and subsequent
-    // buffered-reader leftovers. Expected locations come from construction.
-    for index in 0..33 {
-        let boundary = 125_000 + index * 28_672;
+    // The input is one line, which the chunked reader cuts every 125,000
+    // bytes. Expected locations come from construction.
+    for index in 0..8 {
+        let boundary = 125_000 * (index + 1);
         let offset = boundary - 55; // The final Base64 padding byte is after the cut.
         let mut data = vec![b'.'; offset];
         data.extend_from_slice(encoded.as_bytes());
@@ -289,7 +289,7 @@ fn plain_and_padded_base64_tokens_survive_normal_cut_positions() {
             outcome.findings()[0].secret_range(),
             FindingRange::Unavailable
         );
-        if index < 10 {
+        if index < 4 {
             let offset = boundary - 20;
             let mut data = vec![b'.'; offset];
             data.extend_from_slice(secret);

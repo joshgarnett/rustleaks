@@ -104,6 +104,57 @@ c2744796b6d04b1927f6c83009629a2357542775:crates/rustleaks-core/tests/connection_
 9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/additional_coverage.rs:rustleaks.devcycle-server-sdk-key:487
 9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/additional_coverage.rs:rustleaks.endorlabs-api-key:494
 9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/additional_coverage.rs:rustleaks.endorlabs-api-secret:495
+# The synthetic eBay test value of the association coverage cases, which the
+# eBay rule reports since it accepts more endings. The tree now splits it.
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:229
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:433
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:434
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:435
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:436
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:437
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:438
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:439
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:440
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:443
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:445
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:446
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:447
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:448
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:449
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:450
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:451
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1087
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1088
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1089
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1090
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1091
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1092
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1093
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1094
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1095
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1096
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1097
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1098
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1099
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1100
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1101
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1102
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1103
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1104
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1105
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1106
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1495
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1496
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1497
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1498
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1499
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1500
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1690
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1691
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1692
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1696
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:1837
+9e1346311f8d543ab5dc5e2271e10b10909ab31e:crates/rustleaks-core/tests/support/coverage_cases/association_coverage.rs:rustleaks.association.ebay-client-secret:2168
 
 # Commit-qualified synthetic values and benchmark commit identifiers in
 # files and lines that are no longer in the tree.

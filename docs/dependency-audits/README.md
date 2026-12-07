@@ -82,6 +82,7 @@ delta chain stays in it while the chain ends at a locked version.
 | `serde_derive` | 1.0.229 | [core-serde-derive-batch-8.md](core-serde-derive-batch-8.md) | Full |
 | `serde_json` | 1.0.151 | [core-serde-json-batch-11.md](core-serde-json-batch-11.md) | Full |
 | `serde_json` | 1.0.151 to 1.0.154 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
+| `serde_json` | 1.0.154 to 1.0.157 | [serde_json-1.0.157.md](serde_json-1.0.157.md) | Delta |
 | `serde_spanned` | 1.1.1 | [core-leaves-batch-1.md](core-leaves-batch-1.md) | Full |
 | `serde_spanned` | 1.1.1 to 1.1.2 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `serde_spanned` | 1.1.2 to 1.1.3 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta |

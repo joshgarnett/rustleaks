@@ -325,6 +325,45 @@ fn identified_nested_archive_over_depth_emits_a_recoverable_limit_issue() {
     );
 }
 
+/// A first-level member is skipped unread only when the path alone hides
+/// every finding in it. Under AND beside `regexes` the member is read.
+#[test]
+fn first_level_allowlist_follows_its_condition() {
+    let outer = tar(&[("skip/first.txt", b"first"), ("keep.txt", b"keep")]);
+    for (fields, expected) in [
+        ("", &["outer.tar!keep.txt"][..]),
+        ("condition = 'AND'", &["outer.tar!keep.txt"][..]),
+        (
+            "condition = 'AND'\nregexes = ['EXAMPLE']",
+            &["outer.tar!skip/first.txt", "outer.tar!keep.txt"][..],
+        ),
+    ] {
+        let config = ConfigLoader::new()
+            .load_toml(&format!(
+                "[[rules]]\nid = 'unused'\nregex = 'never'\n\
+                 [[allowlists]]\npaths = ['(?:^|/)skip(?:/|$)']\n{fields}\n"
+            ))
+            .expect("valid config");
+        let options = ArchiveOptions::new(
+            ArchiveLimits::new(1, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits"),
+        )
+        .path_config(Arc::new(config));
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(outer.clone()),
+            "outer.tar",
+            FileOptions::default(),
+            options,
+        );
+        let (fragments, issues) = collect(&mut source).expect("allowlist scan");
+        assert!(issues.is_empty(), "{fields:?}");
+        let paths = fragments
+            .iter()
+            .map(|fragment| String::from_utf8(fragment.file_path().as_bytes().to_vec()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(paths, expected, "{fields:?}");
+    }
+}
+
 #[test]
 fn first_level_allowlist_is_not_propagated_to_nested_members() {
     let nested = tar(&[("skip/deep.txt", b"deep")]);

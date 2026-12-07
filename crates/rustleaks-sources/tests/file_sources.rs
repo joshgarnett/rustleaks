@@ -413,6 +413,53 @@ fn global_path_allowlist_prunes_subtrees_before_open() {
     assert!(fragments[0].file_path().as_bytes().ends_with(b"keep"));
 }
 
+/// A folder is skipped unread only when the path alone hides every finding
+/// in it: under OR, or under AND with `paths` as the only criterion. Under
+/// AND beside another criterion its files are read, so that the scan can
+/// decide for each finding.
+#[test]
+fn global_path_allowlist_reads_files_when_its_condition_needs_more_than_the_path() {
+    let tree = TempTree::new("allowlist-condition");
+    fs::create_dir(tree.path().join("skip")).expect("create skip");
+    fs::write(tree.path().join("skip/value"), b"hidden").expect("write hidden");
+    fs::write(tree.path().join("keep"), b"visible").expect("write visible");
+
+    // (other fields of the allowlist, whether `skip/value` is read)
+    for (fields, reads_skipped_folder) in [
+        ("", false),
+        ("regexes = ['EXAMPLE']", false),
+        ("condition = 'AND'", false),
+        ("condition = 'AND'\nregexes = ['EXAMPLE']", true),
+        ("condition = 'AND'\nstopwords = ['example']", true),
+        ("condition = 'AND'\ncommits = ['abc123']", true),
+    ] {
+        let config = ConfigLoader::new()
+            .load_toml(&format!(
+                "[[rules]]\nid = 'unused'\nregex = 'never-match'\n\
+                 [[allowlists]]\npaths = ['(?:^|/)skip(?:/|$)']\n{fields}\n"
+            ))
+            .expect("compile config");
+        let options = DirectoryOptions::default().path_config(Arc::new(config));
+        let mut source = DirectorySource::with_options(tree.path(), options);
+        let (fragments, _) = collect(&mut source);
+        let mut names = fragments
+            .iter()
+            .map(|fragment| {
+                let path = fragment.file_path().as_bytes();
+                let name = path.rsplit(|byte| *byte == b'/').next().unwrap();
+                String::from_utf8(name.to_vec()).unwrap()
+            })
+            .collect::<Vec<_>>();
+        names.sort();
+        let expected: &[&str] = if reads_skipped_folder {
+            &["keep", "value"]
+        } else {
+            &["keep"]
+        };
+        assert_eq!(names, expected, "{fields:?}");
+    }
+}
+
 #[test]
 fn logical_root_drives_early_pruning_and_emitted_paths_without_changing_traversal() {
     let tree = TempTree::new("logical-root");

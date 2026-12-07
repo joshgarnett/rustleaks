@@ -117,6 +117,13 @@ gets a finding at its own place:
 `curl-auth-user` is unchanged: when two curl commands are on one line, it
 reports only the credential of the later one. The Rustleaks rule
 `rustleaks.curl-auth-user-command` reports the credential of each command.
+Its match stays inside one curl command. It ends at `;`, `|`, `&`, `)` or a
+backtick outside quotes, and at a line break that does not continue the
+command. So it does not report the `-u` value of another command, such as
+`docker run -u user:group`, that follows one of these ends between two curl
+commands. The [rule file
+notes](../../crates/rustleaks-core/default/rustleaks-extra-v1.md) say what
+continues a command and what the rule leaves to `curl-auth-user`.
 
 Rustleaks has also changed where a token can end, for the rules that need a
 delimiter after the token:
@@ -150,13 +157,18 @@ lists the rules that leave some endings to a companion rule.
 
 `github-pat`, `github-oauth`, `github-app-token` and `github-refresh-token`
 report a token only at a word boundary, or right after an escape that ends in
-a letter or a digit. Such an escape is a literal `\n`, `\r`, `\t`, `\uXXXX` or
-`\xNN` escape, a percent escape such as `%20`, or a quoted-printable escape
-such as `=3D`. It can also be an ANSI escape sequence such as `ESC[32m` or
-`ESC[K`, also with its escape byte written as `\u001b`, `\x1b`, `\033` or
-`\e`. A token that directly follows a letter, a digit or `_` is not reported,
-because random Base64 text holds such runs. The token can still be followed by
-any character.
+a letter or a digit. Such an escape is a backslash and one letter, such as
+`\n`, `\t`, `\b` or `\f`, or a backslash and 1 to 3 digits, such as `\0` or
+`\040`. It can be a `\uXXXX`, `\UXXXXXXXX` or `\xNN` escape, a PowerShell
+escape such as `` `n ``, a percent escape such as `%20`, or a
+quoted-printable escape such as `=3D`. It can also be an ANSI control
+sequence such as `[32m`, `[K`, `[?25l` or `[38:5:1m`, with or without the
+escape byte before it. A log can hold the sequence without that byte when a
+tool removed it. The escape byte can also be written as `\u001b`, `\x1b`,
+`\033`, `\e`, `\E` or `^[`. Another sequence that starts with the escape
+byte, such as `ESC(B`, counts too. A token that directly follows a letter, a
+digit or `_` in any other text is not reported, because random Base64 text
+holds such runs. The token can still be followed by any character.
 
 ## With a configuration file
 
