@@ -239,6 +239,15 @@ look for a ZIP end record. Such a member over the temporary storage limit
 gives a limit warning and is not scanned as a plain file.
 TAR and the other compressed formats need no temporary storage.
 
+ZIP scans also read any data before the first member header as a plain file.
+For an empty ZIP, the prefix ends at the central directory.
+Finding that boundary is subject to the remaining archive entry limit. If
+the limit or damaged metadata prevents this, the prefix is not scanned;
+member traversal still follows its normal limits and error handling. The
+prefix uses ordinary file limits and the binary check. Its bytes do not
+count as ZIP expansion toward the member or total byte limits. For a ZIP
+inside another archive, the outer member still counts in full.
+
 Temporary files:
 
 - are created in the system temporary folder, which `TMPDIR` sets on Unix

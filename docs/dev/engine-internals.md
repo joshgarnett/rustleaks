@@ -968,6 +968,15 @@ file before it is scanned. The CLI uses this for `--complete-profile`.
 - A final `.tgz` suffix, in any ASCII case, is read as gzip-compressed TAR
   in normal and complete scans. It uses one archive depth level, like
   `.tar.gz`.
+- ZIP prefix discovery walks central-directory entries within the remaining
+  entry limit, with one extra check for another entry. It validates each
+  smaller local-header offset, including directories, and stops at offset
+  zero. The minimum offset, or the central-directory offset for an empty
+  ZIP, bounds a prefix scanned before the members under the ZIP's own path.
+  Prefix bytes use ordinary file scanning and do not count as expansion.
+  Only member traversal charges the entry count. If discovery fails, member
+  traversal continues with its normal issues; an invalid directory header
+  found only by discovery is reported after the members.
 - Strict 7z member lengths:
   - In complete mode, lengths are always strict, even if
     `ArchiveOptions::strict_7z_member_lengths(false)` was set. A short member

@@ -182,8 +182,8 @@ impl ArchiveOptions {
     }
 
     fn target_excluded(&self, logical: &LogicalPath, name: &[u8]) -> bool {
-        // Containers never emit a fragment under their own path. An exact
-        // leaf exclusion must not suppress descendants of such a container.
+        // An exact container exclusion must not suppress its descendants.
+        // ZIP prefixes and plain-file fallbacks check their own path later.
         is_leaf_name(name) && self.leaf_excluded(logical)
     }
 
@@ -516,6 +516,14 @@ enum Account {
     Known(usize),
     /// The reader already counts bytes as they are read.
     Counted,
+}
+
+enum ZipPrefix {
+    Length(u64),
+    // Extraction reports the metadata error or entry limit in its usual order.
+    Unavailable,
+    // Extraction skips directories, so retain this additional validation error.
+    InvalidDirectory(SourceIssue),
 }
 
 struct ArchiveState<'a> {
@@ -1405,6 +1413,89 @@ impl<'a> ArchiveState<'a> {
         if depth >= self.options.limits.depth {
             return self.skip_at_depth_limit(emit);
         }
+        let prefix = if self.complete() && self.options.leaf_excluded(logical) {
+            ZipPrefix::Length(0)
+        } else {
+            self.zip_prefix_length(archive, buffer, cancellation)?
+        };
+        if let ZipPrefix::Length(length) = prefix
+            && length > 0
+        {
+            // The prefix is original source data, not archive expansion. Keep
+            // its own path and byte-zero origin, and apply ordinary file limits.
+            let mut reader = ReadErrors(rawzip::RangeReader::new(archive.get_ref(), 0..length));
+            if self.not_archive(Input::Stream(&mut reader), logical, cancellation, emit)?
+                == SourceControl::Stop
+            {
+                return Ok(SourceControl::Stop);
+            }
+        }
+        let control =
+            self.extract_zip_members(archive, buffer, logical, depth, cancellation, emit)?;
+        if control == SourceControl::Continue
+            && let ZipPrefix::InvalidDirectory(issue) = prefix
+        {
+            return emit_issue(issue, emit);
+        }
+        Ok(control)
+    }
+
+    fn zip_prefix_length<R: rawzip::ReaderAt>(
+        &self,
+        archive: &rawzip::ZipArchive<R>,
+        buffer: &mut [u8],
+        cancellation: &dyn Cancellation,
+    ) -> Result<ZipPrefix, SourceError> {
+        let mut length = archive.directory_offset();
+        let mut remaining = self
+            .options
+            .limits
+            .entries
+            .get()
+            .saturating_sub(self.budget.entries.get());
+        let mut entries = archive.entries(buffer);
+        loop {
+            if cancellation.is_cancelled() {
+                return Err(SourceError::Cancelled);
+            }
+            let entry = match entries.next_entry() {
+                Ok(Some(entry)) => entry,
+                Ok(None) => return Ok(ZipPrefix::Length(length)),
+                Err(_) => return Ok(ZipPrefix::Unavailable),
+            };
+            if remaining == 0 {
+                return Ok(ZipPrefix::Unavailable);
+            }
+            remaining -= 1;
+            if entry.local_header_offset() < length {
+                if let Err(error) = archive.get_entry(entry.wayfinder()) {
+                    return Ok(if entry.is_dir() {
+                        ZipPrefix::InvalidDirectory(member_issue(
+                            self.physical_path,
+                            error.to_string(),
+                        ))
+                    } else {
+                        ZipPrefix::Unavailable
+                    });
+                }
+                length = entry.local_header_offset();
+            }
+            // The common case needs only the first entry, even in a large ZIP.
+            if length == 0 {
+                return Ok(ZipPrefix::Length(0));
+            }
+        }
+    }
+
+    fn extract_zip_members<R: rawzip::ReaderAt>(
+        &mut self,
+        archive: &rawzip::ZipArchive<R>,
+        buffer: &mut [u8],
+        logical: &LogicalPath,
+        depth: usize,
+        cancellation: &dyn Cancellation,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
         let mut entries = archive.entries(buffer);
         loop {
             if cancellation.is_cancelled() {

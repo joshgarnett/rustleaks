@@ -275,6 +275,171 @@ fn identification_is_name_only_case_insensitive_and_substring_based() {
 }
 
 #[test]
+fn zip_prefixes_end_before_the_earliest_local_header_including_directories() {
+    let prefix = b"text before the ZIP\nsecond line\n";
+    let body = b"member text\n";
+    let tree = TempTree::new("zip-prefix");
+    for (zip64, absolute_offsets) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut bytes = archive_seeds::prefixed_zip(
+            &[(b"empty/", b"", false), (b"leaf.txt", body, false)],
+            prefix,
+            zip64,
+            absolute_offsets,
+        );
+        // Put the file first in the directory, while its local header
+        // remains after the directory entry's local header.
+        let directory = prefix.len() + 30 + 6 + 30 + 8 + body.len();
+        bytes[directory..directory + 46 + 6 + 46 + 8].rotate_left(46 + 6);
+        tree.write("prefixed.zip", &bytes);
+        let mut reader = ArchiveSource::new(Cursor::new(bytes), "prefixed.zip");
+        let mut file = DirectorySource::with_options(
+            tree.path(),
+            DirectoryOptions::default()
+                .logical_root(".")
+                .archives(ArchiveOptions::default()),
+        );
+        for source in [&mut reader as &mut dyn Source, &mut file] {
+            let (fragments, issues) = collect(source).expect("prefixed ZIP scan");
+            assert!(
+                issues.is_empty(),
+                "ZIP64={zip64}, absolute={absolute_offsets}"
+            );
+            assert_eq!(fragments.len(), 2);
+            for (path, expected) in [
+                (b"prefixed.zip".as_slice(), prefix.as_slice()),
+                (b"prefixed.zip!leaf.txt".as_slice(), body.as_slice()),
+            ] {
+                let fragment = fragments
+                    .iter()
+                    .find(|fragment| fragment.file_path().as_bytes() == path)
+                    .expect("prefix or member path");
+                assert_eq!(fragment.content().as_bytes(), expected);
+                assert_eq!(fragment.start_line(), 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn empty_zip_prefixes_are_text_and_zero_prefixes_add_no_target() {
+    for (zip64, prefix) in [
+        (false, b"".as_slice()),
+        (false, b"standalone prefix\n".as_slice()),
+        (true, b"standalone prefix\n".as_slice()),
+    ] {
+        // Classic ZIP has no locator or entry from which to infer the
+        // shift of an empty directory, so give its absolute offset.
+        let bytes = archive_seeds::prefixed_zip(&[], prefix, zip64, !zip64);
+        let (fragments, issues) =
+            collect(&mut ArchiveSource::new(Cursor::new(bytes), "empty.zip")).unwrap();
+        assert!(
+            issues.is_empty(),
+            "ZIP64={zip64}, prefix bytes={}: {issues:?}",
+            prefix.len()
+        );
+        assert_eq!(fragments.len(), usize::from(!prefix.is_empty()));
+        if !prefix.is_empty() {
+            assert_eq!(fragments[0].content().as_bytes(), prefix);
+            assert_eq!(fragments[0].file_path().as_bytes(), b"empty.zip");
+        }
+    }
+    for zip64 in [false, true] {
+        let bytes =
+            archive_seeds::prefixed_zip(&[(b"leaf.txt", b"leaf", false)], b"", zip64, false);
+        let (fragments, issues) =
+            collect(&mut ArchiveSource::new(Cursor::new(bytes), "plain.zip")).unwrap();
+        assert!(issues.is_empty());
+        assert_eq!(fragments.len(), 1);
+        assert_eq!(fragments[0].file_path().as_bytes(), b"plain.zip!leaf.txt");
+        assert_eq!(fragments[0].content().as_bytes(), b"leaf");
+    }
+}
+
+#[test]
+fn binary_zip_prefix_is_skipped_without_hiding_text_members() {
+    let mut prefix = [0; 512];
+    prefix[..2].copy_from_slice(b"MZ");
+    let bytes = archive_seeds::prefixed_zip(
+        &[(b"leaf.txt", b"readable member", false)],
+        &prefix,
+        true,
+        false,
+    );
+    let (fragments, issues) =
+        collect(&mut ArchiveSource::new(Cursor::new(bytes), "binary.zip")).unwrap();
+    assert!(issues.is_empty());
+    assert_eq!(fragments.len(), 1);
+    assert_eq!(fragments[0].file_path().as_bytes(), b"binary.zip!leaf.txt");
+    assert_eq!(fragments[0].content().as_bytes(), b"readable member");
+}
+
+#[test]
+fn zip_prefixes_are_original_bytes_outside_the_decoded_member_budgets() {
+    let prefix = b"a prefix longer than the decoded member limits\n";
+    let bytes = archive_seeds::prefixed_zip(&[(b"leaf.txt", b"leaf", false)], prefix, true, false);
+    for (member_limit, total_limit, member_scanned) in [(4, 4, true), (3, 4, false), (4, 3, false)]
+    {
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(bytes.clone()),
+            "limited.zip",
+            FileOptions::default(),
+            ArchiveOptions::new(ArchiveLimits::new(1, 1, member_limit, total_limit, 4096).unwrap()),
+        );
+        let (fragments, issues) = collect(&mut source).unwrap();
+        assert_eq!(fragments[0].file_path().as_bytes(), b"limited.zip");
+        assert_eq!(fragments[0].content().as_bytes(), prefix);
+        assert_eq!(fragments.len(), 1 + usize::from(member_scanned));
+        if member_scanned {
+            assert!(issues.is_empty());
+            assert_eq!(fragments[1].content().as_bytes(), b"leaf");
+            assert_eq!(fragments[1].file_path().as_bytes(), b"limited.zip!leaf.txt");
+        } else {
+            assert_eq!(issues, [SourceIssueKind::Limit]);
+        }
+    }
+}
+
+#[test]
+fn stopping_or_cancelling_on_a_zip_prefix_prevents_member_publication() {
+    let bytes =
+        archive_seeds::prefixed_zip(&[(b"leaf.txt", b"member", false)], b"prefix\n", true, false);
+    for cancel in [false, true] {
+        let token = CancellationToken::new();
+        let mut events = 0;
+        let result = ArchiveSource::new(Cursor::new(bytes.clone()), "stop.zip").visit(
+            &token,
+            &mut |event| {
+                events += 1;
+                let SourceEvent::Fragment {
+                    fragment,
+                    issue: None,
+                } = event
+                else {
+                    panic!("expected only the prefix fragment");
+                };
+                assert_eq!(fragment.file_path().as_bytes(), b"stop.zip");
+                assert_eq!(fragment.content().as_bytes(), b"prefix\n");
+                if cancel {
+                    token.cancel();
+                    Ok(SourceControl::Continue)
+                } else {
+                    Ok(SourceControl::Stop)
+                }
+            },
+        );
+        assert_eq!(events, 1);
+        assert_eq!(
+            result,
+            if cancel {
+                Err(SourceError::Cancelled)
+            } else {
+                Ok(SourceControl::Stop)
+            }
+        );
+    }
+}
+
+#[test]
 fn compressed_tar_consumes_one_depth_and_recurses_synchronously() {
     let config = Arc::new(
         ConfigLoader::new()
@@ -649,7 +814,7 @@ fn a_zip_or_rar_after_a_program_is_skipped_at_the_depth_limit() {
             .emit_limit_issues(true);
     for (name, archive) in [("x.zip", fixture("files.zip")), ("x.rar", rar)] {
         let bytes = [program.clone(), fs::read(archive).expect(name)].concat();
-        // Below the depth limit, the members are scanned.
+        // Below the depth limit, the members and the ZIP prefix are scanned.
         let mut source = ArchiveSource::with_options(
             Cursor::new(bytes.clone()),
             name,
@@ -660,8 +825,13 @@ fn a_zip_or_rar_after_a_program_is_skipped_at_the_depth_limit() {
         assert!(issues.is_empty(), "{name}: {issues:?}");
         assert!(!fragments.is_empty(), "{name}");
         let member = format!("{name}!");
-        for (_, path) in contents(&fragments) {
-            assert!(path.starts_with(member.as_bytes()), "{name}");
+        for (index, (content, path)) in contents(&fragments).into_iter().enumerate() {
+            if name == "x.zip" && index == 0 {
+                assert_eq!(path, name.as_bytes());
+                assert_eq!(content, program);
+            } else {
+                assert!(path.starts_with(member.as_bytes()), "{name}");
+            }
         }
 
         // At the depth limit, it is skipped like any other archive.

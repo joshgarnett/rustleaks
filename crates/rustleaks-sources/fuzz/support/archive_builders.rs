@@ -111,13 +111,29 @@ fn stored_deflate(payload: &[u8]) -> Vec<u8> {
 /// headers of an entry give the same CRC; `true` in the third field flips
 /// its lowest bit, so that the body no longer matches it.
 pub fn stored_zip(entries: &[(&[u8], &[u8], bool)]) -> Vec<u8> {
-    let mut data = Vec::new();
+    prefixed_zip(entries, b"", false, false)
+}
+
+/// A stored ZIP with bytes before its first local header. ZIP64 writes a
+/// ZIP64 end record and locator followed by sentinel fields in the classic
+/// end record. Absolute offsets include the prefix; relative offsets start
+/// at the first local header, as when text is prepended to an existing ZIP.
+pub fn prefixed_zip(
+    entries: &[(&[u8], &[u8], bool)],
+    prefix: &[u8],
+    zip64: bool,
+    absolute_offsets: bool,
+) -> Vec<u8> {
+    let mut data = prefix.to_vec();
     let mut central = Vec::new();
+    let offset_base = if absolute_offsets { 0 } else { prefix.len() };
     for &(name, body, corrupt_crc) in entries {
         let crc = (crc32(body) ^ u32::from(corrupt_crc)).to_le_bytes();
         let size = u32::try_from(body.len()).unwrap().to_le_bytes();
         let name_size = u16::try_from(name.len()).unwrap().to_le_bytes();
-        let offset = u32::try_from(data.len()).unwrap().to_le_bytes();
+        let offset = u32::try_from(data.len() - offset_base)
+            .unwrap()
+            .to_le_bytes();
         let mut local = [0_u8; 30];
         local[..4].copy_from_slice(b"PK\x03\x04");
         local[4..6].copy_from_slice(&20_u16.to_le_bytes());
@@ -140,14 +156,38 @@ pub fn stored_zip(entries: &[(&[u8], &[u8], bool)]) -> Vec<u8> {
         central.extend_from_slice(&entry);
         central.extend_from_slice(name);
     }
+    let directory_offset = data.len() - offset_base;
+    data.extend_from_slice(&central);
+    if zip64 {
+        let end_offset = data.len() - offset_base;
+        let mut end = [0_u8; 56];
+        end[..4].copy_from_slice(b"PK\x06\x06");
+        end[4..12].copy_from_slice(&44_u64.to_le_bytes());
+        end[12..14].copy_from_slice(&45_u16.to_le_bytes());
+        end[14..16].copy_from_slice(&45_u16.to_le_bytes());
+        let count = u64::try_from(entries.len()).unwrap().to_le_bytes();
+        end[24..32].copy_from_slice(&count);
+        end[32..40].copy_from_slice(&count);
+        end[40..48].copy_from_slice(&u64::try_from(central.len()).unwrap().to_le_bytes());
+        end[48..56].copy_from_slice(&u64::try_from(directory_offset).unwrap().to_le_bytes());
+        data.extend_from_slice(&end);
+        let mut locator = [0_u8; 20];
+        locator[..4].copy_from_slice(b"PK\x06\x07");
+        locator[8..16].copy_from_slice(&u64::try_from(end_offset).unwrap().to_le_bytes());
+        locator[16..20].copy_from_slice(&1_u32.to_le_bytes());
+        data.extend_from_slice(&locator);
+    }
     let mut end = [0_u8; 22];
     end[..4].copy_from_slice(b"PK\x05\x06");
-    let count = u16::try_from(entries.len()).unwrap().to_le_bytes();
-    end[8..10].copy_from_slice(&count);
-    end[10..12].copy_from_slice(&count);
-    end[12..16].copy_from_slice(&u32::try_from(central.len()).unwrap().to_le_bytes());
-    end[16..20].copy_from_slice(&u32::try_from(data.len()).unwrap().to_le_bytes());
-    data.extend_from_slice(&central);
+    if zip64 {
+        end[8..20].fill(0xff);
+    } else {
+        let count = u16::try_from(entries.len()).unwrap().to_le_bytes();
+        end[8..10].copy_from_slice(&count);
+        end[10..12].copy_from_slice(&count);
+        end[12..16].copy_from_slice(&u32::try_from(central.len()).unwrap().to_le_bytes());
+        end[16..20].copy_from_slice(&u32::try_from(directory_offset).unwrap().to_le_bytes());
+    }
     data.extend_from_slice(&end);
     data
 }
