@@ -273,6 +273,24 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   that uses the library resolves its own `serde_json` version, and
   `rustleaks-core` still accepts any 1.x version. The audit is in
   `docs/dependency-audits/serde_json-1.0.157.md`.
+- A configuration file with many arrays or inline tables where an inline
+  table needs a key, followed by deep nesting, could stop Rustleaks with a
+  stack overflow instead of a parse error. A configuration can come from the
+  scanned folder, as `.rustleaks.toml` or `.gitleaks.toml`, so a file in a
+  scanned repository could stop the scan. Such a file now fails to load with
+  a parse error (`ConfigError::Parse`), like other malformed TOML. The fix is
+  in `toml_parser` 1.1.6; this update brings 1.1.7 with `toml` 1.2.3.
+- The lockfiles update `brotli-decompressor` to 6.4.2, `lzma-rust2` to
+  0.26.0, `toml` to 1.2.3, `toml_parser` to 1.1.7, `rawzip` to 0.5.3, `sha2`
+  to 0.11.3 and `compcol` to 0.8.1. The RAR2 code that Rustleaks compiles
+  from `compcol` is unchanged. Findings can change for two kinds of
+  archive. A file named as a ZIP archive, in the zip64 format, with other
+  data in front of it, such as a script, now opens, so its members are
+  scanned instead of its bytes. A Brotli stream with more than 2^24
+  commands that write nothing now decodes instead of failing. An XZ or 7z
+  stream with an LZMA2 chunk that may not follow the one before it still
+  fails, but the message of its issue can differ. The audits are in
+  `docs/dependency-audits/maintenance-2026-12-07.md`.
 
 ### Default rule changes
 

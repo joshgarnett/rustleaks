@@ -266,21 +266,21 @@
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/brotli-decompressor-6.3.2/LICENSE",
+          "archive_path": "licenses/packages/brotli-decompressor-6.4.2/LICENSE",
           "origin": {
-            "archive_sha256": "cc031cd87c6529082b0b65c604e86af0ed7744841b17ccfe60b1e31fa606179e",
+            "archive_sha256": "968e28b51837a735d00f25c8d10cca6ab376cec4813a65bb8eab1bbce97502c2",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE",
           "sha256": "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
         }
       ],
-      "id": "pkg:cargo/brotli-decompressor@6.3.2",
+      "id": "pkg:cargo/brotli-decompressor@6.4.2",
       "license_expression": "BSD-3-Clause/MIT",
       "license_file": null,
       "name": "brotli-decompressor",
       "source": {
-        "archive_sha256": "cc031cd87c6529082b0b65c604e86af0ed7744841b17ccfe60b1e31fa606179e",
+        "archive_sha256": "968e28b51837a735d00f25c8d10cca6ab376cec4813a65bb8eab1bbce97502c2",
         "kind": "registry",
         "registry": "registry+https://github.com/rust-lang/crates.io-index"
       },
@@ -294,7 +294,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "6.3.2"
+      "version": "6.4.2"
     },
     {
       "coverage": "selected-release-build-graph",
@@ -343,21 +343,21 @@
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/compcol-0.8.0/LICENSE",
+          "archive_path": "licenses/packages/compcol-0.8.1/LICENSE",
           "origin": {
-            "archive_sha256": "f4be160df80e77bdf4902bb026c6a0f6c700ec7793379c26305d45e293e17b8c",
+            "archive_sha256": "84c330b7f7245f93b23e795915fb19a6b8ed7cab7c4ae76eeccd3fd2e0c0ffc7",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE",
           "sha256": "a7009ce74b33a2afcf9ab38007bf3c8f5020d9b816dc5fc7296bf17e6d7dc796"
         }
       ],
-      "id": "pkg:cargo/compcol@0.8.0",
+      "id": "pkg:cargo/compcol@0.8.1",
       "license_expression": "MIT",
       "license_file": null,
       "name": "compcol",
       "source": {
-        "archive_sha256": "f4be160df80e77bdf4902bb026c6a0f6c700ec7793379c26305d45e293e17b8c",
+        "archive_sha256": "84c330b7f7245f93b23e795915fb19a6b8ed7cab7c4ae76eeccd3fd2e0c0ffc7",
         "kind": "registry",
         "registry": "registry+https://github.com/rust-lang/crates.io-index"
       },
@@ -371,7 +371,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "0.8.0"
+      "version": "0.8.1"
     },
     {
       "coverage": "selected-release-build-graph",
@@ -707,21 +707,21 @@
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/lzma-rust2-0.25.0/LICENSE",
+          "archive_path": "licenses/packages/lzma-rust2-0.26.0/LICENSE",
           "origin": {
-            "archive_sha256": "ef1d73c59a56771343712b22ea5615092c612c16ba291c0979e3105dfeec4890",
+            "archive_sha256": "4c7861572250348d13073a9035c6a83f3e583ec9a76a65ce92f338fe1107d8f5",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE",
           "sha256": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1"
         }
       ],
-      "id": "pkg:cargo/lzma-rust2@0.25.0",
+      "id": "pkg:cargo/lzma-rust2@0.26.0",
       "license_expression": "Apache-2.0",
       "license_file": null,
       "name": "lzma-rust2",
       "source": {
-        "archive_sha256": "ef1d73c59a56771343712b22ea5615092c612c16ba291c0979e3105dfeec4890",
+        "archive_sha256": "4c7861572250348d13073a9035c6a83f3e583ec9a76a65ce92f338fe1107d8f5",
         "kind": "registry",
         "registry": "registry+https://github.com/rust-lang/crates.io-index"
       },
@@ -735,7 +735,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "0.25.0"
+      "version": "0.26.0"
     },
     {
       "coverage": "selected-release-build-graph",
@@ -940,21 +940,21 @@
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/rawzip-0.5.2/LICENSE.txt",
+          "archive_path": "licenses/packages/rawzip-0.5.3/LICENSE.txt",
           "origin": {
-            "archive_sha256": "ac9999039f74cd73c03158cddfe4362991703c74efe5ce5c8073026f80a5e48c",
+            "archive_sha256": "ebe3170012078772481d436f07d89252ed3334a1173de1ea99247459a2931313",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE.txt",
           "sha256": "2af4d13698993a15849a869b4c2ed4954cf251768ad145f371774adb96697e0c"
         }
       ],
-      "id": "pkg:cargo/rawzip@0.5.2",
+      "id": "pkg:cargo/rawzip@0.5.3",
       "license_expression": "MIT",
       "license_file": null,
       "name": "rawzip",
       "source": {
-        "archive_sha256": "ac9999039f74cd73c03158cddfe4362991703c74efe5ce5c8073026f80a5e48c",
+        "archive_sha256": "ebe3170012078772481d436f07d89252ed3334a1173de1ea99247459a2931313",
         "kind": "registry",
         "registry": "registry+https://github.com/rust-lang/crates.io-index"
       },
@@ -968,7 +968,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "0.5.2"
+      "version": "0.5.3"
     },
     {
       "coverage": "selected-release-build-graph",
@@ -1630,30 +1630,30 @@
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/sha2-0.11.1/LICENSE-APACHE",
+          "archive_path": "licenses/packages/sha2-0.11.3/LICENSE-APACHE",
           "origin": {
-            "archive_sha256": "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19",
+            "archive_sha256": "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE-APACHE",
           "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
         },
         {
-          "archive_path": "licenses/packages/sha2-0.11.1/LICENSE-MIT",
+          "archive_path": "licenses/packages/sha2-0.11.3/LICENSE-MIT",
           "origin": {
-            "archive_sha256": "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19",
+            "archive_sha256": "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE-MIT",
           "sha256": "831e0f43ad0bf014c1c4fec5767aae470434c1d66d6e671be2d823e729063e25"
         }
       ],
-      "id": "pkg:cargo/sha2@0.11.1",
+      "id": "pkg:cargo/sha2@0.11.3",
       "license_expression": "MIT OR Apache-2.0",
       "license_file": null,
       "name": "sha2",
       "source": {
-        "archive_sha256": "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19",
+        "archive_sha256": "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c",
         "kind": "registry",
         "registry": "registry+https://github.com/rust-lang/crates.io-index"
       },
@@ -1667,7 +1667,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "0.11.1"
+      "version": "0.11.3"
     },
     {
       "coverage": "selected-release-build-graph",
@@ -1888,30 +1888,30 @@
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/toml-1.2.1+spec-1.1.0/LICENSE-APACHE",
+          "archive_path": "licenses/packages/toml-1.2.3+spec-1.1.0/LICENSE-APACHE",
           "origin": {
-            "archive_sha256": "d5755c51863cdac711f1956baf8eb9588e060755f7d3c4c979e70ea1e1f32cd7",
+            "archive_sha256": "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE-APACHE",
           "sha256": "249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe"
         },
         {
-          "archive_path": "licenses/packages/toml-1.2.1+spec-1.1.0/LICENSE-MIT",
+          "archive_path": "licenses/packages/toml-1.2.3+spec-1.1.0/LICENSE-MIT",
           "origin": {
-            "archive_sha256": "d5755c51863cdac711f1956baf8eb9588e060755f7d3c4c979e70ea1e1f32cd7",
+            "archive_sha256": "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE-MIT",
           "sha256": "6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6"
         }
       ],
-      "id": "pkg:cargo/toml@1.2.1%2Bspec-1.1.0",
+      "id": "pkg:cargo/toml@1.2.3%2Bspec-1.1.0",
       "license_expression": "MIT OR Apache-2.0",
       "license_file": null,
       "name": "toml",
       "source": {
-        "archive_sha256": "d5755c51863cdac711f1956baf8eb9588e060755f7d3c4c979e70ea1e1f32cd7",
+        "archive_sha256": "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073",
         "kind": "registry",
         "registry": "registry+https://github.com/rust-lang/crates.io-index"
       },
@@ -1925,7 +1925,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "1.2.1+spec-1.1.0"
+      "version": "1.2.3+spec-1.1.0"
     },
     {
       "coverage": "selected-release-build-graph",
@@ -1974,30 +1974,30 @@
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/toml_parser-1.1.5+spec-1.1.0/LICENSE-APACHE",
+          "archive_path": "licenses/packages/toml_parser-1.1.7+spec-1.1.0/LICENSE-APACHE",
           "origin": {
-            "archive_sha256": "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c",
+            "archive_sha256": "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE-APACHE",
           "sha256": "249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe"
         },
         {
-          "archive_path": "licenses/packages/toml_parser-1.1.5+spec-1.1.0/LICENSE-MIT",
+          "archive_path": "licenses/packages/toml_parser-1.1.7+spec-1.1.0/LICENSE-MIT",
           "origin": {
-            "archive_sha256": "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c",
+            "archive_sha256": "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE-MIT",
           "sha256": "6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6"
         }
       ],
-      "id": "pkg:cargo/toml_parser@1.1.5%2Bspec-1.1.0",
+      "id": "pkg:cargo/toml_parser@1.1.7%2Bspec-1.1.0",
       "license_expression": "MIT OR Apache-2.0",
       "license_file": null,
       "name": "toml_parser",
       "source": {
-        "archive_sha256": "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c",
+        "archive_sha256": "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a",
         "kind": "registry",
         "registry": "registry+https://github.com/rust-lang/crates.io-index"
       },
@@ -2011,7 +2011,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "1.1.5+spec-1.1.0"
+      "version": "1.1.7+spec-1.1.0"
     },
     {
       "coverage": "selected-release-build-graph",
