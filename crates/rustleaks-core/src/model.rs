@@ -1390,8 +1390,8 @@ type SharedCopy = (Arc<[RequiredFinding]>, Arc<[RequiredFinding]>);
 pub(crate) fn drop_finding_lines(findings: &mut [Finding]) {
     // Each shared list by address, with its copy without lines. The original
     // stays here until the end, so no other list can reuse its address.
-    let mut copies: std::collections::HashMap<*const RequiredFinding, SharedCopy> =
-        std::collections::HashMap::new();
+    let mut copies: std::collections::BTreeMap<usize, SharedCopy> =
+        std::collections::BTreeMap::new();
     for finding in findings {
         finding.line = ByteText::default();
         match &mut finding.required_findings {
@@ -1401,7 +1401,7 @@ pub(crate) fn drop_finding_lines(findings: &mut [Finding]) {
                 }
             }
             RequiredList::Shared(shared) => {
-                let (_, copy) = copies.entry(shared.as_ptr()).or_insert_with(|| {
+                let (_, copy) = copies.entry(shared.as_ptr().addr()).or_insert_with(|| {
                     let copy = if shared.iter().all(|required| required.line.is_empty()) {
                         Arc::clone(shared)
                     } else {

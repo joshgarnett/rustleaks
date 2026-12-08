@@ -3036,18 +3036,22 @@ mod tests {
             HEX_CLASS_MEMBERS.set(false);
             translated
         };
+        // Go patterns are always parsed in UTF-8 mode; byte patterns of the
+        // rule files are not translated.
         let mut compared = 0;
         let mut changed = 0;
         for pattern in &patterns {
-            // Byte patterns of the rule files are not Go syntax.
-            let (Ok(plain), Ok(hex)) = (translate(pattern, false), translate(pattern, true)) else {
-                continue;
-            };
-            changed += usize::from(plain.pattern != hex.pattern);
-            let parse = |text: &str| GoRegex::parse_hir(text, true, false).ok();
-            assert_eq!(parse(&plain.pattern), parse(&hex.pattern), "{pattern}");
-            assert_eq!(plain.capture_names, hex.capture_names, "{pattern}");
-            compared += 1;
+            match (translate(pattern, false), translate(pattern, true)) {
+                (Ok(plain), Ok(hex)) => {
+                    changed += usize::from(plain.pattern != hex.pattern);
+                    let parse = |text: &str| GoRegex::parse_hir(text, true, false);
+                    assert_eq!(parse(&plain.pattern), parse(&hex.pattern), "{pattern}");
+                    assert_eq!(plain.capture_names, hex.capture_names, "{pattern}");
+                    compared += 1;
+                }
+                (Err(plain), Err(hex)) => assert_eq!(plain, hex, "{pattern}"),
+                (plain, hex) => panic!("{pattern}: {plain:?} against {hex:?}"),
+            }
         }
         assert!(compared > 8_000, "{compared}");
         assert!(changed > 1_000, "{changed}");
