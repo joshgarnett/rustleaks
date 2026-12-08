@@ -306,20 +306,25 @@ serves pure-ASCII passes, and other passes when three things hold:
 - The pass is valid UTF-8.
 - Lowercasing keeps every character's byte length.
 - The pass has neither U+017F nor U+212A, and the rule's leading class and
-  keywords match no other non-ASCII character.
+  literals match no other non-ASCII character.
 
 U+017F and U+212A are the only non-ASCII characters that case-insensitive
-matching pairs with ASCII letters. Under these conditions keyword offsets
+matching pairs with ASCII letters. Under these conditions pattern offsets
 are raw offsets and the start of every match is ASCII.
 
-- The keyword pass records the start of each hit for keywords that these
+- The literals that a rule's search starts from must be patterns of the
+  [keyword automaton](#keyword-automaton): keywords of any rule, or native
+  patterns such as [required literals](#required-literals). So `lob` of
+  `lob-api-key`, whose keywords are `test_` and `live_`, is a required
+  literal that the automaton finds.
+- The keyword pass records the start of each hit for the patterns that these
   rules use. For a haystack of `len` bytes, each pass records at most
-  `len / 64 + 1` offsets per keyword and `len / 16 + 1` across all keywords.
-  A rule with a keyword past either limit uses the unanchored search.
+  `len / 64 + 1` offsets per pattern and `len / 16 + 1` across all patterns.
+  A rule with a pattern past either limit uses the unanchored search.
 - Recorded offsets stay until the next pass starts. Vector capacity is reused
   across passes and released when the fragment finishes, unless a
   `ScanScratch` keeps it. These are length limits, not heap limits.
-- On an ASCII pass, a keyword hit is skipped when the bytes a match must have
+- On an ASCII pass, a pattern hit is skipped when the bytes a match must have
   soon after it are missing, such as one of `= > : | ? ,` within 23 bytes
   after the keyword for `generic-api-key`. No match can use such a hit.
 - Anchored search charges an upper bound on the bytes each attempt can scan.

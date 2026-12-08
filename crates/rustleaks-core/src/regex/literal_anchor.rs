@@ -23,9 +23,9 @@
 //! such as the folds U+212A of `k` and U+017F of `s`, are unreachable on `H`.
 //!
 //! An *occurrence* is a start offset `k` where the ASCII-lowercased haystack
-//! has a member of `L`. Every member of `L` is required to be a keyword, and
-//! ASCII lowercasing preserves offsets, so the keyword pass reports every
-//! occurrence. A match with literal position `k` makes `k` an occurrence
+//! has a member of `L`. Every member of `L` is required to be a pattern of the
+//! keyword automaton, and ASCII lowercasing preserves offsets, so the keyword
+//! pass reports every occurrence. A match with literal position `k` makes `k` an occurrence
 //! because each matched literal byte lowercases to the enumerated byte.
 //!
 //! Fix a search position `p`. For an occurrence `k >= p` define `w(k)` as the

@@ -13,18 +13,20 @@ const TEMPLATE_PREFIX: &str = r"(?i)[\w.-]{0,50}?";
 const DOUBLE_PREFIX: &str = r"[\w.-]{0,50}?(?i:[\w.-]{0,50}?";
 /// Template-shaped default rules that must stay on the full search.
 ///
-/// `atlassian-api-token` has a top-level alternation. In every other rule the
-/// regex literal is absent from the rule's keywords, so recording keyword
-/// occurrences would not cover it: for example `lob` against `test_`/`live_`,
-/// and `new-york-times,` against `new-york-times`.
-const TEMPLATES_WITHOUT_KEYWORD_LITERALS: [&str; 8] = [
-    "atlassian-api-token",
+/// `atlassian-api-token` has a top-level alternation. The literal
+/// `new-york-times,` of `nytimes-access-token` is not a keyword, and it is
+/// no required literal either: the case folds of `k` and `s` stop that
+/// analysis.
+const TEMPLATES_ON_THE_FULL_SEARCH: [&str; 2] = ["atlassian-api-token", "nytimes-access-token"];
+/// Template-shaped default rules whose regex literal is absent from the
+/// rule's keywords, for example `lob` against `test_`/`live_`. Each literal
+/// is a required literal of its rule, so the keyword automaton also finds it.
+const TEMPLATES_WITHOUT_KEYWORD_LITERALS: [&str; 6] = [
     "lob-api-key",
     "lob-pub-api-key",
     "new-relic-browser-api-token",
     "new-relic-insert-key",
     "new-relic-user-api-key",
-    "nytimes-access-token",
     "typeform-api-token",
 ];
 
@@ -67,7 +69,7 @@ fn without_anchors(engine: &Engine) -> Engine {
         .rule_literal_anchors
         .iter_mut()
         .for_each(|anchor| *anchor = None);
-    disabled.recorded_keywords.clear();
+    disabled.recorded_patterns.clear();
     disabled
 }
 
@@ -100,7 +102,7 @@ fn assert_paths_agree(
     let expected = rule.regex.find_all_normalized(&normalized, None);
     let starts = automaton_occurrences(
         engine,
-        &rule.anchor.keyword_indexes,
+        &rule.anchor.pattern_indexes,
         &input.to_ascii_lowercase(),
     );
     assert_eq!(
@@ -142,14 +144,14 @@ fn default_config_eligibility_is_exactly_the_keyword_templates() {
         .filter(|rule| {
             let source = rule.regex.as_deref().unwrap_or_default();
             (source.starts_with(TEMPLATE_PREFIX) || source.starts_with(DOUBLE_PREFIX))
-                && !TEMPLATES_WITHOUT_KEYWORD_LITERALS.contains(&rule.id.as_str())
+                && !TEMPLATES_ON_THE_FULL_SEARCH.contains(&rule.id.as_str())
         })
         .map(|rule| rule.id.as_str())
         .collect::<Vec<_>>();
     // Derived from the rule source text and the reviewed list below, not from
     // the analysis under test.
     assert_eq!(eligible, expected);
-    assert_eq!(eligible.len(), 93);
+    assert_eq!(eligible.len(), 99);
     for id in [
         "cisco-meraki-api-key",
         "cohere-api-token",
@@ -157,8 +159,26 @@ fn default_config_eligibility_is_exactly_the_keyword_templates() {
         "okta-access-token",
         "privateai-api-token",
         "sumologic-access-id",
-    ] {
+    ]
+    .into_iter()
+    .chain(TEMPLATES_WITHOUT_KEYWORD_LITERALS)
+    {
         assert!(eligible.contains(&id), "{id} must be eligible");
+    }
+    for (ordinal, id) in engine.config.rules.keys().enumerate() {
+        let Some(plan) = &engine.rule_literal_anchors[ordinal] else {
+            continue;
+        };
+        // A plan reads a pattern other than the rule's own keywords exactly
+        // when the literal is not among them.
+        let own = &engine.rule_keyword_indexes[ordinal];
+        assert_eq!(
+            plan.pattern_indexes
+                .iter()
+                .any(|pattern| !own.contains(pattern)),
+            TEMPLATES_WITHOUT_KEYWORD_LITERALS.contains(&id.as_str()),
+            "{id}"
+        );
     }
     for id in [
         "azure-ad-client-secret",
@@ -167,58 +187,63 @@ fn default_config_eligibility_is_exactly_the_keyword_templates() {
         "sourcegraph-access-token",
     ]
     .into_iter()
-    .chain(TEMPLATES_WITHOUT_KEYWORD_LITERALS)
+    .chain(TEMPLATES_ON_THE_FULL_SEARCH)
     {
         assert!(!eligible.contains(&id), "{id} must stay on the full search");
     }
-    // Every recorded keyword is consumed by a plan and no other is recorded.
-    let mut consumed = vec![false; engine.keyword_count];
+    // Every recorded pattern is consumed by a plan and no other is recorded.
+    let mut consumed = vec![false; engine.prefilter_native.len()];
     for rule in &anchored {
-        assert!(!rule.anchor.keyword_indexes.is_empty());
-        for &keyword in &rule.anchor.keyword_indexes {
-            consumed[keyword] = true;
+        assert!(!rule.anchor.pattern_indexes.is_empty());
+        for &pattern in &rule.anchor.pattern_indexes {
+            consumed[pattern] = true;
         }
     }
-    assert_eq!(consumed, engine.recorded_keywords);
+    assert_eq!(consumed, engine.recorded_patterns);
 }
 
 #[test]
-fn a_literal_outside_the_rule_keywords_is_ineligible() {
-    let config = |keywords: &str| {
-        format!(
+fn a_literal_outside_the_keyword_automaton_is_ineligible() {
+    let build = |literals: &str, keywords: &str| {
+        let config = format!(
             r#"
 [[rules]]
 id = "probe"
-regex = '''(?i)[\w.-]{{0,10}}?(?:apple|pear)=([a-z]{{4}})'''
+regex = '''(?i)[\w.-]{{0,10}}?(?:{literals})\s*=([a-z]{{4}})'''
 keywords = [{keywords}]
 "#
-        )
-    };
-    let build = |keywords: &str| {
-        Engine::builder(ConfigLoader::new().load_toml(&config(keywords)).unwrap())
+        );
+        Engine::builder(ConfigLoader::new().load_toml(&config).unwrap())
             .build()
             .unwrap()
     };
-    assert!(build(r#""apple""#).rule_literal_anchors[0].is_none());
-    assert!(build(r#""apple", "pear""#).rule_literal_anchors[0].is_some());
+    // Literals shorter than three bytes are never required literals, and
+    // `\s*` ends the literal, so only keywords can cover them.
+    assert!(build("ab|cd", r#""ab""#).rule_literal_anchors[0].is_none());
+    assert!(build("ab|cd", r#""ab", "cd""#).rule_literal_anchors[0].is_some());
     // An extra keyword that is not a literal cannot affect exactness.
-    assert!(build(r#""apple", "pear", "fig""#).rule_literal_anchors[0].is_some());
-    // A keywordless rule has no occurrence source.
-    let keywordless = Engine::builder(
-        ConfigLoader::new()
-            .load_toml(
-                r#"
-[[rules]]
-id = "probe"
-regex = '''(?i)[\w.-]{0,10}?(?:apple)=([a-z]{4})'''
-"#,
-            )
-            .unwrap(),
-    )
-    .build()
-    .unwrap();
+    assert!(build("ab|cd", r#""ab", "cd", "fig""#).rule_literal_anchors[0].is_some());
+    let keywordless = build("ab", "");
     assert!(keywordless.rule_literal_anchors[0].is_none());
-    assert!(keywordless.recorded_keywords.is_empty());
+    assert!(keywordless.recorded_patterns.is_empty());
+
+    // `pear` is not a keyword, but every match holds `apple` or `pear`, so
+    // that set is a required literal set and the automaton finds both.
+    let required = build("apple|pear", r#""apple""#);
+    let plan = required.rule_literal_anchors[0].as_ref().unwrap();
+    assert_eq!(required.keyword_count, 1);
+    assert_eq!(&*plan.pattern_indexes, &[0, 1]);
+    assert_eq!(required.recorded_patterns, [true, true]);
+    // A keywordless rule reads its required literal in the same way.
+    let keywordless = build("apple", "");
+    assert_eq!(keywordless.keyword_count, 0);
+    assert_eq!(
+        &*keywordless.rule_literal_anchors[0]
+            .as_ref()
+            .unwrap()
+            .pattern_indexes,
+        &[0]
+    );
 }
 
 #[test]
