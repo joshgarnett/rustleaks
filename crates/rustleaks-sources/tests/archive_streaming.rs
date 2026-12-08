@@ -327,53 +327,6 @@ fn zip(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
     data
 }
 
-fn put_vint(output: &mut Vec<u8>, mut value: u64) {
-    loop {
-        let byte = u8::try_from(value & 0x7f).unwrap();
-        value >>= 7;
-        output.push(if value == 0 { byte } else { byte | 0x80 });
-        if value == 0 {
-            return;
-        }
-    }
-}
-
-fn rar_block(output: &mut Vec<u8>, kind: u64, flags: u64, data: &[u8], payload: &[u8]) {
-    let mut header = Vec::new();
-    put_vint(&mut header, kind);
-    put_vint(&mut header, flags);
-    if flags & 2 != 0 {
-        put_vint(&mut header, payload.len() as u64);
-    }
-    header.extend_from_slice(data);
-    let mut checked = Vec::new();
-    put_vint(&mut checked, header.len() as u64);
-    checked.extend_from_slice(&header);
-    output.extend_from_slice(&crc32(&checked).to_le_bytes());
-    output.extend_from_slice(&checked);
-    output.extend_from_slice(payload);
-}
-
-/// A RAR5 archive of stored members.
-fn rar(entries: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut output = b"Rar!\x1a\x07\x01\x00".to_vec();
-    rar_block(&mut output, 1, 0, &[0], &[]);
-    for &(name, body) in entries {
-        let mut file = Vec::new();
-        put_vint(&mut file, 0x0004); // CRC32 present.
-        put_vint(&mut file, body.len() as u64);
-        put_vint(&mut file, 0);
-        file.extend_from_slice(&crc32(body).to_le_bytes());
-        put_vint(&mut file, 0); // Stored.
-        put_vint(&mut file, 1);
-        put_vint(&mut file, name.len() as u64);
-        file.extend_from_slice(name.as_bytes());
-        rar_block(&mut output, 2, 2, &file, body);
-    }
-    rar_block(&mut output, 5, 0, &[0], &[]);
-    output
-}
-
 fn members() -> Vec<(String, Vec<u8>)> {
     sizes()
         .iter()
@@ -433,7 +386,10 @@ fn zip_7z_and_rar_members_match_whole_member_fragments() {
         .iter()
         .map(|(name, body)| (name.as_str(), body.as_slice()))
         .collect::<Vec<_>>();
-    let actual = fragments(&mut archive(rar(&entries), "files.rar"));
+    let actual = fragments(&mut archive(
+        archive_seeds::stored_rar(&entries),
+        "files.rar",
+    ));
     assert_same(&actual, &reference(&members, "files.rar"), "files.rar");
 
     for method in [Method::Copy, Method::Deflate, Method::Lz4] {
@@ -765,6 +721,71 @@ fn spooled_temporary_files_are_removed_on_every_path() {
         )]
     );
     assert!(spool_names().is_empty());
+}
+
+#[test]
+fn prefixed_archives_at_the_depth_limit_give_the_fragments_of_a_plain_file() {
+    let script = content(4_096, 1);
+    let member = content(4_096, 2);
+    let rar = archive_seeds::stored_rar(&[("leaf.txt", member.as_slice())]);
+    // The RAR reader keeps its first 1 MiB to find the signature. The plain
+    // file reads those bytes again, then the rest of the stream.
+    let large = [
+        content((1 << 20) - 4_096, 3),
+        rar.clone(),
+        content(250_000, 4),
+    ]
+    .concat();
+    let inner = [
+        (
+            "prefixed.zip",
+            archive_seeds::prefixed_zip(&[(b"leaf.txt", &member, false)], &script, true, false),
+        ),
+        ("prefixed.rar", [script.clone(), rar].concat()),
+        ("large.rar", large),
+    ];
+    let limits = ArchiveLimits::new(1, 1_000, 64 << 20, 1 << 30, 64 << 20).unwrap();
+    for (name, bytes) in &inner {
+        // A TAR member is a stream, and a RAR member is in memory.
+        for (outer, outer_name) in [
+            (
+                archive_seeds::synthetic_tar(&[(name, bytes.as_slice())]),
+                "outer.tar",
+            ),
+            (
+                archive_seeds::stored_rar(&[(name, bytes.as_slice())]),
+                "outer.rar",
+            ),
+        ] {
+            let path = format!("{outer_name}!{name}");
+            let mut actual = Vec::new();
+            let mut issues = Vec::new();
+            let control = ArchiveSource::with_options(
+                Cursor::new(outer),
+                outer_name,
+                FileOptions::default(),
+                ArchiveOptions::new(limits).emit_limit_issues(true),
+            )
+            .visit(&CancellationToken::new(), &mut |event| {
+                match event {
+                    SourceEvent::Fragment {
+                        fragment,
+                        issue: None,
+                    } => {
+                        assert!(issues.is_empty(), "{path}: fragment after the issue");
+                        actual.push(*fragment);
+                    }
+                    SourceEvent::Issue(issue) => issues.push(issue.kind()),
+                    _ => panic!("{path}: unexpected event"),
+                }
+                Ok(SourceControl::Continue)
+            })
+            .expect("source scan succeeds");
+            assert_eq!(control, SourceControl::Continue);
+            assert_eq!(issues, [SourceIssueKind::Limit], "{path}");
+            assert_same(&actual, &cursor_reference(bytes, &path), &path);
+        }
+    }
 }
 
 #[test]

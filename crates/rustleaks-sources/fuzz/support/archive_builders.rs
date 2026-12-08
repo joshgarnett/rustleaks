@@ -1,11 +1,11 @@
 //! Small writers of synthetic archives for tests and fuzz seeds: USTAR,
-//! stored ZIP, gzip and zlib with stored Deflate blocks, and the CRC-32 that
-//! they and the 7z seeds need. They use only the standard library, so the fuzz
+//! stored ZIP and RAR5, gzip and zlib with stored Deflate blocks, and the
+//! CRC-32 that they and the 7z seeds need. They use only the standard library, so the fuzz
 //! package, which has no dev-dependencies, includes them too. The
 //! `rustleaks-sources` archive tests and fuzz support, the CLI tests and the
 //! core fuzz profile include this file with `#[path]`.
 
-/// The CRC-32 of ZIP, gzip and 7z (reflected polynomial `0xedb88320`).
+/// The CRC-32 of ZIP, RAR, gzip and 7z (reflected polynomial `0xedb88320`).
 pub fn crc32(bytes: &[u8]) -> u32 {
     const fn table() -> [u32; 256] {
         let mut table = [0_u32; 256];
@@ -60,6 +60,53 @@ pub fn synthetic_tar(entries: &[(&str, &[u8])]) -> Vec<u8> {
         output.resize(output.len().div_ceil(512) * 512, 0);
     }
     output.resize(output.len() + 1024, 0);
+    output
+}
+
+/// A RAR5 archive of stored members, each with a CRC-32.
+pub fn stored_rar(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    fn put_vint(output: &mut Vec<u8>, mut value: u64) {
+        loop {
+            let byte = u8::try_from(value & 0x7f).expect("seven bits");
+            value >>= 7;
+            output.push(if value == 0 { byte } else { byte | 0x80 });
+            if value == 0 {
+                return;
+            }
+        }
+    }
+
+    fn block(output: &mut Vec<u8>, kind: u64, flags: u64, data: &[u8], payload: &[u8]) {
+        let mut header = Vec::new();
+        put_vint(&mut header, kind);
+        put_vint(&mut header, flags);
+        if flags & 2 != 0 {
+            put_vint(&mut header, payload.len() as u64);
+        }
+        header.extend_from_slice(data);
+        let mut checked = Vec::new();
+        put_vint(&mut checked, header.len() as u64);
+        checked.extend_from_slice(&header);
+        output.extend_from_slice(&crc32(&checked).to_le_bytes());
+        output.extend_from_slice(&checked);
+        output.extend_from_slice(payload);
+    }
+
+    let mut output = b"Rar!\x1a\x07\x01\x00".to_vec();
+    block(&mut output, 1, 0, &[0], &[]);
+    for &(name, body) in entries {
+        let mut file = Vec::new();
+        put_vint(&mut file, 0x0004); // CRC32 present.
+        put_vint(&mut file, body.len() as u64);
+        put_vint(&mut file, 0);
+        file.extend_from_slice(&crc32(body).to_le_bytes());
+        put_vint(&mut file, 0); // Stored.
+        put_vint(&mut file, 1);
+        put_vint(&mut file, name.len() as u64);
+        file.extend_from_slice(name.as_bytes());
+        block(&mut output, 2, 2, &file, body);
+    }
+    block(&mut output, 5, 0, &[0], &[]);
     output
 }
 
