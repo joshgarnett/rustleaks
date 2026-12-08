@@ -657,17 +657,20 @@ fn scan_options_keep_their_values_and_models_are_send_sync() {
     assert_eq!(defaults.max_target_bytes(), None);
     assert_eq!(defaults.redaction_percent(), 0);
     assert!(defaults.honor_allow_markers());
+    assert!(defaults.keep_lines());
 
     let options = ScanOptions::builder()
         .max_decode_depth(5)
         .max_target_bytes(Some(1_000_000))
         .redaction_percent(75)
         .honor_allow_markers(false)
+        .keep_lines(false)
         .build();
     assert_eq!(options.max_decode_depth(), 5);
     assert_eq!(options.max_target_bytes(), Some(1_000_000));
     assert_eq!(options.redaction_percent(), 75);
     assert!(!options.honor_allow_markers());
+    assert!(!options.keep_lines());
     let oversized = ScanOptions::builder().redaction_percent(1_000).build();
     assert_eq!(oversized.redaction_percent(), 1_000);
 

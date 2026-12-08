@@ -70,7 +70,7 @@ pub(crate) fn required_literals(hir: &Hir) -> Option<Box<[LiteralSet]>> {
     }
     let mut sets: Vec<Set> = Vec::new();
     for set in candidates {
-        let set = minimize(set);
+        let set = minimize(&set);
         if set.is_empty()
             || set.len() > SET_LIMIT
             || set.iter().any(|literal| literal.len() < MIN_LITERAL_LEN)
@@ -184,24 +184,29 @@ fn product(left: &Set, right: &Set) -> Option<Set> {
 /// Drops each string that contains another member.
 ///
 /// A match that contains the longer string also contains the shorter one,
-/// so the condition stays the same.
-fn minimize(set: Set) -> Set {
-    let members = set.iter().cloned().collect::<Vec<_>>();
-    set.into_iter()
+/// so the condition stays the same. No shortest member contains a shorter
+/// one, so the shortest length does not change.
+fn minimize(set: &Set) -> Set {
+    set.iter()
         .filter(|candidate| {
-            !members.iter().any(|other| {
+            !set.iter().any(|other| {
                 other.len() < candidate.len()
-                    && candidate
-                        .windows(other.len().max(1))
-                        .any(|window| other.is_empty() || window == other.as_slice())
+                    && (other.is_empty()
+                        || candidate
+                            .windows(other.len())
+                            .any(|window| window == other.as_slice()))
             })
         })
+        .cloned()
         .collect()
+}
+
+fn shortest(set: &Set) -> usize {
+    set.iter().map(Vec::len).min().unwrap_or(0)
 }
 
 /// Prefers sets whose shortest string is longer, then smaller sets.
 fn better(candidate: &Set, current: Option<&Set>) -> bool {
-    let shortest = |set: &Set| set.iter().map(Vec::len).min().unwrap_or(0);
     current.is_none_or(|current| {
         (shortest(candidate), std::cmp::Reverse(candidate.len()))
             > (shortest(current), std::cmp::Reverse(current.len()))
@@ -210,9 +215,18 @@ fn better(candidate: &Set, current: Option<&Set>) -> bool {
 
 fn concat(children: &[Hir]) -> Info {
     let mut best: Option<Set> = None;
-    let mut offer = |set: Set| {
+    let mut offer = |set: &Set| {
+        // `minimize` keeps the shortest length, so a set with a shorter
+        // shortest string than the best one cannot become better.
+        if set.is_empty()
+            || best
+                .as_ref()
+                .is_some_and(|best| shortest(set) < shortest(best))
+        {
+            return;
+        }
         let set = minimize(set);
-        if !set.is_empty() && better(&set, best.as_ref()) {
+        if better(&set, best.as_ref()) {
             best = Some(set);
         }
     };
@@ -225,45 +239,37 @@ fn concat(children: &[Hir]) -> Info {
 
 /// Collects every set that a concatenation offers, in the order offered.
 fn concat_into(children: &[Hir], sets: &mut Vec<Set>) {
-    concat_offers(children, &mut |set| sets.push(set));
+    concat_offers(children, &mut |set| sets.push(set.clone()));
 }
 
 /// Offers each set of which every match of the concatenation contains one,
 /// and returns the exact set of the whole concatenation, if known.
-fn concat_offers(children: &[Hir], offer: &mut dyn FnMut(Set)) -> Option<Set> {
+fn concat_offers(children: &[Hir], offer: &mut dyn FnMut(&Set)) -> Option<Set> {
     // A run of adjacent children with exact sets matches one string of their
     // product, so every match contains one of those strings.
-    let mut run = Some(BTreeSet::from([Vec::new()]));
+    let mut run = BTreeSet::from([Vec::new()]);
     let mut all_exact = true;
     for child in children {
         let info = analyze(child);
-        match (&run, &info.exact) {
-            (Some(current), Some(exact)) => {
-                if let Some(joined) = product(current, exact) {
-                    run = Some(joined);
-                } else {
-                    offer(current.clone());
-                    run = Some(exact.clone());
-                    all_exact = false;
-                }
-            }
-            (None, Some(exact)) => run = Some(exact.clone()),
-            (current, None) => {
-                if let Some(current) = current {
-                    offer(current.clone());
-                }
-                run = Some(BTreeSet::from([Vec::new()]));
+        if let Some(exact) = info.exact {
+            if let Some(joined) = product(&run, &exact) {
+                run = joined;
+            } else {
+                offer(&run);
+                run = exact;
                 all_exact = false;
             }
+        } else {
+            offer(&run);
+            run = BTreeSet::from([Vec::new()]);
+            all_exact = false;
         }
-        if let Some(necessary) = info.necessary {
+        if let Some(necessary) = &info.necessary {
             offer(necessary);
         }
     }
-    if let Some(current) = run.clone() {
-        offer(current);
-    }
-    if all_exact { run } else { None }
+    offer(&run);
+    all_exact.then_some(run)
 }
 
 fn alternation(children: &[Hir]) -> Info {

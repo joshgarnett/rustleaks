@@ -21,7 +21,7 @@ use crate::args::{self, Action, CommandKind, Invocation, ParseErrorKind};
 use crate::complete_profile::{CompleteProfile, CompletionReason, CompletionStatus};
 use crate::config::{self, ConfigEnvironment};
 use crate::limits::{self, ScanLimits};
-use crate::output::{self, ReportPlan};
+use crate::output::{self, ReportFormat, ReportPlan};
 use crate::source::{self, BuiltSource};
 use crate::{completion, help};
 
@@ -263,7 +263,10 @@ fn set_up<R: Read + Send + 'static>(
     let engine = Engine::builder(config.selected)
         .build()
         .map_err(|error| error_exit(stderr, error))?;
-    let scan_options = build_scan_options(invocation, &limits);
+    let keep_lines = report
+        .as_ref()
+        .is_some_and(|report| report.format == ReportFormat::Template);
+    let scan_options = build_scan_options(invocation, &limits, keep_lines);
     let jobs = invocation.options.jobs;
     let runner = profile
         .map_or_else(
@@ -542,13 +545,22 @@ fn commit_union_count(included: &[ByteText], excluded: &[ByteText]) -> Option<us
     Some(total)
 }
 
-fn build_scan_options(invocation: &Invocation, limits: &ScanLimits) -> ScanOptions {
+/// Builds the detection options of a scan. Only a template report reads the
+/// source line of a finding, so the other scans keep no lines. A finding on a
+/// long line would otherwise hold a copy of up to a whole fragment until the
+/// report is written.
+fn build_scan_options(
+    invocation: &Invocation,
+    limits: &ScanLimits,
+    keep_lines: bool,
+) -> ScanOptions {
     ScanOptions::builder()
         .max_decode_depth(limits.decode_depth)
         .base64_mode(invocation.options.base64_mode)
         .max_target_bytes(limits.engine_max)
         .redaction_percent(invocation.options.redact)
         .honor_allow_markers(!invocation.options.ignore_allow_markers)
+        .keep_lines(keep_lines)
         .build()
 }
 
