@@ -575,3 +575,127 @@ fn curl_auth_user_still_reports_what_the_command_rule_leaves() {
         );
     }
 }
+
+/// The exact secret ranges of the findings of one curl rule alone, for the
+/// credential `credential` after `curl -u`.
+fn curl_rule_ranges(rule: &str, credential: &str) -> (String, Vec<FindingRange>) {
+    let input = format!("curl -u {credential} https://api.example.test/\n");
+    let config = ConfigLoader::new()
+        .load_default()
+        .unwrap()
+        .select_rules([rule])
+        .unwrap();
+    let outcome = Engine::builder(config)
+        .build()
+        .unwrap()
+        .scan_fragment(&Fragment::new(input.as_bytes()), &ScanOptions::default());
+    assert!(outcome.is_complete());
+    let ranges = outcome
+        .findings()
+        .iter()
+        .map(Finding::secret_range)
+        .collect();
+    (input, ranges)
+}
+
+/// Shannon entropy of the characters of `text`, as the rules' entropy check
+/// counts it.
+fn shannon(text: &str) -> f64 {
+    let mut counts = std::collections::BTreeMap::new();
+    for character in text.chars() {
+        *counts.entry(character).or_insert(0_u32) += 1;
+    }
+    let length = f64::from(u32::try_from(text.chars().count()).unwrap());
+    counts
+        .values()
+        .map(|&count| {
+            let frequency = f64::from(count) / length;
+            -frequency * frequency.log2()
+        })
+        .sum()
+}
+
+/// The placeholder allowlists of both curl rules hide a credential only when
+/// its whole password is a placeholder. A password that only starts with a
+/// placeholder word, `x`, `*`, a bracket or a variable is reported.
+#[test]
+fn curl_placeholder_allowlists_hide_only_whole_placeholders() {
+    let reported = [
+        // A listed word with more text after it.
+        "admin:changeitQ7m2Z9v4",
+        "admin:changemeQ7m2Z9v4",
+        "admin:passQ7m2Z9v4L1c8",
+        "admin:passwdQ7m2Z9v4",
+        "admin:password123",
+        "admin:pwdQ7m2Z9v4L1c8",
+        "admin:testQ7m2Z9v4L1c8",
+        "admin:testing",
+        "admin:tokenQ7m2Z9v4L1c8",
+        // The words are case sensitive.
+        "admin:Tokenq7m2Z9v4L1c8",
+        "admin:PASSWORD",
+        // `x` or `*` with more text after it, also after a later `:`.
+        "admin:xQ7m2Z9v4L1c8Hk",
+        "admin:xxxx1234",
+        "admin:xylophoneQ7m2Z9",
+        "\"admin:**Q7m2Z9v4L1c8\"",
+        "\"admin:Q7m2:tokenZ9v4L1c8\"",
+        "\"admin:Q7m2:xZ9v4L1c8\"",
+        // A bracketed placeholder with more text after it.
+        "'admin:[Q7m2]Z9v4L1c8'",
+        // A variable with more text after it.
+        "'admin:$HOME/Q7m2Z9v4'",
+        "admin:$5Q7m2Z9v4",
+        "\"admin:${HOME}Q7m2Z9v4\"",
+        // `x-oauth-basic` after a user that is not a variable: the user can
+        // be a token.
+        "Q7m2Z9v4L1c8R5s0:x-oauth-basic",
+        // A quote after `:` is not a placeholder password.
+        "\"admin\":\"password\"",
+        "\"admin\":\"changeit\"",
+    ];
+    let hidden = [
+        "admin:changeit",
+        "admin:changeme",
+        "admin:pass",
+        "admin:passwd",
+        "admin:password",
+        "admin:pwd",
+        "admin:test",
+        "admin:token",
+        "\"admin:password\"",
+        "'admin:pwd'",
+        // Masks: runs of `x` or `*`, also joined by `-`, `.` or `_`.
+        "admin:x",
+        "admin:xxxxxxxx",
+        "admin:xxxx-xxxx",
+        "admin:xx.xx_xx",
+        "\"admin:********\"",
+        "\"admin:**-**\"",
+        "\"admin:x*x*\"",
+        "'admin:[password]'",
+        // One shell variable as the password.
+        "admin:$1",
+        "admin:$12",
+        "admin:$PASSWORD",
+        "admin:${PASSWORD}",
+        "admin:${1}",
+        "\"$USER\":\"$PASS\"",
+        // A variable user with `x-oauth-basic`.
+        "$GITHUB_TOKEN:x-oauth-basic",
+        "\"${GITHUB_TOKEN}:x-oauth-basic\"",
+        "\"$GITHUB_TOKEN\":x-oauth-basic",
+    ];
+    for rule in [CURL_GITLEAKS, CURL_COMMAND] {
+        for credential in reported {
+            let (input, ranges) = curl_rule_ranges(rule, credential);
+            assert_eq!(ranges, [place(&input, credential)], "{rule} {credential}");
+        }
+        for credential in hidden {
+            // Above the entropy floor of 2, so only an allowlist hides it.
+            assert!(shannon(credential) > 2.0, "{credential}");
+            let (_, ranges) = curl_rule_ranges(rule, credential);
+            assert!(ranges.is_empty(), "{rule} {credential}");
+        }
+    }
+}

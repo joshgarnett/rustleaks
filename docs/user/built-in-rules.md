@@ -113,9 +113,18 @@ gets a finding at its own place:
   spaces, commas or line breaks, and a secret after `;`.
 - `sidekiq-sensitive-url` reports a URL that is followed by a line break, a
   quote or a space.
+- `curl-auth-user` hides a credential as a placeholder only when its whole
+  password is one. The placeholders are `changeit`, `changeme`, `pass`,
+  `passwd`, `password`, `pwd`, `test`, `token`, runs of `x` or `*` joined by
+  `-`, `.` or `_`, a value in square brackets, and one shell variable such
+  as `$1`, `$PASS` or `${PASS}`. A variable user with the password
+  `x-oauth-basic` is hidden too. In Gitleaks it also hides a credential
+  whose password only starts with one of these words, `x`, `*`, a bracket
+  or a variable, such as `admin:tokenQ7m2Z9v4` or `admin:xQ7m2Z9v4`.
+  `rustleaks.curl-auth-user-command` has the same placeholder allowlist.
 
-`curl-auth-user` is unchanged: when two curl commands are on one line, it
-reports only the credential of the later one. The Rustleaks rule
+The match of `curl-auth-user` is unchanged: when two curl commands are on
+one line, it reports only the credential of the later one. The Rustleaks rule
 `rustleaks.curl-auth-user-command` reports the credential of each command.
 Its match stays inside one curl command. It ends at `;`, `|`, `&`, `)` or a
 backtick outside quotes, and at a line break that does not continue the

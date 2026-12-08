@@ -105,6 +105,17 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   allowlist in an extending configuration, do the same for the new rule
   `rustleaks.curl-auth-user-command`. Otherwise it reports those
   credentials.
+- Scans report curl credentials whose password only starts with a
+  placeholder word, `x`, `*`, a value in square brackets or a shell
+  variable. Examples are `admin:tokenQ7m2Z9v4`, `admin:password123`,
+  `admin:testing`, `admin:xxxx1234`, `"admin:**Q7m2Z9v4"`,
+  `'admin:[x]Q7m2'`, `'admin:$HOME/Q7m2'` and `admin:$5Q7m2`, also after a
+  later `:` in a quoted credential. They also report the password
+  `x-oauth-basic` after a user that is not a shell variable, such as a
+  token. `curl-auth-user` used to hide all of these as placeholders. A
+  password that is all placeholder, such as `admin:password`,
+  `admin:xxxxxxxx` or `admin:$PASS`, is still hidden. A baseline or ignore
+  file does not cover the new findings.
 - When a newly reported `azure-ad-client-secret` finding comes right before
   one that earlier versions reported, the match of the finding that earlier
   versions reported no longer starts with the delimiter between them. Its
@@ -321,11 +332,22 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `-H`. So the rule reports the credential of an earlier curl command too,
   and not the `-u` value of another command, such as
   `docker run -u user:group`, after one of these ends. It also reports a
-  `-u` that starts an indented line after 5 continued lines. `curl-auth-user` is unchanged and reports only the
-  credential of the later command when two are on one line. A reviewed
-  overlap drops the new rule's finding when `curl-auth-user` reports the
-  same credential at the same bytes. In decoded text both rules can report
-  the same credential.
+  `-u` that starts an indented line after 5 continued lines. The match of
+  `curl-auth-user` is unchanged, so it reports only the credential of the
+  later command when two are on one line. A reviewed overlap drops the new
+  rule's finding when `curl-auth-user` reports the same credential at the
+  same bytes. In decoded text both rules can report the same credential.
+- `curl-auth-user` and `rustleaks.curl-auth-user-command`: three entries of
+  the placeholder allowlist now read the whole credential, with optional
+  quotes around it. They hide a credential only when all of its password is
+  a placeholder. The placeholders are `changeit`, `changeme`, `pass`,
+  `passwd`, `password`, `pwd`, `test` and `token`, runs of `x` or `*`
+  joined by `-`, `.` or `_`, a value in square brackets, and one shell
+  variable such as `$1`, `$PASS` or `${PASS}`. A shell variable user with
+  the password `x-oauth-basic` is hidden too. Before, they hid every
+  credential with one of these starts after any `:`, and any credential
+  with `:$` and a variable. Nothing that was reported before is hidden now.
+  The other three entries are unchanged.
 - `azure-ad-client-secret`: `;` can come before the secret, and `^` and `$`
   match at line ends. A secret can also start where a previous match used
   the delimiter: at a word boundary when it starts with a letter, digit or

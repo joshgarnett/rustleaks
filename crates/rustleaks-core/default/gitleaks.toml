@@ -398,12 +398,16 @@ description = "Discovered a potential basic authorization token provided in a cu
 regex = '''\bcurl\b(?:.*|.*(?:[\r\n]{1,2}.*){1,5})[ \t\n\r](?:-u|--user)(?:=|[ \t]{0,5})("(:[^"]{3,}|[^:"]{3,}:|[^:"]{3,}:[^"]{3,})"|'([^:']{3,}:[^']{3,})'|((?:"[^"]{3,}"|'[^']{3,}'|[\w$@.-]+):(?:"[^"]{3,}"|'[^']{3,}'|[\w${}@.-]+)))(?:\s|\z)'''
 entropy = 2
 keywords = ["curl"]
+# Rustleaks: the first, third and fourth exclusions read the whole
+# credential, so they hide a password only when all of it is a placeholder.
+# In Gitleaks they also hid a password that only starts with a placeholder
+# word, `x`, `*`, a bracket or a variable.
 [[rules.allowlists]]
 regexes = [
-    '''[^:]+:(?:change(?:it|me)|pass(?:word)?|pwd|test|token|\*+|x+)''',
+    '''^['"]?[^:]+:(?:change(?:it|me)|pass(?:w(?:or)?d)?|pwd|test|token|[x*]+(?:[-._][x*]+)*)['"]?$''',
     '''['"]?<[^>]+>['"]?:['"]?<[^>]+>|<[^:]+:[^>]+>['"]?''',
-    '''[^:]+:\[[^]]+]''',
-    '''['"]?[^:]+['"]?:['"]?\$(?:\d|\w+|\{(?:\d|\w+)})['"]?''',
+    '''^['"]?[^:]+:\[[^]]+]['"]?$''',
+    '''^['"]?(?:[^:]+['"]?:['"]?\$(?:\d+|[A-Za-z_]\w*|\{(?:\d+|[A-Za-z_]\w*)})|\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*})['"]?:x-oauth-basic)['"]?$''',
     '''\$\([^)]+\):\$\([^)]+\)''',
     '''['"]?\$?{{[^}]+}}['"]?:['"]?\$?{{[^}]+}}['"]?''',
 ]
