@@ -813,6 +813,37 @@ secretGroup = 1
 }
 
 #[test]
+fn redacted_findings_in_decoded_text_have_no_line_without_lines() {
+    let engine = build_engine(
+        r#"
+[[rules]]
+id = "single"
+regex = '''SINGLE-([0-9]{6})'''
+secretGroup = 1
+"#,
+    );
+    let encoded = STANDARD.encode(b"SINGLE-123456");
+    let fragment = Fragment::new(format!("value = {encoded}\n").into_bytes());
+    let scan = |keep_lines| {
+        let options = ScanOptions::builder()
+            .max_decode_depth(1)
+            .redaction_percent(100)
+            .keep_lines(keep_lines)
+            .build();
+        engine.scan_fragment(&fragment, &options)
+    };
+    let kept = scan(true);
+    let dropped = scan(false);
+    assert_eq!(kept.findings().len(), 1);
+    assert_eq!(dropped.findings().len(), 1);
+    // Redaction replaces the line of a finding in decoded text.
+    assert_eq!(kept.findings()[0].line().as_bytes(), b"REDACTED");
+    assert!(dropped.findings()[0].line().is_empty());
+    assert_eq!(dropped.findings()[0].secret().as_bytes(), b"REDACTED");
+    assert_eq!(kept.usage(), dropped.usage());
+}
+
+#[test]
 fn generic_suppression_precedes_partial_redaction() {
     let engine = build_engine(
         r#"

@@ -3057,6 +3057,7 @@ fn finish_partial(
     // the atomic cleanup needed to avoid exposing unsuppressed/unredacted raw
     // candidates as partial findings. `max_finding_records` bounds this phase
     // when callers require a hard cardinality ceiling.
+    let findings = drop_lines(findings, options);
     ScanOutcome::partial(
         drop_lines(
             filter_findings(replaced_by, findings, options.redaction_percent()),
@@ -3075,7 +3076,7 @@ fn finish_complete(
 ) -> ScanOutcome {
     let (findings, termination) = filter_findings_cancellable(
         replaced_by,
-        findings,
+        drop_lines(findings, options),
         options.redaction_percent(),
         context.control,
     );
@@ -3086,9 +3087,11 @@ fn finish_complete(
     }
 }
 
-/// Empties the lines of the reported findings when the options ask for it.
-/// This runs after every budget charge and filter, so it changes no other
-/// part of the outcome.
+/// Empties the lines of the findings when the options ask for it. The filter
+/// reads no line and every budget charge is made, so this changes no other
+/// part of the outcome. It runs before the filter, so that redaction does not
+/// copy long lines, and again after it, because redaction gives a finding in
+/// decoded text a line of its own.
 fn drop_lines(mut findings: Vec<Finding>, options: &ScanOptions) -> Vec<Finding> {
     if !options.keep_lines() {
         crate::model::drop_finding_lines(&mut findings);
