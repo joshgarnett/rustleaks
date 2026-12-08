@@ -1286,6 +1286,94 @@ skipReport = true
     }
 
     #[test]
+    fn findings_without_lines_still_share_one_helper_list() {
+        let engine = selected(&window_pack("tok=([0-9]{6})", "id=([0-9]{6})", "0"));
+        let count = 128;
+        // One line, so every finding and helper holds the whole input as its
+        // line when lines are kept.
+        let bytes = (0..count)
+            .flat_map(|index| format!("id={index:06} tok={index:06} ").into_bytes())
+            .collect::<Vec<_>>();
+        let fragment = Fragment::new(bytes);
+        for redact in [0, 100] {
+            let scan = |keep_lines| {
+                let options = ScanOptions::builder()
+                    .redaction_percent(redact)
+                    .keep_lines(keep_lines)
+                    .build();
+                let outcome = engine.scan_fragment(&fragment, &options);
+                assert!(outcome.is_complete());
+                outcome
+            };
+            let kept = scan(true);
+            let dropped = scan(false);
+            assert_eq!(kept.usage(), dropped.usage(), "redact {redact}");
+            assert_eq!(dropped.findings().len(), count);
+            let shared = dropped.findings()[0].required_findings();
+            assert_eq!(shared.len(), count);
+            for (kept, finding) in kept.findings().iter().zip(dropped.findings()) {
+                assert!(finding.line().is_empty());
+                assert_eq!(finding.secret(), kept.secret());
+                assert_eq!(finding.location(), kept.location());
+                // The findings share one list without lines, not a copy each.
+                assert_eq!(finding.required_findings().as_ptr(), shared.as_ptr());
+                assert_eq!(helper_secrets(finding), helper_secrets(kept));
+                for (kept, required) in kept.required_findings().iter().zip(shared) {
+                    assert_eq!(kept.line().as_bytes(), fragment.content().as_bytes());
+                    assert!(required.line().is_empty());
+                    assert_eq!(required.location(), kept.location());
+                    assert_eq!(required.match_range(), kept.match_range());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stopped_scans_without_lines_still_share_one_helper_list() {
+        let pack = window_pack("tok=([0-9]{6})", "id=([0-9]{6})", "0")
+            + "[[rules]]\nid = \"rustleaks.zlast\"\nregex = '''last=([0-9]{6})'''\n";
+        let engine = selected(&pack);
+        let count = 64;
+        let mut bytes = (0..count)
+            .flat_map(|index| format!("id={index:06} tok={index:06} ").into_bytes())
+            .collect::<Vec<_>>();
+        bytes.extend_from_slice(b"last=000001\n");
+        let fragment = Fragment::new(bytes);
+        for redact in [0, 100] {
+            let scan = |keep_lines| {
+                let options = ScanOptions::builder()
+                    .redaction_percent(redact)
+                    .keep_lines(keep_lines)
+                    .build();
+                // The parent rule uses three records for each pair: the
+                // primary, the helper and its one shared projection. The
+                // finding of the last rule is one record too many.
+                let control = ScanControl::unlimited()
+                    .with_budget(ScanBudget::unlimited().max_finding_records(3 * count));
+                engine.scan_fragment_controlled(&fragment, &options, &control)
+            };
+            let kept = scan(true);
+            let dropped = scan(false);
+            assert!(!kept.is_complete() && !dropped.is_complete());
+            assert_eq!(kept.termination(), dropped.termination());
+            assert_eq!(kept.usage(), dropped.usage(), "redact {redact}");
+            assert_eq!(dropped.findings().len(), count);
+            let shared = dropped.findings()[0].required_findings();
+            assert_eq!(shared.len(), count);
+            assert!(shared.iter().all(|required| required.line().is_empty()));
+            for (kept, finding) in kept.findings().iter().zip(dropped.findings()) {
+                assert_eq!(finding.rule_id().as_bytes(), b"rustleaks.parent");
+                assert!(!kept.line().is_empty());
+                assert!(finding.line().is_empty());
+                assert_eq!(finding.secret(), kept.secret());
+                assert_eq!(finding.location(), kept.location());
+                assert_eq!(finding.required_findings().as_ptr(), shared.as_ptr());
+                assert_eq!(helper_secrets(finding), helper_secrets(kept));
+            }
+        }
+    }
+
+    #[test]
     fn line_windows_visit_only_nearby_helpers_with_linear_work_and_records() {
         // A 2L window admits helpers that start one line before the primary
         // through one line after it: helpers `index` and `index + 1`.

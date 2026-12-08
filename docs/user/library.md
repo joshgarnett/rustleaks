@@ -187,11 +187,18 @@ fn main() {
 | `max_target_bytes` | `None`, no limit | No limit |
 | `redaction_percent` | 0 | 0, 100 with `--redact`, or N with `--redact=N` |
 | `honor_allow_markers` | `true` | `true` |
+| `keep_lines` | `true` | `true` only for a `template` report |
 
 Set `max_decode_depth(5)` to decode encoded text the way the CLI does.
 `max_target_bytes` skips content-rule matching for a fragment larger than
 the limit; path-only rules remain eligible.
 It is not a budget, and the outcome is still reported as complete.
+
+`keep_lines(false)` leaves `Finding::line` and the line of each required
+finding empty. Use it when nothing reads the line. A finding on a long line,
+such as minified code, otherwise holds a copy of that line, up to a whole
+fragment. Detection, allow markers and budgets still use the line, so the
+findings and the budget use stay the same.
 
 ## Budgets and cancellation
 

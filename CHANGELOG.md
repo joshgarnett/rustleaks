@@ -294,6 +294,16 @@ load](docs/user/configuration.md#values-that-fail-to-load).
 
   A scan in parts can miss these three kinds of finding in any version. A
   scan with `--complete-profile` reads each file as one part.
+- Findings keep their source line only for a `template` report, the only
+  report that shows it, in its `Line` field. With the larger parts above, a
+  finding on a long line, such as in minified code, held a copy of that
+  line, up to 125,000 bytes, until the report was written. Take a 128 MiB
+  folder of minified JavaScript with 246 findings. The peak memory of a
+  `dir` scan of it falls from about 111 MiB to about 84 MiB with 12
+  detection threads, and from about 69 MiB to about 40 MiB with one.
+  Findings, reports and `--complete-profile` limits do not change. The
+  library has the same choice: `ScanOptions::keep_lines(false)` leaves
+  `Finding::line` empty, and the default keeps the lines.
 - `serde_json` is updated from 1.0.154 to 1.0.157 in the lockfiles, so the
   released binaries and packages are built with it. Version 1.0.157 fixes
   RUSTSEC-2026-0649 and RUSTSEC-2026-0650. Both need the `raw_value` feature
