@@ -492,11 +492,14 @@ provenance JSON records the original pattern and every change for each rule.
 - `ibm-cloud-user-api-key` reads a value only after `ibm`, `ibmcloud` or
   `bx` (any case) that starts the input or follows a byte other than an
   ASCII letter or digit, as in `IBMCLOUD_API_KEY=`, `TF_VAR_ibmcloud_api_key=`
-  or `bx_api_key=`. When that byte is `_`, it is the first byte of the
-  match. The source expression has no start boundary, so with it a `bx`
-  inside another value, such as one of a list of random test values, makes
-  the next value a match. Names such as `myibmkey` and `xbx_key` are not
-  read.
+  or `bx_api_key=`. It also reads a value after `Ibm` or `IBM` that follows
+  an ASCII lowercase letter or digit, as in `defaultIbmCloudApiKey` or
+  `myIBMKey`. When the
+  byte before the word is `_`, a lowercase letter or a digit, it is the
+  first byte of the match. The source expression has no start boundary, so
+  with it a `bx` inside another value, such as one of a list of random test
+  values, makes the next value a match. Names such as `myibmkey`,
+  `xbx_key` and `myBxKey` are not read.
 - Ionic, Miro and Resend keep their source keywords, even when the token
   itself cannot contain that keyword. Voyage, DeepSeek, Kimi and Z.ai keep
   the source assignment context.

@@ -873,11 +873,29 @@ const UNPROBED_OPERATOR_SAFE_RULES: [&str; 2] = [
     "rustleaks.association.helper.mux-access-token-id-v1",
 ];
 
-/// Rules that read their keyword only where it starts a name, after a byte
-/// that is not an ASCII letter or digit. A word that the probe writes into
-/// NAME after a letter or digit does not name VALUE for such a rule, so the
-/// probe leaves out that place.
-const WORD_START_RULES: [&str; 1] = ["rustleaks.ibm-cloud-user-api-key"];
+/// Rules that read their keyword only where it starts a name: after a byte
+/// that is not an ASCII letter or digit, or, for a camelCase name, one of
+/// the listed spellings after an ASCII lowercase letter or digit. A word that
+/// the probe writes into NAME at another place does not name VALUE for such
+/// a rule, so the probe leaves out that place.
+const WORD_START_RULES: [(&str, &[&[u8]]); 1] = [(
+    "rustleaks.ibm-cloud-user-api-key",
+    &[b"Ibm".as_slice(), b"IBM".as_slice()],
+)];
+
+/// Whether a rule of [`WORD_START_RULES`] reads `word` after `byte_before`.
+fn starts_a_name(rule: &str, word: &[u8], byte_before: Option<&u8>) -> bool {
+    let Some((_, camel)) = WORD_START_RULES.iter().find(|(id, _)| *id == rule) else {
+        return true;
+    };
+    match byte_before {
+        Some(byte) if byte.is_ascii_alphanumeric() => {
+            (byte.is_ascii_lowercase() || byte.is_ascii_digit())
+                && camel.iter().any(|spelling| word.starts_with(spelling))
+        }
+        _ => true,
+    }
+}
 
 /// Keyword rules with the new endings whose keyword can run past a
 /// delimiter, through a wildcard that `has_keyword_wildcard` finds. A name
@@ -1162,9 +1180,7 @@ impl ProbeSite<'_> {
     fn failures(&self, base: &[u8], word: &[u8], at: usize) -> Option<Vec<String>> {
         let (prefix, suffix, before_name, _) = self.parts();
         let byte_before = base[..at].last().or_else(|| prefix.last());
-        if WORD_START_RULES.contains(&self.rule)
-            && byte_before.is_some_and(u8::is_ascii_alphanumeric)
-        {
+        if !starts_a_name(self.rule, word, byte_before) {
             return None;
         }
         let rest = base.get(at + word.len()..).unwrap_or_default();

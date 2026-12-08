@@ -131,15 +131,25 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `admin:xxxxxxxx` or `admin:$PASS`, is still hidden. A baseline or ignore
   file does not cover the new findings.
 - `rustleaks.ibm-cloud-user-api-key` no longer reports a value after `ibm`,
-  `ibmcloud` or `bx` that follows an ASCII letter or digit, as in
-  `myibmkey=<value>`, `xbx_key=<value>`, `abx = "<value>"` or a `bx` near
-  the end of another value. In a list of random test values, such a `bx`
-  made the next value a finding. A name that starts with these words, such
-  as `IBMCLOUD_API_KEY=`, `TF_VAR_ibmcloud_api_key=`, `ibmApiKey:` or
-  `bx_api_key=`, is still reported. When the word follows `_`, as in
-  `TF_VAR_ibmcloud_api_key=`, the match now starts at the `_`, so its start
-  column is 1 less and its baseline entry no longer matches. Ignore file
-  entries keep working.
+  `ibmcloud` or `bx` inside a longer word, so a `bx` near the end of a
+  random test value in a list no longer makes the next value a finding.
+  These names are no longer read:
+  - `ibm` or `bx` after an ASCII letter or digit in a run-together name, such
+    as `myibmkey=<value>`, `MYIBMKEY=<value>`, `xbx_key=<value>`,
+    `abx = "<value>"` or `myBxKey=<value>`;
+  - a name that was reported only through a `bx` inside a later word, such
+    as `IBM_CLOUD_PROD_SBX_API_KEY=<value>`. Its name after `IBM` is longer
+    than the 20 characters that the rule reads, so only the `BX` of `SBX`
+    matched.
+
+  A name that starts with these words, such as `IBMCLOUD_API_KEY=`,
+  `TF_VAR_ibmcloud_api_key=`, `ibmApiKey:` or `bx_api_key=`, is still
+  reported, and so is a camelCase name with `Ibm` or `IBM` after a lowercase
+  letter or digit, such as `defaultIbmCloudApiKey:` or `myIBMKey=`. When the
+  word follows `_`, as in `TF_VAR_ibmcloud_api_key=`, or is a camelCase
+  `Ibm` or `IBM`, the match now starts one byte earlier, at the `_`, letter
+  or digit. Its start column is then 1 less and its baseline entry no
+  longer matches. Ignore file entries keep working.
 - When a newly reported `azure-ad-client-secret` finding comes right before
   one that earlier versions reported, the match of the finding that earlier
   versions reported no longer starts with the delimiter between them. Its
@@ -675,10 +685,12 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `+` or `/`. That character is part of the match and not of the secret. The
   rule used to end at a word boundary.
 - `rustleaks.ibm-cloud-user-api-key`: `ibm`, `ibmcloud` or `bx` must start
-  the input or follow a character other than an ASCII letter or digit. When
-  that character is `_`, it is part of the match and not of the secret. The
-  rule used to start a match at these words anywhere, also inside a longer
-  word or a random value.
+  the input or follow a character other than an ASCII letter or digit.
+  `Ibm` or `IBM`, with a capital `I`, can also follow an ASCII lowercase
+  letter or digit, as in a camelCase name. When the character before the
+  word is `_`, a lowercase letter or a digit, it is part of the match and
+  not of the secret. The rule used to start a match at these words
+  anywhere, also inside a longer word or a random value.
 - `generic-api-key`, new allowlist "Padded Base64 values on consecutive
   lines": it hides a finding whose match is two lines that each hold one
   padded Base64 or base64url value and nothing else, apart from indentation

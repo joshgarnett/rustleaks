@@ -89,9 +89,11 @@ fn shipped_boundary_rule_reports_the_openrouter_key_before_a_comma() {
 
 /// `rustleaks.ibm-cloud-user-api-key` reads a value after `ibm`, `ibmcloud`
 /// or `bx` only when the byte before that word is not an ASCII letter or
-/// digit. When that byte is `_`, the match starts with it.
+/// digit, or after `Ibm` or `IBM` that follows an ASCII lowercase letter or
+/// digit, as in a camelCase name. When that byte is `_`, a lowercase letter
+/// or a digit, the match starts with it.
 #[test]
-fn ibm_cloud_names_do_not_start_after_a_letter_or_digit() {
+fn ibm_cloud_names_do_not_start_inside_a_word() {
     const RULE: &str = "rustleaks.ibm-cloud-user-api-key";
     let value = repeated("Q7m2Z9v4L1c8R5s0N6b3X2k4H3k8P1w6", 44);
     // The rule's keyword is `ibm`, so each file says it on its first line.
@@ -116,6 +118,12 @@ fn ibm_cloud_names_do_not_start_after_a_letter_or_digit() {
         ("ibmcloud login --apikey=", "", 0),
         ("MY_IBM_KEY=", "", 2),
         ("my-bx-key=", "", 3),
+        // camelCase names.
+        ("defaultIbmCloudApiKey: \"", "\"", 6),
+        ("myIBMKey=", "", 1),
+        ("ibmCloudApiKey: \"", "\"", 0),
+        ("myIbmApiKey=", "", 1),
+        ("v2IBM_KEY=", "", 1),
         // A non-ASCII letter is not an ASCII letter.
         ("\u{e9}ibm_key=", "", 2),
     ] {
@@ -139,7 +147,9 @@ fn ibm_cloud_names_do_not_start_after_a_letter_or_digit() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].secret_range(), range(12, input.len()));
     assert_eq!(found[0].match_range(), range(0, input.len()));
-    // After an ASCII letter or digit, `ibm` and `bx` do not start a name.
+    // After an ASCII letter or digit, `ibm` and `bx` do not start a name,
+    // apart from the camelCase forms above. A name that is too long after
+    // `IBM` is not read through the `BX` inside a later word either.
     for before in [
         "myibmkey=",
         "xbx_key=",
@@ -147,6 +157,9 @@ fn ibm_cloud_names_do_not_start_after_a_letter_or_digit() {
         "MYIBM: ",
         "2bx=",
         "v2ibmcloud_key='",
+        "myBxKey=",
+        "MyIBmKey=",
+        "IBM_CLOUD_PROD_SBX_API_KEY=",
     ] {
         let input = format!("{first}{before}{value}\"\n");
         let findings = scan(shipped(), input.as_bytes(), "config.env");
