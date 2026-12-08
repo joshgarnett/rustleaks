@@ -826,6 +826,8 @@ between them. The two rules look for it in different ways:
 - Rule 2 (`scan_boundary`) starts at the last byte of the chunk size and
   counts line feeds. Any byte other than a space, a tab or a carriage return
   sets the count back to 0. The fragment ends after the second line feed.
+  The search finds each line feed with `memchr` and looks only at the bytes
+  right after it, so long lines cost little to search.
   So the first line feed of the blank line is the last byte of the chunk
   size or a later byte. A blank line that starts before that byte and ends
   after the chunk size does not end the fragment. Two examples are `\n \n`
