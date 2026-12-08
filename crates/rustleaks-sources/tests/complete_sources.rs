@@ -1096,6 +1096,240 @@ mod archive_frame;
 mod archive_seeds;
 
 #[cfg(feature = "archives")]
+mod zip_prefix_targets {
+    use super::*;
+    use rustleaks_sources::{ArchiveLimits, ArchiveOptions, ArchiveSource};
+
+    #[test]
+    fn zip64_prefix_and_member_findings_keep_exact_paths_lines_and_spans() {
+        let secret = |skip| {
+            let body = "Q7m2Z9v4L1c8R5s0N6b3X"
+                .chars()
+                .cycle()
+                .skip(skip)
+                .take(36)
+                .collect::<String>();
+            format!("ghp_{body}")
+        };
+        let prefix_secret = secret(0);
+        let member_secret = secret(5);
+        let prefix = format!("header\n  {prefix_secret}\n");
+        let member = format!("member\n{member_secret}\n");
+        let zip = archive_seeds::prefixed_zip(
+            &[(b"leaf.txt", member.as_bytes(), false)],
+            prefix.as_bytes(),
+            true,
+            false,
+        );
+        let engine = Engine::builder(ConfigLoader::new().load_default().unwrap())
+            .build()
+            .unwrap();
+        for (bytes, name, prefix_path, member_path) in [
+            (
+                zip.clone(),
+                "values.zip",
+                "values.zip",
+                "values.zip!leaf.txt",
+            ),
+            (
+                archive_seeds::synthetic_tar(&[("inner.zip", &zip)]),
+                "outer.tar",
+                "outer.tar!inner.zip",
+                "outer.tar!inner.zip!leaf.txt",
+            ),
+        ] {
+            for file_options in [FileOptions::default(), FileOptions::complete(64).unwrap()] {
+                let mut source = ArchiveSource::with_options(
+                    Cursor::new(bytes.clone()),
+                    name,
+                    file_options,
+                    ArchiveOptions::default(),
+                );
+                let outcome = run(&mut source, &engine, ScanOptions::default());
+                assert_eq!(outcome.termination(), &SourceTermination::Completed);
+                assert!(outcome.issues().is_empty());
+                assert_eq!(outcome.findings().len(), 2);
+                // docs/user/reports.md defines columns after line 1 as
+                // one higher than their positions; byte spans are unchanged.
+                for (path, expected_secret, span, column) in [
+                    (prefix_path, &prefix_secret, 9..49, 4),
+                    (member_path, &member_secret, 7..47, 2),
+                ] {
+                    let finding = outcome
+                        .findings()
+                        .iter()
+                        .find(|finding| finding.file().as_bytes() == path.as_bytes())
+                        .expect("prefix or member finding");
+                    assert_eq!(finding.rule_id().as_bytes(), b"github-pat");
+                    assert_eq!(finding.secret().as_bytes(), expected_secret.as_bytes());
+                    assert_eq!(finding.match_text().as_bytes(), expected_secret.as_bytes());
+                    assert_eq!(finding.secret_range().exact().unwrap().as_range(), span);
+                    assert_eq!(finding.match_range().exact().unwrap().as_range(), span);
+                    assert_eq!(finding.location().start_line(), 2);
+                    assert_eq!(finding.location().end_line(), 2);
+                    assert_eq!(finding.location().start_column(), column);
+                    assert_eq!(finding.location().end_column(), column + 39);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn complete_zip_prefix_exclusions_apply_only_to_the_matching_target() {
+        let prefix = [b"token=".as_slice(), b"P001"].concat();
+        let member = [b"token=".as_slice(), b"M002"].concat();
+        let zip =
+            archive_seeds::prefixed_zip(&[(b"leaf.txt", &member, false)], &prefix, true, false);
+        let outer = archive_seeds::synthetic_tar(&[("inner.zip", &zip)]);
+        for (excluded, expected) in [
+            ("outer.tar!inner.zip", vec!["outer.tar!inner.zip!leaf.txt"]),
+            ("outer.tar!inner.zip!leaf.txt", vec!["outer.tar!inner.zip"]),
+            (
+                "outer.tar!inner.zip.other",
+                vec!["outer.tar!inner.zip", "outer.tar!inner.zip!leaf.txt"],
+            ),
+        ] {
+            let mut source = ArchiveSource::with_options(
+                Cursor::new(outer.clone()),
+                "outer.tar",
+                FileOptions::complete(10).unwrap(),
+                ArchiveOptions::default().exclude_paths(vec![ByteText::from(excluded)]),
+            );
+            let outcome = run(&mut source, &token_detector(), ScanOptions::default());
+            assert_eq!(outcome.termination(), &SourceTermination::Completed);
+            assert!(outcome.issues().is_empty());
+            let mut paths = outcome
+                .findings()
+                .iter()
+                .map(|finding| finding.file().to_string_lossy().into_owned())
+                .collect::<Vec<_>>();
+            paths.sort();
+            assert_eq!(paths, expected, "{excluded}");
+        }
+
+        let tree = TempTree::new("excluded-zip-prefix");
+        tree.write("values.zip", zip);
+        let options = DirectoryOptions::default()
+            .logical_root(".")
+            .file_options(FileOptions::complete(10).unwrap())
+            .archives(ArchiveOptions::default())
+            .exclude_paths(vec![ByteText::from("values.zip")]);
+        let outcome = run(
+            &mut DirectorySource::with_options(tree.path(), options),
+            &token_detector(),
+            ScanOptions::default(),
+        );
+        assert_eq!(outcome.termination(), &SourceTermination::Completed);
+        assert!(outcome.issues().is_empty());
+        assert_eq!(outcome.findings().len(), 1);
+        assert_eq!(
+            outcome.findings()[0].file().as_bytes(),
+            b"values.zip!leaf.txt"
+        );
+        assert_eq!(outcome.findings()[0].secret().as_bytes(), b"M002");
+    }
+
+    #[test]
+    fn complete_zip_prefix_obeys_the_target_limit_before_publication() {
+        let prefix = [b"token=".as_slice(), b"P001\n"].concat();
+        let bytes = archive_seeds::prefixed_zip(&[], &prefix, true, false);
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(bytes),
+            "values.zip",
+            FileOptions::complete(10).unwrap(),
+            ArchiveOptions::new(ArchiveLimits::new(1, 1, 1, 1, 4096).unwrap()),
+        );
+        let outcome = run(&mut source, &token_detector(), ScanOptions::default());
+        assert!(matches!(
+            outcome.termination(),
+            SourceTermination::SourceError(SourceError::Terminal {
+                stage: SourceStage::Limit,
+                ..
+            })
+        ));
+        assert!(outcome.findings().is_empty());
+    }
+
+    #[test]
+    fn zip_prefix_metadata_over_the_entry_budget_retains_eligible_member_findings() {
+        let prefix = [b"token=".as_slice(), b"P001"].concat();
+        let first = [b"token=".as_slice(), b"M002"].concat();
+        let bytes = archive_seeds::prefixed_zip(
+            &[
+                (b"first.txt", &first, false),
+                (b"second.txt", b"later", false),
+            ],
+            &prefix,
+            true,
+            false,
+        );
+        let mut source = ArchiveSource::with_options(
+            Cursor::new(bytes),
+            "limited.zip",
+            FileOptions::default(),
+            ArchiveOptions::new(ArchiveLimits::new(1, 1, 4096, 4096, 4096).unwrap()),
+        );
+        let outcome = run(&mut source, &token_detector(), ScanOptions::default());
+        assert_eq!(outcome.termination(), &SourceTermination::Completed);
+        assert_eq!(outcome.issues().len(), 1);
+        assert_eq!(outcome.issues()[0].kind(), SourceIssueKind::Limit);
+        assert_eq!(outcome.findings().len(), 1);
+        assert_eq!(
+            outcome.findings()[0].file().as_bytes(),
+            b"limited.zip!first.txt"
+        );
+        assert_eq!(outcome.findings()[0].secret().as_bytes(), b"M002");
+    }
+
+    #[test]
+    fn invalid_directory_prefix_boundary_reports_its_issue_after_member_findings() {
+        let prefix = [b"token=".as_slice(), b"P001"].concat();
+        let member = [b"token=".as_slice(), b"M002"].concat();
+        let mut bytes = archive_seeds::prefixed_zip(
+            &[(b"empty/", b"", false), (b"leaf.txt", &member, false)],
+            &prefix,
+            true,
+            true,
+        );
+        let directory = prefix.len() + 30 + 6 + 30 + 8 + member.len();
+        // An absolute local-header offset into text cannot define the prefix.
+        bytes[directory + 42..directory + 46].copy_from_slice(&1_u32.to_le_bytes());
+        let mut source = ArchiveSource::new(Cursor::new(bytes), "invalid.zip");
+        let engine = token_detector();
+        let mut findings = Vec::new();
+        let mut events = Vec::new();
+        let result = source.visit(&CancellationToken::new(), &mut |event| {
+            match event {
+                SourceEvent::Fragment {
+                    fragment,
+                    issue: None,
+                } => {
+                    events.push("member");
+                    findings.extend(
+                        engine
+                            .scan_fragment(&fragment, &ScanOptions::default())
+                            .findings()
+                            .to_vec(),
+                    );
+                }
+                SourceEvent::Issue(issue) => {
+                    events.push("issue");
+                    assert_eq!(issue.stage(), SourceStage::ArchiveMember);
+                    assert_eq!(issue.kind(), SourceIssueKind::ArchiveMember);
+                }
+                _ => panic!("unexpected ZIP event"),
+            }
+            Ok(SourceControl::Continue)
+        });
+        assert_eq!(result, Ok(SourceControl::Continue));
+        assert_eq!(events, ["member", "issue"]);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].file().as_bytes(), b"invalid.zip!leaf.txt");
+        assert_eq!(findings[0].secret().as_bytes(), b"M002");
+    }
+}
+
+#[cfg(feature = "archives")]
 mod excluded_archive_members {
     use super::*;
     use rustleaks_sources::{ArchiveLimits, ArchiveOptions, ArchiveSource};

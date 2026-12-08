@@ -286,11 +286,19 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   from `compcol` is unchanged. Findings can change for two kinds of
   archive. A file named as a ZIP archive, in the zip64 format, with other
   data in front of it, such as a script, now opens, so its members are
-  scanned instead of its bytes. A Brotli stream with more than 2^24
-  commands that write nothing now decodes instead of failing. An XZ or 7z
+  scanned. A Brotli stream with more than 2^24 commands that write nothing
+  now decodes instead of failing. An XZ or 7z
   stream with an LZMA2 chunk that may not follow the one before it still
   fails, but the message of its issue can differ. The audits are in
   `docs/dependency-audits/maintenance-2026-12-07.md`.
+- With archives enabled, ZIP scans also scan data before the first member
+  header as plain content, including prefixes of ZIP64 files. This can add
+  findings under the ZIP's own path, with source positions starting at the
+  beginning of the ZIP input. Ordinary file limits and binary checks apply.
+  The prefix is scanned only when its boundary can be established within
+  the archive entry limit. A failure while finding that boundary gives an
+  archive issue, even if a later read succeeds. See
+  [Archives](docs/user/configuration.md#archives).
 
 ### Default rule changes
 
