@@ -2,11 +2,11 @@
   "schema_version": 3,
   "scope": "Synthetic intent labels; no deployment accuracy or live validity claim. Exact-span and case-distinct-value recall are separate metrics.",
   "profile": "default-rules",
-  "default_config_sha256": "7a4ca3e55f4815fe177ce218ff271b2adc6ce65b51b02a2551412709d7b258cb",
+  "default_config_sha256": "d3031d46dc0ce11d1734b1ba28450ab43599f89b20c47f92513d8d98e42a014a",
   "rule_files": [
     {
       "name": "gitleaks.toml",
-      "fnv1a64": "defb108dacfcbc7f"
+      "fnv1a64": "43ecb7af265ec93f"
     },
     {
       "name": "rustleaks-extra-v1.toml",

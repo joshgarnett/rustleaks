@@ -90,10 +90,16 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   of a `jwt-base64` finding is now the token up to its first line break, and
   the secret of a `microsoft-teams-webhook` finding is the whole URL. Their
   `Secret`, `Entropy` and secret range change, while their match, lines and
-  columns stay the same. A baseline made with an earlier version no longer
-  matches these findings, so make the baseline again. Ignore file entries
-  keep working, because a fingerprint holds the file, rule and line, not the
-  secret.
+  columns stay the same, with one exception. `jwt-base64` tokens without
+  `=` padding on consecutive lines each get their own finding. Before, one
+  finding covered them all, and its secret was a part of the first token.
+  The other tokens were only in its `Match`, so `--redact` did not hide
+  them. With `--max-decode-depth 0` and in the library, they had no finding
+  of their own. The first token's finding now ends on its own line, so its
+  `Match`, `EndLine` and `EndColumn` change. A baseline made with an earlier
+  version no longer matches these findings, so make the baseline again.
+  Ignore file entries keep working, because a fingerprint holds the file,
+  rule and line, not the secret.
 - Stopwords and secret allowlists now read the token or URL of these two
   rules, as they read the secret of every other rule. This holds for the
   global ones and for allowlists that you add. A token or URL that holds one
@@ -359,10 +365,15 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   end of a line was missed.
 - `jwt-base64`: the secret is the token up to its first line break, or the
   whole match when the first line holds fewer than 40 body bytes. It used
-  to be the encoded header name. The match is unchanged and still runs over
-  line breaks. The rule no longer has an entropy check: the check read the
-  header name, whose entropy is always above 2.5, so it never rejected a
-  match.
+  to be the encoded header name. The match still runs over line breaks, but
+  the match of a token without padding whose first line holds 40 or more
+  body bytes now ends before a line that starts with `ZXlK`, as the next
+  token does. So each such token on consecutive lines, with LF or CRLF line
+  breaks, has its own finding. A line that starts with another case of
+  `ZXlK` still continues the match. A token whose first line holds fewer
+  than 40 body bytes keeps the match it had. The rule no longer has an
+  entropy check: the check read the header name, whose entropy is always
+  above 2.5, so it never rejected a match.
 - `microsoft-teams-webhook`: the secret is the whole URL. It used to be one
   group of the webhook ID. Its groups are now non-capturing.
 - `rustleaks.connection-string.password.password-first`: the line
