@@ -1925,6 +1925,10 @@ impl<'a> Translator<'a> {
     /// meaning in a class, so it is written as itself; every other member is
     /// written as a hex escape.
     fn push_class_rune(translated: &mut String, rune: u32) {
+        #[cfg(test)]
+        if tests::HEX_CLASS_MEMBERS.get() {
+            return push_hex_escape(translated, rune);
+        }
         match u8::try_from(rune) {
             Ok(byte) if byte.is_ascii_alphanumeric() => translated.push(char::from(byte)),
             _ => push_hex_escape(translated, rune),
@@ -2278,8 +2282,15 @@ impl<'a> Translator<'a> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::collections::{BTreeMap, BTreeSet};
     use std::fmt::Write as _;
+
+    thread_local! {
+        /// Makes the translator write every class member as a hex escape, as
+        /// it did before it wrote ASCII letters and digits as themselves.
+        pub(super) static HEX_CLASS_MEMBERS: Cell<bool> = const { Cell::new(false) };
+    }
 
     use super::{ByteSpan, GoRegex, GoRegexError, NormalizedHaystack, Translator, push_hex_escape};
 
@@ -2986,6 +2997,60 @@ mod tests {
         assert_eq!(regex.find_all(b"..aZ9_-!"), spans(&[(2, 8)]));
         // Case folding still pairs `k` with the Kelvin sign.
         assert_eq!(regex.find_all("K\u{212A}é".as_bytes()), spans(&[(0, 6)]));
+    }
+
+    #[test]
+    fn class_members_as_themselves_parse_like_hex_escapes_in_every_builtin_pattern() {
+        fn collect(value: &toml::Value, key: Option<&str>, patterns: &mut Vec<String>) {
+            match value {
+                toml::Value::Table(table) => {
+                    for (child_key, child) in table {
+                        collect(child, Some(child_key), patterns);
+                    }
+                }
+                toml::Value::Array(values) => {
+                    for child in values {
+                        collect(child, key, patterns);
+                    }
+                }
+                toml::Value::String(pattern)
+                    if matches!(key, Some("regex" | "path" | "regexes" | "paths")) =>
+                {
+                    patterns.push(pattern.clone());
+                }
+                _ => {}
+            }
+        }
+        let mut patterns = Vec::new();
+        for text in [
+            include_str!("../../default/gitleaks.toml"),
+            include_str!("../../default/rustleaks-providers-v1.toml"),
+            include_str!("../../default/rustleaks-extra-v1.toml"),
+            include_str!("../../default/rustleaks-connections-v1.toml"),
+        ] {
+            collect(&toml::from_str(text).unwrap(), None, &mut patterns);
+        }
+        let translate = |pattern: &str, hex: bool| {
+            HEX_CLASS_MEMBERS.set(hex);
+            let translated = Translator::new(pattern).translate();
+            HEX_CLASS_MEMBERS.set(false);
+            translated
+        };
+        let mut compared = 0;
+        let mut changed = 0;
+        for pattern in &patterns {
+            // Byte patterns of the rule files are not Go syntax.
+            let (Ok(plain), Ok(hex)) = (translate(pattern, false), translate(pattern, true)) else {
+                continue;
+            };
+            changed += usize::from(plain.pattern != hex.pattern);
+            let parse = |text: &str| GoRegex::parse_hir(text, true, false).ok();
+            assert_eq!(parse(&plain.pattern), parse(&hex.pattern), "{pattern}");
+            assert_eq!(plain.capture_names, hex.capture_names, "{pattern}");
+            compared += 1;
+        }
+        assert!(compared > 8_000, "{compared}");
+        assert!(changed > 1_000, "{changed}");
     }
 
     #[test]
