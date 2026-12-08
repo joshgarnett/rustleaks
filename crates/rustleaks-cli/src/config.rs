@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustleaks_core::config::{
-    CompiledConfig, ConfigError, ConfigLoader, ConfigOrigin, ConfigResolver, MAX_CONFIG_FILE_BYTES,
-    ResolvedConfig, ResolverError,
+    CompiledConfig, ConfigError, ConfigLoader, ConfigOrigin, ConfigResolver, ConfigWarning,
+    MAX_CONFIG_FILE_BYTES, ResolvedConfig, ResolverError,
 };
 use rustleaks_core::model::ByteText;
 use rustleaks_core::session::{Baseline, BaselineLoadError, IgnoreIssue, IgnoreSet, SessionPolicy};
@@ -143,6 +143,11 @@ pub(crate) fn assemble(
     if full.requires_newer_version() {
         warnings.push(minimum_version_warning(&full, &origin));
     }
+    warnings.extend(
+        full.warnings()
+            .iter()
+            .map(|warning| ignored_setting_warning(warning, &origin)),
+    );
     if full.rules().is_empty() {
         warnings.push(no_rules_warning(&origin));
     }
@@ -205,6 +210,16 @@ fn minimum_version_warning(config: &CompiledConfig, origin: &str) -> String {
          so some settings may not be supported; config path={origin}",
         config.min_version(),
     )
+}
+
+/// A setting that `[extend]` ignores, with the path of the file that has
+/// it. A top-level configuration without an origin, such as
+/// `RUSTLEAKS_CONFIG_TOML`, is named by `origin`.
+fn ignored_setting_warning(warning: &ConfigWarning, origin: &str) -> String {
+    match warning.origin() {
+        Some(path) => format!("{warning}; config path={path}"),
+        None => format!("{warning}; config path={origin}"),
+    }
 }
 
 /// A configuration with no rules, such as a `.gitleaks.toml` with only an
@@ -1024,6 +1039,32 @@ mod tests {
             assert!(assembly.full.requires_newer_version(), "{required}");
             assert_eq!(assembly.warnings, [expected]);
         }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn settings_that_extend_ignores_warn_with_the_path_of_their_file() {
+        let root = temporary_directory("ignored-settings");
+        std::fs::write(root.join("base.toml"), RULE).unwrap();
+        let assembly = assemble_inline(
+            &root,
+            Some(
+                "[extend]\npath = 'base.toml'\ndisabledRules = ['tokens']\n\
+                 [[rules]]\nid = 'token'\nskipReport = true\n",
+            ),
+        );
+        assert_eq!(
+            assembly.warnings,
+            [
+                "[extend] disabledRules ID 'tokens' names no rule of the base config, so it \
+                 turns nothing off; config path=RUSTLEAKS_CONFIG_TOML"
+                    .to_owned(),
+                "token: |skipReport| is ignored, because 'token' overrides a rule of a base \
+                 config; to change it, list 'token' in [extend] disabledRules and define the \
+                 rule again in full; config path=RUSTLEAKS_CONFIG_TOML"
+                    .to_owned(),
+            ]
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 

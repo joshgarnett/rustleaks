@@ -71,8 +71,8 @@ stopwords = ["placeholder"]
 | `path` | A Go regular expression for the file path. With `regex`, both must match. Without `regex`, the rule reports the file itself. |
 | `tags` | Labels copied into each finding. |
 | `[[rules.allowlists]]` | Allowlists that apply to this rule only. The older single `[rules.allowlist]` table is also accepted. It cannot be used in the same rule as `[[rules.allowlists]]`. |
-| `[[rules.required]]` | Other rules that must also match nearby. Each entry has an `id` and optional `withinLines` and `withinColumns`. |
-| `skipReport` | When `true`, the rule is used only as a required rule and its own findings are not reported. |
+| `[[rules.required]]` | Other rules that must also match nearby. Each entry has an `id` and optional `withinLines` and `withinColumns`. A rule with the ID of a base rule keeps the list of the base rule; see [Extending a configuration](#extending-a-configuration). |
+| `skipReport` | When `true`, the rule is used only as a required rule and its own findings are not reported. A rule with the ID of a base rule keeps the value of the base rule; see [Extending a configuration](#extending-a-configuration). |
 
 Field names are not case sensitive, so `secretGroup` and `secretgroup` mean
 the same thing. A field that this page does not list fails to load; see
@@ -109,7 +109,7 @@ The `[extend]` table builds your configuration on top of a base:
 | --- | --- |
 | `useDefault` | When `true`, the base is every built-in rule. |
 | `path` | The path to a base configuration file. |
-| `disabledRules` | Rule IDs from the base to leave out. A rule that another rule needs through `[[rules.required]]` stays, but reports no findings of its own. |
+| `disabledRules` | Rule IDs from the base to leave out. A rule that another rule needs through `[[rules.required]]` stays, but reports no findings of its own. An ID that names no rule of the base turns nothing off. |
 | `url` | Accepted for Gitleaks configurations and ignored. Rustleaks does not load a base from a URL. |
 
 You cannot set both `useDefault` and `path`.
@@ -117,7 +117,23 @@ You cannot set both `useDefault` and `path`.
 A rule in your file can have the same ID as a base rule. Then the values you
 set for `description`, `regex`, `path`, `entropy` and `secretGroup` replace
 the base values. Your `keywords`, `tags` and allowlists are added to the base
-values. Global allowlists from both files apply.
+values. The rule keeps the `skipReport` and `[[rules.required]]` of the base
+rule, and its own are ignored. To change them, list the rule in
+`disabledRules` and define it again in full.
+
+Global allowlists from both files apply.
+
+The CLI logs a warning for each setting that the merge ignores:
+
+- a `disabledRules` ID that names no rule of the base, or any
+  `disabledRules` ID in a file that sets neither `useDefault` nor `path`;
+- `skipReport = true`, or a `[[rules.required]]` list that differs from the
+  list of the base rule, on a rule with the ID of a base rule.
+
+The warning names the rule ID, the setting and the configuration file. Each
+level of `extend` is checked against its own base. A warning does not change
+the scan or its exit code. The Go, Python and Node.js packages load such a
+configuration without a warning.
 
 The CLI reads a relative `path` from the current working folder, not from the
 folder of the configuration file.
@@ -252,8 +268,10 @@ helper that a rule of your file requires. Your file must then also have a
 `[[rules]]` entry with the helper's ID, because `[[rules.required]]` names
 only rules of its own file. Rustleaks does not check the built-in rules, or
 a helper of a rule that `disabledRules` turns off. `[[rules.required]]` on
-a rule that changes a rule of a base configuration is ignored, and the
-error says so.
+a rule that changes a rule of a base configuration is ignored, as
+[Extending a configuration](#extending-a-configuration) says. When that
+leaves a helper with no rule that requires it, the error says so.
+Otherwise the CLI logs a warning.
 
 ## Where Rustleaks finds the configuration
 

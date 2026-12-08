@@ -26,10 +26,10 @@ use base64::Engine as _;
 use rustleaks_core::Engine;
 use rustleaks_core::config::{
     AllowlistSpec, BUILTIN_RULES_SHA256, CONNECTION_RULES_V1, CompiledAllowlist, CompiledConfig,
-    Condition, ConfigError, ConfigExtension, ConfigLoader, ConfigOrigin, DEFAULT_CONFIG,
-    DEFAULT_CONFIG_BYTES, DEFAULT_CONFIG_SHA256, EXTRA_RULES_V1, FileSystemResolver,
-    PROVIDER_RULES_V1, RawConfig, RawGlobalAllowlist, RegexTarget, RequiredRuleSpec, ResolverError,
-    RuleSpec, VirtualResolver,
+    Condition, ConfigError, ConfigExtension, ConfigLoader, ConfigOrigin, ConfigWarningKind,
+    DEFAULT_CONFIG, DEFAULT_CONFIG_BYTES, DEFAULT_CONFIG_SHA256, EXTRA_RULES_V1,
+    FileSystemResolver, PROVIDER_RULES_V1, RawConfig, RawGlobalAllowlist, RegexTarget,
+    RequiredRuleSpec, ResolverError, RuleSpec, VirtualResolver,
 };
 use rustleaks_core::model::{Fragment, ScanOptions};
 
@@ -3094,4 +3094,310 @@ fn a_global_allowlist_without_target_rules_is_checked_against_every_merged_rule(
         assert!(config.rules().is_empty(), "{allowlist}");
         assert_eq!(config.allowlists().len(), 1, "{allowlist}");
     }
+}
+
+/// A loader that resolves each path of `files` to its text.
+fn files_loader(files: &[(&str, &str)]) -> ConfigLoader {
+    let mut resolver = VirtualResolver::new();
+    for (path, text) in files {
+        resolver.insert(*path, *text);
+    }
+    ConfigLoader::new().with_resolver(resolver)
+}
+
+/// The kind, rule ID and origin of each warning of `config`, in order.
+fn warnings_of(config: &CompiledConfig) -> Vec<(ConfigWarningKind, &str, Option<String>)> {
+    config
+        .warnings()
+        .iter()
+        .map(|warning| {
+            (
+                warning.kind(),
+                warning.rule_id(),
+                warning.origin().map(ToString::to_string),
+            )
+        })
+        .collect()
+}
+
+/// The IDs of the rules that report `content` in a file at `path`, sorted.
+fn sorted_reported_rules(config: &CompiledConfig, path: &str, content: &str) -> Vec<String> {
+    let mut rules = reported_rules(config.clone(), path, content);
+    rules.sort();
+    rules
+}
+
+#[test]
+fn a_disabled_rules_id_that_names_no_rule_of_the_base_gives_a_warning() {
+    let config = ConfigLoader::new()
+        .load_toml(
+            "[extend]\nuseDefault = true\n\
+             disabledRules = ['github-pats', 'github-pat', 'github-pats']\n",
+        )
+        .unwrap();
+    assert_eq!(
+        warnings_of(&config),
+        [(ConfigWarningKind::UnknownDisabledRule, "github-pats", None)]
+    );
+    assert_eq!(
+        config.warnings()[0].to_string(),
+        "[extend] disabledRules ID 'github-pats' names no rule of the base config, so it turns \
+         nothing off"
+    );
+    assert!(config.rule("github-pat").is_none());
+
+    // An ID that names a base rule gives no warning, also a built-in helper.
+    let config = ConfigLoader::new()
+        .load_toml(
+            "[extend]\nuseDefault = true\n\
+             disabledRules = ['github-pat', 'rustleaks.association.helper.aikido-client-id']\n",
+        )
+        .unwrap();
+    assert!(config.warnings().is_empty(), "{:?}", config.warnings());
+
+    // `p` needs `h`, so `h` stays as a helper when it is turned off.
+    let base = "[[rules]]\nid = 'p'\nregex = 'pair'\n[[rules.required]]\nid = 'h'\n\
+                [[rules]]\nid = 'h'\nregex = 'help'\n[[rules]]\nid = 'x'\nregex = 'x'\n";
+    let loader = files_loader(&[
+        ("base.toml", base),
+        (
+            "middle.toml",
+            "[extend]\npath = 'base.toml'\ndisabledRules = ['x', 'typo', 'h']\n",
+        ),
+        (
+            "deepest.toml",
+            "[extend]\npath = 'base.toml'\ndisabledRules = ['nothing']\n\
+             [[rules]]\nid = 'd'\nregex = 'd'\n",
+        ),
+        ("third.toml", "[extend]\npath = 'deepest.toml'\n"),
+    ]);
+    let config = loader
+        .load_toml("[extend]\npath = 'base.toml'\ndisabledRules = ['h']\n")
+        .unwrap();
+    assert!(config.rule("h").unwrap().skip_report());
+    assert!(config.warnings().is_empty(), "{:?}", config.warnings());
+
+    // Each level is checked against its own base. The base of the top file
+    // is `middle.toml` with its base, which no longer has `x` but still has
+    // `h` as a helper.
+    let config = loader
+        .load_toml_at(
+            "[extend]\npath = 'middle.toml'\ndisabledRules = ['x', 'h', 'p']\n",
+            Some(ConfigOrigin::virtual_path("top.toml")),
+        )
+        .unwrap();
+    assert_eq!(
+        warnings_of(&config),
+        [
+            (
+                ConfigWarningKind::UnknownDisabledRule,
+                "x",
+                Some("top.toml".to_owned())
+            ),
+            (
+                ConfigWarningKind::UnknownDisabledRule,
+                "typo",
+                Some("middle.toml".to_owned())
+            ),
+        ]
+    );
+    // The `[extend]` of a third file is ignored, without a warning.
+    let config = loader.load_toml("[extend]\npath = 'third.toml'\n").unwrap();
+    assert!(config.rule("d").is_some());
+    assert!(config.warnings().is_empty(), "{:?}", config.warnings());
+
+    // A file without a base.
+    for text in [
+        "[extend]\ndisabledRules = ['github-pat', 'github-pat']\n\
+         [[rules]]\nid = 'r'\nregex = 'r'\n",
+        "[extend]\nurl = 'https://example.invalid/base.toml'\ndisabledRules = ['github-pat']\n\
+         [[rules]]\nid = 'r'\nregex = 'r'\n",
+    ] {
+        let config = ConfigLoader::new().load_toml(text).unwrap();
+        assert_eq!(
+            warnings_of(&config),
+            [(
+                ConfigWarningKind::DisabledRuleWithoutBase,
+                "github-pat",
+                None
+            )],
+            "{text}"
+        );
+        assert_eq!(
+            config.warnings()[0].to_string(),
+            "[extend] disabledRules ID 'github-pat' turns nothing off, because the config has no \
+             base; set useDefault = true or path in [extend]"
+        );
+    }
+}
+
+#[test]
+fn skip_report_and_required_of_a_rule_that_overrides_a_base_rule_give_a_warning() {
+    let base = "[[rules]]\nid = 'demo-token'\nregex = 'demo_([a-z0-9]{8})'\n\
+                keywords = ['demo_']\n\
+                [[rules]]\nid = 'demo-host'\nregex = 'host=([a-z]+)'\nkeywords = ['host=']\n";
+    let skip = "[extend]\npath = 'base.toml'\n[[rules]]\nid = 'demo-token'\nskipReport = true\n";
+    let required = "[extend]\npath = 'base.toml'\n[[rules]]\nid = 'demo-token'\n\
+                    [[rules.required]]\nid = 'demo-host'\nwithinLines = 0\n\
+                    [[rules]]\nid = 'demo-host'\n";
+    let loader = files_loader(&[("base.toml", base), ("skip.toml", skip)]);
+    let at = |name: &str| Some(ConfigOrigin::virtual_path(name));
+
+    // The merged rule keeps the values of the base rule, so it still
+    // reports, also without the required rule nearby.
+    let config = loader.load_toml_at(skip, at("skip.toml")).unwrap();
+    assert_eq!(
+        warnings_of(&config),
+        [(
+            ConfigWarningKind::IgnoredSkipReport,
+            "demo-token",
+            Some("skip.toml".to_owned())
+        )]
+    );
+    assert_eq!(
+        config.warnings()[0].to_string(),
+        "demo-token: |skipReport| is ignored, because 'demo-token' overrides a rule of a base \
+         config; to change it, list 'demo-token' in [extend] disabledRules and define the rule \
+         again in full"
+    );
+    assert_eq!(
+        sorted_reported_rules(&config, "a.txt", "demo_abcd1234\n"),
+        ["demo-token"]
+    );
+    let config = loader.load_toml_at(required, at("required.toml")).unwrap();
+    assert_eq!(
+        warnings_of(&config),
+        [(
+            ConfigWarningKind::IgnoredRequired,
+            "demo-token",
+            Some("required.toml".to_owned())
+        )]
+    );
+    assert_eq!(
+        config.warnings()[0].to_string(),
+        "demo-token: [[rules.required]] is ignored, because 'demo-token' overrides a rule of a \
+         base config; to change it, list 'demo-token' in [extend] disabledRules and define the \
+         rule again in full"
+    );
+    assert!(
+        config
+            .rule("demo-token")
+            .unwrap()
+            .required_rules()
+            .is_empty()
+    );
+    assert_eq!(
+        sorted_reported_rules(&config, "a.txt", "demo_abcd1234\n"),
+        ["demo-token"]
+    );
+    // A file that extends `skip.toml` is checked against it, and the
+    // warning of `skip.toml` stays.
+    let config = loader
+        .load_toml("[extend]\npath = 'skip.toml'\n[[rules]]\nid = 'demo-token'\n")
+        .unwrap();
+    assert_eq!(
+        warnings_of(&config),
+        [(
+            ConfigWarningKind::IgnoredSkipReport,
+            "demo-token",
+            Some("skip.toml".to_owned())
+        )]
+    );
+
+    // An override whose list differs from the list of the base rule.
+    let composite = "[[rules]]\nid = 'p'\nregex = 'pair'\n\
+                     [[rules.required]]\nid = 'a'\nwithinLines = 1\n\
+                     [[rules.required]]\nid = 'b'\n\
+                     [[rules]]\nid = 'a'\nregex = 'aa'\n[[rules]]\nid = 'b'\nregex = 'bb'\n\
+                     [[rules]]\nid = 'h'\nregex = 'help'\nskipReport = true\n\
+                     [[rules]]\nid = 'q'\nregex = 'qq'\n[[rules.required]]\nid = 'h'\n";
+    let loader = files_loader(&[("base.toml", composite)]);
+    let ab = "[[rules]]\nid = 'a'\n[[rules]]\nid = 'b'\n";
+    for list in [
+        "[[rules.required]]\nid = 'a'\nwithinLines = 2\n[[rules.required]]\nid = 'b'\n",
+        "[[rules.required]]\nid = 'b'\n",
+        "[[rules.required]]\nid = 'a'\nwithinLines = 1\n[[rules.required]]\nid = 'b'\n\
+         [[rules.required]]\nid = 'a'\nwithinColumns = 3\n",
+    ] {
+        let config = loader
+            .load_toml(&format!(
+                "[extend]\npath = 'base.toml'\n[[rules]]\nid = 'p'\n{list}{ab}"
+            ))
+            .unwrap_or_else(|error| panic!("{list}: {error}"));
+        assert_eq!(
+            warnings_of(&config),
+            [(ConfigWarningKind::IgnoredRequired, "p", None)],
+            "{list}"
+        );
+    }
+
+    // No warning when the override repeats the values of the base rule, in
+    // any order, or leaves them out.
+    for top in [
+        format!(
+            "[[rules]]\nid = 'p'\n[[rules.required]]\nid = 'b'\n\
+             [[rules.required]]\nid = 'a'\nwithinLines = 1\n{ab}"
+        ),
+        // `skipReport = true` on a helper that has it.
+        "[[rules]]\nid = 'h'\nskipReport = true\n".to_owned(),
+        // A helper without `skipReport`, and a rule without a list.
+        "[[rules]]\nid = 'h'\n[[rules]]\nid = 'q'\ntags = ['t']\n".to_owned(),
+    ] {
+        let config = loader
+            .load_toml(&format!("[extend]\npath = 'base.toml'\n{top}"))
+            .unwrap_or_else(|error| panic!("{top}: {error}"));
+        assert!(
+            config.warnings().is_empty(),
+            "{top}: {:?}",
+            config.warnings()
+        );
+    }
+    // The same for a built-in rule with a built-in helper.
+    let config = ConfigLoader::new()
+        .load_toml(
+            "[extend]\nuseDefault = true\n\
+             [[rules]]\nid = 'rustleaks.association.aikido-client-secret'\n\
+             [[rules.required]]\nid = 'rustleaks.association.helper.aikido-client-id'\n\
+             [[rules]]\nid = 'rustleaks.association.helper.aikido-client-id'\n",
+        )
+        .unwrap();
+    assert!(config.warnings().is_empty(), "{:?}", config.warnings());
+}
+
+#[test]
+fn warnings_follow_the_extend_levels_and_stay_after_rule_selection() {
+    let loader = files_loader(&[
+        (
+            "base.toml",
+            "[[rules]]\nid = 'demo-token'\nregex = 'demo_([a-z0-9]{8})'\n\
+             [[rules]]\nid = 'demo-host'\nregex = 'host=([a-z]+)'\n",
+        ),
+        (
+            "middle.toml",
+            "[extend]\npath = 'base.toml'\ndisabledRules = ['typo']\n\
+             [[rules]]\nid = 'demo-token'\nskipReport = true\n",
+        ),
+    ]);
+    let config = loader
+        .load_toml_at(
+            "[extend]\npath = 'middle.toml'\ndisabledRules = ['nope']\n\
+             [[rules]]\nid = 'demo-host'\nskipReport = true\n",
+            Some(ConfigOrigin::virtual_path("top.toml")),
+        )
+        .unwrap();
+    let top = Some("top.toml".to_owned());
+    let middle = Some("middle.toml".to_owned());
+    let expected = [
+        (ConfigWarningKind::UnknownDisabledRule, "nope", top.clone()),
+        (ConfigWarningKind::IgnoredSkipReport, "demo-host", top),
+        (
+            ConfigWarningKind::UnknownDisabledRule,
+            "typo",
+            middle.clone(),
+        ),
+        (ConfigWarningKind::IgnoredSkipReport, "demo-token", middle),
+    ];
+    assert_eq!(warnings_of(&config), expected);
+    let selected = config.select_rules(["demo-token"]).unwrap();
+    assert_eq!(selected.warnings(), config.warnings());
 }

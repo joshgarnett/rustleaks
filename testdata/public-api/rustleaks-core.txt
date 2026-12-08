@@ -90,6 +90,11 @@ pub fn rustleaks_core::config::ConfigOrigin::path(impl core::convert::Into<std::
 pub fn rustleaks_core::config::ConfigOrigin::virtual_path(impl core::convert::Into<alloc::string::String>) -> Self
 impl core::fmt::Display for rustleaks_core::config::ConfigOrigin
 pub fn rustleaks_core::config::ConfigOrigin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+#[non_exhaustive] pub enum rustleaks_core::config::ConfigWarningKind
+pub rustleaks_core::config::ConfigWarningKind::DisabledRuleWithoutBase
+pub rustleaks_core::config::ConfigWarningKind::IgnoredRequired
+pub rustleaks_core::config::ConfigWarningKind::IgnoredSkipReport
+pub rustleaks_core::config::ConfigWarningKind::UnknownDisabledRule
 pub enum rustleaks_core::config::RegexTarget
 pub rustleaks_core::config::RegexTarget::Line
 pub rustleaks_core::config::RegexTarget::Match
@@ -143,6 +148,7 @@ pub fn rustleaks_core::config::CompiledConfig::rules(&self) -> &alloc::collectio
 pub fn rustleaks_core::config::CompiledConfig::select_rules<'a>(&self, impl core::iter::traits::collect::IntoIterator<Item = &'a str>) -> core::result::Result<Self, rustleaks_core::config::RuleSelectionError>
 pub fn rustleaks_core::config::CompiledConfig::source_path_allowed(&self, &[u8], core::option::Option<&[u8]>) -> bool
 pub fn rustleaks_core::config::CompiledConfig::title(&self) -> &str
+pub fn rustleaks_core::config::CompiledConfig::warnings(&self) -> &[rustleaks_core::config::ConfigWarning]
 pub struct rustleaks_core::config::CompiledRule
 impl rustleaks_core::config::CompiledRule
 pub fn rustleaks_core::config::CompiledRule::allowlists(&self) -> &[rustleaks_core::config::CompiledAllowlist]
@@ -180,6 +186,13 @@ impl core::default::Default for rustleaks_core::config::ConfigLoader
 pub fn rustleaks_core::config::ConfigLoader::default() -> Self
 impl core::fmt::Debug for rustleaks_core::config::ConfigLoader
 pub fn rustleaks_core::config::ConfigLoader::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub struct rustleaks_core::config::ConfigWarning
+impl rustleaks_core::config::ConfigWarning
+pub fn rustleaks_core::config::ConfigWarning::kind(&self) -> rustleaks_core::config::ConfigWarningKind
+pub fn rustleaks_core::config::ConfigWarning::origin(&self) -> core::option::Option<&rustleaks_core::config::ConfigOrigin>
+pub fn rustleaks_core::config::ConfigWarning::rule_id(&self) -> &str
+impl core::fmt::Display for rustleaks_core::config::ConfigWarning
+pub fn rustleaks_core::config::ConfigWarning::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct rustleaks_core::config::FileSystemResolver
 impl rustleaks_core::config::FileSystemResolver
 pub fn rustleaks_core::config::FileSystemResolver::new() -> Self

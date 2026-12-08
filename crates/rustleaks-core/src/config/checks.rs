@@ -12,6 +12,7 @@ use crate::regex::GoRegex;
 use super::compiled::{CompiledAllowlist, CompiledRule};
 use super::loader::ConfigError;
 use super::raw::{AllowlistSpec, Condition, RawConfig, RequiredRuleSpec};
+use super::warning::ConfigWarning;
 
 /// The keys of each table, in their documented spelling. They are the keys
 /// that Gitleaks reads at commit b58d3f1, and the keys that Rustleaks
@@ -733,10 +734,14 @@ pub(super) struct MergeNotes {
     /// Rules that the check skips: the built-in rules, and the rules that a
     /// rule removed by `[extend] disabledRules` required.
     pub(super) exempt_skip_report: BTreeSet<String>,
-    /// For a rule that an overriding rule lists in `[[rules.required]]`, the
-    /// ID of that overriding rule. An override keeps the `[[rules.required]]`
-    /// of the base rule and ignores its own.
+    /// For a rule that an overriding rule lists in `[[rules.required]]` but
+    /// the merged rule does not require, the ID of the first such overriding
+    /// rule. An override keeps the `[[rules.required]]` of the base rule and
+    /// ignores its own.
     pub(super) ignored_required: BTreeMap<String, String>,
+    /// The settings that the merge ignores, in the order of
+    /// [`super::CompiledConfig::warnings`].
+    pub(super) warnings: Vec<ConfigWarning>,
 }
 
 /// Rejects a `skipReport` rule that no other rule of the final configuration

@@ -72,6 +72,15 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `[[rules.required]]`, the error says that this list is ignored. A library
   caller that scanned a fragment marked with `inherited_from_finding` got
   findings from such a rule; its configuration now fails to load.
+- The CLI logs a warning for each setting that `[extend]` ignores. A
+  `disabledRules` ID that names no rule of the base turns nothing off, and
+  so does any `disabledRules` ID in a file without a base. A rule with the
+  ID of a base rule keeps the `skipReport` and `[[rules.required]]` of the
+  base rule, so its own `skipReport = true` or other list has no effect.
+  The warning names the rule ID, the setting and the configuration file.
+  Findings and exit codes do not change. The library records the
+  warnings on the compiled configuration (`CompiledConfig::warnings`,
+  `ConfigWarning`). The Go, Python and Node.js packages do not report them.
 - The CLI logs a warning when the configuration has no rules and does not
   extend the built-in rules, for example a `.gitleaks.toml` with only an
   allowlist. Such a scan finds nothing. Set `useDefault = true` in

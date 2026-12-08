@@ -8,7 +8,9 @@ use crate::native::predicate::NativePredicate;
 use crate::native::{NativeEntropy, NativeKeyword, NativeRequired};
 use crate::regex::{GoRegex, NativeByteRegex};
 
-use super::{Condition, ConfigExtension, ConfigOrigin, RegexTarget, RequiredRuleSpec};
+use super::{
+    Condition, ConfigExtension, ConfigOrigin, ConfigWarning, RegexTarget, RequiredRuleSpec,
+};
 
 /// A validated, normalized allowlist. Pattern strings remain inspectable while
 /// executable matcher state is immutable and private.
@@ -315,6 +317,7 @@ pub struct CompiledConfig {
     pub(crate) min_version: String,
     pub(crate) requires_newer_version: bool,
     pub(crate) targeted_allowlists: Vec<(Vec<String>, CompiledAllowlist)>,
+    pub(crate) warnings: Vec<ConfigWarning>,
 }
 
 impl CompiledConfig {
@@ -475,6 +478,7 @@ impl CompiledConfig {
             allowlists: self.allowlists.clone(),
             extension: self.extension.clone(),
             targeted_allowlists,
+            warnings: self.warnings.clone(),
         })
     }
 
@@ -511,16 +515,13 @@ impl CompiledConfig {
         for id in &self.extension.disabled_rules {
             selected_bytes = checked_selection_size(selected_bytes, id.len())?;
         }
-        if let Some(origin) = &self.origin {
-            let length = match origin {
-                ConfigOrigin::Path(path) => path.as_os_str().as_encoded_bytes().len(),
-                ConfigOrigin::Virtual(value) => value.len(),
-                ConfigOrigin::EmbeddedDefault => 0,
-            };
-            selected_bytes = checked_selection_size(selected_bytes, length)?;
-        }
+        selected_bytes = checked_selection_size(selected_bytes, origin_size(self.origin.as_ref()))?;
         for allowlist in &self.allowlists {
             selected_bytes = add_allowlist_size(selected_bytes, allowlist)?;
+        }
+        for warning in &self.warnings {
+            selected_bytes = checked_selection_size(selected_bytes, warning.rule_id().len())?;
+            selected_bytes = checked_selection_size(selected_bytes, origin_size(warning.origin()))?;
         }
         for id in selected_ids {
             // A rule that `disabledRules` turned off but another rule still
@@ -596,6 +597,26 @@ impl CompiledConfig {
     #[must_use]
     pub fn requires_newer_version(&self) -> bool {
         self.requires_newer_version
+    }
+
+    /// Settings of this configuration, or of a configuration that it
+    /// extends, that have no effect because of how `[extend]` merges a base.
+    ///
+    /// The warnings follow the `[extend]` levels, from the top file down.
+    /// The loader logs nothing; the CLI logs each warning. See
+    /// [`ConfigWarning`].
+    #[must_use]
+    pub fn warnings(&self) -> &[ConfigWarning] {
+        &self.warnings
+    }
+}
+
+/// Bytes of the path that `origin` holds.
+fn origin_size(origin: Option<&ConfigOrigin>) -> usize {
+    match origin {
+        Some(ConfigOrigin::Path(path)) => path.as_os_str().as_encoded_bytes().len(),
+        Some(ConfigOrigin::Virtual(value)) => value.len(),
+        Some(ConfigOrigin::EmbeddedDefault) | None => 0,
     }
 }
 
