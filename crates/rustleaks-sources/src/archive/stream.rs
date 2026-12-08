@@ -1231,6 +1231,31 @@ impl Read for Prefixed<'_> {
     }
 }
 
+/// Counts the bytes read from a stream.
+pub(super) struct Counted<'a> {
+    inner: &'a mut dyn Read,
+    count: usize,
+}
+
+impl<'a> Counted<'a> {
+    pub(super) fn new(inner: &'a mut dyn Read) -> Self {
+        Self { inner, count: 0 }
+    }
+
+    /// The bytes read so far.
+    pub(super) const fn count(&self) -> usize {
+        self.count
+    }
+}
+
+impl Read for Counted<'_> {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        let count = self.inner.read(output)?;
+        self.count = self.count.saturating_add(count);
+        Ok(count)
+    }
+}
+
 /// Maps errors of a raw input, such as a file, to read failures.
 pub(super) struct ReadErrors<R>(pub(super) R);
 
