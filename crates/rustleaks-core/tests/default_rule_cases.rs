@@ -863,6 +863,40 @@ fn jwt_base64_reports_each_token_on_consecutive_lines() {
 }
 
 #[test]
+fn jwt_base64_match_takes_a_line_break_only_before_more_token_text() {
+    let token = format!("ZXlKaGJHY2lPaU{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 48));
+    let only_token = (exact(0, token.len()), exact(0, token.len()));
+    // The match of an unpadded token ends at its line break when no body
+    // byte that can continue it follows: at the end of the input, before
+    // blank lines and CR bytes, and before a line of `=` padding. A line
+    // that is only `Z`, `ZX` or `ZXl`, or `ZXlK` at the end of the input,
+    // could start another token, so it ends the match too and has no
+    // finding.
+    for after in [
+        "\n",
+        "\r\n",
+        "\r\n\r\n",
+        "\n\n",
+        "\n==\n",
+        "\r\n==\r\n",
+        "\nZ\n",
+        "\nZX\n",
+        "\nZXl\n",
+        "\nZXlK",
+        "\nZXlK\n",
+    ] {
+        let input = format!("{token}{after}");
+        assert_eq!(jwt_ranges(&input), only_token, "{after:?}");
+    }
+    // Blank lines before more body text do not end it.
+    let input = format!("{token}\n\nQ7m2Z9v4\n");
+    assert_eq!(
+        jwt_ranges(&input),
+        (exact(0, token.len()), exact(0, input.len() - 1))
+    );
+}
+
+#[test]
 fn azure_ad_client_secrets_next_to_each_other_each_have_a_finding() {
     const RULE: &str = "azure-ad-client-secret";
     let secret = |head: &str| format!("{head}8Q~{}", body("Q7m2Z9v4L1c8R5s0N6b3X-_.~", 34));

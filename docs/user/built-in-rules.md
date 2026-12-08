@@ -113,7 +113,8 @@ gets a finding at its own place:
   token without `=` padding still runs over the lines after it while they
   hold only Base64 or base64url characters, but it ends before a line that
   starts with `ZXlK`, as the next token does. In Gitleaks one match covers
-  all of the tokens.
+  all of the tokens. A token whose first line holds fewer than 40 body bytes
+  still runs on over the next lines, tokens included, as in Gitleaks.
 - `azure-ad-client-secret` reports each secret of a list separated by single
   spaces, commas or line breaks, and a secret after `;`.
 - `sidekiq-sensitive-url` reports a URL that is followed by a line break, a
