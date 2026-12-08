@@ -184,7 +184,9 @@ load](configuration.md#values-that-fail-to-load).
   criterion of the allowlist has such a pattern, the allowlist hid every
   finding that it was checked against. Make the pattern more specific, or
   delete it. To turn off a rule, list its ID in `[extend] disabledRules`,
-  or delete the rule from your own file.
+  or delete the rule from your own file. Such an allowlist with
+  `targetRules` in an `[extend]` base fails too, because Rustleaks applies
+  it, while Gitleaks drops it.
 - **Negative `withinLines` or `withinColumns`.** A `[[rules.required]]`
   entry with a negative distance keeps its rule from ever reporting. Use
   `0` for the same line or column, or leave the field out to allow any
@@ -244,6 +246,12 @@ reasons for a difference:
   match every field, so it can report findings that Gitleaks does not.
 - **Git folders.** `dir` skips `.git` folders by default, as Gitleaks does.
   `--scan-git-metadata` also scans their text metadata files.
+- **Targeted allowlists of a base.** Gitleaks applies a global allowlist
+  with `targetRules` only from the configuration that you load, and drops
+  one from a base that `[extend]` reads. Rustleaks applies it to the base
+  rules that it names and that remain, as the base does on its own, so it
+  can report fewer findings for such a configuration. See [Extending a
+  configuration](configuration.md#extending-a-configuration).
 - **Required rules.** When `--enable-rule` or `disabledRules` leaves out a
   rule that a remaining rule needs through `[[rules.required]]`, Rustleaks
   keeps the needed rule without reporting its findings, so the remaining

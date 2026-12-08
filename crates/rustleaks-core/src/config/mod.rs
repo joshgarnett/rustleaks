@@ -43,6 +43,7 @@ mod checks;
 mod compiled;
 mod loader;
 mod raw;
+mod warning;
 
 pub use compiled::{CompiledAllowlist, CompiledConfig, CompiledRule, RuleSelectionError};
 pub use loader::{
@@ -53,6 +54,7 @@ pub use raw::{
     AllowlistSpec, Condition, ConfigExtension, RawConfig, RawGlobalAllowlist, RegexTarget,
     RequiredRuleSpec, RuleSpec,
 };
+pub use warning::{ConfigWarning, ConfigWarningKind};
 
 /// The rules in `gitleaks.toml`. They started from the Gitleaks default
 /// configuration; see `NOTICE` for attribution.

@@ -392,6 +392,244 @@ fn minimum_version_warning_is_one_warn_line_on_standard_error() {
     }
 }
 
+/// A value for the `demo-token` rule of the `[extend]` tests.
+fn demo_value(skip: usize) -> String {
+    let body = "q7m2z9v4l1c8r5s0n6b3x"
+        .chars()
+        .cycle()
+        .skip(skip)
+        .take(24)
+        .collect::<String>();
+    format!("demo_{body}")
+}
+
+const DEMO_BASE: &str = "[[rules]]\nid = 'demo-token'\nregex = '''demo_[a-z0-9]{24}'''\n\
+                         keywords = ['demo_']\n\
+                         [[rules]]\nid = 'demo-host'\nregex = '''host=[a-z]+\\.example'''\n\
+                         keywords = ['host=']\n";
+
+/// Runs a `dir` scan of `target` with the configuration `config` and a JSON
+/// report on stdout. Returns the exit code, the (rule, file) of each
+/// finding, sorted, and the `warn` lines of stderr.
+fn scan_with_config(
+    fixture: &Fixture,
+    target: &str,
+    config: &str,
+) -> (Option<i32>, Vec<(String, String)>, Vec<String>) {
+    let result = output(
+        &fixture.0,
+        &[
+            "dir",
+            target,
+            "--no-banner",
+            "--redact",
+            "-c",
+            config,
+            "-r",
+            "-",
+            "-f",
+            "json",
+        ],
+    );
+    let mut findings = report_rows(&result)
+        .into_iter()
+        .map(|(rule, file, ..)| (rule, file))
+        .collect::<Vec<_>>();
+    findings.sort();
+    let warnings = String::from_utf8_lossy(&result.stderr)
+        .lines()
+        .filter(|line| line.starts_with("warn ") && !line.contains("leaks found"))
+        .map(str::to_owned)
+        .collect();
+    (result.status.code(), findings, warnings)
+}
+
+fn pair(rule: &str, file: &str) -> (String, String) {
+    (rule.to_owned(), file.to_owned())
+}
+
+#[test]
+fn settings_that_extend_ignores_are_logged_and_findings_stay_the_same() {
+    let fixture = Fixture::new();
+    let token = format!(
+        "ghp_{}",
+        "Q7m2Z9v4L1c8R5s0N6b3X"
+            .chars()
+            .cycle()
+            .take(36)
+            .collect::<String>()
+    );
+    fixture.write("src/app.txt", format!("{token}\n"));
+    fixture.write("scan/a.txt", format!("{}\n", demo_value(0)));
+    fixture.write("base.toml", DEMO_BASE);
+    fixture.write(
+        "unknown.toml",
+        "[extend]\nuseDefault = true\ndisabledRules = ['github-pats']\n",
+    );
+    fixture.write(
+        "skip.toml",
+        "[extend]\npath = 'base.toml'\n[[rules]]\nid = 'demo-token'\nskipReport = true\n",
+    );
+    fixture.write(
+        "required.toml",
+        "[extend]\npath = 'base.toml'\n[[rules]]\nid = 'demo-token'\n\
+         [[rules.required]]\nid = 'demo-host'\nwithinLines = 0\n[[rules]]\nid = 'demo-host'\n",
+    );
+
+    // Each scan reports what it reports without the ignored setting, exits
+    // with 1 and logs one warning that names the ID, the setting and the
+    // configuration file.
+    for (config, target, finding, warning) in [
+        (
+            "unknown.toml",
+            "src",
+            pair("github-pat", "src/app.txt"),
+            "warn [extend] disabledRules ID 'github-pats' names no rule of the base config, so \
+             it turns nothing off; config path=",
+        ),
+        (
+            "skip.toml",
+            "scan",
+            pair("demo-token", "scan/a.txt"),
+            "warn demo-token: |skipReport| is ignored, because 'demo-token' overrides a rule of \
+             a base config; to change it, list 'demo-token' in [extend] disabledRules and define \
+             the rule again in full; config path=",
+        ),
+        (
+            "required.toml",
+            "scan",
+            pair("demo-token", "scan/a.txt"),
+            "warn demo-token: [[rules.required]] is ignored, because 'demo-token' overrides a \
+             rule of a base config; to change it, list 'demo-token' in [extend] disabledRules \
+             and define the rule again in full; config path=",
+        ),
+    ] {
+        let (code, findings, warnings) = scan_with_config(&fixture, target, config);
+        assert_eq!(code, Some(1), "{config}");
+        assert_eq!(findings, [finding], "{config}");
+        assert_eq!(warnings.len(), 1, "{config}: {warnings:?}");
+        assert!(warnings[0].starts_with(warning), "{config}: {warnings:?}");
+        assert!(
+            warnings[0].ends_with(&format!("{}{config}", std::path::MAIN_SEPARATOR)),
+            "{config}: {warnings:?}"
+        );
+    }
+
+    // The settings that apply give no warning.
+    fixture.write(
+        "known.toml",
+        "[extend]\nuseDefault = true\ndisabledRules = ['github-pat']\n",
+    );
+    let (code, findings, warnings) = scan_with_config(&fixture, "src", "known.toml");
+    assert_eq!(code, Some(0));
+    assert!(findings.is_empty(), "{findings:?}");
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
+fn many_ignored_settings_log_100_warnings_and_rule_selection_still_works() {
+    let fixture = Fixture::new();
+    fixture.write("scan/a.txt", format!("{}\n", demo_value(0)));
+    fixture.write("base.toml", DEMO_BASE);
+    let ids = (0..120)
+        .map(|index| format!("'unknown-{index}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    fixture.write(
+        "many.toml",
+        format!("[extend]\npath = 'base.toml'\ndisabledRules = [{ids}]\n"),
+    );
+    let result = output(
+        &fixture.0,
+        &[
+            "dir",
+            "scan",
+            "--no-banner",
+            "--redact",
+            "-c",
+            "many.toml",
+            "--enable-rule",
+            "demo-token",
+            "-r",
+            "-",
+            "-f",
+            "json",
+        ],
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(1), "{stderr}");
+    let findings = report_rows(&result)
+        .into_iter()
+        .map(|(rule, file, ..)| (rule, file))
+        .collect::<Vec<_>>();
+    assert_eq!(findings, [pair("demo-token", "scan/a.txt")]);
+    let ignored = stderr
+        .lines()
+        .filter(|line| line.starts_with("warn [extend] disabledRules ID 'unknown-"))
+        .count();
+    assert_eq!(ignored, 100, "{stderr}");
+    assert_eq!(
+        stderr
+            .lines()
+            .filter(|line| *line == "warn 20 more config warnings are not shown")
+            .count(),
+        1,
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_target_rules_allowlist_of_a_base_hides_findings_through_extend() {
+    let fixture = Fixture::new();
+    fixture.write("scan/fixtures/a.txt", format!("{}\n", demo_value(0)));
+    fixture.write("scan/src/b.txt", format!("{}\n", demo_value(3)));
+    fixture.write(
+        "base.toml",
+        "[[rules]]\nid = 'demo-token'\nregex = '''demo_[a-z0-9]{24}'''\nkeywords = ['demo_']\n\
+         [[allowlists]]\ndescription = 'Test fixtures'\ntargetRules = ['demo-token']\n\
+         paths = ['''(^|/)fixtures/''']\n",
+    );
+    fixture.write("top.toml", "[extend]\npath = 'base.toml'\n");
+    fixture.write("deeper.toml", "[extend]\npath = 'top.toml'\n");
+    // The base on its own and through one or two levels of `[extend]`.
+    for config in ["base.toml", "top.toml", "deeper.toml"] {
+        let (code, findings, warnings) = scan_with_config(&fixture, "scan", config);
+        assert_eq!(code, Some(1), "{config}");
+        assert_eq!(findings, [pair("demo-token", "scan/src/b.txt")], "{config}");
+        assert!(warnings.is_empty(), "{config}: {warnings:?}");
+    }
+
+    // An extending file that turns the rule off and defines it again: the
+    // base allowlist does not apply to the new rule, and the CLI says so.
+    fixture.write(
+        "replaced.toml",
+        "[extend]\npath = 'base.toml'\ndisabledRules = ['demo-token']\n\
+         [[rules]]\nid = 'demo-token'\nregex = '''demo_[a-z0-9]{24}'''\nkeywords = ['demo_']\n",
+    );
+    let (code, findings, warnings) = scan_with_config(&fixture, "scan", "replaced.toml");
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        findings,
+        [
+            pair("demo-token", "scan/fixtures/a.txt"),
+            pair("demo-token", "scan/src/b.txt"),
+        ]
+    );
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with(
+            "warn [[allowlists]] target rule ID 'demo-token' of this extended config is turned \
+             off by [extend] disabledRules of a config that extends it, so the allowlist does \
+             not apply to it; config path="
+        ),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings[0].ends_with(&format!("{}base.toml", std::path::MAIN_SEPARATOR)),
+        "{warnings:?}"
+    );
+}
+
 #[test]
 fn source_local_config_and_enabled_rule_projection_are_applied_before_scan() {
     let fixture = Fixture::new();
