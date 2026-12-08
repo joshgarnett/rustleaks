@@ -22,7 +22,7 @@ use rustleaks_core::model::Fragment;
 use rustleaks_sources::{
     ArchiveLimits, ArchiveOptions, ArchiveSource, Cancellation, CancellationToken,
     DirectoryOptions, DirectorySource, FileOptions, LogicalPath, Source, SourceControl,
-    SourceError, SourceEvent, SourceIssueKind, SourceStage,
+    SourceError, SourceEvent, SourceIssueDisposition, SourceIssueKind, SourceStage,
 };
 use support::TempTree;
 
@@ -802,50 +802,249 @@ fn an_archive_that_starts_like_its_format_reports_later_damage() {
     }
 }
 
+/// What a source gives, in order. Consecutive fragments of one path are
+/// joined into one target, which keeps the start line of its first
+/// fragment.
+#[derive(PartialEq, Eq)]
+enum Seen {
+    Target {
+        path: Vec<u8>,
+        start_line: usize,
+        content: Vec<u8>,
+    },
+    Issue(SourceStage, SourceIssueKind, SourceIssueDisposition),
+}
+
+/// Shows the length and start of a target's content, which can be large.
+impl std::fmt::Debug for Seen {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Target {
+                path,
+                start_line,
+                content,
+            } => formatter
+                .debug_struct("Target")
+                .field("path", &String::from_utf8_lossy(path))
+                .field("start_line", start_line)
+                .field("bytes", &content.len())
+                .field(
+                    "start",
+                    &String::from_utf8_lossy(&content[..content.len().min(64)]),
+                )
+                .finish(),
+            Self::Issue(stage, kind, disposition) => formatter
+                .debug_tuple("Issue")
+                .field(stage)
+                .field(kind)
+                .field(disposition)
+                .finish(),
+        }
+    }
+}
+
+fn seen(source: &mut dyn Source) -> Result<Vec<Seen>, SourceError> {
+    let mut seen = Vec::new();
+    source.visit(&CancellationToken::new(), &mut |event| {
+        let issue = match event {
+            SourceEvent::Fragment { fragment, issue } => {
+                let path = fragment.file_path().as_bytes();
+                match seen.last_mut() {
+                    Some(Seen::Target {
+                        path: last,
+                        content,
+                        ..
+                    }) if last == path => {
+                        content.extend_from_slice(fragment.content().as_bytes());
+                    }
+                    _ => seen.push(Seen::Target {
+                        path: path.to_vec(),
+                        start_line: fragment.start_line(),
+                        content: fragment.content().as_bytes().to_vec(),
+                    }),
+                }
+                issue
+            }
+            SourceEvent::Issue(issue) => Some(issue),
+            _ => unreachable!("future source event"),
+        };
+        if let Some(issue) = issue {
+            seen.push(Seen::Issue(
+                issue.stage(),
+                issue.kind(),
+                issue.disposition(),
+            ));
+        }
+        Ok(SourceControl::Continue)
+    })?;
+    Ok(seen)
+}
+
+/// The issue that skips the members of an archive at the depth limit.
+const DEPTH_LIMIT: Seen = Seen::Issue(
+    SourceStage::Limit,
+    SourceIssueKind::Limit,
+    SourceIssueDisposition::Excluded,
+);
+
 #[test]
-fn a_zip_or_rar_after_a_program_is_skipped_at_the_depth_limit() {
-    // Text longer than the first bytes that are checked, in place of the
-    // program that extracts the archive.
-    let program = b"a program that extracts the archive\n".repeat(20);
+fn a_zip_or_rar_after_a_program_is_a_plain_file_at_the_depth_limit() {
+    // Text in place of the program that extracts the archive. The RAR
+    // signature after the short one is in the first bytes that are checked,
+    // and after the long one it is not.
+    let short = b"#!/bin/sh\n".to_vec();
+    let long = b"a program that extracts the archive\n".repeat(20);
     let rar = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../testdata/fixtures/archives/rar-test-files-16b785c/testfile.rar5.rar");
-    let options =
-        ArchiveOptions::new(ArchiveLimits::new(1, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits"))
-            .emit_limit_issues(true);
-    for (name, archive) in [("x.zip", fixture("files.zip")), ("x.rar", rar)] {
-        let bytes = [program.clone(), fs::read(archive).expect(name)].concat();
-        // Below the depth limit, the members and the ZIP prefix are scanned.
-        let mut source = ArchiveSource::with_options(
-            Cursor::new(bytes.clone()),
-            name,
-            FileOptions::default(),
-            options.clone(),
-        );
-        let (fragments, issues) = collect(&mut source).expect(name);
-        assert!(issues.is_empty(), "{name}: {issues:?}");
-        assert!(!fragments.is_empty(), "{name}");
-        let member = format!("{name}!");
-        for (index, (content, path)) in contents(&fragments).into_iter().enumerate() {
-            if name == "x.zip" && index == 0 {
-                assert_eq!(path, name.as_bytes());
-                assert_eq!(content, program);
-            } else {
-                assert!(path.starts_with(member.as_bytes()), "{name}");
+    let limits = |depth| ArchiveLimits::new(depth, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits");
+    let options = ArchiveOptions::new(limits(1)).emit_limit_issues(true);
+    for program in [short, long] {
+        for (name, archive) in [("x.zip", fixture("files.zip")), ("x.rar", rar.clone())] {
+            let bytes = [program.clone(), fs::read(archive).expect(name)].concat();
+            let case = format!("{name} after {} bytes", program.len());
+            // Below the depth limit, the members and the ZIP prefix are
+            // scanned.
+            let mut source = ArchiveSource::with_options(
+                Cursor::new(bytes.clone()),
+                name,
+                FileOptions::default(),
+                options.clone(),
+            );
+            let (fragments, issues) = collect(&mut source).expect(&case);
+            assert!(issues.is_empty(), "{case}: {issues:?}");
+            assert!(!fragments.is_empty(), "{case}");
+            let member = format!("{name}!");
+            for (index, (content, path)) in contents(&fragments).into_iter().enumerate() {
+                if name == "x.zip" && index == 0 {
+                    assert_eq!(path, name.as_bytes());
+                    assert_eq!(content, program);
+                } else {
+                    assert!(path.starts_with(member.as_bytes()), "{case}");
+                }
+            }
+
+            // With a depth limit of 0, the file is a plain file.
+            let mut source = ArchiveSource::with_options(
+                Cursor::new(bytes.clone()),
+                name,
+                FileOptions::default(),
+                ArchiveOptions::new(limits(0)).emit_limit_issues(true),
+            );
+            let whole = |path: String| Seen::Target {
+                path: path.into_bytes(),
+                start_line: 1,
+                content: bytes.clone(),
+            };
+            assert_eq!(
+                seen(&mut source).expect(&case),
+                [whole(name.to_owned())],
+                "{case}"
+            );
+
+            // At the depth limit, it is a plain file too. Then its members
+            // are skipped with the issue.
+            let outer = tar(&[(name, &bytes)]);
+            for emit_limit_issues in [true, false] {
+                let mut source = ArchiveSource::with_options(
+                    Cursor::new(outer.clone()),
+                    "outer.tar",
+                    FileOptions::default(),
+                    options.clone().emit_limit_issues(emit_limit_issues),
+                );
+                let mut expected = vec![whole(format!("outer.tar!{name}"))];
+                if emit_limit_issues {
+                    expected.push(DEPTH_LIMIT);
+                }
+                assert_eq!(seen(&mut source).expect(&case), expected, "{case}");
             }
         }
-
-        // At the depth limit, it is skipped like any other archive.
-        let outer = tar(&[(name, &bytes)]);
-        let mut source = ArchiveSource::with_options(
-            Cursor::new(outer),
-            "outer.tar",
-            FileOptions::default(),
-            options.clone(),
-        );
-        let (fragments, issues) = collect(&mut source).expect(name);
-        assert!(fragments.is_empty(), "{name}");
-        assert_eq!(issues, [SourceIssueKind::Limit], "{name}");
     }
+}
+
+#[test]
+fn a_prefixed_zip_inside_an_archive_at_the_depth_limit_is_a_plain_file() {
+    let script = b"#!/bin/sh\nexec unzip \"$0\"\n";
+    let stored = b"stored member text\n";
+    let options =
+        ArchiveOptions::new(ArchiveLimits::new(1, 20, 8 << 20, 32 << 20, 8 << 20).expect("limits"))
+            .emit_limit_issues(true);
+    // A small ZIP is copied to memory, and one over 1 MiB to a temporary
+    // file, before it is opened.
+    for filler in [0, 1 << 20] {
+        let body = stored.repeat(1 + filler / stored.len());
+        for (zip64, absolute_offsets) in
+            [(false, false), (false, true), (true, false), (true, true)]
+        {
+            let case = format!(
+                "ZIP64={zip64}, absolute={absolute_offsets}, bytes={}",
+                body.len()
+            );
+            let zip = archive_seeds::prefixed_zip(
+                &[(b"leaf.txt", &body, false)],
+                script,
+                zip64,
+                absolute_offsets,
+            );
+            for (outer, name) in [
+                (
+                    archive_seeds::stored_zip(&[(b"prefixed.zip", &zip, false)]),
+                    "outer.zip",
+                ),
+                (tar(&[("prefixed.zip", &zip)]), "outer.tar"),
+            ] {
+                let mut source = ArchiveSource::with_options(
+                    Cursor::new(outer),
+                    name,
+                    FileOptions::default(),
+                    options.clone(),
+                );
+                // The script, the headers and the stored member bytes, under
+                // the ZIP's own path from its first byte.
+                let expected = [
+                    Seen::Target {
+                        path: format!("{name}!prefixed.zip").into_bytes(),
+                        start_line: 1,
+                        content: zip.clone(),
+                    },
+                    DEPTH_LIMIT,
+                ];
+                assert_eq!(
+                    seen(&mut source).expect(&case),
+                    expected,
+                    "{case} in {name}"
+                );
+            }
+        }
+    }
+
+    // The binary check skips a Windows program in front of the ZIP.
+    let mut program = [0; 512];
+    program[..2].copy_from_slice(b"MZ");
+    let zip = archive_seeds::prefixed_zip(&[(b"leaf.txt", stored, false)], &program, true, false);
+    let mut source = ArchiveSource::with_options(
+        Cursor::new(tar(&[("program.zip", &zip)])),
+        "outer.tar",
+        FileOptions::default(),
+        options.clone(),
+    );
+    assert_eq!(seen(&mut source).expect("program"), [DEPTH_LIMIT]);
+
+    // A stop on the plain file ends the scan before the issue.
+    let zip = archive_seeds::prefixed_zip(&[(b"leaf.txt", stored, false)], script, true, false);
+    let mut events = 0;
+    let result = ArchiveSource::with_options(
+        Cursor::new(tar(&[("prefixed.zip", &zip)])),
+        "outer.tar",
+        FileOptions::default(),
+        options,
+    )
+    .visit(&CancellationToken::new(), &mut |event| {
+        events += 1;
+        assert!(matches!(event, SourceEvent::Fragment { issue: None, .. }));
+        Ok(SourceControl::Stop)
+    });
+    assert_eq!(result, Ok(SourceControl::Stop));
+    assert_eq!(events, 1);
 }
 
 /// One TAR entry: a USTAR header with the first 100 bytes of `name`,

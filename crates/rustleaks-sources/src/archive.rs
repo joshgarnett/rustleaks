@@ -23,9 +23,9 @@ mod stream;
 
 use spool::{MEMORY_SPOOL_BYTES, Spool, SpoolError, SpoolGuard, file_reader};
 use stream::{
-    Body, BrotliReader, Budget, DecodeErrors, Failure, FillInput, GzipReader, Inflater, LzipReader,
-    MemberReader, Metered, Prefixed, ReadErrors, ReadSeek, Replay, Walker, ZipCheck, ZstdBuffers,
-    ZstdReader,
+    Body, BrotliReader, Budget, Counted, DecodeErrors, Failure, FillInput, GzipReader, Inflater,
+    LzipReader, MemberReader, Metered, Prefixed, ReadErrors, ReadSeek, Replay, Walker, ZipCheck,
+    ZstdBuffers, ZstdReader,
 };
 
 const KIB: usize = 1024;
@@ -663,8 +663,66 @@ impl<'a> ArchiveState<'a> {
                 self.archive(format, input, logical, depth, cancellation, emit)
             }
             // The ZIP and RAR readers check the depth limit once they find
-            // the signature.
+            // the archive; see [`ArchiveState::plain_at_depth_limit`].
             Reading::Search(format) => self.open(format, input, logical, depth, cancellation, emit),
+        }
+    }
+
+    /// Reads a ZIP or RAR found by a search at the depth limit. Its bytes
+    /// are scanned as a plain file, as with a depth limit of zero, where the
+    /// file is not searched. Then its members are skipped.
+    fn plain_at_depth_limit(
+        &mut self,
+        input: Input<'_>,
+        logical: &LogicalPath,
+        cancellation: &dyn Cancellation,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        let control = match self.file_options.complete_target_bytes() {
+            Some(maximum) => {
+                self.complete_plain_at_depth_limit(maximum, input, logical, cancellation, emit)?
+            }
+            None => self.not_archive(input, logical, cancellation, emit)?,
+        };
+        if control == SourceControl::Stop {
+            return Ok(SourceControl::Stop);
+        }
+        self.skip_at_depth_limit(emit)
+    }
+
+    /// Reads a ZIP or RAR at the depth limit as one complete target. A file
+    /// over the complete target limit is skipped without a failure, so the
+    /// depth limit stays an exclusion and the scan goes on.
+    fn complete_plain_at_depth_limit(
+        &mut self,
+        maximum: usize,
+        input: Input<'_>,
+        logical: &LogicalPath,
+        cancellation: &dyn Cancellation,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        let mut file;
+        let reader: &mut dyn Read = match input {
+            Input::Memory(bytes) if bytes.len() > maximum => return Ok(SourceControl::Continue),
+            Input::Memory(_) => return self.not_archive(input, logical, cancellation, emit),
+            Input::File(handle) => match file_reader(handle) {
+                Ok(reader) => {
+                    file = reader;
+                    &mut file
+                }
+                Err(failure) => return self.emit_failure(failure, emit),
+            },
+            Input::Stream(reader) | Input::Chunked(reader) => reader,
+        };
+        let mut counted = Counted::new(reader);
+        match self.not_archive(Input::Stream(&mut counted), logical, cancellation, emit) {
+            // A complete target publishes nothing before its last byte, so a
+            // target that failed after more bytes than the limit published
+            // nothing.
+            Err(SourceError::Terminal { .. }) if counted.count() > maximum => {
+                Ok(SourceControl::Continue)
+            }
+            result => result,
         }
     }
 
@@ -1256,7 +1314,9 @@ impl<'a> ArchiveState<'a> {
         }
         // A RAR found by a search; see [`Reading::Search`].
         if depth >= self.options.limits.depth {
-            return self.skip_at_depth_limit(emit);
+            let mut prefixed = Prefixed::new(start.bytes(), reader);
+            let input = Input::Stream(&mut prefixed);
+            return self.plain_at_depth_limit(input, logical, cancellation, emit);
         }
         let remaining_entries = self
             .options
@@ -1349,8 +1409,14 @@ impl<'a> ArchiveState<'a> {
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
         let mut buffer = vec![0_u8; rawzip::RECOMMENDED_BUFFER_SIZE];
+        // Only a ZIP found by a search gets here at the depth limit; see
+        // [`Reading::Search`].
+        let at_limit = depth >= self.options.limits.depth;
         match input {
             Input::Memory(bytes) => match rawzip::ZipArchive::from_slice(bytes) {
+                Ok(_) if at_limit => {
+                    self.plain_at_depth_limit(Input::Memory(bytes), logical, cancellation, emit)
+                }
                 Ok(archive) => self.extract_zip(
                     &archive.into_reader_archive(),
                     &mut buffer,
@@ -1372,6 +1438,10 @@ impl<'a> ArchiveState<'a> {
                     Err(error) => return self.emit_failure(Failure::Read(error.to_string()), emit),
                 };
                 let error = match opened {
+                    Ok(_) if at_limit => {
+                        let input = Input::File(file);
+                        return self.plain_at_depth_limit(input, logical, cancellation, emit);
+                    }
                     Ok(archive) => {
                         return self.extract_zip(
                             &archive,
@@ -1409,10 +1479,6 @@ impl<'a> ArchiveState<'a> {
         cancellation: &dyn Cancellation,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
-        // A ZIP found by a search; see [`Reading::Search`].
-        if depth >= self.options.limits.depth {
-            return self.skip_at_depth_limit(emit);
-        }
         let prefix = if self.complete() && self.options.leaf_excluded(logical) {
             ZipPrefix::Length(0)
         } else {
@@ -2276,8 +2342,11 @@ enum Reading {
     Plain,
     /// In the format, which its first bytes start like.
     Format(Format),
-    /// As a ZIP or RAR whose first bytes hold no signature. It is opened to
-    /// find one, also at the depth limit, and is a plain file without one.
+    /// As a ZIP or RAR whose first bytes do not start with a signature. It
+    /// is opened to find one, also at the depth limit, and is a plain file
+    /// without one.
+    /// At the depth limit, one that opens is also a plain file, and its
+    /// members are skipped with the depth limit issue.
     Search(Format),
 }
 
@@ -2295,18 +2364,17 @@ enum Start {
 /// a format's signature starts like the format, so it is a damaged archive.
 ///
 /// A ZIP can start with other data, such as a program that extracts it, and
-/// a RAR can start with up to 1 MiB of such a program. Without a signature
-/// in `head`, either one is [`Start::Unknown`].
+/// a RAR can start with up to 1 MiB of such a program. When `head` does not
+/// start with a signature, either one is [`Start::Unknown`], unless `head`
+/// is a whole input that holds no RAR signature.
 fn starts(format: Format, head: &[u8], whole: bool) -> Start {
     let known = |yes: bool| if yes { Start::Yes } else { Start::No };
     match format {
         Format::Tar => known(tar_starts(head)),
         Format::SevenZip => known(magic_starts(head, whole, SEVEN_SIGNATURE)),
         Format::Zip if zip_starts(head, whole) => Start::Yes,
-        Format::Rar if rar::has_signature(head) || magic_starts(head, whole, rar::SIGNATURE) => {
-            Start::Yes
-        }
-        Format::Rar if whole => Start::No,
+        Format::Rar if magic_starts(head, whole, rar::SIGNATURE) => Start::Yes,
+        Format::Rar if whole && !rar::has_signature(head) => Start::No,
         Format::Zip | Format::Rar => Start::Unknown,
         Format::CompressedTar(codec) | Format::Stream(codec) => {
             known(codec_starts(codec, head, whole))

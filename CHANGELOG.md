@@ -330,11 +330,13 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   to 0.11.3 and `compcol` to 0.8.1. The RAR2 code that Rustleaks compiles
   from `compcol` is unchanged. Findings can change for two kinds of
   archive. A file named as a ZIP archive, in the zip64 format, with other
-  data in front of it, such as a script, now opens, so its members are
-  scanned. A Brotli stream with more than 2^24 commands that write nothing
-  now decodes instead of failing. An XZ or 7z
-  stream with an LZMA2 chunk that may not follow the one before it still
-  fails, but the message of its issue can differ. The audits are in
+  data in front of it, such as a script, now opens. Below the archive depth
+  limit, its members are scanned, and the data in front of them is scanned
+  as plain content, as the next entry says. At the depth limit, the whole
+  file is still scanned as a plain file. A Brotli stream with more than
+  2^24 commands that write nothing now decodes instead of failing. An XZ
+  or 7z stream with an LZMA2 chunk that may not follow the one before it
+  still fails, but the message of its issue can differ. The audits are in
   `docs/dependency-audits/maintenance-2026-12-07.md`.
 - With archives enabled, ZIP scans also scan data before the first member
   header as plain content, including prefixes of ZIP64 files. This can add
@@ -342,7 +344,15 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   beginning of the ZIP input. Ordinary file limits and binary checks apply.
   The prefix is scanned only when its boundary can be established within
   the archive entry limit. A failure while finding that boundary gives an
-  archive issue, even if a later read succeeds. See
+  archive issue, even if a later read succeeds. At the archive depth limit,
+  a ZIP or RAR file with other data before its signature is now scanned
+  whole as a plain file, as with `--max-archive-depth 0`, and then gives
+  the `skipping archive: exceeds maximum archive depth` warning for its
+  members. This finds secrets in the data in front, and in members stored
+  without compression. Version 0.3.1 skipped such a file at the limit,
+  unless it was a zip64 file that did not open. In a complete scan, such a
+  file larger than `target_bytes` is skipped with only the warning, so the
+  scan stays complete. See
   [Archives](docs/user/configuration.md#archives).
 
 ### Default rule changes

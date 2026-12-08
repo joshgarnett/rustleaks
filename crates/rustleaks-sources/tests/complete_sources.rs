@@ -1100,19 +1100,22 @@ mod zip_prefix_targets {
     use super::*;
     use rustleaks_sources::{ArchiveLimits, ArchiveOptions, ArchiveSource};
 
+    /// A synthetic GitHub token whose 36 body characters start `skip`
+    /// characters into a repeated pattern.
+    fn github_token(skip: usize) -> String {
+        let body = "Q7m2Z9v4L1c8R5s0N6b3X"
+            .chars()
+            .cycle()
+            .skip(skip)
+            .take(36)
+            .collect::<String>();
+        format!("ghp_{body}")
+    }
+
     #[test]
     fn zip64_prefix_and_member_findings_keep_exact_paths_lines_and_spans() {
-        let secret = |skip| {
-            let body = "Q7m2Z9v4L1c8R5s0N6b3X"
-                .chars()
-                .cycle()
-                .skip(skip)
-                .take(36)
-                .collect::<String>();
-            format!("ghp_{body}")
-        };
-        let prefix_secret = secret(0);
-        let member_secret = secret(5);
+        let prefix_secret = github_token(0);
+        let member_secret = github_token(5);
         let prefix = format!("header\n  {prefix_secret}\n");
         let member = format!("member\n{member_secret}\n");
         let zip = archive_seeds::prefixed_zip(
@@ -1326,6 +1329,191 @@ mod zip_prefix_targets {
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].file().as_bytes(), b"invalid.zip!leaf.txt");
         assert_eq!(findings[0].secret().as_bytes(), b"M002");
+    }
+
+    #[test]
+    fn zip64_after_a_script_at_the_depth_limit_is_one_plain_target() {
+        let prefix_secret = github_token(0);
+        let member_secret = github_token(5);
+        let prefix = format!("header\n  {prefix_secret}\n");
+        let member = format!("member\n{member_secret}\n");
+        let zip = archive_seeds::prefixed_zip(
+            &[(b"leaf.txt", member.as_bytes(), false)],
+            prefix.as_bytes(),
+            true,
+            false,
+        );
+        // The stored member follows its 30-byte local header and its name,
+        // which hold no line feed here, so its secret starts line 4.
+        let member_start = prefix.len() + 30 + b"leaf.txt".len();
+        assert!(!zip[prefix.len()..member_start].contains(&b'\n'));
+        let secret_start = member_start + b"member\n".len();
+        let outer = archive_seeds::stored_zip(&[(b"prefixed.zip", &zip, false)]);
+        let engine = Engine::builder(ConfigLoader::new().load_default().unwrap())
+            .build()
+            .unwrap();
+        let options = |file_options, excluded: &[&str]| {
+            ArchiveSource::with_options(
+                Cursor::new(outer.clone()),
+                "outer.zip",
+                file_options,
+                ArchiveOptions::new(ArchiveLimits::new(1, 10, 4096, 4096, 4096).unwrap())
+                    .emit_limit_issues(true)
+                    .exclude_paths(excluded.iter().map(|path| ByteText::from(*path)).collect()),
+            )
+        };
+        let depth_limit = |outcome: &SourceOutcome| {
+            assert_eq!(outcome.issues().len(), 1);
+            let issue = &outcome.issues()[0];
+            assert_eq!(
+                (issue.stage(), issue.kind(), issue.disposition()),
+                (
+                    SourceStage::Limit,
+                    SourceIssueKind::Limit,
+                    SourceIssueDisposition::Excluded
+                )
+            );
+            assert_eq!(
+                issue.message(),
+                "skipping archive: exceeds maximum archive depth"
+            );
+        };
+        for file_options in [FileOptions::default(), FileOptions::complete(4096).unwrap()] {
+            let outcome = run(
+                &mut options(file_options, &[]),
+                &engine,
+                ScanOptions::default(),
+            );
+            assert_eq!(outcome.termination(), &SourceTermination::Completed);
+            depth_limit(&outcome);
+            assert_eq!(outcome.findings().len(), 2);
+            // The whole ZIP is one plain file, so byte spans, lines and
+            // columns count from its first byte. docs/user/reports.md
+            // defines columns after line 1 as one higher than their
+            // positions.
+            for (expected_secret, span, line, column) in [
+                (&prefix_secret, 9..49, 2, 4),
+                (&member_secret, secret_start..secret_start + 40, 4, 2),
+            ] {
+                let finding = outcome
+                    .findings()
+                    .iter()
+                    .find(|finding| finding.secret().as_bytes() == expected_secret.as_bytes())
+                    .expect("script or stored member finding");
+                assert_eq!(finding.file().as_bytes(), b"outer.zip!prefixed.zip");
+                assert_eq!(finding.rule_id().as_bytes(), b"github-pat");
+                assert_eq!(finding.match_text().as_bytes(), expected_secret.as_bytes());
+                assert_eq!(finding.secret_range().exact().unwrap().as_range(), span);
+                assert_eq!(finding.match_range().exact().unwrap().as_range(), span);
+                assert_eq!(finding.location().start_line(), line);
+                assert_eq!(finding.location().end_line(), line);
+                assert_eq!(finding.location().start_column(), column);
+                assert_eq!(finding.location().end_column(), column + 39);
+            }
+        }
+
+        // An exact exclusion of the ZIP's path applies to the plain file,
+        // and the members are still skipped by the depth limit.
+        let complete = FileOptions::complete(4096).unwrap();
+        let outcome = run(
+            &mut options(complete, &["outer.zip!prefixed.zip"]),
+            &engine,
+            ScanOptions::default(),
+        );
+        assert_eq!(outcome.termination(), &SourceTermination::Completed);
+        depth_limit(&outcome);
+        assert!(outcome.findings().is_empty());
+
+        // A file over the complete target limit is skipped with the depth
+        // issue, and the scan stays complete.
+        let complete = FileOptions::complete(zip.len() - 1).unwrap();
+        let outcome = run(&mut options(complete, &[]), &engine, ScanOptions::default());
+        assert_eq!(outcome.termination(), &SourceTermination::Completed);
+        depth_limit(&outcome);
+        assert!(outcome.findings().is_empty());
+    }
+
+    #[test]
+    fn a_prefixed_archive_over_the_target_limit_at_the_depth_limit_does_not_stop_the_scan() {
+        let script = [b"#!/bin/sh\n".as_slice(), b"token=", b"P001\n"].concat();
+        let leaf = [b"token=".as_slice(), b"M002\n"].concat();
+        let text = [b"token=".as_slice(), b"T003\n"].concat();
+        let large = [leaf.clone(), b"filler line\n".repeat(90_000)].concat();
+        let plain = archive_seeds::stored_zip(&[(b"leaf.txt", &leaf, false)]);
+        // A small ZIP is copied to memory, a ZIP over 1 MiB to a temporary
+        // file, and a RAR is read as a stream.
+        for (name, prefixed) in [
+            (
+                "prefixed.zip",
+                archive_seeds::prefixed_zip(&[(b"leaf.txt", &leaf, false)], &script, false, false),
+            ),
+            (
+                "large.zip",
+                archive_seeds::prefixed_zip(&[(b"leaf.txt", &large, false)], &script, true, false),
+            ),
+            (
+                "prefixed.rar",
+                [
+                    script.clone(),
+                    archive_seeds::stored_rar(&[("leaf.txt", &leaf)]),
+                ]
+                .concat(),
+            ),
+        ] {
+            let outer = archive_seeds::synthetic_tar(&[
+                (name, &prefixed),
+                ("notzip.zip", &text),
+                ("plainzip.zip", &plain),
+            ]);
+            // The archive is one byte over the limit, then exactly at it.
+            for (cap, scanned) in [(prefixed.len() - 1, false), (prefixed.len(), true)] {
+                let mut source = ArchiveSource::with_options(
+                    Cursor::new(outer.clone()),
+                    "outer.tar",
+                    FileOptions::complete(cap).unwrap(),
+                    ArchiveOptions::new(
+                        ArchiveLimits::new(1, 10, 4 << 20, 16 << 20, 4 << 20).unwrap(),
+                    )
+                    .emit_limit_issues(true),
+                );
+                let outcome = run(&mut source, &token_detector(), ScanOptions::default());
+                let case = format!("{name} with a limit of {cap} bytes");
+                assert_eq!(
+                    outcome.termination(),
+                    &SourceTermination::Completed,
+                    "{case}"
+                );
+                // The prefixed archive and `plainzip.zip` each skip their
+                // members at the depth limit.
+                assert_eq!(outcome.issues().len(), 2, "{case}");
+                for issue in outcome.issues() {
+                    assert_eq!(
+                        (issue.kind(), issue.disposition()),
+                        (SourceIssueKind::Limit, SourceIssueDisposition::Excluded),
+                        "{case}"
+                    );
+                }
+                let mut found = outcome
+                    .findings()
+                    .iter()
+                    .map(|finding| {
+                        format!(
+                            "{}|{}",
+                            finding.file().to_string_lossy(),
+                            finding.secret().to_string_lossy()
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                found.sort();
+                let mut expected = vec!["outer.tar!notzip.zip|T003".to_owned()];
+                if scanned {
+                    expected.push(format!("outer.tar!{name}|M002"));
+                    expected.push(format!("outer.tar!{name}|P001"));
+                    expected.sort();
+                }
+                assert_eq!(found, expected, "{case}");
+            }
+        }
     }
 }
 
