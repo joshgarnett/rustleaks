@@ -249,6 +249,13 @@ prefix uses ordinary file limits and the binary check. Its bytes do not
 count as ZIP expansion toward the member or total byte limits. For a ZIP
 inside another archive, the outer member still counts in full.
 
+At the depth limit, the members of a ZIP or RAR are not read. A ZIP or RAR
+with other data before its signature, such as a script, is read whole as a
+plain file instead, as with `--max-archive-depth 0`, and then gives the depth
+warning. It uses ordinary file limits and the binary check. In a complete
+scan, such a file larger than `target_bytes` is not read. It only gives the
+depth warning, which does not make the scan incomplete.
+
 Temporary files:
 
 - are created in the system temporary folder, which `TMPDIR` sets on Unix
