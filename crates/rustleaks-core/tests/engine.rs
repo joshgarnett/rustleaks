@@ -730,6 +730,89 @@ fn selection_keeps_a_required_rule_as_a_helper() {
 }
 
 #[test]
+fn findings_without_lines_keep_every_other_field_and_the_same_usage() {
+    let engine = build_engine(
+        r#"
+[[rules]]
+id = "primary"
+regex = '''PRIMARY-([0-9]{6})'''
+secretGroup = 1
+  [[rules.required]]
+  id = "auxiliary"
+
+[[rules]]
+id = "auxiliary"
+regex = '''AUXILIARY-([0-9]{6})'''
+secretGroup = 1
+skipReport = true
+
+[[rules]]
+id = "single"
+regex = '''SINGLE-([0-9]{6})'''
+secretGroup = 1
+"#,
+    );
+    // A long line takes the shared line path; a short one is copied.
+    let long_line = format!(
+        "{} PRIMARY-123456 AUXILIARY-654321 SINGLE-111111\nshort SINGLE-222222\n",
+        "x".repeat(8_192)
+    );
+    let fragment = Fragment::builder(long_line.into_bytes())
+        .file_path("bundle.js")
+        .build();
+    for redact in [0, 100] {
+        let with = engine.scan_fragment_controlled(
+            &fragment,
+            &ScanOptions::builder().redaction_percent(redact).build(),
+            &ScanControl::unlimited(),
+        );
+        let without = engine.scan_fragment_controlled(
+            &fragment,
+            &ScanOptions::builder()
+                .redaction_percent(redact)
+                .keep_lines(false)
+                .build(),
+            &ScanControl::unlimited(),
+        );
+        assert!(with.is_complete() && without.is_complete());
+        assert_eq!(with.usage(), without.usage(), "redact {redact}");
+        assert_eq!(with.findings().len(), 3, "redact {redact}");
+        assert_eq!(with.findings().len(), without.findings().len());
+        for (kept, dropped) in with.findings().iter().zip(without.findings()) {
+            assert!(!kept.line().is_empty());
+            assert!(dropped.line().is_empty());
+            assert_eq!(kept.rule_id(), dropped.rule_id());
+            assert_eq!(kept.location(), dropped.location());
+            assert_eq!(kept.match_range(), dropped.match_range());
+            assert_eq!(kept.secret_range(), dropped.secret_range());
+            assert_eq!(kept.match_text(), dropped.match_text());
+            assert_eq!(kept.secret(), dropped.secret());
+            assert_eq!(kept.file(), dropped.file());
+            assert_eq!(kept.tags(), dropped.tags());
+            assert_eq!(kept.entropy().to_bits(), dropped.entropy().to_bits());
+            assert_eq!(
+                kept.required_findings().len(),
+                dropped.required_findings().len()
+            );
+            for (kept, dropped) in kept
+                .required_findings()
+                .iter()
+                .zip(dropped.required_findings())
+            {
+                assert!(!kept.line().is_empty());
+                assert!(dropped.line().is_empty());
+                assert_eq!(kept.rule_id(), dropped.rule_id());
+                assert_eq!(kept.location(), dropped.location());
+                assert_eq!(kept.match_text(), dropped.match_text());
+                assert_eq!(kept.secret(), dropped.secret());
+            }
+        }
+        assert_eq!(without.findings()[0].required_findings().len(), 1);
+    }
+    assert!(ScanOptions::default().keep_lines());
+}
+
+#[test]
 fn generic_suppression_precedes_partial_redaction() {
     let engine = build_engine(
         r#"

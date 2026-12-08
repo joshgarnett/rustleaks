@@ -1370,6 +1370,25 @@ impl Finding {
         self.fragment = None;
         self
     }
+
+    /// Empties the line of this finding and of its required findings, as
+    /// [`ScanOptions::keep_lines`] asks.
+    pub(crate) fn without_lines(mut self) -> Self {
+        self.line = ByteText::default();
+        if self
+            .required_findings
+            .as_slice()
+            .iter()
+            .any(|required| !required.line.is_empty())
+        {
+            let mut required = std::mem::take(&mut self.required_findings).into_vec();
+            for finding in &mut required {
+                finding.line = ByteText::default();
+            }
+            self.required_findings = RequiredList::Owned(required);
+        }
+        self
+    }
 }
 
 impl RequiredFinding {
@@ -1874,6 +1893,7 @@ pub struct ScanOptions {
     max_target_bytes: Option<usize>,
     redaction_percent: usize,
     honor_allow_markers: bool,
+    keep_lines: bool,
 }
 
 impl ScanOptions {
@@ -1925,6 +1945,16 @@ impl ScanOptions {
     pub const fn honor_allow_markers(self) -> bool {
         self.honor_allow_markers
     }
+
+    /// Returns whether findings keep their source lines.
+    ///
+    /// When this is `false`, [`Finding::line`] and the line of each required
+    /// finding are empty. Detection, allowlists, allow markers and budgets
+    /// still use the lines, so findings and budget use do not change.
+    #[must_use]
+    pub const fn keep_lines(self) -> bool {
+        self.keep_lines
+    }
 }
 
 impl Default for ScanOptions {
@@ -1936,6 +1966,7 @@ impl Default for ScanOptions {
             max_target_bytes: None,
             redaction_percent: 0,
             honor_allow_markers: true,
+            keep_lines: true,
         }
     }
 }
@@ -1984,6 +2015,18 @@ impl ScanOptionsBuilder {
     #[must_use]
     pub const fn honor_allow_markers(mut self, value: bool) -> Self {
         self.options.honor_allow_markers = value;
+        self
+    }
+
+    /// Selects whether findings keep their source lines. The default is
+    /// `true`.
+    ///
+    /// A finding on a long line, such as minified code, holds a copy of up
+    /// to a whole fragment. Pass `false` when nothing reads
+    /// [`Finding::line`], so that collected findings use less memory.
+    #[must_use]
+    pub const fn keep_lines(mut self, value: bool) -> Self {
+        self.options.keep_lines = value;
         self
     }
 

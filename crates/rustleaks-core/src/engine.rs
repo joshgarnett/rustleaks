@@ -3058,7 +3058,10 @@ fn finish_partial(
     // candidates as partial findings. `max_finding_records` bounds this phase
     // when callers require a hard cardinality ceiling.
     ScanOutcome::partial(
-        filter_findings(replaced_by, findings, options.redaction_percent()),
+        drop_lines(
+            filter_findings(replaced_by, findings, options.redaction_percent()),
+            options,
+        ),
         usage,
         termination,
     )
@@ -3076,10 +3079,21 @@ fn finish_complete(
         options.redaction_percent(),
         context.control,
     );
+    let findings = drop_lines(findings, options);
     match termination {
         Some(termination) => ScanOutcome::partial(findings, context.usage, termination),
         None => ScanOutcome::complete(findings, context.usage),
     }
+}
+
+/// Empties the lines of the reported findings when the options ask for it.
+/// This runs after every budget charge and filter, so it changes no other
+/// part of the outcome.
+fn drop_lines(findings: Vec<Finding>, options: &ScanOptions) -> Vec<Finding> {
+    if options.keep_lines() {
+        return findings;
+    }
+    findings.into_iter().map(Finding::without_lines).collect()
 }
 
 fn filter_findings_cancellable(

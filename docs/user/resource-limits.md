@@ -351,10 +351,13 @@ status line names, run the scan again, and check that the status line says
 Rustleaks does not set a limit on total process memory, and the limits above
 are not memory limits. Some cases use much more memory than the input size:
 
-- Findings keep source lines, matches and secrets. The engine can share
-  long source lines between findings, but the finding payload budget counts
-  the full field lengths for each record. That budget measures logical
-  payload, not allocated memory.
+- Findings keep matches and secrets. With a `template` report they also
+  keep their source lines, which the template `Line` field reads. A finding
+  on a long line, such as minified code, then holds up to a whole piece of
+  the input. The engine can share long source lines between findings. Other
+  reports keep no lines. The finding payload budget counts the full field
+  lengths for each record, lines included, whatever the report. That budget
+  measures logical payload, not allocated memory.
 - Some association rules in the Rustleaks provider rule file, such as
   `rustleaks.association.ramp-client-secret`, attach every helper in a
   piece of the input to every finding of the rule in that piece. Rustleaks
