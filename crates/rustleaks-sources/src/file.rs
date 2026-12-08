@@ -883,29 +883,40 @@ fn fragment_allocation_error(path: &Path, error: &TryReserveError) -> SourceErro
     )
 }
 
-/// Applies one byte to the boundary state; returns true on the second newline
-/// separated from the first only by boundary whitespace.
-fn boundary_reached(newline_count: &mut u8, byte: u8) -> bool {
-    if byte == b'\n' {
-        *newline_count += 1;
-        *newline_count >= 2
-    } else {
-        if !is_boundary_whitespace(byte) {
-            *newline_count = 0;
-        }
-        false
-    }
-}
-
 /// Returns how many bytes of `window` were searched and whether they end at
-/// a safe boundary.
+/// a safe boundary: the second of two line feeds with only spaces, tabs and
+/// carriage returns between them.
+///
+/// `newline_count` is 1 when the bytes searched before `window` end with a
+/// line feed and such whitespace, and 0 otherwise. It carries that state to
+/// the next window. Line feeds are found with `memchr`, so a part with long
+/// lines costs little to search.
 fn scan_boundary(window: &[u8], newline_count: &mut u8) -> (usize, bool) {
-    for (index, byte) in window.iter().copied().enumerate() {
-        if boundary_reached(newline_count, byte) {
-            return (index + 1, true);
+    let mut index = 0;
+    loop {
+        if *newline_count > 0 {
+            while let Some(&byte) = window.get(index) {
+                index += 1;
+                if byte == b'\n' {
+                    return (index, true);
+                }
+                if !is_boundary_whitespace(byte) {
+                    *newline_count = 0;
+                    break;
+                }
+            }
+            if *newline_count > 0 {
+                return (window.len(), false);
+            }
+        }
+        match memchr::memchr(b'\n', &window[index..]) {
+            Some(offset) => {
+                index += offset + 1;
+                *newline_count = 1;
+            }
+            None => return (window.len(), false),
         }
     }
-    (window.len(), false)
 }
 
 fn suffix_is_safe(bytes: &[u8]) -> bool {
@@ -1047,6 +1058,70 @@ mod tests {
                 part(b"opqrstuvwxyz", 3),
             ]
         );
+    }
+
+    /// The blank line search, one byte at a time.
+    fn scan_bytes(window: &[u8], newline_count: &mut u8) -> (usize, bool) {
+        for (index, byte) in window.iter().copied().enumerate() {
+            if byte == b'\n' {
+                *newline_count += 1;
+                if *newline_count >= 2 {
+                    return (index + 1, true);
+                }
+            } else if !is_boundary_whitespace(byte) {
+                *newline_count = 0;
+            }
+        }
+        (window.len(), false)
+    }
+
+    #[test]
+    fn blank_line_search_matches_a_byte_by_byte_search_across_windows() {
+        let alphabet = b"\n \t\rx";
+        let mut state = 0x9e37_79b9_u32;
+        let mut next = |bound: usize| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as usize % bound
+        };
+        let mut checked = 0;
+        for length in 0..40 {
+            for _ in 0..200 {
+                let window = (0..length)
+                    .map(|_| alphabet[next(alphabet.len())])
+                    .collect::<Vec<_>>();
+                for start in [0_u8, 1] {
+                    let mut expected_count = start;
+                    let expected = scan_bytes(&window, &mut expected_count);
+                    let mut count = start;
+                    assert_eq!(scan_boundary(&window, &mut count), expected, "{window:?}");
+                    // The search ends at a blank line, so only the state of a
+                    // search that found none is used again.
+                    if !expected.1 {
+                        assert_eq!(count, expected_count, "{window:?}");
+                    }
+                    // The state carries across a split, as when the search
+                    // continues after a read.
+                    for split in 0..=window.len() {
+                        let mut count = start;
+                        let (first, found) = scan_boundary(&window[..split], &mut count);
+                        let result = if found {
+                            (first, true)
+                        } else {
+                            let (rest, found) = scan_boundary(&window[split..], &mut count);
+                            (split + rest, found)
+                        };
+                        assert_eq!(result, expected, "{window:?} split at {split}");
+                        if !result.1 {
+                            assert_eq!(count, expected_count, "{window:?} split at {split}");
+                        }
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 100_000);
     }
 
     #[test]

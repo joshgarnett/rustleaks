@@ -885,6 +885,9 @@ impl RequiredFinding {
     }
 
     /// Returns the source line bytes.
+    ///
+    /// The line is empty when the scan options set
+    /// [`ScanOptions::keep_lines`] to `false`.
     #[must_use]
     pub const fn line(&self) -> &ByteText {
         &self.line
@@ -1174,6 +1177,9 @@ impl Finding {
     }
 
     /// Returns the source line bytes.
+    ///
+    /// The line is empty when the scan options set
+    /// [`ScanOptions::keep_lines`] to `false`.
     #[must_use]
     pub const fn line(&self) -> &ByteText {
         &self.line
@@ -1372,7 +1378,58 @@ impl Finding {
     }
 }
 
+/// A shared list of required findings and its copy without lines.
+type SharedCopy = (Arc<[RequiredFinding]>, Arc<[RequiredFinding]>);
+
+/// Empties the line of each finding and of its required findings, as
+/// [`ScanOptions::keep_lines`] asks.
+///
+/// Findings can share one list of required findings. Such a list is copied
+/// once without its lines, and the findings that shared it share the copy, so
+/// memory and work do not grow with the number of findings that share it.
+pub(crate) fn drop_finding_lines(findings: &mut [Finding]) {
+    // Each shared list by address, with its copy without lines. The original
+    // stays here until the end, so no other list can reuse its address.
+    let mut copies: std::collections::BTreeMap<usize, SharedCopy> =
+        std::collections::BTreeMap::new();
+    for finding in findings {
+        finding.line = ByteText::default();
+        match &mut finding.required_findings {
+            RequiredList::Owned(required) => {
+                for required in required {
+                    required.line = ByteText::default();
+                }
+            }
+            RequiredList::Shared(shared) => {
+                let (_, copy) = copies.entry(shared.as_ptr().addr()).or_insert_with(|| {
+                    let copy = if shared.iter().all(|required| required.line.is_empty()) {
+                        Arc::clone(shared)
+                    } else {
+                        shared.iter().map(RequiredFinding::without_line).collect()
+                    };
+                    (Arc::clone(shared), copy)
+                });
+                *shared = Arc::clone(copy);
+            }
+        }
+    }
+}
+
 impl RequiredFinding {
+    /// Returns a copy with an empty line. The line is not copied.
+    fn without_line(&self) -> Self {
+        Self {
+            rule_id: self.rule_id.clone(),
+            location: self.location,
+            match_range: self.match_range,
+            secret_range: self.secret_range,
+            line: ByteText::default(),
+            match_text: self.match_text.clone(),
+            secret: self.secret.clone(),
+            decoded: self.decoded,
+        }
+    }
+
     fn remove_detected_secrets(&mut self, secrets: &[Vec<u8>]) {
         for value in [
             &mut self.rule_id,
@@ -1874,6 +1931,7 @@ pub struct ScanOptions {
     max_target_bytes: Option<usize>,
     redaction_percent: usize,
     honor_allow_markers: bool,
+    keep_lines: bool,
 }
 
 impl ScanOptions {
@@ -1925,6 +1983,16 @@ impl ScanOptions {
     pub const fn honor_allow_markers(self) -> bool {
         self.honor_allow_markers
     }
+
+    /// Returns whether findings keep their source lines.
+    ///
+    /// When this is `false`, [`Finding::line`] and the line of each required
+    /// finding are empty. Detection, allowlists, allow markers and budgets
+    /// still use the lines, so findings and budget use do not change.
+    #[must_use]
+    pub const fn keep_lines(self) -> bool {
+        self.keep_lines
+    }
 }
 
 impl Default for ScanOptions {
@@ -1936,6 +2004,7 @@ impl Default for ScanOptions {
             max_target_bytes: None,
             redaction_percent: 0,
             honor_allow_markers: true,
+            keep_lines: true,
         }
     }
 }
@@ -1984,6 +2053,18 @@ impl ScanOptionsBuilder {
     #[must_use]
     pub const fn honor_allow_markers(mut self, value: bool) -> Self {
         self.options.honor_allow_markers = value;
+        self
+    }
+
+    /// Selects whether findings keep their source lines. The default is
+    /// `true`.
+    ///
+    /// A finding on a long line, such as minified code, holds a copy of up
+    /// to a whole fragment. Pass `false` when nothing reads
+    /// [`Finding::line`], so that collected findings use less memory.
+    #[must_use]
+    pub const fn keep_lines(mut self, value: bool) -> Self {
+        self.options.keep_lines = value;
         self
     }
 
