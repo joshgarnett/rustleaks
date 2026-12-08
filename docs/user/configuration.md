@@ -453,10 +453,12 @@ is scanned for secrets. Binary content is still skipped, as at depth 0.
   This prefix keeps the ZIP's path, such as `bundle.zip` or
   `outer.tar!bundle.zip`, and starts at byte 0 and line 1 of that ZIP input.
   Ordinary file limits and the binary check apply. At the depth limit, a
-  file that opens is skipped like any other archive, including its prefix.
-  A damaged self-extracting ZIP, a program with no ZIP end record after it,
-  is a plain file, and the binary check skips a Windows program (`MZ`)
-  without a warning.
+  file that opens is scanned whole as a plain file under its own path, as
+  with `--max-archive-depth 0`, and then gives the warning that skips its
+  members. So a secret in the program, or in a member stored without
+  compression, is still found. A damaged self-extracting ZIP, a program
+  with no ZIP end record after it, is a plain file, and the binary check
+  skips a Windows program (`MZ`) without a warning.
 - A compressed TAR name, such as `x.tar.gz`, whose decompressed content does
   not start like a TAR is scanned as one decompressed file, as `x.gz` is.
 - A file that starts like its format and is damaged later, or that ends
