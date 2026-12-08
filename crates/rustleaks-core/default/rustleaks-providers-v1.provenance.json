@@ -6453,7 +6453,7 @@
         "(?:verification-metadata\\.xml)",
         "(?:Database.refactorlog)"
       ],
-      "native_pattern": "(?:[iI][bB][mM](?:[cC][lL][oO][uU][dD])?|[bB][xX])(?:[ \\tA-Za-z0-9_.-]{0,20})[\\x09-\\x0d '\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\x09-\\x0d =]{0,5}([a-zA-Z0-9_-]{42,44})(?:\\\\?['\"\\x60]|[\\x09-\\x0d ;]|\\\\[nNrR]|$)",
+      "native_pattern": "(?:\\b|_)(?:[iI][bB][mM](?:[cC][lL][oO][uU][dD])?|[bB][xX])(?:[ \\tA-Za-z0-9_.-]{0,20})[\\x09-\\x0d '\"]{0,3}(?:=|>|:{1,3}=|\\|\\||:|=>|\\?=|,)[\\x60'\"\\x09-\\x0d =]{0,5}([a-zA-Z0-9_-]{42,44})(?:\\\\?['\"\\x60]|[\\x09-\\x0d ;]|\\\\[nNrR]|$)",
       "role": "IBM Cloud user API credential",
       "secret_group": 1,
       "source_filter": "entropy(finding[\"secret\"]) < 3.5\n",

@@ -87,6 +87,83 @@ fn shipped_boundary_rule_reports_the_openrouter_key_before_a_comma() {
     assert_eq!(findings[0].match_range(), range(3, 77));
 }
 
+/// `rustleaks.ibm-cloud-user-api-key` reads a value after `ibm`, `ibmcloud`
+/// or `bx` only when the byte before that word is not an ASCII letter or
+/// digit. When that byte is `_`, the match starts with it.
+#[test]
+fn ibm_cloud_names_do_not_start_after_a_letter_or_digit() {
+    const RULE: &str = "rustleaks.ibm-cloud-user-api-key";
+    let value = repeated("Q7m2Z9v4L1c8R5s0N6b3X2k4H3k8P1w6", 44);
+    // The rule's keyword is `ibm`, so each file says it on its first line.
+    let first = "# Keys for IBM Cloud.\n";
+    // The text before the value, the text after it, and the offset of the
+    // match in the text before.
+    for (before, after, start) in [
+        ("IBMCLOUD_API_KEY=", "", 0),
+        ("export IBMCLOUD_API_KEY=\"", "\"", 7),
+        ("TF_VAR_ibmcloud_api_key=", "", 6),
+        ("ibmcloud_api_key = \"", "\"", 0),
+        ("IBM_API_KEY: ", "", 0),
+        ("ibm-api-key: '", "'", 0),
+        ("ibmApiKey: \"", "\"", 0),
+        ("IBMCLOUD_APIKEY=", "", 0),
+        ("\"ibm_cloud_api_key\": \"", "\"", 1),
+        ("ibm.cloud.apikey=", "", 0),
+        ("bx_api_key=", "", 0),
+        ("BX_APIKEY=", "", 0),
+        ("bx: ", "", 0),
+        ("BX = \"", "\"", 0),
+        ("ibmcloud login --apikey=", "", 0),
+        ("MY_IBM_KEY=", "", 2),
+        ("my-bx-key=", "", 3),
+        // A non-ASCII letter is not an ASCII letter.
+        ("\u{e9}ibm_key=", "", 2),
+    ] {
+        let input = format!("{first}{before}{value}{after}\n");
+        let findings = scan(shipped(), input.as_bytes(), "config.env");
+        let found = for_rule(&findings, RULE);
+        assert_eq!(found.len(), 1, "{before}");
+        let at = first.len() + before.len();
+        assert_eq!(
+            found[0].secret_range(),
+            range(at, at + value.len()),
+            "{before}"
+        );
+        let matched = found[0].match_range().exact().unwrap();
+        assert_eq!(matched.start(), first.len() + start, "{before}");
+    }
+    // At the start of the input.
+    let input = format!("ibm_api_key={value}");
+    let findings = scan(shipped(), input.as_bytes(), "config.env");
+    let found = for_rule(&findings, RULE);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].secret_range(), range(12, input.len()));
+    assert_eq!(found[0].match_range(), range(0, input.len()));
+    // After an ASCII letter or digit, `ibm` and `bx` do not start a name.
+    for before in [
+        "myibmkey=",
+        "xbx_key=",
+        "abx = \"",
+        "MYIBM: ",
+        "2bx=",
+        "v2ibmcloud_key='",
+    ] {
+        let input = format!("{first}{before}{value}\"\n");
+        let findings = scan(shipped(), input.as_bytes(), "config.env");
+        assert!(for_rule(&findings, RULE).is_empty(), "{before}");
+    }
+    // So a `bx` inside a random value in a list does not make the next value
+    // a key.
+    let inner = format!(
+        "{}bx{}",
+        repeated("N6b3X2k4H3k8P1w6Q7m2Z9v4L1c8R5s0", 30),
+        repeated("H3k8P1w6", 12)
+    );
+    let list = format!("{{\"vendor\": \"IBM\", \"samples\": [\"{inner}\", \"{value}\"]}}\n");
+    let findings = scan(shipped(), list.as_bytes(), "samples.json");
+    assert!(for_rule(&findings, RULE).is_empty());
+}
+
 #[test]
 fn shipped_rules_report_each_case_and_record_what_other_rules_find() {
     for case in PRIMARY

@@ -489,6 +489,14 @@ provenance JSON records the original pattern and every change for each rule.
   expression ends at a word boundary, which Base64 text satisfies before `+`
   and `/` and inside a longer base64url run. A token followed by `+` or `/`
   is not reported.
+- `ibm-cloud-user-api-key` reads a value only after `ibm`, `ibmcloud` or
+  `bx` (any case) that starts the input or follows a byte other than an
+  ASCII letter or digit, as in `IBMCLOUD_API_KEY=`, `TF_VAR_ibmcloud_api_key=`
+  or `bx_api_key=`. When that byte is `_`, it is the first byte of the
+  match. The source expression has no start boundary, so with it a `bx`
+  inside another value, such as one of a list of random test values, makes
+  the next value a match. Names such as `myibmkey` and `xbx_key` are not
+  read.
 - Ionic, Miro and Resend keep their source keywords, even when the token
   itself cannot contain that keyword. Voyage, DeepSeek, Kimi and Z.ai keep
   the source assignment context.

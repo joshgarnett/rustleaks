@@ -873,6 +873,12 @@ const UNPROBED_OPERATOR_SAFE_RULES: [&str; 2] = [
     "rustleaks.association.helper.mux-access-token-id-v1",
 ];
 
+/// Rules that read their keyword only where it starts a name, after a byte
+/// that is not an ASCII letter or digit. A word that the probe writes into
+/// NAME after a letter or digit does not name VALUE for such a rule, so the
+/// probe leaves out that place.
+const WORD_START_RULES: [&str; 1] = ["rustleaks.ibm-cloud-user-api-key"];
+
 /// Keyword rules with the new endings whose keyword can run past a
 /// delimiter, through a wildcard that `has_keyword_wildcard` finds. A name
 /// that holds the first word of such a keyword could end at a new ending and
@@ -1155,6 +1161,12 @@ impl ProbeSite<'_> {
     /// when NAME does not have the shape of a value or no separator applies.
     fn failures(&self, base: &[u8], word: &[u8], at: usize) -> Option<Vec<String>> {
         let (prefix, suffix, before_name, _) = self.parts();
+        let byte_before = base[..at].last().or_else(|| prefix.last());
+        if WORD_START_RULES.contains(&self.rule)
+            && byte_before.is_some_and(u8::is_ascii_alphanumeric)
+        {
+            return None;
+        }
         let rest = base.get(at + word.len()..).unwrap_or_default();
         let name = [&base[..at], word, rest].concat();
         if name == self.value || !self.reports(&[prefix, &name, suffix].concat(), &name) {

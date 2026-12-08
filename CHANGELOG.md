@@ -122,6 +122,16 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   password that is all placeholder, such as `admin:password`,
   `admin:xxxxxxxx` or `admin:$PASS`, is still hidden. A baseline or ignore
   file does not cover the new findings.
+- `rustleaks.ibm-cloud-user-api-key` no longer reports a value after `ibm`,
+  `ibmcloud` or `bx` that follows an ASCII letter or digit, as in
+  `myibmkey=<value>`, `xbx_key=<value>`, `abx = "<value>"` or a `bx` near
+  the end of another value. In a list of random test values, such a `bx`
+  made the next value a finding. A name that starts with these words, such
+  as `IBMCLOUD_API_KEY=`, `TF_VAR_ibmcloud_api_key=`, `ibmApiKey:` or
+  `bx_api_key=`, is still reported. When the word follows `_`, as in
+  `TF_VAR_ibmcloud_api_key=`, the match now starts at the `_`, so its start
+  column is 1 less and its baseline entry no longer matches. Ignore file
+  entries keep working.
 - When a newly reported `azure-ad-client-secret` finding comes right before
   one that earlier versions reported, the match of the finding that earlier
   versions reported no longer starts with the delimiter between them. Its
@@ -654,6 +664,11 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   the input or by a character other than an ASCII letter, a digit, `_`, `-`,
   `+` or `/`. That character is part of the match and not of the secret. The
   rule used to end at a word boundary.
+- `rustleaks.ibm-cloud-user-api-key`: `ibm`, `ibmcloud` or `bx` must start
+  the input or follow a character other than an ASCII letter or digit. When
+  that character is `_`, it is part of the match and not of the secret. The
+  rule used to start a match at these words anywhere, also inside a longer
+  word or a random value.
 - `generic-api-key`, new allowlist "Padded Base64 values on consecutive
   lines": it hides a finding whose match is two lines that each hold one
   padded Base64 or base64url value and nothing else, apart from indentation
