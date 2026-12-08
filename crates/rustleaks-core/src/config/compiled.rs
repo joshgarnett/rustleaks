@@ -8,7 +8,9 @@ use crate::native::predicate::NativePredicate;
 use crate::native::{NativeEntropy, NativeKeyword, NativeRequired};
 use crate::regex::{GoRegex, NativeByteRegex};
 
-use super::{Condition, ConfigExtension, ConfigOrigin, RegexTarget, RequiredRuleSpec};
+use super::{
+    Condition, ConfigExtension, ConfigOrigin, ConfigWarning, RegexTarget, RequiredRuleSpec,
+};
 
 /// A validated, normalized allowlist. Pattern strings remain inspectable while
 /// executable matcher state is immutable and private.
@@ -315,6 +317,8 @@ pub struct CompiledConfig {
     pub(crate) min_version: String,
     pub(crate) requires_newer_version: bool,
     pub(crate) targeted_allowlists: Vec<(Vec<String>, CompiledAllowlist)>,
+    pub(crate) warnings: Vec<ConfigWarning>,
+    pub(crate) warnings_omitted: usize,
 }
 
 impl CompiledConfig {
@@ -323,6 +327,8 @@ impl CompiledConfig {
     pub const MAX_SELECTED_RULES: usize = 4_096;
     /// Maximum inspectable source text copied into one rule projection.
     pub const MAX_SELECTED_BYTES: usize = 8 * 1_024 * 1_024;
+    /// Maximum warnings kept in [`Self::warnings`].
+    pub const MAX_WARNINGS: usize = 100;
 
     /// Returns the top-level title.
     #[must_use]
@@ -475,6 +481,8 @@ impl CompiledConfig {
             allowlists: self.allowlists.clone(),
             extension: self.extension.clone(),
             targeted_allowlists,
+            warnings: self.warnings.clone(),
+            warnings_omitted: self.warnings_omitted,
         })
     }
 
@@ -596,6 +604,25 @@ impl CompiledConfig {
     #[must_use]
     pub fn requires_newer_version(&self) -> bool {
         self.requires_newer_version
+    }
+
+    /// Settings of this configuration, or of a configuration that it
+    /// extends, that have no effect because of how `[extend]` merges a base.
+    ///
+    /// The warnings follow the `[extend]` levels, from the top file down.
+    /// At most [`Self::MAX_WARNINGS`] are kept; [`Self::warnings_omitted`]
+    /// counts the others. The loader logs nothing; the CLI logs each
+    /// warning. See [`ConfigWarning`].
+    #[must_use]
+    pub fn warnings(&self) -> &[ConfigWarning] {
+        &self.warnings
+    }
+
+    /// The number of warnings left out of [`Self::warnings`] after the
+    /// first [`Self::MAX_WARNINGS`].
+    #[must_use]
+    pub fn warnings_omitted(&self) -> usize {
+        self.warnings_omitted
     }
 }
 

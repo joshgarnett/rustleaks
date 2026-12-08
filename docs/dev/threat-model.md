@@ -90,8 +90,10 @@ meta engine, its caches and the reverse NFA fallback.
   position of a parse or decode error, never the file text. For an error in
   a file read through `[extend]`, it also leaves out the unknown key, the
   allowlist pattern or the value that the error is about, and shows only
-  the table or rule ID and the kind of problem. Pass `--config` to keep a
-  scanned folder from choosing its own configuration.
+  the table or rule ID and the kind of problem. A warning for a setting
+  that `[extend]` ignores names the rule ID, the setting and the path of the
+  file, and no pattern or other value. Pass `--config` to keep a scanned
+  folder from choosing its own configuration.
 - A configuration from `RUSTLEAKS_CONFIG_TOML` or `GITLEAKS_CONFIG_TOML` is
   the user's own, like a `--config` file, and its errors are shown the same
   way.

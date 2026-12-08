@@ -249,7 +249,7 @@
       "request_ids": [
         "targeted-global-two-of-three-rules",
         "global-targeted-rule-precedence",
-        "extended-base-targeted-global-discarded",
+        "extended-base-targeted-global-applies",
         "outer-target-attaches-to-base-rule"
       ]
     },
@@ -319,7 +319,7 @@
       "request_ids": [
         "fixture-rule-commit",
         "fixture-rule-extend-default",
-        "extended-base-targeted-global-discarded",
+        "extended-base-targeted-global-applies",
         "outer-target-attaches-to-base-rule",
         "fixture-extend_rule_allowlist_or",
         "fixture-extend_rule_allowlist_and"

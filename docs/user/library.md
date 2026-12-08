@@ -145,6 +145,15 @@ version you give is not valid. With a version set, invalid `minVersion`
 values are errors and `CompiledConfig::requires_newer_version()` tells you
 whether the configuration asks for a newer version.
 
+`CompiledConfig::warnings()` lists the settings that `[extend]` ignores,
+such as a `disabledRules` ID that names no rule of the base. [Extending a
+configuration](configuration.md#extending-a-configuration) describes each
+kind. Each `ConfigWarning` gives its `kind()`, the `rule_id()` and the
+`origin()` of the file with the setting, and its `Display` text says what
+to do. At most `CompiledConfig::MAX_WARNINGS` (100) are kept, and
+`CompiledConfig::warnings_omitted()` counts the others. The loader logs
+nothing. The CLI logs each warning.
+
 ## Scanning bytes
 
 `Fragment` holds the bytes to scan and optional source details:
