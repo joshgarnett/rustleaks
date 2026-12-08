@@ -885,6 +885,9 @@ impl RequiredFinding {
     }
 
     /// Returns the source line bytes.
+    ///
+    /// The line is empty when the scan options set
+    /// [`ScanOptions::keep_lines`] to `false`.
     #[must_use]
     pub const fn line(&self) -> &ByteText {
         &self.line
@@ -1174,6 +1177,9 @@ impl Finding {
     }
 
     /// Returns the source line bytes.
+    ///
+    /// The line is empty when the scan options set
+    /// [`ScanOptions::keep_lines`] to `false`.
     #[must_use]
     pub const fn line(&self) -> &ByteText {
         &self.line
@@ -1370,28 +1376,60 @@ impl Finding {
         self.fragment = None;
         self
     }
+}
 
-    /// Empties the line of this finding and of its required findings, as
-    /// [`ScanOptions::keep_lines`] asks.
-    pub(crate) fn without_lines(mut self) -> Self {
-        self.line = ByteText::default();
-        if self
-            .required_findings
-            .as_slice()
-            .iter()
-            .any(|required| !required.line.is_empty())
-        {
-            let mut required = std::mem::take(&mut self.required_findings).into_vec();
-            for finding in &mut required {
-                finding.line = ByteText::default();
+/// A shared list of required findings and its copy without lines.
+type SharedCopy = (Arc<[RequiredFinding]>, Arc<[RequiredFinding]>);
+
+/// Empties the line of each finding and of its required findings, as
+/// [`ScanOptions::keep_lines`] asks.
+///
+/// Findings can share one list of required findings. Such a list is copied
+/// once without its lines, and the findings that shared it share the copy, so
+/// memory and work do not grow with the number of findings that share it.
+pub(crate) fn drop_finding_lines(findings: &mut [Finding]) {
+    // Each shared list by address, with its copy without lines. The original
+    // stays here until the end, so no other list can reuse its address.
+    let mut copies: std::collections::HashMap<*const RequiredFinding, SharedCopy> =
+        std::collections::HashMap::new();
+    for finding in findings {
+        finding.line = ByteText::default();
+        match &mut finding.required_findings {
+            RequiredList::Owned(required) => {
+                for required in required {
+                    required.line = ByteText::default();
+                }
             }
-            self.required_findings = RequiredList::Owned(required);
+            RequiredList::Shared(shared) => {
+                let (_, copy) = copies.entry(shared.as_ptr()).or_insert_with(|| {
+                    let copy = if shared.iter().all(|required| required.line.is_empty()) {
+                        Arc::clone(shared)
+                    } else {
+                        shared.iter().map(RequiredFinding::without_line).collect()
+                    };
+                    (Arc::clone(shared), copy)
+                });
+                *shared = Arc::clone(copy);
+            }
         }
-        self
     }
 }
 
 impl RequiredFinding {
+    /// Returns a copy with an empty line. The line is not copied.
+    fn without_line(&self) -> Self {
+        Self {
+            rule_id: self.rule_id.clone(),
+            location: self.location,
+            match_range: self.match_range,
+            secret_range: self.secret_range,
+            line: ByteText::default(),
+            match_text: self.match_text.clone(),
+            secret: self.secret.clone(),
+            decoded: self.decoded,
+        }
+    }
+
     fn remove_detected_secrets(&mut self, secrets: &[Vec<u8>]) {
         for value in [
             &mut self.rule_id,

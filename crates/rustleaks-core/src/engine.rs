@@ -3089,11 +3089,11 @@ fn finish_complete(
 /// Empties the lines of the reported findings when the options ask for it.
 /// This runs after every budget charge and filter, so it changes no other
 /// part of the outcome.
-fn drop_lines(findings: Vec<Finding>, options: &ScanOptions) -> Vec<Finding> {
-    if options.keep_lines() {
-        return findings;
+fn drop_lines(mut findings: Vec<Finding>, options: &ScanOptions) -> Vec<Finding> {
+    if !options.keep_lines() {
+        crate::model::drop_finding_lines(&mut findings);
     }
-    findings.into_iter().map(Finding::without_lines).collect()
+    findings
 }
 
 fn filter_findings_cancellable(
