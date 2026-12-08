@@ -3642,10 +3642,16 @@ impl EngineBuilder {
         let native_pattern_count = native_patterns.len();
         let native_from_prefilter = native_keyword_matcher.is_some()
             && native_patterns.iter().all(|pattern| pattern.is_ascii());
+        let anchor_patterns = bounded_anchor_patterns(
+            &self.config,
+            &keywords,
+            native_from_prefilter.then_some(native_patterns.as_slice()),
+        );
         let (prefilter, prefilter_native, pattern_ids) = build_prefilter(
             &keywords,
             &keyword_ids,
             native_from_prefilter.then_some(native_patterns),
+            anchor_patterns,
         )?;
         let rule_literal_anchors = self
             .config
@@ -3699,6 +3705,54 @@ impl EngineBuilder {
     }
 }
 
+/// Most literals that bounded leading parts add to the keyword prefilter.
+const MAX_ANCHOR_PATTERNS: usize = 256;
+
+/// Returns the literals of the literal-anchored searches with a bounded
+/// leading part that the keyword prefilter would not find otherwise.
+///
+/// Such a search has no other source of occurrences: its literals are often
+/// neither keywords nor required literals, such as `data ` of
+/// `data[\t ]+source`. Rules are taken in order, each with all of its
+/// literals, until [`MAX_ANCHOR_PATTERNS`] would be passed.
+fn bounded_anchor_patterns(
+    config: &CompiledConfig,
+    keywords: &[String],
+    native_patterns: Option<&[Vec<u8>]>,
+) -> Vec<Vec<u8>> {
+    let known = keywords
+        .iter()
+        .map(String::as_bytes)
+        .chain(native_patterns.into_iter().flatten().map(Vec::as_slice))
+        .collect::<BTreeSet<_>>();
+    let mut added = BTreeSet::new();
+    for rule in config.rules.values() {
+        if rule.native_required.is_some() || rule.native_byte_matcher.is_some() {
+            // Native rules do not use the anchored search.
+            continue;
+        }
+        let Some(candidate) = rule
+            .regex_matcher
+            .as_ref()
+            .and_then(GoRegex::literal_anchor)
+            .filter(|shape| shape.has_bounded_leading())
+            .and_then(|shape| shape.candidates().last())
+        else {
+            continue;
+        };
+        let missing = candidate
+            .literals()
+            .iter()
+            .filter(|literal| !known.contains(literal.as_ref()) && !added.contains(*literal))
+            .collect::<Vec<_>>();
+        if added.len() + missing.len() > MAX_ANCHOR_PATTERNS {
+            break;
+        }
+        added.extend(missing.into_iter().cloned());
+    }
+    added.into_iter().map(Vec::from).collect()
+}
+
 /// The keyword prefilter, the native pattern of each of its patterns, and the
 /// index of each pattern by its bytes.
 type PrefilterParts = (
@@ -3717,11 +3771,12 @@ type PrefilterParts = (
 /// rune of the pass lowercases to ASCII, a native pattern occurs in the
 /// lowered pass exactly where the native automaton finds it ignoring ASCII
 /// case (see `lowercase_into`). A native pattern equal to a keyword shares
-/// its pattern.
+/// its pattern. The `anchor_patterns` follow, which answer no native lookup.
 fn build_prefilter(
     keywords: &[String],
     keyword_ids: &BTreeMap<&str, usize>,
     native_patterns: Option<Vec<Vec<u8>>>,
+    anchor_patterns: Vec<Vec<u8>>,
 ) -> Result<PrefilterParts, ScanError> {
     let mut prefilter_patterns = keywords
         .iter()
@@ -3739,6 +3794,10 @@ fn build_prefilter(
             prefilter_patterns.push(pattern);
             prefilter_native.push(native);
         }
+    }
+    for pattern in anchor_patterns {
+        prefilter_patterns.push(pattern);
+        prefilter_native.push(None);
     }
     let pattern_ids = prefilter_patterns
         .iter()

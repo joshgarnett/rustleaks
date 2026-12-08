@@ -275,6 +275,16 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   Findings, reports and `--complete-profile` limits do not change. The
   library has the same choice: `ScanOptions::keep_lines(false)` leaves
   `Finding::line` empty, and the default keeps the lines.
+- With the larger parts above, a rule searched a whole part whenever the
+  part held one of its keywords or required literals anywhere, so scans of
+  large inputs took longer with one to four detection threads. More rules
+  now start their searches only near such a literal: the connection
+  password rules of `rustleaks-connections-v1`, which have no keywords, and
+  rules whose literal is not one of their keywords, such as `lob-api-key`
+  and `typeform-api-token`. Findings, reports and exit codes do not change.
+  A library caller that reads `ScanUsage::collected_spans` without a
+  collected-span limit can see other values for these rules, as for the
+  rules that already searched this way.
 - `serde_json` is updated from 1.0.154 to 1.0.157 in the lockfiles, so the
   released binaries and packages are built with it. Version 1.0.157 fixes
   RUSTSEC-2026-0649 and RUSTSEC-2026-0650. Both need the `raw_value` feature

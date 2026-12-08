@@ -99,8 +99,9 @@ meta engine, its caches and the reverse NFA fallback.
   the text of other errors can name its keys, rule IDs, patterns and values.
   Library callers that show it own that disclosure.
 - Configuration is untrusted, so literal-anchor analysis is capped by choice
-  and step counts, and the full keyword DFA is used only within the keyword
-  size and depth limits.
+  and step counts, at most 256 literals of anchored searches join the
+  keyword automaton, and the full keyword DFA is used only within the
+  keyword size and depth limits.
 
 ### Rustleaks rule files
 

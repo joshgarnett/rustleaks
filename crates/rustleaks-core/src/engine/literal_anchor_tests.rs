@@ -8,6 +8,7 @@ use serde::Deserialize;
 use super::*;
 use crate::config::ConfigLoader;
 use crate::model::ByteText;
+use crate::regex::LiteralAnchorShape;
 
 const TEMPLATE_PREFIX: &str = r"(?i)[\w.-]{0,50}?";
 const DOUBLE_PREFIX: &str = r"[\w.-]{0,50}?(?i:[\w.-]{0,50}?";
@@ -838,4 +839,214 @@ fn scan_semantics_are_identical_with_and_without_anchoring() {
         findings += left.findings().len();
     }
     assert!(findings > 500, "only {findings} findings compared");
+}
+
+fn builtin_engine() -> Engine {
+    Engine::builder(ConfigLoader::new().load_default().unwrap())
+        .build()
+        .unwrap()
+}
+
+/// Built-in rules whose literal follows a bounded leading part. Each regex
+/// starts with `(?:^|` and a byte class, or with an optional quote and `\b`.
+const BOUNDED_LEADING_RULES: [&str; 8] = [
+    "rustleaks.asaas-api-token",
+    "rustleaks.cloudflare-api-token-context",
+    "rustleaks.connection-string.password.double-quoted",
+    "rustleaks.connection-string.password.odbc-braced",
+    "rustleaks.connection-string.password.password-first",
+    "rustleaks.connection-string.password.single-quoted",
+    "rustleaks.connection-string.password.unquoted",
+    "rustleaks.hcp-client-secret",
+];
+
+fn bounded_rules(engine: &Engine) -> Vec<AnchoredRule<'_>> {
+    anchored_rules(engine)
+        .into_iter()
+        .filter(|rule| {
+            rule.regex
+                .literal_anchor()
+                .is_some_and(LiteralAnchorShape::has_bounded_leading)
+        })
+        .collect()
+}
+
+#[test]
+fn builtin_rules_with_a_bounded_leading_part_are_anchored() {
+    let engine = builtin_engine();
+    let bounded = bounded_rules(&engine);
+    assert_eq!(
+        bounded
+            .iter()
+            .map(|rule| rule.rule.id.as_str())
+            .collect::<Vec<_>>(),
+        BOUNDED_LEADING_RULES
+    );
+    for rule in &bounded {
+        let source = rule.rule.regex.as_deref().unwrap();
+        assert!(
+            ["(?:^|", "(?:(?:^|", "[\"']?\\b", "[\"\\']?\\b"]
+                .iter()
+                .any(|start| source.starts_with(start)),
+            "{}: {source}",
+            rule.rule.id
+        );
+    }
+    // These literals are neither keywords nor native patterns. The automaton
+    // finds them after its other patterns, and they answer no native lookup.
+    let prefilter = engine.prefilter.as_ref().unwrap();
+    for literal in [&b"data\t"[..], b"data ", b"jdbc:sqlserver://"] {
+        let pattern = prefilter
+            .find_overlapping_iter(literal)
+            .find(|found| found.start() == 0 && found.end() == literal.len())
+            .unwrap()
+            .pattern()
+            .as_usize();
+        assert!(pattern >= engine.keyword_count);
+        assert_eq!(engine.prefilter_native[pattern], None);
+        assert!(engine.recorded_patterns[pattern]);
+    }
+}
+
+/// Connection strings around the literals of the connection rules. The
+/// password is built here, so the source holds no connection string.
+fn connection_inputs(rng: &mut Rng, count: usize) -> Vec<Vec<u8>> {
+    let password = ["Zq7r", "Tw2L", "p9xK"].concat();
+    let leads = ["", ";", " ", "x", "\n", "=", "(", "_", "'", "\t"];
+    let heads = [
+        "Server",
+        "HOST",
+        "Data Source",
+        "data\tsource",
+        "DSN",
+        "jdbc:sqlserver://",
+        "localhost",
+        "Password",
+    ];
+    let hosts = ["db1", "db.example.test,1433", "h", ""];
+    let separators = [";", "; Database=app;", ";;", " ;", ";User Id=sa;"];
+    let keys = ["Password", "PWD", "pwd", "password", "Pass"];
+    let equals = ["=", " = ", "\t=\t", ""];
+    let values = [
+        format!("\"{password}\""),
+        format!("'{password}'"),
+        format!("{{{password}}}"),
+        format!("{{{password}}}}}x}}"),
+        password.clone(),
+        "${DB_PASS}".to_owned(),
+    ];
+    let tails = [";", "\n", "\"", "'", "", " ;", "x"];
+    let pick = |rng: &mut Rng, options: &[&str]| options[rng.below(options.len())].to_owned();
+    (0..count)
+        .map(|_| {
+            let mut input = String::new();
+            for _ in 0..=rng.below(2) {
+                input.push_str(&pick(rng, &leads));
+                input.push_str(&pick(rng, &heads));
+                input.push_str(&pick(rng, &equals));
+                input.push_str(&pick(rng, &hosts));
+                input.push_str(&pick(rng, &separators));
+                input.push_str(&pick(rng, &keys));
+                input.push_str(&pick(rng, &equals));
+                input.push_str(&values[rng.below(values.len())]);
+                input.push_str(&pick(rng, &tails));
+            }
+            input.into_bytes()
+        })
+        .collect()
+}
+
+#[test]
+fn builtin_bounded_leading_rules_agree_with_the_full_search() {
+    let engine = builtin_engine();
+    let rules = bounded_rules(&engine);
+    let mut rng = Rng(0x5eed_c0de_0bad_cafe);
+    let mut inputs = samples().iter().step_by(3).map(decoded).collect::<Vec<_>>();
+    let connections = connection_inputs(&mut rng, 1_500);
+    let padding = vec![b'.'; 600];
+    // Padding outside every literal lets the budget accept the attempts, so
+    // the anchored path itself runs, not its fallback.
+    let padded = connections
+        .iter()
+        .map(|input| [padding.as_slice(), input, padding.as_slice()].concat())
+        .collect::<Vec<_>>();
+    let mut completed = 0_usize;
+    for rule in &rules {
+        for input in &padded {
+            let normalized = NormalizedHaystack::new(input);
+            let starts = automaton_occurrences(
+                &engine,
+                &rule.anchor.pattern_indexes,
+                &input.to_ascii_lowercase(),
+            );
+            completed += usize::from(
+                rule.regex
+                    .find_all_literal_anchored(&normalized, rule.anchor.candidate, &starts)
+                    .is_some(),
+            );
+        }
+    }
+    assert!(
+        completed > padded.len() * rules.len() * 9 / 10,
+        "only {completed} budgeted runs completed"
+    );
+    inputs.extend(connections);
+    inputs.extend(padded);
+    let mut matched = 0_usize;
+    for rule in &rules {
+        for (index, input) in inputs.iter().enumerate() {
+            matched += assert_paths_agree(&engine, rule, input, &format!("input {index}"));
+        }
+    }
+    assert!(matched > 400, "only {matched} matches");
+}
+
+#[test]
+fn builtin_scans_are_identical_with_and_without_anchoring() {
+    let engine = builtin_engine();
+    let disabled = without_anchors(&engine);
+    let options = ScanOptions::default();
+    let control = ScanControl::unlimited();
+    let mut rng = Rng(0x5eed_feed_f00d_0001);
+    let padding = vec![b'\n'; 1_000];
+    let mut inputs = connection_inputs(&mut rng, 400)
+        .chunks(8)
+        .map(|chunk| {
+            let mut input = padding.clone();
+            for part in chunk {
+                input.extend_from_slice(part);
+                input.extend_from_slice(&padding);
+            }
+            input
+        })
+        .collect::<Vec<_>>();
+    inputs.extend(
+        samples()
+            .iter()
+            .filter(|sample| sample.polarity.starts_with("ordinary"))
+            .step_by(13)
+            .map(|sample| [padding.as_slice(), &decoded(sample), &padding].concat()),
+    );
+    let mut findings = 0_usize;
+    for input in &inputs {
+        let fragment = Fragment::builder(ByteText::new(input.clone())).build();
+        let left = engine.scan_fragment_controlled(&fragment, &options, &control);
+        let right = disabled.scan_fragment_controlled(&fragment, &options, &control);
+        assert_eq!(left.findings(), right.findings());
+        assert_eq!(left.termination(), right.termination());
+        let (left_usage, right_usage) = (left.usage(), right.usage());
+        assert_eq!(left_usage.work_units(), right_usage.work_units());
+        assert_eq!(left_usage.decoded_bytes(), right_usage.decoded_bytes());
+        assert_eq!(left_usage.finding_records(), right_usage.finding_records());
+        assert_eq!(
+            left_usage.finding_payload_bytes(),
+            right_usage.finding_payload_bytes()
+        );
+        assert_eq!(
+            left_usage.normalization_bytes(),
+            right_usage.normalization_bytes()
+        );
+        findings += left.findings().len();
+    }
+    assert!(findings > 300, "only {findings} findings compared");
 }

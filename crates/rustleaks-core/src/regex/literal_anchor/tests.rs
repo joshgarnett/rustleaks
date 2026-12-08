@@ -6,8 +6,8 @@ use serde::Deserialize;
 
 use super::super::{ByteSpan, GoRegex, NormalizedHaystack};
 use super::{
-    ATTEMPT_COST_FLOOR, MAX_CANDIDATES, MAX_ENUMERATION_STEPS, MAX_LITERAL_LEN, MAX_LITERALS,
-    TailBound,
+    ATTEMPT_COST_FLOOR, LiteralAnchorShape, MAX_CANDIDATES, MAX_ENUMERATION_STEPS, MAX_LITERAL_LEN,
+    MAX_LITERALS, TailBound,
 };
 
 fn compile(pattern: &str) -> GoRegex {
@@ -323,6 +323,7 @@ fn tail_bounds_are_shared_by_every_choice() {
                         .collect(),
                     *after,
                 ),
+                TailBound::Spread { .. } => panic!("a `P L T` shape has no spread bound"),
             })
             .collect::<Vec<_>>()
     };
@@ -708,5 +709,189 @@ fn seeded_adversarial_synthetic_expressions_match_the_unanchored_path() {
                 .collect::<Vec<_>>();
             assert_every_candidate_matches(&regex, &haystack, &format!("seeded/{iteration}"));
         }
+    }
+}
+
+#[test]
+fn bounded_leading_parts_offer_their_literals() {
+    let shape_of = |pattern: &str| {
+        let regex = compile(pattern);
+        let shape = regex.literal_anchor().expect(pattern);
+        assert!(shape.has_bounded_leading(), "{pattern}");
+        let first = (0_u8..0x80)
+            .filter(|byte| shape.leading_contains(*byte))
+            .collect::<Vec<_>>();
+        (shape.max_leading(), first, literals(&regex))
+    };
+    let set = |literals: &[&str]| {
+        vec![
+            literals
+                .iter()
+                .map(|literal| literal.as_bytes().to_vec())
+                .collect::<Vec<_>>(),
+        ]
+    };
+    // Look-around or one byte, then a literal. An unbounded branch gives its
+    // prefix, and the cross product stops at the unbounded repetition.
+    assert_eq!(
+        shape_of(r"(?:^|[;=]|\b)(?:host|data[\t ]+source)=x"),
+        (1, b";=".to_vec(), set(&["data\t", "data ", "host"]))
+    );
+    // Literals extend over the following finite children.
+    assert_eq!(
+        shape_of(r"(?:^|;)(?:ab|cd)=x\s*;"),
+        (1, b";".to_vec(), set(&["ab=x", "cd=x"]))
+    );
+    // Branches with leading parts of different lengths. A repetition with a
+    // minimum adds its first byte.
+    assert_eq!(
+        shape_of(r"(?:(?:^|;)host=|\bjdbc:[ab]+:)[a-z]{0,5};"),
+        (1, b";".to_vec(), set(&["host=", "jdbc:a", "jdbc:b"]))
+    );
+    // A leading part of up to two bytes.
+    assert_eq!(
+        shape_of(r"(?:[;=]{1,2}|\b)(?:abc)[0-9]"),
+        (
+            2,
+            b";=".to_vec(),
+            set(&[
+                "abc0", "abc1", "abc2", "abc3", "abc4", "abc5", "abc6", "abc7", "abc8", "abc9"
+            ])
+        )
+    );
+}
+
+#[test]
+fn bounded_leading_parts_reject_ineligible_shapes() {
+    for pattern in [
+        // A match that starts with its literal: the regex engine finds it.
+        r"\bhost=x",
+        r"(?:^|\b)host=x",
+        r"(?:;|==)?(?:abc)[0-9]",
+        // More than four bytes before the literal.
+        r"(?:^|[;=]{1,5})host=x",
+        // A literal shorter than three bytes.
+        r"(?:^|;)(?:ab|cd)\s*=",
+        // An unbounded repetition of more than one position.
+        r"(?:^|;)host(?:ab)*=",
+        // A branch without a literal.
+        r"(?:(?:^|;)host|;[a-z]+)=",
+        // An optional literal.
+        r"(?:^|;)(?:host)?=",
+    ] {
+        assert!(
+            compile(pattern).literal_anchor().is_none(),
+            "expected rejection of {pattern}"
+        );
+    }
+}
+
+#[test]
+fn exhaustive_bounded_leading_parts_match_the_unanchored_path() {
+    for (pattern, alphabet, maximum_length) in [
+        // The connection rule shape: look-around or one byte, then a literal.
+        (
+            r"(?:^|[;=]|\b)(?:aba|baa)[ ]*=([ab]{1,2})(?:;|$)",
+            &b"ab;= "[..],
+            8,
+        ),
+        // Two branches, one with a leading byte and one without.
+        (r"(?:(?:^|;|\b)(?:ab)=|\bba:)[ab]{0,2};", b"ab;=:", 7),
+        // A lazy optional group after the literal.
+        (r"(?:^|;)(?:ab)=(?:[ab]{0,2}?;)??b", b"ab;=", 8),
+        // An unbounded run between two literals.
+        (r"(?:^|;)(?:aba)[ ]*;[ ]*b", b"ab; ", 8),
+        // A leading part of up to two bytes.
+        (r"(?:[;=]{1,2}|\b)(?:aba)[ab]?", b"ab;=", 8),
+        // Multi-line anchors before the literal.
+        (r"(?m)(?:^|[ ;])(?:ab)=a", b"ab =;\n", 7),
+        // Case-insensitive literal with a byte class.
+        (r"(?i)(?:^|[;=])(?:ab)[ab]", b"aAbB;=", 6),
+        // Adjacent matches.
+        (r"(?:^|;)aba", b"ab;", 9),
+    ] {
+        let regex = compile(pattern);
+        assert!(
+            regex
+                .literal_anchor()
+                .is_some_and(LiteralAnchorShape::has_bounded_leading),
+            "{pattern} must have a bounded leading part"
+        );
+        let mut haystack = Vec::new();
+        for_each_string(alphabet, maximum_length, &mut haystack, &mut |input| {
+            assert_every_candidate_matches(&regex, input, "exhaustive bounded");
+        });
+    }
+}
+
+#[test]
+fn exhaustive_non_ascii_pieces_match_bounded_leading_parts() {
+    let pieces: [&str; 6] = ["abc", "c", "=", ";", "\u{e9}", "\u{20ac}"];
+    for pattern in [
+        r"(?:^|[;=]|\b)(?:abc)=([^;]{1,2})(?:;|$)",
+        r"(?:^|;)(?:abc)[^;]*;",
+    ] {
+        let regex = compile(pattern);
+        let shape = regex.literal_anchor().unwrap();
+        assert!(shape.has_bounded_leading(), "{pattern}");
+        assert!(shape.non_ascii_haystacks, "{pattern}");
+        let mut served = 0_usize;
+        let mut visit = |input: &[u8]| {
+            if !input.is_ascii() && !regex.literal_anchored_candidates(input).is_empty() {
+                served += 1;
+            }
+            assert_every_candidate_matches(&regex, input, "non-ASCII bounded");
+        };
+        for_each_piece_string(&pieces, 6, &mut Vec::new(), &mut visit);
+        assert!(served > 1_000, "{pattern}: {served}");
+    }
+    // A leading byte that can be non-ASCII serves only ASCII haystacks.
+    let wide = compile(r"(?:^|[;\x{e9}])(?:abc)=");
+    let shape = wide.literal_anchor().unwrap();
+    assert!(shape.has_bounded_leading());
+    assert!(!shape.non_ascii_haystacks);
+    assert!(
+        wide.literal_anchored_candidates("\u{e9}abc=".as_bytes())
+            .is_empty()
+    );
+    assert_every_candidate_matches(&wide, b";abc=", "ASCII bounded");
+}
+
+#[test]
+fn bounded_budget_abandons_attempts_through_long_runs() {
+    // Each attempt can run through the spaces, so its charge covers them, and
+    // dense occurrences before long runs exceed the allowance.
+    let regex = compile(r"(?:^|;)(?:abc)[ ]*=[ ]*x");
+    let shape = regex.literal_anchor().unwrap();
+    assert!(shape.has_bounded_leading());
+    let unit = [b";abc".as_slice(), &[b' '; 300]].concat();
+    let haystack = unit.repeat(64);
+    let occurrences = (0..64)
+        .map(|index| index * unit.len() + 1)
+        .collect::<Vec<_>>();
+    let normalized = NormalizedHaystack::new(&haystack);
+    assert!(
+        regex
+            .find_all_literal_anchored(&normalized, 0, &occurrences)
+            .is_none()
+    );
+    // Short runs keep the charges small, and the matches are the same.
+    let unit = [b";abc = x".as_slice(), &[b'.'; 300]].concat();
+    let haystack = unit.repeat(64);
+    let occurrences = (0..64)
+        .map(|index| index * unit.len() + 1)
+        .collect::<Vec<_>>();
+    let normalized = NormalizedHaystack::new(&haystack);
+    let found = regex
+        .find_all_literal_anchored(&normalized, 0, &occurrences)
+        .unwrap();
+    assert_eq!(found.len(), 64);
+    assert_eq!(found, regex.find_all(&haystack));
+    // The unbudgeted path agrees on both inputs.
+    for haystack in [
+        [b";abc".as_slice(), &[b' '; 300]].concat().repeat(64),
+        haystack,
+    ] {
+        assert_every_candidate_matches(&regex, &haystack, "bounded budget");
     }
 }
