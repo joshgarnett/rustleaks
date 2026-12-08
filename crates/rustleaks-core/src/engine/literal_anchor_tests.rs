@@ -1050,3 +1050,359 @@ fn builtin_scans_are_identical_with_and_without_anchoring() {
     }
     assert!(findings > 300, "only {findings} findings compared");
 }
+
+/// The `lob` rules of `rustleaks-providers-v1` start from `lob`, a required
+/// literal and no keyword of theirs.
+const PROVIDER_LOB_RULES: [&str; 2] = [
+    "rustleaks.lob-api-key-context-vt",
+    "rustleaks.lob-api-key-delimiter",
+];
+
+/// Lob-shaped assignments for the provider rules, which end the value with an
+/// escaped quote or a vertical tab, or put a vertical tab in the assignment.
+/// The values are built here, so the source holds no key.
+fn lob_inputs(rng: &mut Rng, count: usize) -> Vec<Vec<u8>> {
+    let hex = "0123456789abcdef".repeat(3);
+    let values = [
+        format!("live_{}", &hex[..35]),
+        format!("TEST_{}", hex[1..36].to_ascii_uppercase()),
+        format!("test_{}", &hex[..34]),
+    ];
+    let leads = ["", "x", "my-", "a.b_", "\n", " ", "$"];
+    let names = ["lob", "LOB", "Lob", "lobKey", "lob_api", "blob", "global"];
+    let gaps = ["", " ", "_key", " \t", "\x0b", "'"];
+    let operators = [
+        "=", ":", ":=", "=>", ",", "||", "?=", ">", " = ", "\x0b=", "=\x0b",
+    ];
+    let quotes = ["", "\"", "'", "\x0b", "\x0b ", "`"];
+    let ends = ["\\\"", "\\'", "\x0b", "\\`", "\"", ";", "\n", ""];
+    (0..count)
+        .map(|_| {
+            let mut input = String::new();
+            for _ in 0..=rng.below(2) {
+                for part in [
+                    leads[rng.below(leads.len())],
+                    names[rng.below(names.len())],
+                    gaps[rng.below(gaps.len())],
+                    operators[rng.below(operators.len())],
+                    quotes[rng.below(quotes.len())],
+                    values[rng.below(values.len())].as_str(),
+                    ends[rng.below(ends.len())],
+                ] {
+                    input.push_str(part);
+                }
+            }
+            input.into_bytes()
+        })
+        .collect()
+}
+
+#[test]
+fn provider_lob_rules_agree_with_the_full_search() {
+    let engine = builtin_engine();
+    let anchored = anchored_rules(&engine);
+    let rules = PROVIDER_LOB_RULES
+        .iter()
+        .map(|id| {
+            anchored
+                .iter()
+                .find(|rule| rule.rule.id == *id)
+                .unwrap_or_else(|| panic!("{id} must be anchored"))
+        })
+        .collect::<Vec<_>>();
+    let samples = samples();
+    let mut inputs = samples.iter().map(decoded).collect::<Vec<_>>();
+    let seeds = samples
+        .iter()
+        .filter(|sample| sample.rule_id == "lob-api-key")
+        .map(decoded)
+        .collect::<Vec<_>>();
+    assert!(seeds.len() > 20, "only {} lob seeds", seeds.len());
+    for seed in &seeds {
+        let lowered = seed.to_ascii_lowercase();
+        let literal_at = lowered
+            .windows(3)
+            .position(|window| window == b"lob")
+            .unwrap_or(0);
+        inputs.extend(boundary_variants(seed, literal_at, b"lob", 50, b'a', b' '));
+    }
+    inputs.extend(long_tail_variants(b"lob", b'a'));
+    let mut rng = Rng(0x5eed_10b0_10b0_0001);
+    let generated = lob_inputs(&mut rng, 1_500);
+    let padding = vec![b'#'; 400];
+    inputs.extend(
+        generated
+            .iter()
+            .map(|input| [padding.as_slice(), input, padding.as_slice()].concat()),
+    );
+    inputs.extend(generated);
+    let mut matched = 0_usize;
+    for rule in &rules {
+        // The plan reads `lob`, which is not one of the rule's keywords.
+        let lob = engine
+            .prefilter
+            .as_ref()
+            .unwrap()
+            .find_overlapping_iter(b"lob")
+            .find(|found| found.start() == 0 && found.end() == 3)
+            .unwrap()
+            .pattern()
+            .as_usize();
+        assert_eq!(&*rule.anchor.pattern_indexes, &[lob]);
+        assert!(lob >= engine.keyword_count);
+        for (index, input) in inputs.iter().enumerate() {
+            matched += assert_paths_agree(&engine, rule, input, &format!("input {index}"));
+        }
+    }
+    assert!(matched > 300, "only {matched} matches");
+}
+
+/// Rules whose expressions start with a bounded leading part, in several
+/// forms: look-around or a byte before the literal, a keyword gate, an
+/// alternation of two branches, a multi-line anchor, case-insensitive
+/// literals, a lazy lead and a lead that can consume literal bytes.
+const BOUNDED_PROBE_RULES: &str = r#"
+[[rules]]
+id = "probe-connection"
+regex = '''(?:^|[;=]|\b)(?:host|server|data[\t ]+source)\s*=\s*([a-z0-9]{3,8})(?:;|$)'''
+
+[[rules]]
+id = "probe-password"
+regex = '''(?i)(?:^|[;\s])(?:pwd|password)\s*=\s*([^;\s]{4,12})'''
+keywords = ["password"]
+
+[[rules]]
+id = "probe-overlap"
+regex = '''(?:\b|[;'"]{1,2})(?:aba|bab|abab)[ ]*=([ab]{1,4})'''
+
+[[rules]]
+id = "probe-multiline"
+regex = '''(?m)(?:^|;)(?:tok)=([a-z]{4})(?:;|$)'''
+secretGroup = 1
+
+[[rules]]
+id = "probe-branches"
+regex = '''(?:(?:^|;)key=|\bjdbc:[ab]+:)([a-z0-9]{0,6})'''
+
+[[rules]]
+id = "probe-consuming-lead"
+regex = '''(?:\B|[ab]{2,4})(?:aab|baa)([ab;]{0,3})'''
+
+[[rules]]
+id = "probe-quoted"
+regex = '''["']?\b(?:hcp|asx)_([a-z0-9]{4})'''
+
+[[rules]]
+id = "probe-case"
+regex = '''(?i)(?:^|[;=\s])(?:dsn|localhost)[ ]*([=:])[ ]*([a-z0-9]{2,8})'''
+secretGroup = 2
+
+[[rules]]
+id = "probe-lazy"
+regex = '''(?:\b|;)??(?:host)(?:[ =]{1,3}?)([a-z0-9]+?)\b'''
+"#;
+
+/// Random text from the pieces of the probe rules, with non-ASCII
+/// characters, the two characters that case-insensitive matching pairs with
+/// ASCII letters, and base64 copies for decoded passes.
+fn bounded_probe_inputs(rng: &mut Rng, count: usize) -> Vec<Vec<u8>> {
+    let tokens = [
+        "host",
+        "HOST",
+        "Host",
+        "server",
+        "data source",
+        "Data\tSource",
+        "data  source",
+        "dsn",
+        "DSN",
+        "pwd",
+        "PWD",
+        "Password",
+        "password",
+        "=",
+        " = ",
+        ";",
+        " ",
+        "\n",
+        "\r\n",
+        "aba",
+        "bab",
+        "abab",
+        "aab",
+        "baa",
+        "tok",
+        "key=",
+        "jdbc:ab:",
+        "jdbc:ba:",
+        "\u{e9}",
+        "\u{20ac}",
+        "\u{212a}",
+        "\u{17f}",
+        "'",
+        "\"",
+        "\t",
+        "x",
+        "_",
+        "hcp_",
+        "asx_",
+        "localhost",
+        "==",
+        ";;",
+        "\u{e9}host",
+        "HOST\u{e9}",
+        "server=",
+        "pwd=",
+        "password=",
+        "ho\u{17f}t",
+    ];
+    let word = |rng: &mut Rng| {
+        (0..=rng.below(10))
+            .map(|_| char::from(b"abcdefghijklmnopqrstuvwxyz0123456789"[rng.below(36)]))
+            .collect::<String>()
+    };
+    let chunk = |rng: &mut Rng| {
+        let mut text = String::new();
+        for _ in 0..=rng.below(30) {
+            if rng.below(10) < 7 {
+                text.push_str(tokens[rng.below(tokens.len())]);
+            } else {
+                text.push_str(&word(rng));
+            }
+        }
+        text
+    };
+    (0..count)
+        .map(|_| match rng.below(5) {
+            0 | 1 => chunk(rng),
+            2 | 3 => {
+                // Filler outside every literal lets the budget admit the
+                // attempts, so the anchored path itself runs.
+                let filler =
+                    [".", " ", "x", "\n", "a"][rng.below(5)].repeat(100 + rng.below(1_500));
+                (0..=rng.below(4))
+                    .map(|_| chunk(rng))
+                    .collect::<Vec<_>>()
+                    .join(&filler)
+            }
+            _ => {
+                let inner = chunk(rng);
+                format!(
+                    "{} {} {}",
+                    chunk(rng),
+                    BASE64_STANDARD.encode(inner),
+                    chunk(rng)
+                )
+            }
+        })
+        .map(String::into_bytes)
+        .collect()
+}
+
+#[test]
+fn random_bounded_rules_scan_the_same_with_and_without_anchoring() {
+    let engine = Engine::builder(ConfigLoader::new().load_toml(BOUNDED_PROBE_RULES).unwrap())
+        .build()
+        .unwrap();
+    for (ordinal, rule) in engine.config.rules.values().enumerate() {
+        assert!(
+            engine.rule_literal_anchors[ordinal].is_some(),
+            "{} must be anchored",
+            rule.id
+        );
+        assert!(
+            rule.regex_matcher
+                .as_ref()
+                .and_then(GoRegex::literal_anchor)
+                .is_some_and(LiteralAnchorShape::has_bounded_leading),
+            "{} must have a bounded leading part",
+            rule.id
+        );
+    }
+    let disabled = without_anchors(&engine);
+    let options = ScanOptions::builder().max_decode_depth(2).build();
+    let control = ScanControl::unlimited();
+    let mut rng = Rng(0x5eed_b0de_d000_0001);
+    let mut findings = 0_usize;
+    for input in bounded_probe_inputs(&mut rng, 1_200) {
+        let fragment = Fragment::builder(ByteText::new(input)).build();
+        let left = engine.scan_fragment_controlled(&fragment, &options, &control);
+        let right = disabled.scan_fragment_controlled(&fragment, &options, &control);
+        assert_eq!(left.findings(), right.findings());
+        assert_eq!(left.termination(), right.termination());
+        let (left_usage, right_usage) = (left.usage(), right.usage());
+        assert_eq!(left_usage.work_units(), right_usage.work_units());
+        assert_eq!(left_usage.decoded_bytes(), right_usage.decoded_bytes());
+        assert_eq!(left_usage.finding_records(), right_usage.finding_records());
+        assert_eq!(
+            left_usage.normalization_bytes(),
+            right_usage.normalization_bytes()
+        );
+        findings += left.findings().len();
+    }
+    assert!(findings > 1_000, "only {findings} findings compared");
+}
+
+#[test]
+fn literals_past_the_anchor_pattern_cap_leave_their_rule_on_the_full_search() {
+    // Each rule has 64 case-insensitive literals that start with `k`. Its
+    // case fold stops the required literal analysis at `k`, so the keyword
+    // automaton finds the literals only as added anchor literals: four rules
+    // fill the 256 places, and the fifth would pass them.
+    use std::fmt::Write as _;
+
+    let letters = b"abcdefgh";
+    let mut rules = String::new();
+    for (rule, first) in letters[..5].iter().enumerate() {
+        let literals = (0..64)
+            .map(|index| {
+                format!(
+                    "k{}{}{}",
+                    char::from(*first),
+                    char::from(letters[index / 8]),
+                    char::from(letters[index % 8])
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("|");
+        write!(
+            rules,
+            "[[rules]]\nid = \"cap-{rule}\"\nregex = '''(?i)(?:^|[;=]|\\b)(?:{literals})\\s*=\\s*([a-z0-9]{{4,8}})'''\n"
+        )
+        .unwrap();
+    }
+    let engine = Engine::builder(ConfigLoader::new().load_toml(&rules).unwrap())
+        .build()
+        .unwrap();
+    let planned = engine
+        .rule_literal_anchors
+        .iter()
+        .map(Option::is_some)
+        .collect::<Vec<_>>();
+    assert_eq!(planned, [true, true, true, true, false]);
+    // The other patterns are the required literals after each `k`, which
+    // answer native lookups.
+    assert_eq!(engine.keyword_count, 0);
+    assert_eq!(
+        engine
+            .prefilter_native
+            .iter()
+            .filter(|native| native.is_none())
+            .count(),
+        256
+    );
+    let disabled = without_anchors(&engine);
+    let options = ScanOptions::default();
+    let control = ScanControl::unlimited();
+    let mut findings = 0_usize;
+    for first in &letters[..5] {
+        let head = format!("k{}ab", char::from(*first));
+        let input = format!("{}{head} = v4lu3x;\n{}", ".".repeat(300), ".".repeat(300));
+        let fragment = Fragment::builder(ByteText::new(input.into_bytes())).build();
+        let left = engine.scan_fragment_controlled(&fragment, &options, &control);
+        let right = disabled.scan_fragment_controlled(&fragment, &options, &control);
+        assert_eq!(left.findings(), right.findings());
+        findings += left.findings().len();
+    }
+    assert_eq!(findings, 5);
+}

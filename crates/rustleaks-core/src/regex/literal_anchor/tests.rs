@@ -895,3 +895,229 @@ fn bounded_budget_abandons_attempts_through_long_runs() {
         assert_every_candidate_matches(&regex, &haystack, "bounded budget");
     }
 }
+
+/// A small deterministic generator for the random tests below.
+struct Xorshift(u64);
+
+impl Xorshift {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % u64::try_from(limit).unwrap()).unwrap()
+    }
+
+    fn pick<'a>(&mut self, options: &[&'a str]) -> &'a str {
+        options[self.below(options.len())]
+    }
+}
+
+/// Random expressions with a bounded leading part. The parts cover
+/// look-around leads, leads of up to four bytes, leads that can consume
+/// literal bytes, flags, captures, lazy and unbounded tails, and alternations
+/// of two or three branches. Only eligible expressions are returned.
+fn random_bounded_expressions(rng: &mut Xorshift, draws: usize) -> Vec<GoRegex> {
+    let flags = [
+        "", "", "(?i)", "(?m)", "(?s)", "(?U)", "(?im)", "(?is)", "(?Um)",
+    ];
+    let leads = [
+        r"(?:^|[;=]|\b)",
+        r"(?:^|;)",
+        r"(?m:^|[ ;])",
+        r"(?:\b|;)",
+        r"(?:\B|=)",
+        r"(?:$|;)",
+        r"(?:^|a)",
+        r"(?:^|[ab])",
+        r"(?:[;=]{1,2}|\b)",
+        r"(?:^|;)[ ]?[=]?",
+        r"[;]?\b",
+        r"(?:^|(?:;|==))",
+        r"(?:\b|[ab]{1,4})",
+        r"(?:\B|[ab;]{2,4})",
+        r"(?i:(?:^|[a;]))",
+        r"(?i:(?:\b|[ks]))",
+        r"(?:^|\x{e9})",
+        r"(?:^|\s)",
+        r"(?:^|[^a-z])",
+        r"(?:^|;|\b)(?:a)?",
+        r"(?:\b|[ab]{1,2})(?:\B|;)",
+        r"(?:^|(;))",
+        r"(?:\b|;)??",
+        r"(?:^|.)",
+        r"(?:^|a|ab|aba)",
+        r"(?:\b|;)(?:\b|=)(?:\b| )",
+    ];
+    let literals = [
+        r"(?:aba|bab)",
+        r"(?:aab|abaa)",
+        r"(?:aba|abab)",
+        r"(?i:ab[ab])",
+        r"(?:ab(?:a|ba))",
+        r"(a[ab]a)",
+        r"(?:a{3,4})",
+        r"(?:ab=)",
+        r"(?:a;a|a a)",
+        r"(?:aba)+",
+        r"(?:baa|aab|aba)",
+        r"(?:AAB|bba)",
+        r"(?i:(?:ask|kas))",
+        r"(?:abab|ba(?:b|ba))",
+    ];
+    let tails = [
+        "",
+        r"[ab]{0,2}",
+        r"=?[ab]*;",
+        r"(?:;|$)",
+        r"\b",
+        r"[ ]*=([ab]{1,2})",
+        r"(a)?b",
+        r"[ab]??",
+        r"(?:a|ab)",
+        r"(?:ab|a)",
+        r"[^;]*",
+        r".*",
+        r"[ab]+",
+        r"\B",
+        r"[ab]*?;",
+        r"(?:a|b)*",
+        r"(?:[ab]{0,3}(?:;|\b))",
+    ];
+    let mut expressions = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..draws {
+        let branch = |rng: &mut Xorshift| {
+            format!(
+                "{}{}{}",
+                rng.pick(&leads),
+                rng.pick(&literals),
+                rng.pick(&tails)
+            )
+        };
+        let body = match rng.below(6) {
+            0 => format!("(?:{}|{})", branch(rng), branch(rng)),
+            1 => format!("(?:{}|{}|{})", branch(rng), branch(rng), branch(rng)),
+            2 => format!("({})", branch(rng)),
+            _ => branch(rng),
+        };
+        let pattern = format!("{}{body}", rng.pick(&flags));
+        if !seen.insert(pattern.clone()) {
+            continue;
+        }
+        let Ok(regex) = GoRegex::compile(&pattern) else {
+            continue;
+        };
+        if regex
+            .literal_anchor()
+            .is_some_and(LiteralAnchorShape::has_bounded_leading)
+        {
+            expressions.push(regex);
+        }
+    }
+    expressions
+}
+
+/// Compares the budgeted anchored path, given every occurrence as the
+/// keyword pass records it, with the full search. Returns whether the
+/// budget admitted the attempts.
+fn assert_budgeted_path_matches(regex: &GoRegex, haystack: &[u8], label: &str) -> bool {
+    let shape = regex.literal_anchor().unwrap();
+    // The keyword pass records occurrences only on these haystacks.
+    let served = haystack.is_ascii()
+        || (shape.non_ascii_haystacks
+            && std::str::from_utf8(haystack)
+                .is_ok_and(|text| !text.contains(['\u{17f}', '\u{212a}'])));
+    if !served {
+        return false;
+    }
+    let lowered = haystack.to_ascii_lowercase();
+    let normalized = NormalizedHaystack::new(haystack);
+    let mut admitted = false;
+    for (index, candidate) in shape.candidates().iter().enumerate() {
+        let occurrences = super::naive_occurrences(&lowered, candidate.literals());
+        if let Some(found) = regex.find_all_literal_anchored(&normalized, index, &occurrences) {
+            admitted = true;
+            assert_eq!(
+                found,
+                regex.find_all(haystack),
+                "{label}: budgeted path for {:?} on {:?}",
+                regex.source(),
+                String::from_utf8_lossy(haystack)
+            );
+        }
+    }
+    admitted
+}
+
+#[test]
+fn random_bounded_expressions_match_the_unanchored_path() {
+    let mut rng = Xorshift(0x0c21_7105_5eed_0001);
+    let expressions = random_bounded_expressions(&mut rng, 2_400);
+    assert!(
+        expressions.len() > 1_500,
+        "only {} eligible expressions",
+        expressions.len()
+    );
+    // Short haystacks, with non-ASCII characters and the two characters
+    // that case-insensitive matching pairs with ASCII letters.
+    let alphabet = [
+        "a", "b", "a", "b", ";", "=", " ", "\n", "A", "B", "k", "s", "\u{e9}", "\u{20ac}",
+        "\u{212a}", "\u{17f}",
+    ];
+    let mut admitted = 0_usize;
+    for regex in &expressions {
+        for _ in 0..80 {
+            let length = rng.below(24);
+            let haystack = (0..length)
+                .map(|_| rng.pick(&alphabet))
+                .collect::<String>()
+                .into_bytes();
+            assert_every_candidate_matches(regex, &haystack, "random short");
+            admitted += usize::from(assert_budgeted_path_matches(
+                regex,
+                &haystack,
+                "random short",
+            ));
+        }
+    }
+    assert!(admitted > 30_000, "only {admitted} budgeted runs completed");
+}
+
+#[test]
+fn random_bounded_expressions_match_on_long_haystacks() {
+    let mut rng = Xorshift(0x1357_9bdf_5eed_0002);
+    let expressions = random_bounded_expressions(&mut rng, 1_500);
+    assert!(
+        expressions.len() > 900,
+        "only {} eligible expressions",
+        expressions.len()
+    );
+    // Literal pieces between runs of filler, so that occurrences are sparse
+    // enough for the budget and attempts meet runs, line breaks and the end.
+    let pieces = [
+        "aba", "bab", "aab", "abab", "ask", "kas", "a;a", "a a", ";", "=", " = ", "\n", "ab=",
+        "\u{e9}", "\u{20ac}", "AbA", "\u{212a}",
+    ];
+    let fillers = [".", "x", " ", "\n", "-"];
+    let mut admitted = 0_usize;
+    for regex in &expressions {
+        for _ in 0..24 {
+            let filler = rng.pick(&fillers);
+            let mut haystack = String::new();
+            for _ in 0..rng.below(8) {
+                haystack.push_str(&filler.repeat(rng.below(160)));
+                for _ in 0..=rng.below(4) {
+                    haystack.push_str(rng.pick(&pieces));
+                }
+            }
+            haystack.push_str(&filler.repeat(rng.below(160)));
+            assert_every_candidate_matches(regex, haystack.as_bytes(), "random long");
+            admitted += usize::from(assert_budgeted_path_matches(
+                regex,
+                haystack.as_bytes(),
+                "random long",
+            ));
+        }
+    }
+    assert!(admitted > 10_000, "only {admitted} budgeted runs completed");
+}

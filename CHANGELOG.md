@@ -282,9 +282,10 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   password rules of `rustleaks-connections-v1`, which have no keywords, and
   rules whose literal is not one of their keywords, such as `lob-api-key`
   and `typeform-api-token`. Findings, reports and exit codes do not change.
-  A library caller that reads `ScanUsage::collected_spans` without a
-  collected-span limit can see other values for these rules, as for the
-  rules that already searched this way.
+  Loading the built-in rules takes about 1.5 percent more CPU instructions,
+  for the analysis that finds these searches. A library caller that reads
+  `ScanUsage::collected_spans` without a collected-span limit can see other
+  values for these rules, as for the rules that already searched this way.
 - `serde_json` is updated from 1.0.154 to 1.0.157 in the lockfiles, so the
   released binaries and packages are built with it. Version 1.0.157 fixes
   RUSTSEC-2026-0649 and RUSTSEC-2026-0650. Both need the `raw_value` feature

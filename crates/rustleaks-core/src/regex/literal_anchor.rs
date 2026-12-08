@@ -90,11 +90,22 @@
 //!
 //! The set `C` of candidate starts holds each occurrence `k`, and each `s` in
 //! `k - N .. k` with `H[s]` in `F`. Every match start is in `C`: its literal
-//! is an occurrence at `s + d`. Enumeration tries the members of `C` at or
-//! after the position `p` in ascending order, each once, with an anchored
-//! search. As in (3) and (4), the first success is the leftmost match from
-//! `p`, with the priority of the unanchored search. A match holds a non-empty
-//! literal, so (5) applies: the next position is its end.
+//! is an occurrence at `s + d`. Enumeration walks the occurrences in
+//! ascending order and, for each occurrence `k`, its window: the members of
+//! `C` from `k - N` to `k` that are at or after the position `p` and not tried
+//! yet. So it tries the members of `C` at or after `p` in ascending order,
+//! each once, with an anchored search. As in (3) and (4), the first success
+//! is the leftmost match from `p`, with the priority of the unanchored search.
+//!
+//! A success at `s` in the window of `k` ends the window. Its match ends
+//! after `k`, so the starts left in the window are below the next position.
+//! The match holds a non-empty literal at some occurrence `k'` with `k' >= s`.
+//! If `k'` were below `k`, it would be an earlier occurrence with `s` in its
+//! window, and `s` would already have been tried there. So `k' >= k`, and the
+//! match ends after `k`. A match may use a later occurrence than `k`: in
+//! `(?:\b|[;a]{1,2})(?:aab|abz)` on `;aabz`, the attempt at 0 in the window
+//! of `aab` at 1 matches with `abz` at 2. As in (5), the next position is the
+//! match end.
 //!
 //! # Other haystacks
 //!
@@ -122,8 +133,9 @@
 //! a match then holds at most a fixed number of bytes outside the bytes that
 //! these repetitions consume. The attempt cannot read past the next byte that
 //! would exceed that number. Enumeration abandons the anchored path when the
-//! charges exceed the haystack length. Occurrences dropped by (6) are not
-//! charged. Falling back affects only cost; both paths return the same matches.
+//! charges exceed [`ATTEMPT_ALLOWANCE`] times the haystack length. Occurrences
+//! dropped by (6) are not charged. Falling back affects only cost; both paths
+//! return the same matches.
 //!
 //! Analysis itself runs for every compiled expression, including allowlist
 //! and path expressions. It keeps at most [`MAX_CANDIDATES`] choices, spends
@@ -1411,8 +1423,11 @@ impl GoRegex {
                             continue;
                         }
                         if attempt(candidate, &mut position)? {
-                            // The match holds this occurrence, so it ends
-                            // after every start left in this window.
+                            // The match's literal is at this occurrence or a
+                            // later one: a literal before it would be an
+                            // earlier occurrence, whose window already tried
+                            // this start. So the match ends after every start
+                            // left in this window.
                             break;
                         }
                     }
