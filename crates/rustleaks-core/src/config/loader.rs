@@ -19,6 +19,7 @@ use super::raw::{
     AllowlistSpec, Condition, RawConfig, RawGlobalAllowlist, RegexTarget, RequiredRuleSpec,
     RuleSpec,
 };
+use super::warning::WarningList;
 use super::{ConfigExtension, ConfigWarning, ConfigWarningKind, DEFAULT_CONFIG};
 
 const MAX_EXTEND_DEPTH: usize = 2;
@@ -998,11 +999,14 @@ impl ConfigLoader {
     ) -> Result<CompiledConfig, ConfigError> {
         let mut notes = MergeNotes::default();
         let mut config = self.compile_level(raw, origin, 0, check, &mut notes)?;
+        attach_base_allowlists(&mut config, std::mem::take(&mut notes.base_allowlists));
         validate_effective_rules(&config.rules)?;
         checks::check_candidates(&config.rules, std::mem::take(&mut notes.candidates))?;
         attach_targeted_allowlists(&mut config)?;
         checks::check_skip_report(&config.rules, &notes)?;
-        config.warnings = notes.warnings;
+        let warnings = std::mem::take(&mut notes.warnings);
+        config.warnings = warnings.kept;
+        config.warnings_omitted = warnings.omitted;
         Ok(config)
     }
 
@@ -1133,12 +1137,13 @@ impl ConfigLoader {
             };
             // Deeper levels have already added their warnings. Those of this
             // level go before them.
-            let warnings = if let Some(base) = base {
+            let mut warnings = if let Some(base) = base {
                 merge_extension(&mut config, base, notes)
             } else {
                 disabled_rules_without_base(&config)
             };
-            notes.warnings.splice(0..0, warnings);
+            warnings.append(std::mem::take(&mut notes.warnings));
+            notes.warnings = warnings;
         }
         Ok(config)
     }
@@ -1197,6 +1202,7 @@ impl ConfigLoader {
             requires_newer_version,
             targeted_allowlists,
             warnings: Vec::new(),
+            warnings_omitted: 0,
         };
         Ok(config)
     }
@@ -1541,71 +1547,159 @@ fn attach_targeted_allowlists(config: &mut CompiledConfig) -> Result<(), ConfigE
 
 /// One warning for each distinct `disabledRules` ID of a file without a
 /// base.
-fn disabled_rules_without_base(config: &CompiledConfig) -> Vec<ConfigWarning> {
-    let mut seen = BTreeSet::new();
-    config
+fn disabled_rules_without_base(config: &CompiledConfig) -> WarningList {
+    let origin = config.origin.clone().map(Arc::new);
+    let ids = config
         .extension
         .disabled_rules
         .iter()
-        .filter(|id| seen.insert(id.as_str()))
-        .map(|id| {
-            ConfigWarning::new(
-                ConfigWarningKind::DisabledRuleWithoutBase,
-                id,
-                config.origin.as_ref(),
-            )
-        })
-        .collect()
-}
-
-/// Attaches each `targetRules` allowlist of `base` to the rules of `base`
-/// that it names, before the merge, so that it applies to the base rules
-/// that remain, as it does when the base is used on its own. A target that
-/// names no rule of the base, or a rule in `disabled`, is skipped with a
-/// warning.
-fn attach_base_targeted_allowlists(
-    base: &mut CompiledConfig,
-    disabled: &BTreeSet<&str>,
-) -> Vec<ConfigWarning> {
-    let mut warnings = Vec::new();
-    let mut warned = BTreeSet::new();
-    for (ids, allowlist) in std::mem::take(&mut base.targeted_allowlists) {
-        for id in ids {
-            let kind = match base.rules.get_mut(&id) {
-                None => ConfigWarningKind::UnknownTargetRule,
-                Some(_) if disabled.contains(id.as_str()) => ConfigWarningKind::DisabledTargetRule,
-                Some(rule) => {
-                    rule.allowlists.push(allowlist.clone());
-                    continue;
-                }
-            };
-            if !warned.contains(&id) {
-                warnings.push(ConfigWarning::new(kind, &id, base.origin.as_ref()));
-                warned.insert(id);
-            }
-        }
-    }
+        .map(|id| (id.as_str(), ConfigWarningKind::DisabledRuleIdWithoutBase))
+        .collect::<Vec<_>>();
+    let mut warnings = WarningList::default();
+    push_distinct(&ids, origin.as_ref(), &mut warnings);
     warnings
 }
 
-/// One warning for each distinct `disabledRules` ID of `current` that names
-/// no rule of `base`. Any rule of the base counts, also one that it keeps
-/// only as a helper.
-fn unknown_disabled_rules(current: &CompiledConfig, base: &CompiledConfig) -> Vec<ConfigWarning> {
+/// Adds a warning for each distinct ID of `ids`, in order, while there is
+/// room, and counts the distinct IDs that are left. Sorting counts them in
+/// `O(n log n)` without a set of every ID.
+fn push_distinct(
+    ids: &[(&str, ConfigWarningKind)],
+    origin: Option<&Arc<ConfigOrigin>>,
+    warnings: &mut WarningList,
+) {
     let mut seen = BTreeSet::new();
-    current
-        .extension
-        .disabled_rules
+    let mut rest: &[(&str, ConfigWarningKind)] = &[];
+    for (index, &(id, kind)) in ids.iter().enumerate() {
+        if warnings.is_full() {
+            rest = &ids[index..];
+            break;
+        }
+        if seen.insert(id) {
+            warnings.push(|| ConfigWarning::new(kind, id, origin));
+        }
+    }
+    if !rest.is_empty() {
+        let mut left = rest
+            .iter()
+            .map(|&(id, _)| id)
+            .filter(|id| !seen.contains(id))
+            .collect::<Vec<_>>();
+        left.sort_unstable();
+        left.dedup();
+        warnings.omit(left.len());
+    }
+}
+
+/// A global allowlist with `targetRules` of a base, for one rule that it
+/// names, from the merge of its base until the top file attaches it.
+pub(super) struct BaseAllowlist {
+    target: String,
+    allowlist: CompiledAllowlist,
+    /// The file with the allowlist.
+    origin: Option<Arc<ConfigOrigin>>,
+}
+
+/// Records the `targetRules` allowlists of `base`, the base of a file whose
+/// `disabledRules` are `disabled`, in `pending`, one for each rule that it
+/// names, and drops those of deeper bases that name a rule in `disabled`.
+/// The top file attaches the pending allowlists to the merged rules, so an
+/// allowlist applies to the base rules that remain, as when the base is
+/// used on its own. A target that names no rule of the base, or a rule that
+/// a file at any level above the base turns off, is skipped with a
+/// warning, also when the rule stays as a helper.
+fn record_base_allowlists(
+    base: &mut CompiledConfig,
+    disabled: &BTreeSet<&str>,
+    pending: &mut Vec<BaseAllowlist>,
+    warnings: &mut WarningList,
+) {
+    let mut dropped = BTreeSet::new();
+    for entry in pending
         .iter()
-        .filter(|id| !base.rules.contains_key(id.as_str()) && seen.insert(id.as_str()))
-        .map(|id| {
-            ConfigWarning::new(
-                ConfigWarningKind::UnknownDisabledRule,
-                id,
-                current.origin.as_ref(),
-            )
-        })
-        .collect()
+        .filter(|entry| disabled.contains(entry.target.as_str()))
+    {
+        if dropped.insert((entry.target.as_str(), entry.origin.as_deref())) {
+            warnings.push(|| {
+                ConfigWarning::new(
+                    ConfigWarningKind::DisabledTargetRuleId,
+                    &entry.target,
+                    entry.origin.as_ref(),
+                )
+            });
+        }
+    }
+    pending.retain(|entry| !disabled.contains(entry.target.as_str()));
+    let origin = base.origin.clone().map(Arc::new);
+    let targeted = std::mem::take(&mut base.targeted_allowlists);
+    let mut skipped = Vec::new();
+    for (ids, allowlist) in &targeted {
+        // The rules that the allowlist is recorded for. A repeated target
+        // adds nothing.
+        let mut recorded = BTreeSet::new();
+        for id in ids {
+            let kind = if !base.rules.contains_key(id) {
+                ConfigWarningKind::MissingTargetRuleId
+            } else if disabled.contains(id.as_str()) {
+                ConfigWarningKind::DisabledTargetRuleId
+            } else {
+                if !recorded.insert(id.as_str()) {
+                    continue;
+                }
+                pending.push(BaseAllowlist {
+                    target: id.clone(),
+                    allowlist: allowlist.clone(),
+                    origin: origin.clone(),
+                });
+                continue;
+            };
+            skipped.push((id.as_str(), kind));
+        }
+    }
+    push_distinct(&skipped, origin.as_ref(), warnings);
+}
+
+/// Attaches the `targetRules` allowlists of the bases that remain after the
+/// merge of every level to the rules that they name.
+fn attach_base_allowlists(config: &mut CompiledConfig, pending: Vec<BaseAllowlist>) {
+    for entry in pending {
+        // Only `disabledRules` removes a base rule, and it also drops the
+        // allowlists for the rule, so the rule is there.
+        if let Some(rule) = config.rules.get_mut(&entry.target) {
+            rule.allowlists.push(entry.allowlist);
+        }
+    }
+}
+
+/// One warning for each distinct `disabledRules` ID of `current`, which are
+/// `disabled`, that names no rule of `base`. Any rule of the base counts,
+/// also one that it keeps only as a helper. The IDs are read in the order
+/// of the file only until the warnings are full; the others are counted
+/// through the base rules.
+fn unknown_disabled_rules(
+    current: &CompiledConfig,
+    disabled: &BTreeSet<&str>,
+    base: &CompiledConfig,
+    origin: Option<&Arc<ConfigOrigin>>,
+    warnings: &mut WarningList,
+) {
+    let known = base
+        .rules
+        .keys()
+        .filter(|id| disabled.contains(id.as_str()))
+        .count();
+    let unknown = disabled.len().saturating_sub(known);
+    let mut seen = BTreeSet::new();
+    for id in &current.extension.disabled_rules {
+        if warnings.is_full() {
+            break;
+        }
+        if !base.rules.contains_key(id.as_str()) && seen.insert(id.as_str()) {
+            warnings
+                .push(|| ConfigWarning::new(ConfigWarningKind::MissingDisabledRuleId, id, origin));
+        }
+    }
+    warnings.omit(unknown.saturating_sub(seen.len()));
 }
 
 /// Warnings for the `skipReport` and `[[rules.required]]` of a rule of an
@@ -1617,16 +1711,13 @@ fn ignored_override_settings(
     merged: &CompiledRule,
     skip_report: bool,
     required: &[RequiredRuleSpec],
-    origin: Option<&ConfigOrigin>,
+    origin: Option<&Arc<ConfigOrigin>>,
     notes: &mut MergeNotes,
-) -> Vec<ConfigWarning> {
-    let mut warnings = Vec::new();
+    warnings: &mut WarningList,
+) {
     if skip_report && !merged.skip_report {
-        warnings.push(ConfigWarning::new(
-            ConfigWarningKind::IgnoredSkipReport,
-            &merged.id,
-            origin,
-        ));
+        warnings
+            .push(|| ConfigWarning::new(ConfigWarningKind::IgnoredSkipReport, &merged.id, origin));
     }
     // A new regex can drop the `buffer-v1` helpers of a built-in rule, so
     // this compares with the list that the merged rule has.
@@ -1639,13 +1730,9 @@ fn ignored_override_settings(
                     .or_insert_with(|| merged.id.clone());
             }
         }
-        warnings.push(ConfigWarning::new(
-            ConfigWarningKind::IgnoredRequired,
-            &merged.id,
-            origin,
-        ));
+        warnings
+            .push(|| ConfigWarning::new(ConfigWarningKind::IgnoredRequired, &merged.id, origin));
     }
-    warnings
 }
 
 /// The `[[rules.required]]` entries of `list`, without their order.
@@ -1665,20 +1752,28 @@ fn required_set(list: &[RequiredRuleSpec]) -> BTreeSet<(&str, Option<i64>, Optio
 /// warning for each setting that the merge ignores: a `disabledRules` ID
 /// of `current` that names no rule of `base`, `skipReport` or
 /// `[[rules.required]]` on a rule of `current` that overrides a base rule,
-/// and a skipped `targetRules` ID of `base`.
+/// and a skipped `targetRules` ID of `base` or of a deeper base.
 fn merge_extension(
     current: &mut CompiledConfig,
     mut base: CompiledConfig,
     notes: &mut MergeNotes,
-) -> Vec<ConfigWarning> {
+) -> WarningList {
     let disabled: BTreeSet<&str> = current
         .extension
         .disabled_rules
         .iter()
         .map(String::as_str)
         .collect();
-    let mut warnings = unknown_disabled_rules(current, &base);
-    let target_warnings = attach_base_targeted_allowlists(&mut base, &disabled);
+    let origin = current.origin.clone().map(Arc::new);
+    let mut warnings = WarningList::default();
+    unknown_disabled_rules(current, &disabled, &base, origin.as_ref(), &mut warnings);
+    let mut target_warnings = WarningList::default();
+    record_base_allowlists(
+        &mut base,
+        &disabled,
+        &mut notes.base_allowlists,
+        &mut target_warnings,
+    );
     // A base rule kept only as a helper is not listed, at any level.
     let listed: BTreeSet<String> = std::mem::take(&mut base.ordered_rule_ids)
         .into_iter()
@@ -1734,13 +1829,14 @@ fn merge_extension(
             base_rule.tags.extend(current_rule.tags);
             base_rule.keywords.extend(current_rule.keywords);
             base_rule.allowlists.extend(current_rule.allowlists);
-            warnings.extend(ignored_override_settings(
+            ignored_override_settings(
                 &base_rule,
                 current_rule.skip_report,
                 &current_rule.required,
-                current.origin.as_ref(),
+                origin.as_ref(),
                 notes,
-            ));
+                &mut warnings,
+            );
             current.keywords.extend(base_rule.keywords.iter().cloned());
             current.rules.insert(id, base_rule);
         } else {
@@ -1770,7 +1866,7 @@ fn merge_extension(
     }
     current.allowlists.extend(base.allowlists);
     current.ordered_rule_ids.sort_unstable();
-    warnings.extend(target_warnings);
+    warnings.append(target_warnings);
     warnings
 }
 

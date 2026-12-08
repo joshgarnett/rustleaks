@@ -124,11 +124,12 @@ rule, and its own are ignored. To change them, list the rule in
 Global allowlists from both files apply. A global allowlist with
 `targetRules` in a base applies to the base rules that it names and that
 remain, as when you use the base on its own, also when your file has a rule
-with the same ID. It does not apply to a rule that your file turns off with
-`disabledRules`, even when your file defines that rule again, or to a rule
-that only your file has. A `targetRules` ID that names a rule that your
-file turns off is skipped. So is an ID that names no rule of the base,
-although it fails to load when you use the base on its own.
+with the same ID. It does not apply to a rule that only your file has. A
+`targetRules` ID that names a rule that your file, or a file between yours
+and the base, turns off with `disabledRules` is skipped. That is so also
+when the rule stays because another rule needs it, and when your file
+defines the rule again. An ID that names no rule of the base is skipped
+too, although it fails to load when you use the base on its own.
 
 The CLI logs a warning for each setting that the merge ignores:
 
@@ -139,9 +140,11 @@ The CLI logs a warning for each setting that the merge ignores:
 - a `targetRules` ID of a base that is skipped.
 
 The warning names the rule ID, the setting and the configuration file. Each
-level of `extend` is checked against its own base. A warning does not change
-the scan or its exit code. The Go, Python and Node.js packages load such a
-configuration without a warning.
+level of `extend` is checked against its own base. The CLI logs at most 100
+such warnings, the ones of your file first, and then one line with the
+number of the others. A warning does not change the scan or its exit code.
+The Go, Python and Node.js packages load such a configuration without a
+warning.
 
 The CLI reads a relative `path` from the current working folder, not from the
 folder of the configuration file.

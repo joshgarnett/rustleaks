@@ -3238,16 +3238,20 @@ fn a_target_that_the_merge_cannot_apply_is_skipped_with_a_warning() {
     let base_origin = Some("base.toml".to_owned());
     let expected = [
         (
-            ConfigWarningKind::DisabledTargetRule,
+            ConfigWarningKind::DisabledTargetRuleId,
             "r",
             base_origin.clone(),
         ),
         (
-            ConfigWarningKind::DisabledTargetRule,
+            ConfigWarningKind::DisabledTargetRuleId,
             "h",
             base_origin.clone(),
         ),
-        (ConfigWarningKind::UnknownTargetRule, "absent", base_origin),
+        (
+            ConfigWarningKind::MissingTargetRuleId,
+            "absent",
+            base_origin,
+        ),
     ];
     // The extending file turns off `r` and defines it again, and turns off
     // `h`. Each level is checked against its own base, so two levels give
@@ -3294,9 +3298,9 @@ fn a_target_that_the_merge_cannot_apply_is_skipped_with_a_warning() {
         messages,
         [
             "[[allowlists]] target rule ID 'r' of this extended config is turned off by [extend] \
-             disabledRules of the config that extends it, so the allowlist does not apply to it",
+             disabledRules of a config that extends it, so the allowlist does not apply to it",
             "[[allowlists]] target rule ID 'h' of this extended config is turned off by [extend] \
-             disabledRules of the config that extends it, so the allowlist does not apply to it",
+             disabledRules of a config that extends it, so the allowlist does not apply to it",
             "[[allowlists]] target rule ID 'absent' does not exist in this extended config, so \
              the allowlist does not apply to it",
         ]
@@ -3362,7 +3366,7 @@ fn a_target_rules_allowlist_of_a_base_that_hides_everything_fails_to_load() {
         assert_eq!(
             warnings_of(&config),
             [(
-                ConfigWarningKind::DisabledTargetRule,
+                ConfigWarningKind::DisabledTargetRuleId,
                 "r",
                 Some("base.toml".to_owned())
             )],
@@ -3396,7 +3400,11 @@ fn a_disabled_rules_id_that_names_no_rule_of_the_base_gives_a_warning() {
         .unwrap();
     assert_eq!(
         warnings_of(&config),
-        [(ConfigWarningKind::UnknownDisabledRule, "github-pats", None)]
+        [(
+            ConfigWarningKind::MissingDisabledRuleId,
+            "github-pats",
+            None
+        )]
     );
     assert_eq!(
         config.warnings()[0].to_string(),
@@ -3449,12 +3457,12 @@ fn a_disabled_rules_id_that_names_no_rule_of_the_base_gives_a_warning() {
         warnings_of(&config),
         [
             (
-                ConfigWarningKind::UnknownDisabledRule,
+                ConfigWarningKind::MissingDisabledRuleId,
                 "x",
                 Some("top.toml".to_owned())
             ),
             (
-                ConfigWarningKind::UnknownDisabledRule,
+                ConfigWarningKind::MissingDisabledRuleId,
                 "typo",
                 Some("middle.toml".to_owned())
             ),
@@ -3476,7 +3484,7 @@ fn a_disabled_rules_id_that_names_no_rule_of_the_base_gives_a_warning() {
         assert_eq!(
             warnings_of(&config),
             [(
-                ConfigWarningKind::DisabledRuleWithoutBase,
+                ConfigWarningKind::DisabledRuleIdWithoutBase,
                 "github-pat",
                 None
             )],
@@ -3649,21 +3657,25 @@ fn warnings_follow_the_extend_levels_and_stay_after_rule_selection() {
     let top = Some("top.toml".to_owned());
     let middle = Some("middle.toml".to_owned());
     let expected = [
-        (ConfigWarningKind::UnknownDisabledRule, "nope", top.clone()),
+        (
+            ConfigWarningKind::MissingDisabledRuleId,
+            "nope",
+            top.clone(),
+        ),
         (ConfigWarningKind::IgnoredSkipReport, "demo-host", top),
         (
-            ConfigWarningKind::UnknownTargetRule,
+            ConfigWarningKind::MissingTargetRuleId,
             "absent",
             middle.clone(),
         ),
         (
-            ConfigWarningKind::UnknownDisabledRule,
+            ConfigWarningKind::MissingDisabledRuleId,
             "typo",
             middle.clone(),
         ),
         (ConfigWarningKind::IgnoredSkipReport, "demo-token", middle),
         (
-            ConfigWarningKind::UnknownTargetRule,
+            ConfigWarningKind::MissingTargetRuleId,
             "gone",
             Some("base.toml".to_owned()),
         ),
@@ -3671,4 +3683,266 @@ fn warnings_follow_the_extend_levels_and_stay_after_rule_selection() {
     assert_eq!(warnings_of(&config), expected);
     let selected = config.select_rules(["demo-token"]).unwrap();
     assert_eq!(selected.warnings(), config.warnings());
+}
+
+/// Rules `p` and `h`, where `p` needs `h`, and `s`.
+const PAIR_RULES: &str = "[[rules]]\nid = 'p'\nregex = 'pair:([a-z]{4})'\n\
+                          [[rules.required]]\nid = 'h'\n\
+                          [[rules]]\nid = 'h'\nregex = 'help:([a-z]{4})'\n\
+                          [[rules]]\nid = 's'\nregex = 'sign:([a-z]{4})'\n";
+
+/// A global allowlist for `h` and `s` with `paths`.
+fn allowlist_for_h_and_s(paths: &str) -> String {
+    format!("[[allowlists]]\ntargetRules = ['h', 's']\npaths = ['{paths}']\n")
+}
+
+#[test]
+fn a_target_that_any_higher_level_turns_off_is_skipped_at_every_depth() {
+    let fixtures = allowlist_for_h_and_s("(^|/)fixtures/");
+    let base = format!("{PAIR_RULES}{fixtures}");
+    let middle_allowlist = format!("[extend]\npath = 'plain.toml'\n{fixtures}");
+    let loader = files_loader(&[
+        ("base.toml", &base),
+        ("mid.toml", "[extend]\npath = 'base.toml'\n"),
+        (
+            "mid-off.toml",
+            "[extend]\npath = 'base.toml'\ndisabledRules = ['h']\n",
+        ),
+        ("plain.toml", PAIR_RULES),
+        ("mid-allowlist.toml", &middle_allowlist),
+    ]);
+    let content = "pair:abcd help:wxyz\nsign:abcd\n";
+    // The file that turns `h` off is one or two levels above the file with
+    // the allowlist. `p` still needs `h`, so `h` stays as a helper, without
+    // the allowlist. `s` keeps it.
+    for (name, top, origin) in [
+        (
+            "one level",
+            "[extend]\npath = 'base.toml'\ndisabledRules = ['h']\n",
+            "base.toml",
+        ),
+        (
+            "two levels",
+            "[extend]\npath = 'mid.toml'\ndisabledRules = ['h']\n",
+            "base.toml",
+        ),
+        (
+            "middle file",
+            "[extend]\npath = 'mid-off.toml'\n",
+            "base.toml",
+        ),
+        (
+            "allowlist of the middle file",
+            "[extend]\npath = 'mid-allowlist.toml'\ndisabledRules = ['h']\n",
+            "mid-allowlist.toml",
+        ),
+    ] {
+        let config = loader
+            .load_toml(top)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(
+            warnings_of(&config),
+            [(
+                ConfigWarningKind::DisabledTargetRuleId,
+                "h",
+                Some(origin.to_owned())
+            )],
+            "{name}"
+        );
+        let helper = config.rule("h").unwrap();
+        assert!(
+            helper.skip_report() && helper.allowlists().is_empty(),
+            "{name}"
+        );
+        assert_eq!(config.rule("s").unwrap().allowlists().len(), 1, "{name}");
+        assert_eq!(
+            sorted_reported_rules(&config, "fixtures/in.txt", content),
+            ["p"],
+            "{name}"
+        );
+        assert_eq!(
+            sorted_reported_rules(&config, "src/in.txt", content),
+            ["p", "s"],
+            "{name}"
+        );
+    }
+
+    // Without a rule that needs it, `h` is gone, and the warning is the
+    // same at every depth.
+    let loader = files_loader(&[
+        ("base.toml", &base),
+        ("mid.toml", "[extend]\npath = 'base.toml'\n"),
+    ]);
+    for top in [
+        "[extend]\npath = 'base.toml'\ndisabledRules = ['h', 'p']\n",
+        "[extend]\npath = 'mid.toml'\ndisabledRules = ['h', 'p']\n",
+    ] {
+        let config = loader
+            .load_toml(top)
+            .unwrap_or_else(|error| panic!("{top}: {error}"));
+        assert_eq!(
+            warnings_of(&config),
+            [(
+                ConfigWarningKind::DisabledTargetRuleId,
+                "h",
+                Some("base.toml".to_owned())
+            )],
+            "{top}"
+        );
+        assert!(config.rule("h").is_none(), "{top}");
+        assert!(
+            sorted_reported_rules(&config, "fixtures/in.txt", content).is_empty(),
+            "{top}"
+        );
+    }
+}
+
+#[test]
+fn a_skipped_target_that_matches_everything_loads_at_every_depth() {
+    let base = format!("{PAIR_RULES}{}", allowlist_for_h_and_s(".*"));
+    let loader = files_loader(&[
+        ("base.toml", &base),
+        ("mid.toml", "[extend]\npath = 'base.toml'\n"),
+    ]);
+    let content = "pair:abcd help:wxyz\nsign:abcd\n";
+    // `s` keeps the allowlist, which hides every finding of `s`.
+    let hidden = everything_message("[[allowlists]]", "path", ".*");
+    for (top, levels) in [("base.toml", 1), ("mid.toml", 2)] {
+        let error = loader
+            .load_toml(&format!(
+                "[extend]\npath = '{top}'\ndisabledRules = ['h']\n"
+            ))
+            .unwrap_err();
+        let expected = (0..levels).fold(hidden.clone(), |message, _| extended_message(&message));
+        assert_eq!(error.to_string(), expected, "{top}");
+        // With `s` turned off too, the allowlist applies to no rule that
+        // remains, also not to the helper `h`.
+        let config = loader
+            .load_toml(&format!(
+                "[extend]\npath = '{top}'\ndisabledRules = ['h', 's']\n"
+            ))
+            .unwrap_or_else(|error| panic!("{top}: {error}"));
+        assert_eq!(
+            warnings_of(&config),
+            [
+                (
+                    ConfigWarningKind::DisabledTargetRuleId,
+                    "h",
+                    Some("base.toml".to_owned())
+                ),
+                (
+                    ConfigWarningKind::DisabledTargetRuleId,
+                    "s",
+                    Some("base.toml".to_owned())
+                ),
+            ],
+            "{top}"
+        );
+        assert_eq!(
+            sorted_reported_rules(&config, "fixtures/in.txt", content),
+            ["p"],
+            "{top}"
+        );
+    }
+}
+
+#[test]
+fn warnings_are_capped_and_the_rest_are_counted() {
+    let ids = |prefix: &str, count: usize| {
+        (0..count)
+            .map(|index| format!("'{prefix}{index:03}'"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    // Repeated IDs give one warning.
+    let top = format!(
+        "[extend]\npath = 'base.toml'\ndisabledRules = [{}, {}]\n",
+        ids("t", 150),
+        ids("t", 150)
+    );
+    let config = base_loader(MARK_RULE).load_toml(&top).unwrap();
+    assert_eq!(CompiledConfig::MAX_WARNINGS, 100);
+    assert_eq!(config.warnings().len(), 100);
+    assert_eq!(config.warnings()[0].rule_id(), "t000");
+    assert_eq!(config.warnings()[99].rule_id(), "t099");
+    assert_eq!(config.warnings_omitted(), 50);
+
+    // The same without a base, and for the targets of a base allowlist.
+    let config = ConfigLoader::new()
+        .load_toml(&format!(
+            "[extend]\ndisabledRules = [{}, {}]\n{MARK_RULE}",
+            ids("t", 150),
+            ids("t", 150)
+        ))
+        .unwrap();
+    assert_eq!(config.warnings().len(), 100);
+    assert_eq!(config.warnings_omitted(), 50);
+    let base = format!(
+        "{MARK_RULE}[[allowlists]]\ntargetRules = [{}, {}]\npaths = ['x/']\n",
+        ids("t", 120),
+        ids("t", 120)
+    );
+    let config = base_loader(&base)
+        .load_toml("[extend]\npath = 'base.toml'\n")
+        .unwrap();
+    assert_eq!(config.warnings().len(), 100);
+    assert!(
+        config
+            .warnings()
+            .iter()
+            .all(|warning| warning.kind() == ConfigWarningKind::MissingTargetRuleId)
+    );
+    assert_eq!(config.warnings_omitted(), 20);
+    // A repeated target of a base allowlist adds it to the rule once.
+    let base =
+        format!("{MARK_RULE}[[allowlists]]\ntargetRules = ['r', 'r', 'r']\npaths = ['x/']\n");
+    let config = base_loader(&base)
+        .load_toml("[extend]\npath = 'base.toml'\n")
+        .unwrap();
+    assert_eq!(config.rule("r").unwrap().allowlists().len(), 1);
+
+    // The warnings of the top file come first.
+    let middle = format!(
+        "[extend]\npath = 'base.toml'\ndisabledRules = [{}]\n",
+        ids("m", 80)
+    );
+    let loader = files_loader(&[("base.toml", MARK_RULE), ("middle.toml", &middle)]);
+    let config = loader
+        .load_toml(&format!(
+            "[extend]\npath = 'middle.toml'\ndisabledRules = [{}]\n",
+            ids("t", 80)
+        ))
+        .unwrap();
+    let kept = config
+        .warnings()
+        .iter()
+        .map(|warning| warning.rule_id().to_owned())
+        .collect::<Vec<_>>();
+    let expected = (0..80)
+        .map(|index| format!("t{index:03}"))
+        .chain((0..20).map(|index| format!("m{index:03}")))
+        .collect::<Vec<_>>();
+    assert_eq!(kept, expected);
+    assert_eq!(config.warnings_omitted(), 60);
+    let selected = config.select_rules(["r"]).unwrap();
+    assert_eq!(selected.warnings(), config.warnings());
+    assert_eq!(selected.warnings_omitted(), 60);
+}
+
+#[test]
+fn warnings_do_not_count_toward_the_rule_selection_limit() {
+    // Nine `disabledRules` IDs of 1 MiB each in a middle file give nine
+    // warnings with 9 MiB of IDs, more than the 8 MiB selection limit.
+    let long = (0..9)
+        .map(|index| format!("'{}{index}'", "x".repeat(1024 * 1024)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let middle = format!("[extend]\npath = 'base.toml'\ndisabledRules = [{long}]\n");
+    let loader = files_loader(&[("base.toml", MARK_RULE), ("middle.toml", &middle)]);
+    let config = loader
+        .load_toml("[extend]\npath = 'middle.toml'\n")
+        .unwrap();
+    assert_eq!(config.warnings().len(), 9);
+    let selected = config.select_rules(["r"]).unwrap();
+    assert_eq!(selected.warnings().len(), 9);
 }

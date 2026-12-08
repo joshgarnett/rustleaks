@@ -148,6 +148,12 @@ pub(crate) fn assemble(
             .iter()
             .map(|warning| ignored_setting_warning(warning, &origin)),
     );
+    if full.warnings_omitted() > 0 {
+        warnings.push(format!(
+            "{} more config warnings are not shown",
+            full.warnings_omitted()
+        ));
+    }
     if full.rules().is_empty() {
         warnings.push(no_rules_warning(&origin));
     }
@@ -1074,6 +1080,33 @@ mod tests {
                     base.display()
                 ),
             ]
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn at_most_100_ignored_settings_are_logged_and_the_rest_are_counted() {
+        let root = temporary_directory("many-ignored-settings");
+        std::fs::write(root.join("base.toml"), RULE).unwrap();
+        let ids = (0..130)
+            .map(|index| format!("'unknown-{index}'"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let assembly = assemble_inline(
+            &root,
+            Some(&format!(
+                "[extend]\npath = 'base.toml'\ndisabledRules = [{ids}]\n"
+            )),
+        );
+        assert_eq!(assembly.warnings.len(), 101, "{:?}", assembly.warnings);
+        assert!(
+            assembly.warnings[99].starts_with("[extend] disabledRules ID 'unknown-99' "),
+            "{:?}",
+            assembly.warnings
+        );
+        assert_eq!(
+            assembly.warnings[100],
+            "30 more config warnings are not shown"
         );
         std::fs::remove_dir_all(root).unwrap();
     }

@@ -1,13 +1,14 @@
 use std::fmt;
+use std::sync::Arc;
 
 use super::loader::{ConfigOrigin, shown};
 
 /// A setting that a configuration has but that has no effect, because of
 /// how `[extend]` merges a base.
 ///
-/// The loader records one for each such setting on the compiled
-/// configuration; see [`super::CompiledConfig::warnings`]. It logs nothing.
-/// A warning does not change what the configuration means.
+/// The loader records such settings on the compiled configuration; see
+/// [`super::CompiledConfig::warnings`]. It logs nothing. A warning does not
+/// change what the configuration means.
 ///
 /// `Display` gives a message that names the rule ID and the setting, and
 /// says how to get the effect. It does not name the configuration; see
@@ -17,7 +18,7 @@ use super::loader::{ConfigOrigin, shown};
 pub struct ConfigWarning {
     kind: ConfigWarningKind,
     rule_id: String,
-    origin: Option<ConfigOrigin>,
+    origin: Option<Arc<ConfigOrigin>>,
 }
 
 /// The setting that a [`ConfigWarning`] is about.
@@ -26,10 +27,10 @@ pub struct ConfigWarning {
 pub enum ConfigWarningKind {
     /// An `[extend] disabledRules` ID that names no rule of the base, so it
     /// turns nothing off.
-    UnknownDisabledRule,
+    MissingDisabledRuleId,
     /// An `[extend] disabledRules` ID in a configuration that has no base,
     /// because its `[extend]` sets neither `useDefault` nor `path`.
-    DisabledRuleWithoutBase,
+    DisabledRuleIdWithoutBase,
     /// `skipReport = true` on a rule with the ID of a base rule that
     /// reports. The merged rule keeps the `skipReport` of the base rule.
     IgnoredSkipReport,
@@ -39,18 +40,19 @@ pub enum ConfigWarningKind {
     IgnoredRequired,
     /// A `targetRules` ID of an `[[allowlists]]` entry of a base that names
     /// no rule of that base. The allowlist does not apply to it.
-    UnknownTargetRule,
+    MissingTargetRuleId,
     /// A `targetRules` ID of an `[[allowlists]]` entry of a base that names
-    /// a rule that the extending configuration turns off with
-    /// `disabledRules`. The allowlist does not apply to it.
-    DisabledTargetRule,
+    /// a rule that a configuration extending the base, at any level, turns
+    /// off with `disabledRules`. The allowlist does not apply to it, also
+    /// when the rule stays because another rule needs it.
+    DisabledTargetRuleId,
 }
 
 impl ConfigWarning {
     pub(super) fn new(
         kind: ConfigWarningKind,
         rule_id: impl Into<String>,
-        origin: Option<&ConfigOrigin>,
+        origin: Option<&Arc<ConfigOrigin>>,
     ) -> Self {
         Self {
             kind,
@@ -76,7 +78,7 @@ impl ConfigWarning {
     /// It is `None` for a top-level configuration loaded without an origin.
     #[must_use]
     pub fn origin(&self) -> Option<&ConfigOrigin> {
-        self.origin.as_ref()
+        self.origin.as_deref()
     }
 }
 
@@ -84,12 +86,12 @@ impl fmt::Display for ConfigWarning {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let id = shown(&self.rule_id);
         match self.kind {
-            ConfigWarningKind::UnknownDisabledRule => write!(
+            ConfigWarningKind::MissingDisabledRuleId => write!(
                 formatter,
                 "[extend] disabledRules ID '{id}' names no rule of the base config, so it turns \
                  nothing off"
             ),
-            ConfigWarningKind::DisabledRuleWithoutBase => write!(
+            ConfigWarningKind::DisabledRuleIdWithoutBase => write!(
                 formatter,
                 "[extend] disabledRules ID '{id}' turns nothing off, because the config has no \
                  base; set useDefault = true or path in [extend]"
@@ -106,17 +108,57 @@ impl fmt::Display for ConfigWarning {
                  config; to change it, list '{id}' in [extend] disabledRules and define the rule \
                  again in full"
             ),
-            ConfigWarningKind::UnknownTargetRule => write!(
+            ConfigWarningKind::MissingTargetRuleId => write!(
                 formatter,
                 "[[allowlists]] target rule ID '{id}' does not exist in this extended config, so \
                  the allowlist does not apply to it"
             ),
-            ConfigWarningKind::DisabledTargetRule => write!(
+            ConfigWarningKind::DisabledTargetRuleId => write!(
                 formatter,
                 "[[allowlists]] target rule ID '{id}' of this extended config is turned off by \
-                 [extend] disabledRules of the config that extends it, so the allowlist does not \
+                 [extend] disabledRules of a config that extends it, so the allowlist does not \
                  apply to it"
             ),
         }
+    }
+}
+
+/// The warnings of one `[extend]` level, or of a whole configuration: at
+/// most [`super::CompiledConfig::MAX_WARNINGS`], and the number left out.
+#[derive(Default)]
+pub(super) struct WarningList {
+    pub(super) kept: Vec<ConfigWarning>,
+    pub(super) omitted: usize,
+}
+
+impl WarningList {
+    /// Keeps `warning` while there is room, and counts it otherwise.
+    pub(super) fn push(&mut self, warning: impl FnOnce() -> ConfigWarning) {
+        if self.is_full() {
+            self.omit(1);
+        } else {
+            self.kept.push(warning());
+        }
+    }
+
+    /// Whether no more warnings are kept.
+    pub(super) fn is_full(&self) -> bool {
+        self.kept.len() >= super::CompiledConfig::MAX_WARNINGS
+    }
+
+    /// Counts `count` warnings that are left out.
+    pub(super) fn omit(&mut self, count: usize) {
+        self.omitted = self.omitted.saturating_add(count);
+    }
+
+    /// Adds the warnings of `other` after these.
+    pub(super) fn append(&mut self, other: Self) {
+        let room = super::CompiledConfig::MAX_WARNINGS.saturating_sub(self.kept.len());
+        let left_out = other.kept.len().saturating_sub(room);
+        self.kept.extend(other.kept.into_iter().take(room));
+        self.omitted = self
+            .omitted
+            .saturating_add(other.omitted)
+            .saturating_add(left_out);
     }
 }

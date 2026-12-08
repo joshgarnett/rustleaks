@@ -318,6 +318,7 @@ pub struct CompiledConfig {
     pub(crate) requires_newer_version: bool,
     pub(crate) targeted_allowlists: Vec<(Vec<String>, CompiledAllowlist)>,
     pub(crate) warnings: Vec<ConfigWarning>,
+    pub(crate) warnings_omitted: usize,
 }
 
 impl CompiledConfig {
@@ -326,6 +327,8 @@ impl CompiledConfig {
     pub const MAX_SELECTED_RULES: usize = 4_096;
     /// Maximum inspectable source text copied into one rule projection.
     pub const MAX_SELECTED_BYTES: usize = 8 * 1_024 * 1_024;
+    /// Maximum warnings kept in [`Self::warnings`].
+    pub const MAX_WARNINGS: usize = 100;
 
     /// Returns the top-level title.
     #[must_use]
@@ -479,6 +482,7 @@ impl CompiledConfig {
             extension: self.extension.clone(),
             targeted_allowlists,
             warnings: self.warnings.clone(),
+            warnings_omitted: self.warnings_omitted,
         })
     }
 
@@ -515,13 +519,16 @@ impl CompiledConfig {
         for id in &self.extension.disabled_rules {
             selected_bytes = checked_selection_size(selected_bytes, id.len())?;
         }
-        selected_bytes = checked_selection_size(selected_bytes, origin_size(self.origin.as_ref()))?;
+        if let Some(origin) = &self.origin {
+            let length = match origin {
+                ConfigOrigin::Path(path) => path.as_os_str().as_encoded_bytes().len(),
+                ConfigOrigin::Virtual(value) => value.len(),
+                ConfigOrigin::EmbeddedDefault => 0,
+            };
+            selected_bytes = checked_selection_size(selected_bytes, length)?;
+        }
         for allowlist in &self.allowlists {
             selected_bytes = add_allowlist_size(selected_bytes, allowlist)?;
-        }
-        for warning in &self.warnings {
-            selected_bytes = checked_selection_size(selected_bytes, warning.rule_id().len())?;
-            selected_bytes = checked_selection_size(selected_bytes, origin_size(warning.origin()))?;
         }
         for id in selected_ids {
             // A rule that `disabledRules` turned off but another rule still
@@ -603,20 +610,19 @@ impl CompiledConfig {
     /// extends, that have no effect because of how `[extend]` merges a base.
     ///
     /// The warnings follow the `[extend]` levels, from the top file down.
-    /// The loader logs nothing; the CLI logs each warning. See
-    /// [`ConfigWarning`].
+    /// At most [`Self::MAX_WARNINGS`] are kept; [`Self::warnings_omitted`]
+    /// counts the others. The loader logs nothing; the CLI logs each
+    /// warning. See [`ConfigWarning`].
     #[must_use]
     pub fn warnings(&self) -> &[ConfigWarning] {
         &self.warnings
     }
-}
 
-/// Bytes of the path that `origin` holds.
-fn origin_size(origin: Option<&ConfigOrigin>) -> usize {
-    match origin {
-        Some(ConfigOrigin::Path(path)) => path.as_os_str().as_encoded_bytes().len(),
-        Some(ConfigOrigin::Virtual(value)) => value.len(),
-        Some(ConfigOrigin::EmbeddedDefault) | None => 0,
+    /// The number of warnings left out of [`Self::warnings`] after the
+    /// first [`Self::MAX_WARNINGS`].
+    #[must_use]
+    pub fn warnings_omitted(&self) -> usize {
+        self.warnings_omitted
     }
 }
 

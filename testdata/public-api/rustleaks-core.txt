@@ -91,12 +91,12 @@ pub fn rustleaks_core::config::ConfigOrigin::virtual_path(impl core::convert::In
 impl core::fmt::Display for rustleaks_core::config::ConfigOrigin
 pub fn rustleaks_core::config::ConfigOrigin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub enum rustleaks_core::config::ConfigWarningKind
-pub rustleaks_core::config::ConfigWarningKind::DisabledRuleWithoutBase
-pub rustleaks_core::config::ConfigWarningKind::DisabledTargetRule
+pub rustleaks_core::config::ConfigWarningKind::DisabledRuleIdWithoutBase
+pub rustleaks_core::config::ConfigWarningKind::DisabledTargetRuleId
 pub rustleaks_core::config::ConfigWarningKind::IgnoredRequired
 pub rustleaks_core::config::ConfigWarningKind::IgnoredSkipReport
-pub rustleaks_core::config::ConfigWarningKind::UnknownDisabledRule
-pub rustleaks_core::config::ConfigWarningKind::UnknownTargetRule
+pub rustleaks_core::config::ConfigWarningKind::MissingDisabledRuleId
+pub rustleaks_core::config::ConfigWarningKind::MissingTargetRuleId
 pub enum rustleaks_core::config::RegexTarget
 pub rustleaks_core::config::RegexTarget::Line
 pub rustleaks_core::config::RegexTarget::Match
@@ -136,6 +136,7 @@ pub struct rustleaks_core::config::CompiledConfig
 impl rustleaks_core::config::CompiledConfig
 pub const rustleaks_core::config::CompiledConfig::MAX_SELECTED_BYTES: usize
 pub const rustleaks_core::config::CompiledConfig::MAX_SELECTED_RULES: usize
+pub const rustleaks_core::config::CompiledConfig::MAX_WARNINGS: usize
 pub fn rustleaks_core::config::CompiledConfig::allowlists(&self) -> &[rustleaks_core::config::CompiledAllowlist]
 pub fn rustleaks_core::config::CompiledConfig::description(&self) -> &str
 pub fn rustleaks_core::config::CompiledConfig::extension(&self) -> &rustleaks_core::config::ConfigExtension
@@ -151,6 +152,7 @@ pub fn rustleaks_core::config::CompiledConfig::select_rules<'a>(&self, impl core
 pub fn rustleaks_core::config::CompiledConfig::source_path_allowed(&self, &[u8], core::option::Option<&[u8]>) -> bool
 pub fn rustleaks_core::config::CompiledConfig::title(&self) -> &str
 pub fn rustleaks_core::config::CompiledConfig::warnings(&self) -> &[rustleaks_core::config::ConfigWarning]
+pub fn rustleaks_core::config::CompiledConfig::warnings_omitted(&self) -> usize
 pub struct rustleaks_core::config::CompiledRule
 impl rustleaks_core::config::CompiledRule
 pub fn rustleaks_core::config::CompiledRule::allowlists(&self) -> &[rustleaks_core::config::CompiledAllowlist]

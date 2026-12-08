@@ -527,6 +527,58 @@ fn settings_that_extend_ignores_are_logged_and_findings_stay_the_same() {
 }
 
 #[test]
+fn many_ignored_settings_log_100_warnings_and_rule_selection_still_works() {
+    let fixture = Fixture::new();
+    fixture.write("scan/a.txt", format!("{}\n", demo_value(0)));
+    fixture.write("base.toml", DEMO_BASE);
+    let ids = (0..120)
+        .map(|index| format!("'unknown-{index}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    fixture.write(
+        "many.toml",
+        format!("[extend]\npath = 'base.toml'\ndisabledRules = [{ids}]\n"),
+    );
+    let result = output(
+        &fixture.0,
+        &[
+            "dir",
+            "scan",
+            "--no-banner",
+            "--redact",
+            "-c",
+            "many.toml",
+            "--enable-rule",
+            "demo-token",
+            "-r",
+            "-",
+            "-f",
+            "json",
+        ],
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(1), "{stderr}");
+    let findings = report_rows(&result)
+        .into_iter()
+        .map(|(rule, file, ..)| (rule, file))
+        .collect::<Vec<_>>();
+    assert_eq!(findings, [pair("demo-token", "scan/a.txt")]);
+    let ignored = stderr
+        .lines()
+        .filter(|line| line.starts_with("warn [extend] disabledRules ID 'unknown-"))
+        .count();
+    assert_eq!(ignored, 100, "{stderr}");
+    assert_eq!(
+        stderr
+            .lines()
+            .filter(|line| *line == "warn 20 more config warnings are not shown")
+            .count(),
+        1,
+        "{stderr}"
+    );
+}
+
+#[test]
 fn a_target_rules_allowlist_of_a_base_hides_findings_through_extend() {
     let fixture = Fixture::new();
     fixture.write("scan/fixtures/a.txt", format!("{}\n", demo_value(0)));
@@ -567,7 +619,7 @@ fn a_target_rules_allowlist_of_a_base_hides_findings_through_extend() {
     assert!(
         warnings[0].starts_with(
             "warn [[allowlists]] target rule ID 'demo-token' of this extended config is turned \
-             off by [extend] disabledRules of the config that extends it, so the allowlist does \
+             off by [extend] disabledRules of a config that extends it, so the allowlist does \
              not apply to it; config path="
         ),
         "{warnings:?}"

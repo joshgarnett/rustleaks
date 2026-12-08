@@ -10,9 +10,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::regex::GoRegex;
 
 use super::compiled::{CompiledAllowlist, CompiledRule};
+use super::loader::BaseAllowlist;
 use super::loader::ConfigError;
 use super::raw::{AllowlistSpec, Condition, RawConfig, RequiredRuleSpec};
-use super::warning::ConfigWarning;
+use super::warning::WarningList;
 
 /// The keys of each table, in their documented spelling. They are the keys
 /// that Gitleaks reads at commit b58d3f1, and the keys that Rustleaks
@@ -554,10 +555,10 @@ impl Candidate {
     /// `targetRules` it applies to the rules that it names. The loader
     /// attaches such an allowlist of the top file to the merged rules after
     /// this check, so every named rule that remains counts. It attaches one
-    /// of a base to the base rules before the merge, and skips a rule that
-    /// the extending file turns off. A rule that remains with the same ID
-    /// can then be a rule of another file, so the allowlists that the
-    /// merged rule has decide, as for an allowlist of a rule.
+    /// of a base before this check, except to a rule that a file above the
+    /// base turns off. A rule that remains with the same ID can then be a
+    /// helper or a rule of another file without it, so the allowlists that
+    /// the merged rule has decide, as for an allowlist of a rule.
     fn global_allowlist_survives(&self, rules: &BTreeMap<String, CompiledRule>) -> bool {
         let Value::Allowlist { dead, targets } = &self.value else {
             return true;
@@ -746,7 +747,10 @@ pub(super) struct MergeNotes {
     pub(super) ignored_required: BTreeMap<String, String>,
     /// The settings that the merge ignores, in the order of
     /// [`super::CompiledConfig::warnings`].
-    pub(super) warnings: Vec<ConfigWarning>,
+    pub(super) warnings: WarningList,
+    /// The `targetRules` allowlists of the bases merged so far, which the
+    /// top file attaches.
+    pub(super) base_allowlists: Vec<BaseAllowlist>,
 }
 
 /// Rejects a `skipReport` rule that no other rule of the final configuration
