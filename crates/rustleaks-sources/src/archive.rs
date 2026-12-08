@@ -23,9 +23,9 @@ mod stream;
 
 use spool::{MEMORY_SPOOL_BYTES, Spool, SpoolError, SpoolGuard, file_reader};
 use stream::{
-    Body, BrotliReader, Budget, DecodeErrors, Failure, FillInput, GzipReader, Inflater, LzipReader,
-    MemberReader, Metered, Prefixed, ReadErrors, ReadSeek, Replay, Walker, ZipCheck, ZstdBuffers,
-    ZstdReader,
+    Body, BrotliReader, Budget, Counted, DecodeErrors, Failure, FillInput, GzipReader, Inflater,
+    LzipReader, MemberReader, Metered, Prefixed, ReadErrors, ReadSeek, Replay, Walker, ZipCheck,
+    ZstdBuffers, ZstdReader,
 };
 
 const KIB: usize = 1024;
@@ -678,10 +678,52 @@ impl<'a> ArchiveState<'a> {
         cancellation: &dyn Cancellation,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
-        if self.not_archive(input, logical, cancellation, emit)? == SourceControl::Stop {
+        let control = match self.file_options.complete_target_bytes() {
+            Some(maximum) => {
+                self.complete_plain_at_depth_limit(maximum, input, logical, cancellation, emit)?
+            }
+            None => self.not_archive(input, logical, cancellation, emit)?,
+        };
+        if control == SourceControl::Stop {
             return Ok(SourceControl::Stop);
         }
         self.skip_at_depth_limit(emit)
+    }
+
+    /// Reads a ZIP or RAR at the depth limit as one complete target. A file
+    /// over the complete target limit is skipped without a failure, so the
+    /// depth limit stays an exclusion and the scan goes on.
+    fn complete_plain_at_depth_limit(
+        &mut self,
+        maximum: usize,
+        input: Input<'_>,
+        logical: &LogicalPath,
+        cancellation: &dyn Cancellation,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        let mut file;
+        let reader: &mut dyn Read = match input {
+            Input::Memory(bytes) if bytes.len() > maximum => return Ok(SourceControl::Continue),
+            Input::Memory(_) => return self.not_archive(input, logical, cancellation, emit),
+            Input::File(handle) => match file_reader(handle) {
+                Ok(reader) => {
+                    file = reader;
+                    &mut file
+                }
+                Err(failure) => return self.emit_failure(failure, emit),
+            },
+            Input::Stream(reader) | Input::Chunked(reader) => reader,
+        };
+        let mut counted = Counted::new(reader);
+        match self.not_archive(Input::Stream(&mut counted), logical, cancellation, emit) {
+            // A complete target publishes nothing before its last byte, so a
+            // target that failed after more bytes than the limit published
+            // nothing.
+            Err(SourceError::Terminal { .. }) if counted.count() > maximum => {
+                Ok(SourceControl::Continue)
+            }
+            result => result,
+        }
     }
 
     /// Scans a file whose name gives a format, but whose bytes are not in

@@ -1424,17 +1424,96 @@ mod zip_prefix_targets {
         depth_limit(&outcome);
         assert!(outcome.findings().is_empty());
 
-        // The complete target limit applies as for any plain file.
+        // A file over the complete target limit is skipped with the depth
+        // issue, and the scan stays complete.
         let complete = FileOptions::complete(zip.len() - 1).unwrap();
         let outcome = run(&mut options(complete, &[]), &engine, ScanOptions::default());
-        assert!(matches!(
-            outcome.termination(),
-            SourceTermination::SourceError(SourceError::Terminal {
-                stage: SourceStage::Limit,
-                ..
-            })
-        ));
+        assert_eq!(outcome.termination(), &SourceTermination::Completed);
+        depth_limit(&outcome);
         assert!(outcome.findings().is_empty());
+    }
+
+    #[test]
+    fn a_prefixed_archive_over_the_target_limit_at_the_depth_limit_does_not_stop_the_scan() {
+        let script = [b"#!/bin/sh\n".as_slice(), b"token=", b"P001\n"].concat();
+        let leaf = [b"token=".as_slice(), b"M002\n"].concat();
+        let text = [b"token=".as_slice(), b"T003\n"].concat();
+        let large = [leaf.clone(), b"filler line\n".repeat(90_000)].concat();
+        let plain = archive_seeds::stored_zip(&[(b"leaf.txt", &leaf, false)]);
+        // A small ZIP is copied to memory, a ZIP over 1 MiB to a temporary
+        // file, and a RAR is read as a stream.
+        for (name, prefixed) in [
+            (
+                "prefixed.zip",
+                archive_seeds::prefixed_zip(&[(b"leaf.txt", &leaf, false)], &script, false, false),
+            ),
+            (
+                "large.zip",
+                archive_seeds::prefixed_zip(&[(b"leaf.txt", &large, false)], &script, true, false),
+            ),
+            (
+                "prefixed.rar",
+                [
+                    script.clone(),
+                    archive_seeds::stored_rar(&[("leaf.txt", &leaf)]),
+                ]
+                .concat(),
+            ),
+        ] {
+            let outer = archive_seeds::synthetic_tar(&[
+                (name, &prefixed),
+                ("notzip.zip", &text),
+                ("plainzip.zip", &plain),
+            ]);
+            // The archive is one byte over the limit, then exactly at it.
+            for (cap, scanned) in [(prefixed.len() - 1, false), (prefixed.len(), true)] {
+                let mut source = ArchiveSource::with_options(
+                    Cursor::new(outer.clone()),
+                    "outer.tar",
+                    FileOptions::complete(cap).unwrap(),
+                    ArchiveOptions::new(
+                        ArchiveLimits::new(1, 10, 4 << 20, 16 << 20, 4 << 20).unwrap(),
+                    )
+                    .emit_limit_issues(true),
+                );
+                let outcome = run(&mut source, &token_detector(), ScanOptions::default());
+                let case = format!("{name} with a limit of {cap} bytes");
+                assert_eq!(
+                    outcome.termination(),
+                    &SourceTermination::Completed,
+                    "{case}"
+                );
+                // The prefixed archive and `plainzip.zip` each skip their
+                // members at the depth limit.
+                assert_eq!(outcome.issues().len(), 2, "{case}");
+                for issue in outcome.issues() {
+                    assert_eq!(
+                        (issue.kind(), issue.disposition()),
+                        (SourceIssueKind::Limit, SourceIssueDisposition::Excluded),
+                        "{case}"
+                    );
+                }
+                let mut found = outcome
+                    .findings()
+                    .iter()
+                    .map(|finding| {
+                        format!(
+                            "{}|{}",
+                            finding.file().to_string_lossy(),
+                            finding.secret().to_string_lossy()
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                found.sort();
+                let mut expected = vec!["outer.tar!notzip.zip|T003".to_owned()];
+                if scanned {
+                    expected.push(format!("outer.tar!{name}|M002"));
+                    expected.push(format!("outer.tar!{name}|P001"));
+                    expected.sort();
+                }
+                assert_eq!(found, expected, "{case}");
+            }
+        }
     }
 }
 

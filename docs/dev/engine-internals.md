@@ -985,12 +985,18 @@ file before it is scanned. The CLI uses this for `--complete-profile`.
   and like a ZIP after a program. At the depth limit, a searched file is
   opened as below the limit: `rawzip` must find a ZIP end record, or
   `rar::read_start` a RAR signature. A file that opens is then read as a
-  plain file, as `Reading::Plain` reads it at depth 0, and gives the
-  `Excluded` depth issue unless the scan stopped. Prefix discovery and
-  member traversal do not run. A ZIP stream is still spooled first, so the
-  spool limit applies. A file that does not open is a plain file without
-  the issue, at every depth. A ZIP or RAR that starts with its signature is
-  skipped at the limit before it is read.
+  plain file, as `Reading::Plain` reads it at depth 0. Then it gives the
+  `Excluded` depth issue when limit issues are on, unless the scan stopped.
+  Prefix discovery and member traversal do not run. A ZIP stream is still
+  spooled first, so the spool limit applies. A file that does not open is a
+  plain file without the issue, at every depth. A ZIP or RAR that starts
+  with its signature is skipped at the limit before it is read.
+- In complete mode, a searched file at the depth limit that is over the
+  complete target limit gives only the depth issue, so the depth limit
+  stays an exclusion and the scan goes on. A file in memory is checked by
+  its length. A file or stream is counted as it is read: a complete target
+  publishes nothing before its last byte, so a plain read that fails after
+  more bytes than the limit published nothing.
 - Strict 7z member lengths:
   - In complete mode, lengths are always strict, even if
     `ArchiveOptions::strict_7z_member_lengths(false)` was set. A short member

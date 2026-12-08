@@ -305,9 +305,9 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   the `skipping archive: exceeds maximum archive depth` warning for its
   members. This finds secrets in the data in front, and in members stored
   without compression. Version 0.3.1 skipped such a file at the limit,
-  unless it was a zip64 file that did not open. In a complete scan, the
-  file counts toward `target_bytes` like any other file, and the warning
-  still does not make the scan incomplete. See
+  unless it was a zip64 file that did not open. In a complete scan, such a
+  file larger than `target_bytes` is skipped with only the warning, so the
+  scan stays complete. See
   [Archives](docs/user/configuration.md#archives).
 
 ### Default rule changes

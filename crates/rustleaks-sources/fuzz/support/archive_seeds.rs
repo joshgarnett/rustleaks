@@ -21,7 +21,7 @@ mod archive_builders;
 
 #[allow(unused_imports, reason = "each includer uses part of the builders")]
 pub use archive_builders::{
-    crc32, gzip_stored, prefixed_zip, stored_zip, synthetic_tar, zlib_stored,
+    crc32, gzip_stored, prefixed_zip, stored_rar, stored_zip, synthetic_tar, zlib_stored,
 };
 
 pub const CODEC_PAYLOAD: &[u8] = b"portable safe codec payload\n";
