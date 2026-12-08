@@ -681,10 +681,13 @@ fn curl_placeholder_allowlists_hide_only_whole_placeholders() {
         "admin:${PASSWORD}",
         "admin:${1}",
         "\"$USER\":\"$PASS\"",
-        // A variable user with `x-oauth-basic`.
+        // A variable user with `x-oauth-basic`, also a positional one.
         "$GITHUB_TOKEN:x-oauth-basic",
         "\"${GITHUB_TOKEN}:x-oauth-basic\"",
         "\"$GITHUB_TOKEN\":x-oauth-basic",
+        "$1:x-oauth-basic",
+        "\"${1}:x-oauth-basic\"",
+        "\"$12\":x-oauth-basic",
     ];
     for rule in [CURL_GITLEAKS, CURL_COMMAND] {
         for credential in reported {
