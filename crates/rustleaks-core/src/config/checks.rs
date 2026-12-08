@@ -10,8 +10,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::regex::GoRegex;
 
 use super::compiled::{CompiledAllowlist, CompiledRule};
+use super::loader::BaseAllowlist;
 use super::loader::ConfigError;
 use super::raw::{AllowlistSpec, Condition, RawConfig, RequiredRuleSpec};
+use super::warning::WarningList;
 
 /// The keys of each table, in their documented spelling. They are the keys
 /// that Gitleaks reads at commit b58d3f1, and the keys that Rustleaks
@@ -550,9 +552,13 @@ impl Candidate {
     ///
     /// Without `targetRules` it applies to every rule, from a file at any
     /// depth, because the merge keeps such allowlists of a base. With
-    /// `targetRules` it applies to the rules that it names and that remain,
-    /// and only from the top file, because the merge leaves out such
-    /// allowlists of a base.
+    /// `targetRules` it applies to the rules that it names. The loader
+    /// attaches such an allowlist of the top file to the merged rules after
+    /// this check, so every named rule that remains counts. It attaches one
+    /// of a base before this check, except to a rule that a file above the
+    /// base turns off. A rule that remains with the same ID can then be a
+    /// helper or a rule of another file without it, so the allowlists that
+    /// the merged rule has decide, as for an allowlist of a rule.
     fn global_allowlist_survives(&self, rules: &BTreeMap<String, CompiledRule>) -> bool {
         let Value::Allowlist { dead, targets } = &self.value else {
             return true;
@@ -560,11 +566,12 @@ impl Candidate {
         if targets.is_empty() {
             return rules.values().any(|rule| dead.hides_everything_of(rule));
         }
-        self.depth == 0
-            && targets
-                .iter()
-                .filter_map(|target| rules.get(target))
-                .any(|rule| dead.hides_everything_of(rule))
+        let mut named = targets.iter().filter_map(|target| rules.get(target));
+        if self.depth == 0 {
+            named.any(|rule| dead.hides_everything_of(rule))
+        } else {
+            named.any(|rule| dead.is_in_effect_on(rule))
+        }
     }
 
     /// The error, wrapped once for each `[extend]` level.
@@ -733,10 +740,17 @@ pub(super) struct MergeNotes {
     /// Rules that the check skips: the built-in rules, and the rules that a
     /// rule removed by `[extend] disabledRules` required.
     pub(super) exempt_skip_report: BTreeSet<String>,
-    /// For a rule that an overriding rule lists in `[[rules.required]]`, the
-    /// ID of that overriding rule. An override keeps the `[[rules.required]]`
-    /// of the base rule and ignores its own.
+    /// For a rule that an overriding rule lists in `[[rules.required]]` but
+    /// the merged rule does not require, the ID of the first such overriding
+    /// rule. An override keeps the `[[rules.required]]` of the base rule and
+    /// ignores its own.
     pub(super) ignored_required: BTreeMap<String, String>,
+    /// The settings that the merge ignores, in the order of
+    /// [`super::CompiledConfig::warnings`].
+    pub(super) warnings: WarningList,
+    /// The `targetRules` allowlists of the bases merged so far, which the
+    /// top file attaches.
+    pub(super) base_allowlists: Vec<BaseAllowlist>,
 }
 
 /// Rejects a `skipReport` rule that no other rule of the final configuration

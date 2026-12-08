@@ -53,8 +53,10 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `regex`. An allowlist of a base rule loads when the extending file turns
   the rule off with `disabledRules`, also when that file defines a rule with
   the same ID. Without `disabledRules`, a rule with the same ID keeps the
-  allowlists of the base rule, so such an allowlist still fails. Empty
-  `commits` and `stopwords` entries still load.
+  allowlists of the base rule, so such an allowlist still fails. The same
+  holds for a global allowlist with `targetRules` in a base, which now
+  applies to the base rules that it names (see below). Empty `commits` and
+  `stopwords` entries still load.
 - A negative `withinLines` in `[[rules.required]]` is an error
   (`ConfigError::NegativeRequiredDistance`). Its rule never reported. A
   rule without a `regex` does not use `[[rules.required]]` and is not
@@ -72,6 +74,18 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `[[rules.required]]`, the error says that this list is ignored. A library
   caller that scanned a fragment marked with `inherited_from_finding` got
   findings from such a rule; its configuration now fails to load.
+- The CLI logs a warning for each setting that `[extend]` ignores. A
+  `disabledRules` ID that names no rule of the base turns nothing off, and
+  so does any `disabledRules` ID in a file without a base. A rule with the
+  ID of a base rule keeps the `skipReport` and `[[rules.required]]` of the
+  base rule, so its own `skipReport = true` or other list has no effect.
+  A `targetRules` ID of a base that is skipped also gives a warning (see
+  below). The warning names the rule ID, the setting and the configuration
+  file. The CLI logs at most 100 such warnings and then the number of the
+  others. Findings and exit codes do not change. The library records the
+  warnings on the compiled configuration (`CompiledConfig::warnings`,
+  `CompiledConfig::warnings_omitted`, `ConfigWarning`). The Go, Python and
+  Node.js packages do not report them.
 - The CLI logs a warning when the configuration has no rules and does not
   extend the built-in rules, for example a `.gitleaks.toml` with only an
   allowlist. Such a scan finds nothing. Set `useDefault = true` in
@@ -138,6 +152,21 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   allowlist can report new findings and take longer. To skip a folder
   unread, use a global allowlist with only `paths`. An allowlist under
   `OR`, or under `AND` with only `paths`, still skips files unread.
+- A global allowlist with `targetRules` in a base configuration, read
+  through `[extend] path` or `useDefault`, now applies to the base rules
+  that it names and that remain after the merge, at every `[extend]` level,
+  as [Extending a
+  configuration](docs/user/configuration.md#extending-a-configuration)
+  says. Before, the merge dropped it. Such configurations can report fewer
+  findings than before: the findings that the base hides when you use it on
+  its own. A rule of the extending file with the ID of a base rule keeps
+  the allowlist. A target that names no rule of the base is skipped, and so
+  is a rule that a file at any level above the base turns off with
+  `disabledRules`, also when the rule stays because another rule needs it.
+  The CLI logs a warning for each. Such an allowlist that hides every
+  finding of a rule that it applies to now fails to load
+  (`ConfigError::AllowlistMatchesEverything`).
+  The built-in rules have no such allowlists.
 - Scans with the built-in rules report tokens that are followed by
   punctuation or by a non-ASCII character. 128 built-in rules that find a
   token by its own form needed a quote, a backtick, whitespace, a
