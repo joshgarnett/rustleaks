@@ -37,6 +37,13 @@ pub enum ConfigWarningKind {
     /// differs from the list of the merged rule. The merged rule keeps the
     /// `[[rules.required]]` of the base rule.
     IgnoredRequired,
+    /// A `targetRules` ID of an `[[allowlists]]` entry of a base that names
+    /// no rule of that base. The allowlist does not apply to it.
+    UnknownTargetRule,
+    /// A `targetRules` ID of an `[[allowlists]]` entry of a base that names
+    /// a rule that the extending configuration turns off with
+    /// `disabledRules`. The allowlist does not apply to it.
+    DisabledTargetRule,
 }
 
 impl ConfigWarning {
@@ -58,8 +65,8 @@ impl ConfigWarning {
         self.kind
     }
 
-    /// Returns the rule ID: the `disabledRules` ID, or the ID of the rule
-    /// with `skipReport` or `[[rules.required]]`.
+    /// Returns the rule ID: the `disabledRules` or `targetRules` ID, or the
+    /// ID of the rule with `skipReport` or `[[rules.required]]`.
     #[must_use]
     pub fn rule_id(&self) -> &str {
         &self.rule_id
@@ -98,6 +105,17 @@ impl fmt::Display for ConfigWarning {
                 "{id}: [[rules.required]] is ignored, because '{id}' overrides a rule of a base \
                  config; to change it, list '{id}' in [extend] disabledRules and define the rule \
                  again in full"
+            ),
+            ConfigWarningKind::UnknownTargetRule => write!(
+                formatter,
+                "[[allowlists]] target rule ID '{id}' does not exist in this extended config, so \
+                 the allowlist does not apply to it"
+            ),
+            ConfigWarningKind::DisabledTargetRule => write!(
+                formatter,
+                "[[allowlists]] target rule ID '{id}' of this extended config is turned off by \
+                 [extend] disabledRules of the config that extends it, so the allowlist does not \
+                 apply to it"
             ),
         }
     }

@@ -92,9 +92,11 @@ impl core::fmt::Display for rustleaks_core::config::ConfigOrigin
 pub fn rustleaks_core::config::ConfigOrigin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 #[non_exhaustive] pub enum rustleaks_core::config::ConfigWarningKind
 pub rustleaks_core::config::ConfigWarningKind::DisabledRuleWithoutBase
+pub rustleaks_core::config::ConfigWarningKind::DisabledTargetRule
 pub rustleaks_core::config::ConfigWarningKind::IgnoredRequired
 pub rustleaks_core::config::ConfigWarningKind::IgnoredSkipReport
 pub rustleaks_core::config::ConfigWarningKind::UnknownDisabledRule
+pub rustleaks_core::config::ConfigWarningKind::UnknownTargetRule
 pub enum rustleaks_core::config::RegexTarget
 pub rustleaks_core::config::RegexTarget::Line
 pub rustleaks_core::config::RegexTarget::Match

@@ -527,6 +527,58 @@ fn settings_that_extend_ignores_are_logged_and_findings_stay_the_same() {
 }
 
 #[test]
+fn a_target_rules_allowlist_of_a_base_hides_findings_through_extend() {
+    let fixture = Fixture::new();
+    fixture.write("scan/fixtures/a.txt", format!("{}\n", demo_value(0)));
+    fixture.write("scan/src/b.txt", format!("{}\n", demo_value(3)));
+    fixture.write(
+        "base.toml",
+        "[[rules]]\nid = 'demo-token'\nregex = '''demo_[a-z0-9]{24}'''\nkeywords = ['demo_']\n\
+         [[allowlists]]\ndescription = 'Test fixtures'\ntargetRules = ['demo-token']\n\
+         paths = ['''(^|/)fixtures/''']\n",
+    );
+    fixture.write("top.toml", "[extend]\npath = 'base.toml'\n");
+    fixture.write("deeper.toml", "[extend]\npath = 'top.toml'\n");
+    // The base on its own and through one or two levels of `[extend]`.
+    for config in ["base.toml", "top.toml", "deeper.toml"] {
+        let (code, findings, warnings) = scan_with_config(&fixture, "scan", config);
+        assert_eq!(code, Some(1), "{config}");
+        assert_eq!(findings, [pair("demo-token", "scan/src/b.txt")], "{config}");
+        assert!(warnings.is_empty(), "{config}: {warnings:?}");
+    }
+
+    // An extending file that turns the rule off and defines it again: the
+    // base allowlist does not apply to the new rule, and the CLI says so.
+    fixture.write(
+        "replaced.toml",
+        "[extend]\npath = 'base.toml'\ndisabledRules = ['demo-token']\n\
+         [[rules]]\nid = 'demo-token'\nregex = '''demo_[a-z0-9]{24}'''\nkeywords = ['demo_']\n",
+    );
+    let (code, findings, warnings) = scan_with_config(&fixture, "scan", "replaced.toml");
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        findings,
+        [
+            pair("demo-token", "scan/fixtures/a.txt"),
+            pair("demo-token", "scan/src/b.txt"),
+        ]
+    );
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with(
+            "warn [[allowlists]] target rule ID 'demo-token' of this extended config is turned \
+             off by [extend] disabledRules of the config that extends it, so the allowlist does \
+             not apply to it; config path="
+        ),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings[0].ends_with(&format!("{}base.toml", std::path::MAIN_SEPARATOR)),
+        "{warnings:?}"
+    );
+}
+
+#[test]
 fn source_local_config_and_enabled_rule_projection_are_applied_before_scan() {
     let fixture = Fixture::new();
     fixture.write(".rustleaks.toml", two_rule_config());

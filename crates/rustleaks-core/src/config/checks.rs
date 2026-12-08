@@ -551,9 +551,13 @@ impl Candidate {
     ///
     /// Without `targetRules` it applies to every rule, from a file at any
     /// depth, because the merge keeps such allowlists of a base. With
-    /// `targetRules` it applies to the rules that it names and that remain,
-    /// and only from the top file, because the merge leaves out such
-    /// allowlists of a base.
+    /// `targetRules` it applies to the rules that it names. The loader
+    /// attaches such an allowlist of the top file to the merged rules after
+    /// this check, so every named rule that remains counts. It attaches one
+    /// of a base to the base rules before the merge, and skips a rule that
+    /// the extending file turns off. A rule that remains with the same ID
+    /// can then be a rule of another file, so the allowlists that the
+    /// merged rule has decide, as for an allowlist of a rule.
     fn global_allowlist_survives(&self, rules: &BTreeMap<String, CompiledRule>) -> bool {
         let Value::Allowlist { dead, targets } = &self.value else {
             return true;
@@ -561,11 +565,12 @@ impl Candidate {
         if targets.is_empty() {
             return rules.values().any(|rule| dead.hides_everything_of(rule));
         }
-        self.depth == 0
-            && targets
-                .iter()
-                .filter_map(|target| rules.get(target))
-                .any(|rule| dead.hides_everything_of(rule))
+        let mut named = targets.iter().filter_map(|target| rules.get(target));
+        if self.depth == 0 {
+            named.any(|rule| dead.hides_everything_of(rule))
+        } else {
+            named.any(|rule| dead.is_in_effect_on(rule))
+        }
     }
 
     /// The error, wrapped once for each `[extend]` level.

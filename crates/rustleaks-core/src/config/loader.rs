@@ -1558,6 +1558,36 @@ fn disabled_rules_without_base(config: &CompiledConfig) -> Vec<ConfigWarning> {
         .collect()
 }
 
+/// Attaches each `targetRules` allowlist of `base` to the rules of `base`
+/// that it names, before the merge, so that it applies to the base rules
+/// that remain, as it does when the base is used on its own. A target that
+/// names no rule of the base, or a rule in `disabled`, is skipped with a
+/// warning.
+fn attach_base_targeted_allowlists(
+    base: &mut CompiledConfig,
+    disabled: &BTreeSet<&str>,
+) -> Vec<ConfigWarning> {
+    let mut warnings = Vec::new();
+    let mut warned = BTreeSet::new();
+    for (ids, allowlist) in std::mem::take(&mut base.targeted_allowlists) {
+        for id in ids {
+            let kind = match base.rules.get_mut(&id) {
+                None => ConfigWarningKind::UnknownTargetRule,
+                Some(_) if disabled.contains(id.as_str()) => ConfigWarningKind::DisabledTargetRule,
+                Some(rule) => {
+                    rule.allowlists.push(allowlist.clone());
+                    continue;
+                }
+            };
+            if !warned.contains(&id) {
+                warnings.push(ConfigWarning::new(kind, &id, base.origin.as_ref()));
+                warned.insert(id);
+            }
+        }
+    }
+    warnings
+}
+
 /// One warning for each distinct `disabledRules` ID of `current` that names
 /// no rule of `base`. Any rule of the base counts, also one that it keeps
 /// only as a helper.
@@ -1633,8 +1663,9 @@ fn required_set(list: &[RequiredRuleSpec]) -> BTreeSet<(&str, Option<i64>, Optio
 
 /// Merges `base` into `current`, the file that extends it. Returns a
 /// warning for each setting that the merge ignores: a `disabledRules` ID
-/// of `current` that names no rule of `base`, and `skipReport` or
-/// `[[rules.required]]` on a rule of `current` that overrides a base rule.
+/// of `current` that names no rule of `base`, `skipReport` or
+/// `[[rules.required]]` on a rule of `current` that overrides a base rule,
+/// and a skipped `targetRules` ID of `base`.
 fn merge_extension(
     current: &mut CompiledConfig,
     mut base: CompiledConfig,
@@ -1647,6 +1678,7 @@ fn merge_extension(
         .map(String::as_str)
         .collect();
     let mut warnings = unknown_disabled_rules(current, &base);
+    let target_warnings = attach_base_targeted_allowlists(&mut base, &disabled);
     // A base rule kept only as a helper is not listed, at any level.
     let listed: BTreeSet<String> = std::mem::take(&mut base.ordered_rule_ids)
         .into_iter()
@@ -1738,6 +1770,7 @@ fn merge_extension(
     }
     current.allowlists.extend(base.allowlists);
     current.ordered_rule_ids.sort_unstable();
+    warnings.extend(target_warnings);
     warnings
 }
 

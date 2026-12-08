@@ -121,14 +121,22 @@ values. The rule keeps the `skipReport` and `[[rules.required]]` of the base
 rule, and its own are ignored. To change them, list the rule in
 `disabledRules` and define it again in full.
 
-Global allowlists from both files apply.
+Global allowlists from both files apply. A global allowlist with
+`targetRules` in a base applies to the base rules that it names and that
+remain, as when you use the base on its own, also when your file has a rule
+with the same ID. It does not apply to a rule that your file turns off with
+`disabledRules`, even when your file defines that rule again, or to a rule
+that only your file has. A `targetRules` ID that names a rule that your
+file turns off is skipped. So is an ID that names no rule of the base,
+although it fails to load when you use the base on its own.
 
 The CLI logs a warning for each setting that the merge ignores:
 
 - a `disabledRules` ID that names no rule of the base, or any
   `disabledRules` ID in a file that sets neither `useDefault` nor `path`;
 - `skipReport = true`, or a `[[rules.required]]` list that differs from the
-  list of the base rule, on a rule with the ID of a base rule.
+  list of the base rule, on a rule with the ID of a base rule;
+- a `targetRules` ID of a base that is skipped.
 
 The warning names the rule ID, the setting and the configuration file. Each
 level of `extend` is checked against its own base. A warning does not change
@@ -246,9 +254,10 @@ fails when one has. A path pattern does not hide a finding that has no
 path, such as one from `stdin`.
 
 A rule in your file with the ID of a base rule keeps the allowlists of the
-base rule, so an allowlist of the base rule that hides every finding still
-fails. To leave it out, list the rule in `disabledRules` and define the
-rule again in your file.
+base rule, and the global allowlists of the base whose `targetRules` name
+it. So such an allowlist that hides every finding still fails. To leave it
+out, list the rule in `disabledRules` and define the rule again in your
+file.
 
 #### Negative withinLines or withinColumns
 

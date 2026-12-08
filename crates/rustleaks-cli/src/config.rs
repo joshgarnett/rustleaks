@@ -1045,7 +1045,11 @@ mod tests {
     #[test]
     fn settings_that_extend_ignores_warn_with_the_path_of_their_file() {
         let root = temporary_directory("ignored-settings");
-        std::fs::write(root.join("base.toml"), RULE).unwrap();
+        std::fs::write(
+            root.join("base.toml"),
+            format!("{RULE}[[allowlists]]\ntargetRules = ['absent']\npaths = ['vendor/']\n"),
+        )
+        .unwrap();
         let assembly = assemble_inline(
             &root,
             Some(
@@ -1053,6 +1057,7 @@ mod tests {
                  [[rules]]\nid = 'token'\nskipReport = true\n",
             ),
         );
+        let base = root.join("base.toml");
         assert_eq!(
             assembly.warnings,
             [
@@ -1063,6 +1068,11 @@ mod tests {
                  config; to change it, list 'token' in [extend] disabledRules and define the \
                  rule again in full; config path=RUSTLEAKS_CONFIG_TOML"
                     .to_owned(),
+                format!(
+                    "[[allowlists]] target rule ID 'absent' does not exist in this extended \
+                     config, so the allowlist does not apply to it; config path={}",
+                    base.display()
+                ),
             ]
         );
         std::fs::remove_dir_all(root).unwrap();
