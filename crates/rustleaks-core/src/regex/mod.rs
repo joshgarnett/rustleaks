@@ -16,7 +16,7 @@ mod validation_tests;
 
 use std::borrow::Cow;
 use std::error::Error;
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 use regex_automata::{
@@ -1356,6 +1356,19 @@ fn utf8_rune_width(bytes: &[u8]) -> usize {
     }
 }
 
+/// Appends `\x{...}` with the uppercase hex digits of `value` and no leading
+/// zeros, the text of `write!(output, r"\x{{{value:X}}}")`, without the cost
+/// of the formatting machinery. Translation writes many of these.
+fn push_hex_escape(output: &mut String, value: u32) {
+    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+    output.push_str(r"\x{");
+    let digits = (u32::BITS - value.leading_zeros()).div_ceil(4).max(1);
+    for digit in (0..digits).rev() {
+        output.push(char::from(DIGITS[((value >> (digit * 4)) & 0xF) as usize]));
+    }
+    output.push('}');
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 struct Flags {
     multi_line: bool,
@@ -1596,7 +1609,7 @@ impl<'a> Translator<'a> {
             }
             b'0' => {
                 let (end, value) = self.octal_escape();
-                let _ = write!(self.output, r"\x{{{value:X}}}");
+                push_hex_escape(&mut self.output, value);
                 self.offset = end;
                 return Ok(());
             }
@@ -1607,7 +1620,7 @@ impl<'a> Translator<'a> {
                     .is_some_and(|byte| matches!(byte, b'0'..=b'7')) =>
             {
                 let (end, value) = self.octal_escape();
-                let _ = write!(self.output, r"\x{{{value:X}}}");
+                push_hex_escape(&mut self.output, value);
                 self.offset = end;
                 return Ok(());
             }
@@ -1624,7 +1637,7 @@ impl<'a> Translator<'a> {
                 return Err(Self::syntax(start, "invalid Go escape"));
             }
             byte if byte.is_ascii() => {
-                let _ = write!(self.output, r"\x{{{byte:X}}}");
+                push_hex_escape(&mut self.output, u32::from(byte));
             }
             _ => return Err(Self::syntax(start, "invalid Go escape")),
         }
@@ -1637,7 +1650,7 @@ impl<'a> Translator<'a> {
         if (0xD800..=0xDFFF).contains(&value) {
             self.output.push_str(r"[\x00&&\x01]");
         } else {
-            let _ = write!(self.output, r"\x{{{value:X}}}");
+            push_hex_escape(&mut self.output, value);
         }
         self.offset = end;
         Ok(())
@@ -1908,8 +1921,14 @@ impl<'a> Translator<'a> {
         Ok((offset + 2, value))
     }
 
+    /// Appends one class member. An ASCII letter or digit has no special
+    /// meaning in a class, so it is written as itself; every other member is
+    /// written as a hex escape.
     fn push_class_rune(translated: &mut String, rune: u32) {
-        let _ = write!(translated, r"\x{{{rune:X}}}");
+        match u8::try_from(rune) {
+            Ok(byte) if byte.is_ascii_alphanumeric() => translated.push(char::from(byte)),
+            _ => push_hex_escape(translated, rune),
+        }
     }
 
     fn push_class_range(translated: &mut String, low: u32, high: u32) {
@@ -2262,7 +2281,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
     use std::fmt::Write as _;
 
-    use super::{ByteSpan, GoRegex, GoRegexError, NormalizedHaystack, Translator};
+    use super::{ByteSpan, GoRegex, GoRegexError, NormalizedHaystack, Translator, push_hex_escape};
 
     fn spans(ranges: &[(usize, usize)]) -> Vec<ByteSpan> {
         ranges
@@ -2931,6 +2950,42 @@ mod tests {
                 "{pattern}"
             );
         }
+    }
+
+    #[test]
+    fn hex_escapes_have_the_text_of_the_formatting_macro() {
+        let mut values = vec![
+            0,
+            1,
+            0xF,
+            0x10,
+            0xFF,
+            0x100,
+            0xD7FF,
+            0xE000,
+            0x10_FFFF,
+            u32::MAX,
+        ];
+        values.extend((0..u32::BITS).map(|shift| 1 << shift));
+        values.extend((0..u32::BITS).map(|shift| (1 << shift) - 1));
+        for value in values {
+            let mut written = String::new();
+            push_hex_escape(&mut written, value);
+            assert_eq!(written, format!(r"\x{{{value:X}}}"), "{value}");
+        }
+    }
+
+    #[test]
+    fn class_letters_and_digits_are_written_as_themselves() {
+        let translated = Translator::new(r"(?i)[a-z0-9_\x41-\x{5A}\-.é][^\d\w]").translate();
+        assert_eq!(
+            translated.unwrap().pattern,
+            r"(?i)[a-z0-9\x{5F}A-Z\x{2D}\x{2E}\x{E9}][^0-9A-Za-z0-9_]"
+        );
+        let regex = GoRegex::compile(r"(?i)[a-z0-9_-]+[^\w.]").unwrap();
+        assert_eq!(regex.find_all(b"..aZ9_-!"), spans(&[(2, 8)]));
+        // Case folding still pairs `k` with the Kelvin sign.
+        assert_eq!(regex.find_all("K\u{212A}é".as_bytes()), spans(&[(0, 6)]));
     }
 
     #[test]
