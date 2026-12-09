@@ -2014,7 +2014,8 @@
           "mechanically_non_literal",
           "source_global"
         ],
-        "source_valueGroup": 4
+        "source_valueGroup": 4,
+        "low_confidence_hosts": "The hasLowConfidenceHost exclusion keeps `.invalid`, `.test` and example domains. The source also lowers the confidence of `localhost`; here a local host hides only a development password."
       },
       "native_id": "rustleaks.service-uri-password",
       "original_detection_rule": {
@@ -2158,7 +2159,7 @@
         "allowlists": "The service-uri-password allowlists, unchanged.",
         "boundary": "ASCII word boundary before the scheme. The scheme set does not overlap the other URI rules.",
         "capture": "Explicit group 1, the userinfo password.",
-        "domain": "nats, mqtt, mqtts, memcached and memcache URIs.",
+        "domain": "nats, mqtt, mqtts, memcached, memcache, valkey, valkeys and sftp URIs.",
         "limits": "The service-uri-password grammar, unchanged except for the scheme list."
       },
       "native_id": "rustleaks.other-service-uri-password",
@@ -2193,6 +2194,8 @@
     "Retain raw percent spelling and doubled ODBC braces; inherit unchanged Rustleaks source policy, global allowlists, finding geometry, decoding, and resource controls.",
     "Add a zero-width ASCII word boundary as the last host-key start alternative in the four semicolon forms, so a semicolon consumed by one match does not hide the next connection.",
     "Group the alternatives of the inherited `true`, `false` and `null` secret exclusion as `(?i)^(?:true|false|null)$`, so it matches only these whole values. The source text `(?i)^true|false|null$`, kept in the source fields, also matched any secret that starts with `true`, contains `false` or ends with `null`.",
-    "Replace the password-first line exclusion for a password between two host properties with reviewed overlaps that keep the host-first finding of the same password at the same bytes; the line exclusion also hid other password-first passwords on the same line."
+    "Replace the password-first line exclusion for a password between two host properties with reviewed overlaps that keep the host-first finding of the same password at the same bytes; the line exclusion also hid other password-first passwords on the same line.",
+    "Add a full-match allowlist to the 14 reporting rules other than the Git credential URL rules and the MongoDB comma rule. It hides a password of 1 to 16 lowercase ASCII letters followed by up to 4 ASCII digits, or `yourStrong(!)Password`, when every host of the match is local: `localhost`, a `.localhost` name, `127.0.0.0/8`, `[::1]` or `0.0.0.0`, and in the semicolon forms also `::1`, `(local)`, `.` and `(localdb)`, and in the libpq forms a socket directory. Any other password at a local host is still reported.",
+    "Remove `localhost` from the hasLowConfidenceHost exclusion of `service-uri-password` and `other-service-uri-password`, so a local host hides only a development password, through the allowlist above, as in the other rules."
   ]
 }

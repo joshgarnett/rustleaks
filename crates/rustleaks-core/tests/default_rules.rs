@@ -552,14 +552,11 @@ fn assert_pair_reported(case: &str, text: &str, secret: String) {
 }
 
 /// Layouts of a first value, the reported value and two other values of a
-/// list.
-const LIST_LAYOUTS: [(&str, &str); 6] = [
+/// list. A list of quoted values is not here: see
+/// `a_quoted_list_of_padded_values_is_not_read_across_lines`.
+const LIST_LAYOUTS: [(&str, &str); 5] = [
     ("bare", "<other>\n<first>\n<value>\n<other>\n"),
     ("indented", "  <other>\n  <first>\n  <value>\n  <other>\n"),
-    (
-        "quoted",
-        "\"<other>\"\n\"<first>\"\n\"<value>\"\n\"<other>\"\n",
-    ),
     ("crlf", "<other>\r\n<first>\r\n<value>\r\n<other>\r\n"),
     ("first lines", "<first>\n<value>\n<other>\n"),
     (
@@ -749,6 +746,33 @@ fn a_list_of_values_that_end_in_one_padding_character_hides_only_the_values_afte
         .cloned()
         .collect::<BTreeSet<_>>();
     assert_eq!(reported, expected);
+}
+
+#[test]
+fn a_quoted_list_of_padded_values_is_not_read_across_lines() {
+    // Between the `=` padding of a quoted value and the next quoted value
+    // are a quote, a line break and a quote. `generic-api-key` takes no line
+    // break after two quotes there, so it reads no value on the next line,
+    // also without the added allowlists.
+    let mut values = Values(29);
+    let mut names = Values(30);
+    for (length, padding, head) in [(22, "==", "Qw"), (43, "=", "Q+")] {
+        let lines = [
+            padded_value(&mut values, BASE64, length, padding),
+            first_value(&mut names, PLAIN64, head, "KeyZx7", length, 'Q', padding),
+            padded_value(&mut values, BASE64, length, padding),
+            padded_value(&mut values, BASE64, length, padding),
+        ];
+        let text = format!("\"{}\"\n", lines.join("\"\n\""));
+        assert!(
+            generic_findings(without_additions(), &text).is_empty(),
+            "{padding}"
+        );
+        assert!(
+            generic_findings(default_rules(), &text).is_empty(),
+            "{padding}"
+        );
+    }
 }
 
 /// The secret, match range, secret range and location of the single

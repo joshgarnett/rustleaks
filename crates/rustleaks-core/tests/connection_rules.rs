@@ -2714,15 +2714,32 @@ fn other_database_uri_rejects_examples_placeholders_and_missing_parts() {
 
 #[test]
 fn other_service_uri_schemes_keep_exact_ranges_and_exclusions() {
-    for scheme in ["nats", "NATS", "mqtt", "mqtts", "memcached", "memcache"] {
+    for scheme in [
+        "nats",
+        "NATS",
+        "mqtt",
+        "mqtts",
+        "memcached",
+        "memcache",
+        "valkey",
+        "VALKEY",
+        "valkeys",
+        "sftp",
+    ] {
         let before = format!("{scheme}://app:");
         Case::whole(&before, "Q7vx9Lm2Rk4p", "@bus.corp.internal:4222/x")
             .assert_one(other_form_engine(), OTHER_SERVICE_URI);
     }
     Case::whole("nats://:", "Q7vx9Lm2Rk4p", "@bus.corp.internal:4222")
         .assert_one(other_form_engine(), OTHER_SERVICE_URI);
+    // A local host hides only a development password; see
+    // `local_development_hosts_hide_only_development_passwords`.
+    Case::whole("nats://app:", "Q7vx9Lm2Rk4p", "@localhost:4222")
+        .assert_one(other_form_engine(), OTHER_SERVICE_URI);
     for input in [
-        "nats://app:Q7vx9Lm2Rk4p@localhost:4222",
+        "nats://app:natspass@localhost:4222",
+        "valkey://app:Q7vx9Lm2Rk4p@cache.invalid:6379",
+        "sftp://app:Q7vx9Lm2Rk4p@files.example.com:22/",
         "nats://app:Q7vx9Lm2Rk4p@bus.invalid:4222",
         "mqtt://app:Q7vx9Lm2Rk4p@broker.test:1883",
         "mqtt://app:Q7vx9Lm2Rk4p@broker.example.com:1883",
@@ -2877,4 +2894,339 @@ fn other_form_rules_add_no_finding_for_passwords_other_rules_report() {
         outcomes(all_rules(), &input, &ScanOptions::default()),
         expected
     );
+}
+
+/// One connection format: a template with `{h}` for the host and `{p}` for
+/// the password, the rule that reports it, a development password value,
+/// and a local and a remote host in the syntax of the format.
+struct LocalForm {
+    template: &'static str,
+    rule: &'static str,
+    value: &'static str,
+    local: &'static str,
+    remote: &'static str,
+}
+
+impl LocalForm {
+    /// The input with `host` and the password `value`, and the start of
+    /// the value.
+    fn render(&self, host: &str, value: &str) -> (String, usize) {
+        let (before, after) = self.template.split_once("{p}").unwrap();
+        let before = before.replace("{h}", host);
+        let input = format!("{before}{value}{}", after.replace("{h}", host));
+        (input, before.len())
+    }
+}
+
+const fn local_form(
+    template: &'static str,
+    rule: &'static str,
+    value: &'static str,
+    local: &'static str,
+    remote: &'static str,
+) -> LocalForm {
+    LocalForm {
+        template,
+        rule,
+        value,
+        local,
+        remote,
+    }
+}
+
+const DATABASE_URI: &str = "rustleaks.connection-string.password.database-uri";
+const SERVICE_URI: &str = "rustleaks.service-uri-password";
+const REMOTE: &str = "db.corp.internal";
+
+/// Every rule with the local development allowlist, in a format and with a
+/// local host spelling that the rule reports.
+const LOCAL_FORMS: [LocalForm; 24] = [
+    local_form(
+        "postgres://usage:{p}@{h}:5432/app",
+        DATABASE_URI,
+        "usage",
+        "localhost",
+        REMOTE,
+    ),
+    local_form(
+        "mysql://root:{p}@{h}:3306/app",
+        DATABASE_URI,
+        "root",
+        "127.0.0.1",
+        REMOTE,
+    ),
+    local_form(
+        "mariadb://app:{p}@{h}:3306/app",
+        DATABASE_URI,
+        "dev2024",
+        "[::1]",
+        REMOTE,
+    ),
+    local_form(
+        "postgresql://app:{p}@{h}/app",
+        DATABASE_URI,
+        "postgres",
+        "0.0.0.0",
+        REMOTE,
+    ),
+    local_form(
+        "postgres://app:{p}@{h}/app",
+        DATABASE_URI,
+        "usage",
+        "api.localhost",
+        REMOTE,
+    ),
+    local_form(
+        "postgres://app:{p}@{h},127.0.0.1:5433/app",
+        DATABASE_URI,
+        "usage",
+        "localhost:5432",
+        REMOTE,
+    ),
+    local_form(
+        "postgresql+psycopg2://app:{p}@{h}/app",
+        OTHER_DATABASE_URI,
+        "usage",
+        "localhost",
+        REMOTE,
+    ),
+    local_form(
+        "sqlserver://sa:{p}@{h}:1433",
+        OTHER_DATABASE_URI,
+        "yourStrong(!)Password",
+        "localhost",
+        REMOTE,
+    ),
+    local_form(
+        "mongodb://usage:{p}@{h}:27017/app",
+        "rustleaks.mongodb-password",
+        "usage",
+        "localhost",
+        REMOTE,
+    ),
+    local_form(
+        "redis://:{p}@{h}:6379/0",
+        SERVICE_URI,
+        "usage",
+        "localhost",
+        REMOTE,
+    ),
+    local_form(
+        "amqp://guest:{p}@{h}:5672/",
+        SERVICE_URI,
+        "guest",
+        "127.0.0.1",
+        REMOTE,
+    ),
+    local_form(
+        "valkey://app:{p}@{h}:6379",
+        OTHER_SERVICE_URI,
+        "usage",
+        "localhost",
+        REMOTE,
+    ),
+    local_form(
+        "Server={h};Database=app;User Id=sa;Password={p};",
+        "rustleaks.connection-string.password.unquoted",
+        "usage",
+        "localhost,1433",
+        REMOTE,
+    ),
+    local_form(
+        "Server={h};Database=app;Password=\"{p}\";",
+        "rustleaks.connection-string.password.double-quoted",
+        "usage",
+        "(localdb)\\MSSQLLocalDB",
+        REMOTE,
+    ),
+    local_form(
+        "Data Source={h};Initial Catalog=app;Pwd='{p}';",
+        "rustleaks.connection-string.password.single-quoted",
+        "usage",
+        ".\\SQLEXPRESS",
+        REMOTE,
+    ),
+    local_form(
+        "Server={h};Uid=sa;Pwd={{p}};",
+        "rustleaks.connection-string.password.odbc-braced",
+        "yourStrong(!)Password",
+        "tcp:127.0.0.1,1433",
+        REMOTE,
+    ),
+    local_form(
+        "Host={h};Port=5432;Username=app;Password={p};",
+        "rustleaks.connection-string.password.unquoted",
+        "usage",
+        "(local)",
+        REMOTE,
+    ),
+    local_form(
+        "Password={p};Database=app;Server={h}",
+        PASSWORD_FIRST,
+        "usage",
+        "localhost",
+        REMOTE,
+    ),
+    local_form(
+        "host={h} port=5432 user=app password={p}",
+        "rustleaks.connection-string.password.libpq-unquoted",
+        "usage",
+        "localhost",
+        REMOTE,
+    ),
+    local_form(
+        "host={h} user=app password='{p}'",
+        "rustleaks.connection-string.password.libpq-quoted",
+        "usage",
+        "/var/run/postgresql",
+        REMOTE,
+    ),
+    local_form(
+        "jdbc:postgresql://{h}:5432/app?user=app&password={p}",
+        "rustleaks.connection-string.password.jdbc-query",
+        "usage",
+        "localhost",
+        REMOTE,
+    ),
+    local_form(
+        "jdbc:sqlserver://{h}:1433;databaseName=app;user=sa;password={p}",
+        "rustleaks.connection-string.password.unquoted",
+        "usage",
+        "localhost",
+        REMOTE,
+    ),
+    local_form(
+        "jdbc:oracle:thin:app/{p}@//{h}:1521/XEPDB1",
+        JDBC_ORACLE,
+        "usage",
+        "localhost",
+        REMOTE,
+    ),
+    local_form(
+        "jdbc:oracle:thin:@{h}:1521/XEPDB1?user=app&password={p}",
+        "rustleaks.connection-string.password.jdbc-query-oracle-sqlite",
+        "usage",
+        "localhost",
+        REMOTE,
+    ),
+];
+
+#[test]
+fn local_development_hosts_hide_only_development_passwords() {
+    // A password with mixed case and digits, built at run time.
+    let strong = ["Zq8vN3kLp2", "Wx7Rt"].concat();
+    for form in &LOCAL_FORMS {
+        let (input, _) = form.render(form.local, form.value);
+        assert_eq!(
+            outcomes(all_rules(), &input, &ScanOptions::default()),
+            [],
+            "{}",
+            form.template
+        );
+        for (host, value) in [(form.local, strong.as_str()), (form.remote, form.value)] {
+            let (input, start) = form.render(host, value);
+            assert_eq!(
+                outcomes(all_rules(), &input, &ScanOptions::default()),
+                [exact(form.rule, value, start)],
+                "{} at {host}",
+                form.template
+            );
+        }
+    }
+}
+
+#[test]
+fn local_development_hosts_need_an_exact_host_and_password_shape() {
+    // Messages name the case, not the input, which holds a password.
+    let reported = |case: &str, input: &str, value: &str, rule: &str| {
+        let start = input.find(&format!(":{value}@")).unwrap() + 1;
+        assert_eq!(
+            outcomes(all_rules(), input, &ScanOptions::default()),
+            [exact(rule, value, start)],
+            "{case}"
+        );
+    };
+    // Hosts that only look local, and private or service names.
+    for host in [
+        "localhost.corp.internal",
+        "mylocalhost",
+        "localhostx",
+        "127.0.0.1.nip.io",
+        "10.0.0.5",
+        "192.168.1.20",
+        "db",
+        "host.docker.internal",
+        "app.local",
+    ] {
+        reported(
+            host,
+            &format!("postgres://app:usage@{host}:5432/app"),
+            "usage",
+            DATABASE_URI,
+        );
+    }
+    // One remote host in a host list.
+    reported(
+        "host list",
+        "postgres://app:usage@localhost:5432,db.corp.internal:5432/app",
+        "usage",
+        DATABASE_URI,
+    );
+    // Passwords outside 1 to 16 lowercase letters and up to 4 digits.
+    for (index, value) in [
+        "Usage",
+        "usage!",
+        "localdevelopments",
+        "usage12345",
+        "1234",
+        "dev_pass",
+        "yourStrong(!)Passwords",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        reported(
+            &format!("reported value {index}"),
+            &format!("postgres://app:{value}@localhost/app"),
+            value,
+            DATABASE_URI,
+        );
+    }
+    // The longest development password, and the most digits.
+    for (index, value) in ["localdevelopment", "usage1234", "a"]
+        .into_iter()
+        .enumerate()
+    {
+        let input = format!("postgres://app:{value}@localhost/app");
+        assert_eq!(
+            outcomes(all_rules(), &input, &ScanOptions::default()),
+            [],
+            "hidden value {index}"
+        );
+    }
+    // Key/value forms with a host that only looks local.
+    for (index, (input, rule)) in [
+        (
+            "Server=localhost.corp.internal;Password=usage;",
+            "rustleaks.connection-string.password.unquoted",
+        ),
+        (
+            "Server=.example.com;Password=usage;",
+            "rustleaks.connection-string.password.unquoted",
+        ),
+        (
+            "host=localhost.corp.internal password=usage",
+            "rustleaks.connection-string.password.libpq-unquoted",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let start = input.rfind("usage").unwrap();
+        assert_eq!(
+            outcomes(all_rules(), input, &ScanOptions::default()),
+            [exact(rule, "usage", start)],
+            "key/value case {index}"
+        );
+    }
 }

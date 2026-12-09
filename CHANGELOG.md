@@ -21,7 +21,10 @@ values in lists of padded Base64 values. Some findings in inputs larger than
 100,000 bytes are lost too, such as secrets over several lines. The same
 holds for values after IBM names that run into other letters, such as
 `myibmkey=` or `IBM_CLOUD_PROD_SBX_API_KEY=`, and for findings that a
-`targetRules` allowlist of a base now hides. In `dir` scans of six large
+`targetRules` allowlist of a base now hides. The connection rules no longer
+report a development password, such as `app`, at a local host such as
+`localhost`, and `generic-api-key` no longer reads the line after an empty
+value such as `TOKEN=""`. In `dir` scans of six large
 source trees, 0.4.0 took about the same time as 0.3.1 or less, with up to
 about 7 percent more peak memory. A scan of a few large files can take more
 memory; the entry on parts below gives numbers. The library adds APIs and
@@ -817,6 +820,31 @@ Other changes:
   words. A name on its own line is read as a value only when it has one of
   these two signs, as `backend+service+credentials=` does, so a padded Base64
   value alone on the next line is not reported.
+- `generic-api-key`: between the operator and the value, a line break can no
+  longer follow two quote characters. So an empty quoted value, such as
+  `TOKEN=""`, does not take the next line as its value, and the next line's
+  own assignment is reported instead, with its own secret. Before, a line
+  such as `API_KEY=false` or `API_KEY=from-env` after `TOKEN=""` was
+  reported as one secret. A value on the line after a name, such as
+  `api_key:` and then the value on the next line, is still reported, also
+  in quotes.
+- The connection rules of `rustleaks-connections-v1` and
+  `rustleaks.mongodb-password` no longer report a development password at a
+  local host. A new full-match allowlist hides the finding when both hold.
+  Every host of the match is `localhost`, a `.localhost` name, an address
+  from `127.0.0.0` to `127.255.255.255`, `[::1]` or `0.0.0.0`; the semicolon
+  forms also accept `(local)`, `.` and `(localdb)`, and the libpq forms a
+  socket directory. The password is 1 to 16 lowercase letters followed by up
+  to 4 digits, or `yourStrong(!)Password`. Any other password at a
+  local host is still reported, because a tunnel or port forward can reach a
+  real database through `localhost`. The 3 Git credential URL rules and the
+  MongoDB comma rule have no such allowlist.
+- `rustleaks.service-uri-password` and `rustleaks.other-service-uri-password`
+  now report a password at `localhost` or a `.localhost` name when it is not
+  a development password. They used to hide every password at these hosts.
+  A development password at `127.0.0.1` or `0.0.0.0` is now hidden.
+- `rustleaks.other-service-uri-password` also matches `valkey://`,
+  `valkeys://` and `sftp://` URIs.
 
 ## [0.3.1] - 2026-12-02
 

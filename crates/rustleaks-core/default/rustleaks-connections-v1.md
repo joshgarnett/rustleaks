@@ -165,9 +165,12 @@ check that a client would accept them.
 - Service URI: the source rejection rules stay as local allowlists. The 4
   source confidence-reduction categories become local exclusions too:
   example values, synthetic tuples, test or documentation paths, and
-  low-confidence hosts. No global confidence mode is added. An ordinary weak
-  password can still be reported. This is narrower than the confidence
-  domain of `database-uri`.
+  low-confidence hosts. The low-confidence hosts are `.invalid`, `.test` and
+  example domains. The source also counts `localhost`; here a local host
+  hides only a development password, as in every rule of the file (see
+  [Local development hosts](#local-development-hosts)). No global confidence
+  mode is added. An ordinary weak password at another host can still be
+  reported. This is narrower than the confidence domain of `database-uri`.
 - Service URI: a file is a spec file only when `spec` or `specs` is a whole
   part of its name, such as `app.spec.ts` or `spec_helper.rb`. The source
   pattern also matched names such as `site-specific.env`.
@@ -205,7 +208,7 @@ check that a client would accept them.
 | `connection-string.password.jdbc-oracle` | `jdbc:oracle:thin:` or `jdbc:oracle:oci:` URL with `user/password@` and a host | Password, 1 to 128 bytes | None; 43 stopwords, the 31 `database-uri` secret regex exclusions and 2 stopwords, 2 full-match exclusions |
 | `connection-string.password.jdbc-query-oracle-sqlite` | Oracle JDBC URL with a host, or SQLite JDBC URL with a path, and a query | Lowercase `password=` query value, 4 to 128 bytes | None; 43 stopwords, 18 secret regex exclusions |
 | `connection-string.password.other-database-uri` | `mssql`, `sqlserver`, `oracle`, `clickhouse`, `cockroachdb`, `couchdb`, `influxdb`, `cassandra`, `neo4j` or `bolt` URI with an optional `+driver` suffix, or `postgres`, `postgresql`, `mysql` or `mariadb` with a `+driver` suffix | User information password, 1 to 256 bytes | The `database-uri` exclusions |
-| `other-service-uri-password` | `nats`, `mqtt`, `mqtts`, `memcached` or `memcache` URI | Password, 1 to 256 bytes; user name empty or up to 128 bytes | The `service-uri-password` exclusions |
+| `other-service-uri-password` | `nats`, `mqtt`, `mqtts`, `memcached`, `memcache`, `valkey`, `valkeys` or `sftp` URI | Password, 1 to 256 bytes; user name empty or up to 128 bytes | The `service-uri-password` exclusions |
 
 - These rules were written for Rustleaks. They reuse byte classes and
   exclusions from the rules above and are not imported from another scanner.
@@ -267,8 +270,8 @@ More URI schemes:
   read as user information; the unquoted semicolon rule reports it.
 - `other-service-uri-password` uses the `service-uri-password` grammar and
   exclusions without change, including the test and documentation path
-  exclusions and the low-confidence hosts `localhost`, `.invalid` and
-  `.test`.
+  exclusions, the low-confidence hosts `.invalid` and `.test`, and the local
+  development host exclusion.
 - The schemes do not overlap those of `database-uri`, `service-uri-password`,
   the MongoDB rules or the Git credential URL rules, so one URI password
   gives one connection finding. `database-uri` does not match
@@ -315,9 +318,10 @@ Exclusions:
   in both cases. These are raw detector examples, not claims that a client
   accepts the URI.
 - Repeated letters and listed placeholders can be suppressed. Weak numeric
-  and common default passwords are not. Source examples that only lower
-  confidence, low-confidence hosts such as `localhost`, and test or
-  documentation paths are not hard exclusions in `database-uri`.
+  and common default passwords are not, except at a local host (see
+  [Local development hosts](#local-development-hosts)). Source examples that
+  only lower confidence, and test or documentation paths, are not hard
+  exclusions in `database-uri`.
 - The generated Kingfisher Git path override needs an HTTPS URI capture, so
   it cannot match any of the 4 `database-uri` schemes.
 - A real password that contains a listed marker can be suppressed. Unlisted
@@ -360,6 +364,34 @@ Resources:
 - One regex search cannot be interrupted. The tests cover long tails, many
   hosts, dense matches and negative inputs. They do not prove a time or
   memory limit.
+
+## Local development hosts
+
+14 of the 18 reporting rules of the file have a full-match allowlist for a
+development password at a local host, and so does
+`rustleaks.mongodb-password` of `rustleaks-extra-v1`. The 3 Git credential
+URL rules and the MongoDB comma rule, whose passwords always hold a comma,
+do not. The allowlist hides a finding only when both hold:
+
+- Every host of the match is local: `localhost` or a name that ends in
+  `.localhost` (ASCII case-insensitive, with an optional trailing dot), an
+  IPv4 address that starts with `127.`, `[::1]` or `0.0.0.0`, with an
+  optional port. The semicolon forms also accept `::1`, `(local)`, `.` and
+  `(localdb)`, an optional `tcp:` or `lpc:` prefix, a `\instance` name and a
+  `,port` or `:port`. The libpq forms also accept a socket directory that
+  starts with `/`.
+- The password is 1 to 16 lowercase ASCII letters followed by up to 4 ASCII
+  digits, or exactly `yourStrong(!)Password`. That is the one literal example
+  password in the Microsoft SQL Server and Azure SQL Edge container
+  documentation; the other examples there are placeholders in angle
+  brackets.
+
+A strong password at a local host is still reported: SSH tunnels, port
+forwards and database proxies reach real databases through `localhost`.
+Private addresses, `.local` names, `host.docker.internal` and service names
+such as `db` are not local hosts, because they can name other machines. A
+host list with one other host is not local. The patterns are anchored at both
+ends of the match, so the host and password are the ones the rule reported.
 
 ## Provenance and license
 

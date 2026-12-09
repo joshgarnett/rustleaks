@@ -30,6 +30,19 @@ can read the reference page of each Rustleaks rule file:
 [providers](../../crates/rustleaks-core/default/rustleaks-providers-v1.md) and
 [connections](../../crates/rustleaks-core/default/rustleaks-connections-v1.md).
 
+The connection rules and the MongoDB rule do not report a development
+password at a local host, such as `postgres://app:app@localhost/app` or
+`Server=(localdb)\MSSQLLocalDB;...;Password=dev`. A local host is
+`localhost`, a name that ends in `.localhost`, an address from `127.0.0.0`
+to `127.255.255.255`, `[::1]` or `0.0.0.0`. SQL Server forms also accept
+`(local)`, `.` and `(localdb)`, and libpq a socket directory such as
+`/var/run/postgresql`. A development password is 1 to 16 lowercase letters,
+optionally followed by up to 4 digits, or `yourStrong(!)Password`, the
+example password of the SQL Server container documentation. Any other
+password at a local host is reported, because a tunnel or port forward can
+reach a real database through `localhost`. Private addresses and service
+names such as `db` are not local hosts.
+
 All Rustleaks rule IDs start with `rustleaks.`, for example
 `rustleaks.groq-api-key`. This keeps them apart from the Gitleaks-based rule
 IDs. `--enable-rule` can select any built-in rule by ID.
@@ -119,6 +132,12 @@ gets a finding at its own place:
   spaces, commas or line breaks, and a secret after `;`.
 - `sidekiq-sensitive-url` reports a URL that is followed by a line break, a
   quote or a space.
+- `generic-api-key` does not read past an empty quoted value. After
+  `TOKEN=""` and a line break, it reports the assignment on the next line,
+  such as `API_KEY=...`, by itself. In Gitleaks it reports the whole next
+  line as the value of `TOKEN`, so `API_KEY=false` is a secret. A value on
+  the line after a name, such as `api_key:` and then the value, is still
+  reported.
 - `curl-auth-user` hides a credential as a placeholder only when its whole
   password is one. The placeholders are `changeit`, `changeme`, `pass`,
   `passwd`, `password`, `pwd`, `test`, `token`, runs of `x` or `*` joined by
