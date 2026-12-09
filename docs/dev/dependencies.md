@@ -4,7 +4,9 @@ This page is for maintainers. It states the dependency policy, the unsafe
 code boundary of the dependency graph, and the decisions about archive
 codecs. Adding a dependency, or a semver-incompatible update of one, needs
 maintainer approval. A semver-compatible update of an existing crate or pin
-needs only normal review, and a crate update must also pass `cargo vet`.
+needs only normal review, and a crate update must also pass `cargo vet`. A
+change of the Rust toolchain, `rules_rust` or the Bazel minor version
+always needs approval.
 [Pinned tools and downloads](#pinned-tools-and-downloads) has the details
 and the other changes that need approval. The checks that enforce this
 policy are in [Security checks](security-checks.md).

@@ -7,23 +7,25 @@
 0.4.0 checks configurations more strictly and reports more secrets with the
 built-in rules. Some configurations that loaded in 0.3.1 now fail to load,
 because a value in them turned detection off without a sign; the first list
-below says what fails and how to fix it. Two other configuration changes
-give other findings without an error: `dir` scans follow `condition = "AND"`
-on a global allowlist, and a `targetRules` allowlist of an `[extend]` base
-now applies. Expect new findings with the built-in rules, which a baseline
-or ignore file does not cover. Make your baselines again, because the
-secret, match or columns of some findings change, such as those of
-`jwt-base64` and `microsoft-teams-webhook` and findings in inputs larger
+below says what fails and how to fix it. Other configuration changes give
+other findings without an error, such as these two: `dir` scans follow
+`condition = "AND"` on a global allowlist, and a `targetRules` allowlist of
+an `[extend]` base now applies. Expect new findings with the built-in rules,
+which a baseline or ignore file does not cover. Make your baselines again,
+because the secret, match or columns of some findings change, such as those
+of `jwt-base64` and `microsoft-teams-webhook` and findings in inputs larger
 than 100,000 bytes. Some findings of 0.3.1 are no longer reported:
 `jwt-base64` and `microsoft-teams-webhook` findings that hold a global
-stopword, some tokens and `generic-api-key` values inside random Base64
-text, and some secrets over several lines in inputs larger than 100,000
-bytes. The same holds for values after run-together IBM names such as
-`myibmkey=`, and for findings that a `targetRules` allowlist of a base now
-hides. In the scans of large source trees that were measured, 0.4.0 took
-about the same time as 0.3.1 or less, and up to about 8 percent more peak
-memory with 12 detection threads. The library adds APIs and removes none,
-and the Go, Python and Node.js packages keep their APIs.
+stopword, some tokens inside random Base64 text, and `generic-api-key`
+values in lists of padded Base64 values. Some findings in inputs larger than
+100,000 bytes are lost too, such as secrets over several lines. The same
+holds for values after IBM names that run into other letters, such as
+`myibmkey=` or `IBM_CLOUD_PROD_SBX_API_KEY=`, and for findings that a
+`targetRules` allowlist of a base now hides. In `dir` scans of six large
+source trees, 0.4.0 took about the same time as 0.3.1 or less, with up to
+about 7 percent more peak memory. A scan of a few large files can take more
+memory; the entry on parts below gives numbers. The library adds APIs and
+removes none, and the Go, Python and Node.js packages keep their APIs.
 
 Some configurations that loaded before now fail to load, because a value in
 them turned detection off without a sign. The CLI exits with 1, and the
@@ -102,6 +104,8 @@ that fail to load](docs/user/configuration.md#values-that-fail-to-load).
   `[[rules.required]]`, the error says that this list is ignored. A library
   caller that scanned a fragment marked with `inherited_from_finding` got
   findings from such a rule; its configuration now fails to load.
+Configuration warnings and messages:
+
 - The CLI logs a warning for each setting that `[extend]` ignores. A
   `disabledRules` ID that names no rule of the base turns nothing off, and
   so does any `disabledRules` ID in a file without a base. A rule with the
@@ -166,8 +170,9 @@ Other changes:
   finding with their exact range. A baseline or ignore file does not cover
   the new findings. Default rule changes below lists the rule changes.
 - Findings of `jwt-base64` and `microsoft-teams-webhook` change. The secret
-  of a `jwt-base64` finding is now the token up to its first line break, and
-  the secret of a `microsoft-teams-webhook` finding is the whole URL. Their
+  of a `jwt-base64` finding is now the token up to its first line break, or
+  the whole match when that line holds fewer than 40 body bytes, and the
+  secret of a `microsoft-teams-webhook` finding is the whole URL. Their
   `Secret`, `Entropy` and secret range change. The match, lines and columns
   of `microsoft-teams-webhook` findings stay the same. The match of a
   `jwt-base64` token without `=` padding now takes a line break only when
@@ -259,8 +264,9 @@ Other changes:
   `discord,<name with discord>,<value>`. A period then ends the value only
   before a character other than whitespace, a quote, a backtick or an
   operator.
-- A finding that earlier versions reported keeps its rule ID, secret and
-  match, with these exceptions. Their baseline entries no longer match.
+- With the new endings and start boundaries, a finding that earlier
+  versions reported keeps its rule ID, secret and match, with these
+  exceptions. Their baseline entries no longer match.
   When the rule ID changes, as in the second and third cases, the
   fingerprint changes too, so an ignore file entry for the finding no
   longer matches either.
@@ -333,7 +339,11 @@ Other changes:
   rule with `keywords` scans a part only when the part holds one of its
   keywords. So in a large input, a rule whose pattern does not need its
   keyword can now report a value that is far from the keyword. The entry
-  on lost findings below names such rules and gives numbers.
+  on lost findings below names such rules and gives numbers. The larger
+  parts take more memory while they wait to be scanned. With the default
+  number of detection threads, the peak memory of a `dir` scan of one 16
+  MiB file with one long line went from about 34 MiB to about 45 MiB. For
+  one 4 MiB JSON file, it went from about 30 MiB to about 36 MiB.
 - In a file without a line break, only the start of the file is checked for
   a binary format. Before, the start of each part was checked, and the rest
   of the file was skipped when a part happened to start like a binary file,
@@ -379,10 +389,10 @@ Other changes:
   finding on a long line, such as in minified code, would otherwise hold a
   copy of that line, up to 125,000 bytes, until the report was written.
   Take a 128 MiB folder of minified JavaScript with 246 findings. With
-  0.3.1, the peak memory of a `dir` scan of it was about 78 MiB with 12
-  detection threads and about 45 MiB with one. It is now about 84 MiB and
-  about 40 MiB. If findings kept their lines, it would be about 111 MiB and
-  about 69 MiB. Findings, reports and `--complete-profile` limits do not
+  0.3.1, the peak memory of a `dir` scan of it was about 76 MiB with 12
+  detection threads and about 44 MiB with one. It is now about 76 MiB and
+  about 37 MiB. If findings kept their lines, it would be about 105 MiB and
+  about 68 MiB. Findings, reports and `--complete-profile` limits do not
   change. The library has the same choice:
   `ScanOptions::builder().keep_lines(false)` leaves `Finding::line` empty,
   and the default keeps the lines.
