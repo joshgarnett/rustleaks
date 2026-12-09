@@ -82,8 +82,11 @@ delta chain stays in it while the chain ends at a locked version.
 | `rustix` | 1.1.4 to 1.1.6 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `semver` | 1.0.28 | [core-leaves-batch-2.md](core-leaves-batch-2.md) | Full |
 | `serde` | 1.0.229 | [core-serde-batch-10.md](core-serde-batch-10.md) | Full |
+| `serde` | 1.0.229 to 1.0.230 | [serde-1.0.230.md](serde-1.0.230.md) | Delta |
 | `serde_core` | 1.0.229 | [core-serde-core-batch-9.md](core-serde-core-batch-9.md) | Full |
+| `serde_core` | 1.0.229 to 1.0.230 | [serde-1.0.230.md](serde-1.0.230.md) | Delta |
 | `serde_derive` | 1.0.229 | [core-serde-derive-batch-8.md](core-serde-derive-batch-8.md) | Full |
+| `serde_derive` | 1.0.229 to 1.0.230 | [serde-1.0.230.md](serde-1.0.230.md) | Delta |
 | `serde_json` | 1.0.151 | [core-serde-json-batch-11.md](core-serde-json-batch-11.md) | Full |
 | `serde_json` | 1.0.151 to 1.0.154 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `serde_json` | 1.0.154 to 1.0.157 | [serde_json-1.0.157.md](serde_json-1.0.157.md) | Delta |

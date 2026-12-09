@@ -1415,30 +1415,30 @@
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/serde-1.0.229/LICENSE-APACHE",
+          "archive_path": "licenses/packages/serde-1.0.230/LICENSE-APACHE",
           "origin": {
-            "archive_sha256": "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
+            "archive_sha256": "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE-APACHE",
           "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
         },
         {
-          "archive_path": "licenses/packages/serde-1.0.229/LICENSE-MIT",
+          "archive_path": "licenses/packages/serde-1.0.230/LICENSE-MIT",
           "origin": {
-            "archive_sha256": "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
+            "archive_sha256": "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE-MIT",
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
         }
       ],
-      "id": "pkg:cargo/serde@1.0.229",
+      "id": "pkg:cargo/serde@1.0.230",
       "license_expression": "MIT OR Apache-2.0",
       "license_file": null,
       "name": "serde",
       "source": {
-        "archive_sha256": "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba",
+        "archive_sha256": "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9",
         "kind": "registry",
         "registry": "registry+https://github.com/rust-lang/crates.io-index"
       },
@@ -1452,36 +1452,36 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "1.0.229"
+      "version": "1.0.230"
     },
     {
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/serde_core-1.0.229/LICENSE-APACHE",
+          "archive_path": "licenses/packages/serde_core-1.0.230/LICENSE-APACHE",
           "origin": {
-            "archive_sha256": "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48",
+            "archive_sha256": "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE-APACHE",
           "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
         },
         {
-          "archive_path": "licenses/packages/serde_core-1.0.229/LICENSE-MIT",
+          "archive_path": "licenses/packages/serde_core-1.0.230/LICENSE-MIT",
           "origin": {
-            "archive_sha256": "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48",
+            "archive_sha256": "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE-MIT",
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
         }
       ],
-      "id": "pkg:cargo/serde_core@1.0.229",
+      "id": "pkg:cargo/serde_core@1.0.230",
       "license_expression": "MIT OR Apache-2.0",
       "license_file": null,
       "name": "serde_core",
       "source": {
-        "archive_sha256": "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48",
+        "archive_sha256": "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28",
         "kind": "registry",
         "registry": "registry+https://github.com/rust-lang/crates.io-index"
       },
@@ -1495,36 +1495,36 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "1.0.229"
+      "version": "1.0.230"
     },
     {
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/serde_derive-1.0.229/LICENSE-APACHE",
+          "archive_path": "licenses/packages/serde_derive-1.0.230/LICENSE-APACHE",
           "origin": {
-            "archive_sha256": "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348",
+            "archive_sha256": "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE-APACHE",
           "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
         },
         {
-          "archive_path": "licenses/packages/serde_derive-1.0.229/LICENSE-MIT",
+          "archive_path": "licenses/packages/serde_derive-1.0.230/LICENSE-MIT",
           "origin": {
-            "archive_sha256": "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348",
+            "archive_sha256": "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE-MIT",
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
         }
       ],
-      "id": "pkg:cargo/serde_derive@1.0.229",
+      "id": "pkg:cargo/serde_derive@1.0.230",
       "license_expression": "MIT OR Apache-2.0",
       "license_file": null,
       "name": "serde_derive",
       "source": {
-        "archive_sha256": "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348",
+        "archive_sha256": "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e",
         "kind": "registry",
         "registry": "registry+https://github.com/rust-lang/crates.io-index"
       },
@@ -1538,7 +1538,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "1.0.229"
+      "version": "1.0.230"
     },
     {
       "coverage": "selected-release-build-graph",
