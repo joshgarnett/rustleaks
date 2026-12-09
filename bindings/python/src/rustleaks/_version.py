@@ -2,4 +2,4 @@
 same version, which it reports in its semantic version form, such as
 0.3.0-alpha.1 for 0.3.0a1."""
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"

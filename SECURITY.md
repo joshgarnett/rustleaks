@@ -7,7 +7,7 @@ or who want to know what Rustleaks protects.
 
 Security fixes go to two release lines:
 
-- the latest stable line, as a patch release, such as 0.2.1 while 0.2 is
+- the latest stable line, as a patch release, such as 0.4.1 while 0.4 is
   the latest stable line;
 - the newest pre-release line, as its next pre-release.
 

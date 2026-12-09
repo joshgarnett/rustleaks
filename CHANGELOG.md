@@ -2,15 +2,40 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
+0.4.0 checks configurations more strictly and reports more secrets with the
+built-in rules. Some configurations that loaded in 0.3.1 now fail to load,
+because a value in them turned detection off without a sign; the first list
+below says what fails and how to fix it. Other configuration changes give
+other findings without an error, such as these two: `dir` scans follow
+`condition = "AND"` on a global allowlist, and a `targetRules` allowlist of
+an `[extend]` base now applies. Expect new findings with the built-in rules,
+which a baseline or ignore file does not cover. Make your baselines again,
+because the secret, match or columns of some findings change, such as those
+of `jwt-base64` and `microsoft-teams-webhook` and findings in inputs larger
+than 100,000 bytes. Some findings of 0.3.1 are no longer reported:
+`jwt-base64` and `microsoft-teams-webhook` findings that hold a global
+stopword, some tokens inside random Base64 text, and `generic-api-key`
+values in lists of padded Base64 values. Some findings in inputs larger than
+100,000 bytes are lost too, such as secrets over several lines. The same
+holds for values after IBM names that run into other letters, such as
+`myibmkey=` or `IBM_CLOUD_PROD_SBX_API_KEY=`, and for findings that a
+`targetRules` allowlist of a base now hides. In `dir` scans of six large
+source trees, 0.4.0 took about the same time as 0.3.1 or less, with up to
+about 7 percent more peak memory. A scan of a few large files can take more
+memory; the entry on parts below gives numbers. The library adds APIs and
+removes none, and the Go, Python and Node.js packages keep their APIs.
+
 Some configurations that loaded before now fail to load, because a value in
 them turned detection off without a sign. The CLI exits with 1, and the
 library and the Go, Python and Node.js packages return a configuration
-error. Each error names the rule or allowlist and the value, and says how
-to fix it. Unknown keys and duplicate rule IDs fail in the file that has
-them. The other values are checked after `[extend]`, so a value of a base
-configuration that the extending file turns off with `disabledRules` or
-replaces does not fail. See [Values that fail to
-load](docs/user/configuration.md#values-that-fail-to-load).
+error. Most errors name the rule or allowlist and the value, and say how
+to fix it. Unknown keys, duplicate rule IDs and an `entropy` that is not a
+finite number fail in the file that has them. The other values are checked
+after `[extend]`, so a value of a base configuration that the extending
+file turns off with `disabledRules` or replaces does not fail. See [Values
+that fail to load](docs/user/configuration.md#values-that-fail-to-load).
 
 - A key that the configuration format does not have is an error, at any
   level (`ConfigError::UnknownKey`). Before, Rustleaks ignored it, so a
@@ -37,9 +62,14 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   loads.
 - A rule `entropy` of 7.5 or more is an error
   (`ConfigError::UnreachableEntropy`). No secret reaches that entropy: an
-  ASCII secret reaches at most 7, and no secret reaches about 7.41. The rule
-  never reported. Values below 7.5 still load, and so does any value on a
-  rule without a `regex`, which has no entropy check.
+  ASCII secret reaches at most 7, and no secret goes above about 7.41. The
+  rule never reported. Values below 7.5 still load, and so does any value
+  on a rule without a `regex`, which has no entropy check.
+- A rule `entropy` that is not a finite number, such as `inf`, `-inf`,
+  `nan` or the string `"NaN"`, is an error
+  (`ConfigError::NonFiniteEntropy`), which names the rule. Before, `inf`
+  hid every finding of the rule. Finite values, also negative ones, load as
+  before.
 - An allowlist that hides every finding because of a `regexes` or `paths`
   pattern that matches every value, such as `''`, `a*`,
   `(test|example|)` or `^` alone, is an error
@@ -74,6 +104,8 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `[[rules.required]]`, the error says that this list is ignored. A library
   caller that scanned a fragment marked with `inherited_from_finding` got
   findings from such a rule; its configuration now fails to load.
+Configuration warnings and messages:
+
 - The CLI logs a warning for each setting that `[extend]` ignores. A
   `disabledRules` ID that names no rule of the base turns nothing off, and
   so does any `disabledRules` ID in a file without a base. A rule with the
@@ -97,12 +129,50 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `[extend]`, the new errors leave out the key, pattern or value of that
   file.
 
+These changes give other findings with some configurations:
+
+- A `dir` scan, and a scan of the first level of an archive, follow
+  `condition = "AND"` on a global allowlist without `targetRules`. Before,
+  they skipped every file whose path matched its `paths`, without reading
+  it, also when `regexes`, `stopwords` or `commits` did not match, as
+  Gitleaks does. So a global allowlist such as `condition = "AND"`,
+  `paths = ['vendor/']` and `regexes = ['EXAMPLE']` hid every secret under
+  `vendor/`, and one with `paths = ['.*']` made the scan read no file. Such
+  files are now read, and the allowlist hides only findings that match
+  every field, as in a `git` scan and in the library. A scan with such an
+  allowlist can report new findings and take longer. To skip a folder
+  unread, use a global allowlist with only `paths`. An allowlist under
+  `OR`, or under `AND` with only `paths`, still skips files unread.
+- A global allowlist with `targetRules` in a base configuration, read
+  through `[extend] path` or `useDefault`, now applies to the base rules
+  that it names and that remain after the merge, at every `[extend]` level,
+  as [Extending a
+  configuration](docs/user/configuration.md#extending-a-configuration)
+  says. Before, the merge dropped it. Such configurations can report fewer
+  findings than before: the findings that the base hides when you use it on
+  its own. A rule of the extending file with the ID of a base rule keeps
+  the allowlist. A target that names no rule of the base is skipped, and so
+  is a rule that a file at any level above the base turns off with
+  `disabledRules`, also when the rule stays because another rule needs it.
+  The CLI logs a warning for each. Such an allowlist that hides every
+  finding of a rule that it applies to now fails to load
+  (`ConfigError::AllowlistMatchesEverything`).
+  The built-in rules have no such allowlists.
+- If you turn off `curl-auth-user` with `disabledRules`, or hide some of its
+  findings with a `targetRules = ["curl-auth-user"]` allowlist or with a rule
+  allowlist in an extending configuration, do the same for the new rule
+  `rustleaks.curl-auth-user-command`. Otherwise it reports those
+  credentials.
+
+Other changes:
+
 - Scans can report more findings, so that more secret occurrences have a
   finding with their exact range. A baseline or ignore file does not cover
   the new findings. Default rule changes below lists the rule changes.
 - Findings of `jwt-base64` and `microsoft-teams-webhook` change. The secret
-  of a `jwt-base64` finding is now the token up to its first line break, and
-  the secret of a `microsoft-teams-webhook` finding is the whole URL. Their
+  of a `jwt-base64` finding is now the token up to its first line break, or
+  the whole match when that line holds fewer than 40 body bytes, and the
+  secret of a `microsoft-teams-webhook` finding is the whole URL. Their
   `Secret`, `Entropy` and secret range change. The match, lines and columns
   of `microsoft-teams-webhook` findings stay the same. The match of a
   `jwt-base64` token without `=` padding now takes a line break only when
@@ -119,6 +189,8 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   - A next line of `=` padding, or a next line that is only `Z`, `ZX` or
     `ZXl`, is no longer in its `Match`.
 
+  A token whose first line holds fewer than 40 body bytes keeps its old
+  match, which still runs on over the next lines, tokens included.
   A baseline made with an earlier version no longer matches these findings,
   so make the baseline again. Ignore file entries keep working, because a
   fingerprint holds the file, rule and line, not the secret.
@@ -128,11 +200,6 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   of the two global stopwords, `abcdefghijklmnopqrstuvwxyz` or the UUID
   `014df517-39d1-4453-b7b3-9930c563627c`, is no longer reported, and an
   allowlist of yours can now hide a finding that it did not hide before.
-- If you turn off `curl-auth-user` with `disabledRules`, or hide some of its
-  findings with a `targetRules = ["curl-auth-user"]` allowlist or with a rule
-  allowlist in an extending configuration, do the same for the new rule
-  `rustleaks.curl-auth-user-command`. Otherwise it reports those
-  credentials.
 - Scans report curl credentials whose password only starts with a
   placeholder word, `x`, `*`, a value in square brackets or a shell
   variable. Examples are `admin:tokenQ7m2Z9v4`, `admin:password123`,
@@ -178,40 +245,8 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   same encoded value.
 - When a scan is cancelled while findings are filtered, a generic finding
   whose dropping finding is not returned stays in the partial result.
-- A rule `entropy` that is not a finite number, such as `inf`, `-inf`,
-  `nan` or the string `"NaN"`, fails to load with the new
-  `ConfigError::NonFiniteEntropy`, which names the rule. Before, `inf`
-  silently hid every finding of the rule. The CLI shows the message, and
-  the Go, Python and Node.js packages report a configuration error. Finite values, also negative ones, load as before.
 - [Using rustleaks-core](docs/user/library.md#redacting-or-rewriting-scanned-text)
   lists what to check when a program removes secrets from text.
-- A `dir` scan, and a scan of the first level of an archive, follow
-  `condition = "AND"` on a global allowlist without `targetRules`. Before,
-  they skipped every file whose path matched its `paths`, without reading
-  it, also when `regexes`, `stopwords` or `commits` did not match, as
-  Gitleaks does. So a global allowlist such as `condition = "AND"`,
-  `paths = ['vendor/']` and `regexes = ['EXAMPLE']` hid every secret under
-  `vendor/`, and one with `paths = ['.*']` made the scan read no file. Such
-  files are now read, and the allowlist hides only findings that match
-  every field, as in a `git` scan and in the library. A scan with such an
-  allowlist can report new findings and take longer. To skip a folder
-  unread, use a global allowlist with only `paths`. An allowlist under
-  `OR`, or under `AND` with only `paths`, still skips files unread.
-- A global allowlist with `targetRules` in a base configuration, read
-  through `[extend] path` or `useDefault`, now applies to the base rules
-  that it names and that remain after the merge, at every `[extend]` level,
-  as [Extending a
-  configuration](docs/user/configuration.md#extending-a-configuration)
-  says. Before, the merge dropped it. Such configurations can report fewer
-  findings than before: the findings that the base hides when you use it on
-  its own. A rule of the extending file with the ID of a base rule keeps
-  the allowlist. A target that names no rule of the base is skipped, and so
-  is a rule that a file at any level above the base turns off with
-  `disabledRules`, also when the rule stays because another rule needs it.
-  The CLI logs a warning for each. Such an allowlist that hides every
-  finding of a rule that it applies to now fails to load
-  (`ConfigError::AllowlistMatchesEverything`).
-  The built-in rules have no such allowlists.
 - Scans with the built-in rules report tokens that are followed by
   punctuation or by a non-ASCII character. 128 built-in rules that find a
   token by its own form needed a quote, a backtick, whitespace, a
@@ -229,8 +264,12 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `discord,<name with discord>,<value>`. A period then ends the value only
   before a character other than whitespace, a quote, a backtick or an
   operator.
-- A finding that earlier versions reported keeps its rule ID, secret and
-  match, with these exceptions. Their baseline entries no longer match.
+- With the new endings and start boundaries, a finding that earlier
+  versions reported keeps its rule ID, secret and match, with these
+  exceptions. Their baseline entries no longer match.
+  When the rule ID changes, as in the second and third cases, the
+  fingerprint changes too, so an ignore file entry for the finding no
+  longer matches either.
   - `jwt` at the end of a sentence reported a wrong part of the token: the
     payload, the signature and the period. It now reports the whole token.
   - An 84-byte xAI key before one of the new endings is now reported by
@@ -300,7 +339,11 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   rule with `keywords` scans a part only when the part holds one of its
   keywords. So in a large input, a rule whose pattern does not need its
   keyword can now report a value that is far from the keyword. The entry
-  on lost findings below names such rules and gives numbers.
+  on lost findings below names such rules and gives numbers. The larger
+  parts take more memory while they wait to be scanned. With the default
+  number of detection threads, the peak memory of a `dir` scan of one 16
+  MiB file with one long line went from about 34 MiB to about 45 MiB. For
+  one 4 MiB JSON file, it went from about 30 MiB to about 36 MiB.
 - In a file without a line break, only the start of the file is checked for
   a binary format. Before, the start of each part was checked, and the rest
   of the file was skipped when a part happened to start like a binary file,
@@ -333,33 +376,40 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   - A value that is on another line than the keyword of its rule, when the
     keyword is now in another part. This affects rules where one form of
     the value needs no keyword, such as `rustleaks.ibm-cloud-user-api-key`
-    and `sourcegraph-access-token`. In 15 public repositories, one such
-    finding, in random test data, went away and 247 came in. A scan of the
-    whole file reports all 248.
+    and `sourcegraph-access-token`. In 15 public repositories, 19
+    `sourcegraph-access-token` findings came in this way. The
+    `rustleaks.ibm-cloud-user-api-key` findings that came or went this way
+    were all in test data, and that rule no longer reports them (see
+    above).
 
   A scan in parts can miss these three kinds of finding in any version. A
   scan with `--complete-profile` reads each file as one part.
 - Findings keep their source line only for a `template` report, the only
   report that shows it, in its `Line` field. With the larger parts above, a
-  finding on a long line, such as in minified code, held a copy of that
-  line, up to 125,000 bytes, until the report was written. Take a 128 MiB
-  folder of minified JavaScript with 246 findings. The peak memory of a
-  `dir` scan of it falls from about 111 MiB to about 84 MiB with 12
-  detection threads, and from about 69 MiB to about 40 MiB with one.
-  Findings, reports and `--complete-profile` limits do not change. The
-  library has the same choice: `ScanOptions::keep_lines(false)` leaves
-  `Finding::line` empty, and the default keeps the lines.
-- With the larger parts above, a rule searched a whole part whenever the
-  part held one of its keywords or required literals anywhere, so scans of
-  large inputs took longer with one to four detection threads. More rules
-  now start their searches only near such a literal: the connection
+  finding on a long line, such as in minified code, would otherwise hold a
+  copy of that line, up to 125,000 bytes, until the report was written.
+  Take a 128 MiB folder of minified JavaScript with 246 findings. With
+  0.3.1, the peak memory of a `dir` scan of it was about 76 MiB with 12
+  detection threads and about 44 MiB with one. It is now about 76 MiB and
+  about 37 MiB. If findings kept their lines, it would be about 105 MiB and
+  about 68 MiB. Findings, reports and `--complete-profile` limits do not
+  change. The library has the same choice:
+  `ScanOptions::builder().keep_lines(false)` leaves `Finding::line` empty,
+  and the default keeps the lines.
+- With the larger parts above, a rule would search a whole part whenever
+  the part held one of its keywords or required literals anywhere. More
+  rules now start their searches only near such a literal: the connection
   password rules of `rustleaks-connections-v1`, which have no keywords, and
   rules whose literal is not one of their keywords, such as `lob-api-key`
-  and `typeform-api-token`. Findings, reports and exit codes do not change.
-  Loading the built-in rules takes about 1.5 percent more CPU instructions,
-  for the analysis that finds these searches. A library caller that reads
-  `ScanUsage::collected_spans` without a collected-span limit can see other
-  values for these rules, as for the rules that already searched this way.
+  and `typeform-api-token`. A `dir` scan of the GitLab source tree took
+  about 10, 8 and 6 percent less time than with 0.3.1 with one, two and
+  four detection threads, and about 15 percent less with 12. Findings,
+  reports and exit codes do not change. Loading the built-in rules takes
+  about 5 percent more CPU instructions than with 0.3.1, for the longer
+  patterns of the new token endings and for the analysis that finds these
+  searches. A library caller that reads `ScanUsage::collected_spans`
+  without a collected-span limit can see other values for these rules, as
+  for the rules that already searched this way.
 - `serde_json` is updated from 1.0.154 to 1.0.157 in the lockfiles, so the
   released binaries and packages are built with it. Version 1.0.157 fixes
   RUSTSEC-2026-0649 and RUSTSEC-2026-0650. Both need the `raw_value` feature
@@ -380,29 +430,27 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   to 0.11.3 and `compcol` to 0.8.1. The RAR2 code that Rustleaks compiles
   from `compcol` is unchanged. Findings can change for two kinds of
   archive. A file named as a ZIP archive, in the zip64 format, with other
-  data in front of it, such as a script, now opens. Below the archive depth
-  limit, its members are scanned, and the data in front of them is scanned
-  as plain content, as the next entry says. At the depth limit, the whole
-  file is still scanned as a plain file. A Brotli stream with more than
-  2^24 commands that write nothing now decodes instead of failing. An XZ
-  or 7z stream with an LZMA2 chunk that may not follow the one before it
-  still fails, but the message of its issue can differ. The audits are in
+  data in front of it, such as a script, now opens; the next entry says
+  how such a file is scanned. A Brotli stream with more than 2^24 commands
+  that write nothing now decodes instead of failing. An XZ or 7z stream
+  with an LZMA2 chunk that may not follow the one before it still fails,
+  but the message of its issue can differ. The audits are in
   `docs/dependency-audits/maintenance-2026-12-07.md`.
-- With archives enabled, ZIP scans also scan data before the first member
-  header as plain content, including prefixes of ZIP64 files. This can add
-  findings under the ZIP's own path, with source positions starting at the
-  beginning of the ZIP input. Ordinary file limits and binary checks apply.
-  The prefix is scanned only when its boundary can be established within
-  the archive entry limit. A failure while finding that boundary gives an
-  archive issue, even if a later read succeeds. At the archive depth limit,
-  a ZIP or RAR file with other data before its signature is now scanned
-  whole as a plain file, as with `--max-archive-depth 0`, and then gives
-  the `skipping archive: exceeds maximum archive depth` warning for its
-  members. This finds secrets in the data in front, and in members stored
-  without compression. Version 0.3.1 skipped such a file at the limit,
-  unless it was a zip64 file that did not open. In a complete scan, such a
-  file larger than `target_bytes` is skipped with only the warning, so the
-  scan stays complete. See
+- With `--max-archive-depth` above 0, a ZIP scan also scans the data in
+  front of the first member as plain text, also in a zip64 file. This can
+  add findings under the path of the ZIP, with lines and columns counted
+  from the start of the ZIP. File limits and the binary check apply to this
+  data. Rustleaks scans it only when it can find where the first member
+  starts within the archive entry limit. When the search fails, the archive
+  gets an issue, also when its members can still be read. At the archive
+  depth limit, a ZIP or RAR file with other data before its signature is now
+  scanned whole as a plain file, as with `--max-archive-depth 0`, and then
+  gives the `skipping archive: exceeds maximum archive depth` warning for
+  its members. This finds secrets in the data in front, and in members
+  stored without compression. Version 0.3.1 skipped such a file at the
+  limit, unless it was a zip64 file that did not open. In a complete scan,
+  such a file larger than the `target_bytes` of the profile is not scanned
+  and gives only the warning, which does not make the scan incomplete. See
   [Archives](docs/user/configuration.md#archives).
 - `serde`, `serde_core` and `serde_derive` are updated from 1.0.229 to
   1.0.230 in the lockfiles, so the released binaries and packages are built
@@ -2016,7 +2064,7 @@ Hosted native workflows cover the declared Linux, Windows, macOS, and musl
 target matrix. The crates.io package and GitHub release identify the published
 version and exact source commit.
 
-[Unreleased]: https://github.com/joshgarnett/rustleaks/compare/v0.3.0-alpha.3...HEAD
+[Unreleased]: https://github.com/joshgarnett/rustleaks/compare/v0.4.0...HEAD
 [0.1.0-alpha.1]: https://crates.io/crates/rustleaks-core/0.1.0-alpha.1
 [0.1.0-alpha.2]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.1.0-alpha.2
 [0.1.0-alpha.3]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.1.0-alpha.3
@@ -2033,3 +2081,6 @@ version and exact source commit.
 [0.3.0-alpha.1]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.0-alpha.1
 [0.3.0-alpha.2]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.0-alpha.2
 [0.3.0-alpha.3]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.0-alpha.3
+[0.3.0]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.0
+[0.3.1]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.1
+[0.4.0]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.4.0

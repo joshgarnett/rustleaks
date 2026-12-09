@@ -1111,7 +1111,7 @@
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/rustleaks-cli-0.3.1/LICENSE",
+          "archive_path": "licenses/packages/rustleaks-cli-0.4.0/LICENSE",
           "origin": {
             "kind": "workspace",
             "path": "LICENSE"
@@ -1120,7 +1120,7 @@
           "sha256": "2b5010fc2eb2c6fce349552b161bc4e57c140aeb668c3f297c0185ce5c04ae21"
         }
       ],
-      "id": "pkg:cargo/rustleaks-cli@0.3.1",
+      "id": "pkg:cargo/rustleaks-cli@0.4.0",
       "license_expression": "MIT",
       "license_file": null,
       "name": "rustleaks-cli",
@@ -1138,13 +1138,13 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "0.3.1"
+      "version": "0.4.0"
     },
     {
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/rustleaks-core-0.3.1/crates/rustleaks-core/LICENSE",
+          "archive_path": "licenses/packages/rustleaks-core-0.4.0/crates/rustleaks-core/LICENSE",
           "origin": {
             "kind": "workspace",
             "path": "crates/rustleaks-core/LICENSE"
@@ -1153,7 +1153,7 @@
           "sha256": "2b5010fc2eb2c6fce349552b161bc4e57c140aeb668c3f297c0185ce5c04ae21"
         },
         {
-          "archive_path": "licenses/packages/rustleaks-core-0.3.1/crates/rustleaks-core/NOTICE",
+          "archive_path": "licenses/packages/rustleaks-core-0.4.0/crates/rustleaks-core/NOTICE",
           "origin": {
             "kind": "workspace",
             "path": "crates/rustleaks-core/NOTICE"
@@ -1162,7 +1162,7 @@
           "sha256": "25aff196fe55638fdb94e2c33c994f3f629f7dd1f0f8cda7663c8a60bf074efe"
         },
         {
-          "archive_path": "licenses/packages/rustleaks-core-0.3.1/crates/rustleaks-core/data/LICENSE.tiktoken",
+          "archive_path": "licenses/packages/rustleaks-core-0.4.0/crates/rustleaks-core/data/LICENSE.tiktoken",
           "origin": {
             "kind": "workspace",
             "path": "crates/rustleaks-core/data/LICENSE.tiktoken"
@@ -1171,7 +1171,7 @@
           "sha256": "418cb499b436128d653d79941333a5437b7be2ea9213dcc2f04d15d5d2c51d86"
         },
         {
-          "archive_path": "licenses/packages/rustleaks-core-0.3.1/crates/rustleaks-core/data/LICENSE.tiktoken-rs",
+          "archive_path": "licenses/packages/rustleaks-core-0.4.0/crates/rustleaks-core/data/LICENSE.tiktoken-rs",
           "origin": {
             "kind": "workspace",
             "path": "crates/rustleaks-core/data/LICENSE.tiktoken-rs"
@@ -1180,7 +1180,7 @@
           "sha256": "f7c6ddf9d84fd7b8ad5917e4074d4c05e4c1dfb752a28a0058f06bd0f5e2edcc"
         },
         {
-          "archive_path": "licenses/packages/rustleaks-core-0.3.1/crates/rustleaks-core/default/LICENSE.betterleaks",
+          "archive_path": "licenses/packages/rustleaks-core-0.4.0/crates/rustleaks-core/default/LICENSE.betterleaks",
           "origin": {
             "kind": "workspace",
             "path": "crates/rustleaks-core/default/LICENSE.betterleaks"
@@ -1189,7 +1189,7 @@
           "sha256": "caea114592a8f8e5e05a116d63a99e0ccd79a3ff74f4ddf270bcf4c929eb021e"
         },
         {
-          "archive_path": "licenses/packages/rustleaks-core-0.3.1/crates/rustleaks-core/default/LICENSE.kingfisher",
+          "archive_path": "licenses/packages/rustleaks-core-0.4.0/crates/rustleaks-core/default/LICENSE.kingfisher",
           "origin": {
             "kind": "workspace",
             "path": "crates/rustleaks-core/default/LICENSE.kingfisher"
@@ -1198,7 +1198,7 @@
           "sha256": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1"
         },
         {
-          "archive_path": "licenses/packages/rustleaks-core-0.3.1/crates/rustleaks-core/default/LICENSE.veles",
+          "archive_path": "licenses/packages/rustleaks-core-0.4.0/crates/rustleaks-core/default/LICENSE.veles",
           "origin": {
             "kind": "workspace",
             "path": "crates/rustleaks-core/default/LICENSE.veles"
@@ -1207,7 +1207,7 @@
           "sha256": "8d51837cfc3877f9847cc13afd6274bf5df00399f65dbf3eed2ca2ea070582ce"
         },
         {
-          "archive_path": "licenses/packages/rustleaks-core-0.3.1/crates/rustleaks-core/default/NOTICE",
+          "archive_path": "licenses/packages/rustleaks-core-0.4.0/crates/rustleaks-core/default/NOTICE",
           "origin": {
             "kind": "workspace",
             "path": "crates/rustleaks-core/default/NOTICE"
@@ -1216,7 +1216,7 @@
           "sha256": "d81140aa6d1666ef9c03bf38cc983d16ade32bd634caed46524f6997c6c7b1f2"
         }
       ],
-      "id": "pkg:cargo/rustleaks-core@0.3.1",
+      "id": "pkg:cargo/rustleaks-core@0.4.0",
       "license_expression": "MIT AND BSD-3-Clause AND Apache-2.0",
       "license_file": null,
       "name": "rustleaks-core",
@@ -1234,7 +1234,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "0.3.1"
+      "version": "0.4.0"
     },
     {
       "coverage": "selected-release-build-graph",
@@ -1273,7 +1273,7 @@
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/rustleaks-report-0.3.1/LICENSE",
+          "archive_path": "licenses/packages/rustleaks-report-0.4.0/LICENSE",
           "origin": {
             "kind": "workspace",
             "path": "LICENSE"
@@ -1282,7 +1282,7 @@
           "sha256": "2b5010fc2eb2c6fce349552b161bc4e57c140aeb668c3f297c0185ce5c04ae21"
         }
       ],
-      "id": "pkg:cargo/rustleaks-report@0.3.1",
+      "id": "pkg:cargo/rustleaks-report@0.4.0",
       "license_expression": "MIT",
       "license_file": null,
       "name": "rustleaks-report",
@@ -1300,7 +1300,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "0.3.1"
+      "version": "0.4.0"
     },
     {
       "coverage": "selected-release-build-graph",
@@ -1339,7 +1339,7 @@
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/rustleaks-sources-0.3.1/LICENSE",
+          "archive_path": "licenses/packages/rustleaks-sources-0.4.0/LICENSE",
           "origin": {
             "kind": "workspace",
             "path": "LICENSE"
@@ -1348,7 +1348,7 @@
           "sha256": "2b5010fc2eb2c6fce349552b161bc4e57c140aeb668c3f297c0185ce5c04ae21"
         }
       ],
-      "id": "pkg:cargo/rustleaks-sources@0.3.1",
+      "id": "pkg:cargo/rustleaks-sources@0.4.0",
       "license_expression": "MIT",
       "license_file": null,
       "name": "rustleaks-sources",
@@ -1366,7 +1366,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "0.3.1"
+      "version": "0.4.0"
     },
     {
       "coverage": "selected-release-build-graph",

@@ -11,13 +11,13 @@ Git history, and it has no baselines, ignore files or fingerprints. For
 those, use the `rustleaks` command or
 [the Rust library](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/library.md).
 
-Before 1.0, a minor release, such as v0.4.0, can change the package API. A
-patch release, such as v0.3.1, does not. Pin the version you install.
+Before 1.0, a minor release, such as v0.5.0, can change the package API. A
+patch release, such as v0.4.1, does not. Pin the version you install.
 
 ## Install
 
 ```sh
-go get github.com/joshgarnett/rustleaks-go@v0.3.1
+go get github.com/joshgarnett/rustleaks-go@v0.4.0
 ```
 
 `go get` without a version gives the newest release, which can be a later
