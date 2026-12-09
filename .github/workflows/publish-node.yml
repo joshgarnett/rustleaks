@@ -48,8 +48,8 @@ concurrency:
 # The Node release whose npm publishes the packages: the Linux x86_64 build
 # of Node 24 that MODULE.bazel pins, with its SHA-256 from SHASUMS256.txt.
 env:
-  NODE_VERSION: 24.22.3
-  NODE_SHA256: 4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
+  NODE_VERSION: 24.24.0
+  NODE_SHA256: e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 
 jobs:
   check:
