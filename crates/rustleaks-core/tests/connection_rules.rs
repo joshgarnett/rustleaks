@@ -2897,22 +2897,23 @@ fn other_form_rules_add_no_finding_for_passwords_other_rules_report() {
 }
 
 /// One connection format: a template with `{h}` for the host and `{p}` for
-/// the password, the rule that reports it, a development password, and a
-/// local and a remote host in the syntax of the format.
+/// the password, the rule that reports it, a development password value,
+/// and a local and a remote host in the syntax of the format.
 struct LocalForm {
     template: &'static str,
     rule: &'static str,
-    password: &'static str,
+    value: &'static str,
     local: &'static str,
     remote: &'static str,
 }
 
 impl LocalForm {
-    /// The input with `host` and `password`, and the start of the password.
-    fn render(&self, host: &str, password: &str) -> (String, usize) {
+    /// The input with `host` and the password `value`, and the start of
+    /// the value.
+    fn render(&self, host: &str, value: &str) -> (String, usize) {
         let (before, after) = self.template.split_once("{p}").unwrap();
         let before = before.replace("{h}", host);
-        let input = format!("{before}{password}{}", after.replace("{h}", host));
+        let input = format!("{before}{value}{}", after.replace("{h}", host));
         (input, before.len())
     }
 }
@@ -2920,14 +2921,14 @@ impl LocalForm {
 const fn local_form(
     template: &'static str,
     rule: &'static str,
-    password: &'static str,
+    value: &'static str,
     local: &'static str,
     remote: &'static str,
 ) -> LocalForm {
     LocalForm {
         template,
         rule,
-        password,
+        value,
         local,
         remote,
     }
@@ -3115,18 +3116,18 @@ fn local_development_hosts_hide_only_development_passwords() {
     // A password with mixed case and digits, built at run time.
     let strong = ["Zq8vN3kLp2", "Wx7Rt"].concat();
     for form in &LOCAL_FORMS {
-        let (input, _) = form.render(form.local, form.password);
+        let (input, _) = form.render(form.local, form.value);
         assert_eq!(
             outcomes(all_rules(), &input, &ScanOptions::default()),
             [],
             "{}",
             form.template
         );
-        for (host, password) in [(form.local, strong.as_str()), (form.remote, form.password)] {
-            let (input, start) = form.render(host, password);
+        for (host, value) in [(form.local, strong.as_str()), (form.remote, form.value)] {
+            let (input, start) = form.render(host, value);
             assert_eq!(
                 outcomes(all_rules(), &input, &ScanOptions::default()),
-                [exact(form.rule, password, start)],
+                [exact(form.rule, value, start)],
                 "{} at {host}",
                 form.template
             );
@@ -3136,12 +3137,13 @@ fn local_development_hosts_hide_only_development_passwords() {
 
 #[test]
 fn local_development_hosts_need_an_exact_host_and_password_shape() {
-    let reported = |input: &str, secret: &str, rule: &str| {
-        let start = input.find(&format!(":{secret}@")).unwrap() + 1;
+    // Messages name the case, not the input, which holds a password.
+    let reported = |case: &str, input: &str, value: &str, rule: &str| {
+        let start = input.find(&format!(":{value}@")).unwrap() + 1;
         assert_eq!(
             outcomes(all_rules(), input, &ScanOptions::default()),
-            [exact(rule, secret, start)],
-            "{input}"
+            [exact(rule, value, start)],
+            "{case}"
         );
     };
     // Hosts that only look local, and private or service names.
@@ -3157,6 +3159,7 @@ fn local_development_hosts_need_an_exact_host_and_password_shape() {
         "app.local",
     ] {
         reported(
+            host,
             &format!("postgres://app:usage@{host}:5432/app"),
             "usage",
             DATABASE_URI,
@@ -3164,12 +3167,13 @@ fn local_development_hosts_need_an_exact_host_and_password_shape() {
     }
     // One remote host in a host list.
     reported(
+        "host list",
         "postgres://app:usage@localhost:5432,db.corp.internal:5432/app",
         "usage",
         DATABASE_URI,
     );
     // Passwords outside 1 to 16 lowercase letters and up to 4 digits.
-    for password in [
+    for (index, value) in [
         "Usage",
         "usage!",
         "localdevelopments",
@@ -3177,24 +3181,31 @@ fn local_development_hosts_need_an_exact_host_and_password_shape() {
         "1234",
         "dev_pass",
         "yourStrong(!)Passwords",
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         reported(
-            &format!("postgres://app:{password}@localhost/app"),
-            password,
+            &format!("reported value {index}"),
+            &format!("postgres://app:{value}@localhost/app"),
+            value,
             DATABASE_URI,
         );
     }
     // The longest development password, and the most digits.
-    for password in ["localdevelopment", "usage1234", "a"] {
-        let input = format!("postgres://app:{password}@localhost/app");
+    for (index, value) in ["localdevelopment", "usage1234", "a"]
+        .into_iter()
+        .enumerate()
+    {
+        let input = format!("postgres://app:{value}@localhost/app");
         assert_eq!(
             outcomes(all_rules(), &input, &ScanOptions::default()),
             [],
-            "{input}"
+            "hidden value {index}"
         );
     }
     // Key/value forms with a host that only looks local.
-    for (input, rule) in [
+    for (index, (input, rule)) in [
         (
             "Server=localhost.corp.internal;Password=usage;",
             "rustleaks.connection-string.password.unquoted",
@@ -3207,12 +3218,15 @@ fn local_development_hosts_need_an_exact_host_and_password_shape() {
             "host=localhost.corp.internal password=usage",
             "rustleaks.connection-string.password.libpq-unquoted",
         ),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let start = input.rfind("usage").unwrap();
         assert_eq!(
             outcomes(all_rules(), input, &ScanOptions::default()),
             [exact(rule, "usage", start)],
-            "{input}"
+            "key/value case {index}"
         );
     }
 }
