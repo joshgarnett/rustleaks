@@ -109,13 +109,28 @@ gets a finding at its own place:
   is a short part of it. Stopwords and secret allowlists read that value.
   `jwt-base64` has no entropy check; in Gitleaks the check read the short
   part and never rejected a match.
+- `jwt-base64` reports each token on consecutive lines. The match of a
+  token without `=` padding still runs over the lines after it while they
+  hold only Base64 or base64url characters, but it ends before a line that
+  starts with `ZXlK`, as the next token does. In Gitleaks one match covers
+  all of the tokens. A token whose first line holds fewer than 40 body bytes
+  still runs on over the next lines, tokens included, as in Gitleaks.
 - `azure-ad-client-secret` reports each secret of a list separated by single
   spaces, commas or line breaks, and a secret after `;`.
 - `sidekiq-sensitive-url` reports a URL that is followed by a line break, a
   quote or a space.
+- `curl-auth-user` hides a credential as a placeholder only when its whole
+  password is one. The placeholders are `changeit`, `changeme`, `pass`,
+  `passwd`, `password`, `pwd`, `test`, `token`, runs of `x` or `*` joined by
+  `-`, `.` or `_`, a value in square brackets, and one shell variable such
+  as `$1`, `$PASS` or `${PASS}`. A variable user with the password
+  `x-oauth-basic` is hidden too. In Gitleaks it also hides a credential
+  whose password only starts with one of these words, `x`, `*`, a bracket
+  or a variable, such as `admin:tokenQ7m2Z9v4` or `admin:xQ7m2Z9v4`.
+  `rustleaks.curl-auth-user-command` has the same placeholder allowlist.
 
-`curl-auth-user` is unchanged: when two curl commands are on one line, it
-reports only the credential of the later one. The Rustleaks rule
+The match of `curl-auth-user` is unchanged: when two curl commands are on
+one line, it reports only the credential of the later one. The Rustleaks rule
 `rustleaks.curl-auth-user-command` reports the credential of each command.
 Its match stays inside one curl command. It ends at `;`, `|`, `&`, `)` or a
 backtick outside quotes, and at a line break that does not continue the

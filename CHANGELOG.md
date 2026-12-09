@@ -103,11 +103,25 @@ load](docs/user/configuration.md#values-that-fail-to-load).
 - Findings of `jwt-base64` and `microsoft-teams-webhook` change. The secret
   of a `jwt-base64` finding is now the token up to its first line break, and
   the secret of a `microsoft-teams-webhook` finding is the whole URL. Their
-  `Secret`, `Entropy` and secret range change, while their match, lines and
-  columns stay the same. A baseline made with an earlier version no longer
-  matches these findings, so make the baseline again. Ignore file entries
-  keep working, because a fingerprint holds the file, rule and line, not the
-  secret.
+  `Secret`, `Entropy` and secret range change. The match, lines and columns
+  of `microsoft-teams-webhook` findings stay the same. The match of a
+  `jwt-base64` token without `=` padding now takes a line break only when
+  more token text follows it, and not before a line that starts with
+  `ZXlK`. So its `Match`, `EndLine` and `EndColumn` change in these cases:
+  - Tokens on consecutive lines each get their own finding. Before, one
+    finding covered them all, and its secret was a part of the first token.
+    The other tokens were only in its `Match`, so `--redact` did not hide
+    them. With `--max-decode-depth 0` and in the library, they had no
+    finding of their own.
+  - With CRLF line breaks, the `\r` after the token and the blank lines
+    after it are no longer in its `Match`. Its `EndColumn` is 1 less, or
+    its `EndLine` is the line of the token.
+  - A next line of `=` padding, or a next line that is only `Z`, `ZX` or
+    `ZXl`, is no longer in its `Match`.
+
+  A baseline made with an earlier version no longer matches these findings,
+  so make the baseline again. Ignore file entries keep working, because a
+  fingerprint holds the file, rule and line, not the secret.
 - Stopwords and secret allowlists now read the token or URL of these two
   rules, as they read the secret of every other rule. This holds for the
   global ones and for allowlists that you add. A token or URL that holds one
@@ -119,6 +133,37 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   allowlist in an extending configuration, do the same for the new rule
   `rustleaks.curl-auth-user-command`. Otherwise it reports those
   credentials.
+- Scans report curl credentials whose password only starts with a
+  placeholder word, `x`, `*`, a value in square brackets or a shell
+  variable. Examples are `admin:tokenQ7m2Z9v4`, `admin:password123`,
+  `admin:testing`, `admin:xxxx1234`, `"admin:**Q7m2Z9v4"`,
+  `'admin:[x]Q7m2'`, `'admin:$HOME/Q7m2'` and `admin:$5Q7m2`, also after a
+  later `:` in a quoted credential. They also report the password
+  `x-oauth-basic` after a user that is not a shell variable, such as a
+  token. `curl-auth-user` used to hide all of these as placeholders. A
+  password that is all placeholder, such as `admin:password`,
+  `admin:xxxxxxxx` or `admin:$PASS`, is still hidden. A baseline or ignore
+  file does not cover the new findings.
+- `rustleaks.ibm-cloud-user-api-key` no longer reports a value after `ibm`,
+  `ibmcloud` or `bx` inside a longer word, so a `bx` near the end of a
+  random test value in a list no longer makes the next value a finding.
+  These names are no longer read:
+  - `ibm` or `bx` after an ASCII letter or digit in a run-together name, such
+    as `myibmkey=<value>`, `MYIBMKEY=<value>`, `xbx_key=<value>`,
+    `abx = "<value>"` or `myBxKey=<value>`;
+  - a name that was reported only through a `bx` inside a later word, such
+    as `IBM_CLOUD_PROD_SBX_API_KEY=<value>`. Its name after `IBM` is longer
+    than the 20 characters that the rule reads, so only the `BX` of `SBX`
+    matched.
+
+  A name that starts with these words, such as `IBMCLOUD_API_KEY=`,
+  `TF_VAR_ibmcloud_api_key=`, `ibmApiKey:` or `bx_api_key=`, is still
+  reported, and so is a camelCase name with `Ibm` or `IBM` after a lowercase
+  letter or digit, such as `defaultIbmCloudApiKey:` or `myIBMKey=`. When the
+  word follows `_`, as in `TF_VAR_ibmcloud_api_key=`, or is a camelCase
+  `Ibm` or `IBM`, the match now starts one byte earlier, at the `_`, letter
+  or digit. Its start column is then 1 less and its baseline entry no
+  longer matches. Ignore file entries keep working.
 - When a newly reported `azure-ad-client-secret` finding comes right before
   one that earlier versions reported, the match of the finding that earlier
   versions reported no longer starts with the delimiter between them. Its
@@ -381,11 +426,22 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   `-H`. So the rule reports the credential of an earlier curl command too,
   and not the `-u` value of another command, such as
   `docker run -u user:group`, after one of these ends. It also reports a
-  `-u` that starts an indented line after 5 continued lines. `curl-auth-user` is unchanged and reports only the
-  credential of the later command when two are on one line. A reviewed
-  overlap drops the new rule's finding when `curl-auth-user` reports the
-  same credential at the same bytes. In decoded text both rules can report
-  the same credential.
+  `-u` that starts an indented line after 5 continued lines. The match of
+  `curl-auth-user` is unchanged, so it reports only the credential of the
+  later command when two are on one line. A reviewed overlap drops the new
+  rule's finding when `curl-auth-user` reports the same credential at the
+  same bytes. In decoded text both rules can report the same credential.
+- `curl-auth-user` and `rustleaks.curl-auth-user-command`: three entries of
+  the placeholder allowlist now read the whole credential, with optional
+  quotes around it. They hide a credential only when all of its password is
+  a placeholder. The placeholders are `changeit`, `changeme`, `pass`,
+  `passwd`, `password`, `pwd`, `test` and `token`, runs of `x` or `*`
+  joined by `-`, `.` or `_`, a value in square brackets, and one shell
+  variable such as `$1`, `$PASS` or `${PASS}`. A shell variable user with
+  the password `x-oauth-basic` is hidden too. Before, they hid every
+  credential with one of these starts after any `:`, and any credential
+  with `:$` and a variable. Nothing that was reported before is hidden now.
+  The other three entries are unchanged.
 - `azure-ad-client-secret`: `;` can come before the secret, and `^` and `$`
   match at line ends. A secret can also start where a previous match used
   the delimiter: at a word boundary when it starts with a letter, digit or
@@ -397,10 +453,17 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   end of a line was missed.
 - `jwt-base64`: the secret is the token up to its first line break, or the
   whole match when the first line holds fewer than 40 body bytes. It used
-  to be the encoded header name. The match is unchanged and still runs over
-  line breaks. The rule no longer has an entropy check: the check read the
-  header name, whose entropy is always above 2.5, so it never rejected a
-  match.
+  to be the encoded header name. The match still runs over line breaks, but
+  the match of a token without padding whose first line holds 40 or more
+  body bytes now takes a line break only before a body byte. It ends before
+  a line that starts with `ZXlK`, as the next token does, or that is only
+  `Z`, `ZX` or `ZXl`. So each such token on consecutive lines, with LF or
+  CRLF line breaks, has its own finding. A line that starts with another
+  case of `ZXlK` still continues the match. A token whose first line holds
+  fewer than 40 body bytes keeps the match it had, which can run on over
+  the tokens on the next lines. The rule no longer has an
+  entropy check: the check read the header name, whose entropy is always
+  above 2.5, so it never rejected a match.
 - `microsoft-teams-webhook`: the secret is the whole URL. It used to be one
   group of the webhook ID. Its groups are now non-capturing.
 - `rustleaks.connection-string.password.password-first`: the line
@@ -681,6 +744,13 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   the input or by a character other than an ASCII letter, a digit, `_`, `-`,
   `+` or `/`. That character is part of the match and not of the secret. The
   rule used to end at a word boundary.
+- `rustleaks.ibm-cloud-user-api-key`: `ibm`, `ibmcloud` or `bx` must start
+  the input or follow a character other than an ASCII letter or digit.
+  `Ibm` or `IBM`, with a capital `I`, can also follow an ASCII lowercase
+  letter or digit, as in a camelCase name. When the character before the
+  word is `_`, a lowercase letter or a digit, it is part of the match and
+  not of the secret. The rule used to start a match at these words
+  anywhere, also inside a longer word or a random value.
 - `generic-api-key`, new allowlist "Padded Base64 values on consecutive
   lines": it hides a finding whose match is two lines that each hold one
   padded Base64 or base64url value and nothing else, apart from indentation
