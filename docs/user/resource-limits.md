@@ -427,8 +427,8 @@ What each budget counts:
   for each of them. It is not a memory limit.
 - **Collected spans.** Candidate matches that rules and decoding collect.
   Any limit here, even a large one, turns off the literal-anchored search
-  that the engine uses for some rules with keywords, so those rules search
-  more of the input and scans can take longer.
+  that the engine uses for some rules, so those rules search more of the
+  input and scans can take longer.
 - **Normalization bytes.** The bytes that the engine copies, and the offset
   table that it builds, when it prepares input that is not valid UTF-8 for
   pattern matching. Valid UTF-8 counts 0.

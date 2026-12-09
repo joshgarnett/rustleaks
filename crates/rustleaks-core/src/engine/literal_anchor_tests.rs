@@ -8,23 +8,26 @@ use serde::Deserialize;
 use super::*;
 use crate::config::ConfigLoader;
 use crate::model::ByteText;
+use crate::regex::LiteralAnchorShape;
 
 const TEMPLATE_PREFIX: &str = r"(?i)[\w.-]{0,50}?";
 const DOUBLE_PREFIX: &str = r"[\w.-]{0,50}?(?i:[\w.-]{0,50}?";
 /// Template-shaped default rules that must stay on the full search.
 ///
-/// `atlassian-api-token` has a top-level alternation. In every other rule the
-/// regex literal is absent from the rule's keywords, so recording keyword
-/// occurrences would not cover it: for example `lob` against `test_`/`live_`,
-/// and `new-york-times,` against `new-york-times`.
-const TEMPLATES_WITHOUT_KEYWORD_LITERALS: [&str; 8] = [
-    "atlassian-api-token",
+/// `atlassian-api-token` has a top-level alternation. The literal
+/// `new-york-times,` of `nytimes-access-token` is not a keyword, and it is
+/// no required literal either: the case folds of `k` and `s` stop that
+/// analysis.
+const TEMPLATES_ON_THE_FULL_SEARCH: [&str; 2] = ["atlassian-api-token", "nytimes-access-token"];
+/// Template-shaped default rules whose regex literal is absent from the
+/// rule's keywords, for example `lob` against `test_`/`live_`. Each literal
+/// is a required literal of its rule, so the keyword automaton also finds it.
+const TEMPLATES_WITHOUT_KEYWORD_LITERALS: [&str; 6] = [
     "lob-api-key",
     "lob-pub-api-key",
     "new-relic-browser-api-token",
     "new-relic-insert-key",
     "new-relic-user-api-key",
-    "nytimes-access-token",
     "typeform-api-token",
 ];
 
@@ -67,7 +70,7 @@ fn without_anchors(engine: &Engine) -> Engine {
         .rule_literal_anchors
         .iter_mut()
         .for_each(|anchor| *anchor = None);
-    disabled.recorded_keywords.clear();
+    disabled.recorded_patterns.clear();
     disabled
 }
 
@@ -100,7 +103,7 @@ fn assert_paths_agree(
     let expected = rule.regex.find_all_normalized(&normalized, None);
     let starts = automaton_occurrences(
         engine,
-        &rule.anchor.keyword_indexes,
+        &rule.anchor.pattern_indexes,
         &input.to_ascii_lowercase(),
     );
     assert_eq!(
@@ -142,14 +145,14 @@ fn default_config_eligibility_is_exactly_the_keyword_templates() {
         .filter(|rule| {
             let source = rule.regex.as_deref().unwrap_or_default();
             (source.starts_with(TEMPLATE_PREFIX) || source.starts_with(DOUBLE_PREFIX))
-                && !TEMPLATES_WITHOUT_KEYWORD_LITERALS.contains(&rule.id.as_str())
+                && !TEMPLATES_ON_THE_FULL_SEARCH.contains(&rule.id.as_str())
         })
         .map(|rule| rule.id.as_str())
         .collect::<Vec<_>>();
     // Derived from the rule source text and the reviewed list below, not from
     // the analysis under test.
     assert_eq!(eligible, expected);
-    assert_eq!(eligible.len(), 93);
+    assert_eq!(eligible.len(), 99);
     for id in [
         "cisco-meraki-api-key",
         "cohere-api-token",
@@ -157,8 +160,26 @@ fn default_config_eligibility_is_exactly_the_keyword_templates() {
         "okta-access-token",
         "privateai-api-token",
         "sumologic-access-id",
-    ] {
+    ]
+    .into_iter()
+    .chain(TEMPLATES_WITHOUT_KEYWORD_LITERALS)
+    {
         assert!(eligible.contains(&id), "{id} must be eligible");
+    }
+    for (ordinal, id) in engine.config.rules.keys().enumerate() {
+        let Some(plan) = &engine.rule_literal_anchors[ordinal] else {
+            continue;
+        };
+        // A plan reads a pattern other than the rule's own keywords exactly
+        // when the literal is not among them.
+        let own = &engine.rule_keyword_indexes[ordinal];
+        assert_eq!(
+            plan.pattern_indexes
+                .iter()
+                .any(|pattern| !own.contains(pattern)),
+            TEMPLATES_WITHOUT_KEYWORD_LITERALS.contains(&id.as_str()),
+            "{id}"
+        );
     }
     for id in [
         "azure-ad-client-secret",
@@ -167,58 +188,63 @@ fn default_config_eligibility_is_exactly_the_keyword_templates() {
         "sourcegraph-access-token",
     ]
     .into_iter()
-    .chain(TEMPLATES_WITHOUT_KEYWORD_LITERALS)
+    .chain(TEMPLATES_ON_THE_FULL_SEARCH)
     {
         assert!(!eligible.contains(&id), "{id} must stay on the full search");
     }
-    // Every recorded keyword is consumed by a plan and no other is recorded.
-    let mut consumed = vec![false; engine.keyword_count];
+    // Every recorded pattern is consumed by a plan and no other is recorded.
+    let mut consumed = vec![false; engine.prefilter_native.len()];
     for rule in &anchored {
-        assert!(!rule.anchor.keyword_indexes.is_empty());
-        for &keyword in &rule.anchor.keyword_indexes {
-            consumed[keyword] = true;
+        assert!(!rule.anchor.pattern_indexes.is_empty());
+        for &pattern in &rule.anchor.pattern_indexes {
+            consumed[pattern] = true;
         }
     }
-    assert_eq!(consumed, engine.recorded_keywords);
+    assert_eq!(consumed, engine.recorded_patterns);
 }
 
 #[test]
-fn a_literal_outside_the_rule_keywords_is_ineligible() {
-    let config = |keywords: &str| {
-        format!(
+fn a_literal_outside_the_keyword_automaton_is_ineligible() {
+    let build = |literals: &str, keywords: &str| {
+        let config = format!(
             r#"
 [[rules]]
 id = "probe"
-regex = '''(?i)[\w.-]{{0,10}}?(?:apple|pear)=([a-z]{{4}})'''
+regex = '''(?i)[\w.-]{{0,10}}?(?:{literals})\s*=([a-z]{{4}})'''
 keywords = [{keywords}]
 "#
-        )
-    };
-    let build = |keywords: &str| {
-        Engine::builder(ConfigLoader::new().load_toml(&config(keywords)).unwrap())
+        );
+        Engine::builder(ConfigLoader::new().load_toml(&config).unwrap())
             .build()
             .unwrap()
     };
-    assert!(build(r#""apple""#).rule_literal_anchors[0].is_none());
-    assert!(build(r#""apple", "pear""#).rule_literal_anchors[0].is_some());
+    // Literals shorter than three bytes are never required literals, and
+    // `\s*` ends the literal, so only keywords can cover them.
+    assert!(build("ab|cd", r#""ab""#).rule_literal_anchors[0].is_none());
+    assert!(build("ab|cd", r#""ab", "cd""#).rule_literal_anchors[0].is_some());
     // An extra keyword that is not a literal cannot affect exactness.
-    assert!(build(r#""apple", "pear", "fig""#).rule_literal_anchors[0].is_some());
-    // A keywordless rule has no occurrence source.
-    let keywordless = Engine::builder(
-        ConfigLoader::new()
-            .load_toml(
-                r#"
-[[rules]]
-id = "probe"
-regex = '''(?i)[\w.-]{0,10}?(?:apple)=([a-z]{4})'''
-"#,
-            )
-            .unwrap(),
-    )
-    .build()
-    .unwrap();
+    assert!(build("ab|cd", r#""ab", "cd", "fig""#).rule_literal_anchors[0].is_some());
+    let keywordless = build("ab", "");
     assert!(keywordless.rule_literal_anchors[0].is_none());
-    assert!(keywordless.recorded_keywords.is_empty());
+    assert!(keywordless.recorded_patterns.is_empty());
+
+    // `pear` is not a keyword, but every match holds `apple` or `pear`, so
+    // that set is a required literal set and the automaton finds both.
+    let required = build("apple|pear", r#""apple""#);
+    let plan = required.rule_literal_anchors[0].as_ref().unwrap();
+    assert_eq!(required.keyword_count, 1);
+    assert_eq!(&*plan.pattern_indexes, &[0, 1]);
+    assert_eq!(required.recorded_patterns, [true, true]);
+    // A keywordless rule reads its required literal in the same way.
+    let keywordless = build("apple", "");
+    assert_eq!(keywordless.keyword_count, 0);
+    assert_eq!(
+        &*keywordless.rule_literal_anchors[0]
+            .as_ref()
+            .unwrap()
+            .pattern_indexes,
+        &[0]
+    );
 }
 
 #[test]
@@ -813,4 +839,570 @@ fn scan_semantics_are_identical_with_and_without_anchoring() {
         findings += left.findings().len();
     }
     assert!(findings > 500, "only {findings} findings compared");
+}
+
+fn builtin_engine() -> Engine {
+    Engine::builder(ConfigLoader::new().load_default().unwrap())
+        .build()
+        .unwrap()
+}
+
+/// Built-in rules whose literal follows a bounded leading part. Each regex
+/// starts with `(?:^|` and a byte class, or with an optional quote and `\b`.
+const BOUNDED_LEADING_RULES: [&str; 8] = [
+    "rustleaks.asaas-api-token",
+    "rustleaks.cloudflare-api-token-context",
+    "rustleaks.connection-string.password.double-quoted",
+    "rustleaks.connection-string.password.odbc-braced",
+    "rustleaks.connection-string.password.password-first",
+    "rustleaks.connection-string.password.single-quoted",
+    "rustleaks.connection-string.password.unquoted",
+    "rustleaks.hcp-client-secret",
+];
+
+fn bounded_rules(engine: &Engine) -> Vec<AnchoredRule<'_>> {
+    anchored_rules(engine)
+        .into_iter()
+        .filter(|rule| {
+            rule.regex
+                .literal_anchor()
+                .is_some_and(LiteralAnchorShape::has_bounded_leading)
+        })
+        .collect()
+}
+
+#[test]
+fn builtin_rules_with_a_bounded_leading_part_are_anchored() {
+    let engine = builtin_engine();
+    let bounded = bounded_rules(&engine);
+    assert_eq!(
+        bounded
+            .iter()
+            .map(|rule| rule.rule.id.as_str())
+            .collect::<Vec<_>>(),
+        BOUNDED_LEADING_RULES
+    );
+    for rule in &bounded {
+        let source = rule.rule.regex.as_deref().unwrap();
+        assert!(
+            ["(?:^|", "(?:(?:^|", "[\"']?\\b", "[\"\\']?\\b"]
+                .iter()
+                .any(|start| source.starts_with(start)),
+            "{}: {source}",
+            rule.rule.id
+        );
+    }
+    // These literals are neither keywords nor native patterns. The automaton
+    // finds them after its other patterns, and they answer no native lookup.
+    let prefilter = engine.prefilter.as_ref().unwrap();
+    for literal in [&b"data\t"[..], b"data ", b"jdbc:sqlserver://"] {
+        let pattern = prefilter
+            .find_overlapping_iter(literal)
+            .find(|found| found.start() == 0 && found.end() == literal.len())
+            .unwrap()
+            .pattern()
+            .as_usize();
+        assert!(pattern >= engine.keyword_count);
+        assert_eq!(engine.prefilter_native[pattern], None);
+        assert!(engine.recorded_patterns[pattern]);
+    }
+}
+
+/// Connection strings around the literals of the connection rules. The
+/// password is built here, so the source holds no connection string.
+fn connection_inputs(rng: &mut Rng, count: usize) -> Vec<Vec<u8>> {
+    let password = ["Zq7r", "Tw2L", "p9xK"].concat();
+    let leads = ["", ";", " ", "x", "\n", "=", "(", "_", "'", "\t"];
+    let heads = [
+        "Server",
+        "HOST",
+        "Data Source",
+        "data\tsource",
+        "DSN",
+        "jdbc:sqlserver://",
+        "localhost",
+        "Password",
+    ];
+    let hosts = ["db1", "db.example.test,1433", "h", ""];
+    let separators = [";", "; Database=app;", ";;", " ;", ";User Id=sa;"];
+    let keys = ["Password", "PWD", "pwd", "password", "Pass"];
+    let equals = ["=", " = ", "\t=\t", ""];
+    let values = [
+        format!("\"{password}\""),
+        format!("'{password}'"),
+        format!("{{{password}}}"),
+        format!("{{{password}}}}}x}}"),
+        password.clone(),
+        "${DB_PASS}".to_owned(),
+    ];
+    let tails = [";", "\n", "\"", "'", "", " ;", "x"];
+    let pick = |rng: &mut Rng, options: &[&str]| options[rng.below(options.len())].to_owned();
+    (0..count)
+        .map(|_| {
+            let mut input = String::new();
+            for _ in 0..=rng.below(2) {
+                input.push_str(&pick(rng, &leads));
+                input.push_str(&pick(rng, &heads));
+                input.push_str(&pick(rng, &equals));
+                input.push_str(&pick(rng, &hosts));
+                input.push_str(&pick(rng, &separators));
+                input.push_str(&pick(rng, &keys));
+                input.push_str(&pick(rng, &equals));
+                input.push_str(&values[rng.below(values.len())]);
+                input.push_str(&pick(rng, &tails));
+            }
+            input.into_bytes()
+        })
+        .collect()
+}
+
+#[test]
+fn builtin_bounded_leading_rules_agree_with_the_full_search() {
+    let engine = builtin_engine();
+    let rules = bounded_rules(&engine);
+    let mut rng = Rng(0x5eed_c0de_0bad_cafe);
+    let mut inputs = samples().iter().step_by(3).map(decoded).collect::<Vec<_>>();
+    let connections = connection_inputs(&mut rng, 1_500);
+    let padding = vec![b'.'; 600];
+    // Padding outside every literal lets the budget accept the attempts, so
+    // the anchored path itself runs, not its fallback.
+    let padded = connections
+        .iter()
+        .map(|input| [padding.as_slice(), input, padding.as_slice()].concat())
+        .collect::<Vec<_>>();
+    let mut completed = 0_usize;
+    for rule in &rules {
+        for input in &padded {
+            let normalized = NormalizedHaystack::new(input);
+            let starts = automaton_occurrences(
+                &engine,
+                &rule.anchor.pattern_indexes,
+                &input.to_ascii_lowercase(),
+            );
+            completed += usize::from(
+                rule.regex
+                    .find_all_literal_anchored(&normalized, rule.anchor.candidate, &starts)
+                    .is_some(),
+            );
+        }
+    }
+    assert!(
+        completed > padded.len() * rules.len() * 9 / 10,
+        "only {completed} budgeted runs completed"
+    );
+    inputs.extend(connections);
+    inputs.extend(padded);
+    let mut matched = 0_usize;
+    for rule in &rules {
+        for (index, input) in inputs.iter().enumerate() {
+            matched += assert_paths_agree(&engine, rule, input, &format!("input {index}"));
+        }
+    }
+    assert!(matched > 400, "only {matched} matches");
+}
+
+#[test]
+fn builtin_scans_are_identical_with_and_without_anchoring() {
+    let engine = builtin_engine();
+    let disabled = without_anchors(&engine);
+    let options = ScanOptions::default();
+    let control = ScanControl::unlimited();
+    let mut rng = Rng(0x5eed_feed_f00d_0001);
+    let padding = vec![b'\n'; 1_000];
+    let mut inputs = connection_inputs(&mut rng, 400)
+        .chunks(8)
+        .map(|chunk| {
+            let mut input = padding.clone();
+            for part in chunk {
+                input.extend_from_slice(part);
+                input.extend_from_slice(&padding);
+            }
+            input
+        })
+        .collect::<Vec<_>>();
+    inputs.extend(
+        samples()
+            .iter()
+            .filter(|sample| sample.polarity.starts_with("ordinary"))
+            .step_by(13)
+            .map(|sample| [padding.as_slice(), &decoded(sample), &padding].concat()),
+    );
+    let mut findings = 0_usize;
+    for input in &inputs {
+        let fragment = Fragment::builder(ByteText::new(input.clone())).build();
+        let left = engine.scan_fragment_controlled(&fragment, &options, &control);
+        let right = disabled.scan_fragment_controlled(&fragment, &options, &control);
+        assert_eq!(left.findings(), right.findings());
+        assert_eq!(left.termination(), right.termination());
+        let (left_usage, right_usage) = (left.usage(), right.usage());
+        assert_eq!(left_usage.work_units(), right_usage.work_units());
+        assert_eq!(left_usage.decoded_bytes(), right_usage.decoded_bytes());
+        assert_eq!(left_usage.finding_records(), right_usage.finding_records());
+        assert_eq!(
+            left_usage.finding_payload_bytes(),
+            right_usage.finding_payload_bytes()
+        );
+        assert_eq!(
+            left_usage.normalization_bytes(),
+            right_usage.normalization_bytes()
+        );
+        findings += left.findings().len();
+    }
+    assert!(findings > 300, "only {findings} findings compared");
+}
+
+/// The `lob` rules of `rustleaks-providers-v1` start from `lob`, a required
+/// literal and no keyword of theirs.
+const PROVIDER_LOB_RULES: [&str; 2] = [
+    "rustleaks.lob-api-key-context-vt",
+    "rustleaks.lob-api-key-delimiter",
+];
+
+/// Lob-shaped assignments for the provider rules, which end the value with an
+/// escaped quote or a vertical tab, or put a vertical tab in the assignment.
+/// The values are built here, so the source holds no key.
+fn lob_inputs(rng: &mut Rng, count: usize) -> Vec<Vec<u8>> {
+    let hex = "0123456789abcdef".repeat(3);
+    let values = [
+        format!("live_{}", &hex[..35]),
+        format!("TEST_{}", hex[1..36].to_ascii_uppercase()),
+        format!("test_{}", &hex[..34]),
+    ];
+    let leads = ["", "x", "my-", "a.b_", "\n", " ", "$"];
+    let names = ["lob", "LOB", "Lob", "lobKey", "lob_api", "blob", "global"];
+    let gaps = ["", " ", "_key", " \t", "\x0b", "'"];
+    let operators = [
+        "=", ":", ":=", "=>", ",", "||", "?=", ">", " = ", "\x0b=", "=\x0b",
+    ];
+    let quotes = ["", "\"", "'", "\x0b", "\x0b ", "`"];
+    let ends = ["\\\"", "\\'", "\x0b", "\\`", "\"", ";", "\n", ""];
+    (0..count)
+        .map(|_| {
+            let mut input = String::new();
+            for _ in 0..=rng.below(2) {
+                for part in [
+                    leads[rng.below(leads.len())],
+                    names[rng.below(names.len())],
+                    gaps[rng.below(gaps.len())],
+                    operators[rng.below(operators.len())],
+                    quotes[rng.below(quotes.len())],
+                    values[rng.below(values.len())].as_str(),
+                    ends[rng.below(ends.len())],
+                ] {
+                    input.push_str(part);
+                }
+            }
+            input.into_bytes()
+        })
+        .collect()
+}
+
+#[test]
+fn provider_lob_rules_agree_with_the_full_search() {
+    let engine = builtin_engine();
+    let anchored = anchored_rules(&engine);
+    let rules = PROVIDER_LOB_RULES
+        .iter()
+        .map(|id| {
+            anchored
+                .iter()
+                .find(|rule| rule.rule.id == *id)
+                .unwrap_or_else(|| panic!("{id} must be anchored"))
+        })
+        .collect::<Vec<_>>();
+    let samples = samples();
+    let mut inputs = samples.iter().map(decoded).collect::<Vec<_>>();
+    let seeds = samples
+        .iter()
+        .filter(|sample| sample.rule_id == "lob-api-key")
+        .map(decoded)
+        .collect::<Vec<_>>();
+    assert!(seeds.len() > 20, "only {} lob seeds", seeds.len());
+    for seed in &seeds {
+        let lowered = seed.to_ascii_lowercase();
+        let literal_at = lowered
+            .windows(3)
+            .position(|window| window == b"lob")
+            .unwrap_or(0);
+        inputs.extend(boundary_variants(seed, literal_at, b"lob", 50, b'a', b' '));
+    }
+    inputs.extend(long_tail_variants(b"lob", b'a'));
+    let mut rng = Rng(0x5eed_10b0_10b0_0001);
+    let generated = lob_inputs(&mut rng, 1_500);
+    let padding = vec![b'#'; 400];
+    inputs.extend(
+        generated
+            .iter()
+            .map(|input| [padding.as_slice(), input, padding.as_slice()].concat()),
+    );
+    inputs.extend(generated);
+    let mut matched = 0_usize;
+    for rule in &rules {
+        // The plan reads `lob`, which is not one of the rule's keywords.
+        let lob = engine
+            .prefilter
+            .as_ref()
+            .unwrap()
+            .find_overlapping_iter(b"lob")
+            .find(|found| found.start() == 0 && found.end() == 3)
+            .unwrap()
+            .pattern()
+            .as_usize();
+        assert_eq!(&*rule.anchor.pattern_indexes, &[lob]);
+        assert!(lob >= engine.keyword_count);
+        for (index, input) in inputs.iter().enumerate() {
+            matched += assert_paths_agree(&engine, rule, input, &format!("input {index}"));
+        }
+    }
+    assert!(matched > 300, "only {matched} matches");
+}
+
+/// Rules whose expressions start with a bounded leading part, in several
+/// forms: look-around or a byte before the literal, a keyword gate, an
+/// alternation of two branches, a multi-line anchor, case-insensitive
+/// literals, a lazy lead and a lead that can consume literal bytes.
+const BOUNDED_PROBE_RULES: &str = r#"
+[[rules]]
+id = "probe-connection"
+regex = '''(?:^|[;=]|\b)(?:host|server|data[\t ]+source)\s*=\s*([a-z0-9]{3,8})(?:;|$)'''
+
+[[rules]]
+id = "probe-password"
+regex = '''(?i)(?:^|[;\s])(?:pwd|password)\s*=\s*([^;\s]{4,12})'''
+keywords = ["password"]
+
+[[rules]]
+id = "probe-overlap"
+regex = '''(?:\b|[;'"]{1,2})(?:aba|bab|abab)[ ]*=([ab]{1,4})'''
+
+[[rules]]
+id = "probe-multiline"
+regex = '''(?m)(?:^|;)(?:tok)=([a-z]{4})(?:;|$)'''
+secretGroup = 1
+
+[[rules]]
+id = "probe-branches"
+regex = '''(?:(?:^|;)key=|\bjdbc:[ab]+:)([a-z0-9]{0,6})'''
+
+[[rules]]
+id = "probe-consuming-lead"
+regex = '''(?:\B|[ab]{2,4})(?:aab|baa)([ab;]{0,3})'''
+
+[[rules]]
+id = "probe-quoted"
+regex = '''["']?\b(?:hcp|asx)_([a-z0-9]{4})'''
+
+[[rules]]
+id = "probe-case"
+regex = '''(?i)(?:^|[;=\s])(?:dsn|localhost)[ ]*([=:])[ ]*([a-z0-9]{2,8})'''
+secretGroup = 2
+
+[[rules]]
+id = "probe-lazy"
+regex = '''(?:\b|;)??(?:host)(?:[ =]{1,3}?)([a-z0-9]+?)\b'''
+"#;
+
+/// Random text from the pieces of the probe rules, with non-ASCII
+/// characters, the two characters that case-insensitive matching pairs with
+/// ASCII letters, and base64 copies for decoded passes.
+fn bounded_probe_inputs(rng: &mut Rng, count: usize) -> Vec<Vec<u8>> {
+    let tokens = [
+        "host",
+        "HOST",
+        "Host",
+        "server",
+        "data source",
+        "Data\tSource",
+        "data  source",
+        "dsn",
+        "DSN",
+        "pwd",
+        "PWD",
+        "Password",
+        "password",
+        "=",
+        " = ",
+        ";",
+        " ",
+        "\n",
+        "\r\n",
+        "aba",
+        "bab",
+        "abab",
+        "aab",
+        "baa",
+        "tok",
+        "key=",
+        "jdbc:ab:",
+        "jdbc:ba:",
+        "\u{e9}",
+        "\u{20ac}",
+        "\u{212a}",
+        "\u{17f}",
+        "'",
+        "\"",
+        "\t",
+        "x",
+        "_",
+        "hcp_",
+        "asx_",
+        "localhost",
+        "==",
+        ";;",
+        "\u{e9}host",
+        "HOST\u{e9}",
+        "server=",
+        "pwd=",
+        "password=",
+        "ho\u{17f}t",
+    ];
+    let word = |rng: &mut Rng| {
+        (0..=rng.below(10))
+            .map(|_| char::from(b"abcdefghijklmnopqrstuvwxyz0123456789"[rng.below(36)]))
+            .collect::<String>()
+    };
+    let chunk = |rng: &mut Rng| {
+        let mut text = String::new();
+        for _ in 0..=rng.below(30) {
+            if rng.below(10) < 7 {
+                text.push_str(tokens[rng.below(tokens.len())]);
+            } else {
+                text.push_str(&word(rng));
+            }
+        }
+        text
+    };
+    (0..count)
+        .map(|_| match rng.below(5) {
+            0 | 1 => chunk(rng),
+            2 | 3 => {
+                // Filler outside every literal lets the budget admit the
+                // attempts, so the anchored path itself runs.
+                let filler =
+                    [".", " ", "x", "\n", "a"][rng.below(5)].repeat(100 + rng.below(1_500));
+                (0..=rng.below(4))
+                    .map(|_| chunk(rng))
+                    .collect::<Vec<_>>()
+                    .join(&filler)
+            }
+            _ => {
+                let inner = chunk(rng);
+                format!(
+                    "{} {} {}",
+                    chunk(rng),
+                    BASE64_STANDARD.encode(inner),
+                    chunk(rng)
+                )
+            }
+        })
+        .map(String::into_bytes)
+        .collect()
+}
+
+#[test]
+fn random_bounded_rules_scan_the_same_with_and_without_anchoring() {
+    let engine = Engine::builder(ConfigLoader::new().load_toml(BOUNDED_PROBE_RULES).unwrap())
+        .build()
+        .unwrap();
+    for (ordinal, rule) in engine.config.rules.values().enumerate() {
+        assert!(
+            engine.rule_literal_anchors[ordinal].is_some(),
+            "{} must be anchored",
+            rule.id
+        );
+        assert!(
+            rule.regex_matcher
+                .as_ref()
+                .and_then(GoRegex::literal_anchor)
+                .is_some_and(LiteralAnchorShape::has_bounded_leading),
+            "{} must have a bounded leading part",
+            rule.id
+        );
+    }
+    let disabled = without_anchors(&engine);
+    let options = ScanOptions::builder().max_decode_depth(2).build();
+    let control = ScanControl::unlimited();
+    let mut rng = Rng(0x5eed_b0de_d000_0001);
+    let mut findings = 0_usize;
+    for input in bounded_probe_inputs(&mut rng, 1_200) {
+        let fragment = Fragment::builder(ByteText::new(input)).build();
+        let left = engine.scan_fragment_controlled(&fragment, &options, &control);
+        let right = disabled.scan_fragment_controlled(&fragment, &options, &control);
+        assert_eq!(left.findings(), right.findings());
+        assert_eq!(left.termination(), right.termination());
+        let (left_usage, right_usage) = (left.usage(), right.usage());
+        assert_eq!(left_usage.work_units(), right_usage.work_units());
+        assert_eq!(left_usage.decoded_bytes(), right_usage.decoded_bytes());
+        assert_eq!(left_usage.finding_records(), right_usage.finding_records());
+        assert_eq!(
+            left_usage.normalization_bytes(),
+            right_usage.normalization_bytes()
+        );
+        findings += left.findings().len();
+    }
+    assert!(findings > 1_000, "only {findings} findings compared");
+}
+
+#[test]
+fn literals_past_the_anchor_pattern_cap_leave_their_rule_on_the_full_search() {
+    // Each rule has 64 case-insensitive literals that start with `k`. Its
+    // case fold stops the required literal analysis at `k`, so the keyword
+    // automaton finds the literals only as added anchor literals: four rules
+    // fill the 256 places, and the fifth would pass them.
+    use std::fmt::Write as _;
+
+    let letters = b"abcdefgh";
+    let mut rules = String::new();
+    for (rule, first) in letters[..5].iter().enumerate() {
+        let literals = (0..64)
+            .map(|index| {
+                format!(
+                    "k{}{}{}",
+                    char::from(*first),
+                    char::from(letters[index / 8]),
+                    char::from(letters[index % 8])
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("|");
+        write!(
+            rules,
+            "[[rules]]\nid = \"cap-{rule}\"\nregex = '''(?i)(?:^|[;=]|\\b)(?:{literals})\\s*=\\s*([a-z0-9]{{4,8}})'''\n"
+        )
+        .unwrap();
+    }
+    let engine = Engine::builder(ConfigLoader::new().load_toml(&rules).unwrap())
+        .build()
+        .unwrap();
+    let planned = engine
+        .rule_literal_anchors
+        .iter()
+        .map(Option::is_some)
+        .collect::<Vec<_>>();
+    assert_eq!(planned, [true, true, true, true, false]);
+    // The other patterns are the required literals after each `k`, which
+    // answer native lookups.
+    assert_eq!(engine.keyword_count, 0);
+    assert_eq!(
+        engine
+            .prefilter_native
+            .iter()
+            .filter(|native| native.is_none())
+            .count(),
+        256
+    );
+    let disabled = without_anchors(&engine);
+    let options = ScanOptions::default();
+    let control = ScanControl::unlimited();
+    let mut findings = 0_usize;
+    for first in &letters[..5] {
+        let head = format!("k{}ab", char::from(*first));
+        let input = format!("{}{head} = v4lu3x;\n{}", ".".repeat(300), ".".repeat(300));
+        let fragment = Fragment::builder(ByteText::new(input.into_bytes())).build();
+        let left = engine.scan_fragment_controlled(&fragment, &options, &control);
+        let right = disabled.scan_fragment_controlled(&fragment, &options, &control);
+        assert_eq!(left.findings(), right.findings());
+        findings += left.findings().len();
+    }
+    assert_eq!(findings, 5);
 }

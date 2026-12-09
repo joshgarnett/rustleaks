@@ -407,8 +407,9 @@ pub struct Engine {
     rule_keyword_indexes: Vec<Box<[usize]>>,
     /// Literal-anchored search plan of each rule, aligned with `config.rules`.
     rule_literal_anchors: Vec<Option<RuleLiteralAnchor>>,
-    /// Prefilter patterns whose occurrences some plan consumes; empty if none.
-    recorded_keywords: Vec<bool>,
+    /// Prefilter patterns whose occurrences some plan consumes, indexed by
+    /// prefilter pattern; empty if none.
+    recorded_patterns: Vec<bool>,
     /// One ASCII case-insensitive automaton over every native ASCII keyword.
     native_keyword_matcher: Option<AhoCorasick>,
     /// Native keyword pattern IDs of each rule, aligned with `config.rules`
@@ -712,36 +713,39 @@ fn occurrence(finding: &Finding) -> Option<Occurrence<'_>> {
 struct RuleLiteralAnchor {
     /// Index into the regex's literal-node candidates.
     candidate: usize,
-    /// Prefilter patterns covering every literal of that candidate.
-    keyword_indexes: Box<[usize]>,
+    /// Prefilter patterns covering every literal of that candidate: keywords,
+    /// or other patterns that the keyword automaton finds.
+    pattern_indexes: Box<[usize]>,
 }
 
-/// Keyword start offsets recorded by one keyword pass whose lowercasing keeps
+/// Pattern start offsets recorded by one keyword pass whose lowercasing keeps
 /// offsets (see `LoweredFlags::same_offsets`), such as any pure-ASCII pass.
+/// The patterns are those of the keyword automaton: the keywords and the
+/// other patterns that it finds in the same search.
 ///
 /// Offsets index the raw haystack, which is also the normalized one. A
-/// saturated keyword is too dense for anchored search, so its rules use the
+/// saturated pattern is too dense for anchored search, so its rules use the
 /// unanchored path. Limits only choose a path and never change results.
 #[derive(Default)]
 struct KeywordOccurrences {
     active: bool,
-    keyword_count: usize,
-    /// For each keyword, one more than the index of its entry in `entries`,
+    pattern_count: usize,
+    /// For each pattern, one more than the index of its entry in `entries`,
     /// or 0 when this pass recorded nothing for it. Allocated on the first
     /// record of a fragment.
     slots: Vec<u32>,
-    /// Entries of the keywords this pass recorded, in first-record order.
+    /// Entries of the patterns this pass recorded, in first-record order.
     /// Entries past `used` keep their allocations for later passes.
     entries: Vec<KeywordStarts>,
     used: usize,
-    per_keyword_limit: usize,
+    per_pattern_limit: usize,
     remaining: usize,
 }
 
-/// One keyword's recorded starts in one pass.
+/// One pattern's recorded starts in one pass.
 #[derive(Default)]
 struct KeywordStarts {
-    keyword: usize,
+    pattern: usize,
     starts: Vec<usize>,
     saturated: bool,
 }
@@ -751,21 +755,21 @@ impl KeywordOccurrences {
     const KEPT_STARTS: usize = 1 << 13;
 
     /// Starts a pass; `ascii_len` is `None` unless occurrences are usable.
-    fn begin_pass(&mut self, ascii_len: Option<usize>, keyword_count: usize) {
+    fn begin_pass(&mut self, ascii_len: Option<usize>, pattern_count: usize) {
         for entry in &mut self.entries[..self.used] {
-            self.slots[entry.keyword] = 0;
+            self.slots[entry.pattern] = 0;
             entry.starts.clear();
             entry.saturated = false;
         }
         self.used = 0;
-        if self.slots.len() != keyword_count {
+        if self.slots.len() != pattern_count {
             // Slots from a scan with another engine; `record` sizes them.
             self.slots.clear();
         }
         self.active = ascii_len.is_some();
-        self.keyword_count = keyword_count;
+        self.pattern_count = pattern_count;
         let length = ascii_len.unwrap_or(0);
-        self.per_keyword_limit = length / ATTEMPT_COST_FLOOR + 1;
+        self.per_pattern_limit = length / ATTEMPT_COST_FLOOR + 1;
         self.remaining = length / 16 + 1;
     }
 
@@ -781,30 +785,30 @@ impl KeywordOccurrences {
         }
     }
 
-    fn entry(&self, keyword: usize) -> Option<&KeywordStarts> {
-        let slot = *self.slots.get(keyword)? as usize;
+    fn entry(&self, pattern: usize) -> Option<&KeywordStarts> {
+        let slot = *self.slots.get(pattern)? as usize;
         slot.checked_sub(1).map(|index| &self.entries[index])
     }
 
-    fn record(&mut self, keyword: usize, start: usize) {
+    fn record(&mut self, pattern: usize, start: usize) {
         if self.slots.is_empty() {
-            self.slots.resize(self.keyword_count, 0);
+            self.slots.resize(self.pattern_count, 0);
         }
-        let index = match self.slots[keyword] {
+        let index = match self.slots[pattern] {
             0 => {
                 let index = self.used;
                 if index == self.entries.len() {
                     self.entries.push(KeywordStarts::default());
                 }
-                self.entries[index].keyword = keyword;
+                self.entries[index].pattern = pattern;
                 self.used += 1;
-                self.slots[keyword] = u32::try_from(self.used).expect("keyword count fits in u32");
+                self.slots[pattern] = u32::try_from(self.used).expect("pattern count fits in u32");
                 index
             }
             slot => slot as usize - 1,
         };
         let entry = &mut self.entries[index];
-        if entry.starts.len() >= self.per_keyword_limit || self.remaining == 0 {
+        if entry.starts.len() >= self.per_pattern_limit || self.remaining == 0 {
             entry.saturated = true;
             return;
         }
@@ -1704,16 +1708,16 @@ impl Engine {
                 .as_ref()
                 .filter(|_| self.keyword_count > 0 || native_words.is_some())
                 .map(|prefilter| (prefilter, lowercase_into(&current_raw, lowered_buffer)));
-            // Literal-anchored search needs keyword offsets that are raw
+            // Literal-anchored search needs pattern offsets that are raw
             // offsets, where only ASCII bytes can match an ASCII letter.
             let record_occurrences = context.control.budget.collected_spans.is_none()
-                && !self.recorded_keywords.is_empty()
+                && !self.recorded_patterns.is_empty()
                 && lowered
                     .as_ref()
                     .is_some_and(|(_, lowered)| lowered.same_offsets);
             keyword_occurrences.begin_pass(
                 record_occurrences.then_some(current_raw.len()),
-                self.keyword_count,
+                self.recorded_patterns.len(),
             );
             if let Some((prefilter, lowered)) = lowered {
                 if !lowered.kept_ascii {
@@ -1724,7 +1728,12 @@ impl Engine {
                     if let Some(words) = native_words.as_mut() {
                         self.record_prefilter_native(words, pattern);
                     }
+                    let recorded = record_occurrences && self.recorded_patterns[pattern];
                     if pattern >= self.keyword_count {
+                        // A pattern that is not a keyword charges no work.
+                        if recorded {
+                            keyword_occurrences.record(pattern, found.start());
+                        }
                         continue;
                     }
                     context.work()?;
@@ -1732,7 +1741,7 @@ impl Engine {
                         matched_keywords[pattern] = true;
                         matched_keyword_list.push(pattern);
                     }
-                    if record_occurrences && self.recorded_keywords[pattern] {
+                    if recorded {
                         keyword_occurrences.record(pattern, found.start());
                     }
                 }
@@ -2405,7 +2414,7 @@ impl Engine {
         if let Some(anchor) = rule_pass.literal_anchor
             && let Some(starts) = rule_pass
                 .keyword_occurrences
-                .rule_starts(&anchor.keyword_indexes)
+                .rule_starts(&anchor.pattern_indexes)
         {
             let (spans, collected) = regex.find_all_literal_anchored_counted(
                 normalized,
@@ -3624,23 +3633,6 @@ impl EngineBuilder {
                     .collect()
             })
             .collect::<Vec<Box<[usize]>>>();
-        let rule_literal_anchors = self
-            .config
-            .rules
-            .values()
-            .map(|rule| plan_literal_anchor(rule, &keyword_ids))
-            .collect::<Vec<_>>();
-        let mut recorded_keywords = Vec::new();
-        if rule_literal_anchors.iter().any(Option::is_some) {
-            recorded_keywords = vec![false; keyword_count];
-            for keyword in rule_literal_anchors
-                .iter()
-                .flatten()
-                .flat_map(|plan| plan.keyword_indexes.iter())
-            {
-                recorded_keywords[*keyword] = true;
-            }
-        }
         let NativeKeywordIndex {
             matcher: native_keyword_matcher,
             patterns: native_patterns,
@@ -3650,11 +3642,34 @@ impl EngineBuilder {
         let native_pattern_count = native_patterns.len();
         let native_from_prefilter = native_keyword_matcher.is_some()
             && native_patterns.iter().all(|pattern| pattern.is_ascii());
-        let (prefilter, prefilter_native) = build_prefilter(
+        let anchor_patterns = bounded_anchor_patterns(
+            &self.config,
+            &keywords,
+            native_from_prefilter.then_some(native_patterns.as_slice()),
+        );
+        let (prefilter, prefilter_native, pattern_ids) = build_prefilter(
             &keywords,
             &keyword_ids,
             native_from_prefilter.then_some(native_patterns),
+            anchor_patterns,
         )?;
+        let rule_literal_anchors = self
+            .config
+            .rules
+            .values()
+            .map(|rule| plan_literal_anchor(rule, &pattern_ids))
+            .collect::<Vec<_>>();
+        let mut recorded_patterns = Vec::new();
+        if rule_literal_anchors.iter().any(Option::is_some) {
+            recorded_patterns = vec![false; prefilter_native.len()];
+            for pattern in rule_literal_anchors
+                .iter()
+                .flatten()
+                .flat_map(|plan| plan.pattern_indexes.iter())
+            {
+                recorded_patterns[*pattern] = true;
+            }
+        }
         let native_fast_gates = native_fast_gates(&self.config, &native_keyword_patterns);
         let rule_index = RuleIndex::new(
             &self.config,
@@ -3678,7 +3693,7 @@ impl EngineBuilder {
             native_from_prefilter,
             rule_keyword_indexes,
             rule_literal_anchors,
-            recorded_keywords,
+            recorded_patterns,
             native_keyword_matcher,
             native_keyword_patterns,
             native_required_patterns,
@@ -3690,8 +3705,65 @@ impl EngineBuilder {
     }
 }
 
+/// Most literals that bounded leading parts add to the keyword prefilter.
+const MAX_ANCHOR_PATTERNS: usize = 256;
+
+/// Returns the literals of the literal-anchored searches with a bounded
+/// leading part that the keyword prefilter would not find otherwise.
+///
+/// Such a search has no other source of occurrences: its literals are often
+/// neither keywords nor required literals, such as `data ` of
+/// `data[\t ]+source`. Rules are taken in order, each with all of its
+/// literals, until [`MAX_ANCHOR_PATTERNS`] would be passed.
+fn bounded_anchor_patterns(
+    config: &CompiledConfig,
+    keywords: &[String],
+    native_patterns: Option<&[Vec<u8>]>,
+) -> Vec<Vec<u8>> {
+    let known = keywords
+        .iter()
+        .map(String::as_bytes)
+        .chain(native_patterns.into_iter().flatten().map(Vec::as_slice))
+        .collect::<BTreeSet<_>>();
+    let mut added = BTreeSet::new();
+    for rule in config.rules.values() {
+        if rule.native_required.is_some() || rule.native_byte_matcher.is_some() {
+            // Native rules do not use the anchored search.
+            continue;
+        }
+        let Some(candidate) = rule
+            .regex_matcher
+            .as_ref()
+            .and_then(GoRegex::literal_anchor)
+            .filter(|shape| shape.has_bounded_leading())
+            .and_then(|shape| shape.candidates().last())
+        else {
+            continue;
+        };
+        let missing = candidate
+            .literals()
+            .iter()
+            .filter(|literal| !known.contains(literal.as_ref()) && !added.contains(*literal))
+            .collect::<Vec<_>>();
+        if added.len() + missing.len() > MAX_ANCHOR_PATTERNS {
+            break;
+        }
+        added.extend(missing.into_iter().cloned());
+    }
+    added.into_iter().map(Vec::from).collect()
+}
+
+/// The keyword prefilter, the native pattern of each of its patterns, and the
+/// index of each pattern by its bytes.
+type PrefilterParts = (
+    Option<AhoCorasick>,
+    Vec<Option<u32>>,
+    BTreeMap<Vec<u8>, usize>,
+);
+
 /// Builds the keyword prefilter and, for each of its patterns, the native
-/// pattern that it also answers.
+/// pattern that it also answers. Also returns the index of each prefilter
+/// pattern by its bytes.
 ///
 /// With `native_patterns`, the prefilter also finds every native pattern,
 /// after the keywords, so its one search over a pass answers the native
@@ -3699,12 +3771,13 @@ impl EngineBuilder {
 /// rune of the pass lowercases to ASCII, a native pattern occurs in the
 /// lowered pass exactly where the native automaton finds it ignoring ASCII
 /// case (see `lowercase_into`). A native pattern equal to a keyword shares
-/// its pattern.
+/// its pattern. The `anchor_patterns` follow, which answer no native lookup.
 fn build_prefilter(
     keywords: &[String],
     keyword_ids: &BTreeMap<&str, usize>,
     native_patterns: Option<Vec<Vec<u8>>>,
-) -> Result<(Option<AhoCorasick>, Vec<Option<u32>>), ScanError> {
+    anchor_patterns: Vec<Vec<u8>>,
+) -> Result<PrefilterParts, ScanError> {
     let mut prefilter_patterns = keywords
         .iter()
         .map(|keyword| keyword.as_bytes().to_vec())
@@ -3722,8 +3795,17 @@ fn build_prefilter(
             prefilter_native.push(native);
         }
     }
+    for pattern in anchor_patterns {
+        prefilter_patterns.push(pattern);
+        prefilter_native.push(None);
+    }
+    let pattern_ids = prefilter_patterns
+        .iter()
+        .enumerate()
+        .map(|(index, pattern)| (pattern.clone(), index))
+        .collect::<BTreeMap<_, _>>();
     if prefilter_patterns.is_empty() {
-        return Ok((None, prefilter_native));
+        return Ok((None, prefilter_native, pattern_ids));
     }
     let mut builder = AhoCorasickBuilder::new();
     builder.match_kind(MatchKind::Standard);
@@ -3735,7 +3817,7 @@ fn build_prefilter(
         .map_err(|error| ScanError::Prefilter {
             message: error.to_string(),
         })?;
-    Ok((Some(prefilter), prefilter_native))
+    Ok((Some(prefilter), prefilter_native, pattern_ids))
 }
 
 /// Returns, for each native rule that a keyword miss can skip without its
@@ -3928,13 +4010,15 @@ fn keyword_dfa_is_bounded(keywords: &[impl AsRef<[u8]>]) -> bool {
     bytes <= KEYWORD_DFA_BYTE_LIMIT && prefixes <= KEYWORD_DFA_PREFIX_LIMIT
 }
 
-/// Selects the longest literal-node candidate covered by the rule's keywords.
+/// Selects the longest literal-node candidate whose literals are all
+/// patterns of the keyword automaton.
 ///
-/// Every literal must be a keyword of this rule, so the keyword pass reports
-/// each occurrence the anchored search depends on.
+/// Each literal must be a pattern, so the keyword pass reports each
+/// occurrence the anchored search depends on. A pattern is a keyword of any
+/// rule, or a native pattern such as a required literal.
 fn plan_literal_anchor(
     rule: &CompiledRule,
-    keyword_ids: &BTreeMap<&str, usize>,
+    pattern_ids: &BTreeMap<Vec<u8>, usize>,
 ) -> Option<RuleLiteralAnchor> {
     let shape = rule.regex_matcher.as_ref()?.literal_anchor()?;
     shape
@@ -3943,19 +4027,14 @@ fn plan_literal_anchor(
         .enumerate()
         .rev()
         .find_map(|(candidate, choice)| {
-            let mut keyword_indexes = Vec::with_capacity(choice.literals().len());
-            for literal in choice.literals() {
-                let literal = std::str::from_utf8(literal).ok()?;
-                if !rule.keywords.iter().any(|keyword| keyword == literal) {
-                    return None;
-                }
-                keyword_indexes.push(*keyword_ids.get(literal)?);
-            }
-            keyword_indexes.sort_unstable();
-            keyword_indexes.dedup();
+            let pattern_indexes = choice
+                .literals()
+                .iter()
+                .map(|literal| pattern_ids.get(literal.as_ref()).copied())
+                .collect::<Option<BTreeSet<_>>>()?;
             Some(RuleLiteralAnchor {
                 candidate,
-                keyword_indexes: keyword_indexes.into_boxed_slice(),
+                pattern_indexes: pattern_indexes.into_iter().collect(),
             })
         })
 }

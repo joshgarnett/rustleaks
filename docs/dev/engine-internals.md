@@ -213,9 +213,10 @@ native rules and the [required literals](#required-literals) of every rule.
 
 The keyword automaton is separate from the regex engines. It holds the
 keywords, then every native pattern that is not also a keyword (see [Native
-rule costs](#native-rule-costs)). It is a full Aho-Corasick DFA when its
-patterns total at most 16 KiB and the lengths of all their prefixes sum to
-at most 64 Ki bytes. Otherwise the builder chooses the kind, and that choice still
+rule costs](#native-rule-costs)), then the literals of [bounded leading
+parts](#literal-anchored-search) that are neither, at most 256. It is a full
+Aho-Corasick DFA when its patterns total at most 16 KiB and the lengths of
+all their prefixes sum to at most 64 Ki bytes. Otherwise the builder chooses the kind, and that choice still
 builds a full DFA for at most 100 patterns. These limits do not bound that
 construction work.
 
@@ -300,32 +301,53 @@ them is kept in the engine.
 ## Literal-anchored search
 
 Rules whose prefix shape is proven at compile time use anchored search.
-The proof is in `crates/rustleaks-core/src/regex/literal_anchor.rs`. It
-serves pure-ASCII passes, and other passes when three things hold:
+The proof is in `crates/rustleaks-core/src/regex/literal_anchor.rs`. There
+are two shapes:
+
+- Bounded repetitions of one class, then a literal, as in the template
+  `(?i)[\w.-]{0,50}?(?:key|token)...` of many Gitleaks rules. One anchored
+  search starts where the class run before an occurrence of the literal
+  begins.
+- A bounded leading part of 1 to 4 bytes, which may hold look-around, then
+  a literal of at least 3 bytes, as in `(?:^|[;=]|\b)(?:server|host)...` of
+  the connection rules. An anchored search starts at the occurrence, and at
+  each of the bytes before it that can start the leading part. When an
+  expression has an unbounded repetition, it must repeat one position, so
+  that the attempts can be charged as below.
+
+It serves pure-ASCII passes, and other passes when three things hold:
 
 - The pass is valid UTF-8.
 - Lowercasing keeps every character's byte length.
-- The pass has neither U+017F nor U+212A, and the rule's leading class and
-  keywords match no other non-ASCII character.
+- The pass has neither U+017F nor U+212A, and the rule's leading class or
+  part and its literals match no other non-ASCII character.
 
 U+017F and U+212A are the only non-ASCII characters that case-insensitive
-matching pairs with ASCII letters. Under these conditions keyword offsets
+matching pairs with ASCII letters. Under these conditions pattern offsets
 are raw offsets and the start of every match is ASCII.
 
-- The keyword pass records the start of each hit for keywords that these
+- The literals that a rule's search starts from must be patterns of the
+  [keyword automaton](#keyword-automaton): keywords of any rule, or native
+  patterns such as [required literals](#required-literals). So `lob` of
+  `lob-api-key`, whose keywords are `test_` and `live_`, is a required
+  literal that the automaton finds. The automaton also finds the other
+  literals of bounded leading parts, such as `data ` of `data[\t ]+source`.
+- The keyword pass records the start of each hit for the patterns that these
   rules use. For a haystack of `len` bytes, each pass records at most
-  `len / 64 + 1` offsets per keyword and `len / 16 + 1` across all keywords.
-  A rule with a keyword past either limit uses the unanchored search.
+  `len / 64 + 1` offsets per pattern and `len / 16 + 1` across all patterns.
+  A rule with a pattern past either limit uses the unanchored search.
 - Recorded offsets stay until the next pass starts. Vector capacity is reused
   across passes and released when the fragment finishes, unless a
   `ScanScratch` keeps it. These are length limits, not heap limits.
-- On an ASCII pass, a keyword hit is skipped when the bytes a match must have
+- On an ASCII pass, a pattern hit is skipped when the bytes a match must have
   soon after it are missing, such as one of `= > : | ? ,` within 23 bytes
   after the keyword for `generic-api-key`. No match can use such a hit.
 - Anchored search charges an upper bound on the bytes each attempt can scan.
   On an ASCII pass the bound counts one byte per character. On other passes
   it counts UTF-8 lengths and treats every non-ASCII byte as one the
-  unbounded part can consume. When the charges exceed twice the haystack
+  unbounded part can consume. For a bounded leading part, the bound is where
+  the attempt would hold one byte more outside its unbounded repetitions
+  than a match can have. When the charges exceed twice the haystack
   length, it falls back to the unanchored search, which reads the haystack
   forward and each match again in reverse. Both paths return the same matches and
   the same keyword work charge.
