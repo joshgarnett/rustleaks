@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-08
+## [0.4.0] - 2026-12-09
 
 0.4.0 checks configurations more strictly and reports more secrets with the
 built-in rules. Some configurations that loaded in 0.3.1 now fail to load,
