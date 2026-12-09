@@ -224,11 +224,11 @@ split at commas, loads.
 #### Entropy of 7.5 or more
 
 The scan drops a finding whose secret has a Shannon entropy at or below the
-rule's `entropy`. An ASCII secret reaches at most 7, and no secret reaches
-about 7.41, so a rule with `entropy` of 7.5 or more never reports. Use a
-value below 7, typically from 2 to 5, or `0` for no check. Values below 7.5,
-and negative values, load. A rule without a `regex` reports the file and
-has no entropy check, so its `entropy` is not checked.
+rule's `entropy`. An ASCII secret reaches at most 7, and no secret goes
+above about 7.41, so a rule with `entropy` of 7.5 or more never reports.
+Use a value below 7, typically from 2 to 5, or `0` for no check. Values
+below 7.5, and negative values, load. A rule without a `regex` reports the
+file and has no entropy check, so its `entropy` is not checked.
 
 #### Allowlist patterns that match everything
 
@@ -476,13 +476,13 @@ is scanned for secrets. Binary content is still skipped, as at depth 0.
   bytes are scanned and reported before the warning, also in a complete
   scan, which the warning makes incomplete.
 - A ZIP or RAR file whose signature comes after other data, such as a
-  self-extracting program, is still opened. Below the depth limit, the
+  self-extracting program, is opened too. Below the depth limit, the
   whole file is scanned as a plain file only when it cannot be opened. For
   ZIP, data before the first member header is also scanned as plain content
-  when its boundary can be established within the [archive entry
-  limit](resource-limits.md#archives). This prefix keeps the ZIP's path,
-  such as `bundle.zip` or `outer.tar!bundle.zip`, and starts at byte 0 and
-  line 1 of that ZIP input. Ordinary file limits and the binary check
+  when Rustleaks can find where the first member starts within the [archive
+  entry limit](resource-limits.md#archives). This prefix keeps the ZIP's
+  path, such as `bundle.zip` or `outer.tar!bundle.zip`, and starts at byte
+  0 and line 1 of that ZIP input. Ordinary file limits and the binary check
   apply. At the depth limit, a file that opens is scanned whole as a plain
   file under its own path, as with `--max-archive-depth 0`, and then gives
   the warning that skips its members. So a secret in the program, or in a

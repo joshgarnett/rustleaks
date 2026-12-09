@@ -234,7 +234,9 @@ reasons for a difference:
   [Gitleaks-based rules](built-in-rules.md#gitleaks-based-rules).
 - **GitHub token boundaries.** `github-pat`, `github-oauth`,
   `github-app-token` and `github-refresh-token` do not report a token that
-  directly follows a letter, a digit or `_`. Gitleaks reports it.
+  directly follows a letter, a digit or `_`, unless that character ends an
+  escape such as `\n` or `%2F`. Gitleaks reports it. See [Gitleaks-based
+  rules](built-in-rules.md#gitleaks-based-rules).
 - **Base64.** `--base64-mode compatible`, the default, decodes Base64 as
   Gitleaks 8.30.0 did. `--base64-mode extended` can find secrets that
   Gitleaks misses.
