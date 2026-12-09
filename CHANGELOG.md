@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
 0.4.0 checks configurations more strictly and reports more secrets with the
 built-in rules. Some configurations that loaded in 0.3.1 now fail to load,
 because a value in them turned detection off without a sign; the first list
@@ -2052,7 +2054,7 @@ Hosted native workflows cover the declared Linux, Windows, macOS, and musl
 target matrix. The crates.io package and GitHub release identify the published
 version and exact source commit.
 
-[Unreleased]: https://github.com/joshgarnett/rustleaks/compare/v0.3.0-alpha.3...HEAD
+[Unreleased]: https://github.com/joshgarnett/rustleaks/compare/v0.4.0...HEAD
 [0.1.0-alpha.1]: https://crates.io/crates/rustleaks-core/0.1.0-alpha.1
 [0.1.0-alpha.2]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.1.0-alpha.2
 [0.1.0-alpha.3]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.1.0-alpha.3
@@ -2069,3 +2071,6 @@ version and exact source commit.
 [0.3.0-alpha.1]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.0-alpha.1
 [0.3.0-alpha.2]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.0-alpha.2
 [0.3.0-alpha.3]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.0-alpha.3
+[0.3.0]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.0
+[0.3.1]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.3.1
+[0.4.0]: https://github.com/joshgarnett/rustleaks/releases/tag/v0.4.0

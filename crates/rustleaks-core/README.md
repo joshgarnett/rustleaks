@@ -13,8 +13,8 @@ compile a complex regular expression, then waits for it. Only `Baseline::load_go
 and `FileSystemResolver` read files, when you call them. An `Engine` can be
 shared between threads.
 
-Before 1.0, a minor release, such as 0.3.0, can change the API. A patch
-release, such as 0.2.1, does not.
+Before 1.0, a minor release, such as 0.5.0, can change the API. A patch
+release, such as 0.4.1, does not.
 
 Rustleaks is an independent project and is not affiliated with or endorsed by
 Gitleaks.

@@ -26,7 +26,7 @@ you name it. To use a pre-release, or to pin the exact version, add it with
 `=`:
 
 ```sh
-cargo add rustleaks-core@=0.3.1
+cargo add rustleaks-core@=0.4.0
 ```
 
 The file, archive and Git readers and the report writers of the
