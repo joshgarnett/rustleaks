@@ -393,6 +393,15 @@ load](docs/user/configuration.md#values-that-fail-to-load).
   file larger than `target_bytes` is skipped with only the warning, so the
   scan stays complete. See
   [Archives](docs/user/configuration.md#archives).
+- `serde`, `serde_core` and `serde_derive` are updated from 1.0.229 to
+  1.0.230 in the lockfiles, so the released binaries and packages are built
+  with them. Version 1.0.229 of all three was yanked from crates.io, so
+  Cargo no longer selects it for a new lockfile. No advisory names these
+  crates. Version 1.0.230 removes code for Rust versions before 1.71, which
+  Rustleaks did not compile. Findings, reports and baselines do not change.
+  An application that uses the library resolves its own `serde` version,
+  and `rustleaks-core` still accepts any 1.x version. The audit is in
+  `docs/dependency-audits/serde-1.0.230.md`.
 
 ### Default rule changes
 
