@@ -1,5 +1,5 @@
 {
-  "checksum": "0c07519d628d70fa86c52f516b7f7de3ce2e1bd1608deae27cb196d65abd5e04",
+  "checksum": "95d8ed2a9ad655c6ebc7e947969ffa831773cb35f9384cae1fb77e468c291d19",
   "crates": {
     "adler2 2.0.1": {
       "name": "adler2",
@@ -2138,7 +2138,7 @@
               "target": "semver"
             },
             {
-              "id": "serde 1.0.229",
+              "id": "serde 1.0.230",
               "target": "serde"
             },
             {
@@ -2194,7 +2194,7 @@
         "deps": {
           "common": [
             {
-              "id": "serde 1.0.229",
+              "id": "serde 1.0.230",
               "target": "serde"
             },
             {
@@ -2478,7 +2478,7 @@
               "target": "base64"
             },
             {
-              "id": "serde 1.0.229",
+              "id": "serde 1.0.230",
               "target": "serde"
             },
             {
@@ -2550,14 +2550,14 @@
       ],
       "license_file": "LICENSE-APACHE"
     },
-    "serde 1.0.229": {
+    "serde 1.0.230": {
       "name": "serde",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "package_url": "https://github.com/serde-rs/serde",
       "repository": {
         "Http": {
-          "url": "https://static.crates.io/crates/serde/1.0.229/download",
-          "sha256": "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+          "url": "https://static.crates.io/crates/serde/1.0.230/download",
+          "sha256": "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
         }
       },
       "targets": [
@@ -2603,7 +2603,7 @@
         "deps": {
           "common": [
             {
-              "id": "serde_core 1.0.229",
+              "id": "serde_core 1.0.230",
               "target": "serde_core"
             }
           ],
@@ -2619,13 +2619,13 @@
         "proc_macro_deps": {
           "common": [
             {
-              "id": "serde_derive 1.0.229",
+              "id": "serde_derive 1.0.230",
               "target": "serde_derive"
             }
           ],
           "selects": {}
         },
-        "version": "1.0.229"
+        "version": "1.0.230"
       },
       "build_script_attrs": {
         "compile_data_glob": [
@@ -2645,14 +2645,14 @@
       ],
       "license_file": "LICENSE-APACHE"
     },
-    "serde_core 1.0.229": {
+    "serde_core 1.0.230": {
       "name": "serde_core",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "package_url": "https://github.com/serde-rs/serde",
       "repository": {
         "Http": {
-          "url": "https://static.crates.io/crates/serde_core/1.0.229/download",
-          "sha256": "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+          "url": "https://static.crates.io/crates/serde_core/1.0.230/download",
+          "sha256": "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
         }
       },
       "targets": [
@@ -2706,13 +2706,13 @@
           "selects": {
             "cfg(any())": [
               {
-                "id": "serde_derive 1.0.229",
+                "id": "serde_derive 1.0.230",
                 "target": "serde_derive"
               }
             ]
           }
         },
-        "version": "1.0.229"
+        "version": "1.0.230"
       },
       "build_script_attrs": {
         "compile_data_glob": [
@@ -2732,14 +2732,14 @@
       ],
       "license_file": "LICENSE-APACHE"
     },
-    "serde_derive 1.0.229": {
+    "serde_derive 1.0.230": {
       "name": "serde_derive",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "package_url": "https://github.com/serde-rs/serde",
       "repository": {
         "Http": {
-          "url": "https://static.crates.io/crates/serde_derive/1.0.229/download",
-          "sha256": "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+          "url": "https://static.crates.io/crates/serde_derive/1.0.230/download",
+          "sha256": "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
         }
       },
       "targets": [
@@ -2785,7 +2785,7 @@
           "selects": {}
         },
         "edition": "2021",
-        "version": "1.0.229"
+        "version": "1.0.230"
       },
       "license": "MIT OR Apache-2.0",
       "license_ids": [
@@ -2853,7 +2853,7 @@
               "target": "memchr"
             },
             {
-              "id": "serde_core 1.0.229",
+              "id": "serde_core 1.0.230",
               "target": "serde_core"
             },
             {
@@ -2864,7 +2864,7 @@
           "selects": {
             "cfg(any())": [
               {
-                "id": "serde 1.0.229",
+                "id": "serde 1.0.230",
                 "target": "serde"
               }
             ]
@@ -2937,7 +2937,7 @@
         "deps": {
           "common": [
             {
-              "id": "serde_core 1.0.229",
+              "id": "serde_core 1.0.230",
               "target": "serde_core"
             }
           ],
@@ -3445,7 +3445,7 @@
         "deps": {
           "common": [
             {
-              "id": "serde_core 1.0.229",
+              "id": "serde_core 1.0.230",
               "target": "serde_core"
             },
             {
@@ -3521,7 +3521,7 @@
         "deps": {
           "common": [
             {
-              "id": "serde_core 1.0.229",
+              "id": "serde_core 1.0.230",
               "target": "serde_core"
             }
           ],
@@ -4233,7 +4233,7 @@
     "regex-automata 0.4.19",
     "regex-syntax 0.8.12",
     "semver 1.0.28",
-    "serde 1.0.229",
+    "serde 1.0.230",
     "serde_json 1.0.157",
     "sha2 0.11.3",
     "tar 0.4.46",
