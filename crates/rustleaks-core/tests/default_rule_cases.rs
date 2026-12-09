@@ -954,3 +954,61 @@ fn sidekiq_sensitive_url_ends_at_any_byte_outside_a_host_name() {
         );
     }
 }
+
+/// One `generic-api-key` finding with `secret` at `start` of `input`.
+fn assert_generic(input: &str, secret: &str, start: usize) {
+    let findings = scan(&single_rule("generic-api-key"), input.as_bytes(), 0);
+    assert_eq!(findings.len(), 1, "{input:?}");
+    assert_eq!(
+        findings[0].secret().as_bytes(),
+        secret.as_bytes(),
+        "{input:?}"
+    );
+    assert_eq!(
+        findings[0].secret_range(),
+        exact(start, start + secret.len()),
+        "{input:?}"
+    );
+}
+
+// `generic-api-key` allows up to five quote, space or `=` bytes between the
+// operator and the value. A line break there must not follow two quotes, so
+// an empty quoted value such as `TOKEN=""` does not take the next line as
+// its value. The next line's own assignment is reported instead.
+#[test]
+fn generic_api_key_does_not_read_past_an_empty_quoted_value() {
+    let value = body("Q7vx9Lm2Rk4pW3nZ", 24);
+    for (before, quotes, between) in [
+        ("TOKEN=", "\"\"", "\n"),
+        ("TOKEN=", "''", "\n\n"),
+        ("CLIENT_SECRET = ", "\"\"", "\r\n"),
+        ("password: ", "``", "\n"),
+    ] {
+        let input = format!("{before}{quotes}{between}API_KEY={value}\n");
+        let start = input.len() - 1 - value.len();
+        assert_generic(&input, &value, start);
+    }
+    // A value too short to report stays unreported, instead of the next
+    // line's whole assignment.
+    let findings = scan(
+        &single_rule("generic-api-key"),
+        b"APIKEY=\"\"\nAPI_KEY=disabled\n",
+        0,
+    );
+    assert!(findings.is_empty());
+}
+
+#[test]
+fn generic_api_key_still_reads_a_value_on_the_next_line() {
+    let value = body("Q7vx9Lm2Rk4pW3nZ", 24);
+    for (before, after) in [
+        ("api_key:\n  ", "\n"),
+        ("api_key:\n  \"", "\"\n"),
+        ("api_key = '\n", "'\n"),
+        ("api_key =\r\n", "\r\n"),
+        ("api_key = \"", "\"\n"),
+    ] {
+        let input = format!("{before}{value}{after}");
+        assert_generic(&input, &value, before.len());
+    }
+}

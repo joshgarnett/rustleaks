@@ -44,6 +44,11 @@ stopwords = [
     "replace.me",
     "replace me",
 ]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^[;\x09-\x0d\x20'\"=(]?(?:(?i:server|host|data[\t\x20]+source)[\t\x20]*=[\t\x20]*(?i:tcp:|lpc:)?(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|::1|\[::1\]|\((?i:local)\)|\.|\((?i:localdb)\))(?:\\[A-Za-z0-9_$ .-]{1,128})?(?:[,:][0-9]{1,5})?|(?i:jdbc:sqlserver)://(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?:\\[A-Za-z0-9_$-]{1,64})?(?::[0-9]{1,5})?)[\t\x20]*;(?:[^\r\n]*;)?[\t\x20]*(?i:password|pwd)[\t\x20]*=[\t\x20]*(?:\"(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)\"|'(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)'|\{(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)\}|(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password))[\t\x20]*[;\r\n'\"]?$''']
+
 
 [[rules]]
 id = "rustleaks.connection-string.password.single-quoted"
@@ -84,6 +89,11 @@ stopwords = [
     "replace.me",
     "replace me",
 ]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^[;\x09-\x0d\x20'\"=(]?(?:(?i:server|host|data[\t\x20]+source)[\t\x20]*=[\t\x20]*(?i:tcp:|lpc:)?(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|::1|\[::1\]|\((?i:local)\)|\.|\((?i:localdb)\))(?:\\[A-Za-z0-9_$ .-]{1,128})?(?:[,:][0-9]{1,5})?|(?i:jdbc:sqlserver)://(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?:\\[A-Za-z0-9_$-]{1,64})?(?::[0-9]{1,5})?)[\t\x20]*;(?:[^\r\n]*;)?[\t\x20]*(?i:password|pwd)[\t\x20]*=[\t\x20]*(?:\"(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)\"|'(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)'|\{(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)\}|(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password))[\t\x20]*[;\r\n'\"]?$''']
+
 
 [[rules]]
 id = "rustleaks.connection-string.password.odbc-braced"
@@ -124,6 +134,11 @@ stopwords = [
     "replace.me",
     "replace me",
 ]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^[;\x09-\x0d\x20'\"=(]?(?:(?i:server|host|data[\t\x20]+source)[\t\x20]*=[\t\x20]*(?i:tcp:|lpc:)?(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|::1|\[::1\]|\((?i:local)\)|\.|\((?i:localdb)\))(?:\\[A-Za-z0-9_$ .-]{1,128})?(?:[,:][0-9]{1,5})?|(?i:jdbc:sqlserver)://(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?:\\[A-Za-z0-9_$-]{1,64})?(?::[0-9]{1,5})?)[\t\x20]*;(?:[^\r\n]*;)?[\t\x20]*(?i:password|pwd)[\t\x20]*=[\t\x20]*(?:\"(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)\"|'(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)'|\{(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)\}|(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password))[\t\x20]*[;\r\n'\"]?$''']
+
 
 [[rules]]
 id = "rustleaks.connection-string.password.unquoted"
@@ -180,6 +195,11 @@ stopwords = [
     "getpassword(",
     "getenv(",
 ]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^[;\x09-\x0d\x20'\"=(]?(?:(?i:server|host|data[\t\x20]+source)[\t\x20]*=[\t\x20]*(?i:tcp:|lpc:)?(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|::1|\[::1\]|\((?i:local)\)|\.|\((?i:localdb)\))(?:\\[A-Za-z0-9_$ .-]{1,128})?(?:[,:][0-9]{1,5})?|(?i:jdbc:sqlserver)://(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?:\\[A-Za-z0-9_$-]{1,64})?(?::[0-9]{1,5})?)[\t\x20]*;(?:[^\r\n]*;)?[\t\x20]*(?i:password|pwd)[\t\x20]*=[\t\x20]*(?:\"(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)\"|'(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)'|\{(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)\}|(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password))[\t\x20]*[;\r\n'\"]?$''']
+
 
 [[rules]]
 id = "rustleaks.connection-string.password.jdbc-query"
@@ -236,6 +256,11 @@ stopwords = [
     "getpassword(",
     "getenv(",
 ]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^(?i:jdbc:(?:postgresql|mariadb|mysql(?::(?:loadbalance|replication))?))://(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?::[0-9]{1,5})?(?:,(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?::[0-9]{1,5})?)*(?:/[^?\x09-\x0d\x20]*)?\?(?:[^\x09-\x0d\x20]*&(?:amp;)?)?password=(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)[&\x09-\x0d\x20;#'\"\x60<>]?$''']
+
 
 [[rules]]
 id = "rustleaks.connection-string.password.database-uri"
@@ -289,6 +314,11 @@ regexes = [
     '''(?:(?i)^[a-z][a-z0-9+.-]*://(?:foo|user(?:name)?|example(?:[_.-]?user)?):(?:bar|pass(?:word)?|passwd|pwd|example(?:[_.-]?(?:password|passwd|pwd))?)@(?:(?:example|test)\.(?:com|org|net)|example\.invalid)(?::[0-9]{1,5})?(?:[/\x09\x0a\x0c\x0d\x20'"\x60#]|$))''',
     '''(?:(?i)^[a-z][a-z0-9+.-]*://[^@\x09\x0a\x0c\x0d\x20]+@(?:[a-z0-9_-]+\.)*example(?:\.(?:com|org|net))?\.?(?::[0-9]{1,5})?(?:,(?:[a-z0-9_-]+\.)*example(?:\.(?:com|org|net))?\.?(?::[0-9]{1,5})?)*(?:[/?\x09\x0a\x0c\x0d\x20'"\x60#<>{}\[\];)]|,?$))''',
 ]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^[A-Za-z][A-Za-z0-9+.-]*://[^:@/\x09-\x0d\x20]{0,128}:(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)@(?:(?i:(?:[a-z0-9_-]+\.)*localhost)\.?|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?::[0-9]{1,5})?(?:,(?:(?i:(?:[a-z0-9_-]+\.)*localhost)\.?|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?::[0-9]{1,5})?)*(?:[/?#\x09-\x0d\x20'\"\x60<>{}\[\];)]|\\[nNrR]|,?$)''']
+
 
 [[rules]]
 id = "rustleaks.bitbucket-git-credentials"
@@ -385,11 +415,16 @@ paths = ["(?:(?i)(?:^|[/\\\\])(?:__tests__|tests?|testdata|specs?|fixtures?|mock
 [[rules.allowlists]]
 description = "Selected medium-confidence domain excludes: hasLowConfidenceHost"
 regexTarget = "match"
-regexes = ["(?:(?i)^[a-z][a-z0-9+.-]*://[^@\\s]+@(?:(?:[a-z0-9_-]+\\.)*example(?:\\.(?:com|org|net))?|(?:[a-z0-9_-]+\\.)*(?:invalid|test|localhost))\\.?(?::[0-9]{1,5})?(?:,(?:(?:[a-z0-9_-]+\\.)*example(?:\\.(?:com|org|net))?|(?:[a-z0-9_-]+\\.)*(?:invalid|test|localhost))\\.?(?::[0-9]{1,5})?)*(?:[/?\\s'\"\\x60#<>{}\\[\\];)]|,?$))"]
+regexes = ["(?:(?i)^[a-z][a-z0-9+.-]*://[^@\\s]+@(?:(?:[a-z0-9_-]+\\.)*example(?:\\.(?:com|org|net))?|(?:[a-z0-9_-]+\\.)*(?:invalid|test))\\.?(?::[0-9]{1,5})?(?:,(?:(?:[a-z0-9_-]+\\.)*example(?:\\.(?:com|org|net))?|(?:[a-z0-9_-]+\\.)*(?:invalid|test))\\.?(?::[0-9]{1,5})?)*(?:[/?\\s'\"\\x60#<>{}\\[\\];)]|,?$))"]
 [[rules.allowlists]]
 description = "Original URI mechanically non-literal password rejection"
 regexTarget = "secret"
 regexes = ["(?:^\\*+$)", "(?:^\\.+$)", "(?:(?i)^x{4,}$)", "(?:^•+$)", "(?:(?i)^\\[?(?:redacted|masked|filtered)\\]?$)", "(?:^\\$\\{.*}$)", "(?:^\\$\\([^\\r\\n]+\\)$)", "(?:^#\\{[^}\\r\\n]+}$)", "(?:^\\{\\{[ \\t]*.+[ \\t]*}}$)", "(?:^%\\{[^}]+}$)", "(?:^\\$[A-Za-z_][A-Za-z0-9_]*$)", "(?:(?i)^\\$env:[A-Za-z_][A-Za-z0-9_]*$)", "(?:^%[A-Za-z_][A-Za-z0-9_]*%$)", "(?:^<[^>]+>$)", "(?:^\\[[A-Za-z_][A-Za-z0-9_.-]*]$)", "(?:^\\{[^}]+}$)", "(?:(?:\\$\\{|#\\{|\\{\\{|%\\{))"]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^[A-Za-z][A-Za-z0-9+.-]*://[^:@/\x09-\x0d\x20]{0,128}:(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)@(?:(?i:(?:[a-z0-9_-]+\.)*localhost)\.?|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?::[0-9]{1,5})?(?:,(?:(?i:(?:[a-z0-9_-]+\.)*localhost)\.?|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?::[0-9]{1,5})?)*(?:[/?#\x09-\x0d\x20'\"\x60<>{}\[\];)]|\\[nNrR]|,?$)''']
+
 
 [[rules]]
 id = "rustleaks.connection-string.password.libpq-quoted"
@@ -401,6 +436,11 @@ keywords = ["password"]
 description = "Conventional password placeholders"
 regexTarget = "secret"
 stopwords = ["${", "$(", "#{", "{{", "$env:", "redacted", "masked", "filtered", "****", "xxxx", "placeholder", "your_password", "yourpassword", "your-password", "your password", "insert_password", "replace_password", "changeme", "change_me", "change-me", "change.me", "change me", "replaceme", "replace_me", "replace-me", "replace.me", "replace me"]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^(?:host|hostaddr)[ \t]*=[ \t]*(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|::1|/[A-Za-z0-9._/-]{0,127})(?:[ \t]+(?:user|dbname|port|sslmode|application_name|connect_timeout)[ \t]*=[ \t]*[A-Za-z0-9._:/-]{1,128}){0,7}[ \t]+password[ \t]*=[ \t]*(?:'(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)'|(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password))[ \t\r]?$''']
+
 
 [[rules]]
 id = "rustleaks.connection-string.password.libpq-unquoted"
@@ -412,6 +452,11 @@ keywords = ["password"]
 description = "Conventional password placeholders"
 regexTarget = "secret"
 stopwords = ["${", "$(", "#{", "{{", "$env:", "redacted", "masked", "filtered", "****", "xxxx", "placeholder", "your_password", "yourpassword", "your-password", "your password", "insert_password", "replace_password", "changeme", "change_me", "change-me", "change.me", "change me", "replaceme", "replace_me", "replace-me", "replace.me", "replace me"]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^(?:host|hostaddr)[ \t]*=[ \t]*(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|::1|/[A-Za-z0-9._/-]{0,127})(?:[ \t]+(?:user|dbname|port|sslmode|application_name|connect_timeout)[ \t]*=[ \t]*[A-Za-z0-9._:/-]{1,128}){0,7}[ \t]+password[ \t]*=[ \t]*(?:'(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)'|(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password))[ \t\r]?$''']
+
 
 [[rules]]
 id = "rustleaks.connection-string.password.password-first"
@@ -426,6 +471,11 @@ stopwords = ["${", "$(", "#{", "{{", "$env:", "redacted", "masked", "filtered", 
 description = "Instructional placeholders and interpolated or masked values"
 regexTarget = "secret"
 regexes = ["(?:(?i)^(?:[a-z0-9]+[_.-])?(?:your[_.-]?(?:password|passwd|pwd)|(?:password|passwd|pwd)[_.-]goes[_.-]?here|replace[_.-]?me|insert[_.-].*[_.-]here|placeholder)$)", "(?:^\\*+$)", "(?:^\\.+$)", "(?:(?i)^x{4,}$)", "(?:^•+$)", "(?:(?i)^\\[?(?:redacted|masked|filtered)\\]?$)", "(?:^\\$\\{.*}$)", "(?:^\\$\\([^\\r\\n]+\\)$)", "(?:^#\\{[^}\\r\\n]+}$)", "(?:^\\{\\{[ \\t]*.+[ \\t]*}}$)", "(?:^%\\{[^}]+}$)", "(?:^\\$[A-Za-z_][A-Za-z0-9_]*$)", "(?:(?i)^\\$env:[A-Za-z_][A-Za-z0-9_]*$)", "(?:^%[A-Za-z_][A-Za-z0-9_]*%$)", "(?:^<[^>]+>$)", "(?:^\\[[A-Za-z_][A-Za-z0-9_.-]*]$)", "(?:^\\{[^}]+}$)", "(?:(?:\\$\\{|#\\{|\\{\\{|%\\{))"]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^[;\x09-\x0d\x20'\"=(]?(?i:password|pwd)[\t\x20]*=[\t\x20]*(?:\"(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)\"|'(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)'|\{(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)\}|(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password))[\t\x20]*;(?:[^\r\n]*;)?[\t\x20]*(?i:server|host|data[\t\x20]+source)[\t\x20]*=[\t\x20]*(?i:tcp:|lpc:)?(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|::1|\[::1\]|\((?i:local)\)|\.|\((?i:localdb)\))(?:\\[A-Za-z0-9_$ .-]{1,128})?(?:[,:][0-9]{1,5})?[\t\x20]*[;\r\n'\"]?$''']
+
 
 [[rules]]
 id = "rustleaks.connection-string.password.jdbc-oracle"
@@ -446,6 +496,11 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 description = "Example tuples and example hosts"
 regexTarget = "match"
 regexes = ["(?i)^jdbc:oracle:(?:thin|oci):(?:scott/tiger|(?:foo|test|user(?:name)?|example(?:[_.-]?user)?)[0-9]{0,4}/(?:bar|test|pass(?:word)?|passwd|pwd|secret|example(?:[_.-]?(?:password|passwd|pwd))?)[0-9]{0,4})@", "(?i)^[^@]*@(?://)?(?:[a-z0-9_-]+\\.)*example(?:\\.(?:com|org|net))?\\.?(?:[:/?\\x09-\\x0d\\x20'\"\\x60#<>{}\\[\\],;)]|$)"]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^(?i:jdbc:oracle:(?:thin|oci)):[A-Za-z0-9._$#-]{1,128}/(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)@(?://)?(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?::[0-9]{1,5})?(?:[/:?\x09-\x0d\x20'\"\x60#<>{}\[\],;)]|\\[nNrR]|$)''']
+
 
 [[rules]]
 id = "rustleaks.connection-string.password.jdbc-query-oracle-sqlite"
@@ -461,6 +516,11 @@ stopwords = ["${", "$(", "#{", "{{", "$env:", "redacted", "masked", "filtered", 
 description = "Instructional placeholders and interpolated or masked values"
 regexTarget = "secret"
 regexes = ["(?:(?i)^(?:[a-z0-9]+[_.-])?(?:your[_.-]?(?:password|passwd|pwd)|(?:password|passwd|pwd)[_.-]goes[_.-]?here|replace[_.-]?me|insert[_.-].*[_.-]here|placeholder)$)", "(?:^\\*+$)", "(?:^\\.+$)", "(?:(?i)^x{4,}$)", "(?:^•+$)", "(?:(?i)^\\[?(?:redacted|masked|filtered)\\]?$)", "(?:^\\$\\{.*}$)", "(?:^\\$\\([^\\r\\n]+\\)$)", "(?:^#\\{[^}\\r\\n]+}$)", "(?:^\\{\\{[ \\t]*.+[ \\t]*}}$)", "(?:^%\\{[^}]+}$)", "(?:^\\$[A-Za-z_][A-Za-z0-9_]*$)", "(?:(?i)^\\$env:[A-Za-z_][A-Za-z0-9_]*$)", "(?:^%[A-Za-z_][A-Za-z0-9_]*%$)", "(?:^<[^>]+>$)", "(?:^\\[[A-Za-z_][A-Za-z0-9_.-]*]$)", "(?:^\\{[^}]+}$)", "(?:(?:\\$\\{|#\\{|\\{\\{|%\\{))"]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^(?i:jdbc:oracle:(?:thin|oci)):(?:[A-Za-z0-9._$#-]{1,128}(?:/[^@\x09-\x0d\x20]{0,128})?)?@(?://)?(?:(?i:(?:[a-z0-9_-]+\.)*localhost)|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?::[A-Za-z0-9_.$#-]{1,64}){0,2}(?:/[A-Za-z0-9._~$%:-]{0,200})?\?(?:[^\x09-\x0d\x20]*&(?:amp;)?)?password=(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)[&\x09-\x0d\x20;#'\"\x60<>]?$''']
+
 
 [[rules]]
 id = "rustleaks.connection-string.password.other-database-uri"
@@ -477,13 +537,18 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 description = "Source synthetic URI and ignored-host rejection predicates"
 regexTarget = "match"
 regexes = ["(?:(?i)^[a-z][a-z0-9+.-]*://(?:foo|user(?:name)?|example(?:[_.-]?user)?):(?:bar|pass(?:word)?|passwd|pwd|example(?:[_.-]?(?:password|passwd|pwd))?)@(?:(?:example|test)\\.(?:com|org|net)|example\\.invalid)(?::[0-9]{1,5})?(?:[/\\x09\\x0a\\x0c\\x0d\\x20'\"\\x60#]|$))", "(?:(?i)^[a-z][a-z0-9+.-]*://[^@\\x09\\x0a\\x0c\\x0d\\x20]+@(?:[a-z0-9_-]+\\.)*example(?:\\.(?:com|org|net))?\\.?(?::[0-9]{1,5})?(?:,(?:[a-z0-9_-]+\\.)*example(?:\\.(?:com|org|net))?\\.?(?::[0-9]{1,5})?)*(?:[/?\\x09\\x0a\\x0c\\x0d\\x20'\"\\x60#<>{}\\[\\];)]|,?$))"]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^[A-Za-z][A-Za-z0-9+.-]*://[^:@/\x09-\x0d\x20]{0,128}:(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)@(?:(?i:(?:[a-z0-9_-]+\.)*localhost)\.?|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?::[0-9]{1,5})?(?:,(?:(?i:(?:[a-z0-9_-]+\.)*localhost)\.?|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?::[0-9]{1,5})?)*(?:[/?#\x09-\x0d\x20'\"\x60<>{}\[\];)]|\\[nNrR]|,?$)''']
+
 
 [[rules]]
 id = "rustleaks.other-service-uri-password"
-description = "Password in an ASCII NATS, MQTT or Memcached URI"
-regex = "\\b(?:[nN][aA][tT][sS]|[mM][qQ][tT][tT]|[mM][qQ][tT][tT][sS]|[mM][eE][mM][cC][aA][cC][hH][eE][dD]|[mM][eE][mM][cC][aA][cC][hH][eE])://[A-Za-z0-9._~-]{0,128}:([A-Za-z0-9._~-]{1,256})@[A-Za-z0-9][A-Za-z0-9._-]{0,252}(?::[0-9]{1,5})?(?:[/?][A-Za-z0-9._~!$&(*+,;=:@%/?-]*)?(?:[\\x09-\\x0d \\'\"\\x60#<>{}\\[\\],;)]|\\\\[nNrR]|$)"
+description = "Password in an ASCII NATS, MQTT, Memcached, Valkey or SFTP URI"
+regex = "\\b(?:[nN][aA][tT][sS]|[mM][qQ][tT][tT]|[mM][qQ][tT][tT][sS]|[mM][eE][mM][cC][aA][cC][hH][eE][dD]|[mM][eE][mM][cC][aA][cC][hH][eE]|[vV][aA][lL][kK][eE][yY]|[vV][aA][lL][kK][eE][yY][sS]|[sS][fF][tT][pP])://[A-Za-z0-9._~-]{0,128}:([A-Za-z0-9._~-]{1,256})@[A-Za-z0-9][A-Za-z0-9._-]{0,252}(?::[0-9]{1,5})?(?:[/?][A-Za-z0-9._~!$&(*+,;=:@%/?-]*)?(?:[\\x09-\\x0d \\'\"\\x60#<>{}\\[\\],;)]|\\\\[nNrR]|$)"
 secretGroup = 1
-keywords = ["nats://", "mqtt://", "mqtts://", "memcached://", "memcache://"]
+keywords = ["nats://", "mqtt://", "mqtts://", "memcached://", "memcache://", "valkey://", "valkeys://", "sftp://"]
 [[rules.allowlists]]
 description = "Pinned source global secret predicates"
 regexTarget = "secret"
@@ -518,11 +583,16 @@ paths = ["(?:(?i)(?:^|[/\\\\])(?:__tests__|tests?|testdata|specs?|fixtures?|mock
 [[rules.allowlists]]
 description = "Selected medium-confidence domain excludes: hasLowConfidenceHost"
 regexTarget = "match"
-regexes = ["(?:(?i)^[a-z][a-z0-9+.-]*://[^@\\s]+@(?:(?:[a-z0-9_-]+\\.)*example(?:\\.(?:com|org|net))?|(?:[a-z0-9_-]+\\.)*(?:invalid|test|localhost))\\.?(?::[0-9]{1,5})?(?:,(?:(?:[a-z0-9_-]+\\.)*example(?:\\.(?:com|org|net))?|(?:[a-z0-9_-]+\\.)*(?:invalid|test|localhost))\\.?(?::[0-9]{1,5})?)*(?:[/?\\s'\"\\x60#<>{}\\[\\];)]|,?$))"]
+regexes = ["(?:(?i)^[a-z][a-z0-9+.-]*://[^@\\s]+@(?:(?:[a-z0-9_-]+\\.)*example(?:\\.(?:com|org|net))?|(?:[a-z0-9_-]+\\.)*(?:invalid|test))\\.?(?::[0-9]{1,5})?(?:,(?:(?:[a-z0-9_-]+\\.)*example(?:\\.(?:com|org|net))?|(?:[a-z0-9_-]+\\.)*(?:invalid|test))\\.?(?::[0-9]{1,5})?)*(?:[/?\\s'\"\\x60#<>{}\\[\\];)]|,?$))"]
 [[rules.allowlists]]
 description = "Original URI mechanically non-literal password rejection"
 regexTarget = "secret"
 regexes = ["(?:^\\*+$)", "(?:^\\.+$)", "(?:(?i)^x{4,}$)", "(?:^•+$)", "(?:(?i)^\\[?(?:redacted|masked|filtered)\\]?$)", "(?:^\\$\\{.*}$)", "(?:^\\$\\([^\\r\\n]+\\)$)", "(?:^#\\{[^}\\r\\n]+}$)", "(?:^\\{\\{[ \\t]*.+[ \\t]*}}$)", "(?:^%\\{[^}]+}$)", "(?:^\\$[A-Za-z_][A-Za-z0-9_]*$)", "(?:(?i)^\\$env:[A-Za-z_][A-Za-z0-9_]*$)", "(?:^%[A-Za-z_][A-Za-z0-9_]*%$)", "(?:^<[^>]+>$)", "(?:^\\[[A-Za-z_][A-Za-z0-9_.-]*]$)", "(?:^\\{[^}]+}$)", "(?:(?:\\$\\{|#\\{|\\{\\{|%\\{))"]
+[[rules.allowlists]]
+description = "Local development host with a development password"
+regexTarget = "match"
+regexes = ['''^[A-Za-z][A-Za-z0-9+.-]*://[^:@/\x09-\x0d\x20]{0,128}:(?:[a-z]{1,16}[0-9]{0,4}|yourStrong\(!\)Password)@(?:(?i:(?:[a-z0-9_-]+\.)*localhost)\.?|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?::[0-9]{1,5})?(?:,(?:(?i:(?:[a-z0-9_-]+\.)*localhost)\.?|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(?::[0-9]{1,5})?)*(?:[/?#\x09-\x0d\x20'\"\x60<>{}\[\];)]|\\[nNrR]|,?$)''']
+
 
 [[overlaps]]
 description = "A password between two host properties; the host-first rule names it"

@@ -129,6 +129,9 @@ MongoDB notes:
 - The rule allowlist accepts only these percent-encoded template spellings:
   `<password>`, `<your_password>`, `${PASSWORD}` and `{{password}}`.
 - Escaped reserved URI characters stay escaped in raw findings.
+- A development password at a local host is not reported, as in the
+  connection rules. See [Local development
+  hosts](https://github.com/joshgarnett/rustleaks/blob/main/crates/rustleaks-core/default/rustleaks-connections-v1.md#local-development-hosts).
 
 ## Shared boundaries
 
