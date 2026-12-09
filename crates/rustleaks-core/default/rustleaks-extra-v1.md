@@ -112,6 +112,16 @@ curl notes:
   reported once. An overlap needs exact ranges: in decoded text both rules
   can report the same credential.
 - `curl` inside a longer word, such as `libcurl`, does not end a command.
+- The 6 placeholder exclusions are those of `curl-auth-user`. They read the
+  whole credential with its quotes. Three of them hide a credential only
+  when all of its password is a placeholder. The placeholders are
+  `changeit`, `changeme`, `pass`, `passwd`, `password`, `pwd`, `test`,
+  `token`, runs of `x` or `*` joined by `-`, `.` or `_`, a value in square
+  brackets, and one shell variable. They
+  also hide a variable user with the password `x-oauth-basic`. A password
+  that only starts with one of these, such as `password123`, `testing` or
+  `xQ7m2`, is reported. The other three hide values in angle brackets,
+  `$(...)` on both sides and `{{...}}` templates.
 
 MongoDB notes:
 
