@@ -522,6 +522,8 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
         .map_err(|error| format!(".github/secret_scanning.yml: {error}"))?;
     validate_dependabot(&read(&root.join(".github/dependabot.yml"))?)
         .map_err(|error| format!(".github/dependabot.yml: {error}"))?;
+    validate_fuzz_repin(&read(&root.join("justfile"))?)
+        .map_err(|error| format!("justfile: {error}"))?;
     println!(
         "checked {} workflows and {} local actions",
         workflows.len(),
@@ -1591,21 +1593,25 @@ fn validate_dependabot(source: &str) -> Result<(), String> {
             return Err(format!("Dependabot omits {ecosystem}"));
         }
     }
-    for group in [
-        "rust-dependencies",
-        "rust-security-fixes",
-        "fuzz-rust-dependencies",
-        "fuzz-rust-security-fixes",
-        "github-actions",
-    ] {
+    for group in ["rust-dependencies", "rust-security-fixes", "github-actions"] {
         if !source.contains(&format!("      {group}:\n")) {
             return Err(format!("Dependabot omits grouped updates for {group}"));
         }
     }
+    Ok(())
+}
+
+/// Dependabot cannot update the fuzz workspaces, because their crates
+/// inherit settings from the root manifest, which it does not copy. Both
+/// `deps-repin` recipes update their lockfiles instead.
+fn validate_fuzz_repin(justfile: &str) -> Result<(), String> {
     for workspace in crate::fuzzing::workspaces() {
-        if !source.contains(&format!("      - /crates/{workspace}/fuzz\n")) {
+        let line = format!(
+            "    cargo update --workspace --manifest-path crates/{workspace}/fuzz/Cargo.toml\n"
+        );
+        if justfile.matches(&line).count() != 2 {
             return Err(format!(
-                "Dependabot omits the lockfile of the fuzz workspace of {workspace}"
+                "both deps-repin recipes must update the lockfile of the fuzz workspace of {workspace}"
             ));
         }
     }
@@ -2573,12 +2579,21 @@ mod tests {
     }
 
     #[test]
-    fn dependabot_covers_every_lockfile() {
+    fn dependabot_and_repin_cover_every_lockfile() {
         let root = crate::workspace_root().unwrap();
         let config = std::fs::read_to_string(root.join(".github/dependabot.yml")).unwrap();
         super::validate_dependabot(&config).unwrap();
-        let fewer = config.replacen("      - /crates/rustleaks-ffi/fuzz\n", "", 1);
-        let error = super::validate_dependabot(&fewer).unwrap_err();
+        let ungrouped = config.replacen("      rust-security-fixes:\n", "", 1);
+        let error = super::validate_dependabot(&ungrouped).unwrap_err();
+        assert!(error.contains("rust-security-fixes"), "{error}");
+        let justfile = std::fs::read_to_string(root.join("justfile")).unwrap();
+        super::validate_fuzz_repin(&justfile).unwrap();
+        let fewer = justfile.replacen(
+            "    cargo update --workspace --manifest-path crates/rustleaks-ffi/fuzz/Cargo.toml\n",
+            "",
+            1,
+        );
+        let error = super::validate_fuzz_repin(&fewer).unwrap_err();
         assert!(error.contains("rustleaks-ffi"), "{error}");
     }
 

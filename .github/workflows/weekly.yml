@@ -168,6 +168,10 @@ jobs:
           install-fuzz: "true"
           install-miri: "true"
           install-security-tools: "true"
+      # The policy, dependency evidence and Miri stages run Cargo offline.
+      - name: Hydrate locked dependencies
+        working-directory: rustleaks
+        run: cargo fetch --locked
       - name: Run the deep security pass with the smoke profile
         working-directory: rustleaks
         run: just security-deep --profile smoke --deadline-seconds 5400 --output "${RUNNER_TEMP}/security-deep"
