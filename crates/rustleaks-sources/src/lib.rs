@@ -25,8 +25,8 @@ pub use archive::{ArchiveLimits, ArchiveOptions, ArchiveSource};
 pub use cancellation::{Cancellation, CancellationToken};
 pub use directory::{DirectoryOptions, DirectorySource};
 pub use file::{
-    COMPLETE_MIME_WINDOW, DEFAULT_CHUNK_SIZE, FileOptions, FileSource, MAX_BOUNDARY_READ_AHEAD,
-    ReadOutcome, ReadStatus, SourceReader,
+    COMPLETE_MIME_WINDOW, DEFAULT_CHUNK_SIZE, DEFAULT_PART_OVERLAP, FileOptions, FileSource,
+    MAX_BOUNDARY_READ_AHEAD, ReadOutcome, ReadStatus, SourceReader,
 };
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]

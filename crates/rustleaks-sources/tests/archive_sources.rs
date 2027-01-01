@@ -179,7 +179,10 @@ fn bytes_after_a_zlib_or_brotli_stream_give_a_warning_after_the_scan() {
                         assert_eq!(fragment.file_path().as_bytes(), name.as_bytes());
                         assert!(issues.is_empty(), "{name}: a fragment after the warning");
                         assert!(issue.is_none(), "{name}");
-                        content.extend_from_slice(fragment.content().as_bytes());
+                        // The bytes that the next fragment repeats count once.
+                        let fresh = fragment.content().as_bytes();
+                        content
+                            .extend_from_slice(&fresh[..fresh.len() - fragment.continued_bytes()]);
                     }
                     SourceEvent::Issue(issue) => {
                         issues.push((issue.kind(), issue.message().to_owned()));
@@ -855,13 +858,19 @@ fn seen(source: &mut dyn Source) -> Result<Vec<Seen>, SourceError> {
                         content,
                         ..
                     }) if last == path => {
-                        content.extend_from_slice(fragment.content().as_bytes());
+                        // The bytes that the next fragment repeats count once.
+                        let fresh = fragment.content().as_bytes();
+                        content
+                            .extend_from_slice(&fresh[..fresh.len() - fragment.continued_bytes()]);
                     }
-                    _ => seen.push(Seen::Target {
-                        path: path.to_vec(),
-                        start_line: fragment.start_line(),
-                        content: fragment.content().as_bytes().to_vec(),
-                    }),
+                    _ => {
+                        let fresh = fragment.content().as_bytes();
+                        seen.push(Seen::Target {
+                            path: path.to_vec(),
+                            start_line: fragment.start_line(),
+                            content: fresh[..fresh.len() - fragment.continued_bytes()].to_vec(),
+                        });
+                    }
                 }
                 issue
             }
@@ -902,7 +911,7 @@ fn a_zip_or_rar_after_a_program_is_a_plain_file_at_the_depth_limit() {
         for (name, archive) in [("x.zip", fixture("files.zip")), ("x.rar", rar.clone())] {
             let bytes = [program.clone(), fs::read(archive).expect(name)].concat();
             let case = format!("{name} after {} bytes", program.len());
-            // Below the depth limit, the members and the ZIP prefix are
+            // Below the depth limit, the program and the members are
             // scanned.
             let mut source = ArchiveSource::with_options(
                 Cursor::new(bytes.clone()),
@@ -915,7 +924,7 @@ fn a_zip_or_rar_after_a_program_is_a_plain_file_at_the_depth_limit() {
             assert!(!fragments.is_empty(), "{case}");
             let member = format!("{name}!");
             for (index, (content, path)) in contents(&fragments).into_iter().enumerate() {
-                if name == "x.zip" && index == 0 {
+                if index == 0 {
                     assert_eq!(path, name.as_bytes());
                     assert_eq!(content, program);
                 } else {
@@ -956,6 +965,187 @@ fn a_zip_or_rar_after_a_program_is_a_plain_file_at_the_depth_limit() {
                     expected.push(DEPTH_LIMIT);
                 }
                 assert_eq!(seen(&mut source).expect(&case), expected, "{case}");
+            }
+        }
+    }
+}
+
+fn rar_fixture(name: &str) -> Vec<u8> {
+    fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../testdata/fixtures/archives/rar-test-files-16b785c")
+            .join(name),
+    )
+    .expect("read committed RAR fixture")
+}
+
+/// The line feeds in `bytes`, so the line after them is this plus one.
+fn line_feeds(bytes: &[u8]) -> usize {
+    bytes.split(|byte| *byte == b'\n').count() - 1
+}
+
+/// A ZIP with one stored member and `comment` as its archive comment.
+fn zip_with_comment(member: &[u8], comment: &[u8]) -> Vec<u8> {
+    let mut zip = archive_seeds::stored_zip(&[(b"leaf.txt", member, false)]);
+    // The end of central directory record is the last 22 bytes, and its
+    // last field is the comment length.
+    let length = zip.len();
+    zip[length - 2..].copy_from_slice(&u16::try_from(comment.len()).unwrap().to_le_bytes());
+    zip.extend_from_slice(comment);
+    zip
+}
+
+#[test]
+fn data_before_and_after_an_opened_zip_or_rar_is_read_with_its_input_lines() {
+    let program = b"#!/bin/sh\nexport FIRST=value\nexit 0\n".to_vec();
+    let trailer = b"\nexport LAST=value\nmore text\n".to_vec();
+    let options =
+        ArchiveOptions::new(ArchiveLimits::new(2, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits"))
+            .emit_limit_issues(true);
+    let archives = [
+        (
+            "x.zip",
+            archive_seeds::stored_zip(&[(b"leaf.txt", b"member text\n", false)]),
+        ),
+        ("x.rar", rar_fixture("testfile.rar3.rar")),
+        ("x.rar", rar_fixture("testfile.rar5.rar")),
+        ("x.rar", rar_fixture("testfile.rar5.solid.rar")),
+    ];
+    for (name, archive) in archives {
+        for prefix in [Vec::new(), program.clone()] {
+            let bytes = [prefix.clone(), archive.clone(), trailer.clone()].concat();
+            let trailer_line = line_feeds(&prefix) + line_feeds(&archive) + 1;
+            for nested in [false, true] {
+                let case = format!(
+                    "{name} of {} bytes, prefix {}, nested {nested}",
+                    archive.len(),
+                    prefix.len()
+                );
+                let (input, path) = if nested {
+                    (tar(&[(name, &bytes)]), format!("outer.tar!{name}"))
+                } else {
+                    (bytes.clone(), name.to_owned())
+                };
+                let mut source = ArchiveSource::with_options(
+                    Cursor::new(input),
+                    if nested { "outer.tar" } else { name },
+                    FileOptions::default(),
+                    options.clone(),
+                );
+                let seen = seen(&mut source).expect(&case);
+                let own = |content: &[u8], start_line| Seen::Target {
+                    path: path.clone().into_bytes(),
+                    start_line,
+                    content: content.to_vec(),
+                };
+                let mut expected_own = Vec::new();
+                if !prefix.is_empty() {
+                    expected_own.push(own(&prefix, 1));
+                }
+                expected_own.push(own(&trailer, trailer_line));
+                let (own_seen, members): (Vec<_>, Vec<_>) = seen.into_iter().partition(
+                    |item| matches!(item, Seen::Target { path: seen, .. } if seen == path.as_bytes()),
+                );
+                assert_eq!(own_seen, expected_own, "{case}");
+                assert!(!members.is_empty(), "{case}");
+                let member = format!("{path}!");
+                assert!(
+                    members.iter().all(|item| matches!(
+                        item,
+                        Seen::Target { path, .. } if path.starts_with(member.as_bytes())
+                    )),
+                    "{case}: {members:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_zip_comment_is_read_with_the_data_after_the_zip() {
+    let comment = b"archive comment\nTOKEN=value\n";
+    let trailer = b"after the comment\n";
+    for with_trailer in [false, true] {
+        let zip = zip_with_comment(b"member text\n", comment);
+        let mut bytes = zip.clone();
+        let mut expected = comment.to_vec();
+        if with_trailer {
+            bytes.extend_from_slice(trailer);
+            expected.extend_from_slice(trailer);
+        }
+        let comment_start = zip.len() - comment.len();
+        let seen = seen(&mut ArchiveSource::new(Cursor::new(bytes), "c.zip")).unwrap();
+        assert_eq!(
+            seen,
+            [
+                Seen::Target {
+                    path: b"c.zip!leaf.txt".to_vec(),
+                    start_line: 1,
+                    content: b"member text\n".to_vec(),
+                },
+                Seen::Target {
+                    path: b"c.zip".to_vec(),
+                    start_line: line_feeds(&zip[..comment_start]) + 1,
+                    content: expected,
+                },
+            ],
+            "trailer {with_trailer}"
+        );
+    }
+}
+
+#[test]
+fn opening_a_zip_or_rar_after_a_program_finds_every_line_of_the_plain_file() {
+    // Each depth reads the program and the trailing text, as the
+    // reproductions of issues 284 and 285 need.
+    let program = b"#!/bin/sh\nexport GH_TOKEN=first\nexit 0\n".to_vec();
+    let trailer = b"\nexport GH_TOKEN=last\n".to_vec();
+    for (name, archive) in [
+        (
+            "sfx.zip",
+            archive_seeds::stored_zip(&[(b"readme.txt", b"hello world\n", false)]),
+        ),
+        ("sfx.rar", rar_fixture("testfile.rar5.rar")),
+        ("sfx.rar", rar_fixture("testfile.rar3.rar")),
+    ] {
+        let bytes = [program.clone(), archive, trailer.clone()].concat();
+        for (outer, logical) in [
+            (bytes.clone(), name.to_owned()),
+            (tar(&[(name, &bytes)]), format!("outer.tar!{name}")),
+        ] {
+            for depth in 0..=2 {
+                let case = format!("{logical} at depth {depth}");
+                let mut source = ArchiveSource::with_options(
+                    Cursor::new(outer.clone()),
+                    if logical.starts_with("outer.tar") {
+                        "outer.tar"
+                    } else {
+                        name
+                    },
+                    FileOptions::default(),
+                    ArchiveOptions::new(
+                        ArchiveLimits::new(depth, 20, 1 << 20, 4 << 20, 4 << 20).expect("limits"),
+                    ),
+                );
+                let (fragments, _) = collect(&mut source).expect(&case);
+                let own: Vec<u8> = fragments
+                    .iter()
+                    .filter(|fragment| fragment.file_path().as_bytes() == logical.as_bytes())
+                    .flat_map(|fragment| fragment.content().as_bytes().to_vec())
+                    .collect();
+                // At depth 0 the TAR is not opened, so nothing is read under
+                // the inner path.
+                if depth == 0 && logical.starts_with("outer.tar") {
+                    assert!(own.is_empty(), "{case}");
+                    continue;
+                }
+                for needle in [b"GH_TOKEN=first".as_slice(), b"GH_TOKEN=last"] {
+                    assert!(
+                        own.windows(needle.len()).any(|window| window == needle),
+                        "{case}: {}",
+                        String::from_utf8_lossy(needle)
+                    );
+                }
             }
         }
     }

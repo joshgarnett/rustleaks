@@ -19,6 +19,10 @@ pub const DEFAULT_CHUNK_SIZE: usize = 100_000;
 /// it seeks a blank line.
 pub const MAX_BOUNDARY_READ_AHEAD: usize = 25_000;
 
+/// Default number of bytes at the end of a fragment that the next fragment of
+/// the same input repeats, so that a secret across a fragment end is found.
+pub const DEFAULT_PART_OVERLAP: usize = 8 * 1024;
+
 /// Fixed prefix inspected for MIME eligibility in complete-target mode.
 ///
 /// The prefix is assembled independently of reader partitions. A shorter target
@@ -147,6 +151,13 @@ struct ChunkReader<I> {
     /// Whether the first fragment of the input is still to come. Only that
     /// fragment is checked for a binary format.
     at_start: bool,
+    /// Bytes at the front of the next fragment that already repeat the end
+    /// of the fragment before. They are never repeated again, so each byte
+    /// is scanned at most twice.
+    carried: usize,
+    /// Where the next fragment starts in a run of Base64 characters, modulo
+    /// 4: 0 when it starts at a run start or outside a run.
+    run_phase: usize,
 }
 
 impl<I: RawSource> ChunkReader<I> {
@@ -156,6 +167,8 @@ impl<I: RawSource> ChunkReader<I> {
             ended: None,
             unread: Vec::new(),
             at_start: true,
+            carried: 0,
+            run_phase: 0,
         }
     }
 }
@@ -165,6 +178,7 @@ impl<I: RawSource> ChunkReader<I> {
 pub struct FileOptions {
     chunk_size: NonZeroUsize,
     max_boundary_read_ahead: usize,
+    part_overlap: usize,
     complete_target_bytes: Option<NonZeroUsize>,
 }
 
@@ -180,6 +194,7 @@ impl FileOptions {
         Ok(Self {
             chunk_size,
             max_boundary_read_ahead: MAX_BOUNDARY_READ_AHEAD,
+            part_overlap: DEFAULT_PART_OVERLAP,
             complete_target_bytes: None,
         })
     }
@@ -229,6 +244,24 @@ impl FileOptions {
         self.max_boundary_read_ahead = maximum;
         self
     }
+
+    /// Sets how many bytes at the end of a fragment the next fragment of the
+    /// same input repeats, at most half the chunk size. The repeat starts
+    /// after the first line feed in these bytes, or at their start when they
+    /// hold none. The engine reports a finding that starts in the repeated
+    /// bytes only from the later fragment; see
+    /// [`Fragment::continued_bytes`]. 0 turns the overlap off.
+    #[must_use]
+    pub const fn part_overlap(mut self, bytes: usize) -> Self {
+        self.part_overlap = bytes;
+        self
+    }
+
+    /// Returns the part overlap that [`Self::part_overlap`] set.
+    #[must_use]
+    pub const fn overlap(self) -> usize {
+        self.part_overlap
+    }
 }
 
 impl Default for FileOptions {
@@ -236,6 +269,7 @@ impl Default for FileOptions {
         Self {
             chunk_size: const { NonZeroUsize::new(DEFAULT_CHUNK_SIZE).unwrap() },
             max_boundary_read_ahead: MAX_BOUNDARY_READ_AHEAD,
+            part_overlap: DEFAULT_PART_OVERLAP,
             complete_target_bytes: None,
         }
     }
@@ -278,6 +312,9 @@ pub(crate) struct FileTarget {
     logical_path: LogicalPath,
     symlink_path: Option<PathBuf>,
     options: FileOptions,
+    /// Line feeds in the input before the first byte read, for content that
+    /// starts inside an input, such as data after an archive.
+    line_offset: usize,
     #[cfg(feature = "archives")]
     commit: Option<std::sync::Arc<crate::commit::FragmentCommit>>,
 }
@@ -290,6 +327,7 @@ impl FileTarget {
             logical_path,
             symlink_path: None,
             options,
+            line_offset: 0,
             #[cfg(feature = "archives")]
             commit: None,
         }
@@ -309,8 +347,16 @@ impl FileTarget {
             logical_path: logical_path.clone(),
             symlink_path: symlink_path.cloned(),
             options,
+            line_offset: 0,
             commit: commit.cloned(),
         }
+    }
+
+    /// Counts lines from after `line_offset` line feeds of the input.
+    #[cfg(feature = "archives")]
+    pub(crate) const fn after_lines(mut self, line_offset: usize) -> Self {
+        self.line_offset = line_offset;
+        self
     }
 
     fn issue(
@@ -322,10 +368,11 @@ impl FileTarget {
         SourceIssue::new(stage, kind, Some(self.physical_path.clone()), message)
     }
 
-    fn fragment(&self, bytes: Vec<u8>, start_line: usize) -> Fragment {
+    fn fragment(&self, bytes: Vec<u8>, start_line: usize, continued: usize) -> Fragment {
         let mut builder = Fragment::builder(bytes)
             .file_path(self.logical_path.normalized().clone())
-            .start_line(start_line);
+            .start_line(start_line.saturating_add(self.line_offset))
+            .continued_bytes(continued);
         if let Some(original) = self.logical_path.windows_original() {
             builder = builder.windows_file_path(original.clone());
         }
@@ -564,7 +611,10 @@ impl<I: RawSource> Chunker<'_, I> {
                 Ok(end) => end,
                 Err(issue) => return self.emit_failure(issue, emit),
             };
-            if self.emit_fragment(end, None, emit)? == SourceControl::Stop {
+            // A fragment that holds the rest of an ended input has no next
+            // fragment to repeat its end.
+            let more = end < self.held || self.reader.ended.is_none();
+            if self.emit_fragment(end, more, None, emit)? == SourceControl::Stop {
                 return Ok(SourceControl::Stop);
             }
         }
@@ -651,7 +701,7 @@ impl<I: RawSource> Chunker<'_, I> {
         let ended = error.is_none() && !stalled;
         if ended || suffix_is_safe(&self.buffer[..self.held]) {
             let issue = error.map(|message| read_issue(self.target, message));
-            return self.emit_fragment(self.held, issue, emit);
+            return self.emit_fragment(self.held, false, issue, emit);
         }
         let message = error.unwrap_or_else(|| NO_PROGRESS.to_owned());
         self.emit_failure(self.boundary_issue(message), emit)
@@ -743,13 +793,33 @@ impl<I: RawSource> Chunker<'_, I> {
     }
 
     /// Emits the first `end` held bytes as one fragment and moves the rest
-    /// to the front of the buffer.
+    /// to the front of the buffer. When `more` input may follow, the next
+    /// fragment repeats the end of this one; see [`FileOptions::part_overlap`].
     fn emit_fragment(
         &mut self,
         end: usize,
+        more: bool,
         issue: Option<SourceIssue>,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
+        let carried = self.reader.carried;
+        let next = if more {
+            let next = repeat_start(
+                &self.buffer[..end],
+                self.target.options.overlap().min(self.chunk_size / 2),
+                self.reader.run_phase,
+            );
+            // Bytes that this fragment repeated stay out of the next repeat.
+            next.max(carried).min(end)
+        } else {
+            end
+        };
+        self.reader.run_phase = run_phase_at(&self.buffer[..end], next, self.reader.run_phase);
+        self.reader.carried = if next < end {
+            end - next
+        } else {
+            carried.saturating_sub(end)
+        };
         let start_line = self.total_lines.checked_add(1).ok_or_else(|| {
             self.target
                 .terminal(SourceStage::Limit, "fragment start line overflow")
@@ -761,14 +831,14 @@ impl<I: RawSource> Chunker<'_, I> {
         bytes.extend_from_slice(&self.buffer[..end]);
         self.total_lines = self
             .total_lines
-            .checked_add(count_lf(&bytes))
+            .checked_add(count_lf(&bytes[..next]))
             .ok_or_else(|| {
                 self.target
                     .terminal(SourceStage::Limit, "line count overflow")
             })?;
-        self.buffer.copy_within(end..self.held, 0);
-        self.held -= end;
-        let fragment = Box::new(self.target.fragment(bytes, start_line));
+        self.buffer.copy_within(next..self.held, 0);
+        self.held -= next;
+        let fragment = Box::new(self.target.fragment(bytes, start_line, end - next));
         emit_event(SourceEvent::Fragment { fragment, issue }, emit)
     }
 
@@ -847,7 +917,7 @@ fn visit_complete<I: RawSource>(
             if mime::is_application(prefix) {
                 return Ok(SourceControl::Continue);
             }
-            return emit_event(SourceEvent::fragment(target.fragment(bytes, 1)), emit);
+            return emit_event(SourceEvent::fragment(target.fragment(bytes, 1, 0)), emit);
         }
         if outcome.count == 0 {
             return Err(target.terminal(
@@ -945,6 +1015,59 @@ fn count_lf(bytes: &[u8]) -> usize {
     memchr::memchr_iter(b'\n', bytes).count()
 }
 
+/// Whether `byte` can be part of a run of standard Base64, which the
+/// default decoder reads.
+const fn base64_run_byte(byte: u8) -> bool {
+    matches!(byte, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'+' | b'/')
+}
+
+/// Where `offset` of `fragment` is in its run of Base64 characters, modulo
+/// 4, when the fragment starts `start_phase` characters into a run.
+fn run_phase_at(fragment: &[u8], offset: usize, start_phase: usize) -> usize {
+    let offset = offset.min(fragment.len());
+    if offset < fragment.len() && !base64_run_byte(fragment[offset]) {
+        return 0;
+    }
+    match fragment[..offset]
+        .iter()
+        .rposition(|byte| !base64_run_byte(*byte))
+    {
+        Some(before) => (offset - before - 1) % 4,
+        None => (offset + start_phase) % 4,
+    }
+}
+
+/// Where the fragment after `fragment` starts, so that it repeats at most
+/// `overlap` of its last bytes: after the first line feed in them, or at
+/// their start when they hold none. A start inside a line moves forward to
+/// a multiple of 4 characters into its Base64 run, so that the next fragment
+/// decodes the run as this one does; `start_phase` is where the fragment
+/// starts in a run. A fragment that ends with a line longer than `overlap`
+/// is not repeated, because no secret that starts before that line can
+/// reach past it, and neither is a repeat of only spaces, tabs, carriage
+/// returns and line feeds, such as the end of a blank line.
+fn repeat_start(fragment: &[u8], overlap: usize, start_phase: usize) -> usize {
+    let end = fragment.len();
+    let window = end - overlap.min(end.saturating_sub(1));
+    if window >= end {
+        return end;
+    }
+    let start = memchr::memchr(b'\n', &fragment[window..]).map_or_else(
+        || window + (4 - run_phase_at(fragment, window, start_phase)) % 4,
+        |index| window + index + 1,
+    );
+    if start >= end {
+        return end;
+    }
+    if fragment[start..]
+        .iter()
+        .all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+    {
+        return end;
+    }
+    start
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
@@ -993,6 +1116,7 @@ mod tests {
     fn options(chunk_size: usize, read_ahead: usize) -> FileOptions {
         FileOptions::new(chunk_size)
             .expect("positive")
+            .part_overlap(0)
             .max_boundary_read_ahead(read_ahead)
     }
 
@@ -1021,7 +1145,7 @@ mod tests {
             ),
         ];
         for (input, expected) in cases {
-            let options = FileOptions::new(5).expect("positive");
+            let options = FileOptions::new(5).expect("positive").part_overlap(0);
             let actual = fragments(FileSource::with_options(input, "input", options));
             assert_eq!(actual[0].content().as_bytes(), expected);
         }
@@ -1175,6 +1299,110 @@ mod tests {
     }
 
     #[test]
+    fn the_next_fragment_repeats_the_end_from_a_line_start() {
+        // No line feed in the last 4 bytes: repeat them all.
+        assert_eq!(repeat_start(b"abcdefgh", 4, 0), 4);
+        // After the first line feed in the last 4 bytes.
+        assert_eq!(repeat_start(b"abcd\nfgh", 4, 0), 5);
+        assert_eq!(repeat_start(b"abc\nefgh", 4, 0), 8 - 4);
+        // A fragment that ends with a line longer than the overlap is not
+        // repeated, and neither is a repeat of only whitespace.
+        assert_eq!(repeat_start(b"abcdefg\n", 4, 0), 8);
+        assert_eq!(repeat_start(b"abcdef\n\n", 4, 0), 8);
+        assert_eq!(repeat_start(b"abcd\n \t\r\n", 5, 0), 9);
+        // No overlap, and never the whole fragment.
+        assert_eq!(repeat_start(b"abcdefgh", 0, 0), 8);
+        // Inside a line, the start moves forward to a multiple of 4
+        // characters into its Base64 run, here the run after "k=" and a run
+        // that started 1 character before the fragment.
+        assert_eq!(repeat_start(b"k=ABCDEFGHIJKL", 5, 0), 10);
+        assert_eq!(repeat_start(b"ABCDEFGH", 3, 1), 7);
+        assert_eq!(repeat_start(b"ab", 4, 0), 2);
+    }
+
+    #[test]
+    fn overlapping_fragments_repeat_whole_lines_and_mark_them() {
+        // Lines of 10 bytes, chunk size 40 and no read-ahead: each fragment
+        // ends after its last line feed and the next one repeats its last
+        // line when the overlap is 15 bytes.
+        let input = b"123456789\n".repeat(10);
+        let options = FileOptions::new(40)
+            .unwrap()
+            .max_boundary_read_ahead(0)
+            .part_overlap(15);
+        let actual = fragments(FileSource::with_options(
+            io::Cursor::new(input.clone()),
+            "input",
+            options,
+        ));
+        let seen = actual
+            .iter()
+            .map(|fragment| {
+                (
+                    fragment.content().len(),
+                    fragment.start_line(),
+                    fragment.continued_bytes(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(seen, [(40, 1, 10), (40, 4, 10), (40, 7, 10), (10, 10, 0)]);
+        // Without the repeated bytes, the fragments are the input.
+        let mut joined = Vec::new();
+        for fragment in &actual {
+            let content = fragment.content().as_bytes();
+            joined.extend_from_slice(&content[..content.len() - fragment.continued_bytes()]);
+        }
+        assert_eq!(joined, input);
+    }
+
+    #[test]
+    fn repeated_bytes_are_never_repeated_again() {
+        // Short lines, then a line longer than a fragment: a fragment can end
+        // inside the lines that it repeats. Each byte is still scanned at
+        // most twice.
+        let mut input = Vec::new();
+        for _ in 0..3 {
+            input.extend(b"a\n".repeat(4_095));
+            input.extend(std::iter::repeat_n(b'x', 125_001));
+        }
+        let actual = fragments(FileSource::new(io::Cursor::new(input.clone()), "input"));
+        let scanned: usize = actual.iter().map(|fragment| fragment.content().len()).sum();
+        assert!(
+            scanned <= 2 * input.len(),
+            "{scanned} bytes for {}",
+            input.len()
+        );
+        let mut rebuilt = Vec::new();
+        for fragment in &actual {
+            let content = fragment.content().as_bytes();
+            rebuilt.extend_from_slice(&content[..content.len() - fragment.continued_bytes()]);
+        }
+        assert_eq!(rebuilt, input);
+    }
+
+    #[test]
+    fn a_cut_long_line_is_repeated_from_the_overlap() {
+        let input = vec![b'a'; 3 * 125_000 + 5];
+        let actual = fragments(FileSource::new(io::Cursor::new(input), "input"));
+        let seen = actual
+            .iter()
+            .map(|fragment| (fragment.content().len(), fragment.continued_bytes()))
+            .collect::<Vec<_>>();
+        let overlap = DEFAULT_PART_OVERLAP;
+        let last = 3 * 125_000 + 5 - 3 * (125_000 - overlap);
+        assert_eq!(
+            seen,
+            [
+                (125_000, overlap),
+                (125_000, overlap),
+                (125_000, overlap),
+                (last, 0)
+            ]
+        );
+        assert!(actual.iter().all(|fragment| fragment.start_line() == 1));
+    }
+
+    #[test]
     fn regular_blank_lines_give_full_fragments() {
         // Each paragraph is "abcdef\n\n", 8 bytes. With chunk size 16 every
         // fragment is two paragraphs and ends with their blank line.
@@ -1196,7 +1424,11 @@ mod tests {
     #[test]
     fn a_line_longer_than_a_fragment_is_cut_at_the_limit() {
         let input = vec![b'a'; 3 * 125_000 + 5];
-        let actual = fragments(FileSource::new(io::Cursor::new(input), "input"));
+        let actual = fragments(FileSource::with_options(
+            io::Cursor::new(input),
+            "input",
+            FileOptions::default().part_overlap(0),
+        ));
         assert_eq!(
             actual
                 .iter()
@@ -1214,7 +1446,10 @@ mod tests {
         let mut input = b"a\r\n".to_vec();
         input.extend(std::iter::repeat_n(b'x', MAX_BOUNDARY_READ_AHEAD));
         input.push(b'c');
-        let actual = split(&input, FileOptions::new(3).expect("positive"));
+        let actual = split(
+            &input,
+            FileOptions::new(3).expect("positive").part_overlap(0),
+        );
         assert_eq!(actual, [part(b"a\r\n", 1), part(&input[3..], 2)]);
     }
 
@@ -1452,7 +1687,7 @@ mod tests {
             let mut source = FileSource::from_source_reader(
                 scripted(data, plan, Some(1), &token),
                 "input",
-                FileOptions::new(3).unwrap(),
+                FileOptions::new(3).unwrap().part_overlap(0),
             );
             let (events, result) = visit_recording(&mut source, &token);
             assert_eq!(events, [fragment_bytes(first, 1)]);
@@ -1471,7 +1706,7 @@ mod tests {
             let mut source = FileSource::from_source_reader(
                 scripted_with(b"abcdefgh", plan, Some(0), &token, &delivery),
                 "input",
-                FileOptions::new(chunk_size).unwrap(),
+                FileOptions::new(chunk_size).unwrap().part_overlap(0),
             );
             let (events, result) = visit_recording(&mut source, &token);
             assert_eq!(events, []);
@@ -1487,7 +1722,7 @@ mod tests {
         // The bytes read after it are the next fragment.
         let input = b"ab\ncd \t\r\n \nrest";
         assert_eq!(
-            split(input, FileOptions::new(4).unwrap()),
+            split(input, FileOptions::new(4).unwrap().part_overlap(0)),
             [part(b"ab\ncd \t\r\n \n", 1), part(b"rest", 4)]
         );
     }
@@ -1499,7 +1734,7 @@ mod tests {
         let mut source = FileSource::from_source_reader(
             scripted(b"abcde", plan, None, &token),
             "input",
-            FileOptions::new(3).unwrap(),
+            FileOptions::new(3).unwrap().part_overlap(0),
         );
         let (events, result) = visit_recording(&mut source, &token);
         assert_eq!(
@@ -1650,7 +1885,7 @@ mod tests {
 
     #[test]
     fn one_read_buffer_serves_successive_files_without_stale_bytes() {
-        let options = FileOptions::new(8).unwrap();
+        let options = FileOptions::new(8).unwrap().part_overlap(0);
         let mut buffer = Vec::new();
         let visit = |input: &'static [u8], options: FileOptions, buffer: &mut Vec<u8>| {
             let mut contents = Vec::new();
@@ -1691,7 +1926,7 @@ mod tests {
         );
 
         // Other options replace it.
-        let larger = FileOptions::new(16).unwrap();
+        let larger = FileOptions::new(16).unwrap().part_overlap(0);
         assert_eq!(visit(b"c", larger, &mut buffer), [b"c".to_vec()]);
         assert_eq!(buffer.len(), 16);
     }
@@ -1722,6 +1957,73 @@ mod tests {
                 let (events, result) = visit_recording(&mut source, &token);
                 assert_eq!(events, whole, "read size {read_size}");
                 assert_eq!(result, Ok(SourceControl::Continue));
+            }
+        }
+    }
+
+    #[test]
+    fn overlapping_fragments_rebuild_the_input_for_every_read_size() {
+        // Lines of 0 to 60 bytes, some longer than a fragment, and a blank
+        // line after every eleventh.
+        let mut input = Vec::new();
+        for line in 0..600_usize {
+            let length = if line % 97 == 0 { 700 } else { line * 13 % 61 };
+            input.extend(std::iter::repeat_n(
+                b'a' + u8::try_from(line % 26).unwrap(),
+                length,
+            ));
+            input.push(b'\n');
+            if line % 11 == 10 {
+                input.push(b'\n');
+            }
+        }
+        let token = CancellationToken::new();
+        for (chunk, ahead, overlap) in [
+            (64, 16, 8),
+            (100, 300, 40),
+            (256, 0, 1_000),
+            (1_000, 50, 64),
+        ] {
+            let options = FileOptions::new(chunk)
+                .unwrap()
+                .max_boundary_read_ahead(ahead)
+                .part_overlap(overlap);
+            let mut whole = None;
+            for read_size in [1, 7, 64, 65, 1_000, usize::MAX] {
+                let plan = vec![(read_size, ScriptedStatus::Normal); input.len() + 1];
+                let actual = fragments(FileSource::from_source_reader(
+                    scripted(&input, plan, None, &token),
+                    "input",
+                    options,
+                ));
+                let mut rebuilt = Vec::new();
+                let mut line = 1;
+                for fragment in &actual {
+                    let content = fragment.content().as_bytes();
+                    let continued = fragment.continued_bytes();
+                    assert!(continued <= overlap.min(chunk / 2), "{chunk}/{overlap}");
+                    assert!(continued < content.len());
+                    // A fragment starts on the line that the bytes before it
+                    // end on, whether it repeats a line start or not.
+                    assert_eq!(fragment.start_line(), line, "{chunk}/{overlap}/{read_size}");
+                    let fresh = &content[..content.len() - continued];
+                    line += count_lf(fresh);
+                    rebuilt.extend_from_slice(fresh);
+                }
+                assert_eq!(rebuilt, input, "{chunk}/{overlap}/{read_size}");
+                let seen = actual
+                    .iter()
+                    .map(|fragment| {
+                        (
+                            fragment.content().as_bytes().to_vec(),
+                            fragment.continued_bytes(),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                match &whole {
+                    None => whole = Some(seen),
+                    Some(whole) => assert_eq!(&seen, whole, "read size {read_size}"),
+                }
             }
         }
     }
@@ -1827,6 +2129,7 @@ mod tests {
                 let ahead = random.pick(&[0, 1, 3, 16, 300, 5_000, 25_000]);
                 let options = FileOptions::new(chunk)
                     .expect("positive")
+                    .part_overlap(0)
                     .max_boundary_read_ahead(ahead);
                 Self {
                     data,

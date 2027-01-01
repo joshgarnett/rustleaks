@@ -344,6 +344,8 @@ struct Chunk {
     start: usize,
     end: usize,
     start_line: usize,
+    /// The bytes at the end that the next chunk repeats.
+    continued: usize,
 }
 
 const fn boundary_whitespace(byte: u8) -> bool {
@@ -374,7 +376,10 @@ fn suffix_is_safe(bytes: &[u8]) -> bool {
 /// blank line that the search finds in them, or at the end of the input.
 /// Without a blank line it ends after its last line feed, and the bytes after
 /// that line feed start the next fragment. A fragment without a line feed is
-/// cut at 125,000 bytes. Read sizes do not matter.
+/// cut at 125,000 bytes. Each fragment that more input follows also starts
+/// the next one earlier, to repeat its end: after the first line feed in its
+/// last 8 KiB, or at their start when they hold none, unless that leaves
+/// nothing but whitespace. Read sizes do not matter.
 #[expect(
     clippy::naive_bytecount,
     reason = "bounded fixture oracle outside timers"
@@ -385,12 +390,17 @@ fn expected_chunks(content: &[u8]) -> Vec<Chunk> {
     let mut total_lines = 0_usize;
     while start < content.len() {
         let rest = &content[start..];
+        // Whether the source stopped reading with a full buffer, so that it
+        // has not seen the end of the input and repeats the end of the
+        // fragment even when the input ends there.
+        let mut filled = false;
         let length = if rest.len() <= NOMINAL_BYTES {
             rest.len()
         } else if suffix_is_safe(&rest[..NOMINAL_BYTES]) {
             NOMINAL_BYTES
         } else {
             let window = &rest[..rest.len().min(NOMINAL_BYTES + READ_AHEAD_BYTES)];
+            filled = window.len() == NOMINAL_BYTES + READ_AHEAD_BYTES;
             blank_line_end(window).unwrap_or_else(|| {
                 if window.len() < NOMINAL_BYTES + READ_AHEAD_BYTES {
                     return window.len();
@@ -401,15 +411,46 @@ fn expected_chunks(content: &[u8]) -> Vec<Chunk> {
                     .map_or(window.len(), |line_feed| line_feed + 1)
             })
         };
+        let end = start + length;
+        let next = if end < content.len() || filled {
+            start + repeat_start(&rest[..length])
+        } else {
+            end
+        };
         chunks.push(Chunk {
             start,
-            end: start + length,
+            end,
             start_line: total_lines + 1,
+            continued: end - next,
         });
-        total_lines += rest[..length].iter().filter(|byte| **byte == b'\n').count();
-        start += length;
+        total_lines += content[start..next]
+            .iter()
+            .filter(|byte| **byte == b'\n')
+            .count();
+        start = next;
     }
     chunks
+}
+
+/// Where the chunk after `fragment` starts, relative to it.
+fn repeat_start(fragment: &[u8]) -> usize {
+    let overlap = rustleaks_sources::DEFAULT_PART_OVERLAP.min(NOMINAL_BYTES / 2);
+    let end = fragment.len();
+    let window = end - overlap.min(end.saturating_sub(1));
+    if window >= end {
+        return end;
+    }
+    let start = fragment[window..]
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .map_or(window, |index| window + index + 1);
+    if fragment[start..]
+        .iter()
+        .all(|byte| boundary_whitespace(*byte) || *byte == b'\n')
+    {
+        return end;
+    }
+    start
 }
 
 /// The length through the first blank line of the read-ahead: a line feed
@@ -441,7 +482,9 @@ fn blank_line_end(window: &[u8]) -> Option<usize> {
     reason = "bounded fixture oracle outside timers"
 )]
 fn locate(content: &[u8], chunks: &[Chunk], offset: usize) -> (usize, usize) {
-    let index = chunks.partition_point(|chunk| chunk.end <= offset);
+    // The chunk that reports a match is the first whose own bytes, before
+    // the ones that the next chunk repeats, hold its start.
+    let index = chunks.partition_point(|chunk| chunk.end - chunk.continued <= offset);
     let chunk = &chunks[index];
     let within = &content[chunk.start..offset];
     let line = chunk.start_line + within.iter().filter(|byte| **byte == b'\n').count();
@@ -459,7 +502,8 @@ fn file_fragments(path: &str, content: &[u8], fragments: &mut Vec<Fragment>) {
     for chunk in expected_chunks(content) {
         let mut builder = Fragment::builder(content[chunk.start..chunk.end].to_vec())
             .file_path(path.to_owned())
-            .start_line(chunk.start_line);
+            .start_line(chunk.start_line)
+            .continued_bytes(chunk.continued);
         if cfg!(windows) {
             builder = builder.windows_file_path(path.replace('/', "\\"));
         }
@@ -527,7 +571,7 @@ fn finish_directory_fixture(
     write_tree(&input, &files)?;
     let bytes = fragments
         .iter()
-        .map(|fragment| fragment.content().len() as u64)
+        .map(|fragment| (fragment.content().len() - fragment.continued_bytes()) as u64)
         .sum();
     findings.sort();
     let path_config = if matches!(config, CompiledConfigKind::Default { prune_paths: true }) {
@@ -639,14 +683,16 @@ fn line_chunking_fixture(blank_lines: bool) -> Result<DirectoryFixture> {
 }
 
 /// One line of filler bytes, so every fragment reads ahead to its limit of
-/// 125,000 bytes, is cut there and keeps start line 1.
+/// 125,000 bytes, is cut there and keeps start line 1. Each fragment after
+/// the first repeats the last 8 KiB of the one before it.
 fn single_line_fixture() -> Result<DirectoryFixture> {
     let size = 64 * MIB / SCALE;
     let mut content = vec![b'x'; size];
     let chunks = expected_chunks(&content);
-    assert_eq!(
-        chunks.len(),
-        size.div_ceil(125_000),
+    assert!(
+        chunks[..chunks.len() - 1]
+            .iter()
+            .all(|chunk| chunk.end - chunk.start == 125_000),
         "single-line fragments must be 125,000 bytes"
     );
     let path = "input/single.txt";
@@ -654,8 +700,19 @@ fn single_line_fixture() -> Result<DirectoryFixture> {
     let step = (chunks.len() / 16).max(1);
     for (index, chunk) in chunks.iter().enumerate() {
         if index % step == 0 && index != 0 {
-            // Straddle the cut before this fragment: neither side holds 16 bytes.
-            content[chunk.start - 8..chunk.start + 8].copy_from_slice(TOKEN);
+            // Straddle the cut that ends the fragment before this one. This
+            // fragment repeats the 8 KiB before the cut, so it finds the
+            // value, counting columns from its own start.
+            let offset = chunks[index - 1].end - 8;
+            content[offset..offset + TOKEN.len()].copy_from_slice(TOKEN);
+            findings.push(key(
+                TOKEN_RULE,
+                path,
+                "",
+                1,
+                offset - chunk.start + 1,
+                TOKEN,
+            ));
         } else if index % step == step / 2 {
             let offset = chunk.start + (chunk.end - chunk.start) / 2 - 8;
             content[offset..offset + TOKEN.len()].copy_from_slice(TOKEN);
@@ -1382,7 +1439,7 @@ pub(super) fn import_plan(plan: &GitPlan) -> Result<GitFixture> {
     findings.sort();
     let bytes = fragments
         .iter()
-        .map(|fragment| fragment.content().len() as u64)
+        .map(|fragment| (fragment.content().len() - fragment.continued_bytes()) as u64)
         .sum();
     Ok(GitFixture {
         input_fingerprint: fingerprint(&stream),
@@ -1813,8 +1870,9 @@ mod tests {
             .iter()
             .map(|fragment| {
                 let start = offset;
-                offset += fragment.content().len();
-                (start, offset, fragment.start_line())
+                let end = start + fragment.content().len();
+                offset = end - fragment.continued_bytes();
+                (start, end, fragment.start_line())
             })
             .collect()
     }
@@ -1824,6 +1882,16 @@ mod tests {
             .into_iter()
             .map(|chunk| (chunk.start, chunk.end, chunk.start_line))
             .collect()
+    }
+
+    #[test]
+    fn the_model_marks_the_bytes_that_the_next_chunk_repeats() {
+        let content = vec![b'x'; 300_000];
+        let continued = expected_chunks(&content)
+            .iter()
+            .map(|chunk| chunk.continued)
+            .collect::<Vec<_>>();
+        assert_eq!(continued, [8_192, 8_192, 0]);
     }
 
     #[test]
@@ -1878,24 +1946,29 @@ mod tests {
                 .map(|chunk| (chunk.end - chunk.start, chunk.start_line))
                 .collect::<Vec<_>>()
         };
-        // One line is cut every 125,000 bytes.
+        // One line is cut every 125,000 bytes, and each later fragment starts
+        // 8,192 bytes before the cut: at 116,808, 233,616 and 350,424.
         assert_eq!(
             sizes(&vec![b'x'; 400_000]),
-            [(125_000, 1), (125_000, 1), (125_000, 1), (25_000, 1)]
+            [(125_000, 1), (125_000, 1), (125_000, 1), (49_576, 1)]
         );
         // Lines of 30,000 bytes: four whole lines fit in 125,000 bytes, and
-        // the 5,000 bytes read after them start the next fragment.
+        // the 5,000 bytes read after them start the next fragment. A last line
+        // longer than 8 KiB is not repeated.
         let mut lines = Vec::new();
         for _ in 0..10 {
             lines.extend(std::iter::repeat_n(b'x', 29_999));
             lines.push(b'\n');
         }
         assert_eq!(sizes(&lines), [(120_000, 1), (120_000, 5), (60_000, 9)]);
-        // A blank line that ends at byte 100,010 ends the first fragment.
+        // A blank line that ends at byte 100,010 ends the first fragment,
+        // which repeats nothing, since only a line feed follows the first
+        // line feed in its last 8 KiB. The second is cut at 225,010, and the
+        // third starts 8,192 bytes before that.
         let mut blank = vec![b'x'; 300_000];
         blank[100_008] = b'\n';
         blank[100_009] = b'\n';
-        assert_eq!(sizes(&blank), [(100_010, 1), (125_000, 3), (74_990, 3)]);
+        assert_eq!(sizes(&blank), [(100_010, 1), (125_000, 3), (83_182, 3)]);
     }
 
     #[test]

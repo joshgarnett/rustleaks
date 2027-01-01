@@ -93,6 +93,55 @@ impl RarStart {
     pub(crate) const fn has_signature(&self) -> bool {
         self.signature.is_some()
     }
+
+    /// The bytes before the signature, such as a self-extracting program.
+    pub(crate) fn prefix(&self) -> &[u8] {
+        &self.bytes[..self.signature.unwrap_or(0)]
+    }
+}
+
+/// How [`extract`] ended.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum RarEnd {
+    /// `visit` returned false.
+    Stopped,
+    /// The input ended before an end-of-archive block.
+    Eof,
+    /// The end-of-archive block ends `offset` bytes into the input, after
+    /// `line_feeds` line feeds. `start` holds the first bytes after it when
+    /// `offset` is within [`RarStart::bytes`]; otherwise `pending` holds the
+    /// byte that was read after it, if any, and the input is at the byte
+    /// after that.
+    Block {
+        offset: usize,
+        line_feeds: usize,
+        pending: Option<u8>,
+    },
+}
+
+/// How a block loop of one RAR version ended.
+enum Blocks {
+    Stopped,
+    Eof,
+    End,
+}
+
+/// Counts the bytes and line feeds read through it.
+struct Counted<'a> {
+    inner: &'a mut dyn Read,
+    bytes: usize,
+    line_feeds: usize,
+}
+
+impl Read for Counted<'_> {
+    fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(output)?;
+        self.bytes = self.bytes.saturating_add(read);
+        self.line_feeds = self
+            .line_feeds
+            .saturating_add(memchr::memchr_iter(b'\n', &output[..read]).count());
+        Ok(read)
+    }
 }
 
 /// Reads the start of a RAR input and finds its signature.
@@ -123,7 +172,7 @@ pub(crate) fn extract(
     total_limit: usize,
     cancellation: &dyn Cancellation,
     visit: &mut dyn FnMut(RarEntry) -> bool,
-) -> Result<(), RarFailure> {
+) -> Result<RarEnd, RarFailure> {
     if cancellation.is_cancelled() {
         return Err(RarFailure::Cancelled);
     }
@@ -134,32 +183,58 @@ pub(crate) fn extract(
         .checked_add(SIGNATURE.len())
         .ok_or(RarFailure::Limit("RAR signature offset overflow"))?;
     let mut stream = (&start.bytes[version_offset..]).chain(input);
+    let mut counted = Counted {
+        inner: &mut stream,
+        bytes: 0,
+        line_feeds: 0,
+    };
     let mut input = RarInput {
-        reader: &mut stream,
+        reader: &mut counted,
         peeked: None,
     };
     let mut version = [0_u8; 1];
-    if input.read(&mut version)? == 1 && version[0] == 0 {
-        return extract_v15(
+    let end = if input.read(&mut version)? == 1 && version[0] == 0 {
+        extract_v15(
             &mut input,
             entry_limit,
             member_limit,
             total_limit,
             cancellation,
             visit,
-        );
-    }
-    if version[0] == 1 && input.read(&mut version)? == 1 && version[0] == 0 {
-        return extract_v5(
+        )?
+    } else if version[0] == 1 && input.read(&mut version)? == 1 && version[0] == 0 {
+        extract_v5(
             &mut input,
             entry_limit,
             member_limit,
             total_limit,
             cancellation,
             visit,
-        );
+        )?
+    } else {
+        return Err(unsupported("unsupported RAR container version"));
+    };
+    match end {
+        Blocks::Stopped => return Ok(RarEnd::Stopped),
+        Blocks::Eof => return Ok(RarEnd::Eof),
+        Blocks::End => {}
     }
-    Err(unsupported("unsupported RAR container version"))
+    // The stream read up to the end of the end-of-archive block, and one
+    // byte more if it was peeked.
+    let pending = input.peeked;
+    let consumed = counted.bytes - usize::from(pending.is_some());
+    let line_feeds = memchr::memchr_iter(b'\n', &start.bytes[..version_offset]).count()
+        + counted.line_feeds
+        - usize::from(pending == Some(b'\n'));
+    Ok(RarEnd::Block {
+        offset: version_offset + consumed,
+        line_feeds,
+        pending: if version_offset + consumed < start.bytes.len() {
+            None
+        } else {
+            pending
+        },
+    })
 }
 
 fn read_full(reader: &mut dyn Read, output: &mut [u8]) -> Result<usize, RarFailure> {
@@ -249,7 +324,7 @@ fn extract_v15(
     total_limit: usize,
     cancellation: &dyn Cancellation,
     visit: &mut dyn FnMut(RarEntry) -> bool,
-) -> Result<(), RarFailure> {
+) -> Result<Blocks, RarFailure> {
     let archive = read_v15_header(input)?;
     if archive.kind != V15_BLOCK_ARCHIVE {
         return Err(corrupt("RAR archive header is missing"));
@@ -293,14 +368,14 @@ fn extract_v15(
                     return Err(RarFailure::Limit("RAR cumulative limit exceeded"));
                 }
                 if !visit(parsed) {
-                    return Ok(());
+                    return Ok(Blocks::Stopped);
                 }
             }
-            V15_BLOCK_END => break,
+            V15_BLOCK_END => return Ok(Blocks::End),
             _ => input.skip(header.data_size, "truncated RAR packed data", cancellation)?,
         }
     }
-    Ok(())
+    Ok(Blocks::Eof)
 }
 
 struct V15Header {
@@ -495,7 +570,7 @@ fn extract_v5(
     total_limit: usize,
     cancellation: &dyn Cancellation,
     visit: &mut dyn FnMut(RarEntry) -> bool,
-) -> Result<(), RarFailure> {
+) -> Result<Blocks, RarFailure> {
     let archive = read_v5_header(input, member_limit)?;
     if archive.kind == V5_BLOCK_ENCRYPT {
         return Err(unsupported("encrypted RAR headers are unsupported"));
@@ -544,17 +619,17 @@ fn extract_v5(
                     return Err(RarFailure::Limit("RAR cumulative limit exceeded"));
                 }
                 if !visit(parsed) {
-                    return Ok(());
+                    return Ok(Blocks::Stopped);
                 }
             }
             V5_BLOCK_ENCRYPT => {
                 return Err(unsupported("encrypted RAR headers are unsupported"));
             }
-            V5_BLOCK_END => break,
+            V5_BLOCK_END => return Ok(Blocks::End),
             _ => input.skip(header.data_size, "truncated RAR5 packed data", cancellation)?,
         }
     }
-    Ok(())
+    Ok(Blocks::Eof)
 }
 
 struct V5Header {

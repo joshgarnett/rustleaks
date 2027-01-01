@@ -130,11 +130,13 @@ diff hunk, or one part of a file or of standard input. Rustleaks reads Git
 history with `git log -p -U0`, so a hunk is one block of changed lines. Files
 and standard input are read in parts of about 100,000 bytes (see
 [Resource limits](resource-limits.md)), so a smaller input is one piece.
-Most parts start at the start of a line. A part starts inside a line in two
-cases. One is after the cut of a line that is longer than 125,000 bytes. The
-other is after spaces, tabs or carriage returns that follow a blank line at
-the end of the part before it. Columns on that line then count from the
-start of the part. See [Parts of a file](resource-limits.md#parts-of-a-file).
+Most parts start at the start of a line, and each part after the first
+repeats the last lines of the part before it. A part starts inside a line in
+two cases. One is after the cut of a line that is longer than 125,000 bytes.
+The other is after spaces, tabs or carriage returns that follow a blank line
+at the end of the part before it, when the part repeats nothing. Columns on
+that line then count from the start of the part. See [Parts of a
+file](resource-limits.md#parts-of-a-file).
 The `rustleaks-core` library
 scans each `Fragment` as one piece, and the Go, Python and Node.js packages
 scan the input of each scan call as one piece.

@@ -3196,3 +3196,142 @@ fn the_scalar_entropy_goes_above_7_only_with_non_ascii_runes() {
     let entropy = shannon_entropy(&mixed);
     assert!(entropy > 7.22 && entropy < 7.23, "{entropy}");
 }
+
+#[test]
+fn findings_that_start_in_the_continued_bytes_are_left_to_the_next_fragment() {
+    let detector = engine(
+        "[[rules]]\nid = 'token'\nregex = '''TOKEN_[A-Z]{4}'''\n\
+         [[rules]]\nid = 'decoded'\nregex = '''DECODED_[A-Z]{4}'''\n",
+    );
+    // Byte offsets: the first token at 0, the second at 20 and the third
+    // at 40. The content is 51 bytes long.
+    let content = b"TOKEN_AAAA.........\nTOKEN_BBBB..........TOKEN_CCCC\n".to_vec();
+    assert_eq!(content.len(), 51);
+    let secrets = |continued: usize| {
+        let fragment = Fragment::builder(content.clone())
+            .continued_bytes(continued)
+            .build();
+        detector
+            .scan_fragment(&fragment, &ScanOptions::default())
+            .into_findings()
+            .iter()
+            .map(|finding| finding.secret().as_bytes().to_vec())
+            .collect::<Vec<_>>()
+    };
+    let all = [
+        b"TOKEN_AAAA".to_vec(),
+        b"TOKEN_BBBB".to_vec(),
+        b"TOKEN_CCCC".to_vec(),
+    ];
+    assert_eq!(secrets(0), all);
+    // The last 11 bytes hold the third token: it is left out.
+    assert_eq!(secrets(11), all[..2]);
+    // A finding that starts before the continued bytes and ends in them is
+    // kept: the next fragment does not see its start.
+    assert_eq!(secrets(5), all);
+    // The second token starts at byte 20, the first byte of the last 31.
+    assert_eq!(secrets(30), all[..2]);
+    assert_eq!(secrets(31), all[..1]);
+    // More than the content leaves every finding to the next fragment.
+    assert!(secrets(1_000).is_empty());
+
+    // A decoded finding counts from the start of its encoded text.
+    let encoded = base64::engine::general_purpose::STANDARD.encode(b"DECODED_ABCD");
+    let content = format!("value = {encoded}\n").into_bytes();
+    let decoded = |continued: usize| {
+        let fragment = Fragment::builder(content.clone())
+            .continued_bytes(continued)
+            .build();
+        detector
+            .scan_fragment(
+                &fragment,
+                &ScanOptions::builder().max_decode_depth(1).build(),
+            )
+            .into_findings()
+            .len()
+    };
+    // The encoded text starts at byte 8, so 8 bytes stay before the
+    // continued ones when they are the last `content.len() - 8`.
+    let covering = content.len() - "value = ".len();
+    assert_eq!(decoded(0), 1);
+    assert_eq!(decoded(covering - 1), 1);
+    assert_eq!(decoded(covering), 0);
+
+    // One encoded text that holds two values and reaches into the continued
+    // bytes: each value is placed by its share of the encoded text, so only
+    // the second one is left to the next fragment.
+    let text = format!("DECODED_AAAA {} DECODED_BBBB", ".".repeat(60));
+    assert_eq!(text.len(), 86);
+    let encoded = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
+    assert_eq!(encoded.len(), 116);
+    let content = format!("value = {encoded}\n").into_bytes();
+    assert_eq!(content.len(), 125);
+    let secrets = |continued: usize| {
+        let fragment = Fragment::builder(content.clone())
+            .continued_bytes(continued)
+            .build();
+        detector
+            .scan_fragment(
+                &fragment,
+                &ScanOptions::builder().max_decode_depth(1).build(),
+            )
+            .into_findings()
+            .iter()
+            .map(|finding| finding.secret().as_bytes().to_vec())
+            .collect::<Vec<_>>()
+    };
+    let both = [b"DECODED_AAAA".to_vec(), b"DECODED_BBBB".to_vec()];
+    assert_eq!(secrets(0), both);
+    // The second value is 74 of the 86 decoded bytes in: about byte
+    // 8 + 74 * 116 / 86 = 107 of the input.
+    assert_eq!(secrets(125 - 110), both);
+    assert_eq!(secrets(125 - 100), both[..1]);
+    assert!(secrets(125 - 8).is_empty());
+}
+
+#[test]
+fn a_composite_finding_across_the_continued_bytes_is_reported_once() {
+    let detector = engine(
+        "[[rules]]\nid = 'user-token'\nregex = '''usertok=([a-z0-9]{12})'''\nkeywords = ['usertok']\n\
+         [[rules.required]]\nid = 'nearby-pw'\nwithinLines = 3\n\
+         [[rules]]\nid = 'nearby-pw'\nregex = '''pwval=([A-Za-z0-9]{16})'''\nkeywords = ['pwval']\n",
+    );
+    let primary = "usertok=ab12cd34ef56\n";
+    let required = "pwval=Q7m2Z9v4L1c8R5s0\n";
+    let rules = |content: &str, continued: usize| {
+        let fragment = Fragment::builder(content.as_bytes().to_vec())
+            .continued_bytes(continued)
+            .build();
+        let mut rules = detector
+            .scan_fragment(&fragment, &ScanOptions::default())
+            .into_findings()
+            .iter()
+            .map(|finding| String::from_utf8_lossy(finding.rule_id().as_bytes()).into_owned())
+            .collect::<Vec<_>>();
+        rules.sort();
+        rules
+    };
+    let both = ["nearby-pw".to_owned(), "user-token".to_owned()];
+    // The primary match before the continued bytes and its required match
+    // in them: this fragment reports the composite finding, and the
+    // required rule's own finding is left to the next fragment.
+    let content = format!("{primary}{required}");
+    assert_eq!(rules(&content, 0), both);
+    assert_eq!(rules(&content, required.len()), ["user-token"]);
+    // The primary match in the continued bytes and its required match
+    // before them: the next fragment cannot see the required match, so this
+    // one reports the composite finding.
+    let content = format!("{required}{primary}");
+    assert_eq!(rules(&content, primary.len()), both);
+    // Both in the continued bytes: the next fragment reports them.
+    assert!(rules(&content, content.len()).is_empty());
+    // On one long line whose repeat starts inside it, a composite finding
+    // well before the repeat stays with this fragment.
+    let line = format!(
+        "{} {} {}\n",
+        primary.trim_end(),
+        required.trim_end(),
+        "x".repeat(200)
+    );
+    assert_eq!(rules(&line, 100), both);
+}

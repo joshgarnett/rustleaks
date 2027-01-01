@@ -448,6 +448,7 @@ pub fn rustleaks_core::model::Fragment::builder(impl core::convert::Into<rustlea
 pub const fn rustleaks_core::model::Fragment::commit(&self) -> &rustleaks_core::model::ByteText
 pub const fn rustleaks_core::model::Fragment::commit_metadata(&self) -> core::option::Option<&rustleaks_core::model::CommitMetadata>
 pub const fn rustleaks_core::model::Fragment::content(&self) -> &rustleaks_core::model::ByteText
+pub const fn rustleaks_core::model::Fragment::continued_bytes(&self) -> usize
 pub const fn rustleaks_core::model::Fragment::file_path(&self) -> &rustleaks_core::model::ByteText
 pub const fn rustleaks_core::model::Fragment::inherited_from_finding(&self) -> bool
 pub fn rustleaks_core::model::Fragment::new(impl core::convert::Into<rustleaks_core::model::ByteText>) -> Self
@@ -466,6 +467,7 @@ impl rustleaks_core::model::FragmentBuilder
 pub fn rustleaks_core::model::FragmentBuilder::build(self) -> rustleaks_core::model::Fragment
 pub fn rustleaks_core::model::FragmentBuilder::commit(self, impl core::convert::Into<rustleaks_core::model::ByteText>) -> Self
 pub fn rustleaks_core::model::FragmentBuilder::commit_metadata(self, rustleaks_core::model::CommitMetadata) -> Self
+pub const fn rustleaks_core::model::FragmentBuilder::continued_bytes(self, usize) -> Self
 pub fn rustleaks_core::model::FragmentBuilder::file_path(self, impl core::convert::Into<rustleaks_core::model::ByteText>) -> Self
 pub const fn rustleaks_core::model::FragmentBuilder::inherited_from_finding(self, bool) -> Self
 pub const fn rustleaks_core::model::FragmentBuilder::start_line(self, usize) -> Self
