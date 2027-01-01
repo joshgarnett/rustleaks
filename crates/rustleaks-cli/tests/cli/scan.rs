@@ -203,6 +203,139 @@ fn every_line_token_of_a_large_input_is_found_by_dir_and_by_stdin_in_small_write
     }
 }
 
+/// Standard Base64 with padding, written out so that the test does not
+/// depend on the decoder's crate.
+fn standard_base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut output = String::new();
+    for chunk in bytes.chunks(3) {
+        let value = chunk
+            .iter()
+            .enumerate()
+            .fold(0_u32, |value, (index, byte)| {
+                value | u32::from(*byte) << (16 - 8 * index)
+            });
+        for index in 0..4 {
+            if index <= chunk.len() {
+                output.push(char::from(
+                    ALPHABET[(value >> (18 - 6 * index) & 63) as usize],
+                ));
+            } else {
+                output.push('=');
+            }
+        }
+    }
+    output
+}
+
+/// A private key block, with the marker built at run time. Each body line
+/// starts with `index`, so no two blocks are the same.
+fn private_key_block(index: usize) -> String {
+    let marker = "-".repeat(5);
+    let body: String = (0..26)
+        .map(|line| format!("{index:08}{line:04}{}\n", "AbCd".repeat(13)))
+        .collect();
+    format!("{marker}BEGIN RSA PRIVATE KEY{marker}\n{body}{marker}END RSA PRIVATE KEY{marker}\n")
+}
+
+/// Secrets across the end of a file part are found once, with the line of a
+/// scan of the whole file: a key block that a part ends inside, a token on a
+/// line that is cut, and every block of a file whose part ends are all
+/// inside blocks.
+#[test]
+fn secrets_across_a_file_part_end_are_found_once() {
+    let fixture = Fixture::new();
+    let filler = format!("{}\n", "x".repeat(99));
+    let keys = format!(
+        "{}{}{}",
+        filler.repeat(1_238),
+        private_key_block(0),
+        filler.repeat(200)
+    );
+    // Byte 125,000 is inside the block.
+    assert!(keys.find("BEGIN").unwrap() < 125_000 && keys.find("END").unwrap() > 125_000);
+    fixture.write("keys/keys.txt", &keys);
+    let token = ["gh", "p_", "q7m2z9v4l1c8r5s0n6b3", "x3k9d2f7h1j5w8y4"].concat();
+    let line = format!("{}{token}{}\n", " ".repeat(124_980), " ".repeat(5_000));
+    fixture.write("line/line.txt", &line);
+    let blocks = 3_000;
+    let many: String = (0..blocks).map(private_key_block).collect();
+    fixture.write("many/many.txt", &many);
+
+    let scan = |folder: &str| {
+        let result = command(&fixture.0)
+            .args([
+                "dir",
+                folder,
+                "--no-banner",
+                "--report-path",
+                "-",
+                "--report-format",
+                "json",
+                "--log-level",
+                "fatal",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(1), "{folder}");
+        report_rows(&result)
+            .into_iter()
+            .map(|(rule, _, line, _, _)| (rule, line))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(scan("keys"), [("private-key".to_owned(), 1_239)]);
+    assert_eq!(scan("line"), [("github-pat".to_owned(), 1)]);
+    let block_lines = i128::try_from(private_key_block(0).matches('\n').count()).unwrap();
+    let mut expected = (0..blocks)
+        .map(|index| {
+            (
+                "private-key".to_owned(),
+                1 + block_lines * i128::try_from(index).unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut found = scan("many");
+    found.sort_by_key(|(_, line)| *line);
+    expected.sort_by_key(|(_, line)| *line);
+    assert_eq!(found, expected);
+
+    // One encoded line of 280,000 bytes holds 5,000 connection strings. The
+    // parts that repeat the end of a cut report each value once.
+    let uris: String = (0..5_000)
+        .map(|index| {
+            format!(
+                "mysql://user:{index:06}Wz{}@db.invalid/test ",
+                "Qx7".repeat(6)
+            )
+        })
+        .collect();
+    fixture.write(
+        "encoded/line.txt",
+        format!("{}\n", standard_base64(uris.as_bytes())),
+    );
+    let result = command(&fixture.0)
+        .args([
+            "dir",
+            "encoded",
+            "--no-banner",
+            "--report-path",
+            "-",
+            "--report-format",
+            "json",
+            "--log-level",
+            "fatal",
+        ])
+        .output()
+        .unwrap();
+    let rows = report_rows(&result);
+    let secrets = rows
+        .iter()
+        .map(|(_, _, _, secret, _)| secret.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert!(rows.len() > 4_900, "{}", rows.len());
+    assert_eq!(secrets.len(), rows.len());
+}
+
 #[test]
 fn extended_base64_mode_is_opt_in_and_respects_decode_depth() {
     let fixture = Fixture::new();

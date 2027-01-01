@@ -93,9 +93,11 @@ pub fn exercise_with(
     };
     let chunk_size = control.chunk_bytes;
     let read_ahead = control.read_ahead_bytes;
+    // The frames pin the end rule; the file tests cover the repeated bytes.
     let options = FileOptions::new(chunk_size)
         .expect("the derived chunk size is positive")
-        .max_boundary_read_ahead(read_ahead);
+        .max_boundary_read_ahead(read_ahead)
+        .part_overlap(0);
     let mut source = FileSource::from_source_reader(Box::new(reader), "fuzz/input", options);
     let cancellation = CancellationToken::new();
     if control.cancel_before {
@@ -109,7 +111,8 @@ pub fn exercise_with(
         observe(&event);
         if let SourceEvent::Fragment { fragment, issue } = &event {
             assert!(fragment.content().len() <= chunk_size.saturating_add(read_ahead));
-            emitted_bytes += fragment.content().len();
+            // The bytes that the next fragment repeats count once.
+            emitted_bytes += fragment.content().len() - fragment.continued_bytes();
             black_box(issue);
         }
         if control.cancel_in_callback {

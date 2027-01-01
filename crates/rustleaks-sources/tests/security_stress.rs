@@ -86,7 +86,9 @@ fn large_archive_frame_reaches_tail() {
     let mut issues = 0;
     let deep = archive_harness::exercise_with_profile(&input, Profile::Deep, |event| match event {
         SourceEvent::Fragment { fragment, issue } => {
-            output.extend_from_slice(fragment.content().as_bytes());
+            // The bytes that the next fragment repeats count once.
+            let fresh = fragment.content().as_bytes();
+            output.extend_from_slice(&fresh[..fresh.len() - fragment.continued_bytes()]);
             issues += usize::from(issue.is_some());
         }
         SourceEvent::Issue(_) => issues += 1,

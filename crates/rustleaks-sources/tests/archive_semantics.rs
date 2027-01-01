@@ -33,10 +33,15 @@ impl Events {
                 if let Some((last, bytes)) = self.members.last_mut()
                     && *last == path
                 {
-                    bytes.extend_from_slice(fragment.content().as_bytes());
+                    // The bytes that the next fragment repeats count once.
+                    let fresh = fragment.content().as_bytes();
+                    bytes.extend_from_slice(&fresh[..fresh.len() - fragment.continued_bytes()]);
                 } else {
-                    self.members
-                        .push((path, fragment.content().as_bytes().to_vec()));
+                    let fresh = fragment.content().as_bytes();
+                    self.members.push((
+                        path,
+                        fresh[..fresh.len() - fragment.continued_bytes()].to_vec(),
+                    ));
                 }
             }
             SourceEvent::Issue(issue) => self.issues.push((issue.stage(), issue.kind())),

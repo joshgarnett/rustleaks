@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+- When Rustleaks opens a RAR file, it now also scans the data before the
+  RAR signature, such as a self-extracting program or script, as a ZIP
+  prefix is scanned: under the RAR's own path, from line 1, with ordinary
+  file limits and the binary check. Before, a secret there was found with
+  `--max-archive-depth 0` and lost at a higher depth. (#284)
+- When Rustleaks opens a ZIP or RAR file, it now also scans the data after
+  the end of the archive, such as appended text, and for ZIP the archive
+  comment, under the archive's own path and after the members. Line
+  numbers count from the start of the file; columns on the first of those
+  lines count from the end of the archive. Expect new findings in such
+  files. (#285)
+- Without `--complete-profile`, each part of a large file or of standard
+  input now repeats up to the last 8 KiB of the part before it, and a
+  finding there is reported once. So a secret of several lines, such as a
+  private key, is no longer missed when a part ends inside it, and neither
+  is a secret across the cut of a line longer than 125,000 bytes, when the
+  secret is at most 8 KiB long. Some findings near the start of a part get
+  other columns, those of a scan of the whole file. In the library,
+  `Fragment::continued_bytes` says how many bytes at the end of a fragment
+  the next one repeats, and `FileOptions::part_overlap` sets the repeat, 0
+  to turn it off. (#252)
+
 ## [0.4.0] - 2026-12-09
 
 0.4.0 checks configurations more strictly and reports more secrets with the

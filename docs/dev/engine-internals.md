@@ -826,9 +826,9 @@ chunk size of 100,000 bytes (`DEFAULT_CHUNK_SIZE`) and a read-ahead of 25,000
 bytes (`MAX_BOUNDARY_READ_AHEAD`). Where a fragment ends depends only on the
 bytes of the input:
 
-1. A fragment starts where the fragment before it ended and takes the chunk
-   size. It ends there when the input ends within these bytes, or when they
-   end with a blank line.
+1. A fragment starts where the fragment before it ended, or earlier to
+   repeat its end (see below), and takes the chunk size. It ends there when
+   the input ends within these bytes, or when they end with a blank line.
 2. Otherwise it takes up to the read-ahead more bytes. It ends after the
    first blank line that the search finds, or at the end of the input.
 3. A fragment that holds the chunk size plus the read-ahead without such a
@@ -861,6 +861,22 @@ line feed keeps the carriage return before it. The cut of a line that is
 longer than a fragment can fall between a carriage return and its line
 feed.
 
+Each fragment after the first repeats the end of the one before it
+(`FileOptions::part_overlap`, default `DEFAULT_PART_OVERLAP`, 8,192 bytes,
+at most half the chunk size). `repeat_start` starts the repeat after the
+first line feed in the last 8,192 bytes, or at their start when they hold
+none. A fragment that ends with a line longer than that repeats nothing,
+and neither does the last fragment of an input. The earlier fragment
+records the repeated length in `Fragment::continued_bytes`, and the engine
+drops a candidate whose start in the original bytes is in that tail
+(`adjusted_start`). A decoded finding maps to its whole encoded text, which
+can start before the tail and end in it, so its start is estimated in
+proportion to its place in the decoded text (`estimated_original_start`). So the later fragment, which sees what follows, reports it, and no
+finding is reported twice. The cut point is the start of the repeat, so a
+secret is lost only when it is longer than the repeat and a fragment ends
+inside it. The repeated bytes count toward the chunk size of the later
+fragment, so the buffer and the longest fragment do not grow.
+
 How the source reads:
 
 - It calls the reader again after a short read, until the fragment has the
@@ -869,13 +885,14 @@ How the source reads:
 - One buffer holds the fragment that is being read. Bytes that were read
   after the end of a fragment move to the front of the buffer and count
   toward the chunk size of the next fragment. So no fragment is longer than
-  the chunk size plus the read-ahead, no byte is in two fragments and none
-  is dropped. A stopped visit keeps these bytes for the next visit.
+  the chunk size plus the read-ahead, and no byte is dropped. Only the
+  repeated bytes are in two fragments. A stopped visit keeps these bytes
+  for the next visit.
 - The buffer has the chunk size. It grows once, to the chunk size plus the
   read-ahead, when a fragment first reads ahead. A directory walk keeps one
   buffer for each reader thread.
-- The start line of a fragment is 1 plus the line feeds of the fragments
-  before it.
+- The start line of a fragment is 1 plus the line feeds before its first
+  byte.
 - Only the first fragment of an input is checked for a binary format: its
   first bytes, up to the chunk size. A match skips the input. Later
   fragments are scanned whatever they start with.
@@ -893,9 +910,8 @@ ends the input:
   They are emitted, with the `Read` issue when a read error ended the input.
 - `SourceRunner` does not scan a fragment that comes with an issue.
 
-A cut can still hide a match that takes several lines, when a fragment ends
-at one of its line feeds, and a match on a line that is longer than a
-fragment. A complete target has no cuts.
+A cut can still hide a match that is longer than the repeat. A complete
+target has no cuts.
 
 `tests/chunk_boundaries.rs` checks the fragments and the findings near their
 ends. The unit tests in `src/file.rs` compare scripted readers with a model
@@ -1002,6 +1018,16 @@ file before it is scanned. The CLI uses this for `--complete-profile`.
   traversal continues with its normal issues. A discovery error is reported
   after the members unless traversal already reported the same issue, even
   if a later read succeeds.
+- A RAR prefix, `RarStart::prefix`, is scanned before the members in the
+  same way. After the members, the bytes from the ZIP comment
+  (`rawzip`'s comment offset) or from the end of the RAR end-of-archive
+  block (`rar::RarEnd::Block`) to the end of the input are scanned under
+  the archive's own path, through `outside_members`. Their fragments start
+  at the line after the line feeds before them: a ZIP rereads the input up
+  to the comment to count them, only when a comment or trailing data
+  exists, and RAR extraction counts them as it reads. rawzip finds the ZIP
+  end record only within about 64 KiB of the end, so a ZIP with more
+  trailing data than that does not open and is a plain file.
 - With a depth limit above 0, a ZIP or RAR name whose first 512 bytes do
   not start with its signature is searched for one (`Reading::Search`). A
   RAR input shorter than that with no signature is a plain file. So a RAR

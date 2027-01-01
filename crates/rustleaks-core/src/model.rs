@@ -589,6 +589,7 @@ pub struct Fragment {
     windows_file_path: ByteText,
     commit: ByteText,
     start_line: usize,
+    continued_bytes: usize,
     commit_metadata: Option<CommitMetadata>,
     inherited_from_finding: bool,
 }
@@ -602,6 +603,7 @@ impl Default for Fragment {
             windows_file_path: ByteText::default(),
             commit: ByteText::default(),
             start_line: 1,
+            continued_bytes: 0,
             commit_metadata: None,
             inherited_from_finding: false,
         }
@@ -618,6 +620,7 @@ impl fmt::Debug for Fragment {
             .field("windows_file_path_len", &self.windows_file_path.len())
             .field("commit_len", &self.commit.len())
             .field("start_line", &self.start_line)
+            .field("continued_bytes", &self.continued_bytes)
             .field("commit_metadata", &self.commit_metadata)
             .field("inherited_from_finding", &self.inherited_from_finding)
             .finish()
@@ -696,6 +699,17 @@ impl Fragment {
         self.start_line
     }
 
+    /// Returns how many bytes at the end of this fragment also start the
+    /// next fragment of the same input. The default is 0.
+    ///
+    /// A scan leaves a finding that starts in these bytes to the next
+    /// fragment, which sees what follows them. So a source that splits an
+    /// input into overlapping parts reports each finding once.
+    #[must_use]
+    pub const fn continued_bytes(&self) -> usize {
+        self.continued_bytes
+    }
+
     /// Returns extended commit metadata when supplied.
     #[must_use]
     pub const fn commit_metadata(&self) -> Option<&CommitMetadata> {
@@ -768,6 +782,15 @@ impl FragmentBuilder {
     #[must_use]
     pub const fn start_line(mut self, value: usize) -> Self {
         self.fragment.start_line = value;
+        self
+    }
+
+    /// Sets how many bytes at the end also start the next fragment of the
+    /// same input; see [`Fragment::continued_bytes`]. A value larger than
+    /// the content covers the whole content.
+    #[must_use]
+    pub const fn continued_bytes(mut self, value: usize) -> Self {
+        self.fragment.continued_bytes = value;
         self
     }
 

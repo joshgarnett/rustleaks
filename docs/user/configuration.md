@@ -477,13 +477,19 @@ is scanned for secrets. Binary content is still skipped, as at depth 0.
   scan, which the warning makes incomplete.
 - A ZIP or RAR file whose signature comes after other data, such as a
   self-extracting program, is opened too. Below the depth limit, the
-  whole file is scanned as a plain file only when it cannot be opened. For
-  ZIP, data before the first member header is also scanned as plain content
-  when Rustleaks can find where the first member starts within the [archive
-  entry limit](resource-limits.md#archives). This prefix keeps the ZIP's
-  path, such as `bundle.zip` or `outer.tar!bundle.zip`, and starts at byte
-  0 and line 1 of that ZIP input. Ordinary file limits and the binary check
-  apply. At the depth limit, a file that opens is scanned whole as a plain
+  whole file is scanned as a plain file only when it cannot be opened. The
+  data before the archive is also scanned as plain content: for RAR, the
+  bytes before the signature; for ZIP, the bytes before the first member
+  header, when Rustleaks can find where the first member starts within the
+  [archive entry limit](resource-limits.md#archives). This prefix keeps the
+  archive's path, such as `bundle.zip` or `outer.tar!bundle.zip`, and starts
+  at byte 0 and line 1 of that input. Ordinary file limits and the binary
+  check apply.
+- When a ZIP or RAR is opened, the data after the end of the archive, such
+  as appended text, is scanned the same way under the archive's own path,
+  after the members. For ZIP this includes the archive comment. Its line
+  numbers count from the start of the input. Columns on its first line
+  count from the end of the archive, not from the start of that line. At the depth limit, a file that opens is scanned whole as a plain
   file under its own path, as with `--max-archive-depth 0`, and then gives
   the warning that skips its members. So a secret in the program, or in a
   member stored without compression, is still found. In a complete scan, a

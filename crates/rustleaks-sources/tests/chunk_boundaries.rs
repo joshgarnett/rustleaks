@@ -11,6 +11,13 @@
 //! each read returns. Parts are scanned on their own. The first line of a part
 //! counts columns from 1; later lines count from the preceding LF, so their
 //! columns are one higher.
+//!
+//! By default each part after the first also repeats up to 8 KiB of the end of
+//! the part before it, from the first LF in those bytes (or from their start
+//! when they hold none), and counts its size from there. A finding that starts
+//! in the repeated bytes is reported by the later part only. The end-rule
+//! checks below turn the repeat off with [`no_overlap`]; the finding checks
+//! use the default.
 
 #![forbid(unsafe_code)]
 
@@ -28,6 +35,12 @@ use rustleaks_sources::{
 const PART: usize = 100_000;
 const READ_AHEAD: usize = 25_000;
 const LIMIT: usize = PART + READ_AHEAD;
+const OVERLAP: usize = rustleaks_sources::DEFAULT_PART_OVERLAP;
+
+/// The reader options without the repeated bytes, for the end rule alone.
+fn no_overlap() -> FileOptions {
+    FileOptions::default().part_overlap(0)
+}
 
 fn engine() -> Engine {
     Engine::builder(
@@ -92,6 +105,34 @@ fn parts_of(mut source: FileSource) -> Vec<(usize, usize, usize)> {
     parts
 }
 
+/// The byte offset, length, start line and repeated bytes of each part with
+/// the default options.
+fn overlapped(bytes: &[u8]) -> Vec<(usize, usize, usize, usize)> {
+    let mut parts = Vec::new();
+    let mut offset = 0;
+    FileSource::new(Cursor::new(bytes.to_vec()), "parts.txt")
+        .visit(&CancellationToken::new(), &mut |event| {
+            let SourceEvent::Fragment {
+                fragment,
+                issue: None,
+            } = event
+            else {
+                panic!("unexpected source event");
+            };
+            let length = fragment.content().as_bytes().len();
+            parts.push((
+                offset,
+                length,
+                fragment.start_line(),
+                fragment.continued_bytes(),
+            ));
+            offset += length - fragment.continued_bytes();
+            Ok(SourceControl::Continue)
+        })
+        .unwrap();
+    parts
+}
+
 fn parts(bytes: &[u8], options: FileOptions) -> Vec<(usize, usize, usize)> {
     parts_of(FileSource::with_options(
         Cursor::new(bytes.to_vec()),
@@ -148,14 +189,15 @@ impl Read for ShortReads {
     }
 }
 
-fn short_reads(bytes: &[u8], size: usize) -> FileSource {
-    FileSource::new(
+fn short_reads(bytes: &[u8], size: usize, options: FileOptions) -> FileSource {
+    FileSource::with_options(
         ShortReads {
             bytes: bytes.to_vec(),
             position: 0,
             size,
         },
         "parts.txt",
+        options,
     )
 }
 
@@ -218,11 +260,10 @@ fn a_one_line_secret_across_the_part_limit_is_found_in_the_next_part() {
     let at = LIMIT - 10;
     let bytes = file(length, (499..length).step_by(1_000), at);
     assert_eq!(
-        parts(&bytes, FileOptions::default()),
+        parts(&bytes, no_overlap()),
         [(0, 124_500, 1), (124_500, 75_500, 126)]
     );
-
-    let found = scan(&bytes, FileOptions::default());
+    let found = scan(&bytes, no_overlap());
     // Line 126 is the first line of its part, so columns are positions:
     // the secret starts 490 bytes into the line.
     let expected = Location::new(126, 126, 491, 518).unwrap();
@@ -233,7 +274,24 @@ fn a_one_line_secret_across_the_part_limit_is_found_in_the_next_part() {
         found[0].secret_range().exact().unwrap().as_range(),
         490..518
     );
-    assert_eq!(found[0].match_range().exact().unwrap().as_range(), 490..518);
+
+    // By default the second part repeats the first from the first LF in its
+    // last 8 KiB, byte 116,499. Line 126 is then a later line of that part,
+    // with the columns of the whole file.
+    assert_eq!(
+        overlapped(&bytes),
+        [(0, 124_500, 1, 8_000), (116_500, 83_500, 118, 0)]
+    );
+    let found = scan(&bytes, FileOptions::default());
+    assert_one(&found, Location::new(126, 126, 492, 519).unwrap());
+    assert_eq!(
+        found[0].secret_range().exact().unwrap().as_range(),
+        8_490..8_518
+    );
+    assert_eq!(
+        found[0].match_range().exact().unwrap().as_range(),
+        8_490..8_518
+    );
 
     // The whole file gives the same line. Line 126 is a later line there, so
     // its columns are one higher.
@@ -258,7 +316,7 @@ fn parts_without_blank_lines_end_at_line_breaks_and_carry_the_tail() {
         (249_250, 124_625, 251),
         (373_875, 26_125, 376),
     ];
-    assert_eq!(parts(&bytes, FileOptions::default()), expected);
+    assert_eq!(parts(&bytes, no_overlap()), expected);
     for (offset, length, _) in &expected[..3] {
         assert_eq!(bytes[offset + length - 1], b'\n');
     }
@@ -273,7 +331,7 @@ fn parts_without_blank_lines_end_at_line_breaks_and_carry_the_tail() {
             (offset - 1 - planted().len(), line - 1),
         ] {
             let bytes = file(length, (996..length).step_by(997), at);
-            assert_eq!(parts(&bytes, FileOptions::default()), expected);
+            assert_eq!(parts(&bytes, no_overlap()), expected);
             let found = scan(&bytes, FileOptions::default());
             assert_eq!(found.len(), 1, "{at}");
             assert_eq!(found[0].location().start_line(), line, "{at}");
@@ -298,16 +356,23 @@ fn a_part_that_ends_at_a_line_break_keeps_lf_and_crlf_whole() {
                 bytes[index] = b'\r';
             }
         }
-        let parts = parts(&bytes, FileOptions::default());
+        let parts = parts(&bytes, no_overlap());
         assert_eq!(parts, [(0, 124_992, 1), (124_992, 75_008, 1_303)]);
         if crlf {
             assert_eq!(&bytes[124_990..124_992], b"\r\n");
         }
-        // The secret opens the second part: column 1 there, and column 2 in
-        // the whole file, where the preceding byte is the LF.
+        // Without the repeat, the secret opens the second part: column 1
+        // there, and column 2 in the whole file, where the preceding byte is
+        // the LF.
+        assert_one(
+            &scan(&bytes, no_overlap()),
+            Location::new(1_303, 1_303, 1, 28).unwrap(),
+        );
+        // With it, the second part starts 86 lines earlier, so the secret is
+        // on a later line there, with the columns of the whole file.
         assert_one(
             &scan(&bytes, FileOptions::default()),
-            Location::new(1_303, 1_303, 1, 28).unwrap(),
+            Location::new(1_303, 1_303, 2, 29).unwrap(),
         );
         assert_one(
             &scan(&bytes, complete(&bytes)),
@@ -322,7 +387,7 @@ fn a_part_that_ends_at_a_line_break_keeps_lf_and_crlf_whole() {
         bytes[index] = b'\r';
     }
     assert_eq!(
-        parts(&bytes, FileOptions::default()),
+        parts(&bytes, no_overlap()),
         [(0, LIMIT, 1), (LIMIT, 75_000, 1)]
     );
 }
@@ -333,32 +398,50 @@ fn a_line_longer_than_a_part_is_cut_at_the_part_limit() {
     let length = 300_000;
     let bytes = vec![b'.'; length];
     assert_eq!(
-        parts(&bytes, FileOptions::default()),
+        parts(&bytes, no_overlap()),
         [(0, LIMIT, 1), (LIMIT, LIMIT, 1), (2 * LIMIT, 50_000, 1)]
     );
     for boundary in [LIMIT, 2 * LIMIT] {
-        // Across the cut: missed by parts, found whole.
+        // Across the cut: missed without the repeat, found whole.
         let at = boundary - 10;
         let bytes = file(length, [], at);
-        assert!(
-            scan(&bytes, FileOptions::default()).is_empty(),
-            "{boundary}"
-        );
+        assert!(scan(&bytes, no_overlap()).is_empty(), "{boundary}");
         assert_one(&scan(&bytes, complete(&bytes)), location(&bytes, 0, 1, at));
         // Just after the cut: found, with columns from the part start.
         let at = boundary + 10;
         let bytes = file(length, [], at);
         assert_one(
-            &scan(&bytes, FileOptions::default()),
+            &scan(&bytes, no_overlap()),
             location(&bytes, boundary, 1, at),
         );
-        assert_one(&scan(&bytes, complete(&bytes)), location(&bytes, 0, 1, at));
         // Just before the cut, ending on its last byte: found.
         let at = boundary - planted().len();
         let bytes = file(length, [], at);
         assert_one(
-            &scan(&bytes, FileOptions::default()),
+            &scan(&bytes, no_overlap()),
             location(&bytes, boundary - LIMIT, 1, at),
+        );
+    }
+
+    // By default each later part repeats the last 8 KiB of the one before,
+    // which hold no LF, and is cut 125,000 bytes after its start.
+    let step = LIMIT - OVERLAP;
+    assert_eq!(
+        overlapped(&bytes),
+        [
+            (0, LIMIT, 1, OVERLAP),
+            (step, LIMIT, 1, OVERLAP),
+            (2 * step, length - 2 * step, 1, 0),
+        ]
+    );
+    // A secret across a cut is found once, by the part that starts in the
+    // repeated bytes before it, with columns from that part's start.
+    for (cut, start) in [(LIMIT, step), (step + LIMIT, 2 * step)] {
+        let at = cut - 10;
+        let bytes = file(length, [], at);
+        assert_one(
+            &scan(&bytes, FileOptions::default()),
+            location(&bytes, start, 1, at),
         );
     }
 }
@@ -373,7 +456,7 @@ fn only_the_start_of_a_file_is_checked_for_a_binary_format() {
     let mut bytes = file(length, [], 300_000);
     bytes[250_000..250_002].copy_from_slice(b"MZ");
     assert_eq!(
-        parts(&bytes, FileOptions::default()),
+        parts(&bytes, no_overlap()),
         [
             (0, LIMIT, 1),
             (LIMIT, LIMIT, 1),
@@ -382,12 +465,20 @@ fn only_the_start_of_a_file_is_checked_for_a_binary_format() {
         ]
     );
     assert_one(
-        &scan(&bytes, FileOptions::default()),
+        &scan(&bytes, no_overlap()),
         Location::new(1, 1, 50_001, 50_028).unwrap(),
+    );
+    // By default the third part starts at byte 233,616, two repeats of
+    // 8 KiB earlier.
+    let third = 2 * (LIMIT - OVERLAP);
+    assert_one(
+        &scan(&bytes, FileOptions::default()),
+        location(&bytes, third, 1, 300_000),
     );
     // The same bytes at the start of the file skip it.
     bytes[..2].copy_from_slice(b"MZ");
     assert!(parts(&bytes, FileOptions::default()).is_empty());
+    assert!(parts(&bytes, no_overlap()).is_empty());
 }
 
 #[test]
@@ -400,8 +491,19 @@ fn the_cut_of_a_long_line_can_fall_between_cr_and_lf() {
     let mut bytes = file(length, [125_000], 125_001);
     bytes[124_999] = b'\r';
     assert_eq!(
-        parts(&bytes, FileOptions::default()),
+        parts(&bytes, no_overlap()),
         [(0, LIMIT, 1), (LIMIT, 1, 1), (125_001, 124_999, 2)]
+    );
+    // By default the second part repeats the last 8 KiB of the first, holds
+    // the LF at byte 125,000 and ends after it. Its only LF is its last byte,
+    // so the third part repeats nothing and starts line 2 again.
+    assert_eq!(
+        overlapped(&bytes),
+        [
+            (0, LIMIT, 1, OVERLAP),
+            (LIMIT - OVERLAP, OVERLAP + 1, 1, 0),
+            (125_001, 124_999, 2, 0),
+        ]
     );
     assert_one(
         &scan(&bytes, FileOptions::default()),
@@ -420,7 +522,7 @@ fn a_long_line_between_short_lines_is_cut_125_000_bytes_after_its_start() {
     let newlines = || [10].into_iter().chain((200_000..length).step_by(100));
     let bytes = file(length, newlines(), 20);
     assert_eq!(
-        parts(&bytes, FileOptions::default()),
+        parts(&bytes, no_overlap()),
         [
             (0, 11, 1),
             (11, LIMIT, 2),
@@ -432,9 +534,15 @@ fn a_long_line_between_short_lines_is_cut_125_000_bytes_after_its_start() {
         &scan(&bytes, FileOptions::default()),
         location(&bytes, 11, 2, 20),
     );
-    // A secret across the cut inside the long line is missed by parts.
+    // A secret across the cut inside the long line is missed without the
+    // repeat. By default the third part starts 8 KiB before the cut, inside
+    // the long line on line 2, and finds it.
     let bytes = file(length, newlines(), 125_000);
-    assert!(scan(&bytes, FileOptions::default()).is_empty());
+    assert!(scan(&bytes, no_overlap()).is_empty());
+    assert_one(
+        &scan(&bytes, FileOptions::default()),
+        location(&bytes, 125_011 - OVERLAP, 2, 125_000),
+    );
     assert_one(
         &scan(&bytes, complete(&bytes)),
         location(&bytes, 0, 1, 125_000),
@@ -462,7 +570,7 @@ fn regular_blank_lines_give_parts_of_full_size() {
         (200_250, 100_125, 5_251),
         (300_375, 100_125, 7_876),
     ];
-    assert_eq!(parts(&bytes, FileOptions::default()), expected);
+    assert_eq!(parts(&bytes, no_overlap()), expected);
 
     // A secret on the first line of the third part, and one on the third
     // line of its paragraph 63, which starts 62 * 801 bytes into the part.
@@ -472,8 +580,14 @@ fn regular_blank_lines_give_parts_of_full_size() {
         assert!(!bytes[at..at + planted.len()].contains(&b'\n'));
         bytes[at..at + planted.len()].copy_from_slice(&planted);
     }
-    assert_eq!(parts(&bytes, FileOptions::default()), expected);
-    let found = scan(&bytes, FileOptions::default());
+    assert_eq!(parts(&bytes, no_overlap()), expected);
+    // By default both are found once on the same lines.
+    let lines = scan(&bytes, FileOptions::default())
+        .iter()
+        .map(|finding| finding.location().start_line())
+        .collect::<Vec<_>>();
+    assert_eq!(lines, [5_251, 6_555]);
+    let found = scan(&bytes, no_overlap());
     assert_eq!(found.len(), 2);
     // The first is at column 1 of the first line of its part. The second is
     // 62 * 21 + 2 lines later, 5 bytes into its line: column 7.
@@ -519,27 +633,41 @@ fn small_reads_give_the_same_parts_and_findings_as_one_read() {
             Location::new(*line, *line, column, column + planted.len() - 1).unwrap()
         })
         .collect::<Vec<_>>();
-    assert_eq!(parts(&bytes, FileOptions::default()), expected_parts);
+    assert_eq!(parts(&bytes, no_overlap()), expected_parts);
+    let by_default = scan(&bytes, FileOptions::default());
+    assert_eq!(
+        by_default
+            .iter()
+            .map(|finding| finding.location().start_line())
+            .collect::<Vec<_>>(),
+        expected_lines
+    );
     for size in [1, 7, 777, 4_096, 65_536, 99_999, 100_001, usize::MAX] {
         assert_eq!(
-            parts_of(short_reads(&bytes, size)),
+            parts_of(short_reads(&bytes, size, no_overlap())),
             expected_parts,
             "{size}"
         );
-        let found = scan_source(short_reads(&bytes, size));
+        let found = scan_source(short_reads(&bytes, size, no_overlap()));
         assert_eq!(
             found.iter().map(Finding::location).collect::<Vec<_>>(),
             expected,
+            "{size}"
+        );
+        assert_eq!(
+            scan_source(short_reads(&bytes, size, FileOptions::default())),
+            by_default,
             "{size}"
         );
     }
 }
 
 #[test]
-fn a_secret_over_two_lines_is_missed_when_a_part_ends_between_them() {
+fn a_secret_over_two_lines_is_found_when_a_part_ends_between_them() {
     // Lines of 1,000 bytes with an LF at 499, 1,499 and so on. The two-line
     // secret has its own LF at byte 124,499, the last LF in the first 125,000
-    // bytes. The first part ends there, so each part holds one of its lines.
+    // bytes. The first part ends there, so without the repeat each part holds
+    // one of its lines and the secret is missed.
     let length = 200_000;
     let block = block();
     let at = 124_499 - 16;
@@ -547,12 +675,22 @@ fn a_secret_over_two_lines_is_missed_when_a_part_ends_between_them() {
     bytes[at..at + block.len()].copy_from_slice(&block);
     assert_eq!(bytes[124_499], b'\n');
     assert_eq!(
-        parts(&bytes, FileOptions::default()),
+        parts(&bytes, no_overlap()),
         [(0, 124_500, 1), (124_500, 75_500, 126)]
     );
-    let by_parts = scan(&bytes, FileOptions::default());
+    let by_parts = scan(&bytes, no_overlap());
     assert_eq!(by_parts.len(), 1);
     assert_eq!(by_parts[0].rule_id().as_bytes(), b"planted");
+    // By default the second part repeats both lines of the secret, finds it
+    // and reports it once, on its line in the whole file.
+    let by_default = scan(&bytes, FileOptions::default());
+    assert_eq!(by_default.len(), 2);
+    let found = by_default
+        .iter()
+        .find(|finding| finding.rule_id().as_bytes() == b"block")
+        .unwrap();
+    assert_eq!(found.secret().as_bytes(), block.as_slice());
+    assert_eq!(found.location().start_line(), 125);
     let whole = scan(&bytes, complete(&bytes));
     assert_eq!(whole.len(), 2);
     let found = whole
@@ -566,8 +704,8 @@ fn a_secret_over_two_lines_is_missed_when_a_part_ends_between_them() {
     // there instead, and the secret is found.
     bytes[124_600] = b'\n';
     bytes[124_601] = b'\n';
-    assert_eq!(part_lengths(&bytes, FileOptions::default())[0], 124_602);
-    let by_parts = scan(&bytes, FileOptions::default());
+    assert_eq!(part_lengths(&bytes, no_overlap())[0], 124_602);
+    let by_parts = scan(&bytes, no_overlap());
     assert_eq!(by_parts.len(), 2);
     assert!(
         by_parts
@@ -587,11 +725,17 @@ fn a_secret_right_after_a_blank_line_boundary_starts_the_next_part() {
         .chain([PART - 2, PART - 1])
         .chain((PART + 99..length).step_by(100));
     let bytes = file(length, newlines, PART);
-    assert_eq!(part_lengths(&bytes, FileOptions::default())[0], PART);
+    assert_eq!(part_lengths(&bytes, no_overlap())[0], PART);
     let lines_before = count_lf(&bytes[..PART]);
-    let parts = scan(&bytes, FileOptions::default());
+    let parts = scan(&bytes, no_overlap());
     assert_one(&parts, location(&bytes, PART, 1 + lines_before, PART));
     assert_eq!(parts[0].location().start_column(), 1);
+    // By default the second part repeats whole lines of the first, so the
+    // secret is on a later line there, with the columns of the whole file.
+    assert_one(
+        &scan(&bytes, FileOptions::default()),
+        location(&bytes, 0, 1, PART),
+    );
     let whole = scan(&bytes, complete(&bytes));
     assert_one(&whole, location(&bytes, 0, 1, PART));
     assert_eq!(whole[0].location().start_column(), 2);

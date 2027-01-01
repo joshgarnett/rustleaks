@@ -2549,6 +2549,22 @@ impl Engine {
                     overlapping,
                 )
             };
+        // A finding that starts in the bytes that also start the next
+        // fragment of the input is reported from that fragment. A decoded
+        // finding maps to the whole encoded text, which can span both, so
+        // its start is estimated within that text.
+        let continued = fragment.continued_bytes();
+        if continued > 0 {
+            let start = if meta_segments.is_empty() {
+                adjusted_start
+            } else {
+                crate::decoder::estimated_original_start(meta_segments, whole.start)
+                    .unwrap_or(adjusted_start)
+            };
+            if start >= original_raw.len().saturating_sub(continued) {
+                return Ok(None);
+            }
+        }
         // Decoded passes project back onto the original fragment. Keep this
         // index scan-local and construct it only when a candidate needs it.
         let newlines = pass

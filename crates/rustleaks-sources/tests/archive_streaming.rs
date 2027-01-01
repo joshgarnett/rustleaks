@@ -580,7 +580,8 @@ fn large_tar_gz_streams_completely_far_above_its_storage_limits() {
             else {
                 panic!("unexpected issue");
             };
-            bytes += fragment.content().len();
+            // The bytes that the next fragment repeats count once.
+            bytes += fragment.content().len() - fragment.continued_bytes();
             last_token |= fragment
                 .file_path()
                 .as_bytes()
@@ -621,9 +622,10 @@ fn zip_files_on_disk_are_read_in_place_above_the_spool_limit() {
         DirectoryOptions::default().archives(ArchiveOptions::new(limits).emit_limit_issues(true));
     let mut source = DirectorySource::with_options(tree.path(), options);
     let actual = fragments(&mut source);
+    // The bytes that the next fragment repeats count once.
     let total = actual
         .iter()
-        .map(|fragment| fragment.content().len())
+        .map(|fragment| fragment.content().len() - fragment.continued_bytes())
         .sum::<usize>();
     assert_eq!(total, MEMBERS * MEMBER);
     for name in &names {

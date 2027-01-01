@@ -395,7 +395,9 @@ fn default_log_matches_recorded_added_fragment_stream() {
 
     let mut actual = Vec::new();
     for fragment in &fragments {
-        actual.extend_from_slice(fragment.content().as_bytes());
+        // The bytes that the next fragment repeats count once.
+        let fresh = fragment.content().as_bytes();
+        actual.extend_from_slice(&fresh[..fresh.len() - fragment.continued_bytes()]);
     }
     let ignore =
         fs::read(repository.path().join("api/ignoreCommit.go")).expect("read ignore fixture");

@@ -3196,3 +3196,95 @@ fn the_scalar_entropy_goes_above_7_only_with_non_ascii_runes() {
     let entropy = shannon_entropy(&mixed);
     assert!(entropy > 7.22 && entropy < 7.23, "{entropy}");
 }
+
+#[test]
+fn findings_that_start_in_the_continued_bytes_are_left_to_the_next_fragment() {
+    let detector = engine(
+        "[[rules]]\nid = 'token'\nregex = '''TOKEN_[A-Z]{4}'''\n\
+         [[rules]]\nid = 'decoded'\nregex = '''DECODED_[A-Z]{4}'''\n",
+    );
+    // Byte offsets: the first token at 0, the second at 20 and the third
+    // at 40. The content is 51 bytes long.
+    let content = b"TOKEN_AAAA.........\nTOKEN_BBBB..........TOKEN_CCCC\n".to_vec();
+    assert_eq!(content.len(), 51);
+    let secrets = |continued: usize| {
+        let fragment = Fragment::builder(content.clone())
+            .continued_bytes(continued)
+            .build();
+        detector
+            .scan_fragment(&fragment, &ScanOptions::default())
+            .into_findings()
+            .iter()
+            .map(|finding| finding.secret().as_bytes().to_vec())
+            .collect::<Vec<_>>()
+    };
+    let all = [
+        b"TOKEN_AAAA".to_vec(),
+        b"TOKEN_BBBB".to_vec(),
+        b"TOKEN_CCCC".to_vec(),
+    ];
+    assert_eq!(secrets(0), all);
+    // The last 11 bytes hold the third token: it is left out.
+    assert_eq!(secrets(11), all[..2]);
+    // A finding that starts before the continued bytes and ends in them is
+    // kept: the next fragment does not see its start.
+    assert_eq!(secrets(5), all);
+    // The second token starts at byte 20, the first byte of the last 31.
+    assert_eq!(secrets(30), all[..2]);
+    assert_eq!(secrets(31), all[..1]);
+    // More than the content leaves every finding to the next fragment.
+    assert!(secrets(1_000).is_empty());
+
+    // A decoded finding counts from the start of its encoded text.
+    let encoded = base64::engine::general_purpose::STANDARD.encode(b"DECODED_ABCD");
+    let content = format!("value = {encoded}\n").into_bytes();
+    let decoded = |continued: usize| {
+        let fragment = Fragment::builder(content.clone())
+            .continued_bytes(continued)
+            .build();
+        detector
+            .scan_fragment(
+                &fragment,
+                &ScanOptions::builder().max_decode_depth(1).build(),
+            )
+            .into_findings()
+            .len()
+    };
+    // The encoded text starts at byte 8, so 8 bytes stay before the
+    // continued ones when they are the last `content.len() - 8`.
+    let covering = content.len() - "value = ".len();
+    assert_eq!(decoded(0), 1);
+    assert_eq!(decoded(covering - 1), 1);
+    assert_eq!(decoded(covering), 0);
+
+    // One encoded text that holds two values and reaches into the continued
+    // bytes: each value is placed by its share of the encoded text, so only
+    // the second one is left to the next fragment.
+    let text = format!("DECODED_AAAA {} DECODED_BBBB", ".".repeat(60));
+    assert_eq!(text.len(), 86);
+    let encoded = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
+    assert_eq!(encoded.len(), 116);
+    let content = format!("value = {encoded}\n").into_bytes();
+    assert_eq!(content.len(), 125);
+    let secrets = |continued: usize| {
+        let fragment = Fragment::builder(content.clone())
+            .continued_bytes(continued)
+            .build();
+        detector
+            .scan_fragment(
+                &fragment,
+                &ScanOptions::builder().max_decode_depth(1).build(),
+            )
+            .into_findings()
+            .iter()
+            .map(|finding| finding.secret().as_bytes().to_vec())
+            .collect::<Vec<_>>()
+    };
+    let both = [b"DECODED_AAAA".to_vec(), b"DECODED_BBBB".to_vec()];
+    assert_eq!(secrets(0), both);
+    // The second value is 74 of the 86 decoded bytes in: about byte
+    // 8 + 74 * 116 / 86 = 107 of the input.
+    assert_eq!(secrets(125 - 110), both);
+    assert_eq!(secrets(125 - 100), both[..1]);
+    assert!(secrets(125 - 8).is_empty());
+}
