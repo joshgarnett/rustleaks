@@ -3325,4 +3325,13 @@ fn a_composite_finding_across_the_continued_bytes_is_reported_once() {
     assert_eq!(rules(&content, primary.len()), both);
     // Both in the continued bytes: the next fragment reports them.
     assert!(rules(&content, content.len()).is_empty());
+    // On one long line whose repeat starts inside it, a composite finding
+    // well before the repeat stays with this fragment.
+    let line = format!(
+        "{} {} {}\n",
+        primary.trim_end(),
+        required.trim_end(),
+        "x".repeat(200)
+    );
+    assert_eq!(rules(&line, 100), both);
 }

@@ -877,9 +877,11 @@ repeated length in `Fragment::continued_bytes`, and the engine drops a
 candidate whose start in the original bytes is in that tail
 (`adjusted_start`). A required rule's candidates are never dropped. A
 finding of a rule with `[[rules.required]]` is dropped only when it and all
-its required findings start on or after the first repeated line
-(`continued_start_line`). The later fragment cannot see a required value
-before the repeat. `SourceRunStatistics::scanned_bytes` and the
+its required findings start in the repeated bytes (`in_continued_bytes`: by
+exact range, or by line when the repeat starts a line). The later fragment
+cannot see a required value before the repeat. So a finding with required
+values on both sides of the repeat start can be reported by both
+fragments. `SourceRunStatistics::scanned_bytes` and the
 source byte budget count repeated bytes once. A decoded finding maps to its whole encoded text, which
 can start before the tail and end in it, so its start is estimated in
 proportion to its place in the decoded text (`estimated_original_start`). So the later fragment, which sees what follows, reports it, and no

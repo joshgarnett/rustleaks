@@ -87,12 +87,18 @@ impl Default for SourceStatistics {
     }
 }
 
+/// The bytes of `fragment` that the next fragment does not repeat: the
+/// source byte budget and statistics count repeated bytes once.
+fn own_bytes(fragment: &Fragment) -> usize {
+    fragment
+        .content()
+        .len()
+        .saturating_sub(fragment.continued_bytes())
+}
+
 impl SourceStatistics {
     fn observe(&mut self, fragment: &Fragment) -> Result<(), CallbackError> {
-        // The bytes that the next fragment repeats count once, with it.
-        let unique =
-            fragment.content().len() - fragment.continued_bytes().min(fragment.content().len());
-        let fragment_bytes = u64::try_from(unique).map_err(|_| {
+        let fragment_bytes = u64::try_from(own_bytes(fragment)).map_err(|_| {
             CallbackError::new("fragment byte count does not fit source statistics")
         })?;
         self.scanned_bytes = self
@@ -575,10 +581,7 @@ fn run_scheduled(
                         *fragment
                     }
                 };
-                // The original-byte budget counts the bytes that the next
-                // fragment repeats once, with it.
-                let content = fragment.content().len();
-                if !control.admit(content - fragment.continued_bytes().min(content)) {
+                if !control.admit(own_bytes(&fragment)) {
                     return Ok(SourceControl::Stop);
                 }
                 statistics.observe(&fragment)?;

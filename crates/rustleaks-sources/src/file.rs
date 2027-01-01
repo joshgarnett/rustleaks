@@ -1015,9 +1015,10 @@ fn count_lf(bytes: &[u8]) -> usize {
     memchr::memchr_iter(b'\n', bytes).count()
 }
 
-/// Whether `byte` can be part of a run of standard or URL-safe Base64.
+/// Whether `byte` can be part of a run of standard Base64, which the
+/// default decoder reads.
 const fn base64_run_byte(byte: u8) -> bool {
-    matches!(byte, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'+' | b'/' | b'-' | b'_')
+    matches!(byte, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'+' | b'/')
 }
 
 /// Where `offset` of `fragment` is in its run of Base64 characters, modulo
@@ -1051,13 +1052,10 @@ fn repeat_start(fragment: &[u8], overlap: usize, start_phase: usize) -> usize {
     if window >= end {
         return end;
     }
-    let start = match memchr::memchr(b'\n', &fragment[window..]) {
-        Some(index) => window + index + 1,
-        None => {
-            let phase = run_phase_at(fragment, window, start_phase);
-            window + (4 - phase) % 4
-        }
-    };
+    let start = memchr::memchr(b'\n', &fragment[window..]).map_or_else(
+        || window + (4 - run_phase_at(fragment, window, start_phase)) % 4,
+        |index| window + index + 1,
+    );
     if start >= end {
         return end;
     }

@@ -1556,16 +1556,21 @@ fn charge_counter(
     Ok(())
 }
 
-/// The line on which the bytes that the next fragment repeats start, or
-/// `None` when the fragment repeats none.
-fn continued_start_line(fragment: &Fragment) -> Option<usize> {
-    let continued = fragment.continued_bytes();
-    if continued == 0 {
-        return None;
-    }
+/// Whether a match starts in the bytes that the next fragment repeats: by
+/// its exact range, or, for one without, such as in decoded text, by its
+/// start line when the repeated bytes start a line. A match that cannot be
+/// placed is kept with this fragment.
+fn in_continued_bytes(fragment: &Fragment, range: FindingRange, location: Location) -> bool {
     let content = fragment.content().as_bytes();
-    let own = &content[..content.len().saturating_sub(continued)];
-    Some(fragment.start_line() + memchr::memchr_iter(b'\n', own).count())
+    let cut = content.len().saturating_sub(fragment.continued_bytes());
+    if let Some(range) = range.exact() {
+        return range.start() >= cut;
+    }
+    if cut == 0 || content[cut - 1] != b'\n' {
+        return false;
+    }
+    let cut_line = fragment.start_line() + memchr::memchr_iter(b'\n', &content[..cut]).count();
+    location.start_line() >= cut_line
 }
 
 impl Engine {
@@ -1994,16 +1999,15 @@ impl Engine {
 
         let mut findings =
             self.project_required_findings(fragment, options, rule, rule_pass, findings, context)?;
-        if let Some(cut_line) = continued_start_line(fragment) {
-            // The next part repeats these lines. It reports a finding whose
-            // match and required matches all start there; one that needs a
-            // match before them stays with this part.
+        if fragment.continued_bytes() > 0 {
+            // The next part repeats the end of this one. It reports a finding
+            // whose match and required matches all start in the repeated
+            // bytes; one that needs a match before them stays with this part.
             findings.retain(|finding| {
-                finding.location().start_line() < cut_line
-                    || finding
-                        .required_findings()
-                        .iter()
-                        .any(|required| required.location().start_line() < cut_line)
+                !in_continued_bytes(fragment, finding.match_range(), finding.location())
+                    || finding.required_findings().iter().any(|required| {
+                        !in_continued_bytes(fragment, required.match_range(), required.location())
+                    })
             });
         }
         Ok(findings)
