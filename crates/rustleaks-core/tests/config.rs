@@ -1221,13 +1221,13 @@ fn default_config_is_exact_and_effective() {
         .unwrap();
     assert_eq!(default.rules().len(), 222);
     assert_eq!(default.ordered_rule_ids().len(), 222);
-    assert_eq!(default.keywords().len(), 244);
+    assert_eq!(default.keywords().len(), 249);
     assert_eq!(default.min_version(), "v8.25.0");
 
-    // The library default adds the 4 extra, 303 provider and 19 connection
+    // The library default adds the 4 extra, 316 provider and 19 connection
     // rules from the built-in rule files.
     let builtin = ConfigLoader::new().load_default().unwrap();
-    assert_eq!(builtin.rules().len(), 222 + 4 + 303 + 19);
+    assert_eq!(builtin.rules().len(), 222 + 4 + 316 + 19);
     assert_eq!(builtin.min_version(), "v8.25.0");
 }
 

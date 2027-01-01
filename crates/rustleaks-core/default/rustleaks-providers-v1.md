@@ -4,9 +4,9 @@ This file is the reference for maintainers of the `rustleaks-providers-v1`
 rules. For the rules a scan uses, see [Built-in
 rules](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/built-in-rules.md).
 
-This rule file adds 303 namespaced rules for provider API keys, tokens and
+This rule file adds 316 namespaced rules for provider API keys, tokens and
 related credentials. 31 of them are hidden helper rules: 30 association
-helpers and 1 Azure Service Bus tuple helper. The other 272 rules report
+helpers and 1 Azure Service Bus tuple helper. The other 285 rules report
 findings. Every scan uses these rules unless a configuration replaces the
 built-in rules. They run locally. They do not
 contact a provider or check whether a credential is active. They cover
@@ -16,12 +16,12 @@ scanner.
 ## Loading the rule file
 
 - The rule file uses native-only tables:
-  - 213 rules use `byte-shannon-f64-v1` byte entropy: 151 reject values
+  - 225 rules use `byte-shannon-f64-v1` byte entropy: 163 reject values
     below the threshold (`lt`) and 62 reject values at or below it (`le`).
-    18 rules use scalar entropy and 72 have no entropy check.
+    18 rules use scalar entropy and 73 have no entropy check.
   - 27 rules use `buffer-v1` required relations.
-  - 58 rules use the `bytes-v1` regex dialect.
-  - 2 rules use secret predicates.
+  - 71 rules use the `bytes-v1` regex dialect.
+  - 3 rules use secret predicates.
 - The normal configuration loader (`ConfigLoader`, `--config`, inline
   configuration or joined TOML files) rejects these tables before scanning.
 - A rule selection, such as `--enable-rule`, keeps the hidden helpers that a
@@ -615,6 +615,9 @@ pinned Apache-2.0 Veles detectors.
   rule does. `xai-api-key-delimiter` also reports `xai-token-` management
   keys, as the source does. `slack-config-refresh-token-147` keeps a one-digit
   segment.
+- `stripe-access-token-delimiter` does not report a token that holds the
+  upper-case word `EXAMPLE`, as the Gitleaks-based `stripe-access-token`
+  rule does not.
 
 ### Connection keys and structured context (6 rules, 1 hidden)
 
@@ -759,6 +762,56 @@ Nothing else differs from the source pattern. Rule IDs below leave out
   Kingfisher helper and the conditional partial detection in Veles. Veles
   tuple weighting is not implemented.
 
+### Prefix tokens, webhook URLs and unlabeled bot tokens (13 rules)
+
+These rules find a credential by its own form, without a name nearby. 7 are
+written for Rustleaks from the issuer's format. 6 are adapted from
+Betterleaks `v2.0.0-rc.8`.
+
+| Rule ID | Matches | Source | Entropy or predicate |
+| --- | --- | --- | --- |
+| `discord-webhook-url` | `https://` or `http://`, `discord.com` or `discordapp.com` with an optional `ptb.` or `canary.`, `/api/`, an optional version such as `v10/`, `webhooks/`, a 17 to 20 digit ID, `/` and a 60 to 72 byte URL-safe token | Rustleaks | None |
+| `google-oauth-client-secret` | `GOCSPX-` and 28 URL-safe bytes | Rustleaks | Byte Shannon entropy of at least 3.5 |
+| `contentful-personal-access-token` | `CFPAT-` and 43 URL-safe bytes | Rustleaks | Byte Shannon entropy of at least 3.5 |
+| `whsec-webhook-signing-secret` | `whsec_`, 32 to 88 Base64 bytes and up to two `=` (Stripe and Svix) | Rustleaks | Byte Shannon entropy of at least 3.5 |
+| `square-oauth-secret` | `sq0csp-` and 43 URL-safe bytes | Rustleaks | Byte Shannon entropy of at least 3.5 |
+| `anthropic-oauth-token` | `sk-ant-oat01-` or `sk-ant-ort01-` and 40 to 200 URL-safe bytes | Rustleaks | Byte Shannon entropy of at least 3.5 |
+| `telegram-bot-token` | An 8 to 12 digit bot ID, `:AA` and 33 URL-safe bytes | Rustleaks | Byte Shannon entropy of at least 3.5 |
+| `vercel-access-token` | `vcp_`, `vca_`, `vcr_` or `vci_` and 56 URL-safe bytes | Betterleaks | Byte Shannon entropy of at least 3.5; `vercel-cl100k-ratio-v1` |
+| `bitbucket-data-center-token` | `BBDC-`, 32 to 120 Base64 bytes and up to two `=` | Betterleaks | Byte Shannon entropy of at least 3.5 |
+| `circleci-personal-token` | `CCIPAT_`, 22 letters or digits, `_` and 40 lowercase letters or digits | Betterleaks | Byte Shannon entropy of at least 3.5 |
+| `cloudflare-api-token-v2` | `cfut_` or `cfat_`, 40 letters or digits and 8 lowercase hexadecimal bytes | Betterleaks | Byte Shannon entropy of at least 3.0 |
+| `configcat-sdk-key` | `configcat-sdk-1/`, 22 URL-safe bytes, `/` and 22 URL-safe bytes | Betterleaks | Byte Shannon entropy of at least 3.5 |
+| `wandb-api-key-v1` | `wandb_v1_` and 77 letters, digits or underscores | Betterleaks | Byte Shannon entropy of at least 3.5 |
+
+- URL-safe bytes are ASCII letters, digits, `_` and `-`. All 13 rules use
+  `bytes-v1` and need a leading ASCII word boundary; `telegram-bot-token` also
+  starts after the letters `bot`, as in a Bot API URL, and the match then
+  holds them. The secret is capture 1.
+- Prefixes are case-sensitive, except for the `vercel-access-token` and
+  `wandb-api-key-v1` prefixes and the Discord scheme and host, which accept
+  ASCII case variants.
+- `discord-webhook-url` and `telegram-bot-token` end at any byte that cannot
+  continue the token, such as `/` before a path, or at the end of input. The
+  Discord secret is the URL up to the end of the token. A Discord token of
+  one repeated `X`, `x` or `0` is a placeholder and is not reported. The other
+  11 rules end at the [terminal delimiters](#shared-boundaries).
+- Where `telegram-bot-api-token`, `telegram-bot-api-token-delimiter` or
+  `telegram-bot-api-token-context-vt` reports the same token, only that
+  finding is reported. See [Same secret from two rules](#same-secret-from-two-rules).
+- `vercel-access-token` keeps the Betterleaks token ratio filter as the
+  `vercel-cl100k-ratio-v1` predicate. The other Betterleaks rules leave out
+  the token ratio filter, which the predicate does not cover, and keep the
+  entropy floor. The Betterleaks validation and analysis steps are not
+  imported. The default global allowlist of `gitleaks.toml` applies in
+  place of the Betterleaks global filter.
+- The `whsec_` prefix is used by Stripe and by Svix, so the rule names
+  neither. The Stripe CLI form holds 64 hexadecimal digits.
+- The body lengths of `anthropic-oauth-token` and
+  `bitbucket-data-center-token` are detector scopes, not issuer rules.
+- The Mapbox secret token form without a name is `mapbox-secret-token` under
+  [Secret predicates](#secret-predicates-2-rules).
+
 ### Secret predicates (2 rules)
 
 | Rule ID | Matches | Secret | Entropy or predicate |
@@ -815,14 +868,16 @@ Nothing else differs from the source pattern. Rule IDs below leave out
 
 ## Same secret from two rules
 
-The `[[overlaps]]` entries at the end of the rule file list 15 reviewed
+The `[[overlaps]]` entries at the end of the rule file list 18 reviewed
 rule pairs. When both rules of a pair report the same file, commit, secret
 and secret range, only the `keep` rule's finding is reported. Where both
 rules name the same provider, the Gitleaks-based rule is kept. Where a
 provider rule names the issuer of a key that a broader rule also accepts,
 the provider rule is kept. Two pairs are inside this file:
 `xai-api-key-delimiter` is kept over `xai-api-key-80`, and
-`clerk-secret-key-delimiter` is kept over `stripe-access-token-delimiter`. The [built-in rules
+`clerk-secret-key-delimiter` is kept over `stripe-access-token-delimiter`.
+`telegram-bot-token` is dropped for `telegram-bot-api-token` and for its
+two companions in this file, which read the Telegram name. The [built-in rules
 guide](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/built-in-rules.md#findings-from-two-rules)
 lists every pair.
 
@@ -1031,6 +1086,8 @@ harmless.
 | Source | Revision | Rules | License |
 | --- | --- | --- | --- |
 | [Betterleaks](https://github.com/betterleaks/betterleaks) `config/betterleaks.toml`, SHA-256 in the provenance JSON | `8f376ff9c31e` | The other 284 rules, including the hidden helpers | MIT, `LICENSE.betterleaks` |
+| [Betterleaks](https://github.com/betterleaks/betterleaks) `config/betterleaks.toml` at tag `v2.0.0-rc.8`, SHA-256 in the provenance JSON | `b4b1c4455987` | 6 rules: `vercel-access-token`, `bitbucket-data-center-token`, `circleci-personal-token`, `cloudflare-api-token-v2`, `configcat-sdk-key` and `wandb-api-key-v1` | MIT, `LICENSE.betterleaks` |
+| Rustleaks | | 7 rules: `discord-webhook-url`, `google-oauth-client-secret`, `contentful-personal-access-token`, `whsec-webhook-signing-secret`, `square-oauth-secret`, `anthropic-oauth-token` and `telegram-bot-token`, written from the issuer's format | MIT, the Rustleaks license |
 | [Veles in OSV-SCALIBR](https://github.com/google/osv-scalibr) `veles/secrets` | `e8621f1fff93` | 19 rules: the 4 finite Veles formats, 11 format supplements, `cloudflare-api-token-context`, the 2 Private Packagist roles and `bitwarden-cli-client-secret` | Apache-2.0, `LICENSE.veles` |
 | [Kingfisher](https://github.com/mongodb/kingfisher) | `01e7b817376f` | Archive used to read the Betterleaks and Veles sources as data, and the association contract | Apache-2.0, `LICENSE.kingfisher` |
 
@@ -1059,7 +1116,7 @@ Changes made:
 - ASCII case-insensitive flags are expanded to explicit classes, and byte
   whitespace is written out.
 - Source scalar entropy rules use `<=`. Byte entropy rules keep the exact
-  source comparison: 151 rules reject below the threshold and 62 at or below
+  source comparison: 163 rules reject below the threshold and 62 at or below
   it, including source scanner floors.
 - Companion rules select reviewed format and delimiter cases only.
 - The shared terminal delimiter group also accepts the endings under

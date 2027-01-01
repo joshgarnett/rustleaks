@@ -52,6 +52,39 @@
 - `jwt-base64`: the match ends at the first line break, as the secret does,
   so a report that hides the secret shows no line of a wrapped token. The
   later lines of a wrapped token are not part of the finding. (#260)
+- New provider rules report credentials by their own form, without a name
+  nearby. Where `generic-api-key` reported such a value under a name, the
+  new rule's finding replaces it. The rules are:
+  - `rustleaks.discord-webhook-url`: Discord webhook URLs;
+  - `rustleaks.google-oauth-client-secret`: `GOCSPX-`;
+  - `rustleaks.contentful-personal-access-token`: `CFPAT-`;
+  - `rustleaks.whsec-webhook-signing-secret`: Stripe and Svix `whsec_`;
+  - `rustleaks.square-oauth-secret`: `sq0csp-`;
+  - `rustleaks.anthropic-oauth-token`: `sk-ant-oat01-` and `sk-ant-ort01-`;
+  - `rustleaks.vercel-access-token`: `vcp_`, `vca_`, `vcr_` and `vci_`;
+  - `rustleaks.bitbucket-data-center-token`: `BBDC-`;
+  - `rustleaks.circleci-personal-token`: `CCIPAT_`;
+  - `rustleaks.cloudflare-api-token-v2`: `cfut_` and `cfat_`;
+  - `rustleaks.configcat-sdk-key`: `configcat-sdk-1/`; and
+  - `rustleaks.wandb-api-key-v1`: `wandb_v1_`.
+- `rustleaks.telegram-bot-token` reports a Telegram bot token without the
+  word Telegram nearby, such as under `BOT_TOKEN` or in a Bot API URL. Where
+  `telegram-bot-api-token` or one of its companions reports the same token,
+  only that finding is reported.
+- `doppler-api-token` also reports Doppler CLI (`dp.ct.`), service
+  (`dp.st.`), service account (`dp.sa.`), SCIM (`dp.scim.`) and audit
+  (`dp.audit.`) tokens. Personal tokens keep their findings.
+- The global allowlist of published documentation examples also hides the
+  jwt.io sample token, the Slack documentation webhook URL with zero team
+  and channel IDs, the reCAPTCHA v2 test keys and the AWS documentation
+  access key pair, from every rule.
+- `stripe-access-token`, `rustleaks.stripe-access-token-delimiter`,
+  `github-pat`, `github-oauth`, `github-app-token`, `github-refresh-token`
+  and `github-fine-grained-pat` no longer report a token that holds the
+  upper-case word `EXAMPLE`. `curl-auth-header` no longer reports a
+  credential that starts with a lower-case prefix or `SG.` directly followed
+  by `EXAMPLE`, such as `sk_live_EXAMPLE...`. Other credentials stay
+  reported.
 
 ## [0.4.0] - 2026-12-09
 

@@ -8254,6 +8254,10 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules.allowlists]]
 description = "Pinned source path prefilter"
 paths = ["(?:gitleaks\\.toml)", "(?:(?i)\\.(?:bmp|gif|jpe?g|png|svg|tiff?)$)", "(?:(?i)\\.(?:eot|[ot]tf|woff2?)$)", "(?:go\\.(?:mod|sum|work(?:\\.sum)?)$)", "(?:(?:^|/)vendor/modules\\.txt$)", "(?:(?:^|/)vendor/(?:github\\.com|golang\\.org/x|google\\.golang\\.org|gopkg\\.in|istio\\.io|k8s\\.io|sigs\\.k8s\\.io)(?:/.*)?$)", "(?:(?:^|/)gradlew(?:\\.bat)?$)", "(?:(?:^|/)gradle\\.lockfile$)", "(?:(?:^|/)mvnw(?:\\.cmd)?$)", "(?:(?:^|/)\\.mvn/wrapper/MavenWrapperDownloader\\.java$)", "(?:(?:^|/)node_modules(?:/.*)?$)", "(?:(?:^|/)(?:bun\\.lockb?|deno\\.lock|npm-shrinkwrap\\.json|package-lock\\.json|pnpm-lock\\.yaml|yarn\\.lock)$)", "(?:(?:^|/)bower_components(?:/.*)?$)", "(?:(?:^|/)(?:angular|bootstrap|jquery(?:-?ui)?|plotly|swagger-?ui)[a-zA-Z0-9.-]*(?:\\.min)?\\.js(?:\\.map)?$)", "(?:(?:^|/)javascript\\.json$)", "(?:(?:^|/)(?:Pipfile|poetry)\\.lock$)", "(?:(?i)(?:^|/)(?:v?env|virtualenv)/lib(?:64)?(?:/.*)?$)", "(?:(?i)(?:^|/)(?:lib(?:64)?/python[23](?:\\.\\d{1,2})+|python/[23](?:\\.\\d{1,2})+/lib(?:64)?)(?:/.*)?$)", "(?:(?i)(?:^|/)[a-z0-9_.]+-[0-9.]+\\.dist-info(?:/.+)?$)", "(?:(?:^|/)vendor/(?:bundle|ruby)(?:/.*?)?$)", "(?:\\.gem$)", "(?:verification-metadata\\.xml)", "(?:Database.refactorlog)"]
+[[rules.allowlists]]
+description = "Documentation tokens marked EXAMPLE"
+regexTarget = "secret"
+regexes = ["EXAMPLE"]
 
 [[rules]]
 id = "rustleaks.digitalocean-pat-boundary"
@@ -9550,6 +9554,115 @@ stopwords = ['''abcdefghijklmnopqrstuvwxyz''', '''014df517-39d1-4453-b7b3-9930c5
 description = '''Pinned source path prefilter'''
 paths = ['''(?:gitleaks\.toml)''', '''(?:(?i)\.(?:bmp|gif|jpe?g|png|svg|tiff?)$)''', '''(?:(?i)\.(?:eot|[ot]tf|woff2?)$)''', '''(?:go\.(?:mod|sum|work(?:\.sum)?)$)''', '''(?:(?:^|/)vendor/modules\.txt$)''', '''(?:(?:^|/)vendor/(?:github\.com|golang\.org/x|google\.golang\.org|gopkg\.in|istio\.io|k8s\.io|sigs\.k8s\.io)(?:/.*)?$)''', '''(?:(?:^|/)gradlew(?:\.bat)?$)''', '''(?:(?:^|/)gradle\.lockfile$)''', '''(?:(?:^|/)mvnw(?:\.cmd)?$)''', '''(?:(?:^|/)\.mvn/wrapper/MavenWrapperDownloader\.java$)''', '''(?:(?:^|/)node_modules(?:/.*)?$)''', '''(?:(?:^|/)(?:bun\.lockb?|deno\.lock|npm-shrinkwrap\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$)''', '''(?:(?:^|/)bower_components(?:/.*)?$)''', '''(?:(?:^|/)(?:angular|bootstrap|jquery(?:-?ui)?|plotly|swagger-?ui)[a-zA-Z0-9.-]*(?:\.min)?\.js(?:\.map)?$)''', '''(?:(?:^|/)javascript\.json$)''', '''(?:(?:^|/)(?:Pipfile|poetry)\.lock$)''', '''(?:(?i)(?:^|/)(?:v?env|virtualenv)/lib(?:64)?(?:/.*)?$)''', '''(?:(?i)(?:^|/)(?:lib(?:64)?/python[23](?:\.\d{1,2})+|python/[23](?:\.\d{1,2})+/lib(?:64)?)(?:/.*)?$)''', '''(?:(?i)(?:^|/)[a-z0-9_.]+-[0-9.]+\.dist-info(?:/.+)?$)''', '''(?:(?:^|/)vendor/(?:bundle|ruby)(?:/.*?)?$)''', '''(?:\.gem$)''', '''(?:verification-metadata\.xml)''', '''(?:Database.refactorlog)''']
 
+[[rules]]
+id = '''rustleaks.discord-webhook-url'''
+description = '''Discord webhook URL'''
+regex = { dialect = '''bytes-v1''', pattern = '''\b((?i:https?://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/(?:v[0-9]{1,2}/)?webhooks/)[0-9]{17,20}/[A-Za-z0-9_-]{60,72})(?:[^A-Za-z0-9_-]|$)''' }
+secretGroup = 1
+keywords = ['''discord.com/api/''', '''discordapp.com/api/''']
+
+[[rules.allowlists]]
+description = '''Placeholder webhook tokens of one repeated character'''
+regexTarget = '''secret'''
+regexes = ['''/(?:X+|x+|0+|\*+)$''']
+
+[[rules]]
+id = '''rustleaks.google-oauth-client-secret'''
+description = '''Google OAuth client secret'''
+regex = { dialect = '''bytes-v1''', pattern = '''\b(GOCSPX-[A-Za-z0-9_-]{28})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
+secretGroup = 1
+keywords = ['''gocspx-''']
+entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.5 }
+
+[[rules]]
+id = '''rustleaks.contentful-personal-access-token'''
+description = '''Contentful personal access token'''
+regex = { dialect = '''bytes-v1''', pattern = '''\b(CFPAT-[A-Za-z0-9_-]{43})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
+secretGroup = 1
+keywords = ['''cfpat-''']
+entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.5 }
+
+[[rules]]
+id = '''rustleaks.whsec-webhook-signing-secret'''
+description = '''Stripe or Svix webhook signing secret'''
+regex = { dialect = '''bytes-v1''', pattern = '''\b(whsec_[A-Za-z0-9+/]{32,88}={0,2})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
+secretGroup = 1
+keywords = ['''whsec_''']
+entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.5 }
+
+[[rules]]
+id = '''rustleaks.square-oauth-secret'''
+description = '''Square OAuth application secret'''
+regex = { dialect = '''bytes-v1''', pattern = '''\b(sq0csp-[A-Za-z0-9_-]{43})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
+secretGroup = 1
+keywords = ['''sq0csp-''']
+entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.5 }
+
+[[rules]]
+id = '''rustleaks.anthropic-oauth-token'''
+description = '''Anthropic OAuth access or refresh token'''
+regex = { dialect = '''bytes-v1''', pattern = '''\b(sk-ant-o[ar]t01-[A-Za-z0-9_-]{40,200})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
+secretGroup = 1
+keywords = ['''sk-ant-oat01-''', '''sk-ant-ort01-''']
+entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.5 }
+
+[[rules]]
+id = '''rustleaks.telegram-bot-token'''
+description = '''Telegram bot token without a Telegram label'''
+regex = { dialect = '''bytes-v1''', pattern = '''(?:\b|(?i:bot))([0-9]{8,12}:AA[A-Za-z0-9_-]{33})(?:[^A-Za-z0-9_-]|$)''' }
+secretGroup = 1
+keywords = [''':aa''']
+entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.5 }
+
+[[rules]]
+id = '''rustleaks.vercel-access-token'''
+description = '''Vercel personal, app access, app refresh or integration token'''
+regex = { dialect = '''bytes-v1''', pattern = '''(?i)\b(vc[pari]_[A-Za-z0-9_-]{56})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
+secretGroup = 1
+keywords = ['''vcp_''', '''vca_''', '''vcr_''', '''vci_''']
+entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.5 }
+predicate = { algorithm = '''vercel-cl100k-ratio-v1''' }
+
+[[rules]]
+id = '''rustleaks.bitbucket-data-center-token'''
+description = '''Bitbucket Data Center HTTP access token'''
+regex = { dialect = '''bytes-v1''', pattern = '''\b(BBDC-[A-Za-z0-9+/]{32,120}={0,2})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
+secretGroup = 1
+keywords = ['''bbdc-''']
+entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.5 }
+
+[[rules]]
+id = '''rustleaks.circleci-personal-token'''
+description = '''CircleCI personal API token'''
+regex = { dialect = '''bytes-v1''', pattern = '''\b(CCIPAT_[A-Za-z0-9]{22}_[a-z0-9]{40})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
+secretGroup = 1
+keywords = ['''ccipat_''']
+entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.5 }
+
+[[rules]]
+id = '''rustleaks.cloudflare-api-token-v2'''
+description = '''Cloudflare user or account API token'''
+regex = { dialect = '''bytes-v1''', pattern = '''\b(cf[ua]t_[A-Za-z0-9]{40}[a-f0-9]{8})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
+secretGroup = 1
+keywords = ['''cfut_''', '''cfat_''']
+entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.0 }
+
+[[rules]]
+id = '''rustleaks.configcat-sdk-key'''
+description = '''ConfigCat SDK key with the configcat-sdk-1 prefix'''
+regex = { dialect = '''bytes-v1''', pattern = '''\b(configcat-sdk-1/[A-Za-z0-9_-]{22}/[A-Za-z0-9_-]{22})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
+secretGroup = 1
+keywords = ['''configcat-sdk-1/''']
+entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.5 }
+
+[[rules]]
+id = '''rustleaks.wandb-api-key-v1'''
+description = '''Weights & Biases v1 API key'''
+regex = { dialect = '''bytes-v1''', pattern = '''(?i)\b(wandb_v1_[A-Za-z0-9_]{77})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
+secretGroup = 1
+keywords = ['''wandb_v1_''']
+entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.5 }
+
 # Rule pairs that can report the same secret at the same place. When both
 # rules report the same file, commit, secret and secret range, only the
 # finding of `keep` is reported.
@@ -9628,3 +9741,18 @@ drop = "jwt"
 description = "A Monday API token is a JWT"
 keep = "rustleaks.monday-api-token"
 drop = "jwt"
+
+[[overlaps]]
+description = "Same Telegram bot token; the default rule keeps its ID"
+keep = "telegram-bot-api-token"
+drop = "rustleaks.telegram-bot-token"
+
+[[overlaps]]
+description = "Same Telegram bot token; the labeled companion keeps its ID"
+keep = "rustleaks.telegram-bot-api-token-delimiter"
+drop = "rustleaks.telegram-bot-token"
+
+[[overlaps]]
+description = "Same Telegram bot token; the labeled companion keeps its ID"
+keep = "rustleaks.telegram-bot-api-token-context-vt"
+drop = "rustleaks.telegram-bot-token"
