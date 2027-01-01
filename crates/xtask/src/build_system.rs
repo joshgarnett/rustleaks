@@ -1136,19 +1136,56 @@ fn check_locks(root: &Path, members: &BTreeSet<String>) -> Result<(), String> {
             .find(|(id, _)| id.split_once(' ').is_some_and(|(locked, _)| locked == name))
             .map(|(_, locked)| locked)
             .ok_or_else(|| format!("crate-universe lock omits workspace package {name}"))?;
-        if let Some(features) = locked
-            .pointer("/common_attrs/crate_features/common")
-            .and_then(serde_json::Value::as_array)
-        {
-            let declared = manifest.get("features").and_then(Value::as_table);
-            for feature in features.iter().filter_map(serde_json::Value::as_str) {
-                if feature != "default" && declared.is_none_or(|table| !table.contains_key(feature))
-                {
-                    return Err(format!(
-                        "crate-universe enables undeclared {name} feature {feature}"
-                    ));
+        check_locked_features(
+            name,
+            locked.pointer("/common_attrs/crate_features"),
+            manifest.get("features").and_then(Value::as_table),
+        )?;
+    }
+    Ok(())
+}
+
+/// Checks that crate-universe enables only features that the package
+/// declares. The lock lists the features of every target as a plain list,
+/// or as `common` and per-target `selects` lists when they differ.
+fn check_locked_features(
+    name: &str,
+    locked: Option<&serde_json::Value>,
+    declared: Option<&toml::map::Map<String, Value>>,
+) -> Result<(), String> {
+    let lists =
+        match locked {
+            None => Vec::new(),
+            Some(serde_json::Value::Array(features)) => vec![features],
+            Some(serde_json::Value::Object(split)) => {
+                let mut lists = Vec::new();
+                if let Some(common) = split.get("common") {
+                    lists.push(common.as_array().ok_or_else(|| {
+                        format!("crate-universe features of {name} are not a list")
+                    })?);
                 }
+                if let Some(selects) = split.get("selects") {
+                    let selects = selects.as_object().ok_or_else(|| {
+                        format!("crate-universe feature selects of {name} are not a table")
+                    })?;
+                    for features in selects.values() {
+                        lists.push(features.as_array().ok_or_else(|| {
+                            format!("crate-universe features of {name} are not a list")
+                        })?);
+                    }
+                }
+                lists
             }
+            Some(_) => return Err(format!("crate-universe features of {name} are not a list")),
+        };
+    for feature in lists.into_iter().flatten() {
+        let feature = feature
+            .as_str()
+            .ok_or_else(|| format!("crate-universe feature of {name} is not a string"))?;
+        if feature != "default" && declared.is_none_or(|table| !table.contains_key(feature)) {
+            return Err(format!(
+                "crate-universe enables undeclared {name} feature {feature}"
+            ));
         }
     }
     Ok(())
@@ -1180,6 +1217,30 @@ mod tests {
     #[test]
     fn cargo_and_bazel_build_contracts_match() {
         super::check(&crate::workspace_root().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn locked_features_must_be_declared_in_either_lock_shape() {
+        let declared: toml::Table = toml::from_str("archives = []\ngit = []\n").unwrap();
+        let check = |locked: serde_json::Value| {
+            super::check_locked_features("crate", Some(&locked), Some(&declared))
+        };
+        check(serde_json::json!(["archives", "default"])).unwrap();
+        check(serde_json::json!({"common": ["archives"], "selects": {"cfg(unix)": ["git"]}}))
+            .unwrap();
+        super::check_locked_features("crate", None, Some(&declared)).unwrap();
+        for undeclared in [
+            serde_json::json!(["archives", "zstd"]),
+            serde_json::json!({"common": ["zstd"], "selects": {}}),
+            serde_json::json!({"common": [], "selects": {"cfg(unix)": ["zstd"]}}),
+            serde_json::json!("archives"),
+            serde_json::json!([1]),
+        ] {
+            assert!(check(undeclared.clone()).is_err(), "{undeclared}");
+        }
+        assert!(
+            super::check_locked_features("crate", Some(&serde_json::json!(["git"])), None).is_err()
+        );
     }
 
     #[test]

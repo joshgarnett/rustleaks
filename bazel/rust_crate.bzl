@@ -46,9 +46,9 @@ def git_test_env(variable, env = {}):
 
 _DOC_TEST_INCOMPATIBLE = select({
     "@platforms//os:windows": ["@platforms//:incompatible"],
-    # rules_rust 0.72.0's stable-channel doctest writer strips every path
-    # separator when musl's LLVM link inputs contribute an empty artifact
-    # root. The authoritative GNU gate still runs every doctest.
+    # The rules_rust stable-channel doctest writer (seen in 0.72.0) strips
+    # every path separator when musl's LLVM link inputs contribute an empty
+    # artifact root. The authoritative GNU gate still runs every doctest.
     "//platforms:musl": ["@platforms//:incompatible"],
     "//conditions:default": [],
 })
