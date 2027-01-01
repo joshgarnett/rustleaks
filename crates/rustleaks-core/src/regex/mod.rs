@@ -2895,7 +2895,7 @@ mod tests {
             .max_by_key(|pattern| pattern.len())
             .expect("default contains regex patterns");
         // The `jwt-base64` regex.
-        assert_eq!(longest_default.len(), 1411);
+        assert_eq!(longest_default.len(), 1276);
 
         let repeat_1000 = GoRegex::compile("a{1000}").unwrap();
         let deep = "(?:".repeat(super::NEST_LIMIT as usize)

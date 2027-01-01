@@ -1573,6 +1573,15 @@ fn in_continued_bytes(fragment: &Fragment, range: FindingRange, location: Locati
     location.start_line() >= cut_line
 }
 
+/// Whether `window` holds one of the lowercase `keywords`, ignoring ASCII
+/// case.
+fn window_has_keyword(window: &[u8], keywords: &[String]) -> bool {
+    let lower = window.to_ascii_lowercase();
+    keywords
+        .iter()
+        .any(|keyword| memchr::memmem::find(&lower, keyword.as_bytes()).is_some())
+}
+
 /// The most searches after one match that start from its secret; see
 /// [`Engine::detect_rule`].
 const MAX_RESTARTS: usize = 8;
@@ -2022,6 +2031,20 @@ impl Engine {
                     break;
                 };
                 let limit = next_start.min(current.end.saturating_add(RESTART_WINDOW));
+                // A match of a rule with keywords holds one, so a window
+                // without any holds no match and needs no search.
+                if rule.native_keywords.is_none()
+                    && !rule.keywords.is_empty()
+                    && !window_has_keyword(
+                        rule_pass
+                            .current_raw
+                            .get(secret.start..limit.min(rule_pass.current_raw.len()))
+                            .unwrap_or_default(),
+                        &rule.keywords,
+                    )
+                {
+                    break;
+                }
                 let normalized = rule_pass.normalized.get().expect("the pass was normalized");
                 let Some(next) = regex.find_in_normalized(
                     normalized,
