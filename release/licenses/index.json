@@ -1213,7 +1213,7 @@
             "path": "crates/rustleaks-core/default/NOTICE"
           },
           "original_path": "crates/rustleaks-core/default/NOTICE",
-          "sha256": "686bf6556e96133c6976c1d09c126472ee44f3caae2ae4bd8ca423e8ea13494f"
+          "sha256": "4d00ea03208c4039ff1f4ff8e46f674c1e409b2027374f29dcfd786859746bdb"
         }
       ],
       "id": "pkg:cargo/rustleaks-core@0.4.0",

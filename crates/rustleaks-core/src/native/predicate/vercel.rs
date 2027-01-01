@@ -1,6 +1,7 @@
 //! Counts ordinary cl100k tokens only for the complete Vercel ASCII capture
-//! domain: `vc`, one of `k`, `p`, `a`, `r` or `i` (the AI Gateway, personal,
-//! app access, app refresh and integration token types), `_` and 56 bytes. Generated data retains source merge ranks. See data/README.md.
+//! domain: `vc`, one of `k`, `p`, `a`, `r` or `i` (the AI Gateway,
+//! personal, app access, app refresh and integration token types), `_` and
+//! 56 bytes. Generated data retains source merge ranks. See data/README.md.
 //! Algorithm behavior follows the MIT-licensed tiktoken and tiktoken-rs
 //! projects. See data/LICENSE.tiktoken and data/LICENSE.tiktoken-rs for
 //! attribution.

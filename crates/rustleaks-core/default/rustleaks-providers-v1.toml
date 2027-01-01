@@ -9609,7 +9609,7 @@ entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold 
 [[rules]]
 id = '''rustleaks.telegram-bot-token'''
 description = '''Telegram bot token without a Telegram label'''
-regex = { dialect = '''bytes-v1''', pattern = '''(?:\b|(?i:bot))([0-9]{8,12}:AA[A-Za-z0-9_-]{33})(?:[^A-Za-z0-9_-]|$)''' }
+regex = { dialect = '''bytes-v1''', pattern = '''\b(?i:bot)?([0-9]{8,12}:AA[A-Za-z0-9_-]{33})(?:[^A-Za-z0-9_-]|$)''' }
 secretGroup = 1
 keywords = [''':aa''']
 entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.5 }
@@ -9641,19 +9641,11 @@ entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold 
 
 [[rules]]
 id = '''rustleaks.cloudflare-api-token-v2'''
-description = '''Cloudflare user or account API token'''
-regex = { dialect = '''bytes-v1''', pattern = '''\b(cf[ua]t_[A-Za-z0-9]{40}[a-f0-9]{8})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
+description = '''Cloudflare user or account API token or Global API Key'''
+regex = { dialect = '''bytes-v1''', pattern = '''\b(cf(?:[ua]t|k)_[A-Za-z0-9]{40}[a-f0-9]{8})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
 secretGroup = 1
-keywords = ['''cfut_''', '''cfat_''']
+keywords = ['''cfut_''', '''cfat_''', '''cfk_''']
 entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.0 }
-
-[[rules]]
-id = '''rustleaks.configcat-sdk-key'''
-description = '''ConfigCat SDK key with the configcat-sdk-1 prefix'''
-regex = { dialect = '''bytes-v1''', pattern = '''\b(configcat-sdk-1/[A-Za-z0-9_-]{22}/[A-Za-z0-9_-]{22})(?:\\?['"\x60]|[\s;]|\\[nr]|$|\.?[^0-9A-Za-z_(+./=\[{\-]|\.$)''' }
-secretGroup = 1
-keywords = ['''configcat-sdk-1/''']
-entropy = { algorithm = '''byte-shannon-f64-v1''', reject = '''lt''', threshold = 3.5 }
 
 [[rules]]
 id = '''rustleaks.wandb-api-key-v1'''

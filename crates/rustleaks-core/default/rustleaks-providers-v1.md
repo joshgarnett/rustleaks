@@ -4,9 +4,9 @@ This file is the reference for maintainers of the `rustleaks-providers-v1`
 rules. For the rules a scan uses, see [Built-in
 rules](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/built-in-rules.md).
 
-This rule file adds 316 namespaced rules for provider API keys, tokens and
+This rule file adds 315 namespaced rules for provider API keys, tokens and
 related credentials. 31 of them are hidden helper rules: 30 association
-helpers and 1 Azure Service Bus tuple helper. The other 285 rules report
+helpers and 1 Azure Service Bus tuple helper. The other 284 rules report
 findings. Every scan uses these rules unless a configuration replaces the
 built-in rules. They run locally. They do not
 contact a provider or check whether a credential is active. They cover
@@ -16,11 +16,11 @@ scanner.
 ## Loading the rule file
 
 - The rule file uses native-only tables:
-  - 225 rules use `byte-shannon-f64-v1` byte entropy: 163 reject values
+  - 224 rules use `byte-shannon-f64-v1` byte entropy: 162 reject values
     below the threshold (`lt`) and 62 reject values at or below it (`le`).
     18 rules use scalar entropy and 73 have no entropy check.
   - 27 rules use `buffer-v1` required relations.
-  - 71 rules use the `bytes-v1` regex dialect.
+  - 70 rules use the `bytes-v1` regex dialect.
   - 3 rules use secret predicates.
 - The normal configuration loader (`ConfigLoader`, `--config`, inline
   configuration or joined TOML files) rejects these tables before scanning.
@@ -762,10 +762,10 @@ Nothing else differs from the source pattern. Rule IDs below leave out
   Kingfisher helper and the conditional partial detection in Veles. Veles
   tuple weighting is not implemented.
 
-### Prefix tokens, webhook URLs and unlabeled bot tokens (13 rules)
+### Prefix tokens, webhook URLs and unlabeled bot tokens (12 rules)
 
 These rules find a credential by its own form, without a name nearby. 7 are
-written for Rustleaks from the issuer's format. 6 are adapted from
+written for Rustleaks from the issuer's format. 5 are adapted from
 Betterleaks `v2.0.0-rc.8`.
 
 | Rule ID | Matches | Source | Entropy or predicate |
@@ -780,14 +780,15 @@ Betterleaks `v2.0.0-rc.8`.
 | `vercel-access-token` | `vcp_`, `vca_`, `vcr_` or `vci_` and 56 URL-safe bytes | Betterleaks | Byte Shannon entropy of at least 3.5; `vercel-cl100k-ratio-v1` |
 | `bitbucket-data-center-token` | `BBDC-`, 32 to 120 Base64 bytes and up to two `=` | Betterleaks | Byte Shannon entropy of at least 3.5 |
 | `circleci-personal-token` | `CCIPAT_`, 22 letters or digits, `_` and 40 lowercase letters or digits | Betterleaks | Byte Shannon entropy of at least 3.5 |
-| `cloudflare-api-token-v2` | `cfut_` or `cfat_`, 40 letters or digits and 8 lowercase hexadecimal bytes | Betterleaks | Byte Shannon entropy of at least 3.0 |
-| `configcat-sdk-key` | `configcat-sdk-1/`, 22 URL-safe bytes, `/` and 22 URL-safe bytes | Betterleaks | Byte Shannon entropy of at least 3.5 |
+| `cloudflare-api-token-v2` | `cfut_`, `cfat_` or `cfk_`, 40 letters or digits and 8 lowercase hexadecimal bytes | Betterleaks, with `cfk_` from the issuer's format | Byte Shannon entropy of at least 3.0 |
 | `wandb-api-key-v1` | `wandb_v1_` and 77 letters, digits or underscores | Betterleaks | Byte Shannon entropy of at least 3.5 |
 
-- URL-safe bytes are ASCII letters, digits, `_` and `-`. All 13 rules use
+- URL-safe bytes are ASCII letters, digits, `_` and `-`. All 12 rules use
   `bytes-v1` and need a leading ASCII word boundary; `telegram-bot-token` also
-  starts after the letters `bot`, as in a Bot API URL, and the match then
-  holds them. The secret is capture 1.
+  starts after the letters `bot` when they start a word, as in the Bot API
+  URL `https://api.telegram.org/bot<token>/`, and the match then holds
+  them. A token right after `robot` or another word that ends in `bot` is
+  not reported. The secret is capture 1.
 - Prefixes are case-sensitive, except for the `vercel-access-token` and
   `wandb-api-key-v1` prefixes and the Discord scheme and host, which accept
   ASCII case variants.
@@ -795,7 +796,7 @@ Betterleaks `v2.0.0-rc.8`.
   continue the token, such as `/` before a path, or at the end of input. The
   Discord secret is the URL up to the end of the token. A Discord token of
   one repeated `X`, `x` or `0` is a placeholder and is not reported. The other
-  11 rules end at the [terminal delimiters](#shared-boundaries).
+  10 rules end at the [terminal delimiters](#shared-boundaries).
 - Where `telegram-bot-api-token`, `telegram-bot-api-token-delimiter` or
   `telegram-bot-api-token-context-vt` reports the same token, only that
   finding is reported. See [Same secret from two rules](#same-secret-from-two-rules).
@@ -1086,7 +1087,7 @@ harmless.
 | Source | Revision | Rules | License |
 | --- | --- | --- | --- |
 | [Betterleaks](https://github.com/betterleaks/betterleaks) `config/betterleaks.toml`, SHA-256 in the provenance JSON | `8f376ff9c31e` | The other 284 rules, including the hidden helpers | MIT, `LICENSE.betterleaks` |
-| [Betterleaks](https://github.com/betterleaks/betterleaks) `config/betterleaks.toml` at tag `v2.0.0-rc.8`, SHA-256 in the provenance JSON | `b4b1c4455987` | 6 rules: `vercel-access-token`, `bitbucket-data-center-token`, `circleci-personal-token`, `cloudflare-api-token-v2`, `configcat-sdk-key` and `wandb-api-key-v1` | MIT, `LICENSE.betterleaks` |
+| [Betterleaks](https://github.com/betterleaks/betterleaks) `config/betterleaks.toml` at tag `v2.0.0-rc.8`, SHA-256 in the provenance JSON | `b4b1c4455987` | 5 rules: `vercel-access-token`, `bitbucket-data-center-token`, `circleci-personal-token`, `cloudflare-api-token-v2` and `wandb-api-key-v1` | MIT, `LICENSE.betterleaks` |
 | Rustleaks | | 7 rules: `discord-webhook-url`, `google-oauth-client-secret`, `contentful-personal-access-token`, `whsec-webhook-signing-secret`, `square-oauth-secret`, `anthropic-oauth-token` and `telegram-bot-token`, written from the issuer's format | MIT, the Rustleaks license |
 | [Veles in OSV-SCALIBR](https://github.com/google/osv-scalibr) `veles/secrets` | `e8621f1fff93` | 19 rules: the 4 finite Veles formats, 11 format supplements, `cloudflare-api-token-context`, the 2 Private Packagist roles and `bitwarden-cli-client-secret` | Apache-2.0, `LICENSE.veles` |
 | [Kingfisher](https://github.com/mongodb/kingfisher) | `01e7b817376f` | Archive used to read the Betterleaks and Veles sources as data, and the association contract | Apache-2.0, `LICENSE.kingfisher` |

@@ -6,10 +6,10 @@ commit `8f376ff9c31ed5309ac448fe601c5dd21b376155`:
 https://github.com/betterleaks/betterleaks
 
 The `rustleaks.vercel-access-token`, `rustleaks.bitbucket-data-center-token`,
-`rustleaks.circleci-personal-token`, `rustleaks.cloudflare-api-token-v2`,
-`rustleaks.configcat-sdk-key` and `rustleaks.wandb-api-key-v1` rules are
-adapted from Betterleaks tag `v2.0.0-rc.8`, commit
-`b4b1c4455987636400ce693bd9d8a8e2cf375ed9`, under the same license.
+`rustleaks.circleci-personal-token`, `rustleaks.cloudflare-api-token-v2` and
+`rustleaks.wandb-api-key-v1` rules are adapted from Betterleaks tag
+`v2.0.0-rc.8`, commit `b4b1c4455987636400ce693bd9d8a8e2cf375ed9`, under the
+same license.
 
 Rustleaks changes rule identifiers, descriptions, ASCII case and whitespace
 notation, and configuration fields. Incremental companion rules select only

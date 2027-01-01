@@ -26905,8 +26905,8 @@
         ":aa"
       ],
       "native_id": "rustleaks.telegram-bot-token",
-      "native_pattern": "(?:\\b|(?i:bot))([0-9]{8,12}:AA[A-Za-z0-9_-]{33})(?:[^A-Za-z0-9_-]|$)",
-      "precision_policy": "Needs no label. The token is a bot ID of 8 to 12 digits, a colon, AA and 33 URL-safe bytes, after a word boundary or the letters bot (as in a Bot API URL), then a byte that cannot continue the token. Byte entropy below 3.5 is rejected. Where telegram-bot-api-token or its companions report the same secret, their finding is kept.",
+      "native_pattern": "\\b(?i:bot)?([0-9]{8,12}:AA[A-Za-z0-9_-]{33})(?:[^A-Za-z0-9_-]|$)",
+      "precision_policy": "Needs no label. The token is a bot ID of 8 to 12 digits, a colon, AA and 33 URL-safe bytes, after a word boundary or after the letters bot that start a word, as in a Bot API URL but not in robot, then a byte that cannot continue the token. Byte entropy below 3.5 is rejected. Where telegram-bot-api-token or its companions report the same secret, their finding is kept.",
       "reporting": true,
       "secret_group": 1,
       "selection": "Written for Rustleaks from the issuer's token format. No pattern was copied from another scanner. The default global allowlist of gitleaks.toml applies.",
@@ -27077,7 +27077,7 @@
       "validation_and_revocation_not_imported": true
     },
     {
-      "credential_role": "Cloudflare user (cfut_) or account (cfat_) API token",
+      "credential_role": "Cloudflare user (cfut_) or account (cfat_) API token, or Global API Key (cfk_)",
       "entropy": {
         "algorithm": "byte-shannon-f64-v1",
         "reject": "lt",
@@ -27086,10 +27086,11 @@
       "id": "rustleaks.cloudflare-api-token-v2",
       "keywords": [
         "cfut_",
-        "cfat_"
+        "cfat_",
+        "cfk_"
       ],
       "native_id": "rustleaks.cloudflare-api-token-v2",
-      "native_pattern": "\\b(cf[ua]t_[A-Za-z0-9]{40}[a-f0-9]{8})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|\\.?[^0-9A-Za-z_(+./=\\[{\\-]|\\.$)",
+      "native_pattern": "\\b(cf(?:[ua]t|k)_[A-Za-z0-9]{40}[a-f0-9]{8})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|\\.?[^0-9A-Za-z_(+./=\\[{\\-]|\\.$)",
       "original_detection_rules": [
         {
           "filter": "entropy(finding[\"secret\"]) < 3.0 || tokenRatio(finding[\"secret\"]) >= 2.5",
@@ -27116,49 +27117,8 @@
       "transformations": [
         "The Betterleaks ending (quote, escaped quote, whitespace, ';', ')', literal \\n or \\r, or end of input) is replaced by the shared Rustleaks terminal delimiters, which also accept other characters that cannot continue a token.",
         "tokenRatio is not imported. Byte entropy below 3.0 is rejected.",
+        "The Global API Key prefix cfk_ is added with the body of cfut_ and cfat_, 40 letters or digits and an 8-byte lowercase hexadecimal checksum, from the issuer's token format list at https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/.",
         "The account ID component is used by the source only for validation, which is not imported."
-      ],
-      "validation_and_revocation_not_imported": true
-    },
-    {
-      "credential_role": "ConfigCat SDK key with the configcat-sdk-1/ prefix",
-      "entropy": {
-        "algorithm": "byte-shannon-f64-v1",
-        "reject": "lt",
-        "threshold": 3.5
-      },
-      "id": "rustleaks.configcat-sdk-key",
-      "keywords": [
-        "configcat-sdk-1/"
-      ],
-      "native_id": "rustleaks.configcat-sdk-key",
-      "native_pattern": "\\b(configcat-sdk-1/[A-Za-z0-9_-]{22}/[A-Za-z0-9_-]{22})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|\\.?[^0-9A-Za-z_(+./=\\[{\\-]|\\.$)",
-      "original_detection_rules": [
-        {
-          "filter": "entropy(finding[\"secret\"]) < 3.5",
-          "filter_line": 2369,
-          "id": "configcat-sdk-key-extended",
-          "id_line": 2354,
-          "regex": "\\b(configcat-sdk-1/[A-Za-z0-9_-]{22}/[A-Za-z0-9_-]{22})(?:\\\\?['\"\\x60]|[\\s;)]|\\\\[nr]|$)",
-          "regex_line": 2356
-        }
-      ],
-      "reporting": true,
-      "secret_group": 1,
-      "source": {
-        "license": "MIT",
-        "license_path": "LICENSE.betterleaks",
-        "project": "Betterleaks",
-        "repository": "https://github.com/betterleaks/betterleaks",
-        "revision": "b4b1c4455987636400ce693bd9d8a8e2cf375ed9",
-        "sha256": "4f0f09269ccae22e98d15851c08597c26c64b2f2b8b2abafd969875720e809e9",
-        "tag": "v2.0.0-rc.8",
-        "url": "https://raw.githubusercontent.com/betterleaks/betterleaks/b4b1c4455987636400ce693bd9d8a8e2cf375ed9/config/betterleaks.toml"
-      },
-      "source_global_filter_disposition": "The default global allowlist of gitleaks.toml applies in place of the Betterleaks global filter. It has the same secret regexes and stop words and the same paths except the Betterleaks bun.lock and bun.lockb path.",
-      "transformations": [
-        "The Betterleaks ending (quote, escaped quote, whitespace, ';', ')', literal \\n or \\r, or end of input) is replaced by the shared Rustleaks terminal delimiters, which also accept other characters that cannot continue a token.",
-        "The keyword is configcat-sdk-1/. The labeled configcat-sdk-key source rule for keys without the prefix is not imported."
       ],
       "validation_and_revocation_not_imported": true
     },

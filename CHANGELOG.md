@@ -64,13 +64,14 @@
   - `rustleaks.vercel-access-token`: `vcp_`, `vca_`, `vcr_` and `vci_`;
   - `rustleaks.bitbucket-data-center-token`: `BBDC-`;
   - `rustleaks.circleci-personal-token`: `CCIPAT_`;
-  - `rustleaks.cloudflare-api-token-v2`: `cfut_` and `cfat_`;
-  - `rustleaks.configcat-sdk-key`: `configcat-sdk-1/`; and
+  - `rustleaks.cloudflare-api-token-v2`: `cfut_`, `cfat_` and Global API
+    Key `cfk_`; and
   - `rustleaks.wandb-api-key-v1`: `wandb_v1_`.
 - `rustleaks.telegram-bot-token` reports a Telegram bot token without the
-  word Telegram nearby, such as under `BOT_TOKEN` or in a Bot API URL. Where
-  `telegram-bot-api-token` or one of its companions reports the same token,
-  only that finding is reported.
+  word Telegram nearby, such as under `BOT_TOKEN` or in a Bot API URL. It
+  does not report a token right after `robot` or another word that ends in
+  `bot`. Where `telegram-bot-api-token` or one of its companions reports the
+  same token, only that finding is reported.
 - `doppler-api-token` also reports Doppler CLI (`dp.ct.`), service
   (`dp.st.`), service account (`dp.sa.`), SCIM (`dp.scim.`) and audit
   (`dp.audit.`) tokens. Personal tokens keep their findings.

@@ -58,13 +58,12 @@ pub const VERCEL: &str = "rustleaks.vercel-access-token";
 pub const BITBUCKET: &str = "rustleaks.bitbucket-data-center-token";
 pub const CIRCLECI: &str = "rustleaks.circleci-personal-token";
 pub const CLOUDFLARE: &str = "rustleaks.cloudflare-api-token-v2";
-pub const CONFIGCAT: &str = "rustleaks.configcat-sdk-key";
 pub const WANDB: &str = "rustleaks.wandb-api-key-v1";
 
 /// Every rule of these cases.
-pub const RULES: [&str; 13] = [
+pub const RULES: [&str; 12] = [
     DISCORD, GOOGLE, CONTENTFUL, WHSEC, SQUARE, ANTHROPIC, TELEGRAM, VERCEL, BITBUCKET, CIRCLECI,
-    CLOUDFLARE, CONFIGCAT, WANDB,
+    CLOUDFLARE, WANDB,
 ];
 
 /// A Discord webhook URL with a 19-digit ID and a 68-byte token.
@@ -98,10 +97,6 @@ pub fn secrets() -> Vec<(&'static str, String)> {
         (BITBUCKET, format!("{}-{}", "BBDC", base64(44))),
         (CIRCLECI, format!("{}_{}_{}", "CCIPAT", alnum(22), hex(40))),
         (CLOUDFLARE, format!("{}_{}{}", "cfut", alnum(40), hex(8))),
-        (
-            CONFIGCAT,
-            format!("{}/{}/{}", "configcat-sdk-1", url_safe(22), url_safe(22)),
-        ),
         (WANDB, format!("{}_{}_{}", "wandb", "v1", word(77))),
     ]
 }

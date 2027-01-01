@@ -1,5 +1,5 @@
 //! Cases for the provider rules that detect Discord webhook URLs, the
-//! fixed-prefix tokens of twelve providers and Telegram bot tokens without a
+//! fixed-prefix tokens of eleven providers and Telegram bot tokens without a
 //! label, with the cases in `support/provider_addition_cases.rs`.
 //!
 //! The expected values follow from the token formats in
@@ -14,9 +14,9 @@ use rustleaks_core::model::{Finding, Fragment, Location, ScanOptions};
 use super::native_harness::{rule_tables, selected, shipped, without_rules};
 use super::one_rule_engine;
 use super::provider_addition_cases::{
-    ANTHROPIC, BITBUCKET, CIRCLECI, CLOUDFLARE, CONFIGCAT, CONTENTFUL, DISCORD, GOOGLE, LEAD,
-    RULES, SQUARE, TELEGRAM, VERCEL, WANDB, WHSEC, alnum, base64, digits, discord_url, hex,
-    positives, same, secrets, telegram_token, url_safe, word,
+    ANTHROPIC, BITBUCKET, CIRCLECI, CLOUDFLARE, CONTENTFUL, DISCORD, GOOGLE, LEAD, RULES, SQUARE,
+    TELEGRAM, VERCEL, WANDB, WHSEC, alnum, base64, digits, discord_url, hex, positives, same,
+    secrets, telegram_token, url_safe, word,
 };
 use super::rule_scan::{byte_entropy, exact};
 
@@ -167,12 +167,46 @@ fn fixed_length_tokens_need_their_exact_body_length() {
     assert_silent(CIRCLECI, &format!("k {} ", ccipat(21, 40)), "short left");
     assert_silent(CIRCLECI, &format!("k {} ", ccipat(22, 39)), "short right");
     assert_silent(CIRCLECI, &format!("k {} ", ccipat(22, 41)), "long right");
-    let configcat =
-        |left: usize| format!("{}/{}/{}", "configcat-sdk-1", url_safe(left), url_safe(22));
-    assert_silent(CONFIGCAT, &format!("k {} ", configcat(21)), "short part");
     // Cloudflare tokens end with 8 lowercase hexadecimal bytes.
     let upper = format!("{}_{}{}", "cfut", alnum(40), hex(8).to_uppercase());
     assert_silent(CLOUDFLARE, &format!("k {upper} "), "upper-case checksum");
+}
+
+#[test]
+fn cloudflare_accepts_user_account_and_global_key_prefixes() {
+    // User API tokens, account API tokens and Global API Keys share one
+    // body: 40 letters or digits and an 8-byte lowercase hexadecimal
+    // checksum.
+    for prefix in ["cfut", "cfat", "cfk"] {
+        let token = format!("{prefix}_{}{}", alnum(40), hex(8));
+        let input = format!("CLOUDFLARE_KEY={token}\n");
+        assert_reports(CLOUDFLARE, &input, &token, prefix);
+        assert_eq!(
+            summary(&scan(shipped(), &input)),
+            [(CLOUDFLARE.to_owned(), token.clone())],
+            "{prefix} with every rule"
+        );
+    }
+    let global = ["cfk_", &alnum(40)].concat();
+    assert_silent(
+        CLOUDFLARE,
+        &format!("k {global}{} ", hex(7)),
+        "short checksum",
+    );
+    assert_silent(
+        CLOUDFLARE,
+        &format!("k {global}{} ", hex(9)),
+        "long checksum",
+    );
+    let upper = format!("{global}{}", hex(8).to_uppercase());
+    assert_silent(CLOUDFLARE, &format!("k {upper} "), "upper-case checksum");
+    // Other letters in place of `ut`, `at` or `k` are not Cloudflare prefixes.
+    for prefix in ["cft", "cfkt", "cfxt"] {
+        let token = format!("{prefix}_{}{}", alnum(40), hex(8));
+        assert_silent(CLOUDFLARE, &format!("k {token} "), prefix);
+    }
+    let repeated = format!("{}_{}{}", "cfk", same('x', 40), same('0', 8));
+    assert_silent(CLOUDFLARE, &format!("k {repeated} "), "a repeated body");
 }
 
 #[test]
@@ -226,10 +260,7 @@ fn prefixes_keep_their_case() {
         (BITBUCKET, format!("{}-{}", "bbdc", base64(44))),
         (CIRCLECI, format!("{}_{}_{}", "ccipat", alnum(22), hex(40))),
         (CLOUDFLARE, format!("{}_{}{}", "CFUT", alnum(40), hex(8))),
-        (
-            CONFIGCAT,
-            format!("{}/{}/{}", "ConfigCat-SDK-1", url_safe(22), url_safe(22)),
-        ),
+        (CLOUDFLARE, format!("{}_{}{}", "CFK", alnum(40), hex(8))),
         (TELEGRAM, format!("{}:{}{}", digits(10), "aa", url_safe(33))),
     ] {
         assert_silent(rule, &format!("k {changed} "), "another case");
@@ -273,10 +304,6 @@ fn repeated_bodies_fall_below_the_entropy_floor() {
         (
             CLOUDFLARE,
             format!("{}_{}{}", "cfut", same('x', 40), same('0', 8)),
-        ),
-        (
-            CONFIGCAT,
-            format!("{}/{}/{}", "configcat-sdk-1", same('x', 22), same('x', 22)),
         ),
         (WANDB, format!("{}_{}_{}", "wandb", "v1", same('x', 77))),
     ] {
@@ -444,6 +471,29 @@ fn telegram_tokens_need_no_label() {
     for length in [8, 12] {
         let token = format!("{}:{}{}", digits(length), "AA", url_safe(33));
         assert_reports(TELEGRAM, &format!("k {token} "), &token, "ID length");
+    }
+    // `bot` that starts a word, in any case, may come right before the token.
+    for lead in ["bot", "BOT", "Bot"] {
+        let input = format!("k {lead}{token} ");
+        assert_reports(TELEGRAM, &input, &token, lead);
+        let findings = scan(&selected([TELEGRAM]), &input);
+        assert_eq!(findings[0].match_text().as_bytes()[..3], *lead.as_bytes());
+    }
+    let bare = format!("k {token} ");
+    let findings = scan(&selected([TELEGRAM]), &bare);
+    assert_eq!(summary(&findings), [(TELEGRAM.to_owned(), token.clone())]);
+    assert_eq!(findings[0].match_range(), exact(2, 2 + token.len() + 1));
+}
+
+#[test]
+fn telegram_tokens_after_a_word_that_ends_in_bot_are_not_reported() {
+    let token = secret_of(TELEGRAM);
+    for word in ["robot", "ROBOT", "chatbot", "x_bot", "2bot"] {
+        assert_silent(TELEGRAM, &format!("k {word}{token} "), word);
+        assert!(
+            scan(shipped(), &format!("k {word}{token} ")).is_empty(),
+            "{word} with every rule"
+        );
     }
 }
 
