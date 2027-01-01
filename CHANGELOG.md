@@ -42,8 +42,12 @@
 ### Default rule changes
 
 - `jwt-base64`: the match ends at the first line break, as the secret does,
-  so a report that hides the secret shows no line of a wrapped token. The
-  later lines of a wrapped token are not part of the finding. (#260)
+  so a report that hides the secret shows no line of a wrapped token. A
+  token that a Base64 encoder wraps at 60, 64 or 76 bytes is one finding
+  again: its match and secret run to the last line of the token, so
+  redacting the secret or match range hides the whole token. The later
+  lines of a token wrapped at another width are not part of the finding. A
+  new `[[joins]]` entry in `rustleaks-extra-v1` declares this. (#260)
 
 ## [0.4.0] - 2026-12-09
 

@@ -5,7 +5,8 @@
 //! [`CONNECTION_RULES_V1`], in that order. A rule file uses the
 //! configuration format plus fields that only rule files can use: typed byte
 //! regexes, byte entropy predicates, `buffer-v1` relations, secret
-//! predicates and reviewed `[[overlaps]]`. [`ConfigLoader`] rejects those
+//! predicates, reviewed `[[overlaps]]` and `[[joins]]`. [`ConfigLoader`]
+//! rejects those
 //! fields. `docs/dev/rule-authoring.md` describes them.
 //!
 //! A rule file cannot replace a rule of [`DEFAULT_CONFIG`] or of another
@@ -22,6 +23,7 @@ use crate::config::{
 };
 use crate::regex::PatternCheck;
 
+pub(crate) mod join;
 pub(crate) mod predicate;
 
 /// The built-in rule files, in the order that [`ConfigLoader`] adds them to
@@ -69,6 +71,7 @@ fn compile_with(files: &[&str], check: PatternCheck) -> Result<CompiledConfig, R
     let mut native_required = BTreeMap::new();
     let mut native_bytes = BTreeSet::new();
     let mut overlaps = Vec::new();
+    let mut joins = Vec::new();
     for contents in files {
         let file = validate_rule_file(contents)?;
         for rule in &file.raw.rules {
@@ -81,6 +84,7 @@ fn compile_with(files: &[&str], check: PatternCheck) -> Result<CompiledConfig, R
         native_required.extend(file.native_required);
         native_bytes.extend(file.native_bytes);
         overlaps.extend(file.overlaps);
+        joins.extend(file.joins);
         raw.rules.extend(file.raw.rules);
     }
     // Classify original keywords before `ConfigLoader` compilation applies
@@ -134,6 +138,7 @@ fn compile_with(files: &[&str], check: PatternCheck) -> Result<CompiledConfig, R
         rule.native_predicate = Some(predicate);
     }
     attach_native_overlaps(&mut config, overlaps)?;
+    attach_native_joins(&mut config, joins)?;
     Ok(config)
 }
 
@@ -152,6 +157,7 @@ struct ValidatedRuleFile {
     native_required: BTreeMap<String, NativeRequired>,
     native_bytes: BTreeSet<String>,
     overlaps: Vec<NativeOverlap>,
+    joins: Vec<NativeJoinEntry>,
 }
 
 fn validate_rule_file(contents: &str) -> Result<ValidatedRuleFile, RuleFileError> {
@@ -168,6 +174,7 @@ fn validate_rule_file(contents: &str) -> Result<ValidatedRuleFile, RuleFileError
     let structural = predicate::extract(&mut value)?;
     let byte_regexes = extract_native_regexes(&mut value)?;
     let overlaps = extract_native_overlaps(&mut value)?;
+    let joins = extract_native_joins(&mut value)?;
     // The transformed document is decoded directly. Writing it back to TOML
     // and parsing that text would give the same value.
     let raw = ConfigLoader::parse_value(value, None)?;
@@ -249,6 +256,7 @@ fn validate_rule_file(contents: &str) -> Result<ValidatedRuleFile, RuleFileError
         native_required,
         native_bytes,
         overlaps,
+        joins,
     })
 }
 
@@ -279,8 +287,9 @@ fn validate_pack_table(value: &toml::Value, scope: PackTable) -> Result<(), Rule
             (PackTable::Rule, "regex") if value.is_table() => {
                 parse_native_regex(value)?;
             }
-            // `overlaps` entries are checked by `extract_native_overlaps`.
-            (PackTable::Config, "title" | "description" | "minversion" | "overlaps")
+            // `overlaps` and `joins` entries are checked by
+            // `extract_native_overlaps` and `extract_native_joins`.
+            (PackTable::Config, "title" | "description" | "minversion" | "overlaps" | "joins")
             | (
                 PackTable::Rule,
                 "id" | "description" | "path" | "regex" | "secretgroup" | "entropy" | "keywords"
@@ -659,6 +668,79 @@ fn attach_native_overlaps(
     Ok(())
 }
 
+/// One `[[joins]]` entry: the rule whose matches the algorithm extends over
+/// the lines that continue them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NativeJoinEntry {
+    rule: String,
+    join: join::NativeJoin,
+}
+
+/// Removes the top-level `joins` array from a rule file and parses it.
+fn extract_native_joins(value: &mut toml::Value) -> Result<Vec<NativeJoinEntry>, RuleFileError> {
+    let table = value
+        .as_table_mut()
+        .ok_or(RuleFileError::InvalidPackStructure)?;
+    let Some(key) = table
+        .keys()
+        .find(|key| key.eq_ignore_ascii_case("joins"))
+        .cloned()
+    else {
+        return Ok(Vec::new());
+    };
+    let Some(toml::Value::Array(entries)) = table.remove(&key) else {
+        return Err(RuleFileError::InvalidNativeJoin);
+    };
+    entries.iter().map(parse_native_join).collect()
+}
+
+fn parse_native_join(value: &toml::Value) -> Result<NativeJoinEntry, RuleFileError> {
+    let table = value.as_table().ok_or(RuleFileError::InvalidNativeJoin)?;
+    let mut names = BTreeSet::new();
+    let mut rule = None;
+    let mut algorithm = None;
+    let mut description = None;
+    for (key, value) in table {
+        let key = key.to_ascii_lowercase();
+        let slot = match key.as_str() {
+            "rule" => &mut rule,
+            "algorithm" => &mut algorithm,
+            "description" => &mut description,
+            _ => return Err(RuleFileError::UnknownPackField),
+        };
+        if !names.insert(key) {
+            return Err(RuleFileError::AmbiguousPackField);
+        }
+        *slot = Some(value.as_str().ok_or(RuleFileError::InvalidNativeJoin)?);
+    }
+    match (rule, algorithm) {
+        (Some(rule), Some(algorithm)) if valid_identifier(rule) => Ok(NativeJoinEntry {
+            rule: rule.to_owned(),
+            join: join::NativeJoin::parse(algorithm)?,
+        }),
+        _ => Err(RuleFileError::InvalidNativeJoin),
+    }
+}
+
+/// Records each join on its rule. The rule must exist and have a Go regex,
+/// and a rule has at most one join.
+fn attach_native_joins(
+    config: &mut CompiledConfig,
+    joins: Vec<NativeJoinEntry>,
+) -> Result<(), RuleFileError> {
+    for entry in joins {
+        let rule = config
+            .rules
+            .get_mut(&entry.rule)
+            .ok_or(RuleFileError::InvalidNativeJoin)?;
+        if rule.regex_matcher.is_none() || rule.native_join.is_some() {
+            return Err(RuleFileError::InvalidNativeJoin);
+        }
+        rule.native_join = Some(entry.join);
+    }
+    Ok(())
+}
+
 // This private type is the versioned byte-shannon-f64-v1 algorithm. Its fixed
 // histogram and ascending accumulation order are part of that contract.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -824,6 +906,10 @@ pub(crate) enum RuleFileError {
     /// non-reporting rule, or chains with another entry.
     #[error("invalid native rule overlap")]
     InvalidNativeOverlap,
+    /// A `[[joins]]` entry is malformed, names an unknown algorithm, names a
+    /// missing rule or one without a Go regex, or repeats a rule.
+    #[error("invalid native rule join")]
+    InvalidNativeJoin,
     /// A configuration parse or compile error.
     #[error(transparent)]
     Config(#[from] ConfigError),

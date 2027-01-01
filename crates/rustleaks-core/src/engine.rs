@@ -1634,6 +1634,31 @@ fn next_match_after(
     )
 }
 
+/// The first match that starts at or after `resume_at`, the end of a joined
+/// match, and before `next_start`.
+fn match_after_join(
+    regex: &GoRegex,
+    rule_pass: RulePass<'_>,
+    resume_at: usize,
+    next_start: usize,
+    context: &mut ScanContext<'_>,
+) -> Result<Option<ByteSpan>, ScanTermination> {
+    context.work()?;
+    let Some(normalized) = rule_pass.normalized.get() else {
+        return Ok(None);
+    };
+    let found = regex.find_in_normalized(
+        normalized,
+        resume_at,
+        next_start,
+        context.regex_caches.as_deref_mut(),
+    );
+    if found.is_some() {
+        context.collected_spans(1)?;
+    }
+    Ok(found)
+}
+
 /// Whether `window` holds one of the lowercase `keywords`, ignoring case.
 /// A keyword outside ASCII is compared with the window's Unicode lowercase
 /// form, as keywords are lowercased.
@@ -2044,59 +2069,40 @@ impl Engine {
             return Ok(Vec::new());
         }
 
-        let pass = DetectionPass {
-            current_raw: rule_pass.current_raw,
-            encoded_segments: rule_pass.encoded_segments,
-            original: rule_pass.original,
-        };
         let mut findings = Vec::new();
         let mut line_allowlists = LineAllowlistMemo::default();
         // One rule pass searches only this rule's expression.
         let mut capture_scratch = None;
         let spans = Self::content_match_spans(regex, rule_pass, context)?;
-        for (index, span) in spans.iter().enumerate() {
-            // A match can end with the start of another, as in `auth", "token",
-            // "<value>"`, so search again from each secret (next_match_after).
-            let next_start = spans.get(index + 1).map_or(usize::MAX, |next| next.start);
-            let mut current = *span;
-            let mut reported_end = 0;
-            for _ in 0..=MAX_RESTARTS {
-                context.work()?;
-                let mut secret = None;
-                if let Some(finding) = self.content_finding(
-                    fragment,
-                    options,
-                    rule,
-                    pass,
-                    current,
-                    &mut line_allowlists,
-                    &mut capture_scratch,
-                    None,
-                    // Required matches stay; a composite primary is decided
-                    // once they are attached.
-                    !rule_pass.inherited_from_finding && rule.required.is_empty(),
-                    &mut secret,
-                    context,
-                )? {
-                    // A later match never reports a value inside one that an
-                    // earlier match of the same place reported.
-                    if secret.is_none_or(|secret| secret.start >= reported_end) {
-                        reported_end = secret.map_or(reported_end, |secret| secret.end);
-                        findings.push(finding);
-                    }
+        // A joined match ends at `resume_at`, and the search goes on after it.
+        let mut resume_at = 0;
+        let mut index = 0;
+        let mut resumed = None;
+        while let Some(span) = resumed.take().or_else(|| {
+            index += 1;
+            spans.get(index - 1).copied()
+        }) {
+            let next_start = spans.get(index).map_or(usize::MAX, |next| next.start);
+            if span.start < resume_at {
+                // A match that starts in the lines of a joined match is not
+                // reported; one that starts after them may start where it
+                // ends.
+                if span.end > resume_at {
+                    resumed = match_after_join(regex, rule_pass, resume_at, next_start, context)?;
                 }
-                let Some(secret) = secret
-                    .filter(|secret| current.start < secret.start && secret.start < current.end)
-                else {
-                    break;
-                };
-                let Some(next) =
-                    next_match_after(regex, rule, rule_pass, current, secret, next_start, context)
-                else {
-                    break;
-                };
-                context.collected_spans(1)?;
-                current = next;
+                continue;
+            }
+            if let Some(end) = self.report_match(
+                fragment,
+                options,
+                rule,
+                rule_pass,
+                (span, next_start),
+                (&mut line_allowlists, &mut capture_scratch),
+                &mut findings,
+                context,
+            )? {
+                resume_at = end;
             }
         }
         if rule_pass.inherited_from_finding || rule.required.is_empty() || findings.is_empty() {
@@ -2107,6 +2113,94 @@ impl Engine {
             self.project_required_findings(fragment, options, rule, rule_pass, findings, context)?;
         keep_composites_across_the_repeat(fragment, &mut findings);
         Ok(findings)
+    }
+
+    /// Reports the finding of the match `span` of `rule`, and of each match
+    /// that the search from its secret finds before `next_start` (see
+    /// [`next_match_after`]). Returns the end of the match when a join
+    /// extended it.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the caller keeps the memos and the findings across matches"
+    )]
+    fn report_match<'a>(
+        &'a self,
+        fragment: &'a Fragment,
+        options: &ScanOptions,
+        rule: &'a CompiledRule,
+        rule_pass: RulePass<'a>,
+        (span, next_start): (ByteSpan, usize),
+        (line_allowlists, capture_scratch): (
+            &mut LineAllowlistMemo<'a>,
+            &mut Option<CaptureScratch>,
+        ),
+        findings: &mut Vec<Finding>,
+        context: &mut ScanContext<'_>,
+    ) -> Result<Option<usize>, ScanTermination> {
+        let pass = DetectionPass {
+            current_raw: rule_pass.current_raw,
+            encoded_segments: rule_pass.encoded_segments,
+            original: rule_pass.original,
+        };
+        let Some(regex) = &rule.regex_matcher else {
+            return Ok(None);
+        };
+        // A match can end with the start of another, as in `auth", "token",
+        // "<value>"`, so search again from each secret (next_match_after).
+        let mut current = span;
+        let mut reported_end = 0;
+        for _ in 0..=MAX_RESTARTS {
+            context.work()?;
+            let joined_end = match rule.native_join {
+                Some(join) if rule_pass.encoded_segments.is_empty() => join.joined_end(
+                    rule_pass.current_raw,
+                    current.start,
+                    current.end,
+                    &mut || context.work(),
+                )?,
+                _ => None,
+            };
+            let mut secret = None;
+            if let Some(finding) = self.content_finding(
+                fragment,
+                options,
+                rule,
+                pass,
+                current,
+                line_allowlists,
+                capture_scratch,
+                None,
+                // Required matches stay; a composite primary is decided once
+                // they are attached.
+                !rule_pass.inherited_from_finding && rule.required.is_empty(),
+                joined_end,
+                &mut secret,
+                context,
+            )? {
+                // A later match never reports a value inside one that an
+                // earlier match of the same place reported.
+                if secret.is_none_or(|secret| secret.start >= reported_end) {
+                    reported_end = secret.map_or(reported_end, |secret| secret.end);
+                    findings.push(finding);
+                }
+            }
+            if joined_end.is_some() {
+                return Ok(joined_end);
+            }
+            let Some(secret) =
+                secret.filter(|secret| current.start < secret.start && secret.start < current.end)
+            else {
+                break;
+            };
+            let Some(next) =
+                next_match_after(regex, rule, rule_pass, current, secret, next_start, context)
+            else {
+                break;
+            };
+            context.collected_spans(1)?;
+            current = next;
+        }
+        Ok(None)
     }
 
     /// Returns the ordinal and the rule with this ID.
@@ -2484,6 +2578,7 @@ impl Engine {
                     span: Some(absolute_secret),
                 }),
                 !helper && !pass.inherited_from_finding && rule.native_required.is_none(),
+                None,
                 &mut None,
                 context,
             )? {
@@ -2644,6 +2739,7 @@ impl Engine {
         capture_scratch: &mut Option<CaptureScratch>,
         native_secret: Option<ExtractedSecret<'a>>,
         drop_tail: bool,
+        joined_end: Option<usize>,
         secret_span: &mut Option<ByteSpan>,
         context: &mut ScanContext<'_>,
     ) -> Result<Option<Finding>, ScanTermination> {
@@ -2657,6 +2753,14 @@ impl Engine {
             };
         }
         let original_raw = fragment.content().as_bytes();
+        // A join (see `Engine::detect_rule`) extends the match over the lines
+        // that continue it. The regex reads only the first line, which holds
+        // no line break.
+        let first_len = whole.end - whole.start;
+        let whole = joined_end.map_or(whole, |end| ByteSpan {
+            start: whole.start,
+            end,
+        });
         let matched = candidate!(pass.current_raw.get(whole.start..whole.end));
         let (trimmed_offset, trimmed) = trim_newlines(matched);
         let direct_match_start = candidate!(whole.start.checked_add(trimmed_offset));
@@ -2737,9 +2841,14 @@ impl Engine {
         let extracted_secret = if let Some(secret) = native_secret {
             secret
         } else {
+            let first_line = if joined_end.is_some() {
+                candidate!(trimmed.get(..first_len))
+            } else {
+                trimmed
+            };
             let Some(secret) = extract_secret_controlled(
                 candidate!(rule.regex_matcher.as_ref()),
-                trimmed,
+                first_line,
                 rule.secret_group,
                 capture_scratch,
                 context,
@@ -2747,7 +2856,18 @@ impl Engine {
             else {
                 return Ok(None);
             };
-            secret
+            match secret.span {
+                // A secret that ends with the first line ends with the last
+                // joined line.
+                Some(span) if joined_end.is_some() && span.end == first_len => ExtractedSecret {
+                    bytes: candidate!(trimmed.get(span.start..)),
+                    span: Some(ByteSpan {
+                        start: span.start,
+                        end: trimmed.len(),
+                    }),
+                },
+                _ => secret,
+            }
         };
         if !native
             && let Some(span) = extracted_secret.span

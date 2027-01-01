@@ -4,6 +4,7 @@ use std::fmt;
 use aho_corasick::AhoCorasick;
 
 use crate::go_unicode::lowercase_bytes as go_lowercase_bytes;
+use crate::native::join::NativeJoin;
 use crate::native::predicate::NativePredicate;
 use crate::native::{NativeEntropy, NativeKeyword, NativeRequired};
 use crate::regex::{GoRegex, NativeByteRegex};
@@ -197,6 +198,9 @@ pub struct CompiledRule {
     /// the same file, commit, secret and exact secret range. Set only from
     /// the reviewed `[[overlaps]]` entries of the built-in rule files.
     pub(crate) native_replaced_by: Vec<String>,
+    /// The join that extends a match over the lines that continue it. Set
+    /// only from the `[[joins]]` entries of the built-in rule files.
+    pub(crate) native_join: Option<NativeJoin>,
 }
 
 impl CompiledRule {
@@ -721,6 +725,9 @@ fn add_rule_size(current: usize, rule: &CompiledRule) -> Result<usize, RuleSelec
     }
     if let Some(predicate) = &rule.native_predicate {
         size = checked_selection_size(size, predicate.retained_bytes())?;
+    }
+    if let Some(join) = rule.native_join {
+        size = checked_selection_size(size, join.algorithm().len())?;
     }
     if let Some(keywords) = &rule.native_keywords {
         for keyword in keywords {

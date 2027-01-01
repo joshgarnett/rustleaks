@@ -125,12 +125,18 @@ gets a finding at its own place:
 - `jwt-base64` reports each token on consecutive lines. The match of a
   token ends at its first line break, as its secret does, so a report that
   hides the secret shows no part of the token. A token that a Base64
-  encoder wraps over several lines is reported by its first line, and its
-  later lines are not part of the finding. In Gitleaks the match runs over
-  the lines after a token while they hold only Base64 characters, and one
-  match covers all of the tokens. A token whose first line holds fewer than
-  40 body bytes still runs on over the next lines, tokens included, as in
-  Gitleaks, and that whole match is its secret.
+  encoder wraps at 60, 64 or 76 bytes is one finding: its match and its
+  secret run from the first line to the last line of the token, line
+  breaks included. A later line is part of the token when it is Base64 of
+  JWT text, no longer than the first line, and follows a full line without
+  `=` padding. A line that starts with `ZXlK` starts the next token, unless
+  the token so far decodes to a header and its `.`. A token wrapped at
+  another width, or with indented lines, is reported by its first line. In
+  Gitleaks the match runs over the lines after a token while they hold only
+  Base64 characters, and one match covers all of the tokens. A token whose
+  first line holds fewer than 40 body bytes still runs on over the next
+  lines, tokens included, as in Gitleaks, and that whole match is its
+  secret.
 - `azure-ad-client-secret` reports each secret of a list separated by single
   spaces, commas or line breaks, and a secret after `;`.
 - `sidekiq-sensitive-url` reports a URL that is followed by a line break, a
