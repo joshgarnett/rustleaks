@@ -100,6 +100,22 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md) for what belongs in an issue, issue
 labels, the commit subject grammar, types and scopes, commit contents, the
 checks before committing, and pull request and merge rules.
 
+GitHub issues hold all open work, and each open issue has one priority
+label. To find work, take `priority: high` first, then `priority: medium`:
+
+```sh
+gh issue list --label "priority: high"
+gh issue list --label "priority: medium"
+```
+
+Before starting an issue, read it with its comments and run its
+reproduction on current `main`. If it no longer holds, or its facts are
+stale, update or close the issue first. Each issue must stand on its own for
+a reader with no other context. A pull request that resolves an issue says
+`Closes #N`. Work that you find and do not do goes into a new issue draft,
+not into a plan file or a comment on an unrelated issue. The `github-issue`
+skill has the steps and says when you may file or edit an issue.
+
 ## Skills
 
 Task procedures are in `.agents/skills/<name>/SKILL.md`. Before a task of
