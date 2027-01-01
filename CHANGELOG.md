@@ -47,7 +47,9 @@
   again: its match and secret run to the last line of the token, so
   redacting the secret or match range hides the whole token. The later
   lines of a token wrapped at another width are not part of the finding. A
-  new `[[joins]]` entry in `rustleaks-extra-v1` declares this. (#260)
+  new `[[joins]]` entry in `rustleaks-extra-v1` declares this. A payload
+  line that was its own finding before is now part of the joined finding
+  that starts on the line above, so its fingerprint changes. (#260)
 
 ## [0.4.0] - 2026-12-09
 
