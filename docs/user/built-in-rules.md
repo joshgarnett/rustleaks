@@ -123,11 +123,14 @@ gets a finding at its own place:
   `jwt-base64` has no entropy check; in Gitleaks the check read the short
   part and never rejected a match.
 - `jwt-base64` reports each token on consecutive lines. The match of a
-  token without `=` padding still runs over the lines after it while they
-  hold only Base64 or base64url characters, but it ends before a line that
-  starts with `ZXlK`, as the next token does. In Gitleaks one match covers
-  all of the tokens. A token whose first line holds fewer than 40 body bytes
-  still runs on over the next lines, tokens included, as in Gitleaks.
+  token ends at its first line break, as its secret does, so a report that
+  hides the secret shows no part of the token. A token that a Base64
+  encoder wraps over several lines is reported by its first line, and its
+  later lines are not part of the finding. In Gitleaks the match runs over
+  the lines after a token while they hold only Base64 characters, and one
+  match covers all of the tokens. A token whose first line holds fewer than
+  40 body bytes still runs on over the next lines, tokens included, as in
+  Gitleaks, and that whole match is its secret.
 - `azure-ad-client-secret` reports each secret of a list separated by single
   spaces, commas or line breaks, and a secret after `;`.
 - `sidekiq-sensitive-url` reports a URL that is followed by a line break, a
@@ -265,14 +268,16 @@ to one finding.
 For rules with `generic` in their ID, such as `generic-api-key`, a filter
 drops a finding only when all of these are true:
 
-- another rule finds a secret on the same line and in the same commit;
+- another rule finds a secret in the same commit;
 - that rule has no `generic` in its ID;
 - its secret contains the generic secret; and
 - both secrets are at the same place: the other secret's bytes in the input
-  cover the generic secret's bytes. Two findings in decoded text, which have
-  no exact place in the input, must have overlapping locations, as findings
-  from the same encoded value have. A finding in decoded text never drops a
-  finding in the input as written, or the other way round.
+  cover the generic secret's bytes, on whatever line each match starts, such
+  as a name on one line and its value on the next. Two findings in decoded
+  text, which have no exact place in the input, must start on the same line
+  and have overlapping locations, as findings from the same encoded value
+  have. A finding in decoded text never drops a finding in the input as
+  written, or the other way round.
 
 So the same value at another place on the line, such as a password that
 repeats a token, keeps its `generic-api-key` finding.

@@ -57,26 +57,27 @@ once more for each finding, and before each comparison of a generic finding
 with another finding. It does not poll while it sorts the index or looks up
 the findings to compare with one generic finding.
 
-A non-generic finding on the same line and commit removes a generic finding
-when its secret contains the generic secret and, when both have an exact
-secret range, its range contains the generic range. When neither has an
-exact range, the byte check decides, and two findings in decoded text must
-also have overlapping locations: the location of a finding in decoded text
+A non-generic finding with the same commit removes a generic finding when
+its secret contains the generic secret and, when both have an exact secret
+range, its range contains the generic range, whatever line each match
+starts on. When neither has an exact range, both must start on the same
+line, the byte check decides, and two findings in decoded text must also
+have overlapping locations: the location of a finding in decoded text
 covers the encoded value that holds it. A finding with an exact range and
 one without never remove each other.
 
-The filter compares a generic finding only with the non-generic findings on
-the same line and commit that can meet the range part of that rule:
+The filter compares a generic finding only with the non-generic findings
+with its commit that can meet the range part of that rule:
 
 - A generic finding with an exact secret range is compared with the findings
-  whose exact secret range contains its range. For each line and commit, the
-  index sorts the exact ranges of the non-generic findings by start and keeps
-  a tree of the largest range end over that order. A lookup finds the
-  containing ranges without visiting the other findings on the line. Many
-  occurrences on one line, each with one generic and one non-generic
-  finding, cost one comparison for each occurrence.
+  whose exact secret range contains its range. For each commit, the index
+  sorts the exact ranges of the non-generic findings by start and keeps a
+  tree of the largest range end over that order. A lookup finds the
+  containing ranges without visiting the other findings. Many occurrences,
+  each with one generic and one non-generic finding, cost one comparison
+  for each occurrence.
 - A generic finding without an exact secret range is compared with the
-  findings without one.
+  findings without one that start on its line.
 
 The comparisons for one generic finding stop at the first finding that
 removes it. With a cancellation flag, the filter compares in list order. For
@@ -358,6 +359,22 @@ are raw offsets and the start of every match is ASCII.
 
 Invalid UTF-8 and other non-ASCII passes that fail these conditions use the
 unanchored search.
+
+## Search after a match
+
+A rule's matches are found left to right, each search starting at the end
+of the match before, as in Gitleaks. A match can end with the start of
+another: in `["auth", "access_token", "<value>"]` the keyword rule matches
+`auth` with `access_token` as its secret, which entropy rejects, and the
+search goes on after it. So `detect_rule` searches once more after each
+match, from the start of its secret (`content_finding` reports where the
+secret is, also for a candidate that it rejects). A match found there is
+kept only when it ends before the next match of the first search and at
+most `RESTART_WINDOW`, 4,096 bytes, after the match it follows, and at most
+`MAX_RESTARTS`, 8, such searches follow one match. A finding of such a
+match whose secret starts inside a secret that an earlier match of the
+same place reported is dropped. `GoRegex::find_in_normalized` does the
+bounded search; look-around assertions still see the bytes around it.
 
 ## Normalization
 

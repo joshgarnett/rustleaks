@@ -946,6 +946,35 @@ impl GoRegex {
         self.find_all_normalized(&NormalizedHaystack::new(haystack), None)
     }
 
+    /// Finds the first non-empty match that starts at or after original byte
+    /// `from` and ends at or before original byte `limit`, as an original
+    /// span. Look-around assertions still see the bytes outside that window.
+    pub(crate) fn find_in_normalized(
+        &self,
+        normalized: &NormalizedHaystack<'_>,
+        from: usize,
+        limit: usize,
+        caches: Caches<'_>,
+    ) -> Option<ByteSpan> {
+        let bytes = normalized.bytes();
+        let start = normalized.normalized_offset(from)?;
+        let end = normalized
+            .normalized_offset(limit.min(normalized.original_len()))?
+            .min(bytes.len());
+        if start >= end {
+            return None;
+        }
+        let whole = self
+            .backend
+            .search(caches, &Input::new(bytes).span(start..end))?;
+        (whole.end() > whole.start()).then(|| {
+            normalized.original_span(ByteSpan {
+                start: whole.start(),
+                end: whole.end(),
+            })
+        })
+    }
+
     pub(crate) fn find_all_normalized(
         &self,
         normalized: &NormalizedHaystack<'_>,
@@ -1242,6 +1271,11 @@ impl<'a> NormalizedHaystack<'a> {
 
     fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    /// The length of the original bytes.
+    fn original_len(&self) -> usize {
+        self.bytes.len() - 2 * self.replacement_starts.len()
     }
 
     // Each replacement expands one original byte by two bytes. Search the

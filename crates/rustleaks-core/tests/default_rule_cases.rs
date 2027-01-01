@@ -761,14 +761,9 @@ fn jwt_base64_does_not_read_the_lines_after_the_token() {
     let token = format!("ZXlKaGJHY2lPaU{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 48));
     let start = "SESSION=".len();
     let end = start + token.len();
-    // The body allows line breaks, so the match runs into the next line up
-    // to the `=` there, as in Gitleaks. The secret stops at the line break.
+    // The secret and the match stop at the line break.
     let input = format!("SESSION={token}\nDATABASE_HOST=db.internal\n");
-    let line_end = input.find("db.internal").unwrap();
-    assert_eq!(
-        jwt_ranges(&input),
-        (exact(start, end), exact(start, line_end))
-    );
+    assert_eq!(jwt_ranges(&input), (exact(start, end), exact(start, end)));
     // Text after the token does not reach the rule's stopwords or secret
     // allowlists: a stopword in the next line does not hide the token.
     let config = ConfigLoader::new()
@@ -784,25 +779,32 @@ fn jwt_base64_does_not_read_the_lines_after_the_token() {
     let found = scan(&extended, flag.as_bytes(), 0);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].secret_range(), exact(start, end));
-    // Lines of filler after the token are part of the match only.
+    // Lines of filler after the token are not part of the finding.
     let filler = format!(
         "SESSION={token}\n{}\n{}\n{}\n",
         "-".repeat(40),
         "_".repeat(40),
         "/".repeat(40)
     );
-    assert_eq!(jwt_ranges(&filler).0, exact(start, end));
-    // A token wrapped after 40 or more body bytes: the secret is the first
-    // line, and the match covers the wrapped lines.
-    let (first, rest) = token.split_at(60);
-    let wrapped = format!("SESSION={first}\n{rest}\n");
-    assert_eq!(
-        jwt_ranges(&wrapped),
-        (
-            exact(start, start + first.len()),
-            exact(start, wrapped.len() - 1)
-        )
-    );
+    assert_eq!(jwt_ranges(&filler), (exact(start, end), exact(start, end)));
+    // A token wrapped after 40 or more body bytes, at 64 or 76 characters
+    // as Base64 encoders do: the secret and the match are the first line,
+    // so a report that hides the secret shows no line of the token.
+    for width in [64, 76] {
+        let long = format!("ZXlKaGJHY2lPaU{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 150));
+        let lines = long
+            .as_bytes()
+            .chunks(width)
+            .map(|line| std::str::from_utf8(line).unwrap())
+            .collect::<Vec<_>>();
+        assert!(lines.len() > 2);
+        let wrapped = lines.join("\n") + "\n";
+        assert_eq!(
+            jwt_ranges(&wrapped),
+            (exact(0, width), exact(0, width)),
+            "{width}"
+        );
+    }
     // A token wrapped before 40 body bytes has no first-line secret, so the
     // secret is the whole match.
     let (head, tail) = token.split_at(30);
@@ -849,29 +851,25 @@ fn jwt_base64_reports_each_token_on_consecutive_lines() {
         jwt_ranges(&input),
         (exact(0, token.len()), exact(0, token.len()))
     );
-    // The rule is case sensitive. A next line that starts with another case
-    // of `ZXlK`, or with part of it and then another body byte, continues
-    // the match as other body text does.
+    // A next line that starts with another case of `ZXlK`, or with part of
+    // it and then another body byte, is not part of the finding either.
     for start in ["zxlk", "ZXLK", "ZXlk", "ZxlK", "ZXl_", "ZX9", "Z/"] {
         let input = format!("{token}\n{start}{}\n", body("N6b3X2k4", 20));
         assert_eq!(
             jwt_ranges(&input),
-            (exact(0, token.len()), exact(0, input.len() - 1)),
+            (exact(0, token.len()), exact(0, token.len())),
             "{start}"
         );
     }
 }
 
 #[test]
-fn jwt_base64_match_takes_a_line_break_only_before_more_token_text() {
+fn jwt_base64_match_ends_at_the_first_line_break() {
     let token = format!("ZXlKaGJHY2lPaU{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 48));
     let only_token = (exact(0, token.len()), exact(0, token.len()));
-    // The match of an unpadded token ends at its line break when no body
-    // byte that can continue it follows: at the end of the input, before
-    // blank lines and CR bytes, and before a line of `=` padding. A line
-    // that is only `Z`, `ZX` or `ZXl`, or `ZXlK` at the end of the input,
-    // could start another token, so it ends the match too and has no
-    // finding.
+    // The match of an unpadded token ends at its line break, whatever
+    // follows: the end of the input, blank lines and CR bytes, a line of
+    // `=` padding, or the start of another token, which has no finding.
     for after in [
         "\n",
         "\r\n",
@@ -888,12 +886,9 @@ fn jwt_base64_match_takes_a_line_break_only_before_more_token_text() {
         let input = format!("{token}{after}");
         assert_eq!(jwt_ranges(&input), only_token, "{after:?}");
     }
-    // Blank lines before more body text do not end it.
+    // So does more body text after blank lines.
     let input = format!("{token}\n\nQ7m2Z9v4\n");
-    assert_eq!(
-        jwt_ranges(&input),
-        (exact(0, token.len()), exact(0, input.len() - 1))
-    );
+    assert_eq!(jwt_ranges(&input), only_token);
 }
 
 #[test]
