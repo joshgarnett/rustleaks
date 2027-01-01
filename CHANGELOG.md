@@ -6,6 +6,10 @@
   configuration source, as `disabledRules` does in a file. It takes IDs as
   `--enable-rule` does and applies after it. An unknown ID is an error.
   (#264)
+- The npm release moves the `next` dist-tag to a stable version when it
+  gets `latest` and `next` names an older version, for `rustleaks` and
+  every `@rustleaks/binding-*` package, so `npm install rustleaks@next`
+  never installs a version older than `latest`. (#289)
 
 ## [0.4.0] - 2026-12-09
 
