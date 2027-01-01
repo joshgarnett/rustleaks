@@ -116,9 +116,9 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        cargo install cargo-deny --locked --version 0.22.2
+        cargo install cargo-deny --locked --version 0.22.3
         cargo install cargo-audit --locked --version 0.23.0
-        cargo install cargo-vet --locked --version 0.10.3
+        cargo install cargo-vet --locked --version 0.10.5
         cargo install cargo-geiger --locked --version 0.14.0
 
     - name: Install Just
@@ -126,8 +126,8 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        if ! command -v just >/dev/null || [[ "$(just --version)" != "just 1.59.0" ]]; then
-          cargo install just --locked --version 1.59.0
+        if ! command -v just >/dev/null || [[ "$(just --version)" != "just 1.60.0" ]]; then
+          cargo install just --locked --version 1.60.0
         fi
         just --version
 

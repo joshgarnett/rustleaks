@@ -53,6 +53,7 @@ delta chain stays in it while the chain ends at a locked version.
 | `flate2` | 1.1.9 | [runtime-compression-batch-42.md](runtime-compression-batch-42.md) | Full |
 | `flate2` | 1.1.9 to 1.1.10 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `flate2` | 1.1.10 to 1.1.11 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta |
+| `flate2` | 1.1.11 to 1.2.0 | [maintenance-2027-01-01.md](maintenance-2027-01-01.md) | Delta |
 | `hashbrown` | 0.17.1 | [runtime-hashbrown-batch-38.md](runtime-hashbrown-batch-38.md) | Full |
 | `hybrid-array` | 0.4.14 | [runtime-hybrid-array-batch-28.md](runtime-hybrid-array-batch-28.md) | Full |
 | `hybrid-array` | 0.4.14 to 0.4.15 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
@@ -60,13 +61,16 @@ delta chain stays in it while the chain ends at a locked version.
 | `itoa` | 1.0.18 | [core-leaves-batch-1.md](core-leaves-batch-1.md) | Full |
 | `libc` | 0.2.189 | [platform-bindings-batch-43.md](platform-bindings-batch-43.md) | Full |
 | `libc` | 0.2.190 to 0.2.191 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
+| `libc` | 0.2.191 to 0.2.192 | [maintenance-2027-01-01.md](maintenance-2027-01-01.md) | Delta |
 | `linux-raw-sys` | 0.12.1 | [platform-bindings-batch-43.md](platform-bindings-batch-43.md) | Full |
 | `lz4_flex` | 0.14.0 | [runtime-lz4-flex-batch-30.md](runtime-lz4-flex-batch-30.md) | Full |
 | `lz4_flex` | 0.14.0 to 0.14.2 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta |
 | `lzma-rust2` | 0.20.0 | [runtime-lzma-rust2-batch-36.md](runtime-lzma-rust2-batch-36.md) | Full |
 | `lzma-rust2` | 0.20.0 to 0.25.0 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `lzma-rust2` | 0.25.0 to 0.26.0 | [maintenance-2026-12-07.md](maintenance-2026-12-07.md) | Delta |
+| `lzma-rust2` | 0.26.0 to 0.27.0 | [maintenance-2027-01-01.md](maintenance-2027-01-01.md) | Delta |
 | `memchr` | 2.8.3 | [core-memchr-batch-6.md](core-memchr-batch-6.md) | Full |
+| `memchr` | 2.8.3 to 2.8.4 | [maintenance-2027-01-01.md](maintenance-2027-01-01.md) | Delta |
 | `miniz_oxide` | 0.8.9 to 0.9.1 | [runtime-miniz-oxide-batch-29.md](runtime-miniz-oxide-batch-29.md) | Delta |
 | `proc-macro2` | 1.0.107 | [core-proc-macro-batch-3.md](core-proc-macro-batch-3.md) | Full |
 | `quote` | 1.0.47 | [core-proc-macro-batch-3.md](core-proc-macro-batch-3.md) | Full |
@@ -80,6 +84,7 @@ delta chain stays in it while the chain ends at a locked version.
 | `regex-syntax` | 0.8.11 to 0.8.12 | [maintenance-2026-11-23.md](maintenance-2026-11-23.md) | Delta |
 | `rustix` | 1.1.4 | [maintenance-rustix-batch-40.md](maintenance-rustix-batch-40.md) | Full |
 | `rustix` | 1.1.4 to 1.1.6 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
+| `rustix` | 1.1.6 to 1.1.7 | [maintenance-2027-01-01.md](maintenance-2027-01-01.md) | Delta |
 | `semver` | 1.0.28 | [core-leaves-batch-2.md](core-leaves-batch-2.md) | Full |
 | `serde` | 1.0.229 | [core-serde-batch-10.md](core-serde-batch-10.md) | Full |
 | `serde` | 1.0.229 to 1.0.230 | [serde-1.0.230.md](serde-1.0.230.md) | Delta |
@@ -100,10 +105,13 @@ delta chain stays in it while the chain ends at a locked version.
 | `syn` | 3.0.4 | [core-syn-batch-15.md](core-syn-batch-15.md) | Full |
 | `syn` | 3.0.4 to 3.0.9 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `tar` | 0.4.46 | [maintenance-tar-batch-34.md](maintenance-tar-batch-34.md) | Full |
+| `tar` | 0.4.46 to 0.4.47 | [maintenance-2027-01-01.md](maintenance-2027-01-01.md) | Delta |
 | `thiserror` | 2.0.20 | [core-proc-macro-batch-3.md](core-proc-macro-batch-3.md) | Full |
 | `thiserror` | 2.0.20 to 2.0.21 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
+| `thiserror` | 2.0.21 to 2.0.27 | [maintenance-2027-01-01.md](maintenance-2027-01-01.md) | Delta |
 | `thiserror-impl` | 2.0.20 | [core-leaves-batch-2.md](core-leaves-batch-2.md) | Full |
 | `thiserror-impl` | 2.0.20 to 2.0.21 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
+| `thiserror-impl` | 2.0.21 to 2.0.27 | [maintenance-2027-01-01.md](maintenance-2027-01-01.md) | Delta |
 | `toml` | 1.1.4+spec-1.1.0 | [core-toml-batch-4.md](core-toml-batch-4.md) | Full |
 | `toml` | 1.1.4+spec-1.1.0 to 1.2.0+spec-1.1.0 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
 | `toml` | 1.2.0+spec-1.1.0 to 1.2.1+spec-1.1.0 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta |

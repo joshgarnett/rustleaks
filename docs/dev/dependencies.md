@@ -297,7 +297,7 @@ exactly the common packages listed in `reviewed_unsafe_packages` in
 `crates/xtask/src/security.rs`.
 
 Some targets also show used unsafe code in `cpufeatures@0.3.1` and
-`libc@0.2.191`. These are the only two reviewed additions. The check fails
+`libc@0.2.192`. These are the only two reviewed additions. The check fails
 when a common package disappears, an unreviewed package appears, or a
 first-party crate reports unsafe code. This inventory detects change. It is
 not an audit or a reachability claim.
@@ -331,7 +331,7 @@ boundary for archive codecs. No codec type crosses the source API, no codec
 enters `rustleaks-core`, and the default features resolve no codec. The codec
 graph is pinned exactly.
 
-- `lzma-rust2 0.26.0` has optimization turned off. `lz4_flex` uses its
+- `lzma-rust2 0.27.0` has optimization turned off. `lz4_flex` uses its
   checked, safe encode and decode features.
 - The bzip2, RAR and 7z forks in this repository forbid unsafe code.
 - RAR2 uses `compcol 0.8.1` with only `alloc` and `rar2`. That graph has no

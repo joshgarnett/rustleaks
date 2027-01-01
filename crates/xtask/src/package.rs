@@ -508,7 +508,7 @@ fn run_external_bazel_consumer(staging: &Path, package: &Path) -> Result<(), Str
     std::fs::write(
         root.join("MODULE.bazel"),
         r#"module(name = "rustleaks_external_consumer")
-bazel_dep(name = "rules_rust", version = "0.72.0")
+bazel_dep(name = "rules_rust", version = "0.76.3")
 
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(edition = "2024", versions = ["1.97.1"])
