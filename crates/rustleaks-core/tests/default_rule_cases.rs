@@ -1046,6 +1046,55 @@ fn jwt_base64_join_reads_only_wrapped_base64_jwt_lines() {
 }
 
 #[test]
+fn jwt_base64_join_never_changes_whether_a_token_is_reported() {
+    let token = encoded_jwt(JWT_HEADER, 150);
+    let input = wrap(&token, 64, "\n");
+    let (first, later) = (&token[20..32], &token[140..152]);
+    assert!(!token[..64].contains(later) && !token[64..].contains(first));
+    let secret_ranges = |allowlist: &str| {
+        let config = ConfigLoader::new()
+            .load_toml(&format!(
+                "[extend]\nuseDefault = true\n[[rules]]\nid = 'jwt-base64'\n\
+                 [[rules.allowlists]]\n{allowlist}\n"
+            ))
+            .unwrap();
+        let engine = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
+            .build()
+            .unwrap();
+        scan(&engine, input.as_bytes(), 0)
+            .iter()
+            .map(Finding::secret_range)
+            .collect::<Vec<_>>()
+    };
+    // A stopword or an allowlist regex that only a later line holds would
+    // hide the joined finding, so the first line is reported unjoined.
+    assert_eq!(
+        secret_ranges(&format!("stopwords = ['{}']", later.to_lowercase())),
+        [exact(0, 64)]
+    );
+    for target in ["secret", "match", "line"] {
+        assert_eq!(
+            secret_ranges(&format!("regexTarget = '{target}'\nregexes = ['{later}']")),
+            [exact(0, 64)],
+            "{target}"
+        );
+    }
+    // One that the first line holds hides the token, joined or not.
+    assert!(secret_ranges(&format!("stopwords = ['{}']", first.to_lowercase())).is_empty());
+    for target in ["secret", "match", "line"] {
+        assert!(
+            secret_ranges(&format!("regexTarget = '{target}'\nregexes = ['{first}']")).is_empty(),
+            "{target}"
+        );
+    }
+    // Neither: the joined finding.
+    assert_eq!(
+        secret_ranges("stopwords = ['not-in-the-token']"),
+        [exact(0, input.len() - 1)]
+    );
+}
+
+#[test]
 fn jwt_base64_join_is_dropped_when_a_configuration_replaces_the_regex() {
     let input = wrap(&encoded_jwt(JWT_HEADER, 150), 64, "\n");
     let extended = |rule: &str| {

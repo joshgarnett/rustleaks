@@ -281,6 +281,14 @@ line and the allowlists then read the joined text, and the search for the
 next match of the rule goes on after it. When it takes no line, the match
 stays as the regex found it. Decoded text is not joined.
 
+A join never changes whether a match is reported. The first-line candidate
+is checked first: when entropy, a predicate, an allowlist or a stopword
+rejects it, there is no finding, joined or not. When it passes and the
+joined candidate does not, for example because an allowlist regex or a
+stopword matches only a later line, the first-line finding is reported
+without the join. So a candidate gets at most one extra check, and the regex
+runs once.
+
 - `rule` and `algorithm` are needed, and `description` is optional. Other
   fields are rejected. The rule can be in any rule file or in the
   Gitleaks-based rules, must have a Go-dialect regex, and has at most one

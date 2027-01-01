@@ -385,9 +385,11 @@ A rule with a `[[joins]]` entry (see [Rule
 authoring](rule-authoring.md#matches-over-wrapped-lines)) has each match in
 the text as written passed to its join algorithm before `content_finding`.
 Decoded passes are not joined. When the algorithm takes lines,
-`content_finding` gets the end of the last one, and the match, its location
-and line end there. The regex secret is read from the first line, and a
-secret that ends with the first line ends with the last one. No search from
+`content_finding` gets the end of the last one. It checks the first-line
+candidate as usual, and then, in `admitted_entropy`, the joined one, whose
+match, location and line end there and whose secret ends there when the
+first-line secret ended with the first line. The joined candidate is
+reported when it passes, and the first-line one otherwise. No search from
 the secret follows a joined match. A later match of the first search that starts
 before the joined end is dropped; when it runs past the end,
 `match_after_join` searches once from the joined end, up to the start of the

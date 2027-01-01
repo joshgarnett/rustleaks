@@ -2115,6 +2115,73 @@ impl Engine {
         Ok(findings)
     }
 
+    /// The entropy, predicate and allowlist checks of a candidate with the
+    /// match, secret and line in `texts`. Returns `None` when a check rejects
+    /// it.
+    fn admitted_entropy<'a>(
+        &'a self,
+        fragment: &Fragment,
+        rule: &'a CompiledRule,
+        (matched, secret, line): (&[u8], &[u8], &'a [u8]),
+        line_allowlists: &mut LineAllowlistMemo<'a>,
+        context: &mut ScanContext<'_>,
+    ) -> Result<Option<Admitted>, ScanTermination> {
+        // Native predicates remain on the compiled rule through projections.
+        // A scalar `entropy` of zero defers the calculation until finding
+        // construction.
+        let threshold_entropy = rule.native_entropy.map_or_else(
+            || (rule.entropy != 0.0).then(|| shannon_entropy(secret)),
+            |policy| Some(policy.calculate(secret)),
+        );
+        if threshold_entropy.is_some_and(|entropy| match rule.native_entropy {
+            Some(policy) => policy.rejects(entropy),
+            None => entropy <= rule.entropy,
+        }) {
+            return Ok(None);
+        }
+        if let Some(predicate) = &rule.native_predicate {
+            use crate::native::predicate::{MAX_DECODED_BYTES, NativePredicate, vercel};
+            let accepted = match predicate {
+                NativePredicate::Base64UrlSegment(predicate) => {
+                    context.work()?;
+                    let mut output = [0_u8; MAX_DECODED_BYTES];
+                    if let Some(decoded) = predicate.decode(secret, &mut output) {
+                        context.work()?;
+                        context.is_match(&predicate.matcher, decoded)?
+                    } else {
+                        false
+                    }
+                }
+                NativePredicate::VercelCl100kRatio => {
+                    vercel::accepts(secret, &mut || context.work())?
+                }
+            };
+            if !accepted {
+                return Ok(None);
+            }
+        }
+        if finding_allowed_controlled(
+            fragment,
+            matched,
+            secret,
+            line,
+            &self.config.allowlists,
+            &mut line_allowlists.global,
+            context,
+        )? || finding_allowed_controlled(
+            fragment,
+            matched,
+            secret,
+            line,
+            &rule.allowlists,
+            &mut line_allowlists.rule,
+            context,
+        )? {
+            return Ok(None);
+        }
+        Ok(Some(Admitted { threshold_entropy }))
+    }
+
     /// Reports the finding of the match `span` of `rule`, and of each match
     /// that the search from its secret finds before `next_start` (see
     /// [`next_match_after`]). Returns the end of the match when a join
@@ -2753,19 +2820,11 @@ impl Engine {
             };
         }
         let original_raw = fragment.content().as_bytes();
-        // A join (see `Engine::detect_rule`) extends the match over the lines
-        // that continue it. The regex reads only the first line, which holds
-        // no line break.
-        let first_len = whole.end - whole.start;
-        let whole = joined_end.map_or(whole, |end| ByteSpan {
-            start: whole.start,
-            end,
-        });
         let matched = candidate!(pass.current_raw.get(whole.start..whole.end));
-        let (trimmed_offset, trimmed) = trim_newlines(matched);
+        let (trimmed_offset, mut trimmed) = trim_newlines(matched);
         let direct_match_start = candidate!(whole.start.checked_add(trimmed_offset));
-        let direct_match_end = candidate!(direct_match_start.checked_add(trimmed.len()));
-        let (adjusted_start, adjusted_end, decoded_line, meta_segments) =
+        let mut direct_match_end = candidate!(direct_match_start.checked_add(trimmed.len()));
+        let (adjusted_start, mut adjusted_end, decoded_line, meta_segments) =
             if pass.encoded_segments.is_empty() {
                 (
                     whole.start,
@@ -2816,14 +2875,14 @@ impl Engine {
             .original
             .newlines
             .get_or_init(|| newline_indices(original_raw));
-        let source = source_location(
+        let mut source = source_location(
             newlines,
             original_raw,
             adjusted_start,
             adjusted_end,
             &pass.original.tail,
         );
-        let line = candidate!(original_raw.get(source.start_line_index..source.end_line_index));
+        let mut line = candidate!(original_raw.get(source.start_line_index..source.end_line_index));
         if options.honor_allow_markers()
             && pass
                 .original
@@ -2838,17 +2897,12 @@ impl Engine {
         } else {
             direct_match_start
         };
-        let extracted_secret = if let Some(secret) = native_secret {
+        let mut extracted_secret = if let Some(secret) = native_secret {
             secret
         } else {
-            let first_line = if joined_end.is_some() {
-                candidate!(trimmed.get(..first_len))
-            } else {
-                trimmed
-            };
             let Some(secret) = extract_secret_controlled(
                 candidate!(rule.regex_matcher.as_ref()),
-                first_line,
+                trimmed,
                 rule.secret_group,
                 capture_scratch,
                 context,
@@ -2856,18 +2910,7 @@ impl Engine {
             else {
                 return Ok(None);
             };
-            match secret.span {
-                // A secret that ends with the first line ends with the last
-                // joined line.
-                Some(span) if joined_end.is_some() && span.end == first_len => ExtractedSecret {
-                    bytes: candidate!(trimmed.get(span.start..)),
-                    span: Some(ByteSpan {
-                        start: span.start,
-                        end: trimmed.len(),
-                    }),
-                },
-                _ => secret,
-            }
+            secret
         };
         if !native
             && let Some(span) = extracted_secret.span
@@ -2880,61 +2923,70 @@ impl Engine {
             // match, whether or not the candidate becomes a finding.
             *secret_span = Some(ByteSpan { start, end });
         }
-        let secret = extracted_secret.bytes;
-        // Native predicates remain on the compiled rule through projections.
-        // A scalar `entropy` of zero defers the calculation until finding
-        // construction.
-        let threshold_entropy = rule.native_entropy.map_or_else(
-            || (rule.entropy != 0.0).then(|| shannon_entropy(secret)),
-            |policy| Some(policy.calculate(secret)),
-        );
-        if threshold_entropy.is_some_and(|entropy| match rule.native_entropy {
-            Some(policy) => policy.rejects(entropy),
-            None => entropy <= rule.entropy,
-        }) {
+        let allowlist_line = decoded_line.filter(|line| !line.is_empty()).unwrap_or(line);
+        let Some(Admitted {
+            mut threshold_entropy,
+        }) = self.admitted_entropy(
+            fragment,
+            rule,
+            (trimmed, extracted_secret.bytes, allowlist_line),
+            line_allowlists,
+            context,
+        )?
+        else {
             return Ok(None);
-        }
-        if let Some(predicate) = &rule.native_predicate {
-            use crate::native::predicate::{MAX_DECODED_BYTES, NativePredicate, vercel};
-            let accepted = match predicate {
-                NativePredicate::Base64UrlSegment(predicate) => {
-                    context.work()?;
-                    let mut output = [0_u8; MAX_DECODED_BYTES];
-                    if let Some(decoded) = predicate.decode(secret, &mut output) {
-                        context.work()?;
-                        context.is_match(&predicate.matcher, decoded)?
-                    } else {
-                        false
-                    }
-                }
-                NativePredicate::VercelCl100kRatio => {
-                    vercel::accepts(secret, &mut || context.work())?
-                }
-            };
-            if !accepted {
-                return Ok(None);
+        };
+        // A join (see `Engine::report_match`) extends the match over the
+        // lines that continue it, and a secret that ends with the first line
+        // ends with the last joined line. The first-line candidate passed its
+        // checks; when the joined one does not, the first-line one is
+        // reported, so a join never hides a finding.
+        if let Some(end) = joined_end
+            && pass.encoded_segments.is_empty()
+            && let Some(span) = extracted_secret.span
+            && span.end == trimmed.len()
+            && let Some(joined) = pass.current_raw.get(direct_match_start..end)
+            && let Some(joined_secret) = joined.get(span.start..)
+        {
+            let joined_source = source_location(
+                newlines,
+                original_raw,
+                adjusted_start,
+                end,
+                &pass.original.tail,
+            );
+            if let Some(joined_line) =
+                original_raw.get(joined_source.start_line_index..joined_source.end_line_index)
+                && !(options.honor_allow_markers()
+                    && pass.original.has_allow_marker(
+                        joined_line,
+                        joined_source.start_line_index,
+                        joined_source.end_line_index,
+                    ))
+                && let Some(joined_admitted) = self.admitted_entropy(
+                    fragment,
+                    rule,
+                    (joined, joined_secret, joined_line),
+                    line_allowlists,
+                    context,
+                )?
+            {
+                trimmed = joined;
+                direct_match_end = end;
+                adjusted_end = end;
+                source = joined_source;
+                line = joined_line;
+                extracted_secret = ExtractedSecret {
+                    bytes: joined_secret,
+                    span: Some(ByteSpan {
+                        start: span.start,
+                        end: joined.len(),
+                    }),
+                };
+                threshold_entropy = joined_admitted.threshold_entropy;
             }
         }
-        let allowlist_line = decoded_line.filter(|line| !line.is_empty()).unwrap_or(line);
-        if finding_allowed_controlled(
-            fragment,
-            trimmed,
-            secret,
-            allowlist_line,
-            &self.config.allowlists,
-            &mut line_allowlists.global,
-            context,
-        )? || finding_allowed_controlled(
-            fragment,
-            trimmed,
-            secret,
-            allowlist_line,
-            &rule.allowlists,
-            &mut line_allowlists.rule,
-            context,
-        )? {
-            return Ok(None);
-        }
+        let secret = extracted_secret.bytes;
 
         let (last_line, last_column) = last_position(newlines, &source, adjusted_end);
         let location = Location::from_parts_unchecked(
@@ -4546,6 +4598,12 @@ fn trim_newlines(mut bytes: &[u8]) -> (usize, &[u8]) {
         bytes = &bytes[..bytes.len() - 1];
     }
     (start, bytes)
+}
+
+/// A candidate that passed the entropy, predicate and allowlist checks.
+struct Admitted {
+    /// The entropy that the rule's threshold read, if it has one.
+    threshold_entropy: Option<f64>,
 }
 
 struct ExtractedSecret<'a> {
