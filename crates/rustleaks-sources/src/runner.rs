@@ -89,7 +89,10 @@ impl Default for SourceStatistics {
 
 impl SourceStatistics {
     fn observe(&mut self, fragment: &Fragment) -> Result<(), CallbackError> {
-        let fragment_bytes = u64::try_from(fragment.content().len()).map_err(|_| {
+        // The bytes that the next fragment repeats count once, with it.
+        let unique =
+            fragment.content().len() - fragment.continued_bytes().min(fragment.content().len());
+        let fragment_bytes = u64::try_from(unique).map_err(|_| {
             CallbackError::new("fragment byte count does not fit source statistics")
         })?;
         self.scanned_bytes = self
@@ -174,7 +177,9 @@ impl SourceOutcome {
         &self.termination
     }
 
-    /// Returns the total bytes in error-free fragments presented for scanning.
+    /// Returns the total bytes in error-free fragments presented for scanning,
+    /// counting once the bytes that a fragment repeats from the one before
+    /// it.
     #[must_use]
     pub const fn scanned_bytes(&self) -> u64 {
         self.scanned_bytes

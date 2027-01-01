@@ -1000,17 +1000,25 @@ fn count_lf(bytes: &[u8]) -> usize {
 /// `overlap` of its last bytes: after the first line feed in them, or at
 /// their start when they hold none. A fragment that ends with a line longer
 /// than `overlap` is not repeated, because no secret that starts before
-/// that line can reach past it.
+/// that line can reach past it, and neither is a repeat of only spaces,
+/// tabs, carriage returns and line feeds, such as the end of a blank line.
 fn repeat_start(fragment: &[u8], overlap: usize) -> usize {
     let end = fragment.len();
     let window = end - overlap.min(end.saturating_sub(1));
     if window >= end {
         return end;
     }
-    match memchr::memchr(b'\n', &fragment[window..]) {
+    let start = match memchr::memchr(b'\n', &fragment[window..]) {
         Some(index) => window + index + 1,
         None => window,
+    };
+    if fragment[start..]
+        .iter()
+        .all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+    {
+        return end;
     }
+    start
 }
 
 #[cfg(test)]
@@ -1251,8 +1259,10 @@ mod tests {
         assert_eq!(repeat_start(b"abcd\nfgh", 4), 5);
         assert_eq!(repeat_start(b"abc\nefgh", 4), 8 - 4);
         // A fragment that ends with a line longer than the overlap is not
-        // repeated.
+        // repeated, and neither is a repeat of only whitespace.
         assert_eq!(repeat_start(b"abcdefg\n", 4), 8);
+        assert_eq!(repeat_start(b"abcdef\n\n", 4), 8);
+        assert_eq!(repeat_start(b"abcd\n \t\r\n", 5), 9);
         // No overlap, and never the whole fragment.
         assert_eq!(repeat_start(b"abcdefgh", 0), 8);
         assert_eq!(repeat_start(b"ab", 4), 1);
