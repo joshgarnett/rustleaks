@@ -603,6 +603,53 @@
           }
         ]
       }
+    },
+    {
+      "name": "redaction-of-two-secrets-on-one-line",
+      "engine": {"config": null, "rules": ["github-pat"]},
+      "scan": {"input": ["first=", "ghp_", "Ab3De5Gh7Jk9Ab3De5Gh7Jk9Ab3De5Gh7Jk9", " second=", "ghp_", "Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3", "\n"]},
+      "expect": {
+        "error": null,
+        "findings": [
+          {"rule_id": "github-pat", "secret": ["ghp_", "Ab3De5Gh7Jk9Ab3De5Gh7Jk9Ab3De5Gh7Jk9"], "match": ["ghp_", "Ab3De5Gh7Jk9Ab3De5Gh7Jk9Ab3De5Gh7Jk9"], "start_line": 1, "end_line": 1, "start_column": 7, "end_column": 46, "secret_range": [6, 46]},
+          {"rule_id": "github-pat", "secret": ["ghp_", "Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3"], "match": ["ghp_", "Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3"], "start_line": 1, "end_line": 1, "start_column": 55, "end_column": 94, "secret_range": [54, 94]}
+        ],
+        "redacted": [
+          {"percent": 100, "text": ["first=REDACTED second=REDACTED\n"]},
+          {"percent": 50, "text": ["first=", "ghp_", "Ab3De5Gh7Jk9Ab3D", "... second=", "ghp_", "Zy9Xw7Vu5Ts3Zy9X", "...\n"]}
+        ]
+      }
+    },
+    {
+      "name": "redaction-of-overlapping-secrets",
+      "engine": {"config": "configs/overlap.toml", "rules": null},
+      "scan": {"input": ["xFRONT123456BACKx\n"]},
+      "expect": {
+        "error": null,
+        "findings": [
+          {"rule_id": "synthetic-back", "secret": ["123456BACK"], "match": ["123456BACK"], "start_line": 1, "end_line": 1, "start_column": 7, "end_column": 16, "secret_range": [6, 16]},
+          {"rule_id": "synthetic-front", "secret": ["FRONT123456"], "match": ["FRONT123456"], "start_line": 1, "end_line": 1, "start_column": 2, "end_column": 12, "secret_range": [1, 12]}
+        ],
+        "redacted": [
+          {"percent": 100, "text": ["xREDACTEDx\n"]},
+          {"percent": 50, "text": ["xFRONT123...x\n"]}
+        ]
+      }
+    },
+    {
+      "name": "redaction-of-a-secret-in-decoded-text",
+      "engine": {"config": "configs/marker.toml", "rules": null, "decode_depth": 1},
+      "scan": {"input": ["first line\naWQ6IE1BUkstQUJDRCBva2F5\nlast\n"]},
+      "expect": {
+        "error": null,
+        "findings": [
+          {"rule_id": "synthetic-marker", "secret": ["ABCD"], "match": ["MARK-ABCD"], "start_line": 2, "end_line": 2, "start_column": 2, "end_column": 25, "secret_range": null}
+        ],
+        "redacted": [
+          {"percent": 100, "text": ["first line\nREDACTED\nlast\n"]},
+          {"percent": 50, "text": ["first line\naWQ6IE1BUkst...\nlast\n"]}
+        ]
+      }
     }
   ]
 }

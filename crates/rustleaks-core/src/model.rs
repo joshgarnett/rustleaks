@@ -1546,6 +1546,78 @@ pub(crate) fn has_decoded_tag(tags: &[ByteText]) -> bool {
 
 /// The replacement of `secret` at `percent`: `REDACTED` at 100 and above,
 /// else the masked secret.
+/// Returns `content` with every secret of `findings` masked, for text that is
+/// logged or stored after a scan.
+///
+/// `content` is the text that was scanned, and `first_line` the line number
+/// of its first line, as [`Fragment::start_line`] gave it (1 by default).
+/// For each finding and each of its [`Finding::required_findings`], the
+/// exact secret range is masked. A finding without an exact secret range,
+/// such as one in decoded text, has its whole lines masked, from its start
+/// line through its end line, because its secret is not in `content` as
+/// written. Overlapping and touching ranges are merged, and each merged
+/// range is replaced as `redaction_percent` replaces a secret: at 100 or
+/// more with `REDACTED`, below 100 with its first bytes and `...`. Ranges
+/// outside `content` are ignored. The match of a finding can hold more of
+/// a credential than its secret; this masks the secret, as `--redact` does.
+#[must_use]
+pub fn redact_text(
+    content: &[u8],
+    first_line: usize,
+    findings: &[Finding],
+    percent: usize,
+) -> Vec<u8> {
+    let newlines = memchr::memchr_iter(b'\n', content).collect::<Vec<_>>();
+    // The byte range of lines `start` through `end`, without the last line
+    // break.
+    let lines = |start: usize, end: usize| -> Option<(usize, usize)> {
+        let first = start.checked_sub(first_line)?;
+        let last = end.max(start).checked_sub(first_line)?;
+        let from = match first {
+            0 => 0,
+            index => *newlines.get(index - 1)? + 1,
+        };
+        let to = newlines.get(last).copied().unwrap_or(content.len());
+        (from < to).then_some((from, to))
+    };
+    let mut ranges = Vec::new();
+    let mut add = |secret: FindingRange, location: Location| match secret.exact() {
+        Some(range) => ranges.push((
+            range.start().min(content.len()),
+            range.end().min(content.len()),
+        )),
+        None => {
+            if let Some(range) = lines(location.start_line(), location.end_line()) {
+                ranges.push(range);
+            }
+        }
+    };
+    for finding in findings {
+        add(finding.secret_range(), finding.location());
+        for required in finding.required_findings() {
+            add(required.secret_range(), required.location());
+        }
+    }
+    ranges.retain(|(start, end)| start < end);
+    ranges.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::new();
+    for (start, end) in ranges {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    let mut output = Vec::with_capacity(content.len());
+    let mut offset = 0;
+    for (start, end) in merged {
+        output.extend_from_slice(&content[offset..start]);
+        output.extend_from_slice(&redacted_secret(&content[start..end], percent));
+        offset = end;
+    }
+    output.extend_from_slice(&content[offset..]);
+    output
+}
+
 fn redacted_secret(secret: &[u8], percent: usize) -> Vec<u8> {
     if percent >= 100 {
         b"REDACTED".to_vec()
