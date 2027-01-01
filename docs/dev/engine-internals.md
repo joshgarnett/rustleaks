@@ -61,7 +61,7 @@ A non-generic finding with the same commit removes a generic finding when
 its secret contains the generic secret and, when both have an exact secret
 range, its range contains the generic range, whatever line each match
 starts on. When neither has an exact range, both must start on the same
-line, the byte check decides, and two findings in decoded text must also
+line and the byte check decides. Two findings in decoded text must also
 have overlapping locations: the location of a finding in decoded text
 covers the encoded value that holds it. A finding with an exact range and
 one without never remove each other.

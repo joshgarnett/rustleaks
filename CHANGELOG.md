@@ -28,13 +28,13 @@
   only where a rule keyword follows. So a value after a quoted name that
   holds the rule's keyword is found, as in
   `["auth", "access_token", "<value>"]` and
-  `["discord", "<name>", "<value>"]`, and so is the second of two
-  connection strings that the first one's path swallows. (#258)
+  `["discord", "<name>", "<value>"]`. So is the second of two connection
+  strings that the first one's path swallows. (#258)
 - A `generic-api-key` finding, or one of another rule with `generic` in its
-  ID, is now dropped when another rule reports the same secret at the same
-  bytes also when the two matches start on different lines, such as a name
-  on one line and its value on the next. Its fingerprint no longer appears;
-  the other rule's finding stays. (#259)
+  ID, is dropped when another rule reports the same secret at the same
+  bytes. This now holds also when the two matches start on different
+  lines, such as a name on one line and its value on the next. Its
+  fingerprint no longer appears; the other rule's finding stays. (#259)
 - A finding in decoded text no longer ends after the line break that
   follows its encoded text: its end line and column are those of the
   encoded text. (#286)
