@@ -25,8 +25,9 @@
   to turn it off. (#252)
 - After each match of a rule, the search also looks from that match's
   secret for another match on the same line, up to 8 times in a row and
-  only where a rule keyword follows. So a value after a quoted name that holds the
-  rule's keyword is found, as in `["auth", "access_token", "<value>"]` and
+  only where a rule keyword follows. So a value after a quoted name that
+  holds the rule's keyword is found, as in
+  `["auth", "access_token", "<value>"]` and
   `["discord", "<name>", "<value>"]`, and so is the second of two
   connection strings that the first one's path swallows. (#258)
 - A `generic-api-key` finding, or one of another rule with `generic` in its
