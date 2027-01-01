@@ -1553,12 +1553,12 @@ fn reference_is_generic(finding: &Finding) -> bool {
 }
 
 /// Whether `other` suppresses the generic `finding`, written from the
-/// definition: another non-generic rule on the same start line and commit
-/// whose secret contains the generic secret, and whose exact secret range
-/// contains the generic one. Two findings without an exact range compare
-/// bytes only, unless both are in decoded text, which also needs
-/// overlapping locations. One with an exact range never suppresses or is
-/// suppressed by one without.
+/// definition: another non-generic rule with the same commit whose secret
+/// contains the generic secret, and whose exact secret range contains the
+/// generic one, on any start line. Two findings without an exact range must
+/// also start on the same line, and compare bytes only, unless both are in
+/// decoded text, which also needs overlapping locations. One with an exact
+/// range never suppresses or is suppressed by one without.
 fn reference_suppresses(finding: &Finding, other: &Finding) -> bool {
     let decoded = |finding: &Finding| {
         finding
@@ -1574,12 +1574,11 @@ fn reference_suppresses(finding: &Finding, other: &Finding) -> bool {
             let (a, b) = (finding.location(), other.location());
             let overlap = (a.start_line(), a.start_column()) <= (b.last_line(), b.last_column())
                 && (b.start_line(), b.start_column()) <= (a.last_line(), a.last_column());
-            !(decoded(finding) && decoded(other)) || overlap
+            a.start_line() == b.start_line() && (!(decoded(finding) && decoded(other)) || overlap)
         }
         _ => false,
     };
-    finding.location().start_line() == other.location().start_line()
-        && finding.commit() == other.commit()
+    finding.commit() == other.commit()
         && finding.rule_id() != other.rule_id()
         && contains_bytes(other.secret().as_bytes(), finding.secret().as_bytes())
         && !reference_is_generic(other)
@@ -1605,8 +1604,9 @@ fn reference_include(findings: &[Finding], prefix: usize) -> Vec<bool> {
 /// per finding indexed when any finding is generic, then per finding one
 /// poll plus, for a generic finding, one poll per candidate compared, in
 /// list order, up to and including the first suppressor. The candidates
-/// of a generic finding are the non-generic findings with its start line
-/// and commit whose range [`reference_ranges_can_suppress`] accepts.
+/// of a generic finding are the non-generic findings with its commit whose
+/// range [`reference_ranges_can_suppress`] accepts, and for findings
+/// without an exact range, with its start line.
 /// Returns the polls spent on the index and, for each finding, the poll
 /// count after which it is decided.
 fn expected_filter_polls(findings: &[Finding]) -> (usize, Vec<usize>) {
@@ -1619,7 +1619,8 @@ fn expected_filter_polls(findings: &[Finding]) -> (usize, Vec<usize>) {
         if reference_is_generic(finding) {
             for other in findings.iter().filter(|other| {
                 !reference_is_generic(other)
-                    && other.location().start_line() == finding.location().start_line()
+                    && (finding.secret_range().is_exact()
+                        || other.location().start_line() == finding.location().start_line())
                     && other.commit() == finding.commit()
                     && reference_ranges_can_suppress(finding, other)
             }) {
@@ -3334,4 +3335,170 @@ fn a_composite_finding_across_the_continued_bytes_is_reported_once() {
         "x".repeat(200)
     );
     assert_eq!(rules(&line, 100), both);
+}
+
+#[test]
+fn a_generic_match_that_starts_a_line_before_another_rule_is_dropped() {
+    let detector = Engine::builder(ConfigLoader::new().load_default().unwrap())
+        .build()
+        .unwrap();
+    let token = ["gh", "p_", "q7m2z9v4l1c8r5s0n6b3", "x3k9d2f7h1j5w8y4"].concat();
+    for content in [
+        format!("const apiKey =\n  \"{token}\";\n"),
+        format!("const apiKey = \"{token}\";\n"),
+    ] {
+        let rules = detector
+            .scan_fragment(&Fragment::new(content.as_bytes()), &ScanOptions::default())
+            .into_findings()
+            .iter()
+            .map(|finding| String::from_utf8_lossy(finding.rule_id().as_bytes()).into_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(rules, ["github-pat"], "{content:?}");
+    }
+    // A generic value that no other rule reports stays reported.
+    let value = ["Zx9Qw7Er", "3Tq8Lp2M", "k5Vn4Bc6"].concat();
+    let rules = detector
+        .scan_fragment(
+            &Fragment::new(format!("const apiKey =\n  \"{value}\";\n").as_bytes()),
+            &ScanOptions::default(),
+        )
+        .into_findings()
+        .iter()
+        .map(|finding| String::from_utf8_lossy(finding.rule_id().as_bytes()).into_owned())
+        .collect::<Vec<_>>();
+    assert_eq!(rules, ["generic-api-key"]);
+}
+
+#[test]
+fn a_decoded_finding_ends_with_its_encoded_text_before_a_line_break() {
+    use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+    let detector = Engine::builder(ConfigLoader::new().load_default().unwrap())
+        .build()
+        .unwrap();
+    let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"HS256","typ":"JWT"}"#);
+    let payload = URL_SAFE_NO_PAD.encode(br#"{"sub":"synthetic","n":1}"#);
+    let signature = URL_SAFE_NO_PAD.encode((0..32).collect::<Vec<u8>>());
+    let jwt = format!("{header}.{payload}.{signature}");
+    let encoded = STANDARD.encode(jwt.as_bytes());
+    assert_eq!(encoded.len(), 156);
+    let options = ScanOptions::builder().max_decode_depth(5).build();
+    let decoded_jwt = |content: String| {
+        detector
+            .scan_fragment(&Fragment::new(content.as_bytes()), &options)
+            .into_findings()
+            .iter()
+            .find(|finding| {
+                finding.rule_id().as_bytes() == b"jwt"
+                    && finding
+                        .tags()
+                        .iter()
+                        .any(|tag| tag.as_bytes() == b"decoded:base64")
+            })
+            .map(|finding| {
+                let location = finding.location();
+                (
+                    location.start_line(),
+                    location.start_column(),
+                    location.end_line(),
+                    location.end_column(),
+                )
+            })
+            .unwrap()
+    };
+    // On the first of three lines, and on the last line: the finding ends on
+    // its own line, at the last encoded byte (columns on later lines are the
+    // position plus 1).
+    assert_eq!(
+        decoded_jwt(format!("{encoded}\nsecond line\nthird line\n")),
+        (1, 1, 1, 156)
+    );
+    assert_eq!(
+        decoded_jwt(format!("first line\n{encoded}\n")),
+        (2, 2, 2, 157)
+    );
+    // A space after the encoded text is part of the match, as in raw text.
+    assert_eq!(
+        decoded_jwt(format!("{encoded} trailing text\nsecond line\n")),
+        (1, 1, 1, 157)
+    );
+}
+
+#[test]
+fn a_value_after_a_quoted_name_that_holds_a_keyword_is_found() {
+    let detector = Engine::builder(ConfigLoader::new().load_default().unwrap())
+        .build()
+        .unwrap();
+    let findings = |content: String| {
+        detector
+            .scan_fragment(&Fragment::new(content.as_bytes()), &ScanOptions::default())
+            .into_findings()
+            .iter()
+            .map(|finding| {
+                (
+                    String::from_utf8_lossy(finding.rule_id().as_bytes()).into_owned(),
+                    String::from_utf8_lossy(finding.secret().as_bytes()).into_owned(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let value = ["jIhKtJ0Rlg", "LKOmxgJTeKdNnF"].concat();
+    let generic = |secret: &str| vec![("generic-api-key".to_owned(), secret.to_owned())];
+    // The first match takes `access_token` as its secret, which is rejected;
+    // the search from it finds the value.
+    assert_eq!(
+        findings(format!("[\"auth\", \"access_token\", \"{value}\"]\n")),
+        generic(&value)
+    );
+    assert_eq!(
+        findings(format!(
+            "config.set(\"auth\", \"access_token\", \"{value}\")\n"
+        )),
+        generic(&value)
+    );
+    assert_eq!(
+        findings(format!("[\"access_token\", \"{value}\"]\n")),
+        generic(&value)
+    );
+    // An unquoted value that ends its line is found. The search after a
+    // match stays on the line where the match ends, which bounds its cost,
+    // so a value on the next line is not found.
+    assert_eq!(
+        findings(format!("auth, access_token, {value}\n")),
+        generic(&value)
+    );
+    assert!(findings(format!("\"auth\", \"access_token\",\n\"{value}\"\n")).is_empty());
+    // The first match reports the name, which holds the keyword, and the
+    // search from it reports the value too.
+    let name = format!("team-a-discord-bot-name-{}", "0".repeat(8));
+    let discord = ["ujzde8gxd6ncf10e", "pf91dhodzdoc9is0"].concat();
+    let found = findings(format!("[\"discord\", \"{name}\", \"{discord}\"]\n"));
+    assert!(
+        found.contains(&("discord-client-secret".to_owned(), discord.clone())),
+        "{found:?}"
+    );
+    assert!(
+        found.contains(&("discord-client-secret".to_owned(), name)),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn the_search_after_a_match_finds_a_keyword_in_any_case() {
+    let detector = engine(
+        "[[rules]]\nid = 'ru-password'\n\
+         regex = '''(?i)пароль[^\",]*\"\\s*,\\s*\"([^\"]{3,40})\"'''\n\
+         keywords = ['пароль']\n",
+    );
+    let value = ["Q7m2Z9v4", "L1c8R5s0"].concat();
+    for name in ["пароль", "ПАРОЛЬ"] {
+        let content = format!("[\"{name}\", \"{name}_имя\", \"{value}\"]\n");
+        let secrets = detector
+            .scan_fragment(&Fragment::new(content.as_bytes()), &ScanOptions::default())
+            .into_findings()
+            .iter()
+            .map(|finding| String::from_utf8_lossy(finding.secret().as_bytes()).into_owned())
+            .collect::<Vec<_>>();
+        let found = secrets.contains(&value);
+        assert!(found, "no value found after the keyword {name}");
+    }
 }

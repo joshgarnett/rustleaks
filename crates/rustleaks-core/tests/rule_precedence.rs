@@ -248,11 +248,6 @@ const INTENDED_OVERLAPS: &[(&str, &str, &str)] = &[
         "the encryption key pattern also accepts the secret key sample",
     ),
     (
-        "generic-api-key",
-        "clojars-api-token",
-        "the generic sample value is a Clojars token",
-    ),
-    (
         "gitlab-pat-routable",
         "gitlab-pat",
         "a routable token starts with a classic token",
@@ -299,8 +294,7 @@ const INTENDED_OVERLAPS: &[(&str, &str, &str)] = &[
 
 /// Reviewed cases where another rule's finding replaces the owner's finding.
 /// Rustleaks drops a finding of a rule whose ID contains `generic` when a
-/// finding of a non-generic rule starts on the same line and its secret
-/// contains the generic secret at the same place.
+/// finding of a non-generic rule holds the generic secret at the same place.
 const INTENDED_OVERRIDES: &[(&str, &str)] = &[("generic-api-key", "clojars-api-token")];
 
 /// Reviewed rule pairs `(drop, keep)` that can report the same secret at the
@@ -374,17 +368,8 @@ const INTENDED_REPLACEMENTS: &[(&str, &str)] = &[
 ];
 
 // Reasons a generic finding sits next to the owner's finding. Rustleaks drops
-// a generic finding only when a specific finding starts on the same line and
-// its secret contains the generic secret at the same place.
-/// Gitleaks XML sample `<nameToken>`, LF, indented secret, LF, closing tag:
-/// the generic match starts on the tag line, the owner's match on the next.
-const XML: &str = "XML sample: generic starts on the tag line";
-/// A curl sample: the owner's match starts on the `curl` line, the generic
-/// match on the header line below it.
-const CURL: &str = "curl sample: owner starts on the curl line";
-/// A Kubernetes secret: the owner's match starts at an earlier key, the
-/// generic match at the `password` or `key` value.
-const YAML: &str = "Kubernetes sample: owner starts at an earlier key";
+// a generic finding when a specific finding's exact secret range contains its
+// secret range, on any line, so the remaining reasons are other values.
 /// An association sample with a second credential-like value that the owner
 /// does not report.
 const SECOND: &str = "association sample: a second value";
@@ -396,90 +381,12 @@ const REPEATED: &str = "sample: another value repeats part of the owner's secret
 /// Reviewed owners whose cases may also hold one `generic-api-key` finding,
 /// or the number in `GENERIC_COFINDING_COUNTS`.
 const GENERIC_COFINDINGS: &[(&str, &str)] = &[
-    ("1password-secret-key", XML),
-    ("airtable-personnal-access-token", XML),
-    ("authress-service-client-access-key", XML),
-    ("aws-access-token", XML),
-    ("aws-amazon-bedrock-api-key-short-lived", XML),
-    ("clickhouse-cloud-api-secret-key", XML),
-    ("clojars-api-token", XML),
-    ("curl-auth-header", CURL),
-    ("databricks-api-token", XML),
-    ("digitalocean-access-token", XML),
-    ("digitalocean-pat", XML),
-    ("digitalocean-refresh-token", XML),
-    ("doppler-api-token", XML),
-    ("duffel-api-token", XML),
-    ("dynatrace-api-token", XML),
-    ("easypost-api-token", XML),
-    ("easypost-test-api-token", XML),
-    ("flyio-access-token", XML),
-    ("frameio-api-token", XML),
-    ("gcp-api-key", XML),
-    ("github-app-token", XML),
-    ("github-oauth", XML),
-    ("github-pat", XML),
-    ("github-refresh-token", XML),
-    ("gitlab-cicd-job-token", XML),
-    ("gitlab-feature-flag-client-token", XML),
-    ("gitlab-feed-token", XML),
-    ("gitlab-incoming-mail-token", XML),
-    ("gitlab-oauth-app-secret", XML),
-    ("gitlab-pat", XML),
-    ("gitlab-pat-routable", XML),
-    ("gitlab-ptt", XML),
-    ("gitlab-rrt", XML),
-    ("gitlab-runner-authentication-token", XML),
-    ("gitlab-runner-authentication-token-routable", XML),
-    ("gitlab-scim-token", XML),
-    ("grafana-api-key", XML),
-    ("grafana-cloud-api-token", XML),
-    ("grafana-service-account-token", XML),
-    ("harness-api-key", XML),
-    ("hashicorp-tf-api-token", XML),
-    ("heroku-api-key-v2", XML),
-    ("infracost-api-token", XML),
-    ("jwt", XML),
-    ("kubernetes-secret-yaml", YAML),
-    ("linear-api-key", XML),
-    ("maxmind-license-key", XML),
-    ("npm-access-token", XML),
-    ("openai-api-key", XML),
-    ("perplexity-api-key", XML),
-    ("planetscale-api-token", XML),
-    ("planetscale-password", XML),
-    ("postman-api-token", XML),
-    ("prefect-api-token", XML),
-    ("pulumi-api-token", XML),
-    ("pypi-upload-token", XML),
-    ("readme-api-token", XML),
-    ("rubygems-api-token", XML),
     ("rustleaks.association.auth0-client-secret-v1", REPEATED),
     ("rustleaks.association.aws-session-token", REPEATED),
     ("rustleaks.association.mux-access-token-secret-v1", SECOND),
     ("rustleaks.association.ovh-application-secret", REPEATED),
     ("rustleaks.association.polymarket-api-key", SECOND),
     ("rustleaks.gcp-adc-refresh-token", REPEATED),
-    ("scalingo-api-token", XML),
-    ("sendgrid-api-token", XML),
-    ("sendinblue-api-token", XML),
-    ("sentry-user-token", XML),
-    ("settlemint-application-access-token", XML),
-    ("settlemint-personal-access-token", XML),
-    ("settlemint-service-access-token", XML),
-    ("shippo-api-token", XML),
-    ("shopify-access-token", XML),
-    ("shopify-custom-access-token", XML),
-    ("shopify-private-app-access-token", XML),
-    ("shopify-shared-secret", XML),
-    ("slack-bot-token", XML),
-    ("slack-legacy-bot-token", XML),
-    ("slack-legacy-token", XML),
-    ("slack-user-token", XML),
-    ("square-access-token", XML),
-    ("stripe-access-token", XML),
-    ("twilio-api-key", XML),
-    ("vault-batch-token", XML),
 ];
 
 /// Reviewed owners whose cases hold more than one `generic-api-key` finding.
@@ -529,7 +436,8 @@ fn suppresses(specific: &Finding, generic: &Finding) -> bool {
     };
     !is_generic(specific.rule_id().as_bytes())
         && specific.rule_id() != generic.rule_id()
-        && specific.location().start_line() == generic.location().start_line()
+        && (generic.secret_range().is_exact()
+            || specific.location().start_line() == generic.location().start_line())
         && contains(specific.secret().as_bytes(), generic.secret().as_bytes())
         && ranges
 }

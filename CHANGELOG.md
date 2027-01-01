@@ -23,6 +23,27 @@
   `Fragment::continued_bytes` says how many bytes at the end of a fragment
   the next one repeats, and `FileOptions::part_overlap` sets the repeat, 0
   to turn it off. (#252)
+- After each match of a rule, the search also looks from that match's
+  secret for another match on the same line, up to 8 times in a row and
+  only where a rule keyword follows. So a value after a quoted name that
+  holds the rule's keyword is found, as in
+  `["auth", "access_token", "<value>"]` and
+  `["discord", "<name>", "<value>"]`. So is the second of two connection
+  strings that the first one's path swallows. (#258)
+- A `generic-api-key` finding, or one of another rule with `generic` in its
+  ID, is dropped when another rule reports the same secret at the same
+  bytes. This now holds also when the two matches start on different
+  lines, such as a name on one line and its value on the next. Its
+  fingerprint no longer appears; the other rule's finding stays. (#259)
+- A finding in decoded text no longer ends after the line break that
+  follows its encoded text: its end line and column are those of the
+  encoded text. (#286)
+
+### Default rule changes
+
+- `jwt-base64`: the match ends at the first line break, as the secret does,
+  so a report that hides the secret shows no line of a wrapped token. The
+  later lines of a wrapped token are not part of the finding. (#260)
 
 ## [0.4.0] - 2026-12-09
 

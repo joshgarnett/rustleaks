@@ -220,11 +220,18 @@ reasons for a difference:
   space, or report the whole secret instead of a part of it. See
   [Gitleaks-based rules](built-in-rules.md#gitleaks-based-rules).
 - **Generic findings next to other findings.** Gitleaks drops a finding of a
-  rule with `generic` in its ID when another rule's secret on the same line
-  contains the generic secret, also when the generic secret is at another
-  place on the line. Rustleaks drops it only when the other secret covers
-  the same bytes, so it reports, for example, a password that repeats a
-  token found earlier on the line. See [Findings from two
+  rule with `generic` in its ID when another rule's match starts on the same
+  line and its secret contains the generic secret, also when the generic
+  secret is at another place on the line. Rustleaks drops it when the other
+  secret covers the same bytes, also when the two matches start on
+  different lines, such as a name on one line and its value on the next. It
+  reports, for example, a password that repeats a token found earlier on
+  the line.
+- **The search after a match.** Gitleaks starts the search for the next
+  match of a rule at the end of the previous match. Rustleaks also searches
+  once from the previous match's secret, so a value after a quoted name that
+  holds the rule's keyword, such as `["auth", "access_token", "<value>"]`,
+  is found. See [Findings from two
   rules](built-in-rules.md#findings-from-two-rules).
 - **Token endings.** Many Gitleaks-based token rules also report a token
   that is followed by punctuation such as `,`, `)`, `]`, `}`, `&` or `:`, by
