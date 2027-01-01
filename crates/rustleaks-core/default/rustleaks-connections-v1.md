@@ -313,8 +313,9 @@ More URI schemes:
   URI do not match. The user and password `user:password`, `foo:bar` and
   the other example tuples, and `example` hosts, are dropped. A `unix`
   socket and an empty `tcp()` address count as local hosts.
-- Oracle: the user name is 1 to 128 ASCII letters, digits or `_$#` and
-  starts with a letter. Without a command name, the user name must follow
+- Oracle: the user name is ASCII letters, digits or `_$#` and starts with a
+  letter. Only the password has a length limit; the user name, host and
+  service have none, which keeps the compiled pattern small. Without a command name, the user name must follow
   the start of the input, ASCII whitespace, a quote, a backtick, `=`, `(`,
   a comma, a semicolon or `>`, and the connect identifier must be
   `//host[:port][/service]` or `host:port/service`. A colon or slash
@@ -324,7 +325,9 @@ More URI schemes:
   `@//`, `oracle`, `sqlplus`, `rman target`, `rman catalog`,
   `rman auxiliary`, `expdp`, `impdp`, `sqlldr`, `:1521/`, `:1522/` or
   `:2484/`, so a bare `host:port/service` form in a file with none of
-  these is not read.
+  these is not read. Without a command name, a match at port 80, 443,
+  8000, 8080 or 8443 is dropped, so paths and media types such as
+  `docs/intro@host:8080/path` and `text/plain@srv:80/x` do not match.
 - JAAS: a class name that ends in `LoginModule`, then `required`,
   `requisite`, `sufficient` or `optional`, then up to 8 options before the
   `password` option. Options can be on later lines, after a properties
@@ -334,7 +337,9 @@ More URI schemes:
   and so are the Kafka documentation passwords `admin-secret`,
   `alice-secret`, `bob-secret` and `client-secret`. `user_<name>` options
   of a broker entry are not read.
-- SQL: ASCII case-insensitive keywords. Between the name and `PASSWORD`
+- SQL: ASCII case-insensitive keywords; names, values and other text are
+  matched with their case. Only the password has a length limit. After the name come an optional
+  ClickHouse `ON CLUSTER` and `HOST` clause. Between them and `PASSWORD`
   only the PostgreSQL role options, such as `WITH`, `LOGIN`, `ENCRYPTED`,
   `CONNECTION LIMIT n` and `VALID UNTIL '...'`, are accepted. `PASSWORD`
   takes a single-quoted value, optionally after `=` or with an `N` prefix;
@@ -342,7 +347,10 @@ More URI schemes:
   A quoted value does not start or end with a space, and a single-quoted
   value holds no double quote, so a statement that code joins from
   several strings, as in `"... PASSWORD '", password, "'"`, does not
-  match.
+  match. A value that starts and ends with `+`, `.` or `||`, as in
+  `"... IDENTIFIED BY "+pass+";"`, is dropped. The closing quote can be
+  followed by whitespace, `;`, `,`, `)`, a quote, a backtick or a
+  backslash, so a statement inside a code string is read.
   These are dropped: MySQL `IDENTIFIED BY PASSWORD '<hash>'`, Oracle
   `IDENTIFIED BY VALUES`, ClickHouse `IDENTIFIED WITH <name>_hash BY`, and
   md5, SCRAM-SHA-256, MySQL and Redshift `sha256|<digest>|<salt>` hashes.
@@ -357,9 +365,12 @@ More URI schemes:
   `identified with` or `set password` with one space.
 - `.netrc`: the path must end in `.netrc` or `_netrc`. A value cannot start
   with a quote, colon or equals sign, so `password = value` lines of other
-  formats do not match. A GitHub or GitLab token that its own rule reports
-  at the same bytes keeps that rule's finding (see [Shared
-  boundaries](#shared-boundaries)).
+  formats do not match. The key must start a line after optional spaces or
+  tabs, or follow a space or tab after a byte other than `#`, so comment
+  lines such as `# password x` do not match. An email address, the
+  anonymous FTP password convention, is dropped. A GitHub, GitLab, Heroku
+  or npm token that its own rule reports at the same bytes keeps that
+  rule's finding (see [Shared boundaries](#shared-boundaries)).
 - `.pgpass`: the path must end in `.pgpass` or `pgpass.conf`. Each field
   keeps backslash escapes, and the password ends at an unescaped colon or
   the end of the line. The port is digits or `*`; lines that start with
@@ -424,9 +435,11 @@ Findings and overlap:
   these ranges to another tool's match geometry.
 - Optional decoding can give separate decoded findings. This does not change
   the literal percent handling of libpq passwords or the raw capture.
-- Three `[[overlaps]]` entries drop the `netrc-password` finding when
-  `github-pat`, `github-fine-grained-pat` or `gitlab-pat` reports the same
-  token at the same bytes of a `.netrc` file.
+- Nine `[[overlaps]]` entries drop the `netrc-password` finding when
+  `github-pat`, `github-fine-grained-pat`, `github-oauth`,
+  `github-app-token`, `github-refresh-token`, `gitlab-pat`, `gitlab-ptt`,
+  `heroku-api-key-v2` or `npm-access-token` reports the same token at the
+  same bytes of a `.netrc` file.
 - The generic filter drops a generic finding whose secret lies inside the
   connection finding's secret, at the same bytes. Findings from specific
   provider rules stay next to connection findings for the same password.

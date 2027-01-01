@@ -718,6 +718,13 @@ fn a_token_rule_keeps_a_token_used_as_a_netrc_password() {
             format!("github_pat_{}", body(82)),
         ),
         ("gitlab-pat", format!("glpat-{}", body(20))),
+        ("github-oauth", format!("gho_{}", body(36))),
+        ("github-app-token", format!("ghu_{}", body(36))),
+        ("github-app-token", format!("ghs_{}", body(36))),
+        ("github-refresh-token", format!("ghr_{}", body(36))),
+        ("gitlab-ptt", format!("glptt-{}", lower_hex(40))),
+        ("heroku-api-key-v2", format!("HRKU-AA{}", body(58))),
+        ("npm-access-token", format!("npm_{}", lower(36))),
     ] {
         let input = format!("machine git.corp.internal login ci password {token}\n");
         assert_eq!(
@@ -740,4 +747,8 @@ fn a_token_rule_keeps_a_token_used_as_a_netrc_password() {
             [netrc]
         );
     }
+}
+
+fn lower_hex(length: usize) -> String {
+    "7f3a9c1e5b2d8046".chars().cycle().take(length).collect()
 }

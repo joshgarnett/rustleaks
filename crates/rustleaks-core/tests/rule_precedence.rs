@@ -369,6 +369,12 @@ const INTENDED_REPLACEMENTS: &[(&str, &str)] = &[
     ("rustleaks.netrc-password", "github-pat"),
     ("rustleaks.netrc-password", "github-fine-grained-pat"),
     ("rustleaks.netrc-password", "gitlab-pat"),
+    ("rustleaks.netrc-password", "github-oauth"),
+    ("rustleaks.netrc-password", "github-app-token"),
+    ("rustleaks.netrc-password", "github-refresh-token"),
+    ("rustleaks.netrc-password", "gitlab-ptt"),
+    ("rustleaks.netrc-password", "heroku-api-key-v2"),
+    ("rustleaks.netrc-password", "npm-access-token"),
 ];
 
 // Reasons a generic finding sits next to the owner's finding. Rustleaks drops

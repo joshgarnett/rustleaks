@@ -3993,24 +3993,26 @@ fn netrc_and_pgpass_passwords_keep_exact_ranges() {
     let w = weak_password();
     for path in [".netrc", "home/ci/.netrc", "C:\\Users\\ci\\_netrc"] {
         Case {
-            lead: "machine git.acme-prod.io login ci",
-            before: " password ",
+            // The match starts at the byte before the space before the key.
+            lead: "machine git.acme-prod.io login c",
+            before: "i password ",
             secret: p,
             after: "\n",
             matched_after: "",
         }
         .assert_one_at(all_rules(), NETRC, path);
         Case {
-            lead: "machine db.acme-prod.io\n  login app\n ",
-            before: " password ",
+            // The match leaves out the line break before the key.
+            lead: "machine db.acme-prod.io\n  login app\n",
+            before: "  password ",
             secret: &w,
             after: "\n",
             matched_after: "",
         }
         .assert_one_at(all_rules(), NETRC, path);
         Case {
-            lead: "default login app",
-            before: " password \"",
+            lead: "default login ap",
+            before: "p password \"",
             secret: "Tq8v Lm2\\\"Rk4p",
             after: "\" account x",
             matched_after: "\" ",
@@ -4073,6 +4075,10 @@ fn netrc_and_pgpass_rules_need_their_file_names_and_skip_placeholders() {
         "machine h login u password ${NETRC_PASSWORD}".to_owned(),
         "machine h login u password $NETRC_PASSWORD".to_owned(),
         "machine h login u password <token>".to_owned(),
+        // The anonymous FTP convention, and lines that start with `#`.
+        "default login anonymous password user@example.net".to_owned(),
+        format!("# password {p}"),
+        format!("machine h\n  # password {p}"),
         "machine h login u password = ghp".to_owned(),
         format!("machine h login u passwords {p}"),
         format!("machine h login u mypassword {p}"),
@@ -4174,4 +4180,90 @@ fn sql_statements_skip_only_hashes_that_the_statement_declares() {
     ] {
         case.assert_one(all_rules(), SQL);
     }
+}
+
+#[test]
+fn sql_statements_in_code_strings_keep_exact_ranges_and_joins_are_skipped() {
+    let p = strong_password();
+    let p = p.as_str();
+    for case in [
+        Case {
+            lead: "cursor.execute(\"",
+            before: "ALTER USER app WITH PASSWORD '",
+            secret: p,
+            after: "'\")",
+            matched_after: "'\"",
+        },
+        Case {
+            lead: "stmt.execute(\"",
+            before: "CREATE USER app IDENTIFIED BY '",
+            secret: p,
+            after: "'\");",
+            matched_after: "'\"",
+        },
+        Case {
+            lead: "db.Exec(`",
+            before: "CREATE USER app WITH PASSWORD '",
+            secret: p,
+            after: "'`)",
+            matched_after: "'`",
+        },
+        Case {
+            lead: "s = '",
+            before: "CREATE USER app IDENTIFIED BY \"",
+            secret: p,
+            after: "\"'",
+            matched_after: "\"'",
+        },
+        Case {
+            lead: "q = \"",
+            before: "CREATE USER app WITH PASSWORD '",
+            secret: p,
+            after: "'\\n\"",
+            matched_after: "'\\",
+        },
+        // A ClickHouse host clause before the password.
+        Case::whole(
+            "CREATE USER mira HOST IP '127.0.0.1' IDENTIFIED WITH sha256_password BY '",
+            p,
+            "';",
+        ),
+        Case::whole(
+            "CREATE USER mira ON CLUSTER main HOST LOCAL IDENTIFIED BY '",
+            p,
+            "';",
+        ),
+    ] {
+        case.assert_one(all_rules(), SQL);
+    }
+    // Values that code joins into the statement without spaces.
+    for input in [
+        "q = \"CREATE USER \"+user+\" IDENTIFIED BY \"+pass+\";\"",
+        "q = 'CREATE USER '+u+' IDENTIFIED BY '+pwd1+';'",
+        "q = \"CREATE USER \".$u.\" IDENTIFIED BY \".$pw.\";\"",
+        "q = \"CREATE USER app IDENTIFIED BY \"||v_pass||\";\"",
+        "q = 'CREATE USER app IDENTIFIED BY \"'.$pwd.'\"'",
+    ] {
+        assert_no_finding(input);
+    }
+}
+
+#[test]
+fn oracle_ezconnect_skips_paths_and_media_types_before_an_http_port() {
+    let p = strong_password();
+    for input in [
+        "# oracle\nsee docs/intro@host:8080/path for more".to_owned(),
+        "# oracle\n\"text/plain@srv:80/x\"".to_owned(),
+        format!("# oracle\nx app/{p}@db1.corp.internal:443/svc"),
+        format!("x app/{p}@//db1.corp.internal:8443/svc"),
+    ] {
+        assert_no_finding(&input);
+    }
+    // A command name keeps its finding at any port.
+    let command = format!("sqlplus app/{p}@db1.corp.internal:8080/svc");
+    let start = command.find(&p).unwrap();
+    assert_eq!(
+        outcomes(all_rules(), &command, &ScanOptions::default()),
+        [exact(ORACLE_EZCONNECT, &p, start)]
+    );
 }

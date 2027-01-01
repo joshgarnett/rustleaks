@@ -312,7 +312,7 @@ only one finding is reported:
 | `rustleaks.monday-api-token` | `jwt` | A Monday token is a JWT |
 | `rustleaks.connection-string.password.double-quoted`, `single-quoted`, `odbc-braced` or `unquoted` | `rustleaks.connection-string.password.password-first` | A password between two host properties belongs to the connection before it |
 | `curl-auth-user` | `rustleaks.curl-auth-user-command` | Same curl credential |
-| `github-pat`, `github-fine-grained-pat` or `gitlab-pat` | `rustleaks.netrc-password` | A GitHub or GitLab token as the password of a `.netrc` file |
+| `github-pat`, `github-fine-grained-pat`, `github-oauth`, `github-app-token`, `github-refresh-token`, `gitlab-pat`, `gitlab-ptt`, `heroku-api-key-v2` or `npm-access-token` | `rustleaks.netrc-password` | A GitHub, GitLab, Heroku or npm token as the password of a `.netrc` file |
 
 The secret is always reported. A rule that is not reported for one secret
 still reports every secret that the other rule does not, for example a

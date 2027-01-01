@@ -849,7 +849,7 @@ fn builtin_engine() -> Engine {
 
 /// Built-in rules whose literal follows a bounded leading part. Each regex
 /// starts with `(?:^|` and a byte class, or with an optional quote and `\b`.
-const BOUNDED_LEADING_RULES: [&str; 9] = [
+const BOUNDED_LEADING_RULES: [&str; 8] = [
     "rustleaks.asaas-api-token",
     "rustleaks.cloudflare-api-token-context",
     "rustleaks.connection-string.password.double-quoted",
@@ -858,7 +858,6 @@ const BOUNDED_LEADING_RULES: [&str; 9] = [
     "rustleaks.connection-string.password.single-quoted",
     "rustleaks.connection-string.password.unquoted",
     "rustleaks.hcp-client-secret",
-    "rustleaks.netrc-password",
 ];
 
 fn bounded_rules(engine: &Engine) -> Vec<AnchoredRule<'_>> {

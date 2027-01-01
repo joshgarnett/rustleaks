@@ -2191,7 +2191,7 @@
         "boundary": "A command name starts at an ASCII word boundary; otherwise one consumed start-of-input, ASCII whitespace, quote, backtick, =, (, comma, semicolon or > byte. A colon or slash before the user blocks the EZConnect branch, so JDBC URLs stay with jdbc-oracle.",
         "capture": "The first capture that takes part: the password between the slash and the at sign.",
         "domain": "Oracle user/password@ after sqlplus, rman, expdp, impdp or sqlldr with any connect identifier, or after a listed separator with an EZConnect //host[:port][/service] or host:port/service identifier.",
-        "limits": "User 1..128 ASCII letters, digits and _$#, starting with a letter; password 1..128 printable ASCII bytes without space, quotes, backtick, slash or at sign; host, bracketed address, port and service bounded. The keyword list gates the rule to files that mention @//, oracle, an Oracle tool or port 1521, 1522 or 2484."
+        "limits": "User ASCII letters, digits and _$#, starting with a letter; password 1..128 printable ASCII bytes without space, quotes, backtick, slash or at sign; user, host, bracketed address, port digits and service have no length limit, which keeps the compiled pattern small. The keyword list gates the rule to files that mention @//, oracle, an Oracle tool or port 1521, 1522 or 2484. Without a command name, a match at port 80, 443, 8000, 8080 or 8443 is dropped."
       },
       "native_id": "rustleaks.connection-string.password.oracle-ezconnect",
       "source": {
@@ -2219,11 +2219,11 @@
     {
       "id": "rustleaks.sql-statement-password",
       "intentional_native_selection": {
-        "allowlists": "The 43 unquoted-rule stopwords, the database-uri secret predicates, and exclusions for md5, SCRAM-SHA-256, MySQL and Redshift sha256|digest|salt hashes, a match exclusion for ClickHouse IDENTIFIED WITH <name>_hash BY hashes, the words PASSWORD and VALUES, all-caps names with underscores such as PASSWORD_HERE, text in angle brackets, password words and the word value, with an optional my, your, new, some or the before and here after, values that end in an ellipsis, %(name)s templates and string concatenation.",
+        "allowlists": "The 43 unquoted-rule stopwords, the database-uri secret predicates, and exclusions for md5, SCRAM-SHA-256, MySQL and Redshift sha256|digest|salt hashes, a match exclusion for ClickHouse IDENTIFIED WITH <name>_hash BY hashes, the words PASSWORD and VALUES, all-caps names with underscores such as PASSWORD_HERE, text in angle brackets, password words and the word value, with an optional my, your, new, some or the before and here after, values that end in an ellipsis, %(name)s templates and string concatenation. Values that start and end with +, . or || are dropped.",
         "boundary": "ASCII word boundary before the statement keyword; ASCII case-insensitive keywords; the value ends at whitespace, semicolon, comma, closing parenthesis or the end of the input.",
         "capture": "The first capture that takes part: the password value without quotes; a doubled single quote stays as two bytes.",
         "domain": "SQL CREATE or ALTER USER, ROLE or LOGIN with an optional IF NOT EXISTS, a name, up to 8 PostgreSQL role options and PASSWORD 'value', PASSWORD = 'value', PASSWORD = N'value' or IDENTIFIED [WITH plugin] BY 'value', \"value\" or a bare word; GRANT ... IDENTIFIED BY 'value'; and SET PASSWORD [FOR name] = [PASSWORD(]'value'.",
-        "limits": "Names up to 64 bytes with an optional @host part up to 128 bytes; quoted values 4..128 units that do not start or end with a space and hold no double quote in single quotes; double-quoted values 4..128 bytes that do not start or end with a space or comma; bare IDENTIFIED BY values 4..128 bytes starting with a letter; GRANT text up to 200 bytes without a semicolon or line break."
+        "limits": "Names and an optional @host part without a length limit; an optional ClickHouse ON CLUSTER and HOST clause; only keywords are case-insensitive; quoted values 4..128 units that do not start or end with a space and hold no double quote in single quotes; double-quoted values 4..128 bytes that do not start or end with a space or comma; bare IDENTIFIED BY values 4..128 bytes starting with a letter; GRANT text without a semicolon or line break."
       },
       "native_id": "rustleaks.sql-statement-password",
       "source": {
@@ -2234,8 +2234,8 @@
     {
       "id": "rustleaks.netrc-password",
       "intentional_native_selection": {
-        "allowlists": "The 27 placeholder stopwords and the database-uri secret predicates.",
-        "boundary": "One consumed start-of-input or ASCII whitespace byte before the lowercase password token; the value ends at ASCII whitespace or the end of the input.",
+        "allowlists": "The 27 placeholder stopwords and the database-uri secret predicates. Email addresses, the anonymous FTP password convention, are dropped.",
+        "boundary": "The key starts a line after optional spaces or tabs, or follows spaces or tabs after a byte other than #; the value ends at ASCII whitespace or the end of the input.",
         "capture": "The first capture that takes part: the value without quotes.",
         "domain": "The password token of a file named .netrc or _netrc, with a bare or double-quoted value.",
         "limits": "Bare values 1..256 printable ASCII bytes that do not start with a quote, colon or equals sign; quoted values 1..256 units with backslash escapes."

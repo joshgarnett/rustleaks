@@ -86,8 +86,18 @@
   It skips password hashes, templates and placeholders.
 - New rules `rustleaks.netrc-password` and `rustleaks.pgpass-password`
   report the password of a `.netrc` or `_netrc` file and of a `.pgpass` or
-  `pgpass.conf` line. A GitHub or GitLab token in a `.netrc` file keeps the
-  finding of `github-pat`, `github-fine-grained-pat` or `gitlab-pat`.
+  `pgpass.conf` line. A GitHub, GitLab, Heroku or npm token in a `.netrc`
+  file keeps the finding of its token rule: `github-pat`,
+  `github-fine-grained-pat`, `github-oauth`, `github-app-token`,
+  `github-refresh-token`, `gitlab-pat`, `gitlab-ptt`, `heroku-api-key-v2`
+  or `npm-access-token`.
+- Some passwords that `generic-api-key` reported before now come from the
+  connection rules above, with a new rule ID and fingerprint. They are a
+  Redshift or DB2 JDBC `password=` value, a Kafka JAAS `password` option
+  and the password of a SQL Server `CREATE LOGIN` statement. Baseline and ignore
+  entries for the old findings no longer match them. A JAAS entry over
+  several lines is reported on the line of its `LoginModule` class, not on
+  the line of the password.
 
 ## [0.4.0] - 2026-12-09
 
