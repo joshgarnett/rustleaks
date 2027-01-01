@@ -130,40 +130,7 @@ pub(crate) fn assemble(
         });
     let source = select_config_source(invocation, environment, cwd)?;
     let (full, origin) = load_config(source, cwd, &loader)?;
-    let options = &invocation.options;
-    let selected = if options.enable_rules.is_empty() && options.disable_rules.is_empty() {
-        full.clone()
-    } else if options.disable_rules.is_empty() {
-        enabled_rules(&options.enable_rules);
-        full.select_rules(options.enable_rules.iter().map(String::as_str))
-            .map_err(|error| error.to_string())?
-    } else {
-        if !options.enable_rules.is_empty() {
-            enabled_rules(&options.enable_rules);
-        }
-        // A rule that the user removes for this run must exist, as one that
-        // the user selects must.
-        if let Some(unknown) = options
-            .disable_rules
-            .iter()
-            .find(|id| !full.rules().contains_key(id.as_str()))
-        {
-            return Err(format!("--disable-rule: rule {unknown} not found in rules"));
-        }
-        let remaining = if options.enable_rules.is_empty() {
-            full.rules().keys().map(String::as_str).collect::<Vec<_>>()
-        } else {
-            options.enable_rules.iter().map(String::as_str).collect()
-        }
-        .into_iter()
-        .filter(|id| !options.disable_rules.iter().any(|removed| removed == id))
-        .collect::<Vec<_>>();
-        if remaining.is_empty() {
-            return Err("--disable-rule removes every rule".to_owned());
-        }
-        full.select_rules(remaining)
-            .map_err(|error| error.to_string())?
-    };
+    let selected = run_rules(&full, &invocation.options, enabled_rules)?;
 
     let mut ignores = IgnoreSet::default();
     let mut warnings = Vec::new();
@@ -234,6 +201,50 @@ pub(crate) fn assemble(
         errors,
         origin,
     })
+}
+
+/// The rules of one scan: the configuration's rules, or those that
+/// `--enable-rule` selects, without those that `--disable-rule` removes.
+fn run_rules(
+    full: &CompiledConfig,
+    options: &crate::args::Options,
+    enabled_rules: &mut dyn FnMut(&[String]),
+) -> Result<CompiledConfig, String> {
+    Ok(
+        if options.enable_rules.is_empty() && options.disable_rules.is_empty() {
+            full.clone()
+        } else if options.disable_rules.is_empty() {
+            enabled_rules(&options.enable_rules);
+            full.select_rules(options.enable_rules.iter().map(String::as_str))
+                .map_err(|error| error.to_string())?
+        } else {
+            if !options.enable_rules.is_empty() {
+                enabled_rules(&options.enable_rules);
+            }
+            // A rule that the user removes for this run must exist, as one that
+            // the user selects must.
+            if let Some(unknown) = options
+                .disable_rules
+                .iter()
+                .find(|id| !full.rules().contains_key(id.as_str()))
+            {
+                return Err(format!("--disable-rule: rule {unknown} not found in rules"));
+            }
+            let remaining = if options.enable_rules.is_empty() {
+                full.rules().keys().map(String::as_str).collect::<Vec<_>>()
+            } else {
+                options.enable_rules.iter().map(String::as_str).collect()
+            }
+            .into_iter()
+            .filter(|id| !options.disable_rules.iter().any(|removed| removed == id))
+            .collect::<Vec<_>>();
+            if remaining.is_empty() {
+                return Err("--disable-rule removes every rule".to_owned());
+            }
+            full.select_rules(remaining)
+                .map_err(|error| error.to_string())?
+        },
+    )
 }
 
 fn minimum_version_warning(config: &CompiledConfig, origin: &str) -> String {

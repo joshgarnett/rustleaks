@@ -351,6 +351,16 @@ fn meta_action(meta: Topic, positionals: &[PathBuf]) -> Result<Action, ParseErro
     }
 }
 
+/// The rule IDs of `--enable-rule`, or of `--disable-rule` for any other
+/// `name`.
+fn rule_list<'a>(options: &'a mut Options, name: &str) -> &'a mut Vec<String> {
+    if name == "enable-rule" {
+        &mut options.enable_rules
+    } else {
+        &mut options.disable_rules
+    }
+}
+
 /// Appends the comma-separated rule IDs of `--enable-rule` or
 /// `--disable-rule` to `rules`.
 fn append_rules(flag: &str, value: &str, rules: &mut Vec<String>) -> Result<(), ParseError> {
@@ -427,13 +437,9 @@ fn parse_long(
             })?;
         }
         "no-banner" => options.no_banner = boolean(name, attached)?,
-        "enable-rule" => {
+        "enable-rule" | "disable-rule" => {
             let rules = value(name, attached, arguments, index)?;
-            append_rules(name, rules, &mut options.enable_rules)?;
-        }
-        "disable-rule" => {
-            let rules = value(name, attached, arguments, index)?;
-            append_rules(name, rules, &mut options.disable_rules)?;
+            append_rules(name, rules, rule_list(options, name))?;
         }
         "rustleaks-ignore-path" | "gitleaks-ignore-path" => {
             options.ignore_path = path_value(name, attached, arguments, index)?;
