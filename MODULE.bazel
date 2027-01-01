@@ -7,11 +7,11 @@ bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "git", version = "2.55.0.bcr.1")
 bazel_dep(name = "llvm", version = "0.8.27")
 bazel_dep(name = "platforms", version = "1.1.0")
-bazel_dep(name = "rules_cc", version = "0.2.28")
-bazel_dep(name = "rules_go", version = "0.65.0")
-bazel_dep(name = "rules_pkg", version = "1.3.0")
+bazel_dep(name = "rules_cc", version = "0.2.31")
+bazel_dep(name = "rules_go", version = "0.66.0")
+bazel_dep(name = "rules_pkg", version = "1.4.0")
 bazel_dep(name = "rules_python", version = "2.5.1")
-bazel_dep(name = "rules_rust", version = "0.72.0")
+bazel_dep(name = "rules_rust", version = "0.76.3")
 
 # The test Git is built without fsmonitor. On macOS, fsmonitor links the
 # CoreServices framework, which the macOS sysroot of the hermetic LLVM
@@ -113,14 +113,14 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
         ("24", "24.24.0", "linux-x64-musl", "7b35d1d9da56face34504facaebbcdc8118cfcd691d20ae7cf23eeffac6fa595"),
         ("24", "24.24.0", "win-arm64", "e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f"),
         ("24", "24.24.0", "win-x64", "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"),
-        ("26", "26.15.0", "darwin-arm64", "301ba5407ac685098145d542eebcba79937595064d4b65a57a94321821c2cf1f"),
-        ("26", "26.15.0", "darwin-x64", "6ea62e191315c53c3151e0e28ea4bf7c170b72872774d34f9d7176b5f411aa22"),
-        ("26", "26.15.0", "linux-arm64", "9e5b85bcf94d014fa1790a3215f9d72974ad5832fa9f9b9459fa01d415fd30af"),
-        ("26", "26.15.0", "linux-arm64-musl", "a3369dc58f87d7bf60c98acbc7ff50ea45b2f0628719fa550e67a24c9664aa69"),
-        ("26", "26.15.0", "linux-x64", "8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6"),
-        ("26", "26.15.0", "linux-x64-musl", "849aafad2cb8c9d5c606206d1bb391c09f5f28e6fc09765ec93e6310e3b9229b"),
-        ("26", "26.15.0", "win-arm64", "bc314197252db356d936f0e3d9c5e6f7fe3440769d1e34360994dae99cbdf32b"),
-        ("26", "26.15.0", "win-x64", "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53"),
+        ("26", "26.15.1", "darwin-arm64", "6c0bb15defe2f5ce840456c1fbb47a9e53a5783ae6a6da0014b73bb81f0d2d20"),
+        ("26", "26.15.1", "darwin-x64", "ebe87985d5839d0a8e44eadaab59b7beb8c06e5f76edd492c3f00c4859311fc9"),
+        ("26", "26.15.1", "linux-arm64", "47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420"),
+        ("26", "26.15.1", "linux-arm64-musl", "8c2b01a7788b44b3eeaa064af4aecfde1462ef5ce527eb4837ffc2ec45dcb712"),
+        ("26", "26.15.1", "linux-x64", "382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae"),
+        ("26", "26.15.1", "linux-x64-musl", "1a72f481c50ef54cbfa3d0601834e478c760a148954abb5d35d4ec06b509f274"),
+        ("26", "26.15.1", "win-arm64", "41319cc1ed09ff2ec785fcc23343867d03e9479c5ebed3546a7fa50fb220729a"),
+        ("26", "26.15.1", "win-x64", "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e"),
     ]
 ]
 
@@ -136,7 +136,7 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
     )
     for line, version, sha256 in [
         ("24", "24.24.0", "5e9405ddbc35b4272cea7c6a45065eb446d88793dc0a4ff8756a91af82c472a5"),
-        ("26", "26.15.0", "2c0357e2b36e35b7c4cab98da6c09e21765c83165da7842faedc7bb09133b176"),
+        ("26", "26.15.1", "3f60c4c9207036010691b8506556dca58b8e7857958bdf0cb09e408692d206d2"),
     ]
 ]
 
@@ -144,7 +144,7 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 # registry integrity. No package manager runs: //bazel/node uses the files
 # directly. TypeScript 6.0.3 builds the Node binding. @types/node and the
 # undici-types version it accepts provide the Node types. TypeScript 5.7.3,
-# and 7.0.2 with its Linux x86_64 compiler package, check that consumer code
+# and 7.1.2 with its Linux x86_64 compiler package, check that consumer code
 # compiles with the oldest supported and the newest release.
 [
     http_archive(
@@ -156,11 +156,11 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
         urls = ["https://registry.npmjs.org/{}/-/{}".format(package, tarball)],
     )
     for name, package, tarball, strip_prefix, add_prefix, integrity in [
-        ("npm_types_node_24_19_4", "@types/node", "node-24.19.4.tgz", "node v24.19", "node", "sha512-s04odlR3ksJrLu7QLi+pddkWLD0RmSbcP9KuWn2/ozQKAp/YgwBC/6x9kJj8yAzZnGPfxePm7zm7nysVPCRagw=="),
+        ("npm_types_node_24_19_5", "@types/node", "node-24.19.5.tgz", "node v24.19", "node", "sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ=="),
         ("npm_typescript_5_7_3", "typescript", "typescript-5.7.3.tgz", "package", "", "sha512-84MVSjMEHP+FQRPy3pX9sTVV/INIex71s9TL2Gm5FG/WG1SqXeKyZ0k7/blY/4FdOzI12CBy1vGc4og/eus0fw=="),
         ("npm_typescript_6_0_3", "typescript", "typescript-6.0.3.tgz", "package", "", "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="),
-        ("npm_typescript_7_0_2", "typescript", "typescript-7.0.2.tgz", "package", "", "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="),
-        ("npm_typescript_linux_x64_7_0_2", "@typescript/typescript-linux-x64", "typescript-linux-x64-7.0.2.tgz", "package", "", "sha512-EYdf2cNg7rgCWJnxCdJ+F3V39O8ihb37eHAu1LK8oAFizgTQbPOK7zHHXbPt8rX24COqODXeI3sIf0fCXG7H/A=="),
+        ("npm_typescript_7_1_2", "typescript", "typescript-7.1.2.tgz", "package", "", "sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog=="),
+        ("npm_typescript_linux_x64_7_1_2", "@typescript/typescript-linux-x64", "typescript-linux-x64-7.1.2.tgz", "package", "", "sha512-LSv/JtN5OWFCbptROBUlqgGaYF1f7oF8jDCvrZiGIUQJZZEfCWI6QPVzV3L/o8at0PavPSzrjVhfUPdpJvg0cg=="),
         ("npm_undici_types_7_24_6", "undici-types", "undici-types-7.24.6.tgz", "package", "", "sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg=="),
     ]
 ]
@@ -256,24 +256,10 @@ rust.toolchain(
     ],
     versions = [RUST_VERSION],
 )
-use_repo(
-    rust,
-    "rust_musl_linux_aarch64__aarch64-unknown-linux-musl__stable",
-    "rust_musl_linux_aarch64__x86_64-unknown-linux-musl__stable",
-    "rust_musl_linux_x86_64__aarch64-unknown-linux-musl__stable",
-    "rust_musl_linux_x86_64__x86_64-unknown-linux-musl__stable",
-    "rust_musl_macos_aarch64__aarch64-unknown-linux-musl__stable",
-    "rust_musl_macos_aarch64__x86_64-unknown-linux-musl__stable",
-    "rust_musl_macos_x86_64__aarch64-unknown-linux-musl__stable",
-    "rust_musl_macos_x86_64__x86_64-unknown-linux-musl__stable",
-    "rust_toolchains",
-    # rules_rust compacts Windows repository names. Keep semantic aliases at
-    # the root boundary so build configurations do not depend on those names.
-    rust_musl_windows_aarch64_aarch64 = "rw-909678106",
-    rust_musl_windows_aarch64_x86_64 = "rw-1263212488",
-    rust_musl_windows_x86_64_aarch64 = "rw-139904074",
-    rust_musl_windows_x86_64_x86_64 = "rw-872401912",
-)
+# The hub repository rust_toolchains declares every toolchain, the musl sets
+# included; the musl configurations in .bazelrc select them by name, and
+# rules_rust hashes the names of those with a Windows execution platform.
+use_repo(rust, "rust_toolchains")
 register_toolchains("@rust_toolchains//:all")
 
 crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")

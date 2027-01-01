@@ -8,7 +8,7 @@ executable for the target platform.
 - `ts_compile` runs the pinned TypeScript 6.0.3 compiler in a build action
   and emits CommonJS JavaScript and one declaration file per source file.
 - `ts_typecheck_test` type checks a consumer program against declarations
-  with TypeScript 5.7.3, 6.0.3 or 7.0.2, and `ts_typecheck_tests` with each
+  with TypeScript 5.7.3, 6.0.3 or 7.1.2, and `ts_typecheck_tests` with each
   of them.
 - `js_typecheck_test` type checks JavaScript files with the TypeScript
   version that `ts_compile` uses and `javascript.tsconfig.json`.
@@ -43,10 +43,10 @@ _TYPESCRIPT = {
     # TypeScript 7 is a native compiler with one npm package per platform.
     # Type checking does not depend on the platform, so only Linux x86_64
     # runs it. The check starts the compiler of the platform package
-    # directly; the typescript 7.0.2 package only holds a script that finds
+    # directly; the typescript 7.1.2 package only holds a script that finds
     # and starts it.
-    "7.0.2": struct(
-        compiler = "@npm_typescript_linux_x64_7_0_2//:package",
+    "7.1.2": struct(
+        compiler = "@npm_typescript_linux_x64_7_1_2//:package",
         entry = "lib/tsc",
         native = True,
         target_compatible_with = [
@@ -62,7 +62,7 @@ TYPESCRIPT_VERSIONS = list(_TYPESCRIPT.keys())
 # The TypeScript version that builds the package and checks JavaScript.
 _BUILD_TYPESCRIPT = "6.0.3"
 
-_TYPES_NODE = "@npm_types_node_24_19_4//:package"
+_TYPES_NODE = "@npm_types_node_24_19_5//:package"
 _UNDICI_TYPES = "@npm_undici_types_7_24_6//:package"
 _LAUNCHER_ARGS = ["bazel/node/test_launcher.cjs"]
 _TYPECHECK_ARGS = ["bazel/node/typecheck.cjs"]
@@ -357,7 +357,7 @@ ts_compile = rule(
 The tsconfig sets the language options, such as `module`, `target` and
 `strict`. The rule sets the inputs and outputs: the files, `rootDir`,
 `outDir`, `declaration`, no maps, LF line ends, and the Node types from
-@types/node 24.19.4. Each `.ts` source gives a `.js` and a `.d.ts` file and
+@types/node 24.19.5. Each `.ts` source gives a `.js` and a `.d.ts` file and
 each `.cts` source a `.cjs` and a `.d.cts` file, at its path below root_dir
 inside out_dir. The JavaScript is not bundled or minified. TypeScript writes
 one declaration file per source file: one bundled declaration file needs
@@ -465,7 +465,7 @@ def ts_typecheck_test(
         **kwargs):
     """Type checks consumer TypeScript with one TypeScript version.
 
-    Runs the compiler with `noEmit` over srcs, with @types/node 24.19.4 and
+    Runs the compiler with `noEmit` over srcs, with @types/node 24.19.5 and
     each entry of modules resolvable by its module name. The test runs on
     Node 24, since type checking does not depend on the Node line. It
     declares `<name>_check`, its musl wrapper `<name>_check_musl` and a test
@@ -475,7 +475,7 @@ def ts_typecheck_test(
       name: Name of the test suite and prefix of the tests.
       srcs: Consumer `.ts`, `.cts` or `.mts` files, or, for
         js_typecheck_test, JavaScript files.
-      typescript: One of TYPESCRIPT_VERSIONS. 7.0.2 runs only on Linux
+      typescript: One of TYPESCRIPT_VERSIONS. 7.1.2 runs only on Linux
         x86_64.
       modules: Maps a target with one `index.d.ts`, or with one declaration
         file, to the module name that consumers import, such as

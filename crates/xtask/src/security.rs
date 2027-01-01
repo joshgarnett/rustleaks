@@ -11,10 +11,10 @@ use crate::{require_exact_tool_version, workspace_root};
 
 // The `--version` output of each security tool. `cargo xtask pins check`
 // compares them with the setup action and the security checks page.
-pub(crate) const CARGO_DENY_VERSION: &str = "cargo-deny 0.22.2";
+pub(crate) const CARGO_DENY_VERSION: &str = "cargo-deny 0.22.3";
 pub(crate) const CARGO_AUDIT_VERSION: &str = "cargo-audit-audit 0.23.0";
 pub(crate) const CARGO_GEIGER_VERSION: &str = "cargo-geiger 0.14.0";
-pub(crate) const CARGO_VET_VERSION: &str = "cargo-vet 0.10.3";
+pub(crate) const CARGO_VET_VERSION: &str = "cargo-vet 0.10.5";
 const COMPCOL_EXEMPTION_VERSION: &str = "0.8.1";
 const COMPCOL_EXEMPTION_SHA256: &str =
     "84c330b7f7245f93b23e795915fb19a6b8ed7cab7c4ae76eeccd3fd2e0c0ffc7";
@@ -221,17 +221,38 @@ fn check_compcol_exemption_scope(root: &Path) -> Result<(), String> {
         .map_err(|error| format!("cannot read cargo-bazel-lock.json: {error}"))?;
     let bazel: serde_json::Value = serde_json::from_str(&bazel)
         .map_err(|error| format!("cannot decode cargo-bazel-lock.json: {error}"))?;
-    validate_compcol_exemption_scope(&core, &metadata, &bazel)?;
+    let module = std::fs::read_to_string(root.join("MODULE.bazel"))
+        .map_err(|error| format!("cannot read MODULE.bazel: {error}"))?;
+    let targets = crate_universe_targets(&module)?;
+    validate_compcol_exemption_scope(&core, &metadata, &bazel, &targets)?;
     println!(
         "compcol standing exemption retains its reviewed source, features, targets, and core boundary"
     );
     Ok(())
 }
 
+/// The `supported_platform_triples` of the crate-universe repository in
+/// `MODULE.bazel`: the targets for which its Bazel graph is rendered.
+fn crate_universe_targets(module: &str) -> Result<BTreeSet<String>, String> {
+    let missing = || "MODULE.bazel has no crate-universe supported_platform_triples".to_owned();
+    let (_, call) = module.split_once("crate.from_cargo(").ok_or_else(missing)?;
+    let (_, list) = call
+        .split_once("supported_platform_triples = [")
+        .ok_or_else(missing)?;
+    let (list, _) = list.split_once(']').ok_or_else(missing)?;
+    Ok(list
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect())
+}
+
 fn validate_compcol_exemption_scope(
     core: &BTreeSet<String>,
     metadata: &serde_json::Value,
     bazel: &serde_json::Value,
+    targets: &BTreeSet<String>,
 ) -> Result<(), String> {
     let outside_scope = "compcol standing exemption requires re-review after a source, version, feature, target, or core boundary change";
     if core.contains("compcol") {
@@ -263,33 +284,40 @@ fn validate_compcol_exemption_scope(
         return Err(outside_scope.into());
     }
 
+    // crate-universe keys each crate by "name version".
     let crates = bazel["crates"].as_object().ok_or(outside_scope)?;
     let compcol = crates
-        .values()
-        .filter(|package| package["name"].as_str() == Some("compcol"))
+        .iter()
+        .filter(|(id, _)| {
+            id.split_once(' ')
+                .is_some_and(|(name, _)| name == "compcol")
+        })
         .collect::<Vec<_>>();
-    let [compcol] = compcol.as_slice() else {
+    let [(id, compcol)] = compcol.as_slice() else {
         return Err(outside_scope.into());
     };
+    // Target-independent features are a list; target-specific ones add
+    // `selects`, which the reviewed scope does not have.
     let features = &compcol["common_attrs"]["crate_features"];
-    if compcol["version"].as_str() != Some(COMPCOL_EXEMPTION_VERSION)
+    let features_match = match features {
+        serde_json::Value::Array(_) => json_string_set(features)? == expected_features,
+        serde_json::Value::Object(_) => {
+            json_string_set(&features["common"])? == expected_features
+                && features["selects"]
+                    .as_object()
+                    .is_some_and(serde_json::Map::is_empty)
+        }
+        _ => false,
+    };
+    if id.as_str() != format!("compcol {COMPCOL_EXEMPTION_VERSION}")
         || compcol["repository"]["Http"]["sha256"].as_str() != Some(COMPCOL_EXEMPTION_SHA256)
-        || json_string_set(&features["common"])? != expected_features
-        || !features["selects"]
-            .as_object()
-            .is_some_and(serde_json::Map::is_empty)
+        || !features_match
     {
         return Err(outside_scope.into());
     }
-    let mut targets = BTreeSet::new();
-    for condition in bazel["conditions"]
-        .as_object()
-        .ok_or(outside_scope)?
-        .values()
+    if targets.iter().map(String::as_str).collect::<BTreeSet<_>>()
+        != COMPCOL_EXEMPTION_TARGETS.iter().copied().collect()
     {
-        targets.extend(json_string_set(condition)?);
-    }
-    if targets != COMPCOL_EXEMPTION_TARGETS.iter().copied().collect() {
         return Err(outside_scope.into());
     }
     Ok(())
@@ -363,8 +391,8 @@ fn reviewed_unsafe_packages() -> (BTreeSet<String>, BTreeSet<String>) {
         "hybrid-array@0.4.15",
         "itoa@1.0.18",
         "lz4_flex@0.14.2",
-        "lzma-rust2@0.26.0",
-        "memchr@2.8.3",
+        "lzma-rust2@0.27.0",
+        "memchr@2.8.4",
         "proc-macro2@1.0.107",
         "regex-automata@0.4.19",
         "semver@1.0.28",
@@ -381,7 +409,7 @@ fn reviewed_unsafe_packages() -> (BTreeSet<String>, BTreeSet<String>) {
     .into_iter()
     .map(str::to_owned)
     .collect();
-    let target_specific = ["cpufeatures@0.3.1", "libc@0.2.191"]
+    let target_specific = ["cpufeatures@0.3.1", "libc@0.2.192"]
         .into_iter()
         .map(str::to_owned)
         .collect();
@@ -1947,16 +1975,25 @@ notes = "owner=maintainers; scope=reviewed graph; rationale=unselected concern; 
         });
         let bazel = serde_json::json!({
             "crates":{"compcol 0.8.1":{
-                "name":"compcol", "version":"0.8.1",
                 "repository":{"Http":{"sha256":COMPCOL_EXEMPTION_SHA256}},
-                "common_attrs":{"crate_features":{"common":["alloc","rar2"],"selects":{}}},
+                "common_attrs":{"crate_features":["alloc","rar2"]},
             }},
-            "conditions":{"cfg(reviewed)":COMPCOL_EXEMPTION_TARGETS},
         });
-        validate_compcol_exemption_scope(&core, &metadata, &bazel).unwrap();
+        let targets = COMPCOL_EXEMPTION_TARGETS
+            .iter()
+            .map(|target| (*target).to_owned())
+            .collect::<BTreeSet<_>>();
+        validate_compcol_exemption_scope(&core, &metadata, &bazel, &targets).unwrap();
+        let mut selected = bazel.clone();
+        selected["crates"]["compcol 0.8.1"]["common_attrs"]["crate_features"] =
+            serde_json::json!({"common":["alloc","rar2"],"selects":{}});
+        validate_compcol_exemption_scope(&core, &metadata, &selected, &targets).unwrap();
         let mut coupled = core.clone();
         coupled.insert("compcol".into());
-        assert!(validate_compcol_exemption_scope(&coupled, &metadata, &bazel).is_err());
+        assert!(validate_compcol_exemption_scope(&coupled, &metadata, &bazel, &targets).is_err());
+        let mut wider = targets.clone();
+        wider.insert("i686-unknown-linux-gnu".into());
+        assert!(validate_compcol_exemption_scope(&core, &metadata, &bazel, &wider).is_err());
         for (path, value) in [
             ("/packages/0/version", serde_json::json!("0.8.0")),
             ("/packages/0/source", serde_json::Value::Null),
@@ -1973,36 +2010,46 @@ notes = "owner=maintainers; scope=reviewed graph; rationale=unselected concern; 
             let mut changed = metadata.clone();
             *changed.pointer_mut(path).unwrap() = value;
             assert!(
-                validate_compcol_exemption_scope(&core, &changed, &bazel).is_err(),
+                validate_compcol_exemption_scope(&core, &changed, &bazel, &targets).is_err(),
                 "{path}"
             );
         }
         for (path, value) in [
-            ("/crates/compcol 0.8.1/version", serde_json::json!("0.8.0")),
             (
                 "/crates/compcol 0.8.1/repository/Http/sha256",
                 serde_json::json!("changed"),
             ),
             (
-                "/crates/compcol 0.8.1/common_attrs/crate_features/common",
+                "/crates/compcol 0.8.1/common_attrs/crate_features",
                 serde_json::json!(["alloc", "rar2", "default"]),
             ),
             (
-                "/crates/compcol 0.8.1/common_attrs/crate_features/selects",
-                serde_json::json!({"cfg(unix)":["std"]}),
-            ),
-            (
-                "/conditions",
-                serde_json::json!({"cfg(target_pointer_width=32)":["i686-unknown-linux-gnu"]}),
+                "/crates/compcol 0.8.1/common_attrs/crate_features",
+                serde_json::json!({"common":["alloc","rar2"],"selects":{"cfg(unix)":["std"]}}),
             ),
         ] {
             let mut changed = bazel.clone();
             *changed.pointer_mut(path).unwrap() = value;
             assert!(
-                validate_compcol_exemption_scope(&core, &metadata, &changed).is_err(),
+                validate_compcol_exemption_scope(&core, &metadata, &changed, &targets).is_err(),
                 "{path}"
             );
         }
+        let mut renamed = bazel.clone();
+        let entry = renamed["crates"]
+            .as_object_mut()
+            .unwrap()
+            .remove("compcol 0.8.1")
+            .unwrap();
+        renamed["crates"]["compcol 0.8.0"] = entry;
+        assert!(validate_compcol_exemption_scope(&core, &metadata, &renamed, &targets).is_err());
+        assert_eq!(
+            super::crate_universe_targets(
+                "crate.from_cargo(\n    supported_platform_triples = [\n        \"a\",\n        \"b\",\n    ],\n)"
+            )
+            .unwrap(),
+            BTreeSet::from(["a".to_owned(), "b".to_owned()])
+        );
     }
 
     #[test]

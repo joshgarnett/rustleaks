@@ -1105,18 +1105,14 @@ fn check_locks(root: &Path, members: &BTreeSet<String>) -> Result<(), String> {
         .get("crates")
         .and_then(serde_json::Value::as_object)
         .ok_or("cargo-bazel-lock.json has no crates object")?;
+    // crate-universe keys each crate by "name version".
     let rendered_ids = rendered_crates
-        .values()
-        .map(|package| {
-            let name = package
-                .get("name")
-                .and_then(serde_json::Value::as_str)
-                .ok_or("rendered crate has no name")?;
-            let version = package
-                .get("version")
-                .and_then(serde_json::Value::as_str)
-                .ok_or("rendered crate has no version")?;
-            Ok(format!("{name} {version}"))
+        .keys()
+        .map(|id| match id.split_once(' ') {
+            Some((name, version)) if !name.is_empty() && !version.is_empty() => {
+                Ok(format!("{name} {version}"))
+            }
+            _ => Err(format!("rendered crate id {id:?} is not \"name version\"")),
         })
         .collect::<Result<BTreeSet<_>, String>>()?;
     if cargo_ids != rendered_ids {
@@ -1136,10 +1132,9 @@ fn check_locks(root: &Path, members: &BTreeSet<String>) -> Result<(), String> {
             .and_then(Value::as_str)
             .ok_or("workspace package has no name")?;
         let locked = rendered_crates
-            .values()
-            .find(|candidate| {
-                candidate.get("name").and_then(serde_json::Value::as_str) == Some(name)
-            })
+            .iter()
+            .find(|(id, _)| id.split_once(' ').is_some_and(|(locked, _)| locked == name))
+            .map(|(_, locked)| locked)
             .ok_or_else(|| format!("crate-universe lock omits workspace package {name}"))?;
         if let Some(features) = locked
             .pointer("/common_attrs/crate_features/common")

@@ -103,7 +103,7 @@ tool_locations(
     tools = {
         "//bazel/node:npm24": "npm24=npm/bin/npm-cli.js",
         "//bazel/node:npm26": "npm26=npm/bin/npm-cli.js",
-        "@npm_types_node_24_19_4//:package": "types-node=node/index.d.ts",
+        "@npm_types_node_24_19_5//:package": "types-node=node/index.d.ts",
         "@npm_undici_types_7_24_6//:package": "undici-types=index.d.ts",
     } | typescript_tools(":linux_x86_64"),
 )

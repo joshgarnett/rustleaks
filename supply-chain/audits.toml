@@ -181,6 +181,12 @@ criteria = "safe-to-deploy"
 delta = "1.1.10 -> 1.1.11"
 notes = "Complete production Rust, manifest, build-script and license delta review in docs/dependency-audits/maintenance-2026-11-20.md; integration checks are separate evidence"
 
+[[audits.flate2]]
+who = "Claude Code"
+criteria = "safe-to-deploy"
+delta = "1.1.11 -> 1.2.0"
+notes = "Complete production Rust, selected-backend, optional-backend, manifest, build-script and license delta review in docs/dependency-audits/maintenance-2027-01-01.md; integration checks are separate evidence"
+
 [[audits.hashbrown]]
 who = "OpenAI Codex"
 criteria = "safe-to-deploy"
@@ -223,6 +229,12 @@ criteria = "safe-to-deploy"
 delta = "0.2.190 -> 0.2.191"
 notes = "Complete production Rust, manifest, build-script and license delta review in docs/dependency-audits/maintenance-2026-11.md; integration checks are separate evidence"
 
+[[audits.libc]]
+who = "Claude Code"
+criteria = "safe-to-deploy"
+delta = "0.2.191 -> 0.2.192"
+notes = "Complete production Rust, target-selection, build-script, manifest and license delta review in docs/dependency-audits/maintenance-2027-01-01.md; integration checks are separate evidence"
+
 [[audits.linux-raw-sys]]
 who = "OpenAI Codex"
 criteria = "safe-to-deploy"
@@ -259,11 +271,23 @@ criteria = "safe-to-deploy"
 delta = "0.25.0 -> 0.26.0"
 notes = "Complete production decoder, encoder, optional-path, manifest, build-script and license delta review in docs/dependency-audits/maintenance-2026-12-07.md; integration checks are separate evidence"
 
+[[audits.lzma-rust2]]
+who = "Claude Code"
+criteria = "safe-to-deploy"
+delta = "0.26.0 -> 0.27.0"
+notes = "Complete production decoder, encoder, optional-path, manifest, build-script and license delta review in docs/dependency-audits/maintenance-2027-01-01.md; integration checks are separate evidence"
+
 [[audits.memchr]]
 who = "OpenAI Codex"
 criteria = "safe-to-deploy"
 version = "2.8.3"
 notes = "locked Rustleaks graph; complete source and selected-feature review recorded in the pull request"
+
+[[audits.memchr]]
+who = "Claude Code"
+criteria = "safe-to-deploy"
+delta = "2.8.3 -> 2.8.4"
+notes = "Complete production Rust, SIMD backend, unsafe, manifest, build-script and license delta review in docs/dependency-audits/maintenance-2027-01-01.md; integration checks are separate evidence"
 
 [[audits.miniz_oxide]]
 who = "OpenAI Codex"
@@ -336,6 +360,12 @@ who = "OpenAI Codex"
 criteria = "safe-to-deploy"
 delta = "1.1.4 -> 1.1.6"
 notes = "Complete production Rust, manifest, build-script and license delta review in docs/dependency-audits/maintenance-2026-11.md; integration checks are separate evidence"
+
+[[audits.rustix]]
+who = "Claude Code"
+criteria = "safe-to-deploy"
+delta = "1.1.6 -> 1.1.7"
+notes = "Complete production Rust, backend, unsafe, manifest, build-script and license delta review in docs/dependency-audits/maintenance-2027-01-01.md; integration checks are separate evidence"
 
 [[audits.semver]]
 who = "OpenAI Codex"
@@ -451,6 +481,12 @@ criteria = "safe-to-deploy"
 version = "0.4.46"
 notes = "locked Rustleaks graph; complete source and selected-feature review recorded in docs/dependency-audits/maintenance-tar-batch-34.md; filesystem unpacking retains a documented concurrent-mutation TOCTOU limitation and Builder follows symlinks by default, neither reached by Rustleaks controlled xtask paths"
 
+[[audits.tar]]
+who = "Claude Code"
+criteria = "safe-to-deploy"
+delta = "0.4.46 -> 0.4.47"
+notes = "Complete production Rust, manifest, build-script, packaged-file and license delta review in docs/dependency-audits/maintenance-2027-01-01.md; integration checks are separate evidence"
+
 [[audits.thiserror]]
 who = "OpenAI Codex"
 criteria = "safe-to-deploy"
@@ -463,6 +499,12 @@ criteria = "safe-to-deploy"
 delta = "2.0.20 -> 2.0.21"
 notes = "Complete production Rust, manifest, build-script and license delta review in docs/dependency-audits/maintenance-2026-11.md; integration checks are separate evidence"
 
+[[audits.thiserror]]
+who = "Claude Code"
+criteria = "safe-to-deploy"
+delta = "2.0.21 -> 2.0.27"
+notes = "Complete production Rust, manifest, build-script and license delta review in docs/dependency-audits/maintenance-2027-01-01.md; integration checks are separate evidence"
+
 [[audits.thiserror-impl]]
 who = "OpenAI Codex"
 criteria = "safe-to-deploy"
@@ -474,6 +516,12 @@ who = "OpenAI Codex"
 criteria = "safe-to-deploy"
 delta = "2.0.20 -> 2.0.21"
 notes = "Complete production Rust, manifest, build-script and license delta review in docs/dependency-audits/maintenance-2026-11.md; integration checks are separate evidence"
+
+[[audits.thiserror-impl]]
+who = "Claude Code"
+criteria = "safe-to-deploy"
+delta = "2.0.21 -> 2.0.27"
+notes = "Complete proc-macro Rust, manifest, build-script and license delta review in docs/dependency-audits/maintenance-2027-01-01.md; integration checks are separate evidence"
 
 [[audits.tinyvec]]
 who = "OpenAI Codex"

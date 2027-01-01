@@ -2,7 +2,7 @@
 
 `rustleaks-core.txt` is the supported public API snapshot of
 `rustleaks-core`. It holds the current API. It is generated with
-`cargo-public-api` 0.52.0 on the `nightly-2026-08-21` toolchain. From the
+`cargo-public-api` 0.53.0 on the `nightly-2026-08-21` toolchain. From the
 repository root, write it only after the generator succeeds:
 
 ```sh

@@ -21,9 +21,9 @@ repository root with the committed lockfiles unchanged.
 `just security` needs these exact host tools:
 
 - `cargo-audit 0.23.0`, which reports its version as `cargo-audit-audit 0.23.0`
-- `cargo-deny 0.22.2`
+- `cargo-deny 0.22.3`
 - `cargo-geiger 0.14.0`, which needs Rust 1.97 or newer to build
-- `cargo-vet 0.10.3`
+- `cargo-vet 0.10.5`
 - Miri from `nightly-2026-08-21`
 
 The fuzz commands need `cargo-fuzz 0.13.2`. The normal Rust toolchain is
