@@ -369,8 +369,10 @@ another: in `["auth", "access_token", "<value>"]` the keyword rule matches
 search goes on after it. So `detect_rule` searches once more after each
 match, from the start of its secret (`content_finding` reports where the
 secret is, also for a candidate that it rejects). A match found there is
-kept only when it ends before the next match of the first search and at
-most `RESTART_WINDOW`, 4,096 bytes, after the match it follows, and at most
+kept only when it ends before the next match of the first search, on the
+line where the match it follows ends, and at most `RESTART_WINDOW`, 4,096
+bytes, after that match. A search runs only when one of the rule's keywords
+occurs in that window, and at most
 `MAX_RESTARTS`, 8, such searches follow one match. A finding of such a
 match whose secret starts inside a secret that an earlier match of the
 same place reported is dropped. `GoRegex::find_in_normalized` does the

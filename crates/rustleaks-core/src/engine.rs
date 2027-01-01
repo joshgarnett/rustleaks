@@ -1993,8 +1993,9 @@ impl Engine {
             // A match can end with the start of another: `auth", "token",
             // "<value>"` first matches `auth` with `token` as its secret, and
             // the search goes on after it. So after each match, search once
-            // more from its secret, for a match that ends before the next one
-            // and within RESTART_WINDOW bytes after this one.
+            // more from its secret, for a match that ends before the next one,
+            // on the line where this one ends and within RESTART_WINDOW bytes
+            // after it.
             let next_start = spans.get(index + 1).map_or(usize::MAX, |next| next.start);
             let mut current = *span;
             let mut reported_end = 0;
@@ -2030,7 +2031,18 @@ impl Engine {
                 else {
                     break;
                 };
-                let limit = next_start.min(current.end.saturating_add(RESTART_WINDOW));
+                // The new match ends on the line where this one ends, or with
+                // its line feed.
+                let line_end = rule_pass
+                    .current_raw
+                    .get(current.end..)
+                    .and_then(|rest| memchr::memchr(b'\n', rest))
+                    .map_or(rule_pass.current_raw.len(), |offset| {
+                        current.end + offset + 1
+                    });
+                let limit = next_start
+                    .min(line_end)
+                    .min(current.end.saturating_add(RESTART_WINDOW));
                 // A match of a rule with keywords holds one, so a window
                 // without any holds no match and needs no search.
                 if rule.native_keywords.is_none()

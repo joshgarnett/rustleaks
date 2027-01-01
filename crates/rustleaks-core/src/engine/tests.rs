@@ -3459,6 +3459,13 @@ fn a_value_after_a_quoted_name_that_holds_a_keyword_is_found() {
         findings(format!("[\"access_token\", \"{value}\"]\n")),
         generic(&value)
     );
+    // An unquoted value that ends its line is found; one on the next line
+    // is past the search after a match.
+    assert_eq!(
+        findings(format!("auth, access_token, {value}\n")),
+        generic(&value)
+    );
+    assert!(findings(format!("\"auth\", \"access_token\",\n\"{value}\"\n")).is_empty());
     // The first match reports the name, which holds the keyword, and the
     // search from it reports the value too.
     let name = format!("team-a-discord-bot-name-{}", "0".repeat(8));
