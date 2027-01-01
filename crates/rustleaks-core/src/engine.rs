@@ -1556,6 +1556,18 @@ fn charge_counter(
     Ok(())
 }
 
+/// The line on which the bytes that the next fragment repeats start, or
+/// `None` when the fragment repeats none.
+fn continued_start_line(fragment: &Fragment) -> Option<usize> {
+    let continued = fragment.continued_bytes();
+    if continued == 0 {
+        return None;
+    }
+    let content = fragment.content().as_bytes();
+    let own = &content[..content.len().saturating_sub(continued)];
+    Some(fragment.start_line() + memchr::memchr_iter(b'\n', own).count())
+}
+
 impl Engine {
     /// Starts an engine builder from a validated configuration.
     #[must_use]
@@ -1967,6 +1979,10 @@ impl Engine {
                 &mut line_allowlists,
                 &mut capture_scratch,
                 None,
+                // A required rule's matches are kept: the primary match that
+                // needs one may be in the part before the repeat. A primary
+                // with required matches is decided after they are attached.
+                !rule_pass.inherited_from_finding && rule.required.is_empty(),
                 context,
             )? {
                 findings.push(finding);
@@ -1976,7 +1992,21 @@ impl Engine {
             return Ok(findings);
         }
 
-        self.project_required_findings(fragment, options, rule, rule_pass, findings, context)
+        let mut findings =
+            self.project_required_findings(fragment, options, rule, rule_pass, findings, context)?;
+        if let Some(cut_line) = continued_start_line(fragment) {
+            // The next part repeats these lines. It reports a finding whose
+            // match and required matches all start there; one that needs a
+            // match before them stays with this part.
+            findings.retain(|finding| {
+                finding.location().start_line() < cut_line
+                    || finding
+                        .required_findings()
+                        .iter()
+                        .any(|required| required.location().start_line() < cut_line)
+            });
+        }
+        Ok(findings)
     }
 
     /// Returns the ordinal and the rule with this ID.
@@ -2353,6 +2383,7 @@ impl Engine {
                     bytes: extracted.bytes,
                     span: Some(absolute_secret),
                 }),
+                !helper && !pass.inherited_from_finding && rule.native_required.is_none(),
                 context,
             )? {
                 // Count LF bytes at their actual input positions, including a
@@ -2511,6 +2542,7 @@ impl Engine {
         line_allowlists: &mut LineAllowlistMemo<'a>,
         capture_scratch: &mut Option<CaptureScratch>,
         native_secret: Option<ExtractedSecret<'a>>,
+        drop_tail: bool,
         context: &mut ScanContext<'_>,
     ) -> Result<Option<Finding>, ScanTermination> {
         macro_rules! candidate {
@@ -2554,7 +2586,7 @@ impl Engine {
         // finding maps to the whole encoded text, which can span both, so
         // its start is estimated within that text.
         let continued = fragment.continued_bytes();
-        if continued > 0 {
+        if drop_tail && continued > 0 {
             let start = if meta_segments.is_empty() {
                 adjusted_start
             } else {

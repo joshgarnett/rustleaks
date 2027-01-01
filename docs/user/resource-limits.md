@@ -101,13 +101,17 @@ exceptions:
 Each part after the first also repeats the end of the part before it. It
 repeats the lines that start in the last 8 KiB (8,192 bytes) of that part.
 When those bytes hold no line feed, such as in a line longer than 125,000
-bytes, it repeats all of them. The
-repeated bytes count toward the size of the later part. A finding that
-starts in them is reported only by the later part, so each finding is
-reported once. So a secret of at most 8,192 bytes is found when a part
-ends inside it, such as a private key over several lines or a secret across
-the cut of a long line. The repeat reads no byte twice from the input, and it scans at most
-about 8 percent more bytes.
+bytes, it repeats them. The repeat then starts a multiple of 4 characters
+into any Base64 text there, so that the later part decodes it the same way.
+The repeated bytes count toward the size of the later part, and bytes that
+a part repeated are not repeated again. A finding that starts in them is
+reported only by the later part, so each finding is reported once. A
+finding of a rule with `[[rules.required]]` stays with the earlier part
+when one of its required values is before the repeated bytes. So a secret
+of at most 8,192 bytes is found when a part ends inside it, such as a
+private key over several lines or a secret across the cut of a long line.
+The repeat reads no byte twice from the input. It scans each byte at most
+twice, and on most inputs about 8 percent more bytes.
 
 A part that starts with repeated lines counts the columns of its first line
 from the start of that line. So a finding gets the columns of a scan of the

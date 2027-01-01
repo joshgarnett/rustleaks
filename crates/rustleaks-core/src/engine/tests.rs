@@ -3288,3 +3288,41 @@ fn findings_that_start_in_the_continued_bytes_are_left_to_the_next_fragment() {
     assert_eq!(secrets(125 - 100), both[..1]);
     assert!(secrets(125 - 8).is_empty());
 }
+
+#[test]
+fn a_composite_finding_across_the_continued_bytes_is_reported_once() {
+    let detector = engine(
+        "[[rules]]\nid = 'user-token'\nregex = '''usertok=([a-z0-9]{12})'''\nkeywords = ['usertok']\n\
+         [[rules.required]]\nid = 'nearby-pw'\nwithinLines = 3\n\
+         [[rules]]\nid = 'nearby-pw'\nregex = '''pwval=([A-Za-z0-9]{16})'''\nkeywords = ['pwval']\n",
+    );
+    let primary = "usertok=ab12cd34ef56\n";
+    let required = "pwval=Q7m2Z9v4L1c8R5s0\n";
+    let rules = |content: &str, continued: usize| {
+        let fragment = Fragment::builder(content.as_bytes().to_vec())
+            .continued_bytes(continued)
+            .build();
+        let mut rules = detector
+            .scan_fragment(&fragment, &ScanOptions::default())
+            .into_findings()
+            .iter()
+            .map(|finding| String::from_utf8_lossy(finding.rule_id().as_bytes()).into_owned())
+            .collect::<Vec<_>>();
+        rules.sort();
+        rules
+    };
+    let both = ["nearby-pw".to_owned(), "user-token".to_owned()];
+    // The primary match before the continued bytes and its required match
+    // in them: this fragment reports the composite finding, and the
+    // required rule's own finding is left to the next fragment.
+    let content = format!("{primary}{required}");
+    assert_eq!(rules(&content, 0), both);
+    assert_eq!(rules(&content, required.len()), ["user-token"]);
+    // The primary match in the continued bytes and its required match
+    // before them: the next fragment cannot see the required match, so this
+    // one reports the composite finding.
+    let content = format!("{required}{primary}");
+    assert_eq!(rules(&content, primary.len()), both);
+    // Both in the continued bytes: the next fragment reports them.
+    assert!(rules(&content, content.len()).is_empty());
+}

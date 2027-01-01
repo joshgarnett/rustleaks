@@ -151,6 +151,13 @@ struct ChunkReader<I> {
     /// Whether the first fragment of the input is still to come. Only that
     /// fragment is checked for a binary format.
     at_start: bool,
+    /// Bytes at the front of the next fragment that already repeat the end
+    /// of the fragment before. They are never repeated again, so each byte
+    /// is scanned at most twice.
+    carried: usize,
+    /// Where the next fragment starts in a run of Base64 characters, modulo
+    /// 4: 0 when it starts at a run start or outside a run.
+    run_phase: usize,
 }
 
 impl<I: RawSource> ChunkReader<I> {
@@ -160,6 +167,8 @@ impl<I: RawSource> ChunkReader<I> {
             ended: None,
             unread: Vec::new(),
             at_start: true,
+            carried: 0,
+            run_phase: 0,
         }
     }
 }
@@ -793,13 +802,23 @@ impl<I: RawSource> Chunker<'_, I> {
         issue: Option<SourceIssue>,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
+        let carried = self.reader.carried;
         let next = if more {
-            repeat_start(
+            let next = repeat_start(
                 &self.buffer[..end],
                 self.target.options.overlap().min(self.chunk_size / 2),
-            )
+                self.reader.run_phase,
+            );
+            // Bytes that this fragment repeated stay out of the next repeat.
+            next.max(carried).min(end)
         } else {
             end
+        };
+        self.reader.run_phase = run_phase_at(&self.buffer[..end], next, self.reader.run_phase);
+        self.reader.carried = if next < end {
+            end - next
+        } else {
+            carried.saturating_sub(end)
         };
         let start_line = self.total_lines.checked_add(1).ok_or_else(|| {
             self.target
@@ -996,13 +1015,37 @@ fn count_lf(bytes: &[u8]) -> usize {
     memchr::memchr_iter(b'\n', bytes).count()
 }
 
+/// Whether `byte` can be part of a run of standard or URL-safe Base64.
+const fn base64_run_byte(byte: u8) -> bool {
+    matches!(byte, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'+' | b'/' | b'-' | b'_')
+}
+
+/// Where `offset` of `fragment` is in its run of Base64 characters, modulo
+/// 4, when the fragment starts `start_phase` characters into a run.
+fn run_phase_at(fragment: &[u8], offset: usize, start_phase: usize) -> usize {
+    let offset = offset.min(fragment.len());
+    if offset < fragment.len() && !base64_run_byte(fragment[offset]) {
+        return 0;
+    }
+    match fragment[..offset]
+        .iter()
+        .rposition(|byte| !base64_run_byte(*byte))
+    {
+        Some(before) => (offset - before - 1) % 4,
+        None => (offset + start_phase) % 4,
+    }
+}
+
 /// Where the fragment after `fragment` starts, so that it repeats at most
 /// `overlap` of its last bytes: after the first line feed in them, or at
-/// their start when they hold none. A fragment that ends with a line longer
-/// than `overlap` is not repeated, because no secret that starts before
-/// that line can reach past it, and neither is a repeat of only spaces,
-/// tabs, carriage returns and line feeds, such as the end of a blank line.
-fn repeat_start(fragment: &[u8], overlap: usize) -> usize {
+/// their start when they hold none. A start inside a line moves forward to
+/// a multiple of 4 characters into its Base64 run, so that the next fragment
+/// decodes the run as this one does; `start_phase` is where the fragment
+/// starts in a run. A fragment that ends with a line longer than `overlap`
+/// is not repeated, because no secret that starts before that line can
+/// reach past it, and neither is a repeat of only spaces, tabs, carriage
+/// returns and line feeds, such as the end of a blank line.
+fn repeat_start(fragment: &[u8], overlap: usize, start_phase: usize) -> usize {
     let end = fragment.len();
     let window = end - overlap.min(end.saturating_sub(1));
     if window >= end {
@@ -1010,8 +1053,14 @@ fn repeat_start(fragment: &[u8], overlap: usize) -> usize {
     }
     let start = match memchr::memchr(b'\n', &fragment[window..]) {
         Some(index) => window + index + 1,
-        None => window,
+        None => {
+            let phase = run_phase_at(fragment, window, start_phase);
+            window + (4 - phase) % 4
+        }
     };
+    if start >= end {
+        return end;
+    }
     if fragment[start..]
         .iter()
         .all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
@@ -1254,18 +1303,23 @@ mod tests {
     #[test]
     fn the_next_fragment_repeats_the_end_from_a_line_start() {
         // No line feed in the last 4 bytes: repeat them all.
-        assert_eq!(repeat_start(b"abcdefgh", 4), 4);
+        assert_eq!(repeat_start(b"abcdefgh", 4, 0), 4);
         // After the first line feed in the last 4 bytes.
-        assert_eq!(repeat_start(b"abcd\nfgh", 4), 5);
-        assert_eq!(repeat_start(b"abc\nefgh", 4), 8 - 4);
+        assert_eq!(repeat_start(b"abcd\nfgh", 4, 0), 5);
+        assert_eq!(repeat_start(b"abc\nefgh", 4, 0), 8 - 4);
         // A fragment that ends with a line longer than the overlap is not
         // repeated, and neither is a repeat of only whitespace.
-        assert_eq!(repeat_start(b"abcdefg\n", 4), 8);
-        assert_eq!(repeat_start(b"abcdef\n\n", 4), 8);
-        assert_eq!(repeat_start(b"abcd\n \t\r\n", 5), 9);
+        assert_eq!(repeat_start(b"abcdefg\n", 4, 0), 8);
+        assert_eq!(repeat_start(b"abcdef\n\n", 4, 0), 8);
+        assert_eq!(repeat_start(b"abcd\n \t\r\n", 5, 0), 9);
         // No overlap, and never the whole fragment.
-        assert_eq!(repeat_start(b"abcdefgh", 0), 8);
-        assert_eq!(repeat_start(b"ab", 4), 1);
+        assert_eq!(repeat_start(b"abcdefgh", 0, 0), 8);
+        // Inside a line, the start moves forward to a multiple of 4
+        // characters into its Base64 run, here the run after "k=" and a run
+        // that started 1 character before the fragment.
+        assert_eq!(repeat_start(b"k=ABCDEFGHIJKL", 5, 0), 10);
+        assert_eq!(repeat_start(b"ABCDEFGH", 3, 1), 7);
+        assert_eq!(repeat_start(b"ab", 4, 0), 2);
     }
 
     #[test]
@@ -1301,6 +1355,31 @@ mod tests {
             joined.extend_from_slice(&content[..content.len() - fragment.continued_bytes()]);
         }
         assert_eq!(joined, input);
+    }
+
+    #[test]
+    fn repeated_bytes_are_never_repeated_again() {
+        // Short lines, then a line longer than a fragment: a fragment can end
+        // inside the lines that it repeats. Each byte is still scanned at
+        // most twice.
+        let mut input = Vec::new();
+        for _ in 0..3 {
+            input.extend(b"a\n".repeat(4_095));
+            input.extend(std::iter::repeat_n(b'x', 125_001));
+        }
+        let actual = fragments(FileSource::new(io::Cursor::new(input.clone()), "input"));
+        let scanned: usize = actual.iter().map(|fragment| fragment.content().len()).sum();
+        assert!(
+            scanned <= 2 * input.len(),
+            "{scanned} bytes for {}",
+            input.len()
+        );
+        let mut rebuilt = Vec::new();
+        for fragment in &actual {
+            let content = fragment.content().as_bytes();
+            rebuilt.extend_from_slice(&content[..content.len() - fragment.continued_bytes()]);
+        }
+        assert_eq!(rebuilt, input);
     }
 
     #[test]

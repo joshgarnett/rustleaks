@@ -339,6 +339,38 @@ fn secrets_across_a_file_part_end_are_found_once() {
         .collect::<std::collections::BTreeSet<_>>();
     assert!(rows.len() > 4_900, "{}", rows.len());
     assert_eq!(secrets.len(), rows.len());
+
+    // A token in Base64 on one line, encoded in the last 8 KiB before the
+    // cut at byte 125,000, whatever its place modulo 4: the next part starts
+    // at a multiple of 4 characters into the Base64 text and decodes it too,
+    // and one of the two reports it.
+    for encoded_at in [117_500, 120_001, 123_502, 124_903] {
+        let before = (encoded_at - 6) * 3 / 4;
+        let text = format!("{} {token} {}", "x".repeat(before), "x".repeat(20_000));
+        fixture.write(
+            format!("blob-{encoded_at}/line.txt"),
+            format!("blob=\"{}\"\n", standard_base64(text.as_bytes())),
+        );
+        let result = command(&fixture.0)
+            .args([
+                "dir",
+                &format!("blob-{encoded_at}"),
+                "--no-banner",
+                "--report-path",
+                "-",
+                "--report-format",
+                "json",
+                "--log-level",
+                "fatal",
+            ])
+            .output()
+            .unwrap();
+        let found = report_rows(&result)
+            .into_iter()
+            .filter(|(rule, ..)| rule == "github-pat")
+            .count();
+        assert_eq!(found, 1, "{encoded_at}");
+    }
 }
 
 #[test]

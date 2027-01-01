@@ -575,7 +575,10 @@ fn run_scheduled(
                         *fragment
                     }
                 };
-                if !control.admit(fragment.content().len()) {
+                // The original-byte budget counts the bytes that the next
+                // fragment repeats once, with it.
+                let content = fragment.content().len();
+                if !control.admit(content - fragment.continued_bytes().min(content)) {
                     return Ok(SourceControl::Stop);
                 }
                 statistics.observe(&fragment)?;

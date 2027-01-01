@@ -864,12 +864,23 @@ feed.
 Each fragment after the first repeats the end of the one before it
 (`FileOptions::part_overlap`, default `DEFAULT_PART_OVERLAP`, 8,192 bytes,
 at most half the chunk size). `repeat_start` starts the repeat after the
-first line feed in the last 8,192 bytes, or at their start when they hold
-none. A fragment that ends with a line longer than that repeats nothing,
-and neither does the last fragment of an input. The earlier fragment
-records the repeated length in `Fragment::continued_bytes`, and the engine
-drops a candidate whose start in the original bytes is in that tail
-(`adjusted_start`). A decoded finding maps to its whole encoded text, which
+first line feed in the last 8,192 bytes. When they hold none, it starts at
+a multiple of 4 characters into the Base64 run there (`run_phase_at`, with
+the phase of the fragment's own start kept in `ChunkReader::run_phase`), so
+that both fragments decode the run alike. A fragment that ends with a line
+longer than that repeats nothing, and neither does a repeat of only
+whitespace or the last fragment of an input. Bytes that a fragment
+repeated (`ChunkReader::carried`) are never repeated again, so a fragment
+that ends inside them cannot make the next one repeat them once more, and
+each byte is scanned at most twice. The earlier fragment records the
+repeated length in `Fragment::continued_bytes`, and the engine drops a
+candidate whose start in the original bytes is in that tail
+(`adjusted_start`). A required rule's candidates are never dropped. A
+finding of a rule with `[[rules.required]]` is dropped only when it and all
+its required findings start on or after the first repeated line
+(`continued_start_line`). The later fragment cannot see a required value
+before the repeat. `SourceRunStatistics::scanned_bytes` and the
+source byte budget count repeated bytes once. A decoded finding maps to its whole encoded text, which
 can start before the tail and end in it, so its start is estimated in
 proportion to its place in the decoded text (`estimated_original_start`). So the later fragment, which sees what follows, reports it, and no
 finding is reported twice. The cut point is the start of the repeat, so a
