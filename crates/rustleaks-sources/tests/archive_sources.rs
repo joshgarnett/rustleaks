@@ -981,7 +981,7 @@ fn rar_fixture(name: &str) -> Vec<u8> {
 
 /// The line feeds in `bytes`, so the line after them is this plus one.
 fn line_feeds(bytes: &[u8]) -> usize {
-    bytes.iter().filter(|byte| **byte == b'\n').count()
+    bytes.split(|byte| *byte == b'\n').count() - 1
 }
 
 /// A ZIP with one stored member and `comment` as its archive comment.

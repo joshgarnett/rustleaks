@@ -478,10 +478,10 @@ is scanned for secrets. Binary content is still skipped, as at depth 0.
 - A ZIP or RAR file whose signature comes after other data, such as a
   self-extracting program, is opened too. Below the depth limit, the
   whole file is scanned as a plain file only when it cannot be opened. The
-  data before the archive is also scanned as plain content: for RAR, the
-  bytes before the signature; for ZIP, the bytes before the first member
-  header, when Rustleaks can find where the first member starts within the
-  [archive entry limit](resource-limits.md#archives). This prefix keeps the
+  data before the archive is also scanned as plain content. For RAR, these
+  are the bytes before the signature. For ZIP, they are the bytes before
+  the first member header, when Rustleaks can find where the first member
+  starts within the [archive entry limit](resource-limits.md#archives). This prefix keeps the
   archive's path, such as `bundle.zip` or `outer.tar!bundle.zip`, and starts
   at byte 0 and line 1 of that input. Ordinary file limits and the binary
   check apply.

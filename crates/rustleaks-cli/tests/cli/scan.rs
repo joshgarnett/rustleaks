@@ -232,9 +232,10 @@ fn standard_base64(bytes: &[u8]) -> String {
 /// starts with `index`, so no two blocks are the same.
 fn private_key_block(index: usize) -> String {
     let marker = "-".repeat(5);
-    let body: String = (0..26)
-        .map(|line| format!("{index:08}{line:04}{}\n", "AbCd".repeat(13)))
-        .collect();
+    let mut body = String::new();
+    for line in 0..26 {
+        writeln!(body, "{index:08}{line:04}{}", "AbCd".repeat(13)).unwrap();
+    }
     format!("{marker}BEGIN RSA PRIVATE KEY{marker}\n{body}{marker}END RSA PRIVATE KEY{marker}\n")
 }
 
@@ -301,14 +302,15 @@ fn secrets_across_a_file_part_end_are_found_once() {
 
     // One encoded line of 280,000 bytes holds 5,000 connection strings. The
     // parts that repeat the end of a cut report each value once.
-    let uris: String = (0..5_000)
-        .map(|index| {
-            format!(
-                "mysql://user:{index:06}Wz{}@db.invalid/test ",
-                "Qx7".repeat(6)
-            )
-        })
-        .collect();
+    let mut uris = String::new();
+    for index in 0..5_000 {
+        write!(
+            uris,
+            "mysql://user:{index:06}Wz{}@db.invalid/test ",
+            "Qx7".repeat(6)
+        )
+        .unwrap();
+    }
     fixture.write(
         "encoded/line.txt",
         format!("{}\n", standard_base64(uris.as_bytes())),

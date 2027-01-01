@@ -98,21 +98,21 @@ exceptions:
   inside that line. The cut can fall between a carriage return and its line
   feed.
 
-Each part after the first also repeats the end of the part before it: the
-lines that start in its last 8 KiB (8,192 bytes), or those 8,192 bytes when
-they hold no line feed, such as in a line longer than 125,000 bytes. The
+Each part after the first also repeats the end of the part before it. It
+repeats the lines that start in the last 8 KiB (8,192 bytes) of that part.
+When those bytes hold no line feed, such as in a line longer than 125,000
+bytes, it repeats all of them. The
 repeated bytes count toward the size of the later part. A finding that
 starts in them is reported only by the later part, so each finding is
-reported once. So a secret that takes several lines, such as a private key,
-or that lies across the cut of a long line, is found when it is at most
-8,192 bytes long and starts in the repeated bytes or in the same part as its
-end. The repeat reads no byte twice from the input, and it scans at most
+reported once. So a secret of at most 8,192 bytes is found when a part
+ends inside it, such as a private key over several lines or a secret across
+the cut of a long line. The repeat reads no byte twice from the input, and it scans at most
 about 8 percent more bytes.
 
 A part that starts with repeated lines counts the columns of its first line
 from the start of that line. So a finding gets the columns of a scan of the
-whole file, except on that first line, where its columns are one lower, and
-after the cut of a long line, where they count from the start of the part.
+whole file, with two exceptions. On that first line its columns are one
+lower. After the cut of a long line they count from the start of the part.
 
 These findings can still be missed:
 
@@ -251,9 +251,9 @@ look for a ZIP end record. Such a member over the temporary storage limit
 gives a limit warning and is not scanned as a plain file.
 TAR and the other compressed formats need no temporary storage.
 
-ZIP and RAR scans also read the data outside the archive as a plain file:
-the data before the first ZIP member header or before the RAR signature,
-and the data after the end of the archive, with the ZIP comment. Their
+ZIP and RAR scans also read the data outside the archive as a plain file.
+That is the data before the first ZIP member header or before the RAR
+signature, and the data after the end of the archive, with the ZIP comment. Their
 bytes use ordinary file limits and the binary check, and do not count as
 archive expansion. The rest of this paragraph is about the ZIP prefix.
 For an empty ZIP, the prefix ends at the central directory.
