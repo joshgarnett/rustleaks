@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
@@ -3540,9 +3541,10 @@ fn redacted_findings_on_one_line_share_a_line_that_masks_every_secret() {
     );
 
     // Many findings on one long line keep one redacted copy of it.
-    let long: String = (0..500)
-        .map(|index| format!("tok_{index:012} and some text between "))
-        .collect();
+    let mut long = String::new();
+    for index in 0..500 {
+        write!(long, "tok_{index:012} and some text between ").unwrap();
+    }
     assert!(long.len() > 4096);
     let findings = detector
         .scan_fragment(
