@@ -3498,10 +3498,7 @@ fn the_search_after_a_match_finds_a_keyword_in_any_case() {
             .iter()
             .map(|finding| String::from_utf8_lossy(finding.secret().as_bytes()).into_owned())
             .collect::<Vec<_>>();
-        assert!(
-            secrets.contains(&value),
-            "{name}: the value is not among {} secrets",
-            secrets.len()
-        );
+        let found = secrets.contains(&value);
+        assert!(found, "no value found after the keyword {name}");
     }
 }
