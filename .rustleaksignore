@@ -24,10 +24,10 @@ crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2143
 crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2148
 crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2164
 crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2168
-crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2137
-crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2142
-crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2158
+crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2157
 crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2162
+crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2178
+crates/rustleaks-core/src/decoder/mod.rs:generic-api-key:2182
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:89
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:90
 crates/rustleaks-core/tests/controlled_scan.rs:generic-api-key:129

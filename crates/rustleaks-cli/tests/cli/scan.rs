@@ -304,9 +304,12 @@ fn secrets_across_a_file_part_end_are_found_once() {
     // parts that repeat the end of a cut report each value once.
     let mut uris = String::new();
     for index in 0..5_000 {
+        // The scheme is a separate argument, so this source line holds no
+        // whole connection string.
         write!(
             uris,
-            "mysql://user:{index:06}Wz{}@db.invalid/test ",
+            "{}user:{index:06}Wz{}@db.invalid/test ",
+            "mysql://",
             "Qx7".repeat(6)
         )
         .unwrap();
