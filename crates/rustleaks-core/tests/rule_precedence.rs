@@ -365,6 +365,10 @@ const INTENDED_REPLACEMENTS: &[(&str, &str)] = &[
         "rustleaks.connection-string.password.password-first",
         "rustleaks.connection-string.password.unquoted",
     ),
+    // A GitHub or GitLab token as a .netrc password; the token rule names it.
+    ("rustleaks.netrc-password", "github-pat"),
+    ("rustleaks.netrc-password", "github-fine-grained-pat"),
+    ("rustleaks.netrc-password", "gitlab-pat"),
 ];
 
 // Reasons a generic finding sits next to the owner's finding. Rustleaks drops

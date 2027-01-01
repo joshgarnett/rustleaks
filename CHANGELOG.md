@@ -52,6 +52,42 @@
 - `jwt-base64`: the match ends at the first line break, as the secret does,
   so a report that hides the secret shows no line of a wrapped token. The
   later lines of a wrapped token are not part of the finding. (#260)
+- The "Local development host with a development password" allowlists of
+  the connection rules and `rustleaks.mongodb-password` also hide an
+  all-caps placeholder at a local host. Such a placeholder has up to 4
+  digits after capital words joined by `_`, such as `DB_PASS` or
+  `CHANGE_ME`, after a capital word that holds `PASS`, `PWD` or `SECRET`,
+  such as `PASSWORD`, or after `CHANGEME`, `ADMIN`, `ROOT`, `POSTGRES` or
+  `MYSQL`. The
+  same values at another host, and other capital values such as a random
+  `QWRTZKXBVNML`, are still reported. (#290)
+- New rule `rustleaks.connection-string.password.go-mysql-dsn` reports the
+  password of a Go MySQL driver DSN such as `user:<password>@tcp(host)/db`,
+  with `tcp`, `tcp4`, `tcp6` or `unix`. New rule
+  `rustleaks.connection-string.password.oracle-ezconnect` reports the
+  password of an Oracle `user/<password>@` login after `sqlplus`, `rman`,
+  `expdp`, `impdp` or `sqlldr`, or before an EZConnect `//host/service` or
+  `host:port/service` identifier. (#291)
+- `rustleaks.connection-string.password.jdbc-query` also reads the
+  `password=` option of Redshift, Snowflake, Trino, Presto and ClickHouse
+  JDBC URLs. `rustleaks.connection-string.password.unquoted` and
+  `rustleaks.connection-string.password.odbc-braced` also read `PWD=` or
+  `password=` after a `jdbc:redshift://` or `jdbc:db2://` prefix.
+  `rustleaks.connection-string.password.other-database-uri` also reads
+  `redshift://`, `snowflake://`, `trino://`, `presto://` and `db2://` URIs.
+  Passwords that `generic-api-key` did not report there, such as weak ones
+  or ones followed by `&`, are now found. (#292)
+- New rule `rustleaks.jaas-password` reports the quoted `password` option
+  of a JAAS login module entry, such as a Kafka `sasl.jaas.config` value or
+  a JAAS file, also for weak passwords and passwords with symbols. (#293)
+- New rule `rustleaks.sql-statement-password` reports the password in a SQL
+  `CREATE` or `ALTER` `USER`, `ROLE` or `LOGIN` statement with `PASSWORD`
+  or `IDENTIFIED BY`, in `GRANT ... IDENTIFIED BY` and in `SET PASSWORD`.
+  It skips password hashes, templates and placeholders.
+- New rules `rustleaks.netrc-password` and `rustleaks.pgpass-password`
+  report the password of a `.netrc` or `_netrc` file and of a `.pgpass` or
+  `pgpass.conf` line. A GitHub or GitLab token in a `.netrc` file keeps the
+  finding of `github-pat`, `github-fine-grained-pat` or `gitlab-pat`.
 
 ## [0.4.0] - 2026-12-09
 

@@ -1395,7 +1395,7 @@
     },
     {
       "id": "rustleaks.connection-string.password.odbc-braced",
-      "native_pattern": "(?:(?:^|[;\\x09-\\x0d\\x20'\"=(]|\\b)(?:[sS][eE][rR][vV][eE][rR]|[hH][oO][sS][tT]|[dD][aA][tT][aA][\\t\\x20]+[sS][oO][uU][rR][cC][eE]|[dD][sS][nN])[\\t\\x20]*=[\\t\\x20]*[\\x00-\\x08\\x0e-\\x1f\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f][\\x00-\\x09\\x0b-\\x0c\\x0e-\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f]{0,127}[\\t\\x20]*;|\\b[jJ][dD][bB][cC]:[sS][qQ][lL][sS][eE][rR][vV][eE][rR]://[\\x00-\\x08\\x0e-\\x1f\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f][\\x00-\\x09\\x0b-\\x0c\\x0e-\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f]{0,127}[\\t\\x20]*;)(?:[\\x00-\\x09\\x0b-\\x0c\\x0e-\\x21\\x23-\\x26\\x28-\\x7a\\x7c\\x7e-\\x7f]{0,200}?;)??[\\t\\x20]*(?:[pP][aA][sS][sS][wW][oO][rR][dD]|[pP][wW][dD])[\\t\\x20]*=[\\t\\x20]*\\{((?:[\\x00-\\x09\\x0b-\\x0c\\x0e-\\x7c\\x7e-\\x7f]|}}){4,128})\\}[\\t\\x20]*(?:;|[\\r\\n'\"]|$)",
+      "native_pattern": "(?:(?:^|[;\\x09-\\x0d\\x20'\"=(]|\\b)(?:[sS][eE][rR][vV][eE][rR]|[hH][oO][sS][tT]|[dD][aA][tT][aA][\\t\\x20]+[sS][oO][uU][rR][cC][eE]|[dD][sS][nN])[\\t\\x20]*=[\\t\\x20]*[\\x00-\\x08\\x0e-\\x1f\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f][\\x00-\\x09\\x0b-\\x0c\\x0e-\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f]{0,127}[\\t\\x20]*;|\\b[jJ][dD][bB][cC]:(?:[sS][qQ][lL][sS][eE][rR][vV][eE][rR]|[rR][eE][dD][sS][hH][iI][fF][tT](?::[iI][aA][mM])?|[dD][bB]2)://[\\x00-\\x08\\x0e-\\x1f\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f][\\x00-\\x09\\x0b-\\x0c\\x0e-\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f]{0,127}[\\t\\x20]*;)(?:[\\x00-\\x09\\x0b-\\x0c\\x0e-\\x21\\x23-\\x26\\x28-\\x7a\\x7c\\x7e-\\x7f]{0,200}?;)??[\\t\\x20]*(?:[pP][aA][sS][sS][wW][oO][rR][dD]|[pP][wW][dD])[\\t\\x20]*=[\\t\\x20]*\\{((?:[\\x00-\\x09\\x0b-\\x0c\\x0e-\\x7c\\x7e-\\x7f]|}}){4,128})\\}[\\t\\x20]*(?:;|[\\r\\n'\"]|$)",
       "secret_group": 1,
       "source_confidence": "medium",
       "source_filter": null,
@@ -1441,7 +1441,7 @@
     },
     {
       "id": "rustleaks.connection-string.password.unquoted",
-      "native_pattern": "(?:(?:^|[;\\x09-\\x0d\\x20'\"=(]|\\b)(?:[sS][eE][rR][vV][eE][rR]|[hH][oO][sS][tT]|[dD][aA][tT][aA][\\t\\x20]+[sS][oO][uU][rR][cC][eE]|[dD][sS][nN])[\\t\\x20]*=[\\t\\x20]*[\\x00-\\x08\\x0e-\\x1f\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f][\\x00-\\x09\\x0b-\\x0c\\x0e-\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f]{0,127}[\\t\\x20]*;|\\b[jJ][dD][bB][cC]:[sS][qQ][lL][sS][eE][rR][vV][eE][rR]://[\\x00-\\x08\\x0e-\\x1f\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f][\\x00-\\x09\\x0b-\\x0c\\x0e-\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f]{0,127}[\\t\\x20]*;)(?:[\\x00-\\x09\\x0b-\\x0c\\x0e-\\x21\\x23-\\x26\\x28-\\x7a\\x7c\\x7e-\\x7f]{0,200}?;)??[\\t\\x20]*(?:[pP][aA][sS][sS][wW][oO][rR][dD]|[pP][wW][dD])[\\t\\x20]*=[\\t\\x20]*([\\x00-\\x08\\x0e-\\x1f\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f]{4,128})[\\t\\x20]*(?:;|[\\r\\n'\"]|$)",
+      "native_pattern": "(?:(?:^|[;\\x09-\\x0d\\x20'\"=(]|\\b)(?:[sS][eE][rR][vV][eE][rR]|[hH][oO][sS][tT]|[dD][aA][tT][aA][\\t\\x20]+[sS][oO][uU][rR][cC][eE]|[dD][sS][nN])[\\t\\x20]*=[\\t\\x20]*[\\x00-\\x08\\x0e-\\x1f\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f][\\x00-\\x09\\x0b-\\x0c\\x0e-\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f]{0,127}[\\t\\x20]*;|\\b[jJ][dD][bB][cC]:(?:[sS][qQ][lL][sS][eE][rR][vV][eE][rR]|[rR][eE][dD][sS][hH][iI][fF][tT](?::[iI][aA][mM])?|[dD][bB]2)://[\\x00-\\x08\\x0e-\\x1f\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f][\\x00-\\x09\\x0b-\\x0c\\x0e-\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f]{0,127}[\\t\\x20]*;)(?:[\\x00-\\x09\\x0b-\\x0c\\x0e-\\x21\\x23-\\x26\\x28-\\x7a\\x7c\\x7e-\\x7f]{0,200}?;)??[\\t\\x20]*(?:[pP][aA][sS][sS][wW][oO][rR][dD]|[pP][wW][dD])[\\t\\x20]*=[\\t\\x20]*([\\x00-\\x08\\x0e-\\x1f\\x21\\x23-\\x26\\x28-\\x3a\\x3c-\\x7a\\x7c\\x7e-\\x7f]{4,128})[\\t\\x20]*(?:;|[\\r\\n'\"]|$)",
       "secret_group": 1,
       "source_confidence": "medium",
       "source_filter": null,
@@ -1503,7 +1503,7 @@
     },
     {
       "id": "rustleaks.connection-string.password.jdbc-query",
-      "native_pattern": "\\b[jJ][dD][bB][cC]:(?:[pP][oO][sS][tT][gG][rR][eE][sS][qQ][lL]|[mM][aA][rR][iI][aA][dD][bB]|[mM][yY][sS][qQ][lL](?::(?:[lL][oO][aA][dD][bB][aA][lL][aA][nN][cC][eE]|[rR][eE][pP][lL][iI][cC][aA][tT][iI][oO][nN]))?)://[A-Za-z0-9\\[][A-Za-z0-9.:\\[\\]%,_-]{0,255}(?:/[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x40-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?\\?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?password=([\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{4,128})(?:[&\\x09-\\x0d\\x20;\\#'\"\\x60<>]|$)",
+      "native_pattern": "\\b[jJ][dD][bB][cC]:(?:[pP][oO][sS][tT][gG][rR][eE][sS][qQ][lL]|[mM][aA][rR][iI][aA][dD][bB]|[mM][yY][sS][qQ][lL](?::(?:[lL][oO][aA][dD][bB][aA][lL][aA][nN][cC][eE]|[rR][eE][pP][lL][iI][cC][aA][tT][iI][oO][nN]))?|[rR][eE][dD][sS][hH][iI][fF][tT](?::[iI][aA][mM])?|[sS][nN][oO][wW][fF][lL][aA][kK][eE]|[tT][rR][iI][nN][oO]|[pP][rR][eE][sS][tT][oO]|(?:[cC][lL][iI][cC][kK][hH][oO][uU][sS][eE]|[cC][hH])(?::[hH][tT][tT][pP][sS]?)?)://[A-Za-z0-9\\[][A-Za-z0-9.:\\[\\]%,_-]{0,255}(?:/[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x40-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?\\?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?(?:[A-Za-z_][A-Za-z0-9_.-]{0,63}(?:=[\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{0,200})?&(?:[aA][mM][pP];)?)?password=([\\x00-\\x08\\x0e-\\x1f\\x21\\x24-\\x25\\x28-\\x3a\\x3d\\x3f-\\x5f\\x61-\\x7a\\x7c\\x7e-\\x7f]{4,128})(?:[&\\x09-\\x0d\\x20;\\#'\"\\x60<>]|$)",
       "secret_group": 1,
       "source_confidence": "medium",
       "source_filter": null,
@@ -2144,7 +2144,7 @@
         "allowlists": "The database-uri allowlists, unchanged.",
         "boundary": "ASCII word boundary before the scheme. The scheme set does not overlap database-uri, mongodb or service-uri-password.",
         "capture": "Explicit group 1, the userinfo password.",
-        "domain": "mssql, sqlserver, oracle, clickhouse, cockroachdb, couchdb, influxdb, cassandra, neo4j and bolt URIs, each with an optional +driver suffix, and postgres, postgresql, mysql and mariadb URIs with a required +driver suffix.",
+        "domain": "mssql, sqlserver, oracle, clickhouse, cockroachdb, couchdb, influxdb, cassandra, neo4j, bolt, redshift, snowflake, trino, presto and db2 URIs, each with an optional +driver suffix, and postgres, postgresql, mysql and mariadb URIs with a required +driver suffix.",
         "limits": "The database-uri grammar, except that the user name and password cannot contain a semicolon, so a JDBC SQL Server property list is not read as userinfo."
       },
       "native_id": "rustleaks.connection-string.password.other-database-uri",
@@ -2166,6 +2166,101 @@
       "source": {
         "kind": "original-rustleaks-implementation",
         "reviewed_on": "2026-11-20"
+      }
+    },
+    {
+      "id": "rustleaks.connection-string.password.go-mysql-dsn",
+      "intentional_native_selection": {
+        "allowlists": "The 43 unquoted-rule stopwords, the database-uri secret predicates, match exclusions for example tuples and example hosts, and the local development allowlist, where every unix socket counts as local.",
+        "boundary": "No boundary byte is consumed; the match starts at the first byte of the longest user name of at most 128 bytes.",
+        "capture": "Explicit group 1, the password between the first colon and the at sign.",
+        "domain": "Go MySQL driver DSN user:password@ followed by a tcp, tcp4, tcp6 or unix network, an address in parentheses and a slash.",
+        "limits": "User 0..128 ASCII letters, digits and _$.-; password 1..128 printable ASCII bytes without space, quotes, backtick, slash or at sign; address 0..255 printable ASCII bytes without space, quotes, backtick or parentheses."
+      },
+      "native_id": "rustleaks.connection-string.password.go-mysql-dsn",
+      "source": {
+        "kind": "original-rustleaks-implementation",
+        "reviewed_on": "2027-01-01",
+        "syntax_reference": "https://github.com/go-sql-driver/mysql#dsn-data-source-name"
+      }
+    },
+    {
+      "id": "rustleaks.connection-string.password.oracle-ezconnect",
+      "intentional_native_selection": {
+        "allowlists": "The 43 unquoted-rule stopwords, the database-uri secret predicates, match exclusions for scott/tiger, example tuples and example hosts, and the local development allowlist.",
+        "boundary": "A command name starts at an ASCII word boundary; otherwise one consumed start-of-input, ASCII whitespace, quote, backtick, =, (, comma, semicolon or > byte. A colon or slash before the user blocks the EZConnect branch, so JDBC URLs stay with jdbc-oracle.",
+        "capture": "The first capture that takes part: the password between the slash and the at sign.",
+        "domain": "Oracle user/password@ after sqlplus, rman, expdp, impdp or sqlldr with any connect identifier, or after a listed separator with an EZConnect //host[:port][/service] or host:port/service identifier.",
+        "limits": "User 1..128 ASCII letters, digits and _$#, starting with a letter; password 1..128 printable ASCII bytes without space, quotes, backtick, slash or at sign; host, bracketed address, port and service bounded. The keyword list gates the rule to files that mention @//, oracle, an Oracle tool or port 1521, 1522 or 2484."
+      },
+      "native_id": "rustleaks.connection-string.password.oracle-ezconnect",
+      "source": {
+        "kind": "original-rustleaks-implementation",
+        "reviewed_on": "2027-01-01",
+        "syntax_reference": "https://docs.oracle.com/en/database/oracle/oracle-database/23/netag/configuring-naming-methods.html"
+      }
+    },
+    {
+      "id": "rustleaks.jaas-password",
+      "intentional_native_selection": {
+        "allowlists": "The 27 placeholder stopwords, the database-uri secret predicates, and the Kafka documentation example passwords admin-secret, alice-secret, bob-secret and client-secret.",
+        "boundary": "ASCII word boundary before the class name. Whitespace, backslashes and literal \\n, \\r or \\t escapes separate tokens.",
+        "capture": "The first capture that takes part: the quoted password value.",
+        "domain": "JAAS login module entry: a class name ending in LoginModule, a control flag, up to 8 options and a password option with a double-quoted, single-quoted or backslash-escaped double-quoted value, on one line or several.",
+        "limits": "Class name up to 211 bytes; option names 1..64 bytes and values up to 120 bytes; password 1..256 printable ASCII bytes without the closing quote or a backslash."
+      },
+      "native_id": "rustleaks.jaas-password",
+      "source": {
+        "kind": "original-rustleaks-implementation",
+        "reviewed_on": "2027-01-01",
+        "syntax_reference": "https://docs.oracle.com/en/java/javase/21/security/appendix-b-jaas-login-configuration-file.html"
+      }
+    },
+    {
+      "id": "rustleaks.sql-statement-password",
+      "intentional_native_selection": {
+        "allowlists": "The 43 unquoted-rule stopwords, the database-uri secret predicates, and exclusions for md5, SCRAM-SHA-256 and MySQL hashes, the words PASSWORD and VALUES, all-caps names with underscores such as PASSWORD_HERE, text in angle brackets, password words and the word value, with an optional my, your, new, some or the before and here after, values that end in an ellipsis, %(name)s templates and string concatenation.",
+        "boundary": "ASCII word boundary before the statement keyword; ASCII case-insensitive keywords; the value ends at whitespace, semicolon, comma, closing parenthesis or the end of the input.",
+        "capture": "The first capture that takes part: the password value without quotes; a doubled single quote stays as two bytes.",
+        "domain": "SQL CREATE or ALTER USER, ROLE or LOGIN with an optional IF NOT EXISTS, a name, up to 8 PostgreSQL role options and PASSWORD 'value', PASSWORD = 'value', PASSWORD = N'value' or IDENTIFIED [WITH plugin] BY 'value', \"value\" or a bare word; GRANT ... IDENTIFIED BY 'value'; and SET PASSWORD [FOR name] = [PASSWORD(]'value'.",
+        "limits": "Names up to 64 bytes with an optional @host part up to 128 bytes; quoted values 4..128 units that do not start or end with a space and hold no double quote in single quotes; double-quoted values 4..128 bytes that do not start or end with a space or comma; bare IDENTIFIED BY values 4..128 bytes starting with a letter; GRANT text up to 200 bytes without a semicolon or line break."
+      },
+      "native_id": "rustleaks.sql-statement-password",
+      "source": {
+        "kind": "original-rustleaks-implementation",
+        "reviewed_on": "2027-01-01"
+      }
+    },
+    {
+      "id": "rustleaks.netrc-password",
+      "intentional_native_selection": {
+        "allowlists": "The 27 placeholder stopwords and the database-uri secret predicates.",
+        "boundary": "One consumed start-of-input or ASCII whitespace byte before the lowercase password token; the value ends at ASCII whitespace or the end of the input.",
+        "capture": "The first capture that takes part: the value without quotes.",
+        "domain": "The password token of a file named .netrc or _netrc, with a bare or double-quoted value.",
+        "limits": "Bare values 1..256 printable ASCII bytes that do not start with a quote, colon or equals sign; quoted values 1..256 units with backslash escapes."
+      },
+      "native_id": "rustleaks.netrc-password",
+      "source": {
+        "kind": "original-rustleaks-implementation",
+        "reviewed_on": "2027-01-01",
+        "syntax_reference": "https://www.gnu.org/software/inetutils/manual/html_node/The-_002enetrc-file.html"
+      }
+    },
+    {
+      "id": "rustleaks.pgpass-password",
+      "intentional_native_selection": {
+        "allowlists": "The 27 placeholder stopwords, the database-uri secret predicates, a match exclusion for example tuples, and the local development allowlist, with \\:\\:1 and socket directories as local hosts.",
+        "boundary": "Multiline start of line with optional spaces or tabs; a line that starts with # is a comment.",
+        "capture": "Explicit group 1, the password field up to an unescaped colon or the end of the line.",
+        "domain": "A hostname:port:database:username:password line of a file named .pgpass or pgpass.conf.",
+        "limits": "Each field 1..255 units and the password 1..256 units of printable ASCII, where a unit is one byte other than a colon or backslash, or a backslash and one byte; the port is 1..5 digits or *."
+      },
+      "native_id": "rustleaks.pgpass-password",
+      "source": {
+        "kind": "original-rustleaks-implementation",
+        "reviewed_on": "2027-01-01",
+        "syntax_reference": "https://www.postgresql.org/docs/18/libpq-pgpass.html"
       }
     }
   ],
@@ -2196,6 +2291,8 @@
     "Group the alternatives of the inherited `true`, `false` and `null` secret exclusion as `(?i)^(?:true|false|null)$`, so it matches only these whole values. The source text `(?i)^true|false|null$`, kept in the source fields, also matched any secret that starts with `true`, contains `false` or ends with `null`.",
     "Replace the password-first line exclusion for a password between two host properties with reviewed overlaps that keep the host-first finding of the same password at the same bytes; the line exclusion also hid other password-first passwords on the same line.",
     "Add a full-match allowlist to the 14 reporting rules other than the Git credential URL rules and the MongoDB comma rule. It hides a password of 1 to 16 lowercase ASCII letters followed by up to 4 ASCII digits, or `yourStrong(!)Password`, when every host of the match is local: `localhost`, a `.localhost` name, `127.0.0.0/8`, `[::1]` or `0.0.0.0`, and in the semicolon forms also `::1`, `(local)`, `.` and `(localdb)`, and in the libpq forms a socket directory. Any other password at a local host is still reported.",
-    "Remove `localhost` from the hasLowConfidenceHost exclusion of `service-uri-password` and `other-service-uri-password`, so a local host hides only a development password, through the allowlist above, as in the other rules."
+    "Remove `localhost` from the hasLowConfidenceHost exclusion of `service-uri-password` and `other-service-uri-password`, so a local host hides only a development password, through the allowlist above, as in the other rules.",
+    "Widen the JDBC prefixes: `unquoted` and `odbc-braced` also accept `jdbc:redshift://`, `jdbc:redshift:iam://` and `jdbc:db2://` before the first semicolon, and `jdbc-query` also accepts the `redshift`, `redshift:iam`, `snowflake`, `trino`, `presto`, `clickhouse`, `clickhouse:http`, `clickhouse:https`, `ch`, `ch:http` and `ch:https` dialects. The local development allowlists accept the same prefixes.",
+    "Widen the development password of the local development allowlists to also accept an all-caps placeholder: 2 to 4 groups of 1 to 16 capital letters joined by `_`, or up to 12 capital letters before and after `PASS`, `PWD` or `SECRET`, or exactly `CHANGEME`, `ADMIN`, `ROOT`, `POSTGRES` or `MYSQL`, each followed by up to 4 ASCII digits."
   ]
 }
