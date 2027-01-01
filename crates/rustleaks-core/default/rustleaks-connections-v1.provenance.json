@@ -2219,7 +2219,7 @@
     {
       "id": "rustleaks.sql-statement-password",
       "intentional_native_selection": {
-        "allowlists": "The 43 unquoted-rule stopwords, the database-uri secret predicates, and exclusions for md5, SCRAM-SHA-256 and MySQL hashes, the words PASSWORD and VALUES, all-caps names with underscores such as PASSWORD_HERE, text in angle brackets, password words and the word value, with an optional my, your, new, some or the before and here after, values that end in an ellipsis, %(name)s templates and string concatenation.",
+        "allowlists": "The 43 unquoted-rule stopwords, the database-uri secret predicates, and exclusions for md5, SCRAM-SHA-256, MySQL and Redshift sha256|digest|salt hashes, a match exclusion for ClickHouse IDENTIFIED WITH <name>_hash BY hashes, the words PASSWORD and VALUES, all-caps names with underscores such as PASSWORD_HERE, text in angle brackets, password words and the word value, with an optional my, your, new, some or the before and here after, values that end in an ellipsis, %(name)s templates and string concatenation.",
         "boundary": "ASCII word boundary before the statement keyword; ASCII case-insensitive keywords; the value ends at whitespace, semicolon, comma, closing parenthesis or the end of the input.",
         "capture": "The first capture that takes part: the password value without quotes; a doubled single quote stays as two bytes.",
         "domain": "SQL CREATE or ALTER USER, ROLE or LOGIN with an optional IF NOT EXISTS, a name, up to 8 PostgreSQL role options and PASSWORD 'value', PASSWORD = 'value', PASSWORD = N'value' or IDENTIFIED [WITH plugin] BY 'value', \"value\" or a bare word; GRANT ... IDENTIFIED BY 'value'; and SET PASSWORD [FOR name] = [PASSWORD(]'value'.",

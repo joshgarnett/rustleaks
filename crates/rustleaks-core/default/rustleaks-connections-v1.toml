@@ -680,7 +680,11 @@ stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c
 [[rules.allowlists]]
 description = "Password hashes, keywords, placeholders, templates and string concatenation"
 regexTarget = "secret"
-regexes = ['''(?:(?i)^md5[0-9a-f]{32}$)''', '''(?:^SCRAM-SHA-256\$)''', '''(?:^\*[0-9A-Fa-f]{40}$)''', '''(?:(?i)^(?:password|values)$)''', '''(?:^%\([A-Za-z_][A-Za-z0-9_]*\)s$)''', '''(?:(?:["'\x60][\t\x20]*[+.&|]|[+.&|][\t\x20]*["'\x60]))''', '''(?:^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$)''', '''(?:<[^<>]{1,64}>)''', '''(?:(?i)^(?:my|your|new|some|the)?[_.-]?(?:pass(?:word)?|passwd|pwd|secret|value)(?:[_.-]?here)?$)''', '''(?:(?:\.\.\.|…)$)''']
+regexes = ['''(?:(?i)^md5[0-9a-f]{32}$)''', '''(?:^SCRAM-SHA-256\$)''', '''(?:^\*[0-9A-Fa-f]{40}$)''', '''(?:(?i)^(?:password|values)$)''', '''(?:^%\([A-Za-z_][A-Za-z0-9_]*\)s$)''', '''(?:(?:["'\x60][\t\x20]*[+.&|]|[+.&|][\t\x20]*["'\x60]))''', '''(?:^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$)''', '''(?:<[^<>]{1,64}>)''', '''(?:(?i)^(?:my|your|new|some|the)?[_.-]?(?:pass(?:word)?|passwd|pwd|secret|value)(?:[_.-]?here)?$)''', '''(?:(?:\.\.\.|…)$)''', '''(?:(?i)^sha256\|[0-9a-f]{64}\|[0-9a-f]{64}$)''']
+[[rules.allowlists]]
+description = "ClickHouse password hashes declared with IDENTIFIED WITH a _hash method"
+regexTarget = "match"
+regexes = ['''(?:(?i)\bidentified[\t\x20]+with[\t\x20]+[a-z0-9_]{0,59}_hash[\t\x20]+by[\t\x20])''']
 
 
 [[rules]]

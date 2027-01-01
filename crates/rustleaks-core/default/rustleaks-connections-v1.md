@@ -344,7 +344,11 @@ More URI schemes:
   several strings, as in `"... PASSWORD '", password, "'"`, does not
   match.
   These are dropped: MySQL `IDENTIFIED BY PASSWORD '<hash>'`, Oracle
-  `IDENTIFIED BY VALUES`, and md5, SCRAM-SHA-256 and MySQL hashes. So are
+  `IDENTIFIED BY VALUES`, ClickHouse `IDENTIFIED WITH <name>_hash BY`, and
+  md5, SCRAM-SHA-256, MySQL and Redshift `sha256|<digest>|<salt>` hashes.
+  A Redshift `sha256|<text>` value without a 64-digit digest and salt is a
+  clear-text password and is reported, and so are values after the
+  `_password` methods such as `sha256_password BY`. So are
   `%s`, `%(name)s` and other templates, string concatenation, all-caps
   names with underscores such as `PASSWORD_HERE`, text in angle brackets,
   values that end in `...`, and words such as `mypassword` and `secret`. The rule runs only

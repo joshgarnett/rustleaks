@@ -4103,3 +4103,75 @@ fn netrc_and_pgpass_rules_need_their_file_names_and_skip_placeholders() {
         );
     }
 }
+
+#[test]
+fn sql_statements_skip_only_hashes_that_the_statement_declares() {
+    let hex64 = "0123456789abcdef".repeat(4);
+    let salt = "fedcba9876543210".repeat(4);
+    let bcrypt = ["$2a$12$", &"R9h/cIPz0gi.URNNX3kh2O".repeat(2)].concat();
+    for input in [
+        format!("CREATE USER app IDENTIFIED WITH sha256_hash BY '{hex64}';"),
+        format!("CREATE USER app IDENTIFIED WITH sha256_hash BY '{hex64}' SALT '{salt}';"),
+        format!(
+            "ALTER USER app IDENTIFIED WITH double_sha1_hash BY '{}';",
+            &hex64[..40]
+        ),
+        format!("CREATE USER app IDENTIFIED WITH bcrypt_hash BY '{bcrypt}';"),
+        format!(
+            "CREATE USER app PASSWORD '{}';",
+            ["sha256|", &hex64, "|", &salt].concat()
+        ),
+        format!(
+            "ALTER USER app PASSWORD '{}';",
+            ["md5", &hex64[..32]].concat()
+        ),
+    ] {
+        assert_no_finding(&input);
+    }
+    // Clear-text passwords: Redshift hashes `sha256|<text>` itself, and the
+    // `_password` methods take the password in clear text. Bare hex and
+    // UUID values are passwords too.
+    let p = strong_password();
+    let sha256_text = format!("sha256|{p}");
+    let hex32 = hex64[..32].to_owned();
+    let uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    for case in [
+        Case::whole("CREATE USER app PASSWORD '", &sha256_text, "';"),
+        Case::whole(
+            "CREATE USER app PASSWORD '",
+            &format!("sha256|{hex64}"),
+            "';",
+        ),
+        Case::whole(
+            "CREATE USER app IDENTIFIED WITH sha256_password BY '",
+            &p,
+            "';",
+        ),
+        Case::whole(
+            "CREATE USER app IDENTIFIED WITH double_sha1_password BY '",
+            &p,
+            "';",
+        ),
+        Case::whole(
+            "CREATE USER app IDENTIFIED WITH plaintext_password BY '",
+            &p,
+            "';",
+        ),
+        Case::whole(
+            "CREATE USER app IDENTIFIED WITH bcrypt_password BY '",
+            &p,
+            "';",
+        ),
+        Case::whole(
+            "CREATE USER 'app'@'%' IDENTIFIED WITH mysql_native_password BY '",
+            &p,
+            "';",
+        ),
+        Case::whole("CREATE USER app_hash IDENTIFIED BY '", &p, "';"),
+        Case::whole("ALTER ROLE etl PASSWORD '", &hex32, "';"),
+        Case::whole("ALTER ROLE etl PASSWORD '", &hex64, "';"),
+        Case::whole("ALTER ROLE etl PASSWORD '", uuid, "';"),
+    ] {
+        case.assert_one(all_rules(), SQL);
+    }
+}
