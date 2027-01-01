@@ -1611,8 +1611,10 @@ fn next_match_after(
     let limit = next_start
         .min(line_end)
         .min(current.end.saturating_add(RESTART_WINDOW));
-    // A match of a rule with keywords holds one, so a window without any
-    // holds no match and needs no search.
+    // Keywords gate the whole fragment, but a keyword rule's match almost
+    // always holds one, so a window without any is not searched. This bounds
+    // the cost; a rule whose matches hold no keyword gets no search after a
+    // match.
     if rule.native_keywords.is_none()
         && !rule.keywords.is_empty()
         && !window_has_keyword(
@@ -1632,10 +1634,15 @@ fn next_match_after(
     )
 }
 
-/// Whether `window` holds one of the lowercase `keywords`, ignoring ASCII
-/// case.
+/// Whether `window` holds one of the lowercase `keywords`, ignoring case.
+/// A keyword outside ASCII is compared with the window's Unicode lowercase
+/// form, as keywords are lowercased.
 fn window_has_keyword(window: &[u8], keywords: &[String]) -> bool {
-    let lower = window.to_ascii_lowercase();
+    let lower = if keywords.iter().all(|keyword| keyword.is_ascii()) {
+        window.to_ascii_lowercase()
+    } else {
+        String::from_utf8_lossy(window).to_lowercase().into_bytes()
+    };
     keywords
         .iter()
         .any(|keyword| memchr::memmem::find(&lower, keyword.as_bytes()).is_some())

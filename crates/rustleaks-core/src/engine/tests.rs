@@ -3459,8 +3459,9 @@ fn a_value_after_a_quoted_name_that_holds_a_keyword_is_found() {
         findings(format!("[\"access_token\", \"{value}\"]\n")),
         generic(&value)
     );
-    // An unquoted value that ends its line is found; one on the next line
-    // is past the search after a match.
+    // An unquoted value that ends its line is found. The search after a
+    // match stays on the line where the match ends, which bounds its cost,
+    // so a value on the next line is not found.
     assert_eq!(
         findings(format!("auth, access_token, {value}\n")),
         generic(&value)
@@ -3479,4 +3480,24 @@ fn a_value_after_a_quoted_name_that_holds_a_keyword_is_found() {
         found.contains(&("discord-client-secret".to_owned(), name)),
         "{found:?}"
     );
+}
+
+#[test]
+fn the_search_after_a_match_finds_a_keyword_in_any_case() {
+    let detector = engine(
+        "[[rules]]\nid = 'ru-password'\n\
+         regex = '''(?i)пароль[^\",]*\"\\s*,\\s*\"([^\"]{3,40})\"'''\n\
+         keywords = ['пароль']\n",
+    );
+    let value = ["Q7m2Z9v4", "L1c8R5s0"].concat();
+    for name in ["пароль", "ПАРОЛЬ"] {
+        let content = format!("[\"{name}\", \"{name}_имя\", \"{value}\"]\n");
+        let secrets = detector
+            .scan_fragment(&Fragment::new(content.as_bytes()), &ScanOptions::default())
+            .into_findings()
+            .iter()
+            .map(|finding| String::from_utf8_lossy(finding.secret().as_bytes()).into_owned())
+            .collect::<Vec<_>>();
+        assert!(secrets.contains(&value), "{name}: {secrets:?}");
+    }
 }
