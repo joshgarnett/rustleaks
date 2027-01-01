@@ -38,17 +38,20 @@ impl NativeJoin {
     }
 
     /// The end of the last line that continues the match at `start..end` of
-    /// `raw`, or `None` when no line does. `work` is called once for the
-    /// match and once for each line read, and its error stops the join.
+    /// `raw`, or `None` when no line does. `input_ends` says whether the end
+    /// of `raw` is the end of the input; when it is not, a line that the end
+    /// of `raw` cuts is not taken. `work` is called once for the match and
+    /// once for each line read, and its error stops the join.
     pub(crate) fn joined_end<E>(
         self,
         raw: &[u8],
         start: usize,
         end: usize,
+        input_ends: bool,
         work: &mut impl FnMut() -> Result<(), E>,
     ) -> Result<Option<usize>, E> {
         match self {
-            Self::Base64JwtLines => base64_jwt_lines(raw, start, end, work),
+            Self::Base64JwtLines => base64_jwt_lines(raw, start, end, input_ends, work),
         }
     }
 }
@@ -70,6 +73,7 @@ fn base64_jwt_lines<E>(
     raw: &[u8],
     start: usize,
     end: usize,
+    input_ends: bool,
     work: &mut impl FnMut() -> Result<(), E>,
 ) -> Result<Option<usize>, E> {
     work()?;
@@ -92,8 +96,8 @@ fn base64_jwt_lines<E>(
     };
     for _ in 0..MAX_JOINED_LINES {
         work()?;
-        // A line of 1 to `width` bytes, then LF, CRLF or the end of `raw`.
-        // At most `width + 2` bytes are read.
+        // A line of 1 to `width` bytes, then LF, CRLF or the end of the
+        // input. At most `width + 2` bytes are read.
         let window = &raw[line_start..raw.len().min(line_start + width + 2)];
         let (line, next) = match memchr::memchr(b'\n', window) {
             Some(offset) => {
@@ -103,7 +107,7 @@ fn base64_jwt_lines<E>(
                     Some(line_start + offset + 1),
                 )
             }
-            None if line_start + window.len() == raw.len() => (window, None),
+            None if input_ends && line_start + window.len() == raw.len() => (window, None),
             None => break,
         };
         if line.is_empty() || line.len() > width {

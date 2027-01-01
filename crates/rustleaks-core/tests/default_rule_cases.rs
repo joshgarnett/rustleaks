@@ -1095,6 +1095,101 @@ fn jwt_base64_join_never_changes_whether_a_token_is_reported() {
 }
 
 #[test]
+fn jwt_base64_join_that_is_not_reported_hides_no_later_match() {
+    // A 35-byte header fills the first line of 64 Base64 bytes with itself
+    // and its `.`, so the second line starts with the encoded payload.
+    let header = "{\"alg\":\"HS256\",\"typ\":\"JWT\",\"k\":\"x\"}";
+    let wrapped = wrap(&encoded_jwt(header, 100), 64, "\n");
+    assert!(wrapped[65..].starts_with("ZXlK") && wrapped.matches('\n').count() > 3);
+    // An allow comment hides the first line. The payload line is then
+    // reported from its own match, joined over the lines after it.
+    let input = format!("# gitleaks:allow {wrapped}");
+    let start = input.find('\n').unwrap() + 1;
+    let ranges = scan(&single_rule("jwt-base64"), input.as_bytes(), 0)
+        .iter()
+        .map(Finding::secret_range)
+        .collect::<Vec<_>>();
+    assert_eq!(ranges, [exact(start, input.len() - 1)]);
+    // A line allowlist that matches only the third line hides both joined
+    // candidates, so the first and second lines are each reported alone.
+    let third = &wrapped[130..142];
+    let config = ConfigLoader::new()
+        .load_toml(&format!(
+            "[extend]\nuseDefault = true\n[[rules]]\nid = 'jwt-base64'\n\
+             [[rules.allowlists]]\nregexTarget = 'line'\nregexes = ['{third}']\n"
+        ))
+        .unwrap();
+    let engine = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
+        .build()
+        .unwrap();
+    let ranges = scan(&engine, wrapped.as_bytes(), 0)
+        .iter()
+        .map(Finding::secret_range)
+        .collect::<Vec<_>>();
+    assert_eq!(ranges, [exact(0, 64), exact(65, 129)]);
+}
+
+#[test]
+fn jwt_base64_join_at_the_end_of_a_fragment() {
+    let token = encoded_jwt(JWT_HEADER, 150);
+    let wrapped = wrap(&token, 64, "\n");
+    let unterminated = wrapped.trim_end_matches('\n');
+    let lines = unterminated.matches('\n').count() + 1;
+    let last_len = unterminated.len() - unterminated.rfind('\n').unwrap() - 1;
+    let scan_part = |continued: usize| {
+        let outcome = single_rule("jwt-base64").scan_fragment(
+            &Fragment::builder(unterminated)
+                .start_line(0)
+                .continued_bytes(continued)
+                .build(),
+            &ScanOptions::default(),
+        );
+        assert!(outcome.is_complete());
+        outcome.findings().to_vec()
+    };
+    // At the end of the input, the last line is taken. As `reports.md` says
+    // for a match that runs to the end of a file without a final newline,
+    // the end line is the start line and the end column is 0; the last line
+    // and column give the real end, counted as on other later lines.
+    let [finding] = &scan_part(0)[..] else {
+        panic!("one finding expected");
+    };
+    assert_eq!(finding.secret_range(), exact(0, unterminated.len()));
+    let location = finding.location();
+    assert_eq!(
+        [
+            location.start_line(),
+            location.end_line(),
+            location.end_column(),
+            location.last_line(),
+            location.last_column()
+        ],
+        [0, 0, 0, lines - 1, last_len + 1]
+    );
+    // When the next part repeats the end of this one, a line that the end of
+    // the part cuts is not taken.
+    let [finding] = &scan_part(8)[..] else {
+        panic!("one finding expected");
+    };
+    let before_last = unterminated.rfind('\n').unwrap();
+    assert_eq!(finding.secret_range(), exact(0, before_last));
+}
+
+#[test]
+fn jwt_base64_join_takes_base64_of_other_jwt_characters() {
+    // A known limit: a line of Base64 of text that a JWT can hold, such as
+    // `hello-world.foo_bar`, after a first line of 76 bytes, is taken.
+    let first = &encoded_jwt(JWT_HEADER, 150)[..76];
+    let next = STANDARD.encode("hello-world.foo_bar");
+    let input = format!("{first}\n{next}\n");
+    let end = input.len() - 1;
+    assert_eq!(jwt_ranges(&input), (exact(0, end), exact(0, end)));
+    // Base64 of text with a byte that a JWT does not hold is not taken.
+    let input = format!("{first}\n{}\n", STANDARD.encode("hello world"));
+    assert_eq!(jwt_ranges(&input), (exact(0, 76), exact(0, 76)));
+}
+
+#[test]
 fn jwt_base64_join_is_dropped_when_a_configuration_replaces_the_regex() {
     let input = wrap(&encoded_jwt(JWT_HEADER, 150), 64, "\n");
     let extended = |rule: &str| {

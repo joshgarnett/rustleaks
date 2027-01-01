@@ -277,9 +277,11 @@ algorithm = "base64-jwt-lines-v1"
 After each match of the rule in the text as written, the algorithm reads the
 lines that follow. When it takes lines, the match ends at the end of the last
 one, and so does a secret that ended with the first line. The location, the
-line and the allowlists then read the joined text, and the search for the
-next match of the rule goes on after it. When it takes no line, the match
-stays as the regex found it. Decoded text is not joined.
+line and the allowlists then read the joined text. When the joined finding
+is reported, the search for the next match of the rule goes on after it;
+otherwise matches that start in the joined lines are searched as usual.
+When it takes no line, the match stays as the regex found it. Decoded text
+is not joined.
 
 A join never changes whether a match is reported. The first-line candidate
 is checked first: when entropy, a predicate, an allowlist or a stopword
@@ -312,8 +314,16 @@ wrapped over lines:
    part, is taken only when the text decoded so far has exactly one `.`, as
    its last byte. Otherwise it starts another token.
 4. The join stops after a line shorter than W, a line with `=`, or 64 lines.
+   A line without a line break after it is taken only at the end of the
+   input, not at the end of a fragment whose end the next one repeats
+   (`Fragment::continued_bytes` above 0).
 
 It charges one work unit for the match and one for each line read.
+
+A known limit: the algorithm cannot tell a later line of a token from a
+line of Base64 of other text that holds only JWT characters. So after a
+first line of W bytes, a line such as `aGVsbG8td29ybGQuZm9vX2Jhcg==`, the
+Base64 of `hello-world.foo_bar`, is taken.
 
 ## Ordering and partial results
 

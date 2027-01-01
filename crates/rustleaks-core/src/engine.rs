@@ -2223,6 +2223,9 @@ impl Engine {
                     rule_pass.current_raw,
                     current.start,
                     current.end,
+                    // The next fragment repeats the end of a continued one,
+                    // so its end is not the end of the input.
+                    fragment.continued_bytes() == 0,
                     &mut || context.work(),
                 )?,
                 _ => None,
@@ -2248,11 +2251,20 @@ impl Engine {
                 // earlier match of the same place reported.
                 if secret.is_none_or(|secret| secret.start >= reported_end) {
                     reported_end = secret.map_or(reported_end, |secret| secret.end);
+                    // Only a reported joined finding hides the matches that
+                    // start in its lines. When the first line was reported
+                    // alone, or nothing was, they are searched as usual.
+                    if let Some(end) = joined_end
+                        && finding
+                            .match_range()
+                            .exact()
+                            .is_some_and(|range| range.end() == end)
+                    {
+                        findings.push(finding);
+                        return Ok(Some(end));
+                    }
                     findings.push(finding);
                 }
-            }
-            if joined_end.is_some() {
-                return Ok(joined_end);
             }
             let Some(secret) =
                 secret.filter(|secret| current.start < secret.start && secret.start < current.end)

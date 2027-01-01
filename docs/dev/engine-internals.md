@@ -390,10 +390,10 @@ candidate as usual, and then, in `admitted_entropy`, the joined one, whose
 match, location and line end there and whose secret ends there when the
 first-line secret ended with the first line. The joined candidate is
 reported when it passes, and the first-line one otherwise. No search from
-the secret follows a joined match. A later match of the first search that starts
-before the joined end is dropped; when it runs past the end,
-`match_after_join` searches once from the joined end, up to the start of the
-next match. `base64-jwt-lines-v1` reads at most 64 lines of at most 78
+the secret follows a joined match. When `report_match` reported the joined
+candidate, a later match of the first search that starts before the joined
+end is dropped. When such a match runs past the end, `match_after_join`
+searches once from the joined end, up to the start of the next match. `base64-jwt-lines-v1` reads at most 64 lines of at most 78
 bytes each (76 and a CRLF) and charges one work unit for the match and one
 for each line.
 
