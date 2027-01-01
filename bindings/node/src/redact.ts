@@ -139,10 +139,13 @@ function redact(data: Uint8Array, findings: readonly Position[], percent: number
       if (!Array.isArray(range) || range.length !== 2) {
         throw new TypeError(`findings[${index}].secretRange must be null or [start, end], not ${describe(range)}`);
       }
-      const [start, end] = wholeCharacters(Math.min(position(range[0], "secretRange[0]", index), size), Math.min(position(range[1], "secretRange[1]", index), size));
-      if (start >= end) {
+      const rawStart = Math.min(position(range[0], "secretRange[0]", index), size);
+      const rawEnd = Math.min(position(range[1], "secretRange[1]", index), size);
+      // An empty range masks nothing, even inside a character.
+      if (rawStart >= rawEnd) {
         return;
       }
+      const [start, end] = wholeCharacters(rawStart, rawEnd);
       let keep = 0;
       if (percent < 100) {
         keep = roundHalfEven(((end - start) * (100 - percent)) / 100);

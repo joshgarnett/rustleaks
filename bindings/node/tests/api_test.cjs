@@ -629,6 +629,7 @@ test("redactText masks ranges and locations as the Rust helper does", () => {
     ["partly overlapping", "xFRONT123456BACKx", [exact(1, 12), exact(6, 16)], 50, "xFRONT...x"],
     ["same start", "aaBBCCdd", [exact(2, 6), exact(2, 4)], 50, "aa...dd"],
     ["empty range", "abcd", [exact(2, 2)], 100, "abcd"],
+    ["empty range in a character", "v=Séx", [exact(4, 4)], 100, "v=Séx"],
     ["past the end", "abcd", [exact(2, 40)], 100, "abREDACTED"],
     ["outside", "abcd", [exact(10, 20)], 100, "abcd"],
     ["widened", "v=Séééééx", [exact(4, 12)], 100, "v=SREDACTEDx"],
