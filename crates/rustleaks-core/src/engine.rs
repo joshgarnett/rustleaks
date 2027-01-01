@@ -1573,6 +1573,50 @@ fn in_continued_bytes(fragment: &Fragment, range: FindingRange, location: Locati
     location.start_line() >= cut_line
 }
 
+/// The search after a match from the start of its secret: the first match
+/// that starts there and ends before `next_start`, on the line where
+/// `current` ends and within [`RESTART_WINDOW`] bytes after it. A rule with
+/// keywords needs one in that window.
+fn next_match_after(
+    regex: &GoRegex,
+    rule: &CompiledRule,
+    rule_pass: RulePass<'_>,
+    current: ByteSpan,
+    secret: ByteSpan,
+    next_start: usize,
+    context: &mut ScanContext<'_>,
+) -> Option<ByteSpan> {
+    let raw = rule_pass.current_raw;
+    // The new match ends on the line where this one ends, or with its line
+    // feed.
+    let line_end = raw
+        .get(current.end..)
+        .and_then(|rest| memchr::memchr(b'\n', rest))
+        .map_or(raw.len(), |offset| current.end + offset + 1);
+    let limit = next_start
+        .min(line_end)
+        .min(current.end.saturating_add(RESTART_WINDOW));
+    // A match of a rule with keywords holds one, so a window without any
+    // holds no match and needs no search.
+    if rule.native_keywords.is_none()
+        && !rule.keywords.is_empty()
+        && !window_has_keyword(
+            raw.get(secret.start..limit.min(raw.len()))
+                .unwrap_or_default(),
+            &rule.keywords,
+        )
+    {
+        return None;
+    }
+    let normalized = rule_pass.normalized.get()?;
+    regex.find_in_normalized(
+        normalized,
+        secret.start,
+        limit,
+        context.regex_caches.as_deref_mut(),
+    )
+}
+
 /// Whether `window` holds one of the lowercase `keywords`, ignoring ASCII
 /// case.
 fn window_has_keyword(window: &[u8], keywords: &[String]) -> bool {
@@ -2031,39 +2075,9 @@ impl Engine {
                 else {
                     break;
                 };
-                // The new match ends on the line where this one ends, or with
-                // its line feed.
-                let line_end = rule_pass
-                    .current_raw
-                    .get(current.end..)
-                    .and_then(|rest| memchr::memchr(b'\n', rest))
-                    .map_or(rule_pass.current_raw.len(), |offset| {
-                        current.end + offset + 1
-                    });
-                let limit = next_start
-                    .min(line_end)
-                    .min(current.end.saturating_add(RESTART_WINDOW));
-                // A match of a rule with keywords holds one, so a window
-                // without any holds no match and needs no search.
-                if rule.native_keywords.is_none()
-                    && !rule.keywords.is_empty()
-                    && !window_has_keyword(
-                        rule_pass
-                            .current_raw
-                            .get(secret.start..limit.min(rule_pass.current_raw.len()))
-                            .unwrap_or_default(),
-                        &rule.keywords,
-                    )
-                {
-                    break;
-                }
-                let normalized = rule_pass.normalized.get().expect("the pass was normalized");
-                let Some(next) = regex.find_in_normalized(
-                    normalized,
-                    secret.start,
-                    limit,
-                    context.regex_caches.as_deref_mut(),
-                ) else {
+                let Some(next) =
+                    next_match_after(regex, rule, rule_pass, current, secret, next_start, context)
+                else {
                     break;
                 };
                 context.collected_spans(1)?;
