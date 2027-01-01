@@ -519,6 +519,37 @@ freed. The same is true of your input.
 - `dataclasses.asdict(finding)` and similar helpers copy every field,
   including the secret.
 
+To log or store the scanned text itself, mask its secrets first with
+`redact_text(text, findings, percent=100)`. It returns a copy of the text
+with the secret of each finding replaced, as the `redaction` option replaces
+it: `REDACTED` at 100, and the start of the secret and `...` below 100.
+
+```python
+import rustleaks
+
+config = """
+[[rules]]
+id = "example-marker"
+regex = '''MARK-([A-Z]{4})'''
+secretGroup = 1
+keywords = ["mark-"]
+"""
+
+with rustleaks.Engine(config=config) as engine:
+    text = "token: MARK-ABCD\n"
+    findings = engine.scan_text(text).findings
+    assert rustleaks.redact_text(text, findings) == "token: MARK-REDACTED\n"
+    assert rustleaks.redact_text(text.encode(), findings, 50) == b"token: MARK-AB...\n"
+```
+
+Pass the text and the findings of the same scan. A finding without a
+`secret_range`, such as one in decoded text, has its whole lines masked,
+because its secret is not in the text as written. Ranges that overlap or
+touch are masked as one. Bytes-like text gives `bytes`. A `str` is encoded
+as `scan_text` encodes it, and the result is decoded with invalid bytes
+replaced by U+FFFD, because a partial mask can end inside a character.
+`percent` must be an `int` from 0 to 100.
+
 ## Examples
 
 The [examples folder](https://github.com/joshgarnett/rustleaks/tree/main/bindings/python/examples/) holds short programs

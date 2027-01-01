@@ -205,9 +205,27 @@ and prints `false`. See [Safe logging](#safe-logging).
 engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"), rustleaks.WithRedaction(100))
 ```
 
+### Mask secrets in the input
+
+`RedactText(input, findings, percent)` returns a copy of the scanned input
+with the secret of each finding masked, as `WithRedaction` masks it: 100
+gives `REDACTED`, and lower values keep the start of the secret.
+
+```go
+// Mask each secret in a copy of the input before you log or store it.
+fmt.Print(string(rustleaks.RedactText(input, result.Findings, 100)))
+```
+
+This prints `string AWSToken = "REDACTED";`. Pass the input and the
+findings of the same scan. A finding without an exact `SecretRange`, such as
+one in decoded text, has its whole lines masked, because its secret is not
+in the input as written. Ranges that overlap or touch are masked as one.
+`RedactText` panics if `percent` is not between 0 and 100.
+
 ### Remove secrets from the input
 
-Use the byte ranges, not lines and columns, and only when `OK` is true:
+To replace secrets in another way, use the byte ranges, not lines and
+columns, and only when `OK` is true:
 
 ```go
 // Remove each secret from the input with its byte range. Work from the
@@ -468,8 +486,9 @@ send the secret, match or line, copy them into a type of your own.
 of your own struct, and prints its fields, including the secret.
 
 `WithRedaction` masks the secret in `Secret`, `Match` and `Line` of the
-findings that a scan returns. The package does not erase inputs or findings
-from memory.
+findings that a scan returns. `RedactText` masks the secrets in a copy of
+the input; see [Mask secrets in the input](#mask-secrets-in-the-input). The
+package does not erase inputs or findings from memory.
 
 ## Windows library
 

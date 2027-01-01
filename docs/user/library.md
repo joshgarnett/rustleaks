@@ -395,6 +395,18 @@ including the values of required findings. `Finding` also implements
 secret. Before you log findings or send them elsewhere, use one of these
 methods or copy only the fields you need.
 
+To mask the secrets in the scanned text itself, call
+`rustleaks_core::model::redact_text(content, first_line, findings, percent)`.
+It returns a copy of `content` with the secret range of each finding and of
+each of its `required_findings()` masked. A finding without an exact range,
+such as one in decoded text, has its whole lines masked, from its start line
+through its end line. Ranges that overlap or touch are masked as one, with
+`REDACTED` at 100 or more, and below 100 with the first bytes of the range
+and `...`, as `redaction_percent` masks a secret. The Go, Python and Node.js
+packages have the same helper: `RedactText`, `redact_text` and
+`redactText`. Their findings have no required findings, so they mask the
+findings only.
+
 ## Sessions, ignore files and baselines
 
 A session gives each finding its fingerprint and drops findings that an

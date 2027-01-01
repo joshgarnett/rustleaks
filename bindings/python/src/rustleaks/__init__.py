@@ -13,6 +13,8 @@ Start with these names:
 - ``Finding``: one result, with the rule, the position and the secret.
 - ``Budget``, ``CancelToken`` and the ``timeout`` argument of ``scan``:
   limits for input that other people control.
+- ``redact_text``: masks the secrets of findings in the scanned text, for
+  text that you log or store.
 - ``Error``: the base class of every error of the package.
 
 Three rules of use:
@@ -71,6 +73,7 @@ from ._errors import (
     Termination,
     TextEncodingError,
 )
+from ._redact import redact_text
 from ._types import UNLIMITED, Budget, Finding, Rule, ScanResult, Usage
 from ._version import __version__
 
@@ -100,4 +103,5 @@ __all__ = [
     "Usage",
     "__version__",
     "builtin_rules_sha256",
+    "redact_text",
 ]

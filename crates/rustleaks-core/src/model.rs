@@ -1544,8 +1544,6 @@ pub(crate) fn has_decoded_tag(tags: &[ByteText]) -> bool {
         .any(|tag| tag.as_bytes().starts_with(b"decoded:"))
 }
 
-/// The replacement of `secret` at `percent`: `REDACTED` at 100 and above,
-/// else the masked secret.
 /// Returns `content` with every secret of `findings` masked, for text that is
 /// logged or stored after a scan.
 ///
@@ -1618,6 +1616,8 @@ pub fn redact_text(
     output
 }
 
+/// The replacement of `secret` at `percent`: `REDACTED` at 100 and above,
+/// else the masked secret.
 fn redacted_secret(secret: &[u8], percent: usize) -> Vec<u8> {
     if percent >= 100 {
         b"REDACTED".to_vec()

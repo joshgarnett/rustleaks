@@ -45,6 +45,12 @@
   in full. The findings on one line share one masked copy of it, so memory
   no longer grows with the number of findings times the line length.
   (#282, #283)
+- A redaction helper masks the secrets of findings in the scanned text,
+  for text that you log or store: `rustleaks_core::model::redact_text` in
+  the library, `RedactText` in Go, `redact_text` in Python and `redactText`
+  in Node.js. It masks each exact secret range, and the whole lines of a
+  finding without one, such as a finding in decoded text, with the same
+  replacement as the redaction percent.
 
 ### Default rule changes
 

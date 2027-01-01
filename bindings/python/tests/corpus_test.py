@@ -110,6 +110,13 @@ class CorpusTest(unittest.TestCase):
         for index, (actual, wanted) in enumerate(zip(findings, expect["findings"])):
             with self.subTest(finding=index):
                 self.check_finding(actual, wanted, path)
+        text = segments(case["scan"]["input"])
+        for redacted in expect.get("redacted", []):
+            with self.subTest(percent=redacted["percent"]):
+                self.assertEqual(
+                    rustleaks.redact_text(text, findings, redacted["percent"]),
+                    segments(redacted["text"]),
+                )
 
     def check_finding(
         self, actual: rustleaks.Finding, wanted: dict[str, Any], path: str | None

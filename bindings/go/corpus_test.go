@@ -30,6 +30,10 @@ type corpusCase struct {
 	Expect struct {
 		Error    *string           `json:"error"`
 		Findings []expectedFinding `json:"findings"`
+		Redacted []struct {
+			Percent int      `json:"percent"`
+			Text    segments `json:"text"`
+		} `json:"redacted"`
 	} `json:"expect"`
 }
 
@@ -193,6 +197,11 @@ func TestCorpus(t *testing.T) {
 					t.Fatalf("%s: %v", result.method, result.err)
 				}
 				checkCorpusFindings(t, result.method, result.findings, tc.Expect.Findings, path)
+				for _, want := range tc.Expect.Redacted {
+					if got := RedactText(input, result.findings, want.Percent); !bytes.Equal(got, want.Text) {
+						t.Errorf("%s: RedactText at %d = %q, want %q", result.method, want.Percent, got, []byte(want.Text))
+					}
+				}
 			}
 		})
 	}

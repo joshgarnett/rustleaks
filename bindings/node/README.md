@@ -403,7 +403,7 @@ Every other error of the package is a subclass of `RustleaksError`. Its
 | `ResultTooLargeError` | `ERR_RUSTLEAKS_RESULT_TOO_LARGE` | The findings need a result larger than `maxResultBytes`. It has `limit` and `usage`. |
 | `BusyError` | `ERR_RUSTLEAKS_BUSY` | Every worker is busy, and the waiting byte scans would hold more than `maxQueuedBytes`. |
 | `ClosedError` | `ERR_RUSTLEAKS_CLOSED` | The engine is closed. |
-| `TextEncodingError` | `ERR_RUSTLEAKS_TEXT_ENCODING` | A string with a lone surrogate. It has `field` (`"input"`, `"path"`, `"config"` or `"rules[N]"`) and `index`. |
+| `TextEncodingError` | `ERR_RUSTLEAKS_TEXT_ENCODING` | A string with a lone surrogate. It has `field` (`"input"`, `"path"`, `"config"`, `"rules[N]"` or `"text"` for `redactText`) and `index`. |
 | `LibraryError` | `ERR_RUSTLEAKS_LIBRARY` | The addon cannot be used, or failed inside. `kind` is `"packageMissing"`, `"unsupportedPlatform"`, `"load"` or `"version"` (see [Troubleshooting](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#troubleshooting)), `"engine"` (a failure outside the configuration, such as an allocation) or `"panic"` (the addon caught an internal error; the engine stays usable). |
 | `IncompleteScanError` | `ERR_RUSTLEAKS_INCOMPLETE` | The scan stopped early. Its subclasses are `ScanCancelledError`, `ScanTimeoutError` and `BudgetExceededError`. |
 | `ScanCancelledError` | `ERR_RUSTLEAKS_CANCELLED` | The scan's `signal` was aborted. Its `name` is `"AbortError"` and its `cause` is `signal.reason`. |
@@ -561,6 +561,40 @@ freed. The same is true of your input and of the copies the package makes.
   replaces the rest with `...`. For a finding in decoded text, the whole
   `line` becomes the replacement, because the line holds the secret in
   encoded form.
+
+To log or store the scanned text itself, mask its secrets first with
+`redactText(text, findings, percent)`. It returns a copy of the text with
+the secret of each finding replaced, as the `redaction` option replaces it:
+`REDACTED` at 100, the default, and the start of the secret and `...` below
+100.
+
+```js
+import assert from "node:assert/strict";
+import { createEngine, redactText } from "rustleaks";
+
+const config = `
+[[rules]]
+id = "example-marker"
+regex = '''MARK-([A-Z]{4})'''
+secretGroup = 1
+keywords = ["mark-"]
+`;
+
+await using engine = await createEngine({ config });
+const text = "token: MARK-ABCD\n";
+const { findings } = await engine.scanText(text);
+assert.equal(redactText(text, findings), "token: MARK-REDACTED\n");
+assert.equal(redactText(text, findings, 50), "token: MARK-AB...\n");
+```
+
+Pass the text and the findings of the same scan, or their `toJSON()`
+objects. A finding without a `secretRange`, such as one in decoded text,
+has its whole lines masked, because its secret is not in the text as
+written. Ranges that overlap or touch are masked as one. A `Uint8Array`
+gives a new `Uint8Array`. A string is encoded as UTF-8, and the result is
+decoded with invalid bytes replaced by U+FFFD, because a partial mask can
+end inside a character. `percent` must be a whole number from 0 to 100.
+`redactText` runs in JavaScript and does not load the addon.
 
 ## TypeScript
 

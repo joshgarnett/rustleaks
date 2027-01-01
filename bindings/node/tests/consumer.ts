@@ -16,6 +16,7 @@ import {
   isRustleaksError,
   LibraryError,
   type LibraryErrorKind,
+  redactText,
   type Rule,
   RustleaksError,
   type RustleaksErrorCode,
@@ -46,6 +47,10 @@ async function main(): Promise<void> {
   }
   const first: Finding | undefined = (await engine.scanText("text")).findings[0];
   console.log(first?.ruleId, version);
+  const maskedText: string = redactText("text", result.findings);
+  const maskedBytes: Uint8Array<ArrayBuffer> = redactText(Buffer.from("text"), result.findings, 50);
+  const either: string | Uint8Array = redactText(Math.random() > 0.5 ? "text" : new Uint8Array(1), result.findings.map((finding) => finding.toJSON()));
+  console.log(maskedText, maskedBytes.length, either.length);
   try {
     await createEngine({ rules: ["x"] });
   } catch (error) {
@@ -70,6 +75,9 @@ async function main(): Promise<void> {
   await engine.scanText(new Uint8Array(1));
   // @ts-expect-error base64Mode is one of two strings.
   await engine.scanText("x", { base64Mode: "url" });
+  // @ts-expect-error redactText returns a string for a string.
+  const notBytes: Uint8Array = redactText("text", []);
+  console.log(notBytes);
   // @ts-expect-error findings are read-only.
   result.findings.push(first);
   // @ts-expect-error a finding's fields are read-only.

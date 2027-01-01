@@ -9,7 +9,8 @@ Its user guide is the package README,
 is the package page on [PyPI](https://pypi.org/project/rustleaks/). It covers
 the requirements, installation, scanning, files and folders, rules, options
 and defaults, offsets, findings, errors, budgets, threads and asyncio, fork,
-safe logging, examples, common mistakes, install problems and licenses.
+safe logging and masking secrets in scanned text, examples, common
+mistakes, install problems and licenses.
 
 To build the package from a checkout of this repository, see [Building the
 packages](../dev/testing.md#building-the-packages).

@@ -30,17 +30,19 @@ def readme_path() -> str:
 
 
 def public_objects() -> list[tuple[str, object]]:
+    """The public classes and functions, whose docstrings hold examples."""
     return [
         (name, getattr(rustleaks, name))
         for name in rustleaks.__all__
-        if inspect.isclass(getattr(rustleaks, name))
+        if inspect.isclass(getattr(rustleaks, name)) or inspect.isfunction(getattr(rustleaks, name))
     ]
 
 
 class DocsTest(unittest.TestCase):
     def test_docstrings(self) -> None:
-        # The public classes live in private modules, so the examples of
-        # each one are collected from the object that rustleaks exports.
+        # The public classes and functions live in private modules, so the
+        # examples of each one are collected from the object that rustleaks
+        # exports.
         runner = doctest.DocTestRunner(optionflags=doctest.ELLIPSIS)
         tests = doctest.DocTestFinder(recurse=False).find(rustleaks, "rustleaks")
         for name, value in public_objects():

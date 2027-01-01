@@ -141,5 +141,9 @@ for (const testCase of cases) {
       assert.deepEqual(actual.secretRange, wanted.secret_range, `${label} secret range`);
       assert.equal(actual.path, testCase.scan.path, `${label} path`);
     });
+    const input = segments(testCase.scan.input);
+    for (const { percent, text } of testCase.expect.redacted ?? []) {
+      assert.deepEqual(Buffer.from(rustleaks.redactText(input, findings, percent)), segments(text), `redacted at ${percent}`);
+    }
   });
 }
