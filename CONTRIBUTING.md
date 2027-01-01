@@ -58,6 +58,12 @@ labels. A maintainer applies labels during triage.
 | `wontfix` | The maintainer decided not to make the change. Explain why and close the issue. |
 | `invalid` | The report is not a Rustleaks problem or does not follow this policy. Close the issue. |
 | `accessibility` | The problem is a barrier for people with disabilities. |
+| `priority: high` | Do first: a missed secret, a redaction failure or another problem that blocks users. |
+| `priority: medium` | Do next: false positives, wrong locations, new detection coverage and maintenance. |
+| `priority: low` | Do later: experiments, optional features and tuning. |
+
+Every open issue has one priority label. To see what to work on next, filter
+the issues by `priority: high`, then by `priority: medium`.
 
 Dependabot adds `dependencies` and an ecosystem label, such as `rust` or
 `github_actions`, to its pull requests. Do not apply the ecosystem labels to
