@@ -299,17 +299,24 @@ fn secrets_across_a_file_part_end_are_found_once() {
     found.sort_by_key(|(_, line)| *line);
     expected.sort_by_key(|(_, line)| *line);
     assert_eq!(found, expected);
+}
 
+/// Values in Base64 on one long line are reported once when a part ends
+/// inside the encoded text.
+#[test]
+fn encoded_values_across_a_file_part_end_are_found_once() {
+    let fixture = Fixture::new();
+    let token = ["gh", "p_", "q7m2z9v4l1c8r5s0n6b3", "x3k9d2f7h1j5w8y4"].concat();
     // One encoded line of 280,000 bytes holds 5,000 connection strings. The
     // parts that repeat the end of a cut report each value once.
+    let scheme = "mysql://";
     let mut uris = String::new();
     for index in 0..5_000 {
-        // The scheme is a separate argument, so this source line holds no
-        // whole connection string.
+        // The scheme is a separate value, so this source line holds no whole
+        // connection string.
         write!(
             uris,
-            "{}user:{index:06}Wz{}@db.invalid/test ",
-            "mysql://",
+            "{scheme}user:{index:06}Wz{}@db.invalid/test ",
             "Qx7".repeat(6)
         )
         .unwrap();
