@@ -9,93 +9,166 @@ import (
 
 // RedactText returns a copy of input with the secret of each finding masked,
 // for text that you log or store after a scan. Pass the input and the
-// findings of one scan.
+// findings of one scan. Each secret is masked where it is, not by its
+// value:
 //
-// For a finding whose [Finding.SecretRange] is exact, RedactText masks that
-// range. A finding without an exact range, such as one in decoded text, has
-// its whole lines masked, from StartLine through EndLine, without the line
-// break at the end, because its secret is not in the input as written. A
-// finding of a rule that matches only a path has no lines and masks nothing.
-// Ranges outside the input are cut to it. Ranges that overlap or touch are
-// merged, and each merged range is replaced as [WithRedaction] replaces a
-// secret: at 100 with REDACTED, below 100 with its first bytes and "...".
-// For example, 50 keeps the first half. A range of bytes in UTF-8 text can
-// end inside a character, so a partial mask can split one.
+//   - A finding whose [Finding.SecretRange] is exact is masked in that range.
+//   - A finding without an exact range, such as one in decoded text, is
+//     masked in the span that StartLine, StartColumn, EndLine and EndColumn
+//     give, which for decoded text is the encoded value. When that span is
+//     not in the input, its whole lines are masked, from StartLine through
+//     EndLine, without the line break at the end.
+//   - A finding of a rule that matches only a path, at line 0, masks
+//     nothing.
+//
+// Ranges are cut to the input and widened to whole UTF-8 characters. Ranges
+// that overlap or touch are merged, and each merged range is replaced once.
+// At 100 it becomes REDACTED. Below 100 it becomes the start of its first
+// secret and "...": at most that secret's length times (100 - percent)
+// percent, rounded half to even, cut back to a whole character and to the
+// start of the next secret in the range, so no part of a later secret is
+// shown. A merged range with a finding that has no exact range becomes
+// REDACTED at any percent. Use 100 to hide every secret completely.
 //
 // The match of a finding can hold more of a credential than its secret;
-// RedactText masks the secret, as WithRedaction does. RedactText panics if
-// percent is not between 0 and 100.
-func RedactText(input []byte, findings []Finding, percent int) []byte {
-	if percent < 0 || percent > 100 {
-		panic(fmt.Sprintf("rustleaks: RedactText: %d is not between 0 and 100", percent))
+// RedactText masks the secret, as [WithRedaction] does. RedactText returns
+// an error that wraps [ErrInvalidOption] if percent is not from 1 to 100.
+func RedactText(input []byte, findings []Finding, percent int) ([]byte, error) {
+	if percent < 1 || percent > 100 {
+		return nil, &optionError{fmt.Sprintf("rustleaks: RedactText: percent %d is not from 1 to 100", percent)}
 	}
-	type span struct{ start, end int }
-	clamp := func(offset int) int { return min(max(offset, 0), len(input)) }
-	var newlines []int
-	// lines returns the span of lines start through end, counted from 1,
-	// without the last line break.
-	lines := func(start, end int) (span, bool) {
-		if start < 1 {
-			return span{}, false
+	type span struct {
+		start, end, keep int
+		exact            bool
+	}
+	size := len(input)
+	newlines := []int{}
+	for offset := 0; ; {
+		index := bytes.IndexByte(input[offset:], '\n')
+		if index < 0 {
+			break
 		}
-		if newlines == nil {
-			newlines = []int{}
-			for offset, rest := 0, input; ; {
-				index := bytes.IndexByte(rest, '\n')
-				if index < 0 {
-					break
-				}
-				newlines = append(newlines, offset+index)
-				offset += index + 1
-				rest = rest[index+1:]
+		newlines = append(newlines, offset+index)
+		offset += index + 1
+	}
+	// lineStart returns where line starts, counted as columns are: 0 for
+	// line 1, else the line break before it.
+	lineStart := func(line int) (int, bool) {
+		switch {
+		case line < 1 || line-2 >= len(newlines):
+			return 0, false
+		case line == 1:
+			return 0, true
+		default:
+			return newlines[line-2], true
+		}
+	}
+	continuation := func(b byte) bool { return b&0xC0 == 0x80 }
+	wholeCharacters := func(start, end int) (int, int) {
+		for i := 0; i < 3 && start > 0 && continuation(input[start]); i++ {
+			start--
+		}
+		for i := 0; i < 3 && end < size && continuation(input[end]); i++ {
+			end++
+		}
+		return start, end
+	}
+	locationSpan := func(f Finding) (int, int, bool) {
+		base, ok := lineStart(f.StartLine)
+		if !ok || f.StartColumn < 1 {
+			return 0, 0, false
+		}
+		start, end := base+f.StartColumn-1, size
+		if f.EndColumn != 0 {
+			// An end column of 0 means that the span crosses the last line
+			// break, so it runs to the end of the input.
+			base, ok := lineStart(f.EndLine)
+			if !ok {
+				return 0, 0, false
+			}
+			end = min(base+f.EndColumn, size)
+		}
+		if start >= end {
+			return 0, 0, false
+		}
+		start, end = wholeCharacters(start, end)
+		return start, end, true
+	}
+	wholeLines := func(f Finding) (int, int, bool) {
+		if f.StartLine < 1 || f.StartLine-2 >= len(newlines) {
+			return 0, 0, false
+		}
+		start := 0
+		if f.StartLine > 1 {
+			start = newlines[f.StartLine-2] + 1
+		}
+		end := size
+		if last := max(f.EndLine, f.StartLine) - 1; last < len(newlines) {
+			end = newlines[last]
+			if end > start && input[end-1] == '\r' {
+				end--
 			}
 		}
-		first, last := start-1, max(end, start)-1
-		from := 0
-		if first > 0 {
-			if first-1 >= len(newlines) {
-				return span{}, false
-			}
-			from = newlines[first-1] + 1
-		}
-		to := len(input)
-		if last < len(newlines) {
-			to = newlines[last]
-		}
-		return span{from, to}, from < to
+		return start, end, start < end
 	}
 	spans := make([]span, 0, len(findings))
 	for _, f := range findings {
 		if r := f.SecretRange; r.OK {
-			spans = append(spans, span{clamp(r.Start), clamp(r.End)})
-		} else if s, ok := lines(f.StartLine, f.EndLine); ok {
-			spans = append(spans, s)
+			start, end := min(max(r.Start, 0), size), min(max(r.End, 0), size)
+			if start >= end {
+				continue
+			}
+			start, end = wholeCharacters(start, end)
+			keep := 0
+			if percent < 100 {
+				keep = retainedLength(end-start, percent)
+				for keep > 0 && keep < end-start && continuation(input[start+keep]) {
+					keep--
+				}
+			}
+			spans = append(spans, span{start, end, keep, true})
+			continue
+		}
+		if f.StartLine == 0 && f.StartColumn == 0 {
+			continue
+		}
+		if start, end, ok := locationSpan(f); ok {
+			spans = append(spans, span{start: start, end: end})
+		} else if start, end, ok := wholeLines(f); ok {
+			spans = append(spans, span{start: start, end: end})
 		}
 	}
-	spans = slices.DeleteFunc(spans, func(s span) bool { return s.start >= s.end })
 	slices.SortFunc(spans, func(a, b span) int {
 		if a.start != b.start {
 			return a.start - b.start
 		}
 		return a.end - b.end
 	})
-	out := make([]byte, 0, len(input))
+	out := make([]byte, 0, size)
 	offset := 0
 	for i := 0; i < len(spans); {
-		merged := spans[i]
-		for i++; i < len(spans) && spans[i].start <= merged.end; i++ {
-			merged.end = max(merged.end, spans[i].end)
+		first := spans[i]
+		end, shown, full := first.end, first.start+first.keep, percent == 100 || !first.exact
+		for i++; i < len(spans) && spans[i].start <= end; i++ {
+			// Nothing of a later secret is shown.
+			shown = min(shown, spans[i].start)
+			end = max(end, spans[i].end)
+			full = full || !spans[i].exact
 		}
-		out = append(out, input[offset:merged.start]...)
-		if percent == 100 {
+		out = append(out, input[offset:first.start]...)
+		if full {
 			out = append(out, "REDACTED"...)
 		} else {
-			secret := input[merged.start:merged.end]
-			retained := int(math.RoundToEven(float64(len(secret)) * float64(100-percent) / 100))
-			out = append(out, secret[:retained]...)
+			out = append(out, input[first.start:shown]...)
 			out = append(out, "..."...)
 		}
-		offset = merged.end
+		offset = end
 	}
-	return append(out, input[offset:]...)
+	return append(out, input[offset:]...), nil
+}
+
+// retainedLength is how many bytes of a secret of n bytes the redaction
+// percent keeps: n times (100 - percent) / 100, rounded half to even.
+func retainedLength(n, percent int) int {
+	return int(math.RoundToEven(float64(n) * float64(100-percent) / 100))
 }

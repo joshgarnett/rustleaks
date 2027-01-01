@@ -83,13 +83,18 @@ can write to.
 output. `--redact=N` hides N percent of each secret and keeps the start. See
 [`--redact`](cli-reference.md#reports-and-output) for how to write the value.
 
-Redaction replaces the `Secret` field and every copy of the secret inside
-`Match`. The template `Line` field of each finding hides every secret that
-the scan reports on that line, so a line with two secrets shows neither in
-the `Line` of either finding. A finding in decoded text has its masked
-secret as its `Line`. The SARIF snippet holds the secret, so it is redacted
-too. Use redaction whenever a report leaves the machine that
-ran the scan, for example when you upload SARIF to GitHub.
+Redaction replaces the `Secret` field and every copy of the finding's own
+secret inside `Match`. The template `Line` field of each finding masks
+every secret that the scan reports on that line where it is, including the
+secrets of required findings, so a line with two secrets shows neither in
+the `Line` of either finding. Secrets that overlap or touch are masked as
+one. With `--redact=N` below 100, a mask keeps at most the start of its
+first secret, never a part of a later one, and never part of a UTF-8
+character. The encoded text of a secret found in decoded text is replaced
+with `REDACTED` at any percent. The SARIF snippet holds the secret, so it is
+redacted too. `Match` can hold more of a credential than its secret. Use
+`--redact` (100) whenever a report leaves the machine that ran the scan, for
+example when you upload SARIF to GitHub.
 
 ## Finding fields
 

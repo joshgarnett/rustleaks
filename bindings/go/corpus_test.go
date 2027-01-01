@@ -31,8 +31,9 @@ type corpusCase struct {
 		Error    *string           `json:"error"`
 		Findings []expectedFinding `json:"findings"`
 		Redacted []struct {
-			Percent int      `json:"percent"`
-			Text    segments `json:"text"`
+			Percent int `json:"percent"`
+			// Text is nil when RedactText must reject the percent.
+			Text *segments `json:"text"`
 		} `json:"redacted"`
 	} `json:"expect"`
 }
@@ -198,8 +199,17 @@ func TestCorpus(t *testing.T) {
 				}
 				checkCorpusFindings(t, result.method, result.findings, tc.Expect.Findings, path)
 				for _, want := range tc.Expect.Redacted {
-					if got := RedactText(input, result.findings, want.Percent); !bytes.Equal(got, want.Text) {
-						t.Errorf("%s: RedactText at %d = %q, want %q", result.method, want.Percent, got, []byte(want.Text))
+					got, err := RedactText(input, result.findings, want.Percent)
+					switch {
+					case want.Text == nil:
+						if err == nil {
+							t.Errorf("%s: RedactText accepts percent %d", result.method, want.Percent)
+						}
+					case err != nil:
+						t.Errorf("%s: RedactText at %d: %v", result.method, want.Percent, err)
+					case !bytes.Equal(got, *want.Text):
+						// The message leaves the texts out, since they can hold secrets.
+						t.Errorf("%s: RedactText at %d differs from the case", result.method, want.Percent)
 					}
 				}
 			}

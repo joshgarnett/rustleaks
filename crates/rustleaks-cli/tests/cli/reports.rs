@@ -512,13 +512,17 @@ fn redacted_template_lines_hide_every_secret_of_the_line() {
         .unwrap();
     assert_eq!(result.status.code(), Some(1));
     let report = String::from_utf8(result.stdout).unwrap();
+    // The messages leave the report out, since it could hold the tokens.
     assert!(
         !report.contains(&first) && !report.contains(&second),
-        "{report}"
+        "a token is in the report"
     );
     let rows = report.lines().collect::<Vec<_>>();
     assert!(!rows.is_empty());
     for row in rows {
-        assert_eq!(row, "REDACTED | first=REDACTED second=REDACTED");
+        assert!(
+            row == "REDACTED | first=REDACTED second=REDACTED",
+            "a row differs"
+        );
     }
 }

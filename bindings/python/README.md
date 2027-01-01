@@ -511,18 +511,22 @@ freed. The same is true of your input.
   that records local variables, as some crash reporting services do, sends
   the scanned bytes with the error. Turn that option off, or catch the
   error and report a new one.
-- `redaction=100` replaces each secret with `REDACTED` in `secret`,
-  `match` and `line`. A lower percent keeps the start of the secret and
-  replaces the rest with `...`. For a finding in decoded text, the whole
-  `line` becomes the replacement, because the line holds the secret in
-  encoded form.
+- `redaction=100` replaces each secret with `REDACTED`. `secret` holds
+  `REDACTED`, and `match` holds it in place of each copy of the finding's
+  own secret. `line` holds it in place of every secret that the scan
+  reports on that line, including the encoded text of a secret found in
+  decoded text. `secret` and `line` are then safe to log. `match` can hold
+  more of a credential than its secret. A lower percent keeps the start of
+  each secret and replaces the rest with `...`; the encoded text of a
+  decoded secret is still replaced with `REDACTED`.
 - `dataclasses.asdict(finding)` and similar helpers copy every field,
   including the secret.
 
 To log or store the scanned text itself, mask its secrets first with
 `redact_text(text, findings, percent=100)`. It returns a copy of the text
-with the secret of each finding replaced, as the `redaction` option replaces
-it: `REDACTED` at 100, and the start of the secret and `...` below 100.
+with the secret of each finding replaced where it is, as the `redaction`
+option masks `line`: `REDACTED` at 100, the default, and the start of the
+secret and `...` below 100.
 
 ```python
 import rustleaks
@@ -543,11 +547,13 @@ with rustleaks.Engine(config=config) as engine:
 ```
 
 Pass the text and the findings of the same scan. A finding without a
-`secret_range`, such as one in decoded text, has its whole lines masked,
-because its secret is not in the text as written. Ranges that overlap or
-touch are masked as one. Bytes-like text gives `bytes`. A `str` is encoded
-as `scan_text` encodes it, and the result is decoded with invalid bytes
-replaced by U+FFFD, because a partial mask can end inside a character.
+`secret_range`, such as one in decoded text, is masked in the span of its
+lines and columns, the encoded text, with `REDACTED` at any percent.
+Ranges that overlap or touch are masked as one, and below 100 no part of a
+later secret in them is shown. Masks keep whole UTF-8 characters.
+`percent` must be from 1 to 100; other values raise `ValueError`. Use 100
+to hide every secret completely. Bytes-like text gives `bytes`. A `str` is
+encoded as `scan_text` encodes it, and the result is decoded as UTF-8.
 `percent` must be an `int` from 0 to 100.
 
 ## Examples

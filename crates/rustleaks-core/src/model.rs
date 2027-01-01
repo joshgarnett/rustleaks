@@ -14,6 +14,11 @@ use std::sync::Arc;
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
+mod redact;
+
+pub(crate) use redact::redacted_lines;
+pub use redact::{RedactError, redact_text};
+
 /// Owned, byte-preserving text.
 ///
 /// `ByteText` is used for source-derived values, including paths and commit
@@ -1321,27 +1326,8 @@ impl Finding {
         self.required_findings = RequiredList::Shared(findings);
     }
 
-    /// Masks every secret in `secrets` in `line`, each as [`Self::redacted`]
-    /// masks its own secret, longer secrets first. The engine gives the
-    /// findings on one source line the one line that this returns, so that
-    /// none of them shows another one's secret and the line is kept once.
-    pub(crate) fn redacted_line(line: &[u8], secrets: &[&[u8]], percent: usize) -> ByteText {
-        let mut secrets = secrets
-            .iter()
-            .copied()
-            .filter(|secret| !secret.is_empty())
-            .collect::<Vec<_>>();
-        secrets.sort_by(|left, right| right.len().cmp(&left.len()).then(left.cmp(right)));
-        secrets.dedup();
-        let mut text: ByteText = line.into();
-        for secret in secrets {
-            text = replace_all_bytes(text.as_bytes(), secret, &redacted_secret(secret, percent));
-        }
-        text
-    }
-
-    /// [`Self::redacted`] with `line`, from [`Self::redacted_line`], in place
-    /// of the line that it builds.
+    /// [`Self::redacted`] with `line`, which masks the secrets by position,
+    /// in place of the line that it builds.
     #[must_use]
     pub(crate) fn redacted_with_line(mut self, percent: usize, line: ByteText) -> Self {
         let replacement = redacted_secret(self.secret.as_bytes(), percent);
@@ -1353,11 +1339,6 @@ impl Finding {
         );
         self.secret = replacement.into();
         self
-    }
-
-    /// Whether the engine found this finding in decoded text.
-    pub(crate) fn is_decoded(&self) -> bool {
-        has_decoded_tag(&self.tags)
     }
 
     /// Returns a copy with its primary secret masked using Go's byte-oriented
@@ -1542,78 +1523,6 @@ fn remove_detected_secrets(value: &mut ByteText, secrets: &[Vec<u8>]) {
 pub(crate) fn has_decoded_tag(tags: &[ByteText]) -> bool {
     tags.iter()
         .any(|tag| tag.as_bytes().starts_with(b"decoded:"))
-}
-
-/// Returns `content` with every secret of `findings` masked, for text that is
-/// logged or stored after a scan.
-///
-/// `content` is the text that was scanned, and `first_line` the line number
-/// of its first line, as [`Fragment::start_line`] gave it (1 by default).
-/// For each finding and each of its [`Finding::required_findings`], the
-/// exact secret range is masked. A finding without an exact secret range,
-/// such as one in decoded text, has its whole lines masked, from its start
-/// line through its end line, because its secret is not in `content` as
-/// written. Overlapping and touching ranges are merged, and each merged
-/// range is replaced as `redaction_percent` replaces a secret: at 100 or
-/// more with `REDACTED`, below 100 with its first bytes and `...`. Ranges
-/// outside `content` are ignored. The match of a finding can hold more of
-/// a credential than its secret; this masks the secret, as `--redact` does.
-#[must_use]
-pub fn redact_text(
-    content: &[u8],
-    first_line: usize,
-    findings: &[Finding],
-    percent: usize,
-) -> Vec<u8> {
-    let newlines = memchr::memchr_iter(b'\n', content).collect::<Vec<_>>();
-    // The byte range of lines `start` through `end`, without the last line
-    // break.
-    let lines = |start: usize, end: usize| -> Option<(usize, usize)> {
-        let first = start.checked_sub(first_line)?;
-        let last = end.max(start).checked_sub(first_line)?;
-        let from = match first {
-            0 => 0,
-            index => *newlines.get(index - 1)? + 1,
-        };
-        let to = newlines.get(last).copied().unwrap_or(content.len());
-        (from < to).then_some((from, to))
-    };
-    let mut ranges = Vec::new();
-    let mut add = |secret: FindingRange, location: Location| match secret.exact() {
-        Some(range) => ranges.push((
-            range.start().min(content.len()),
-            range.end().min(content.len()),
-        )),
-        None => {
-            if let Some(range) = lines(location.start_line(), location.end_line()) {
-                ranges.push(range);
-            }
-        }
-    };
-    for finding in findings {
-        add(finding.secret_range(), finding.location());
-        for required in finding.required_findings() {
-            add(required.secret_range(), required.location());
-        }
-    }
-    ranges.retain(|(start, end)| start < end);
-    ranges.sort_unstable();
-    let mut merged: Vec<(usize, usize)> = Vec::new();
-    for (start, end) in ranges {
-        match merged.last_mut() {
-            Some(last) if start <= last.1 => last.1 = last.1.max(end),
-            _ => merged.push((start, end)),
-        }
-    }
-    let mut output = Vec::with_capacity(content.len());
-    let mut offset = 0;
-    for (start, end) in merged {
-        output.extend_from_slice(&content[offset..start]);
-        output.extend_from_slice(&redacted_secret(&content[start..end], percent));
-        offset = end;
-    }
-    output.extend_from_slice(&content[offset..]);
-    output
 }
 
 /// The replacement of `secret` at `percent`: `REDACTED` at 100 and above,

@@ -143,7 +143,12 @@ for (const testCase of cases) {
     });
     const input = segments(testCase.scan.input);
     for (const { percent, text } of testCase.expect.redacted ?? []) {
-      assert.deepEqual(Buffer.from(rustleaks.redactText(input, findings, percent)), segments(text), `redacted at ${percent}`);
+      if (text === null) {
+        assert.throws(() => rustleaks.redactText(input, findings, percent), RangeError, `percent ${percent} is rejected`);
+        continue;
+      }
+      // The message leaves the texts out, since they can hold secrets.
+      assert.ok(Buffer.from(rustleaks.redactText(input, findings, percent)).equals(segments(text)), `redacted at ${percent}`);
     }
   });
 }

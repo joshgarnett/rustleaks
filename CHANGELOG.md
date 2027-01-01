@@ -39,18 +39,31 @@
   follows its encoded text: its end line and column are those of the
   encoded text. (#286)
 - With `--redact`, or a redaction percent above 0 in the library and the Go,
-  Python and Node.js packages, the `Line` of a finding now hides every
-  secret that the scan reports on that line, not only its own. Before, a
-  template report that prints `{{.Line}}` showed the other secrets of a line
-  in full. The findings on one line share one masked copy of it, so memory
-  no longer grows with the number of findings times the line length.
-  (#282, #283)
+  Python and Node.js packages, the `Line` of a finding now masks every
+  secret that the scan reports on that line. It masks each secret where it
+  is, not only the finding's own secret by its value. This includes the secrets of findings that span several
+  lines and of required findings. Before, a template report that prints
+  `{{.Line}}` showed the other secrets of a line in full. Secrets that
+  overlap or touch are masked as one; below 100 percent the mask keeps at
+  most the start of the first secret, up to the next secret and to a whole
+  UTF-8 character. The `Line` of a finding in decoded text now keeps the
+  rest of the line, and the encoded text of a decoded secret is replaced
+  with `REDACTED` at any percent, also in the `Line` of other findings on
+  that line. Before, a decoded finding's `Line` was its masked secret, and
+  another finding's `Line` showed the encoded text. The findings on one
+  line share one masked copy of it, so memory no longer grows with the
+  number of findings times the line length. (#282, #283)
 - A redaction helper masks the secrets of findings in the scanned text,
   for text that you log or store: `rustleaks_core::model::redact_text` in
   the library, `RedactText` in Go, `redact_text` in Python and `redactText`
-  in Node.js. It masks each exact secret range, and the whole lines of a
-  finding without one, such as a finding in decoded text, with the same
-  replacement as the redaction percent.
+  in Node.js. It masks each secret where it is, with the rules of the
+  redacted `Line`: an exact secret range, or for a finding without one,
+  such as a finding in decoded text, the span of its location. The percent
+  must be from 1 to 100: `redact_text` in Rust returns
+  `RedactError::InvalidPercent`, `RedactText` returns an error that wraps
+  `ErrInvalidOption`, Python raises `ValueError` and Node.js throws
+  `RangeError`. Python and Node.js default to 100, which hides every
+  secret.
 
 ### Default rule changes
 

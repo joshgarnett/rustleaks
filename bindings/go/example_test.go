@@ -314,8 +314,13 @@ func ExampleRedactText() {
 		log.Fatal(err)
 	}
 	// Mask each secret in a copy of the input before you log or store it.
-	fmt.Print(string(rustleaks.RedactText(input, result.Findings, 100)))
-	fmt.Print(string(rustleaks.RedactText(input, result.Findings, 50)))
+	for _, percent := range []int{100, 50} {
+		masked, err := rustleaks.RedactText(input, result.Findings, percent)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Print(string(masked))
+	}
 	// Output:
 	// string AWSToken = "REDACTED";
 	// string AWSToken = "AKIALALEME...";

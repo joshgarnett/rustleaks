@@ -15,9 +15,10 @@ import (
 var ErrClosed = errors.New("rustleaks: engine is closed")
 
 // ErrInvalidOption is what the error for a bad option value wraps, such as
-// a negative decode depth or a path over 32,768 bytes. [New] and the scans
-// return it before the library runs. Test for it with [errors.Is]. The
-// message names the option and the value.
+// a negative decode depth, a path over 32,768 bytes or a [RedactText]
+// percent outside 1 to 100. [New], the scans and RedactText return it
+// before the library runs. Test for it with [errors.Is]. The message names
+// the option and the value.
 var ErrInvalidOption = errors.New("rustleaks: invalid option")
 
 // optionError is the error for a bad option value. It wraps

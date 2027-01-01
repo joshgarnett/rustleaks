@@ -112,10 +112,16 @@ class CorpusTest(unittest.TestCase):
                 self.check_finding(actual, wanted, path)
         text = segments(case["scan"]["input"])
         for redacted in expect.get("redacted", []):
-            with self.subTest(percent=redacted["percent"]):
-                self.assertEqual(
-                    rustleaks.redact_text(text, findings, redacted["percent"]),
-                    segments(redacted["text"]),
+            percent = redacted["percent"]
+            with self.subTest(percent=percent):
+                if redacted["text"] is None:
+                    with self.assertRaises(ValueError):
+                        rustleaks.redact_text(text, findings, percent)
+                    continue
+                # The message leaves the texts out, since they can hold secrets.
+                self.assertTrue(
+                    rustleaks.redact_text(text, findings, percent) == segments(redacted["text"]),
+                    "differs from the case",
                 )
 
     def check_finding(

@@ -305,6 +305,9 @@ pub rustleaks_core::model::ModelError::InvalidLineRange::start: usize
 pub rustleaks_core::model::ModelError::MissingField
 pub rustleaks_core::model::ModelError::MissingField::field: &'static str
 pub rustleaks_core::model::ModelError::MissingField::model: &'static str
+#[non_exhaustive] pub enum rustleaks_core::model::RedactError
+pub rustleaks_core::model::RedactError::InvalidPercent
+pub rustleaks_core::model::RedactError::InvalidPercent::percent: usize
 pub struct rustleaks_core::model::ByteRange
 impl rustleaks_core::model::ByteRange
 pub const fn rustleaks_core::model::ByteRange::as_range(self) -> core::ops::range::Range<usize>
@@ -530,7 +533,7 @@ pub const fn rustleaks_core::model::ScanOptionsBuilder::keep_lines(self, bool) -
 pub const fn rustleaks_core::model::ScanOptionsBuilder::max_decode_depth(self, usize) -> Self
 pub const fn rustleaks_core::model::ScanOptionsBuilder::max_target_bytes(self, core::option::Option<usize>) -> Self
 pub const fn rustleaks_core::model::ScanOptionsBuilder::redaction_percent(self, usize) -> Self
-pub fn rustleaks_core::model::redact_text(&[u8], usize, &[rustleaks_core::model::Finding], usize) -> alloc::vec::Vec<u8>
+pub fn rustleaks_core::model::redact_text(&[u8], usize, &[rustleaks_core::model::Finding], usize) -> core::result::Result<alloc::vec::Vec<u8>, rustleaks_core::model::RedactError>
 pub mod rustleaks_core::session
 pub enum rustleaks_core::session::AddOutcome
 pub rustleaks_core::session::AddOutcome::Accepted

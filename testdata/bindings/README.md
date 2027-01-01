@@ -42,10 +42,14 @@ has:
   - `redacted` (optional): a list of `{"percent": N, "text": [...]}`
     entries. For each, the runner masks the findings in the input with the
     redaction helper at `percent` and compares the result with `text`, a
-    list of segments. Only a case without an error has it. The Rust runner
-    uses `rustleaks_core::model::redact_text` over the findings that the C
-    ABI returns; the Go, Python and Node runners use `RedactText`,
-    `redact_text` and `redactText`.
+    list of segments. `text` is `null` when the helper must reject the
+    percent. Only a case without an error has it. The Rust runner uses
+    `rustleaks_core::model::redact_text` over the findings that the C ABI
+    returns; the Go, Python and Node runners use `RedactText`,
+    `redact_text` and `redactText`. The expected texts follow
+    [Redacting or rewriting scanned
+    text](../../docs/user/library.md#redacting-or-rewriting-scanned-text),
+    so all four helpers give the same result.
 
 A finding has `rule_id`; `secret`, `match` and `line` as lists of segments;
 and `start_line`, `end_line`, `start_column` and `end_column`. `line` is

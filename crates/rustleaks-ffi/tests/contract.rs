@@ -174,11 +174,16 @@ fn check_redacted(name: &str, input: &[u8], actual: &[Finding], expected: Option
         .collect::<Vec<_>>();
     for entry in expected.as_array().expect("a redaction list") {
         let percent = to_usize(entry["percent"].as_u64().expect("a percent"));
-        assert_eq!(
-            rustleaks_core::model::redact_text(input, 1, &findings, percent),
-            segments(&entry["text"]),
-            "{name} redacted at {percent}"
-        );
+        let actual = rustleaks_core::model::redact_text(input, 1, &findings, percent);
+        if entry["text"].is_null() {
+            assert!(actual.is_err(), "{name} accepts percent {percent}");
+        } else {
+            // The message leaves the texts out, since they can hold secrets.
+            assert!(
+                actual.ok() == Some(segments(&entry["text"])),
+                "{name} redacted at {percent} differs"
+            );
+        }
     }
 }
 
