@@ -4,7 +4,7 @@ This guide is for people who want to know which rules a Rustleaks scan uses.
 
 ## What a scan uses
 
-Rustleaks has 548 built-in rules. The default configuration loads all of
+Rustleaks has 550 built-in rules. The default configuration loads all of
 them; a custom configuration or `--enable-rule` can change the selection.
 See [Configuration](configuration.md). The count includes helper rules
 that other rules depend on. Helpers do not report findings by themselves.
@@ -19,7 +19,7 @@ The built-in rules are:
 | Rules | What they find |
 | --- | --- |
 | Gitleaks-based rules | API keys, tokens and private keys for many services, and generic secrets such as `api_key = "..."` |
-| Rustleaks extra rules | Azure Service Bus and Event Hubs keys, Azure App Configuration secrets, MongoDB URI passwords, and the credentials of each curl command |
+| Rustleaks extra rules | Azure Service Bus and Event Hubs keys, Azure App Configuration secrets, MongoDB URI passwords, the credentials of each curl command, and generic secrets in one-line XML elements and XML key and value attributes |
 | Rustleaks provider rules | API keys and tokens for many more service providers, such as Groq, NVIDIA, Figma, Slack session tokens, Mapbox and Vercel |
 | Rustleaks connection rules | Passwords in database connection strings, JDBC and ODBC URLs, libpq keyword strings, service URIs and Git URLs with credentials |
 
@@ -135,12 +135,34 @@ gets a finding at its own place:
   spaces, commas or line breaks, and a secret after `;`.
 - `sidekiq-sensitive-url` reports a URL that is followed by a line break, a
   quote or a space.
-- `generic-api-key` does not read past an empty quoted value. After
-  `TOKEN=""` and a line break, it reports the assignment on the next line,
-  such as `API_KEY=...`, by itself. In Gitleaks it reports the whole next
-  line as the value of `TOKEN`, so `API_KEY=false` is a secret. A value on
-  the line after a name, such as `api_key:` and then the value, is still
-  reported.
+- `generic-api-key` and the other rules that find a value after a keyword
+  and an assignment operator, such as `fastly-api-token`, do not take the
+  next line's assignment as the value. After the operator, a line break may
+  follow at most one quote, so after an empty quoted value such as
+  `TOKEN=""` or `TOKEN=''` the next line is not read. After an operator at
+  the end of a line, such as `TOKEN=`, `token:`, `token =>` or the `>` of a
+  placeholder such as `<YOUR_TOKEN_HERE>`, the next line is read only as a
+  value by itself. `generic-api-key` does not read an `=` inside a value on
+  the next line. The other rules whose value can hold `=` read one there
+  only on an indented line, as in an XML element over three lines.
+  So an assignment on the next line, such as `API_KEY=...`, is reported by
+  itself on its own line, with only its value as the secret. In Gitleaks
+  these rules report the whole next line as the value, so `APIKEY=false`
+  after `token:` is a secret. A value alone on the line after a name, such
+  as `api_key:` and then the value, is still reported, also with `=`
+  padding. A value alone on the line after an empty quoted value, such as a
+  UUID after `HEROKU_API_KEY=""`, is not reported.
+- The same rules read a value after a string type annotation or a
+  subscript, as in `const API_KEY: &str = "..."`,
+  `const apiKey: string = "..."`, `val apiKey: String = "..."`,
+  `api_key: Optional[str] = "..."`, `config["api_secret"] = "..."` and
+  `ENV["API_TOKEN"] ||= "..."`. The annotation is `str`, `string`, `String`
+  or `Str`, `&str` or `&'static str`, optionally followed by `?` or by
+  `| None`, `| null` or `| undefined`, or inside `Optional[...]`,
+  `Final[...]` or `ClassVar[...]`, or `Final` alone. Other types, and a call after `=`, as
+  in `String::from("...")`, are not read. The `generic-api-key` allowlists
+  for hex digests, Git object IDs and UUIDs above also apply to these forms,
+  so `const TOKEN_MD5: &str = "<hex digest>"` is not reported.
 - `curl-auth-user` hides a credential as a placeholder only when its whole
   password is one. The placeholders are `changeit`, `changeme`, `pass`,
   `passwd`, `password`, `pwd`, `test`, `token`, runs of `x` or `*` joined by
@@ -161,6 +183,31 @@ command. So it does not report the `-u` value of another command, such as
 commands. The [rule file
 notes](../../crates/rustleaks-core/default/rustleaks-extra-v1.md) say what
 continues a command and what the rule leaves to `curl-auth-user`.
+
+Two Rustleaks rules report generic secrets in XML forms that
+`generic-api-key` does not read, because no assignment operator joins the
+name and the value, or because `<` follows the value:
+
+- `rustleaks.generic-xml-element` reports the text of an element on one
+  line, such as `<apiKey>...</apiKey>`, `<password>...</password>` or
+  `<string name="api_key">...</string>`, when the element name, or its
+  `name` or `key` attribute, holds a keyword of `generic-api-key`. A closing
+  tag must follow the value right away. With a space before the closing tag,
+  or with the value on its own line, `generic-api-key` reports it.
+- `rustleaks.generic-xml-attribute` reports the `value` attribute of an
+  element whose `key` or `name` attribute holds such a keyword, on the same
+  line and after it, as in `<add key="ApiKey" value="..." />` of a .NET
+  configuration file or `<property name="password" value="..."/>`.
+
+Both rules read the value shape of `generic-api-key` and need the same
+entropy. They do not report a value of only letters, or a value with
+`example`, `sample`, `placeholder`, `changeme`, `dummy`, `redacted`,
+`xxxxx` or `your_`. They skip the `<key>` element of a property list, and
+names that are not secret names, such as `keyId`, `apiVersion`,
+`KeyVaultName`, `clientId` and the form fields `authenticity_token` and
+`_token`. A finding
+of either rule is dropped when another rule reports the same secret, as for
+`generic-api-key`.
 
 Rustleaks has also changed where a token can end, for the rules that need a
 delimiter after the token:

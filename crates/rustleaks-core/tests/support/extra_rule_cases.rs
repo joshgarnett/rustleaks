@@ -78,6 +78,25 @@ pub fn positives() -> Vec<Positive> {
         first,
         8,
     ));
+    // One-line XML forms that `generic-api-key` does not read.
+    let value = ["Tq8v", "Lm2R", "k4pX", "w9Zb", "7Nc3"].concat();
+    for (rule, before, after) in [
+        ("rustleaks.generic-xml-element", "<apiKey>", "</apiKey>"),
+        (
+            "rustleaks.generic-xml-attribute",
+            "<add key=\"ApiKey\" value=\"",
+            "\" />",
+        ),
+    ] {
+        positives.push((
+            format!("{rule}/one-line"),
+            rule.to_owned(),
+            format!("{before}{value}{after}"),
+            "",
+            value.clone(),
+            before.len(),
+        ));
+    }
     for (index, (uri, password)) in MONGODB_URIS.into_iter().enumerate() {
         positives.push((
             format!("rustleaks.mongodb-password/{index}"),

@@ -62,6 +62,42 @@ regexes = [
     '''['"]?\$?{{[^}]+}}['"]?:['"]?\$?{{[^}]+}}['"]?''',
 ]
 
+# Rustleaks: generic secrets in XML markup, where `generic-api-key` has no
+# operator or end to read. See rustleaks-extra-v1.md.
+[[rules]]
+id = "rustleaks.generic-xml-element"
+description = "Generic secret in a one-line XML element named with a secret keyword"
+regex = '''(?i)<(?:(?:[\w-]+:)?[\w.-]*?(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)[\w.-]*(?:[ \t]+[\w.:-]+[ \t]*=[ \t]*(?:"[^"<>\r\n]*"|'[^'<>\r\n]*'))*|[\w.:-]+(?:[ \t]+[\w.:-]+[ \t]*=[ \t]*(?:"[^"<>\r\n]*"|'[^'<>\r\n]*'))*?[ \t]+(?:name|key)[ \t]*=[ \t]*(?:"[\w.:-]*?(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)[\w.:-]*"|'[\w.:-]*?(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)[\w.:-]*')(?:[ \t]+[\w.:-]+[ \t]*=[ \t]*(?:"[^"<>\r\n]*"|'[^'<>\r\n]*'))*)[ \t]*>[ \t]*([\w.=-]{10,150}|[a-z0-9][a-z0-9+/]{11,}={0,3})</[\w.:-]+>'''
+entropy = 3.5
+keywords = ["</"]
+[[rules.allowlists]]
+description = "Values of letters only"
+regexes = ['^[a-zA-Z_.-]+$']
+[[rules.allowlists]]
+description = "Element names that are not secret names, such as keyId or apiVersion, and the plist key element"
+regexTarget = "match"
+regexes = ['''(?i)^<(?:[\w-]+:)?key>''', '''(?i)^<[^>]*(?:access(?:ibility|or)|access[_.-]?(?:id|level|type|mode|control)|api[_.-]?(?:id|name|version|url|uri|endpoint|base)|author|(?:public|pub)[_.-]?key|key[_.-]?(?:alias|board|code|frame|id|length|name|pair|size|store|word|type|vault)|(?:secret|token|key|password)[_.-]?(?:name|length|size|type|file|path|url|uri|expir\w*|policy)|auth[_.-]?(?:type|mode|method|url|uri|endpoint|provider|scheme|server)|credentials?[_.-]?(?:id|type|name|provider)|(?:client|app|tenant|account|user)[_.-]?id\b|csrf|xsrf|authenticity[_.-]?token|request[_.-]?verification[_.-]?token|monkey|turkey|keying|keyboard|keyword)[^>]*>''']
+[[rules.allowlists]]
+description = "Placeholder values"
+stopwords = ["example", "sample", "placeholder", "changeme", "change_me", "change-me", "dummy", "redacted", "xxxxx", "your_", "your-", "yourapi", "yourkey", "yoursecret", "yourtoken", "yourpass"]
+
+[[rules]]
+id = "rustleaks.generic-xml-attribute"
+description = "Generic secret in the value attribute of an XML element whose key or name attribute holds a secret keyword"
+regex = '''(?i)<[\w.:-]+(?:[ \t]+[\w.:-]+[ \t]*=[ \t]*(?:"[^"<>\r\n]*"|'[^'<>\r\n]*'))*?[ \t]+(?:name|key)[ \t]*=[ \t]*(?:"[\w.:-]*?(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)[\w.:-]*"|'[\w.:-]*?(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)[\w.:-]*')(?:[ \t]+[\w.:-]+[ \t]*=[ \t]*(?:"[^"<>\r\n]*"|'[^'<>\r\n]*'))*?[ \t]+value=["']([\w.=-]{10,150}|[a-z0-9][a-z0-9+/]{11,}={0,3})["']'''
+entropy = 3.5
+keywords = ["value="]
+[[rules.allowlists]]
+description = "Values of letters only"
+regexes = ['^[a-zA-Z_.-]+$']
+[[rules.allowlists]]
+description = "Names that are not secret names, such as KeyVaultName or ApiVersion"
+regexTarget = "match"
+regexes = ['''(?i)^[^>]*?\b(?:key|name)[ \t]*=[ \t]*["']_token["']''', '''(?i)^[^>]*?\b(?:key|name)[ \t]*=[ \t]*["'][^"']*?(?:access(?:ibility|or)|access[_.-]?(?:id|level|type|mode|control)|api[_.-]?(?:id|name|version|url|uri|endpoint|base)|author|(?:public|pub)[_.-]?key|key[_.-]?(?:alias|board|code|frame|id|length|name|pair|size|store|word|type|vault)|(?:secret|token|key|password)[_.-]?(?:name|length|size|type|file|path|url|uri|expir\w*|policy)|auth[_.-]?(?:type|mode|method|url|uri|endpoint|provider|scheme|server)|credentials?[_.-]?(?:id|type|name|provider)|(?:client|app|tenant|account|user)[_.-]?id\b|csrf|xsrf|authenticity[_.-]?token|request[_.-]?verification[_.-]?token|monkey|turkey|keying|keyboard|keyword)''']
+[[rules.allowlists]]
+description = "Placeholder values"
+stopwords = ["example", "sample", "placeholder", "changeme", "change_me", "change-me", "dummy", "redacted", "xxxxx", "your_", "your-", "yourapi", "yourkey", "yoursecret", "yourtoken", "yourpass"]
+
 [[overlaps]]
 description = "The same credential; the Gitleaks-based rule keeps its ID"
 keep = "curl-auth-user"

@@ -4,9 +4,10 @@ This file is the reference for maintainers of the `rustleaks-extra-v1`
 rules. For the rules a scan uses, see [Built-in
 rules](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/built-in-rules.md).
 
-This rule file adds 4 namespaced rules for Azure Service Bus and Event Hubs
-keys, Azure App Configuration keys, MongoDB URI passwords and the credentials
-of each curl command. It has no hidden helper rules. Every scan uses these
+This rule file adds 6 namespaced rules. They find Azure Service Bus and
+Event Hubs keys, Azure App Configuration keys, MongoDB URI passwords, the
+credentials of each curl command, and generic secrets in one-line XML
+elements and XML key and value attributes. It has no hidden helper rules. Every scan uses these
 rules unless a configuration replaces the built-in rules. They run locally.
 They do not contact a provider or check whether a credential is active. They
 use the normal matching, allowlist, overlap filtering and decoding behavior.
@@ -38,6 +39,8 @@ rejected.
 | `azure-app-configuration-key` | Public cloud `https://` endpoint, a nonempty `Id` and a base64 `Secret`, in any of the 6 field orders | Secret value, including padding | Shannon entropy above 3.5 |
 | `mongodb-password` | Standard or SRV URI with a nonempty ASCII or percent-encoded user name and password. Standard URIs take a DNS or IPv4 host list; SRV URIs take one DNS host without a port | Password bytes as written, including percent escapes | None; an allowlist for template values |
 | `curl-auth-user-command` | `curl`, then within the same command `-u` or `--user` and a `user:password` value, as in the Gitleaks-based `curl-auth-user`, but the text before `-u` stays inside one curl command, as the curl notes say | The credential, with its quotes when it is quoted | Shannon entropy above 2; the 6 placeholder exclusions of `curl-auth-user` |
+| `generic-xml-element` | An XML element on one line whose name, or whose `name` or `key` attribute, holds a keyword of `generic-api-key`, with a value of the `generic-api-key` shape followed right away by a closing tag | The element text, without leading spaces or tabs | Shannon entropy above 3.5; the XML exclusions below |
+| `generic-xml-attribute` | An XML element on one line with a `key` or `name` attribute that holds a keyword of `generic-api-key`, then any other attributes, then a `value` attribute with a value of the `generic-api-key` shape | The `value` attribute, without its quotes | Shannon entropy above 3.5; the XML exclusions below |
 
 Azure notes:
 
@@ -123,6 +126,41 @@ curl notes:
   `xQ7m2`, is reported. The other three hide values in angle brackets,
   `$(...)` on both sides and `{{...}}` templates.
 
+XML notes:
+
+- `generic-api-key` reads a value only before a quote, whitespace, `;`, an
+  escaped line break or the end of the line, and only after an assignment
+  operator. So it misses `<apiKey>value</apiKey>`, where `<` follows the
+  value, and `<add key="ApiKey" value="value" />`, where no operator joins
+  the name and the value. These two rules cover those forms. They use the
+  keywords of `generic-api-key`: `access`, `auth`, `api` (case-sensitive
+  `api`, `Api` or `API`), `credential`, `creds`, `key`, `passwd`,
+  `password`, `secret` and `token`. They also use its value shape:
+  `[\w.=-]{10,150}`, or a Base64 value of at least 12 characters with up
+  to three `=`.
+- The element rule needs a closing tag right after the value. A value
+  followed by spaces and a closing tag, or on its own line between the
+  tags, is left to `generic-api-key`, so the two rules do not report the
+  same value. The closing tag is not checked against the opening tag,
+  because the regex dialect has no back-references.
+- The attribute rule reads one line. A `value` attribute on another line,
+  or before the `key` attribute, is not read.
+- The rules do not report a value of only letters, `_`, `.` and `-`. They
+  do not report a value that holds `example`, `sample`, `placeholder`,
+  `changeme`, `change_me`, `change-me`, `dummy`, `redacted`, `xxxxx`,
+  `your_`, `your-`, `yourapi`, `yourkey`, `yoursecret`, `yourtoken` or
+  `yourpass`. They skip the property list `<key>` element, whose text is a
+  key name. They skip names that are not secret names: identifiers such as
+  `keyId`, `clientId`, `apiVersion`, `apiUrl`, `KeyVaultName`, `secretName`
+  and `authType`, and the CSRF form fields `authenticity_token`, `_token`,
+  `csrf...` and `__RequestVerificationToken`.
+- The rule keywords are `</` and `value=`, which every match holds, so the
+  rules run only on text with a closing tag or a `value=` attribute. The
+  name keywords above are required parts of the regex.
+- The IDs hold `generic`, so a finding is dropped when another rule reports
+  the same secret at the same bytes, as a provider token in an XML element
+  is.
+
 MongoDB notes:
 
 - Passwords are chosen by users, so the rule has no entropy floor.
@@ -155,11 +193,13 @@ MongoDB notes:
 
 ## Provenance and license
 
-The Azure and MongoDB rules and fixtures were written for Rustleaks from the
-primary format references below. No third-party pattern, code or fixture was
-copied for them. `curl-auth-user-command` adapts the pattern and allowlists
-of the `curl-auth-user` rule in `gitleaks.toml`, which started from the
-Gitleaks default configuration (MIT, see
+The Azure, MongoDB and XML rules and fixtures were written for Rustleaks.
+The Azure and MongoDB rules follow the primary format references below. No
+third-party pattern, code or fixture was copied for them.
+`curl-auth-user-command` adapts the pattern and allowlists of the
+`curl-auth-user` rule in `gitleaks.toml`, and the XML rules use the keywords
+and value shape of its `generic-api-key` rule. `gitleaks.toml` started from
+the Gitleaks default configuration (MIT, see
 [NOTICE](https://github.com/joshgarnett/rustleaks/blob/main/NOTICE)). The
 rules are covered by the repository's MIT license.
 

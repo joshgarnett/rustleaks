@@ -917,13 +917,14 @@ fn lines_that_are_not_two_padded_base64_values_are_still_reported() {
     // one padded value of this length before one `=` that ends in this
     // character. Each case breaks one other condition.
     for (case, length, last, second, template) in [
-        // The rule reports the whole assignment as the secret.
+        // The next line's own assignment is reported, with its value as
+        // the secret.
         (
             "an assignment follows",
             43,
             'Q',
             Second::Assignment,
-            two_lines,
+            "<first>\nSECRET_KEY=<value>\n",
         ),
         (
             "an unpadded value follows",
@@ -986,7 +987,7 @@ fn lines_that_are_not_two_padded_base64_values_are_still_reported() {
                 Second::Padded => padded_value(&mut values, BASE64, 43, "="),
                 Second::NotEncoderOutput => format!("{}B=", values.base62(42)),
                 Second::Unpadded => padded_value(&mut values, BASE64, 43, ""),
-                Second::Assignment => format!("SECRET_KEY={}", values.base62(24)),
+                Second::Assignment => values.base62(24),
             },
             template,
         );

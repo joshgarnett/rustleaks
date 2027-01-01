@@ -1007,3 +1007,264 @@ fn generic_api_key_still_reads_a_value_on_the_next_line() {
         assert_generic(&input, &value, before.len());
     }
 }
+
+/// Each finding of `rule` in `input`: the secret, where it starts, and the
+/// first and last line of the match, counted from 0.
+fn lines(rule: &str, input: &str) -> Vec<(String, usize, usize, usize)> {
+    scan(&single_rule(rule), input.as_bytes(), 0)
+        .iter()
+        .map(|finding| {
+            let secret = finding.secret_range().exact().unwrap();
+            assert_eq!(
+                finding.secret().as_bytes(),
+                &input.as_bytes()[secret.as_range()]
+            );
+            (
+                String::from_utf8(finding.secret().as_bytes().to_vec()).unwrap(),
+                secret.start(),
+                finding.location().start_line(),
+                finding.location().end_line(),
+            )
+        })
+        .collect()
+}
+
+// After an operator at the end of a line, a value on the next line may hold
+// `=` only as trailing padding. So the next line's own assignment is not
+// read as the value (#287). The inputs are the reproduction of the issue.
+#[test]
+fn generic_api_key_does_not_read_an_assignment_after_an_operator_at_a_line_end() {
+    for input in [
+        "token = <YOUR_TOKEN_HERE>\nAPIKEY=false\n",
+        "token = <YOUR_TOKEN_HERE>\r\nAPIKEY=false\r\n",
+        "token = <YOUR_TOKEN_HERE>\n  APIKEY=false\n",
+        "token = <YOUR_TOKEN_HERE>\nAPI_KEY=false\n",
+        "export GITHUB_TOKEN=<YOUR_TOKEN_HERE>\nAPIKEY=false\n",
+        "api_key: <YOUR_API_KEY>\nAPIKEY=false\n",
+        "TOKEN=\nAPIKEY=false\n",
+        "token:\nAPIKEY=false\n",
+        "token =>\nAPIKEY=false\n",
+        "token,\nAPIKEY=false\n",
+        "<token>\nAPIKEY=false\n",
+        "TOKEN=\"\"\nAPIKEY=false\n",
+        "token = <YOUR_TOKEN_HERE>\nTOKEN=false\n",
+        // An empty assignment on the next line is not a value either.
+        "TOKEN=\nDEPLOY_REGION_NAME_2=\n",
+    ] {
+        assert_eq!(lines("generic-api-key", input), [], "{input:?}");
+    }
+    // The next line's assignment is reported on its own line, with only its
+    // value as the secret, after an unquoted or a quoted empty value.
+    let value = body("Tq8vLm2Rk4pXw9", 21);
+    for first in [
+        "SERVICE_TOKEN=",
+        "SERVICE_TOKEN=\"\"",
+        "token:",
+        "token = <YOUR_TOKEN_HERE>",
+    ] {
+        for newline in ["\n", "\r\n"] {
+            let input = format!("{first}{newline}API_KEY={value}{newline}");
+            let start = input.len() - newline.len() - value.len();
+            assert_eq!(
+                lines("generic-api-key", &input),
+                [(value.clone(), start, 1, 1)],
+                "{input:?}"
+            );
+        }
+    }
+}
+
+// A value alone on the next line is still read, also a padded Base64 value
+// and the value of an XML element over three lines.
+#[test]
+fn generic_api_key_still_reads_a_padded_value_alone_on_the_next_line() {
+    let padded = format!("{}==", body("QWxh9ZGRp7bjpv", 26));
+    let value = body("Q7vx9Lm2Rk4pW3nZ", 24);
+    for (before, secret, after) in [
+        ("api_key:\n  ", &padded, "\n"),
+        ("token =\n\"", &padded, "\"\n"),
+        ("<apiKey>\n  ", &value, "\n</apiKey>\n"),
+        ("secret:\r\n  ", &value, "\r\n"),
+    ] {
+        let input = format!("{before}{secret}{after}");
+        assert_eq!(
+            lines("generic-api-key", &input),
+            [(secret.clone(), before.len(), 0, 1)],
+            "{input:?}"
+        );
+    }
+}
+
+// The Gitleaks-based keyword rules use the separator of `generic-api-key`:
+// a line break after the operator may follow at most one quote, so an empty
+// quoted value does not take the next line. After a line break, a value
+// class that holds `=` takes it only as trailing padding, so an unquoted
+// empty value or a name and `:` at a line end does not take the next line's
+// assignment (#288).
+#[test]
+fn keyword_rules_do_not_read_the_next_line_after_an_empty_value() {
+    // (rule, name, token). `fastly-api-token` reads 32 of `[a-z0-9=_-]`;
+    // `adafruit-api-key` reads 32 of `[a-z0-9_-]`, without `=`.
+    let token = body("q7m2z9v4l1c8r5s0n6b3x", 32);
+    for (rule, name) in [
+        ("fastly-api-token", "FASTLY_API_TOKEN"),
+        ("adafruit-api-key", "ADAFRUIT_KEY"),
+    ] {
+        let lower = name.to_ascii_lowercase();
+        // The next line is an assignment, or a bare value, cut to the length
+        // that the rule reads.
+        let assignment = "DEPLOY_REGION=eu-central-qwertzu";
+        let bare = "eu-central-qwertzuiop-asdfghjkl";
+        assert_eq!(assignment.len(), 32);
+        assert_eq!(bare.len(), 31);
+        let bare = format!("{bare}x");
+        for first in [
+            format!("{name}=\"\""),
+            format!("{name}=''"),
+            format!("{name}="),
+            format!("{lower}:"),
+        ] {
+            for next in [assignment, &bare] {
+                let input = format!("{first}\n{next}\n");
+                // A bare value is still read after `NAME=` or `name:`,
+                // which can start a value on the next line.
+                let expected = if next == bare && !first.ends_with(['"', '\'']) {
+                    vec![(bare.clone(), first.len() + 1, 0, 1)]
+                } else {
+                    vec![]
+                };
+                assert_eq!(lines(rule, &input), expected, "{rule}: {input:?}");
+            }
+            // A token in the next line's assignment has a finding on its own
+            // line, with only the token as the secret.
+            let input = format!("{first}\n{name}={token}\n");
+            let start = input.len() - 1 - token.len();
+            assert_eq!(
+                lines(rule, &input),
+                [(token.clone(), start, 1, 1)],
+                "{rule}: {input:?}"
+            );
+        }
+        // A token alone on the next line, and after one quote.
+        for (before, after) in [
+            (format!("{lower}:\n  "), "\n"),
+            (format!("{lower} =\n    "), "\n"),
+            (format!("{lower} =\n  \""), "\"\n"),
+            (format!("{name}=\"\n"), "\"\n"),
+        ] {
+            let input = format!("{before}{token}{after}");
+            assert_eq!(
+                lines(rule, &input),
+                [(token.clone(), before.len(), 0, 1)],
+                "{rule}: {input:?}"
+            );
+        }
+        // Tokens on the same line keep their findings.
+        for before in [
+            format!("{name}="),
+            format!("{name} = \""),
+            format!("{lower}: '"),
+            format!("\"{lower}\": \""),
+        ] {
+            let input = format!("{before}{token}\"\n");
+            assert_eq!(
+                lines(rule, &input),
+                [(token.clone(), before.len(), 0, 0)],
+                "{rule}: {input:?}"
+            );
+        }
+    }
+    // A padded token on the next line is still read by a rule whose value
+    // class holds `=`.
+    let padded = format!("{}==", body("q7m2z9v4l1c8r5s0n6b3x", 30));
+    let input = format!("fastly_api_token:\n  {padded}\n");
+    assert_eq!(
+        lines("fastly-api-token", &input),
+        [(padded.clone(), 20, 0, 1)]
+    );
+    // Such a rule reads an `=` inside the value on the same line and on an
+    // indented next line, as in an XML element over three lines, but not
+    // on a next line without indentation, where an assignment starts.
+    let inner = format!("{}={}", body("q7m2z9v4l1c8r5", 15), body("s0n6b3xk4h", 16));
+    for (before, after, expected) in [
+        ("fastly_api_token: ", "\n", Some((0, 0))),
+        ("<fastlyToken>\n    ", "\n</fastlyToken>\n", Some((0, 1))),
+        ("fastly_api_token:\r\n\t", "\r\n", Some((0, 1))),
+        ("fastly_api_token:\n", "\n", None),
+        ("FASTLY_API_TOKEN=\n", "\n", None),
+    ] {
+        let input = format!("{before}{inner}{after}");
+        let expected = expected
+            .map(|(start, end)| (inner.clone(), before.len(), start, end))
+            .into_iter()
+            .collect::<Vec<_>>();
+        assert_eq!(lines("fastly-api-token", &input), expected, "{input:?}");
+    }
+    // `generic-api-key` never reads an `=` inside a value on the next line.
+    let input = format!("<apiKey>\n    {inner}\n</apiKey>\n");
+    assert_eq!(lines("generic-api-key", &input), []);
+}
+
+// The keyword rules accept a string type annotation between the name and
+// `=`, and a closing `]` after the name, as in a subscript assignment.
+#[test]
+fn keyword_rules_read_typed_and_subscript_assignments() {
+    let value = body("Tq8vLm2Rk4pXw9Zb7Nc3", 20);
+    for before in [
+        "const apiKey: string = \"",
+        "export const API_TOKEN : string = '",
+        "const API_KEY: &str = \"",
+        "pub static API_TOKEN: &'static str = \"",
+        "val apiKey: String = \"",
+        "private val apiKey: String? = \"",
+        "let apiKey: String = \"",
+        "api_key: str = \"",
+        "api_key: Optional[str] = \"",
+        "api_key: typing.Final[str] = \"",
+        "API_KEY: Final = \"",
+        "api_key: str | None = \"",
+        "apiKey: string|undefined = \"",
+        "config[\"api_secret\"] = \"",
+        "os.environ[\"API_TOKEN\"] = \"",
+        "ENV['API_TOKEN'] ||= '",
+        "$config['api_key'] = '",
+        "config[:api_key] = \"",
+        "headers[\"X-Api-Key\"]=\"",
+    ] {
+        let input = format!("{before}{value}\";\n");
+        assert_eq!(
+            lines("generic-api-key", &input),
+            [(value.clone(), before.len(), 0, 0)],
+            "{input:?}"
+        );
+    }
+    // Near misses: a declaration without a value, a type that is not a
+    // string type, a call after the operator, and a hash-like name, which
+    // the digest allowlist hides as in a plain assignment.
+    let digest = body("0123456789abcdef", 32);
+    for input in [
+        "const apiKey: string;\n".to_owned(),
+        "api_key: str\n".to_owned(),
+        format!("token: Widget = {value}\n"),
+        format!("let api_token: String = String::from(\"{value}\");\n"),
+        format!("const TOKEN_MD5: &str = \"{digest}\";\n"),
+        format!("ENV[\"TOKEN_SHA256\"] ||= \"{digest}\"\n"),
+        format!("TOKEN_MD5 = \"{digest}\"\n"),
+    ] {
+        assert_eq!(lines("generic-api-key", &input), [], "{input:?}");
+    }
+    // A provider keyword rule reads the same forms.
+    let token = body("q7m2z9v4l1c8r5s0n6b3x", 32);
+    for before in [
+        "const FASTLY_API_TOKEN: &str = \"",
+        "fastlyApiToken: string = \"",
+        "ENV[\"FASTLY_API_TOKEN\"] ||= \"",
+    ] {
+        let input = format!("{before}{token}\"\n");
+        assert_eq!(
+            lines("fastly-api-token", &input),
+            [(token.clone(), before.len(), 0, 0)],
+            "{input:?}"
+        );
+    }
+}

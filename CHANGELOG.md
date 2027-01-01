@@ -52,6 +52,43 @@
 - `jwt-base64`: the match ends at the first line break, as the secret does,
   so a report that hides the secret shows no line of a wrapped token. The
   later lines of a wrapped token are not part of the finding. (#260)
+- `generic-api-key` and the 100 other keyword rules of `gitleaks.toml`,
+  the rules that read a value after a keyword and an assignment operator,
+  such as `fastly-api-token`, `discord-client-secret` and `heroku-api-key`:
+  they no longer take the next line's assignment as the value. After an
+  empty quoted value such as `TOKEN=""` they do not read the next line, as
+  `generic-api-key` already did. After an operator at the end of a line,
+  such as `TOKEN=`, `token:` or the `>` of `<YOUR_TOKEN_HERE>`, they read
+  the next line only as a value by itself. `generic-api-key` reads no `=`
+  inside it. The rules whose value can hold `=` read one there only on an
+  indented line. So `token:` followed by `APIKEY=false` gives no finding.
+  `TOKEN=` followed by `API_KEY=<value>` gives one finding on the second
+  line with only `<value>` as its secret. Before, the whole second line was
+  the secret of a finding that started on the first line. A value alone
+  on the next line after an empty quoted value, such as a UUID after
+  `HEROKU_API_KEY=""`, is no longer reported. (#287, #288)
+- The same 101 rules now also read a value after a string type annotation
+  or a subscript, such as `const API_KEY: &str = "<value>"`,
+  `const apiKey: string = "<value>"`, `val apiKey: String = "<value>"`,
+  `api_key: Optional[str] = "<value>"`, `config["api_secret"] = "<value>"`
+  and `ENV["API_TOKEN"] ||= "<value>"`. Expect new findings in Rust,
+  TypeScript, Kotlin, Swift, Python, PHP and Ruby code.
+- `generic-api-key` allowlists for hex digests under hash-like names, Git
+  object IDs under commit or revision names, and UUIDs under identifier
+  names: they also hide these values after a type annotation, a subscript
+  or `||=`, as in `const TOKEN_MD5: &str = "<digest>"`.
+- `sonar-api-token`: the keyword part no longer captures, and the rule has
+  no `secretGroup`; the secret is the first capture that takes part, as for
+  the other keyword rules. Its findings do not change.
+- New rules `rustleaks.generic-xml-element` and
+  `rustleaks.generic-xml-attribute` in `rustleaks-extra-v1`: they report a
+  generic secret in a one-line XML element, such as
+  `<apiKey><value></apiKey>` or `<string name="api_key"><value></string>`,
+  and in the `value` attribute after a `key` or `name` attribute, such as
+  `<add key="ApiKey" value="<value>" />` in .NET configuration files. The
+  name must hold a keyword of `generic-api-key`; values of only letters,
+  placeholders, the property list `<key>` element and names such as
+  `keyId`, `apiVersion` or `authenticity_token` are not reported. (#295)
 
 ## [0.4.0] - 2026-12-09
 
