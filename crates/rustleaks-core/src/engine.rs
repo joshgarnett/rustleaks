@@ -1556,6 +1556,21 @@ fn charge_counter(
     Ok(())
 }
 
+/// Drops the composite findings that the next fragment reports: those whose
+/// match and required matches all start in the bytes that it repeats. One
+/// that needs a match before them stays with this fragment.
+fn keep_composites_across_the_repeat(fragment: &Fragment, findings: &mut Vec<Finding>) {
+    if fragment.continued_bytes() == 0 {
+        return;
+    }
+    findings.retain(|finding| {
+        !in_continued_bytes(fragment, finding.match_range(), finding.location())
+            || finding.required_findings().iter().any(|required| {
+                !in_continued_bytes(fragment, required.match_range(), required.location())
+            })
+    });
+}
+
 /// Whether a match starts in the bytes that the next fragment repeats: by
 /// its exact range, or, for one without, such as in decoded text, by its
 /// start line when the repeated bytes start a line or cover the whole
@@ -1986,10 +2001,9 @@ impl Engine {
             );
         }
         context.work()?;
-        if rule.skip_report && !rule_pass.inherited_from_finding {
-            return Ok(Vec::new());
-        }
-        if rule_pass.allowlisted(fragment, rule, context)? {
+        if (rule.skip_report && !rule_pass.inherited_from_finding)
+            || rule_pass.allowlisted(fragment, rule, context)?
+        {
             return Ok(Vec::new());
         }
 
@@ -2034,12 +2048,8 @@ impl Engine {
         let mut capture_scratch = None;
         let spans = Self::content_match_spans(regex, rule_pass, context)?;
         for (index, span) in spans.iter().enumerate() {
-            // A match can end with the start of another: `auth", "token",
-            // "<value>"` first matches `auth` with `token` as its secret, and
-            // the search goes on after it. So after each match, search once
-            // more from its secret, for a match that ends before the next one,
-            // on the line where this one ends and within RESTART_WINDOW bytes
-            // after it.
+            // A match can end with the start of another, as in `auth", "token",
+            // "<value>"`, so search again from each secret (next_match_after).
             let next_start = spans.get(index + 1).map_or(usize::MAX, |next| next.start);
             let mut current = *span;
             let mut reported_end = 0;
@@ -2055,10 +2065,8 @@ impl Engine {
                     &mut line_allowlists,
                     &mut capture_scratch,
                     None,
-                    // A required rule's matches are kept: the primary match
-                    // that needs one may be in the part before the repeat. A
-                    // primary with required matches is decided after they are
-                    // attached.
+                    // Required matches stay; a composite primary is decided
+                    // once they are attached.
                     !rule_pass.inherited_from_finding && rule.required.is_empty(),
                     &mut secret,
                     context,
@@ -2090,17 +2098,7 @@ impl Engine {
 
         let mut findings =
             self.project_required_findings(fragment, options, rule, rule_pass, findings, context)?;
-        if fragment.continued_bytes() > 0 {
-            // The next part repeats the end of this one. It reports a finding
-            // whose match and required matches all start in the repeated
-            // bytes; one that needs a match before them stays with this part.
-            findings.retain(|finding| {
-                !in_continued_bytes(fragment, finding.match_range(), finding.location())
-                    || finding.required_findings().iter().any(|required| {
-                        !in_continued_bytes(fragment, required.match_range(), required.location())
-                    })
-            });
-        }
+        keep_composites_across_the_repeat(fragment, &mut findings);
         Ok(findings)
     }
 
