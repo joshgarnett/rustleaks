@@ -1556,6 +1556,21 @@ fn charge_counter(
     Ok(())
 }
 
+/// Drops the composite findings that the next fragment reports: those whose
+/// match and required matches all start in the bytes that it repeats. One
+/// that needs a match before them stays with this fragment.
+fn keep_composites_across_the_repeat(fragment: &Fragment, findings: &mut Vec<Finding>) {
+    if fragment.continued_bytes() == 0 {
+        return;
+    }
+    findings.retain(|finding| {
+        !in_continued_bytes(fragment, finding.match_range(), finding.location())
+            || finding.required_findings().iter().any(|required| {
+                !in_continued_bytes(fragment, required.match_range(), required.location())
+            })
+    });
+}
+
 /// Whether a match starts in the bytes that the next fragment repeats: by
 /// its exact range, or, for one without, such as in decoded text, by its
 /// start line when the repeated bytes start a line or cover the whole
@@ -1572,6 +1587,72 @@ fn in_continued_bytes(fragment: &Fragment, range: FindingRange, location: Locati
     let cut_line = fragment.start_line() + memchr::memchr_iter(b'\n', &content[..cut]).count();
     location.start_line() >= cut_line
 }
+
+/// The search after a match from the start of its secret: the first match
+/// that starts there and ends before `next_start`, on the line where
+/// `current` ends and within [`RESTART_WINDOW`] bytes after it. A rule with
+/// keywords needs one in that window.
+fn next_match_after(
+    regex: &GoRegex,
+    rule: &CompiledRule,
+    rule_pass: RulePass<'_>,
+    current: ByteSpan,
+    secret: ByteSpan,
+    next_start: usize,
+    context: &mut ScanContext<'_>,
+) -> Option<ByteSpan> {
+    let raw = rule_pass.current_raw;
+    // The new match ends on the line where this one ends, or with its line
+    // feed.
+    let line_end = raw
+        .get(current.end..)
+        .and_then(|rest| memchr::memchr(b'\n', rest))
+        .map_or(raw.len(), |offset| current.end + offset + 1);
+    let limit = next_start
+        .min(line_end)
+        .min(current.end.saturating_add(RESTART_WINDOW));
+    // Keywords gate the whole fragment, but a keyword rule's match almost
+    // always holds one, so a window without any is not searched. This bounds
+    // the cost; a rule whose matches hold no keyword gets no search after a
+    // match.
+    if rule.native_keywords.is_none()
+        && !rule.keywords.is_empty()
+        && !window_has_keyword(
+            raw.get(secret.start..limit.min(raw.len()))
+                .unwrap_or_default(),
+            &rule.keywords,
+        )
+    {
+        return None;
+    }
+    let normalized = rule_pass.normalized.get()?;
+    regex.find_in_normalized(
+        normalized,
+        secret.start,
+        limit,
+        context.regex_caches.as_deref_mut(),
+    )
+}
+
+/// Whether `window` holds one of the lowercase `keywords`, ignoring case.
+/// A keyword outside ASCII is compared with the window's Unicode lowercase
+/// form, as keywords are lowercased.
+fn window_has_keyword(window: &[u8], keywords: &[String]) -> bool {
+    let lower = if keywords.iter().all(|keyword| keyword.is_ascii()) {
+        window.to_ascii_lowercase()
+    } else {
+        String::from_utf8_lossy(window).to_lowercase().into_bytes()
+    };
+    keywords
+        .iter()
+        .any(|keyword| memchr::memmem::find(&lower, keyword.as_bytes()).is_some())
+}
+
+/// The most searches after one match that start from its secret; see
+/// [`Engine::detect_rule`].
+const MAX_RESTARTS: usize = 8;
+/// How far past a match the search from its secret may end.
+const RESTART_WINDOW: usize = 4096;
 
 impl Engine {
     /// Starts an engine builder from a validated configuration.
@@ -1927,10 +2008,9 @@ impl Engine {
             );
         }
         context.work()?;
-        if rule.skip_report && !rule_pass.inherited_from_finding {
-            return Ok(Vec::new());
-        }
-        if rule_pass.allowlisted(fragment, rule, context)? {
+        if (rule.skip_report && !rule_pass.inherited_from_finding)
+            || rule_pass.allowlisted(fragment, rule, context)?
+        {
             return Ok(Vec::new());
         }
 
@@ -1973,24 +2053,50 @@ impl Engine {
         let mut line_allowlists = LineAllowlistMemo::default();
         // One rule pass searches only this rule's expression.
         let mut capture_scratch = None;
-        for span in Self::content_match_spans(regex, rule_pass, context)? {
-            context.work()?;
-            if let Some(finding) = self.content_finding(
-                fragment,
-                options,
-                rule,
-                pass,
-                span,
-                &mut line_allowlists,
-                &mut capture_scratch,
-                None,
-                // A required rule's matches are kept: the primary match that
-                // needs one may be in the part before the repeat. A primary
-                // with required matches is decided after they are attached.
-                !rule_pass.inherited_from_finding && rule.required.is_empty(),
-                context,
-            )? {
-                findings.push(finding);
+        let spans = Self::content_match_spans(regex, rule_pass, context)?;
+        for (index, span) in spans.iter().enumerate() {
+            // A match can end with the start of another, as in `auth", "token",
+            // "<value>"`, so search again from each secret (next_match_after).
+            let next_start = spans.get(index + 1).map_or(usize::MAX, |next| next.start);
+            let mut current = *span;
+            let mut reported_end = 0;
+            for _ in 0..=MAX_RESTARTS {
+                context.work()?;
+                let mut secret = None;
+                if let Some(finding) = self.content_finding(
+                    fragment,
+                    options,
+                    rule,
+                    pass,
+                    current,
+                    &mut line_allowlists,
+                    &mut capture_scratch,
+                    None,
+                    // Required matches stay; a composite primary is decided
+                    // once they are attached.
+                    !rule_pass.inherited_from_finding && rule.required.is_empty(),
+                    &mut secret,
+                    context,
+                )? {
+                    // A later match never reports a value inside one that an
+                    // earlier match of the same place reported.
+                    if secret.is_none_or(|secret| secret.start >= reported_end) {
+                        reported_end = secret.map_or(reported_end, |secret| secret.end);
+                        findings.push(finding);
+                    }
+                }
+                let Some(secret) = secret
+                    .filter(|secret| current.start < secret.start && secret.start < current.end)
+                else {
+                    break;
+                };
+                let Some(next) =
+                    next_match_after(regex, rule, rule_pass, current, secret, next_start, context)
+                else {
+                    break;
+                };
+                context.collected_spans(1)?;
+                current = next;
             }
         }
         if rule_pass.inherited_from_finding || rule.required.is_empty() || findings.is_empty() {
@@ -1999,17 +2105,7 @@ impl Engine {
 
         let mut findings =
             self.project_required_findings(fragment, options, rule, rule_pass, findings, context)?;
-        if fragment.continued_bytes() > 0 {
-            // The next part repeats the end of this one. It reports a finding
-            // whose match and required matches all start in the repeated
-            // bytes; one that needs a match before them stays with this part.
-            findings.retain(|finding| {
-                !in_continued_bytes(fragment, finding.match_range(), finding.location())
-                    || finding.required_findings().iter().any(|required| {
-                        !in_continued_bytes(fragment, required.match_range(), required.location())
-                    })
-            });
-        }
+        keep_composites_across_the_repeat(fragment, &mut findings);
         Ok(findings)
     }
 
@@ -2388,6 +2484,7 @@ impl Engine {
                     span: Some(absolute_secret),
                 }),
                 !helper && !pass.inherited_from_finding && rule.native_required.is_none(),
+                &mut None,
                 context,
             )? {
                 // Count LF bytes at their actual input positions, including a
@@ -2547,8 +2644,10 @@ impl Engine {
         capture_scratch: &mut Option<CaptureScratch>,
         native_secret: Option<ExtractedSecret<'a>>,
         drop_tail: bool,
+        secret_span: &mut Option<ByteSpan>,
         context: &mut ScanContext<'_>,
     ) -> Result<Option<Finding>, ScanTermination> {
+        *secret_span = None;
         macro_rules! candidate {
             ($value:expr) => {
                 match $value {
@@ -2576,8 +2675,14 @@ impl Engine {
                 if overlapping.is_empty() {
                     return Ok(None);
                 }
-                let (start, end) =
-                    candidate!(adjust_match_index(overlapping, whole.start, whole.end));
+                // Line breaks at the end of the match are not part of it, as
+                // in raw text, so they do not extend the location past the
+                // encoded text.
+                let (start, end) = candidate!(adjust_match_index(
+                    overlapping,
+                    whole.start,
+                    direct_match_end
+                ));
                 (
                     start,
                     end,
@@ -2623,6 +2728,7 @@ impl Engine {
             return Ok(None);
         }
 
+        let native = native_secret.is_some();
         let secret_origin = if native_secret.is_some() {
             0
         } else {
@@ -2643,6 +2749,17 @@ impl Engine {
             };
             secret
         };
+        if !native
+            && let Some(span) = extracted_secret.span
+            && let (Some(start), Some(end)) = (
+                secret_origin.checked_add(span.start),
+                secret_origin.checked_add(span.end),
+            )
+        {
+            // Where the secret is in the pass, for the search after this
+            // match, whether or not the candidate becomes a finding.
+            *secret_span = Some(ByteSpan { start, end });
+        }
         let secret = extracted_secret.bytes;
         // Native predicates remain on the compiled rule through projections.
         // A scalar `entropy` of zero defers the calculation until finding
@@ -3311,12 +3428,17 @@ fn locations_overlap(left: Location, right: Location) -> bool {
 
 /// Pair selection for generic-rule suppression over one immutable finding list.
 ///
-/// A finding can suppress a generic finding only when it is non-generic, has
-/// the same start line, and has the byte-identical commit. Each bucket holds
-/// exactly the non-generic findings for one such key. [`Self::candidates`]
-/// narrows a bucket to the findings that can pass the range terms of
+/// A finding can suppress a generic finding only when it is non-generic and
+/// has the byte-identical commit. For a generic finding with an exact secret
+/// range, the suppressing finding's exact range must contain it, wherever
+/// each match starts: a match can start on a line before its secret, such as
+/// a name on one line and its value on the next. A generic finding without
+/// an exact range, such as one in decoded text, is compared only with the
+/// findings without one that start on its line. Each bucket holds exactly the
+/// non-generic findings for one such key. [`Self::candidates`] narrows a
+/// bucket to the findings that can pass the range terms of
 /// [`suppresses_generic_finding`], so a generic finding is not compared with
-/// findings at other places on its line.
+/// findings at other places.
 ///
 /// A lookup for a generic finding with an exact secret range costs one binary
 /// search, then one search of the bucket's tree for each candidate it
@@ -3332,7 +3454,10 @@ fn locations_overlap(left: Location, right: Location) -> bool {
 struct GenericSuppression<'a> {
     findings: &'a [Finding],
     generic: Vec<bool>,
-    specific_by_line_and_commit: BTreeMap<(usize, &'a [u8]), SpecificBucket>,
+    /// The non-generic findings with an exact secret range, by commit.
+    ranged_by_commit: BTreeMap<&'a [u8], SpecificBucket>,
+    /// The non-generic findings without one, by start line and commit.
+    unranged_by_line_and_commit: BTreeMap<(usize, &'a [u8]), Vec<usize>>,
 }
 
 impl<'a> GenericSuppression<'a> {
@@ -3360,34 +3485,41 @@ impl<'a> GenericSuppression<'a> {
             previous = Some((rule_id, flag));
             generic.push(flag);
         }
-        let mut specific_by_line_and_commit = BTreeMap::<_, SpecificBucket>::new();
+        let mut ranged_by_commit = BTreeMap::<_, SpecificBucket>::new();
+        let mut unranged_by_line_and_commit = BTreeMap::<_, Vec<usize>>::new();
         if generic.contains(&true) {
             for (index, finding) in findings.iter().enumerate() {
                 if cancelled() {
                     return None;
                 }
                 if !generic[index] {
-                    let bucket = specific_by_line_and_commit
-                        .entry((finding.location().start_line(), finding.commit().as_bytes()))
-                        .or_default();
+                    let commit = finding.commit().as_bytes();
                     match finding.secret_range().exact() {
-                        Some(range) => bucket.ranged.push(RangedSpecific {
-                            start: range.start(),
-                            end: range.end(),
-                            index,
-                        }),
-                        None => bucket.unranged.push(index),
+                        Some(range) => {
+                            ranged_by_commit.entry(commit).or_default().ranged.push(
+                                RangedSpecific {
+                                    start: range.start(),
+                                    end: range.end(),
+                                    index,
+                                },
+                            );
+                        }
+                        None => unranged_by_line_and_commit
+                            .entry((finding.location().start_line(), commit))
+                            .or_default()
+                            .push(index),
                     }
                 }
             }
-            for bucket in specific_by_line_and_commit.values_mut() {
+            for bucket in ranged_by_commit.values_mut() {
                 bucket.index_ranges();
             }
         }
         Some(Self {
             findings,
             generic,
-            specific_by_line_and_commit,
+            ranged_by_commit,
+            unranged_by_line_and_commit,
         })
     }
 
@@ -3396,24 +3528,28 @@ impl<'a> GenericSuppression<'a> {
     }
 
     /// Returns the list indexes of the findings to compare with the generic
-    /// finding at `index`: the non-generic findings with its start line and
-    /// commit that can pass the range terms of
-    /// [`suppresses_generic_finding`]. Every finding that suppresses it is
-    /// among them.
+    /// finding at `index`: the non-generic findings with its commit that can
+    /// pass the range terms of [`suppresses_generic_finding`]. Every finding
+    /// that suppresses it is among them.
     ///
     /// For a generic finding without an exact secret range, these are the
-    /// findings without one, in list order. For a generic finding with an
-    /// exact secret range, these are the findings whose exact secret range
-    /// contains its range, ordered by range start and then list index.
+    /// findings without one that start on its line, in list order. For a
+    /// generic finding with an exact secret range, these are the findings
+    /// whose exact secret range contains its range, ordered by range start
+    /// and then list index.
     fn candidates(&self, index: usize) -> Candidates<'_> {
         let finding = &self.findings[index];
-        let bucket = self
-            .specific_by_line_and_commit
-            .get(&(finding.location().start_line(), finding.commit().as_bytes()));
-        match (bucket, finding.secret_range().exact()) {
-            (None, _) => Candidates::Unranged([].iter()),
-            (Some(bucket), None) => Candidates::Unranged(bucket.unranged.iter()),
-            (Some(bucket), Some(range)) => Candidates::Containers(bucket.containers(range)),
+        let commit = finding.commit().as_bytes();
+        match finding.secret_range().exact() {
+            None => Candidates::Unranged(
+                self.unranged_by_line_and_commit
+                    .get(&(finding.location().start_line(), commit))
+                    .map_or([].iter(), |unranged| unranged.iter()),
+            ),
+            Some(range) => match self.ranged_by_commit.get(commit) {
+                None => Candidates::Unranged([].iter()),
+                Some(bucket) => Candidates::Containers(bucket.containers(range)),
+            },
         }
     }
 
@@ -3462,8 +3598,6 @@ struct RangedSpecific {
 /// The non-generic findings with one start line and commit.
 #[derive(Default)]
 struct SpecificBucket {
-    /// The findings without an exact secret range, in list order.
-    unranged: Vec<usize>,
     /// The findings with an exact secret range, sorted by range start and
     /// then list index.
     ranged: Vec<RangedSpecific>,

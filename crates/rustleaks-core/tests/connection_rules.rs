@@ -1070,13 +1070,16 @@ fn database_uri_multiple_occurrences_and_provider_overlap_keep_distinct_findings
             )
         );
     }
-    // Semicolons and all bytes in the second URI are also legal path bytes.
-    // Greedy path matching therefore retains one first-password occurrence.
+    // Semicolons and all bytes in the second URI are also legal path bytes,
+    // so the first match runs to the end. The search from its password then
+    // finds the second URI inside that match.
     let adjacent = "postgres://app:R7!q@db.invalid/;mysql://app:T8!w@db.invalid/";
     let findings = scan(isolated(), adjacent.as_bytes());
-    assert_eq!(findings.len(), 1);
+    assert_eq!(findings.len(), 2);
     assert_eq!(findings[0].secret().as_bytes(), b"R7!q");
     assert_eq!(findings[0].match_range(), range(0, adjacent.len()));
+    assert_eq!(findings[1].secret().as_bytes(), b"T8!w");
+    assert_eq!(findings[1].match_range(), range(32, adjacent.len()));
     // A finite GitHub PAT detector can independently match this exact password.
     let token = format!(
         "ghp_{}",
