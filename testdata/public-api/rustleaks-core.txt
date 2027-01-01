@@ -530,6 +530,7 @@ pub const fn rustleaks_core::model::ScanOptionsBuilder::keep_lines(self, bool) -
 pub const fn rustleaks_core::model::ScanOptionsBuilder::max_decode_depth(self, usize) -> Self
 pub const fn rustleaks_core::model::ScanOptionsBuilder::max_target_bytes(self, core::option::Option<usize>) -> Self
 pub const fn rustleaks_core::model::ScanOptionsBuilder::redaction_percent(self, usize) -> Self
+pub fn rustleaks_core::model::redact_text(&[u8], usize, &[rustleaks_core::model::Finding], usize) -> alloc::vec::Vec<u8>
 pub mod rustleaks_core::session
 pub enum rustleaks_core::session::AddOutcome
 pub rustleaks_core::session::AddOutcome::Accepted
