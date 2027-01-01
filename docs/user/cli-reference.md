@@ -246,6 +246,7 @@ The `git`, `dir` and `stdin` commands accept every flag in this section. The
 | --- | --- | --- | --- | --- |
 | `--config` | `-c` | Path | None | Read the configuration from this file. See [Configuration order](#configuration-order). |
 | `--enable-rule` | | Rule IDs | All rules | Use only these rules. Separate IDs with commas or repeat the flag. An unknown ID is an error. See [Configuration](configuration.md#choosing-rules-with---enable-rule). |
+| `--disable-rule` | | Rule IDs | None | Do not use these rules, after `--enable-rule`. Separate IDs with commas or repeat the flag. An unknown ID, or removing every rule, is an error. See [Configuration](configuration.md#leaving-out-rules-with---disable-rule). |
 
 ### Suppression
 

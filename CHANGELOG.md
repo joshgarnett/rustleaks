@@ -38,6 +38,14 @@
 - A finding in decoded text no longer ends after the line break that
   follows its encoded text: its end line and column are those of the
   encoded text. (#286)
+- `--disable-rule ID` leaves the named rules out of one scan, whatever the
+  configuration source, as `disabledRules` does in a file. It takes IDs as
+  `--enable-rule` does and applies after it. An unknown ID is an error.
+  (#264)
+- The npm release moves the `next` dist-tag to a stable version when it
+  gets `latest` and `next` names an older version, for `rustleaks` and
+  every `@rustleaks/binding-*` package, so `npm install rustleaks@next`
+  never installs a version older than `latest`. (#289)
 - With `--redact`, or a redaction percent above 0 in the library and the Go,
   Python and Node.js packages, the `Line` of a finding now masks every
   secret that the scan reports on that line. It masks each secret where it

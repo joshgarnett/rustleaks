@@ -42,7 +42,9 @@ class DistTagTest(unittest.TestCase):
         )
 
     def tag(self, version, latest=MISSING, next_tag=MISSING, extra=None):
-        """Returns the dist-tag for a document with these dist-tags."""
+        """Returns the dist-tag to publish with for a document with these
+        dist-tags, and the dist-tag to move after it, if any, on a second
+        line."""
         tags = dict(extra or {})
         if latest is not MISSING:
             tags["latest"] = latest
@@ -80,8 +82,22 @@ class DistTagTest(unittest.TestCase):
             with self.subTest(version=version, latest=latest):
                 self.assertEqual(self.tag(version, latest=latest), expected)
 
-    def test_a_stable_version_ignores_next(self):
+    def test_a_stable_version_moves_an_older_next(self):
+        # A newer or equal next stays, as on a rerun after next moved.
         self.assertEqual(self.tag("0.3.0", latest="0.2.0", next_tag="0.4.0-alpha.1"), "latest")
+        self.assertEqual(self.tag("0.3.0", latest="0.2.0", next_tag="0.3.0"), "latest")
+        self.assertEqual(self.tag("0.3.0", latest="0.2.0"), "latest")
+        # An older next moves with latest.
+        for next_tag in ["0.3.0-alpha.3", "0.3.0-rc.1", "0.2.0", "0.1.0-alpha.1"]:
+            with self.subTest(next_tag=next_tag):
+                self.assertEqual(
+                    self.tag("0.3.0", latest="0.2.0", next_tag=next_tag), "latest\nnext"
+                )
+        self.assertEqual(self.tag("0.3.0", latest="0.3.0", next_tag="0.3.0-rc.1"), "latest\nnext")
+        # A back-port moves neither.
+        self.assertEqual(self.tag("0.2.6", latest="0.3.0", next_tag="0.2.6-rc.1"), "latest-0.2")
+        line = self.refusal("0.3.0", {"name": "rustleaks", "dist-tags": {"latest": "0.2.0", "next": "v0.3.0-rc.1"}})
+        self.assertIn("not a semantic version", line)
 
     def test_latest_must_name_a_stable_version(self):
         for latest in ["0.4.0-rc.1", "v0.4.0", "0.4", "", 4, None]:

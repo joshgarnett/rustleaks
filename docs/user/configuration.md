@@ -340,6 +340,23 @@ An unknown rule ID stops the scan with an error. If a selected rule has
 `[[rules.required]]` entries, the required rules stay in the scan even when
 you do not select them, but they report no findings of their own.
 
+## Leaving out rules with --disable-rule
+
+`--disable-rule ID` removes the named rules from the configuration that the
+scan uses, whatever its source, for this scan only. It takes IDs as
+`--enable-rule` does:
+
+```sh
+rustleaks dir . --disable-rule generic-api-key
+```
+
+With `--enable-rule`, the scan uses the selected rules without the removed
+ones. An ID that is not in the configuration stops the scan with an error,
+and so does removing every rule. A removed rule that a remaining rule needs
+through `[[rules.required]]` stays in the scan and reports no findings of
+its own. To leave a rule out of every scan, use `disabledRules` under
+`[extend]` in a configuration file.
+
 ## Ignore files
 
 An ignore file lists findings that Rustleaks should not report. Rustleaks
