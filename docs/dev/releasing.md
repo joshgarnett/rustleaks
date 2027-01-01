@@ -58,7 +58,11 @@ needs its own approval.
 - Each of the nine npm packages has one trusted publisher: repository
   `joshgarnett/rustleaks`, workflow `publish-node.yml`, environment
   `release`, with `npm publish` allowed (`npm trust github
-  --allow-publish`). Each package requires 2FA and disallows tokens
+  --allow-publish`) and "Allow npm dist-tag" ticked in the package's
+  trusted publishing settings on npmjs.com, which `npm trust` cannot set.
+  Without it a stable release that moves `next` fails after the platform
+  packages are published and before `rustleaks` is; tick it and rerun the
+  job. Each package requires 2FA and disallows tokens
   (`npm access set mfa=publish`), which blocks npm tokens but not trusted
   publishing.
 

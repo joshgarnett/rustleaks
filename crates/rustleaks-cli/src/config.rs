@@ -221,17 +221,15 @@ fn run_rules(
             if !options.enable_rules.is_empty() {
                 enabled_rules(&options.enable_rules);
             }
-            // A rule that the user removes for this run must exist, as one that
-            // the user selects must.
-            if let Some(unknown) = options
-                .disable_rules
-                .iter()
-                .find(|id| !full.rules().contains_key(id.as_str()))
-            {
+            // A rule that the user removes for this run must be one that the
+            // run would report, as one that the user selects must. A helper
+            // rule that `[extend] disabledRules` turned off is not.
+            let listed = full.ordered_rule_ids();
+            if let Some(unknown) = options.disable_rules.iter().find(|id| !listed.contains(id)) {
                 return Err(format!("--disable-rule: rule {unknown} not found in rules"));
             }
             let remaining = if options.enable_rules.is_empty() {
-                full.rules().keys().map(String::as_str).collect::<Vec<_>>()
+                listed.iter().map(String::as_str).collect::<Vec<_>>()
             } else {
                 options.enable_rules.iter().map(String::as_str).collect()
             }
