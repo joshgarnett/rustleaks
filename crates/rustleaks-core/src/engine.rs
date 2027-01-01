@@ -3747,18 +3747,48 @@ impl Iterator for Candidates<'_> {
 }
 
 fn apply_finding_filter(findings: Vec<Finding>, include: Vec<bool>, redact: usize) -> Vec<Finding> {
-    findings
+    let kept = findings
         .into_iter()
         .zip(include)
-        .filter_map(|(finding, include)| {
-            if !include {
-                return None;
-            }
-            Some(if redact > 0 {
-                finding.redacted(redact)
-            } else {
-                finding
-            })
+        .filter_map(|(finding, include)| include.then_some(finding))
+        .collect::<Vec<_>>();
+    if redact == 0 {
+        return kept;
+    }
+    // The findings in the input as written that start on one line with the
+    // same line text get one redacted line that masks all of their secrets.
+    // A finding in decoded text keeps its own masked line.
+    let mut groups = BTreeMap::<(usize, &[u8]), Vec<usize>>::new();
+    for (index, finding) in kept.iter().enumerate() {
+        if !finding.is_decoded() && !finding.line().is_empty() {
+            groups
+                .entry((finding.location().start_line(), finding.line().as_bytes()))
+                .or_default()
+                .push(index);
+        }
+    }
+    let mut lines = vec![None; kept.len()];
+    for ((_, line), members) in groups {
+        let secrets = members
+            .iter()
+            .map(|index| kept[*index].secret().as_bytes())
+            .collect::<Vec<_>>();
+        let redacted = Finding::redacted_line(line, &secrets, redact);
+        // Share one copy of a long line, as the engine does before redaction.
+        let redacted = if redacted.len() >= 4096 {
+            ByteText::from_shared(Arc::new(redacted.as_bytes().to_vec()))
+        } else {
+            redacted
+        };
+        for index in members {
+            lines[index] = Some(redacted.clone_shared());
+        }
+    }
+    kept.into_iter()
+        .zip(lines)
+        .map(|(finding, line)| match line {
+            Some(line) => finding.redacted_with_line(redact, line),
+            None => finding.redacted(redact),
         })
         .collect()
 }

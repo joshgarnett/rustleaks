@@ -5,7 +5,7 @@ Usage: python safe_logging.py PATH
 Findings hold the secret in ``secret``, ``match`` and ``line``. This
 program logs only the rule and the place, and scans with
 ``redaction=100``, so that even those three fields hold ``REDACTED`` in
-place of the secret. It exits with 1 when it finds a secret, 0 when it
+place of every secret that the scan reports. It exits with 1 when it finds a secret, 0 when it
 finds none and 2 when it cannot scan.
 """
 

@@ -382,8 +382,11 @@ removes has the same range as the finding that is kept. So the exact ranges
 of the reported findings also cover the removed findings.
 
 Findings keep secret bytes in memory and are not cleared when dropped. Their
-`Debug` output leaves the contents out. `Finding::redacted(percent)` masks the
-main secret only. It does not change `required_findings()`; mask each of them
+`Debug` output leaves the contents out. A scan with `redaction_percent` above
+0 masks each finding's secret, the secret in its match, and in its line every
+secret that the scan reports on that line; the findings on one line share
+that masked line. `Finding::redacted(percent)`, called on one finding, masks
+its main secret only, also in its line. It does not change `required_findings()`; mask each of them
 with `RequiredFinding::redacted(percent)`, which follows the same rule, or
 take only its masked secret with `RequiredFinding::redacted_secret(percent)`.
 `Finding::without_detected_secrets()` removes every detected secret,

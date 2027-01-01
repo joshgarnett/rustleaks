@@ -1321,6 +1321,45 @@ impl Finding {
         self.required_findings = RequiredList::Shared(findings);
     }
 
+    /// Masks every secret in `secrets` in `line`, each as [`Self::redacted`]
+    /// masks its own secret, longer secrets first. The engine gives the
+    /// findings on one source line the one line that this returns, so that
+    /// none of them shows another one's secret and the line is kept once.
+    pub(crate) fn redacted_line(line: &[u8], secrets: &[&[u8]], percent: usize) -> ByteText {
+        let mut secrets = secrets
+            .iter()
+            .copied()
+            .filter(|secret| !secret.is_empty())
+            .collect::<Vec<_>>();
+        secrets.sort_by(|left, right| right.len().cmp(&left.len()).then(left.cmp(right)));
+        secrets.dedup();
+        let mut text: ByteText = line.into();
+        for secret in secrets {
+            text = replace_all_bytes(text.as_bytes(), secret, &redacted_secret(secret, percent));
+        }
+        text
+    }
+
+    /// [`Self::redacted`] with `line`, from [`Self::redacted_line`], in place
+    /// of the line that it builds.
+    #[must_use]
+    pub(crate) fn redacted_with_line(mut self, percent: usize, line: ByteText) -> Self {
+        let replacement = redacted_secret(self.secret.as_bytes(), percent);
+        self.line = line;
+        self.match_text = replace_all_bytes(
+            self.match_text.as_bytes(),
+            self.secret.as_bytes(),
+            &replacement,
+        );
+        self.secret = replacement.into();
+        self
+    }
+
+    /// Whether the engine found this finding in decoded text.
+    pub(crate) fn is_decoded(&self) -> bool {
+        has_decoded_tag(&self.tags)
+    }
+
     /// Returns a copy with its primary secret masked using Go's byte-oriented
     /// round-to-even redaction behavior.
     ///

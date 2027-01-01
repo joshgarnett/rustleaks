@@ -3502,3 +3502,60 @@ fn the_search_after_a_match_finds_a_keyword_in_any_case() {
         assert!(found, "no value found after the keyword {name}");
     }
 }
+
+#[test]
+fn redacted_findings_on_one_line_share_a_line_that_masks_every_secret() {
+    let detector = engine("[[rules]]\nid = 'token'\nregex = '''tok_[A-Za-z0-9]{12}'''\n");
+    let secrets = ["tok_Ab3De5Gh7Jk9", "tok_Zy9Xw7Vu5Ts3"];
+    let content = format!("first={} second={}\n", secrets[0], secrets[1]);
+    for percent in [100, 50] {
+        let findings = detector
+            .scan_fragment(
+                &Fragment::new(content.as_bytes()),
+                &ScanOptions::builder().redaction_percent(percent).build(),
+            )
+            .into_findings();
+        assert_eq!(findings.len(), 2);
+        for finding in &findings {
+            let line = finding.line().as_bytes();
+            for secret in secrets {
+                assert!(
+                    !contains_bytes(line, secret.as_bytes()),
+                    "{percent}: {}",
+                    String::from_utf8_lossy(line)
+                );
+            }
+        }
+        assert_eq!(findings[0].line().as_bytes(), findings[1].line().as_bytes());
+    }
+    let findings = detector
+        .scan_fragment(
+            &Fragment::new(content.as_bytes()),
+            &ScanOptions::builder().redaction_percent(100).build(),
+        )
+        .into_findings();
+    assert_eq!(
+        findings[0].line().as_bytes(),
+        b"first=REDACTED second=REDACTED"
+    );
+
+    // Many findings on one long line keep one redacted copy of it.
+    let long: String = (0..500)
+        .map(|index| format!("tok_{index:012} and some text between "))
+        .collect();
+    assert!(long.len() > 4096);
+    let findings = detector
+        .scan_fragment(
+            &Fragment::new(format!("{long}\n").as_bytes()),
+            &ScanOptions::builder().redaction_percent(100).build(),
+        )
+        .into_findings();
+    assert_eq!(findings.len(), 500);
+    let first = findings[0].line().as_bytes().as_ptr();
+    assert!(
+        findings
+            .iter()
+            .all(|finding| finding.line().as_bytes().as_ptr() == first)
+    );
+    assert!(!contains_bytes(findings[0].line().as_bytes(), b"tok_"));
+}

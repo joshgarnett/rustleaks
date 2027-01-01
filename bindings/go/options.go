@@ -273,8 +273,9 @@ func WithBase64Mode(mode Base64Mode) DetectionOption {
 }
 
 // WithRedaction masks percent of each secret in the findings that the
-// library returns: Secret, and the secret inside Match and Line. 100
-// replaces the secret with REDACTED. The default is 0, no masking.
+// library returns: Secret, the secret inside Match, and in Line every
+// secret that the scan reports on that line. 100 replaces a secret with
+// REDACTED. The default is 0, no masking.
 func WithRedaction(percent int) DetectionOption {
 	return DetectionOption{func(d *detectionSettings) {
 		if percent < 0 || percent > 100 {

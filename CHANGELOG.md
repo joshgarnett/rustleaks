@@ -38,6 +38,13 @@
 - A finding in decoded text no longer ends after the line break that
   follows its encoded text: its end line and column are those of the
   encoded text. (#286)
+- With `--redact`, or a redaction percent above 0 in the library and the Go,
+  Python and Node.js packages, the `Line` of a finding now hides every
+  secret that the scan reports on that line, not only its own. Before, a
+  template report that prints `{{.Line}}` showed the other secrets of a line
+  in full. The findings on one line share one masked copy of it, so memory
+  no longer grows with the number of findings times the line length.
+  (#282, #283)
 
 ### Default rule changes
 
