@@ -9,6 +9,20 @@ Follow [Issues](../../../CONTRIBUTING.md#issues) in `CONTRIBUTING.md`. It
 says what belongs in an issue, which form to use, when a difference from
 Gitleaks is a defect, and how labels work.
 
+## Find work
+
+Open issues are the list of work. Take them by priority label:
+
+```sh
+gh issue list --label "priority: high"
+gh issue list --label "priority: medium"
+gh issue list --label "priority: low"
+```
+
+Pick one that no open pull request already handles (`gh pr list --search
+"<issue-number>"`). Read it with its comments, then check it as described
+below before writing code.
+
 ## Investigate first
 
 The repository is `joshgarnett/rustleaks`. Search before drafting:
@@ -33,6 +47,20 @@ Fill in every required field of the form. [Before opening an
 issue](../../../CONTRIBUTING.md#before-opening-an-issue) says what each form
 needs. Say when the issue is done. Report checks already run when they help
 establish the problem.
+
+Write for a reader with no other context: give the commit or version, a
+reproduction that runs as written, the files and functions involved, any
+design choice still open, and links to related issues by number. Leave out
+private notes, plans and how the problem was found. Propose one priority
+label from the [label table](../../../CONTRIBUTING.md#issue-labels).
+
+## Keep issues current
+
+- When a change resolves an issue, the pull request says `Closes #N`.
+- When a change fixes part of an issue, edit the issue so it describes only
+  what is left, and say which pull request fixed the rest.
+- When a check shows that an issue's reproduction, counts or file references
+  are stale, update them, with the commit you checked.
 
 ## Authority
 
