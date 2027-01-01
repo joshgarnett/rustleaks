@@ -737,10 +737,33 @@ impl<'a> ArchiveState<'a> {
     ) -> Result<SourceControl, SourceError> {
         // A plain file gives fragments under its own path, so an exact
         // exclusion of the path applies to it.
-        if self.complete() && self.options.leaf_excluded(logical) {
+        self.outside_members(input, logical, 0, cancellation, emit)
+    }
+
+    /// Reads bytes of an input that are not archive members as plain
+    /// content under the input's own path: a whole input that is not an
+    /// archive, or the data before or after an opened ZIP or RAR.
+    /// `line_offset` is the number of line feeds in the input before them.
+    /// They are original source data, not archive expansion, so ordinary
+    /// file limits and the binary check apply, not the archive budgets.
+    fn outside_members(
+        &mut self,
+        input: Input<'_>,
+        logical: &LogicalPath,
+        line_offset: usize,
+        cancellation: &dyn Cancellation,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        if self.outside_excluded(logical) {
             return Ok(SourceControl::Continue);
         }
-        self.plain(input, logical, cancellation, emit)
+        self.plain_after(input, logical, line_offset, cancellation, emit)
+    }
+
+    /// Whether an exact exclusion of the input's own path hides the data
+    /// outside its members.
+    fn outside_excluded(&self, logical: &LogicalPath) -> bool {
+        self.complete() && self.options.leaf_excluded(logical)
     }
 
     /// Reads an archive or compressed stream of a known format, or skips it
@@ -903,13 +926,27 @@ impl<'a> ArchiveState<'a> {
         cancellation: &dyn Cancellation,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
+        self.plain_after(input, logical, 0, cancellation, emit)
+    }
+
+    /// [`Self::plain`] for content after `line_offset` line feeds of the
+    /// input.
+    fn plain_after(
+        &mut self,
+        input: Input<'_>,
+        logical: &LogicalPath,
+        line_offset: usize,
+        cancellation: &dyn Cancellation,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
         let target = FileTarget::member(
             self.physical_path,
             logical,
             self.symlink_path,
             self.file_options,
             self.commit,
-        );
+        )
+        .after_lines(line_offset);
         match input {
             Input::Memory(mut bytes) => {
                 visit_borrowed(&mut bytes, &target, self.nominal, cancellation, emit)
@@ -1318,6 +1355,19 @@ impl<'a> ArchiveState<'a> {
             let input = Input::Stream(&mut prefixed);
             return self.plain_at_depth_limit(input, logical, cancellation, emit);
         }
+        // The data before the signature, such as a self-extracting program,
+        // is original source data, like a ZIP prefix.
+        if !start.prefix().is_empty()
+            && self.outside_members(
+                Input::Memory(start.prefix()),
+                logical,
+                0,
+                cancellation,
+                emit,
+            )? == SourceControl::Stop
+        {
+            return Ok(SourceControl::Stop);
+        }
         let remaining_entries = self
             .options
             .limits
@@ -1364,9 +1414,68 @@ impl<'a> ArchiveState<'a> {
             return outcome;
         }
         match result {
-            Ok(()) => Ok(SourceControl::Continue),
+            Ok(rar::RarEnd::Block {
+                offset,
+                line_feeds,
+                pending,
+            }) => self.rar_trailer(
+                &start,
+                reader,
+                offset,
+                line_feeds,
+                pending,
+                logical,
+                cancellation,
+                emit,
+            ),
+            Ok(rar::RarEnd::Stopped | rar::RarEnd::Eof) => Ok(SourceControl::Continue),
             Err(failure) => self.emit_rar_failure(failure, emit),
         }
+    }
+
+    /// Reads the data after a RAR's end-of-archive block as plain content
+    /// under the RAR's own path, with lines counted from the start of the
+    /// input; see [`rar::RarEnd::Block`] for `offset` and `pending`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the archive walk passes its position, limits and callbacks explicitly"
+    )]
+    fn rar_trailer(
+        &mut self,
+        start: &rar::RarStart,
+        reader: &mut dyn Read,
+        offset: usize,
+        line_feeds: usize,
+        pending: Option<u8>,
+        logical: &LogicalPath,
+        cancellation: &dyn Cancellation,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        if self.outside_excluded(logical) {
+            return Ok(SourceControl::Continue);
+        }
+        let mut first = [0_u8; 1];
+        let head: &[u8] =
+            if let Some(rest) = start.bytes().get(offset..).filter(|rest| !rest.is_empty()) {
+                rest
+            } else if let Some(byte) = pending {
+                first[0] = byte;
+                &first
+            } else {
+                match stream::read_full(reader, &mut first) {
+                    Ok(0) => return Ok(SourceControl::Continue),
+                    Ok(_) => &first,
+                    Err(failure) => return self.emit_failure(failure, emit),
+                }
+            };
+        let mut trailer = Prefixed::new(head, reader);
+        self.outside_members(
+            Input::Stream(&mut trailer),
+            logical,
+            line_feeds,
+            cancellation,
+            emit,
+        )
     }
 
     /// Reports a RAR failure as an issue, or returns cancellation.
@@ -1479,7 +1588,7 @@ impl<'a> ArchiveState<'a> {
         cancellation: &dyn Cancellation,
         emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
     ) -> Result<SourceControl, SourceError> {
-        let prefix = if self.complete() && self.options.leaf_excluded(logical) {
+        let prefix = if self.outside_excluded(logical) {
             ZipPrefix::Length(0)
         } else {
             self.zip_prefix_length(archive, buffer, cancellation)?
@@ -1521,7 +1630,51 @@ impl<'a> ArchiveState<'a> {
             }
             return Ok(control);
         }
-        self.extract_zip_members(archive, buffer, logical, depth, cancellation, emit)
+        if self.extract_zip_members(archive, buffer, logical, depth, cancellation, emit)?
+            == SourceControl::Stop
+        {
+            return Ok(SourceControl::Stop);
+        }
+        self.zip_trailer(archive, logical, cancellation, emit)
+    }
+
+    /// Reads the ZIP comment and any data after the end of the archive as
+    /// plain content under the ZIP's own path, with lines counted from the
+    /// start of the input. Reading the same input as a plain file would
+    /// include them, so opening the ZIP must not lose them.
+    fn zip_trailer<R: rawzip::ReaderAt>(
+        &mut self,
+        archive: &rawzip::ZipArchive<R>,
+        logical: &LogicalPath,
+        cancellation: &dyn Cancellation,
+        emit: &mut dyn FnMut(SourceEvent) -> Result<SourceControl, CallbackError>,
+    ) -> Result<SourceControl, SourceError> {
+        if self.outside_excluded(logical) {
+            return Ok(SourceControl::Continue);
+        }
+        let start = archive.comment().position();
+        let input = archive.get_ref();
+        let mut probe = [0_u8; 1];
+        match input.read_at(&mut probe, start) {
+            Ok(0) => return Ok(SourceControl::Continue),
+            Ok(_) => {}
+            Err(error) => return self.emit_failure(Failure::Read(error.to_string()), emit),
+        }
+        let lines = match count_line_feeds(input, start, cancellation) {
+            Ok(lines) => lines,
+            Err(LineCount::Cancelled) => return Err(SourceError::Cancelled),
+            Err(LineCount::Read(error)) => {
+                return self.emit_failure(Failure::Read(error.to_string()), emit);
+            }
+        };
+        let mut reader = ReadErrors(rawzip::RangeReader::new(input, start..u64::MAX));
+        self.outside_members(
+            Input::Stream(&mut reader),
+            logical,
+            lines,
+            cancellation,
+            emit,
+        )
     }
 
     fn zip_prefix_length<R: rawzip::ReaderAt>(
@@ -2841,6 +2994,39 @@ fn member_issue(path: &Path, message: impl Into<String>) -> SourceIssue {
 
 fn limit_issue(path: &Path, message: impl Into<String>) -> SourceIssue {
     issue(path, SourceStage::Limit, SourceIssueKind::Limit, message)
+}
+
+/// Why [`count_line_feeds`] stopped.
+enum LineCount {
+    Cancelled,
+    Read(std::io::Error),
+}
+
+/// Counts the line feeds in the first `end` bytes of `input`.
+fn count_line_feeds<R: rawzip::ReaderAt>(
+    input: &R,
+    end: u64,
+    cancellation: &dyn Cancellation,
+) -> Result<usize, LineCount> {
+    let mut buffer = vec![0_u8; 64 * 1024];
+    let mut offset = 0_u64;
+    let mut lines = 0_usize;
+    while offset < end {
+        if cancellation.is_cancelled() {
+            return Err(LineCount::Cancelled);
+        }
+        let wanted =
+            usize::try_from(end - offset).map_or(buffer.len(), |left| left.min(buffer.len()));
+        let read = input
+            .read_at(&mut buffer[..wanted], offset)
+            .map_err(LineCount::Read)?;
+        if read == 0 {
+            break;
+        }
+        lines = lines.saturating_add(memchr::memchr_iter(b'\n', &buffer[..read]).count());
+        offset += read as u64;
+    }
+    Ok(lines)
 }
 
 #[cfg(test)]

@@ -614,6 +614,26 @@ fn record_line_bounds(segments: &mut [EncodedSegment], output: &[u8]) {
     }
 }
 
+/// Estimates where decoded position `start` lies in the original bytes: in
+/// the first segment whose decoded span contains it, in proportion to the
+/// lengths of its original and decoded spans. A reported location covers the
+/// whole encoded text instead; this estimate only decides which of two
+/// overlapping fragments reports a finding, so it needs to be close, not
+/// exact. Returns `None` when no segment contains `start`.
+pub(crate) fn estimated_original_start(segments: &[EncodedSegment], start: usize) -> Option<usize> {
+    let position = isize::try_from(start).ok()?;
+    let segment = segments
+        .iter()
+        .find(|segment| segment.decoded.start <= position && position < segment.decoded.end)?;
+    let decoded_length = usize::try_from(segment.decoded.end - segment.decoded.start).ok()?;
+    let original_length = usize::try_from(segment.original.end - segment.original.start).ok()?;
+    let offset = usize::try_from(position - segment.decoded.start).ok()?;
+    let scaled = offset.checked_mul(original_length)? / decoded_length.max(1);
+    usize::try_from(segment.original.start)
+        .ok()?
+        .checked_add(scaled.min(original_length))
+}
+
 pub(crate) fn adjust_match_index(
     segments: &[EncodedSegment],
     start: usize,

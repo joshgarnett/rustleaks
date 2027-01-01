@@ -89,7 +89,8 @@ The parts depend only on the bytes of the input. A file, the same bytes on
 standard input and the same bytes in an archive give the same parts, however
 the bytes arrive.
 
-A part starts at the start of a line, with two exceptions:
+Without the repeated bytes, a part starts at the start of a line, with two
+exceptions:
 
 - After a blank line that ends a part at 100,000 bytes, the next part can
   start after spaces, tabs or carriage returns of its first line.
@@ -97,14 +98,29 @@ A part starts at the start of a line, with two exceptions:
   inside that line. The cut can fall between a carriage return and its line
   feed.
 
-A secret on one line is in one part, unless its line is longer than 125,000
-bytes. These findings can be missed:
+Each part after the first also repeats the end of the part before it. It
+repeats the lines that start in the last 8 KiB (8,192 bytes) of that part.
+When those bytes hold no line feed, such as in a line longer than 125,000
+bytes, it repeats them. The repeat then starts a multiple of 4 characters
+into any Base64 text there, so that the later part decodes it the same way.
+The repeated bytes count toward the size of the later part, and bytes that
+a part repeated are not repeated again. A finding that starts in them is
+reported only by the later part, so each finding is reported once. A
+finding of a rule with `[[rules.required]]` stays with the earlier part
+when one of its required values is before the repeated bytes. So a secret
+of at most 8,192 bytes is found when a part ends inside it, such as a
+private key over several lines or a secret across the cut of a long line.
+The repeat reads no byte twice from the input. It scans each byte at most
+twice, and on most inputs about 8 percent more bytes.
 
-- A secret that takes several lines, such as a private key, when a part ends
-  at one of its line breaks. This can happen when the part finds no blank
-  line, or when the secret holds a blank line itself.
-- A secret on a line that is longer than 125,000 bytes, when it lies across
-  a place where that line is cut.
+A part that starts with repeated lines counts the columns of its first line
+from the start of that line. So a finding gets the columns of a scan of the
+whole file, with two exceptions. On that first line its columns are one
+lower. After the cut of a long line they count from the start of the part.
+
+These findings can still be missed:
+
+- A secret longer than 8,192 bytes, when a part ends inside it.
 - A secret that is on another line than the keyword of its rule, when the
   keyword is in another part. A rule with `keywords` scans a part only when
   the part holds one of them. For most rules the keyword is part of the
@@ -239,7 +255,11 @@ look for a ZIP end record. Such a member over the temporary storage limit
 gives a limit warning and is not scanned as a plain file.
 TAR and the other compressed formats need no temporary storage.
 
-ZIP scans also read any data before the first member header as a plain file.
+ZIP and RAR scans also read the data outside the archive as a plain file.
+That is the data before the first ZIP member header or before the RAR
+signature, and the data after the end of the archive, with the ZIP comment. Their
+bytes use ordinary file limits and the binary check, and do not count as
+archive expansion. The rest of this paragraph is about the ZIP prefix.
 For an empty ZIP, the prefix ends at the central directory.
 Finding that boundary is subject to the remaining archive entry limit. If
 the limit or damaged metadata prevents this, the prefix is not scanned;

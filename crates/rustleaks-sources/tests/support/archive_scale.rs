@@ -223,13 +223,19 @@ impl Codec {
 
 /// Fragments for zero-filled input. It has no line feed, so every fragment
 /// reads ahead to its limit of 125,000 bytes and is cut there.
+/// The fragment sizes of `total` zero bytes: one line, cut every 125,000
+/// bytes, where each later fragment repeats the last
+/// [`rustleaks_sources::DEFAULT_PART_OVERLAP`] bytes of the one before.
 fn zero_fragment_bytes(total: usize) -> Vec<usize> {
     let mut sizes = Vec::new();
-    let mut remaining = total;
-    while remaining > 0 {
-        let size = 125_000.min(remaining);
+    let mut start = 0;
+    while start < total {
+        let size = 125_000.min(total - start);
         sizes.push(size);
-        remaining -= size;
+        if start + size == total {
+            break;
+        }
+        start += size - rustleaks_sources::DEFAULT_PART_OVERLAP;
     }
     sizes
 }
@@ -278,9 +284,10 @@ fn high_ratio(codec: Codec, iterations: usize, scale: Scale) -> Result<Vec<Value
         };
         // The stream is scanned while it decodes, so the bytes before the
         // member limit are published before the limit issue.
+        // The bytes that the next fragment repeats count once.
         let published = fragments
             .iter()
-            .map(|fragment| fragment.content().len())
+            .map(|fragment| fragment.content().len() - fragment.continued_bytes())
             .sum::<usize>();
         if published > member_limit
             || fragments.iter().any(|fragment| !is_all_zero(fragment))

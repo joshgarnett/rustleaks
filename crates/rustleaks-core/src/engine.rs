@@ -1556,6 +1556,23 @@ fn charge_counter(
     Ok(())
 }
 
+/// Whether a match starts in the bytes that the next fragment repeats: by
+/// its exact range, or, for one without, such as in decoded text, by its
+/// start line when the repeated bytes start a line or cover the whole
+/// content. A match that cannot be placed is kept with this fragment.
+fn in_continued_bytes(fragment: &Fragment, range: FindingRange, location: Location) -> bool {
+    let content = fragment.content().as_bytes();
+    let cut = content.len().saturating_sub(fragment.continued_bytes());
+    if let Some(range) = range.exact() {
+        return range.start() >= cut;
+    }
+    if cut > 0 && content[cut - 1] != b'\n' {
+        return false;
+    }
+    let cut_line = fragment.start_line() + memchr::memchr_iter(b'\n', &content[..cut]).count();
+    location.start_line() >= cut_line
+}
+
 impl Engine {
     /// Starts an engine builder from a validated configuration.
     #[must_use]
@@ -1967,6 +1984,10 @@ impl Engine {
                 &mut line_allowlists,
                 &mut capture_scratch,
                 None,
+                // A required rule's matches are kept: the primary match that
+                // needs one may be in the part before the repeat. A primary
+                // with required matches is decided after they are attached.
+                !rule_pass.inherited_from_finding && rule.required.is_empty(),
                 context,
             )? {
                 findings.push(finding);
@@ -1976,7 +1997,20 @@ impl Engine {
             return Ok(findings);
         }
 
-        self.project_required_findings(fragment, options, rule, rule_pass, findings, context)
+        let mut findings =
+            self.project_required_findings(fragment, options, rule, rule_pass, findings, context)?;
+        if fragment.continued_bytes() > 0 {
+            // The next part repeats the end of this one. It reports a finding
+            // whose match and required matches all start in the repeated
+            // bytes; one that needs a match before them stays with this part.
+            findings.retain(|finding| {
+                !in_continued_bytes(fragment, finding.match_range(), finding.location())
+                    || finding.required_findings().iter().any(|required| {
+                        !in_continued_bytes(fragment, required.match_range(), required.location())
+                    })
+            });
+        }
+        Ok(findings)
     }
 
     /// Returns the ordinal and the rule with this ID.
@@ -2353,6 +2387,7 @@ impl Engine {
                     bytes: extracted.bytes,
                     span: Some(absolute_secret),
                 }),
+                !helper && !pass.inherited_from_finding && rule.native_required.is_none(),
                 context,
             )? {
                 // Count LF bytes at their actual input positions, including a
@@ -2511,6 +2546,7 @@ impl Engine {
         line_allowlists: &mut LineAllowlistMemo<'a>,
         capture_scratch: &mut Option<CaptureScratch>,
         native_secret: Option<ExtractedSecret<'a>>,
+        drop_tail: bool,
         context: &mut ScanContext<'_>,
     ) -> Result<Option<Finding>, ScanTermination> {
         macro_rules! candidate {
@@ -2549,6 +2585,22 @@ impl Engine {
                     overlapping,
                 )
             };
+        // A finding that starts in the bytes that also start the next
+        // fragment of the input is reported from that fragment. A decoded
+        // finding maps to the whole encoded text, which can span both, so
+        // its start is estimated within that text.
+        let continued = fragment.continued_bytes();
+        if drop_tail && continued > 0 {
+            let start = if meta_segments.is_empty() {
+                adjusted_start
+            } else {
+                crate::decoder::estimated_original_start(meta_segments, whole.start)
+                    .unwrap_or(adjusted_start)
+            };
+            if start >= original_raw.len().saturating_sub(continued) {
+                return Ok(None);
+            }
+        }
         // Decoded passes project back onto the original fragment. Keep this
         // index scan-local and construct it only when a candidate needs it.
         let newlines = pass

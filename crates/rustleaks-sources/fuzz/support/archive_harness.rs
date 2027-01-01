@@ -131,8 +131,9 @@ fn run(
             events += 1;
             match &event {
                 SourceEvent::Fragment { fragment, issue } => {
+                    // The bytes that the next fragment repeats count once.
                     emitted_bytes = emitted_bytes
-                        .checked_add(fragment.content().len())
+                        .checked_add(fragment.content().len() - fragment.continued_bytes())
                         .expect("bounded event-byte accounting");
                     recorded.push(Recorded::Fragment(
                         fragment.file_path().as_bytes().to_vec(),

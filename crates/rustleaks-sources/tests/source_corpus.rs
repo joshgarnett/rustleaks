@@ -371,9 +371,12 @@ fn build_source(request: &Request, config: Option<&CompiledConfig>) -> BuiltSour
         fs::read(upstream_fixture(&request.fixture_path)).expect("read source fixture")
     };
     let path = request_path(request);
+    // The recorded fragments follow the end rule without repeated bytes;
+    // chunk_boundaries.rs and the file tests cover the repeat.
     let options = FileOptions::new(request.buffer_size.unwrap_or(100_000).max(1))
         .expect("positive corpus buffer")
-        .max_boundary_read_ahead(request.max_peek_size.unwrap_or(25_000));
+        .max_boundary_read_ahead(request.max_peek_size.unwrap_or(25_000))
+        .part_overlap(0);
     let scheduled = !request.reader_schedule.is_empty();
     let archive_depth = request.max_archive_depth.or_else(|| {
         let lower = request.logical_path.to_ascii_lowercase();
