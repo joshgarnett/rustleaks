@@ -1030,3 +1030,105 @@ fn invalid_ignore_entries_are_warned_once_in_plain_text() {
         assert!(stderr.contains("leaks found: 1"), "{arguments:?}: {stderr}");
     }
 }
+
+/// `--disable-rule` removes rules from the configuration that the scan
+/// uses, after `--enable-rule`, and refuses an unknown rule ID.
+#[test]
+fn disable_rule_removes_rules_for_one_scan() {
+    let fixture = Fixture::new();
+    fixture.write("config.toml", two_rule_config());
+    fixture.write("input/a.txt", "alpha=AB12 beta=CD34\n");
+    let rules = |extra: &[&str]| {
+        let mut arguments = vec!["dir", "input"];
+        arguments.extend_from_slice(extra);
+        let result = json_scan(&fixture.0, &arguments);
+        let mut rules = report_rows(&result)
+            .into_iter()
+            .map(|(rule, ..)| rule)
+            .collect::<Vec<_>>();
+        rules.sort();
+        (result.status.code(), rules)
+    };
+    let (code, all) = rules(&[]);
+    assert_eq!(code, Some(1));
+    assert_eq!(all.len(), 2, "{all:?}");
+    let (first, second) = (all[0].as_str(), all[1].as_str());
+    assert_eq!(
+        rules(&["--disable-rule", first]),
+        (Some(1), vec![second.to_owned()])
+    );
+    assert_eq!(
+        rules(&[
+            &format!("--disable-rule={first}"),
+            "--enable-rule",
+            &format!("{first},{second}")
+        ]),
+        (Some(1), vec![second.to_owned()])
+    );
+    // A rule that --enable-rule did not select may still be removed.
+    assert_eq!(
+        rules(&["--enable-rule", second, "--disable-rule", first]),
+        (Some(1), vec![second.to_owned()])
+    );
+    let both = format!("{first},{second}");
+    for (extra, message) in [
+        (
+            ["--disable-rule", "no-such-rule"],
+            "--disable-rule: rule no-such-rule not found in rules",
+        ),
+        (
+            ["--disable-rule", both.as_str()],
+            "--disable-rule removes every rule",
+        ),
+    ] {
+        let arguments = [
+            &["dir", "input"][..],
+            &extra,
+            &["--no-banner", "-c", "config.toml"],
+        ]
+        .concat();
+        let result = output(&fixture.0, &arguments);
+        assert_eq!(result.status.code(), Some(1), "{extra:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains(message), "{stderr}");
+    }
+}
+
+/// A rule that `[extend] disabledRules` turned off but another rule needs is
+/// not reported, so --disable-rule neither needs nor accepts it.
+#[test]
+fn disable_rule_leaves_helper_rules_of_an_extended_config() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "base.toml",
+        "title='base'\n[[rules]]\nid='alpha'\nregex='''alpha=([A-Z0-9]{4})'''\nsecretGroup=1\n\
+         [[rules.required]]\nid='beta'\nwithinLines=1\n\
+         [[rules]]\nid='beta'\nregex='''beta=([A-Z0-9]{4})'''\nsecretGroup=1\n\
+         [[rules]]\nid='gamma'\nregex='''gamma=([A-Z0-9]{4})'''\nsecretGroup=1\n",
+    );
+    fixture.write(
+        "config.toml",
+        "[extend]\npath = 'base.toml'\ndisabledRules = ['beta']\n",
+    );
+    fixture.write("input/a.txt", "alpha=AB12 beta=CD34 gamma=EF56\n");
+    let scan = |extra: &[&str]| {
+        let mut arguments = vec!["dir", "input"];
+        arguments.extend_from_slice(extra);
+        json_scan(&fixture.0, &arguments)
+    };
+    let result = scan(&["--disable-rule", "gamma"]);
+    let rules = report_rows(&result)
+        .into_iter()
+        .map(|(rule, ..)| rule)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        (result.status.code(), rules),
+        (Some(1), vec!["alpha".to_owned()])
+    );
+    let result = scan(&["--disable-rule", "beta"]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("--disable-rule: rule beta not found in rules"),
+        "{stderr}"
+    );
+}

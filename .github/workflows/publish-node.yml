@@ -113,8 +113,8 @@ jobs:
           curl --fail --silent --show-error --globoff --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 --max-time 120 \
             --header 'Accept: application/json' --output "${document}" \
             "https://registry.npmjs.org/${name/\//%2f}"
-          tag="$(bash release/node/dist_tag.sh "${RUNNER_TEMP}/node/bin/node" "${EXPECTED_VERSION}" "${document}")"
-          printf 'tag=%s\n' "${tag}" >> "${GITHUB_OUTPUT}"
+          tags="$(bash release/node/dist_tag.sh "${RUNNER_TEMP}/node/bin/node" "${EXPECTED_VERSION}" "${document}")"
+          printf 'tag=%s\n' "$(head -n 1 <<<"${tags}")" >> "${GITHUB_OUTPUT}"
 
 
       - name: Require the dry run's npm tarballs
@@ -250,6 +250,7 @@ jobs:
           # Every package is checked before the first one is published, so
           # a package that fails a check leaves all of them unpublished.
           publish=()
+          move=()
           for name in "${names[@]}"; do
             file="${name#@}"
             tarball="${RUNNER_TEMP}/packages/npm/${file/\//-}-${EXPECTED_VERSION}.tgz"
@@ -264,10 +265,17 @@ jobs:
             curl --fail --silent --show-error --globoff --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 --max-time 120 \
               --header 'Accept: application/json' --output "${document}" \
               "https://registry.npmjs.org/${name/\//%2f}"
-            tag="$(bash release/node/dist_tag.sh "${RUNNER_TEMP}/node/bin/node" "${EXPECTED_VERSION}" "${document}")"
+            tags="$(bash release/node/dist_tag.sh "${RUNNER_TEMP}/node/bin/node" "${EXPECTED_VERSION}" "${document}")"
+            tag="$(head -n 1 <<<"${tags}")"
             if [[ "${tag}" != "${TAG}" ]]; then
               printf '%s: the registry gives the dist-tag %s, the check job gave %s\n' "${name}" "${tag}" "${TAG}" >&2
               exit 1
+            fi
+            # A stable version that gets latest also moves an older next,
+            # from each package's own document, so a rerun moves what an
+            # earlier run left.
+            if [[ "$(sed -n 2p <<<"${tags}")" = next ]]; then
+              move+=("${name}")
             fi
             published="$(jq -r --arg version "${EXPECTED_VERSION}" '.versions[$version].dist.integrity // ""' "${document}")"
             if [[ "${published}" = "${integrity}" ]]; then
@@ -290,6 +298,11 @@ jobs:
               --registry https://registry.npmjs.org/ "${tarball}"
             printf 'npm publish %s@%s with the dist-tag %s: integrity %s\n' \
               "${name}" "${EXPECTED_VERSION}" "${TAG}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+          done
+          for name in "${move[@]}"; do
+            "${node}" "${npm_cli}" dist-tag add "${name}@${EXPECTED_VERSION}" next \
+              --registry https://registry.npmjs.org/
+            printf 'npm dist-tag add %s@%s next\n' "${name}" "${EXPECTED_VERSION}" >> "${GITHUB_STEP_SUMMARY}"
           done
 
   check-platforms:
@@ -463,15 +476,25 @@ jobs:
           curl --fail --silent --show-error --globoff --retry 5 --retry-all-errors --retry-max-time 300 --connect-timeout 30 --max-time 120 \
             --header 'Accept: application/json' --output "${document}" \
             "https://registry.npmjs.org/${name/\//%2f}"
-          tag="$(bash release/node/dist_tag.sh "${RUNNER_TEMP}/node/bin/node" "${EXPECTED_VERSION}" "${document}")"
+          tags="$(bash release/node/dist_tag.sh "${RUNNER_TEMP}/node/bin/node" "${EXPECTED_VERSION}" "${document}")"
+          tag="$(head -n 1 <<<"${tags}")"
           if [[ "${tag}" != "${TAG}" ]]; then
             printf '%s: the registry gives the dist-tag %s, the check job gave %s\n' "${name}" "${tag}" "${TAG}" >&2
             exit 1
           fi
+          # A stable version that gets latest also moves an older next.
+          move_next() {
+            if [[ "$(sed -n 2p <<<"${tags}")" = next ]]; then
+              "${node}" "${npm_cli}" dist-tag add "${name}@${EXPECTED_VERSION}" next \
+                --registry https://registry.npmjs.org/
+              printf 'npm dist-tag add %s@%s next\n' "${name}" "${EXPECTED_VERSION}" >> "${GITHUB_STEP_SUMMARY}"
+            fi
+          }
           published="$(jq -r --arg version "${EXPECTED_VERSION}" '.versions[$version].dist.integrity // ""' "${document}")"
           if [[ "${published}" = "${integrity}" ]]; then
             printf '%s@%s was published already, with the tested integrity %s\n' \
               "${name}" "${EXPECTED_VERSION}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+            move_next
             exit 0
           fi
           if [[ -n "${published}" ]]; then
@@ -483,6 +506,7 @@ jobs:
             --registry https://registry.npmjs.org/ "${tarball}"
           printf 'npm publish %s@%s with the dist-tag %s: integrity %s\n' \
             "${name}" "${EXPECTED_VERSION}" "${TAG}" "${integrity}" >> "${GITHUB_STEP_SUMMARY}"
+          move_next
 
   verify:
     name: Check all nine public packages against the tested tarballs

@@ -267,7 +267,7 @@ const PUBLISH_JOBS: [PublishJob; 6] = [
 
 /// Commands that publish or change a release, and the only jobs that may
 /// run each one.
-const PUBLISH_COMMANDS: [(&str, &[(&str, &str)]); 9] = [
+const PUBLISH_COMMANDS: [(&str, &[(&str, &str)]); 10] = [
     ("cargo publish", &[("publish.yml", "publish")]),
     ("gh release create", &[("release.yml", "release")]),
     ("gh release delete", &[]),
@@ -276,6 +276,13 @@ const PUBLISH_COMMANDS: [(&str, &[(&str, &str)]); 9] = [
     ("gh issue ", &[("weekly.yml", "stale-pins")]),
     (
         " publish --tag ",
+        &[
+            ("publish-node.yml", "publish-platforms"),
+            ("publish-node.yml", "publish-root"),
+        ],
+    ),
+    (
+        " dist-tag add ",
         &[
             ("publish-node.yml", "publish-platforms"),
             ("publish-node.yml", "publish-root"),
@@ -473,7 +480,7 @@ const DIST_TAG_SCRIPT: &str = "release/node/dist_tag.sh";
 
 /// How the npm check job and each npm publish job run it, with the pinned
 /// Node.
-const DIST_TAG: &str = "tag=\"$(bash release/node/dist_tag.sh \"${RUNNER_TEMP}/node/bin/node\" \"${EXPECTED_VERSION}\" \"${document}\")\"";
+const DIST_TAG: &str = "tags=\"$(bash release/node/dist_tag.sh \"${RUNNER_TEMP}/node/bin/node\" \"${EXPECTED_VERSION}\" \"${document}\")\"";
 
 /// The platform tags of the eight wheels.
 const WHEEL_TAGS: [&str; 8] = [
@@ -2482,8 +2489,8 @@ mod tests {
         );
         rejects(
             "publish-node.yml",
-            "            tag=\"$(bash release/node/dist_tag.sh",
-            "            tag=\"$(bash other.sh",
+            "            tags=\"$(bash release/node/dist_tag.sh",
+            "            tags=\"$(bash other.sh",
             "must derive the dist-tag",
         );
         rejects(
