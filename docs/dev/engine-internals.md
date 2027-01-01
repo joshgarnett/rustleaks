@@ -881,7 +881,8 @@ its required findings start in the repeated bytes (`in_continued_bytes`: by
 exact range, or by line when the repeat starts a line). The later fragment
 cannot see a required value before the repeat. So a finding with required
 values on both sides of the repeat start can be reported by both
-fragments. `SourceRunStatistics::scanned_bytes` and the
+fragments. So can a decoded composite finding near a repeat that starts
+inside a line, since it has no exact range to place it. `SourceRunStatistics::scanned_bytes` and the
 source byte budget count repeated bytes once. A decoded finding maps to its whole encoded text, which
 can start before the tail and end in it, so its start is estimated in
 proportion to its place in the decoded text (`estimated_original_start`). So the later fragment, which sees what follows, reports it, and no

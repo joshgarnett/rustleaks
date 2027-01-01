@@ -1558,15 +1558,15 @@ fn charge_counter(
 
 /// Whether a match starts in the bytes that the next fragment repeats: by
 /// its exact range, or, for one without, such as in decoded text, by its
-/// start line when the repeated bytes start a line. A match that cannot be
-/// placed is kept with this fragment.
+/// start line when the repeated bytes start a line or cover the whole
+/// content. A match that cannot be placed is kept with this fragment.
 fn in_continued_bytes(fragment: &Fragment, range: FindingRange, location: Location) -> bool {
     let content = fragment.content().as_bytes();
     let cut = content.len().saturating_sub(fragment.continued_bytes());
     if let Some(range) = range.exact() {
         return range.start() >= cut;
     }
-    if cut == 0 || content[cut - 1] != b'\n' {
+    if cut > 0 && content[cut - 1] != b'\n' {
         return false;
     }
     let cut_line = fragment.start_line() + memchr::memchr_iter(b'\n', &content[..cut]).count();
