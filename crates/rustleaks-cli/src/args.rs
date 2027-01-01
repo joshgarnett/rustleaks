@@ -53,6 +53,7 @@ pub(crate) struct Options {
     pub redact: usize,
     pub no_banner: bool,
     pub enable_rules: Vec<String>,
+    pub disable_rules: Vec<String>,
     pub ignore_path: PathBuf,
     pub max_decode_depth: i64,
     pub base64_mode: Base64Mode,
@@ -84,6 +85,7 @@ impl Default for Options {
             redact: 0,
             no_banner: false,
             enable_rules: Vec::new(),
+            disable_rules: Vec::new(),
             ignore_path: PathBuf::from("."),
             max_decode_depth: 5,
             base64_mode: Base64Mode::Compatible,
@@ -349,18 +351,20 @@ fn meta_action(meta: Topic, positionals: &[PathBuf]) -> Result<Action, ParseErro
     }
 }
 
-fn append_enabled_rules(value: &str, options: &mut Options) -> Result<(), ParseError> {
-    const MAX_ENABLED_RULES: usize = 4_096;
+/// Appends the comma-separated rule IDs of `--enable-rule` or
+/// `--disable-rule` to `rules`.
+fn append_rules(flag: &str, value: &str, rules: &mut Vec<String>) -> Result<(), ParseError> {
+    const MAX_RULES: usize = 4_096;
     for rule in value.split(',') {
-        if options.enable_rules.len() == MAX_ENABLED_RULES {
+        if rules.len() == MAX_RULES {
             return Err(ParseError::other(format!(
-                "--enable-rule exceeds the {MAX_ENABLED_RULES}-item safety limit"
+                "--{flag} exceeds the {MAX_RULES}-item safety limit"
             )));
         }
-        options.enable_rules.try_reserve(1).map_err(|error| {
-            ParseError::other(format!("not enough memory for --enable-rule: {error}"))
+        rules.try_reserve(1).map_err(|error| {
+            ParseError::other(format!("not enough memory for --{flag}: {error}"))
         })?;
-        options.enable_rules.push(copy_text(rule)?);
+        rules.push(copy_text(rule)?);
     }
     Ok(())
 }
@@ -424,7 +428,12 @@ fn parse_long(
         }
         "no-banner" => options.no_banner = boolean(name, attached)?,
         "enable-rule" => {
-            append_enabled_rules(value(name, attached, arguments, index)?, options)?;
+            let rules = value(name, attached, arguments, index)?;
+            append_rules(name, rules, &mut options.enable_rules)?;
+        }
+        "disable-rule" => {
+            let rules = value(name, attached, arguments, index)?;
+            append_rules(name, rules, &mut options.disable_rules)?;
         }
         "rustleaks-ignore-path" | "gitleaks-ignore-path" => {
             options.ignore_path = path_value(name, attached, arguments, index)?;
@@ -900,6 +909,7 @@ mod tests {
         ("--redact=5", SCAN),
         ("--no-banner", SCAN),
         ("--enable-rule=x", SCAN),
+        ("--disable-rule=x", SCAN),
         ("--rustleaks-ignore-path=x", SCAN),
         ("--gitleaks-ignore-path=x", SCAN),
         ("-i x", SCAN),

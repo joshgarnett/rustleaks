@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- `--disable-rule ID` leaves the named rules out of one scan, whatever the
+  configuration source, as `disabledRules` does in a file. It takes IDs as
+  `--enable-rule` does and applies after it. An unknown ID is an error.
+  (#264)
+
 ## [0.4.0] - 2026-12-09
 
 0.4.0 checks configurations more strictly and reports more secrets with the

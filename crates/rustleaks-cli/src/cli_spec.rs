@@ -218,6 +218,16 @@ pub(crate) const SCAN_FLAGS: &[Flag] = &[
             "You can repeat this flag.",
         ],
     )),
+    repeatable(flag(
+        "disable-rule",
+        None,
+        Value::Text("ids"),
+        Group::Configuration,
+        &[
+            "Do not use these rules. Separate rule IDs with commas.",
+            "You can repeat this flag. It applies after --enable-rule.",
+        ],
+    )),
     flag(
         "baseline-path",
         Some('b'),
