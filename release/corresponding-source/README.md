@@ -277,7 +277,7 @@ linker map, on a Linux or macOS host. Both binding libraries are built from
 use `//release/node:addon` for the Node.js addon:
 
 ```sh
-bazelisk build --config=release-bindings-linux-x86_64-gnu --strategy=Rustc=local '--@rules_rust//rust/settings:experimental_per_crate_rustc_flag=crates/rustleaks-ffi/src/lib.rs@-Clink-arg=-Wl,-Map=/tmp/rustleaks-ffi.map' //crates/rustleaks-ffi:rustleaks_ffi_shared
+bazelisk build --config=release-bindings-linux-x86_64-gnu --strategy=Rustc=local '--@rules_rust//rust/settings:per_crate_rustc_flag=crates/rustleaks-ffi/src/lib.rs@-Clink-arg=-Wl,-Map=/tmp/rustleaks-ffi.map' //crates/rustleaks-ffi:rustleaks_ffi_shared
 grep -E 'libc_nonshared|crt1|Scrt1' /tmp/rustleaks-ffi.map
 ```
 

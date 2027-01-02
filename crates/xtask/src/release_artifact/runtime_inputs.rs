@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 use super::{notices, sha256_file, string, target_config, write_json};
 use crate::tooling::command_output;
 
-const PER_CRATE: &str = "--@rules_rust//rust/settings:experimental_per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@";
+const PER_CRATE: &str =
+    "--@rules_rust//rust/settings:per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@";
 const KIND: &str = "native-toolset-runtime-and-official-terms";
 const MAP_NAME: &str = "rustleaks-runtime.map";
 
