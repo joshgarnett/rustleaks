@@ -3938,11 +3938,13 @@ fn redact_findings(findings: Vec<Finding>, fragment: &Fragment, percent: usize) 
         return findings;
     }
     let lines = crate::model::redacted_lines(&findings, fragment, percent);
-    findings
+    let mut findings = findings
         .into_iter()
         .zip(lines)
         .map(|(finding, line)| finding.redacted_with_line(percent, line))
-        .collect()
+        .collect::<Vec<_>>();
+    crate::model::redact_required_findings(&mut findings, percent);
+    findings
 }
 
 fn filter_findings(replaced_by: &ReplacedBy, findings: Vec<Finding>) -> Vec<Finding> {

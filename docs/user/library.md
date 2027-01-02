@@ -420,9 +420,11 @@ A scan with `redaction_percent` above 0 masks the fields of each finding:
   range, such as one in decoded text, is masked in the span of its location,
   the encoded text, with `REDACTED` at any percent. The findings that start
   on one line with the same line text share one masked copy of it.
-- `required_findings()` are not changed. Mask each of them with
-  `RequiredFinding::redacted(percent)`, or take only its masked secret with
-  `RequiredFinding::redacted_secret(percent)`.
+- `required_findings()`: each is masked as
+  `RequiredFinding::redacted(percent)` masks it. Its secret is replaced as
+  the finding's secret is, and every copy of the secret in its match and
+  its line is replaced too. A required finding in decoded text gets its
+  masked secret as its whole line.
 
 At 100, `secret()` and `line()` hold no part of a reported secret. Below 100
 they keep the start of each secret. Use 100 for text that leaves the
@@ -451,8 +453,7 @@ The Go, Python and Node.js packages have the same helper: `RedactText`,
 findings, and they also mask the secrets of the required findings. Their
 findings hold the required findings as `Required`, `required` and
 `required`. With the packages' redaction option, the secrets of the
-required findings are masked too, which a Rust scan with
-`redaction_percent` does not do.
+required findings are masked, as with `redaction_percent` in Rust.
 
 ## Sessions, ignore files and baselines
 

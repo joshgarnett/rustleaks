@@ -121,6 +121,13 @@
   as `redact_text` in Rust does, and with the redaction option the secrets
   of the required findings are masked in the results. Their string, log and
   JSON forms leave the secrets out, as for findings.
+- A scan with `redaction_percent` above 0 now also masks the required
+  findings of each finding, as `RequiredFinding::redacted` does: their
+  secret, and each copy of it in their match and line. Before, they kept
+  the secret in full, so a redacted scan still held the secret of a rule
+  such as `rustleaks.association.aws-session-token` in its required
+  findings. `Finding::redacted`, called on one finding, still leaves them
+  unchanged.
 - Breaking, for code that calls the C library directly: the C ABI of
   `rustleaks-ffi` is version 5. `rustleaks_finding_view` has a new
   `required_count` field, and `rustleaks_result_required` returns each

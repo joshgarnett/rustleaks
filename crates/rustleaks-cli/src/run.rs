@@ -441,9 +441,7 @@ fn write_outputs(
     status: &mut CompletionStatus,
 ) -> i32 {
     let findings = &result.findings;
-    if invocation.options.verbose
-        && output::verbose(stdout, findings, invocation.options.redact).is_err()
-    {
+    if invocation.options.verbose && output::verbose(stdout, findings).is_err() {
         status.reason = CompletionReason::ReportFailure;
         return 1;
     }

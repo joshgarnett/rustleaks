@@ -887,8 +887,7 @@ impl Task for ScanTask {
         hooks::fire(hooks::SCAN_PACK);
         #[cfg(feature = "node-test-hooks")]
         hooks::hold(hooks::SCAN_PACK);
-        // The required findings come from the result, which masks their
-        // secrets when the scan redacts, as the C ABI returns them.
+        // The required findings of each finding, as the C ABI returns them.
         let required: Vec<_> = (0..result.count())
             .map(|index| result.required_findings(index).unwrap_or(&[]))
             .collect();

@@ -836,3 +836,58 @@ skipReport = true
         b"client=helperc... password=Primary9Z"
     );
 }
+
+/// A scan that redacts masks the required findings as
+/// `RequiredFinding::redacted` does, so no secret of a composite finding is
+/// left in full at 100.
+#[test]
+fn scan_redaction_masks_required_findings() {
+    let engine = Engine::new(
+        ConfigLoader::new()
+            .load_toml(
+                r#"
+[[rules]]
+id = "primary"
+regex = '''PRIMARY=([a-z0-9-]{12})'''
+secretGroup = 1
+  [[rules.required]]
+  id = "helper"
+
+[[rules]]
+id = "helper"
+regex = '''AUX=([a-z0-9-]{12})'''
+secretGroup = 1
+skipReport = true
+"#,
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    let helper_secret = [b"other".as_slice(), b"-secret"].concat();
+    let input = [b"PRIMARY=first-secret\nAUX=".as_slice(), &helper_secret].concat();
+    let scan = |percent: usize| {
+        let options = ScanOptions::builder().redaction_percent(percent).build();
+        let outcome = engine.scan_fragment(&Fragment::new(input.clone()), &options);
+        assert!(outcome.is_complete());
+        assert_eq!(outcome.findings().len(), 1);
+        outcome.findings()[0].required_findings()[0].clone()
+    };
+
+    let raw = scan(0);
+    assert!(raw.secret().as_bytes().eq(helper_secret.as_slice()));
+
+    let full = scan(100);
+    assert_eq!(full.secret().as_bytes(), b"REDACTED");
+    assert_eq!(full.match_text().as_bytes(), b"AUX=REDACTED");
+    assert!(!contains_bytes(full.line().as_bytes(), &helper_secret));
+    // The ranges still point at the secret in the input.
+    assert_eq!(full.secret_range(), raw.secret_range());
+
+    // Below 100 the start of the secret stays: 12 bytes at 50 keep 6.
+    let half = scan(50);
+    assert_eq!(half.secret().as_bytes(), b"other-...");
+    assert_eq!(half.match_text().as_bytes(), b"AUX=other-...");
+
+    // The result is the same as masking one required finding by itself.
+    assert_eq!(raw.clone().redacted(100), full);
+}

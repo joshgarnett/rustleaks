@@ -1325,7 +1325,13 @@ skipReport = true
                 assert_eq!(finding.required_findings().as_ptr(), shared.as_ptr());
                 assert_eq!(helper_secrets(finding), helper_secrets(kept));
                 for (kept, required) in kept.required_findings().iter().zip(shared) {
-                    assert_eq!(kept.line().as_bytes(), fragment.content().as_bytes());
+                    if redact == 0 {
+                        assert_eq!(kept.line().as_bytes(), fragment.content().as_bytes());
+                    } else {
+                        // A scan that redacts masks the helpers too.
+                        assert_eq!(kept.secret().as_bytes(), b"REDACTED");
+                        assert!(!kept.line().is_empty());
+                    }
                     assert!(required.line().is_empty());
                     assert_eq!(required.location(), kept.location());
                     assert_eq!(required.match_range(), kept.match_range());

@@ -1363,6 +1363,41 @@ impl Finding {
 /// A shared list of required findings and its copy without lines.
 type SharedCopy = (Arc<[RequiredFinding]>, Arc<[RequiredFinding]>);
 
+/// Masks the required findings of `findings` as [`RequiredFinding::redacted`]
+/// does. A list that several findings share is masked once and stays
+/// shared, so the masked findings use no more memory than the raw ones.
+pub(crate) fn redact_required_findings(findings: &mut [Finding], percent: usize) {
+    // Each raw list, by its address, with its masked copy. Keeping the raw
+    // list keeps its address unique while the loop runs.
+    type RawAndMasked = (Arc<[RequiredFinding]>, Arc<[RequiredFinding]>);
+    let mut masked: std::collections::HashMap<usize, RawAndMasked> =
+        std::collections::HashMap::new();
+    for finding in findings {
+        let list = std::mem::take(&mut finding.required_findings);
+        finding.required_findings = match list {
+            RequiredList::Owned(values) if values.is_empty() => RequiredList::Owned(values),
+            RequiredList::Owned(values) => RequiredList::Owned(
+                values
+                    .into_iter()
+                    .map(|required| required.redacted(percent))
+                    .collect(),
+            ),
+            RequiredList::Shared(values) => {
+                let address = Arc::as_ptr(&values).cast::<RequiredFinding>().addr();
+                let (_, shared) = masked.entry(address).or_insert_with(|| {
+                    let shared = values
+                        .iter()
+                        .cloned()
+                        .map(|required| required.redacted(percent))
+                        .collect();
+                    (values, shared)
+                });
+                RequiredList::Shared(Arc::clone(shared))
+            }
+        };
+    }
+}
+
 /// Empties the line of each finding and of its required findings, as
 /// [`ScanOptions::keep_lines`] asks.
 ///
@@ -2012,6 +2047,7 @@ impl ScanOptionsBuilder {
     ///
     /// Values at or above 100 are retained here and mean full redaction at the
     /// reporting boundary, as in Gitleaks, which accepts any `uint`.
+    /// A scan masks each finding and its required findings.
     #[must_use]
     pub const fn redaction_percent(mut self, value: usize) -> Self {
         self.options.redaction_percent = value;

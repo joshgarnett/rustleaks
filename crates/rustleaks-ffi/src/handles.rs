@@ -634,12 +634,7 @@ impl EngineInner {
             Some(ScanTermination::BudgetExceeded { .. }) => TERMINATION_BUDGET,
             Some(_) => TERMINATION_OTHER,
         };
-        ResultHandle::new(
-            outcome,
-            job.path,
-            termination,
-            to_usize(job.detection.redaction_percent),
-        )
+        ResultHandle::new(outcome, job.path, termination)
     }
 }
 
@@ -942,39 +937,15 @@ pub struct ResultHandle {
     /// then the result has its final address and never moves again, and the
     /// views stay valid whatever storage `ByteText` uses.
     tags: OnceLock<Vec<ViewList>>,
-    /// The required findings of every finding with their secrets masked,
-    /// for a scan with a redaction percent above 0. The engine masks the
-    /// findings but not their required findings, which the bindings return
-    /// too.
-    masked_required: Option<Vec<Vec<RequiredFinding>>>,
 }
 
 impl ResultHandle {
-    fn new(
-        outcome: ScanOutcome,
-        path: Arc<Vec<u8>>,
-        termination: i32,
-        redaction_percent: usize,
-    ) -> Self {
-        let masked_required = (redaction_percent > 0).then(|| {
-            outcome
-                .findings()
-                .iter()
-                .map(|finding| {
-                    finding
-                        .required_findings()
-                        .iter()
-                        .map(|required| required.clone().redacted(redaction_percent))
-                        .collect()
-                })
-                .collect()
-        });
+    fn new(outcome: ScanOutcome, path: Arc<Vec<u8>>, termination: i32) -> Self {
         Self {
             outcome: Some(outcome),
             path,
             termination,
             tags: OnceLock::new(),
-            masked_required,
         }
     }
 
@@ -986,7 +957,6 @@ impl ResultHandle {
             path,
             termination,
             tags: OnceLock::new(),
-            masked_required: None,
         }
     }
 
@@ -1055,15 +1025,11 @@ impl ResultHandle {
         Some(finding_view(finding, tags, &self.path))
     }
 
-    /// The required findings of finding `index`, in order, with their
-    /// secrets masked when the scan redacts, or `None` when there is no
-    /// such finding.
+    /// The required findings of finding `index`, in order, or `None` when
+    /// there is no such finding. A scan that redacts masks their secrets.
     #[must_use]
     pub fn required_findings(&self, index: usize) -> Option<&[RequiredFinding]> {
-        match &self.masked_required {
-            Some(masked) => masked.get(index).map(Vec::as_slice),
-            None => self.findings().get(index).map(Finding::required_findings),
-        }
+        self.findings().get(index).map(Finding::required_findings)
     }
 
     /// The view of required finding `index` of finding `finding`. Its
