@@ -72,6 +72,10 @@
   `ErrInvalidOption`, Python raises `ValueError` and Node.js throws
   `RangeError`. Python and Node.js default to 100, which hides every
   secret.
+- The collected-span count in a scan's usage counts each whole match once.
+  When a rule's literal-anchored search ran past its attempt budget, it
+  also counted the matches it had found before the full search found them
+  again. A scan with a collected-span limit is unchanged.
 
 ### Default rule changes
 

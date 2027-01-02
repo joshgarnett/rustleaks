@@ -877,10 +877,10 @@ fn scan_semantics_are_identical_with_and_without_anchoring() {
             left_usage.normalization_bytes(),
             right_usage.normalization_bytes()
         );
-        // Unbounded span usage counts actual collection, including abandoned
-        // anchor attempts before exact fallback. Successful attempts collect
-        // the same whole matches; fallback may only add speculative spans.
-        assert!(left_usage.collected_spans() >= right_usage.collected_spans());
+        // Unbounded span usage counts actual collection. The anchored path
+        // collects each whole match once, including the matches it keeps
+        // when it falls back to the unanchored search.
+        assert_eq!(left_usage.collected_spans(), right_usage.collected_spans());
         findings += left.findings().len();
     }
     assert!(findings > 500, "only {findings} findings compared");

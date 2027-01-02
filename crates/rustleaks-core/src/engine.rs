@@ -2734,7 +2734,7 @@ impl Engine {
                 [branch] => occurrences
                     .rule_starts(&branch.pattern_indexes)
                     .map(|starts| {
-                        regex.find_all_literal_anchored_counted(
+                        regex.find_all_literal_anchored_resumed(
                             normalized,
                             &[(branch.candidate, &starts)],
                             context.regex_caches.as_deref_mut(),
@@ -2750,7 +2750,7 @@ impl Engine {
                             .zip(&starts)
                             .map(|(branch, starts)| (branch.candidate, starts.as_ref()))
                             .collect::<Vec<_>>();
-                        regex.find_all_literal_anchored_counted(
+                        regex.find_all_literal_anchored_resumed(
                             normalized,
                             &plans,
                             context.regex_caches.as_deref_mut(),

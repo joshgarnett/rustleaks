@@ -1033,14 +1033,30 @@ impl GoRegex {
     pub(crate) fn find_all_normalized_controlled<E>(
         &self,
         normalized: &NormalizedHaystack<'_>,
+        caches: Caches<'_>,
+        admit_span: impl FnMut() -> Result<(), E>,
+    ) -> Result<Vec<ByteSpan>, E> {
+        self.find_rest_normalized(normalized, Vec::new(), caches, admit_span)
+    }
+
+    /// Continues [`Self::find_all_normalized_controlled`] after `found`, the
+    /// first whole matches of that enumeration, which must be non-empty and
+    /// in a haystack whose normalized offsets are its original offsets. The
+    /// search resumes where the enumeration would after the last of them.
+    pub(crate) fn find_rest_normalized<E>(
+        &self,
+        normalized: &NormalizedHaystack<'_>,
+        found: Vec<ByteSpan>,
         mut caches: Caches<'_>,
         mut admit_span: impl FnMut() -> Result<(), E>,
     ) -> Result<Vec<ByteSpan>, E> {
         let bytes = normalized.bytes();
         let end = bytes.len();
-        let mut position = 0;
-        let mut previous_match_end = None;
-        let mut results = Vec::new();
+        debug_assert!(found.is_empty() || normalized.replacement_starts.is_empty());
+        debug_assert!(found.iter().all(|span| span.end > span.start));
+        let mut previous_match_end = found.last().map(|span| span.end);
+        let mut position = previous_match_end.unwrap_or(0);
+        let mut results = found;
         let mut original_cursor = 0;
         while position <= end {
             let Some(whole) = self.backend.search(

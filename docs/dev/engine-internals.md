@@ -363,13 +363,16 @@ are raw offsets and the start of every match is ASCII.
   unbounded part can consume. For a bounded leading part, the bound is where
   the attempt would hold one byte more outside its unbounded repetitions
   than a match can have. When the charges exceed twice the haystack
-  length, it falls back to the unanchored search, which reads the haystack
-  forward and each match again in reverse. Both paths return the same matches and
-  the same keyword work charge.
+  length, it keeps the matches found so far and finds the rest with the
+  unanchored search, from the end of the last of them. The unanchored search
+  reads the haystack forward and each match again in reverse. When the
+  attempts would exceed the allowance even at their smallest charge, the
+  unanchored search runs from the start. Both paths return the same matches
+  and the same keyword work charge.
 - With a finite collected-span budget, the engine uses the exact unanchored
-  collector, so speculative attempts cannot use the span allowance. Without
-  that budget, span usage includes abandoned anchor attempts and can differ
-  between anchored and unanchored scans with the same findings.
+  collector. Without that budget, span usage is the same on both paths:
+  the anchored path collects each match once, including those it keeps when
+  it falls back.
 
 Invalid UTF-8 and other non-ASCII passes that fail these conditions use the
 unanchored search.
