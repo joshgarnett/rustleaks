@@ -4,9 +4,9 @@ This file is the reference for maintainers of the `rustleaks-connections-v1`
 rules. For the rules a scan uses, see [Built-in
 rules](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/built-in-rules.md).
 
-This rule file adds 19 namespaced rules for passwords in connection strings
-and credential URLs: 15 password rules, 3 Git credential URL rules and 1
-hidden helper rule. Every scan uses these rules unless a configuration
+This rule file adds 27 namespaced rules for passwords in connection strings,
+credential URLs, client logins, SQL statements and credential files: 23
+password rules, 3 Git credential URL rules and 1 hidden helper rule. Every scan uses these rules unless a configuration
 replaces the built-in rules. They run locally.
 They add no parser, dependency, expression interpreter, validator or client
 connection. They do not check whether a credential is active.
@@ -40,9 +40,9 @@ bytes.
 | --- | --- | --- | --- |
 | `connection-string.password.double-quoted` | Semicolon form with a host property | Double-quoted password, 4 to 128 bytes | None; 27 stopwords |
 | `connection-string.password.single-quoted` | Semicolon form with a host property | Single-quoted password, 4 to 128 bytes | None; 27 stopwords |
-| `connection-string.password.odbc-braced` | Semicolon form with a host property, or a JDBC SQL Server prefix | Braced password, 4 to 128 units | None; 27 stopwords |
-| `connection-string.password.unquoted` | Semicolon form with a host property, or a JDBC SQL Server prefix | Unquoted password, 4 to 128 bytes | None; 43 stopwords |
-| `connection-string.password.jdbc-query` | PostgreSQL, MariaDB or MySQL JDBC URL | Lowercase `password=` query value, 4 to 128 bytes | None; 43 stopwords |
+| `connection-string.password.odbc-braced` | Semicolon form with a host property, or a JDBC SQL Server, Redshift or DB2 prefix | Braced password, 4 to 128 units | None; 27 stopwords |
+| `connection-string.password.unquoted` | Semicolon form with a host property, or a JDBC SQL Server, Redshift or DB2 prefix | Unquoted password, 4 to 128 bytes | None; 43 stopwords |
+| `connection-string.password.jdbc-query` | PostgreSQL, MariaDB, MySQL, Redshift, Snowflake, Trino, Presto or ClickHouse JDBC URL | Lowercase `password=` query value, 4 to 128 bytes | None; 43 stopwords |
 | `connection-string.password.database-uri` | `postgres`, `postgresql`, `mysql` or `mariadb` URI | User information password, 1 to 256 bytes | None; 31 regex exclusions, 2 stopwords, 2 full-match exclusions |
 
 Semicolon forms:
@@ -70,10 +70,16 @@ Semicolon forms:
 
 JDBC forms:
 
-- The SQL Server JDBC prefix is accepted only for unquoted and braced
-  passwords.
+- The SQL Server (`jdbc:sqlserver://`), Redshift (`jdbc:redshift://` or
+  `jdbc:redshift:iam://`) and DB2 (`jdbc:db2://`) JDBC prefixes are accepted
+  only for unquoted and braced passwords. The text before the first
+  semicolon is the host value, such as `host:5439/dev` or the DB2
+  `host:50000/SAMPLE:user=app`, so `PWD=` or `password=` in a later
+  property is read.
 - The `jdbc-query` rule also accepts the MySQL `loadbalance` and
-  `replication` prefixes. The authority is at most 256 bytes and the
+  `replication` prefixes, and the `redshift`, `redshift:iam`, `snowflake`,
+  `trino`, `presto`, `clickhouse` and `ch` dialects, the last two also
+  with `:http` or `:https`, as in `jdbc:ch:https://host/db?password=...`. The authority is at most 256 bytes and the
   optional path at most 200 bytes.
 - Up to 16 options can come before it, with keys of 1 to 64 bytes and
   optional values of at most 200 bytes. Bare options and `&amp;` separators
@@ -207,7 +213,7 @@ check that a client would accept them.
 | `connection-string.password.password-first` | Semicolon form with `Password` or `Pwd` before a host property | Double-quoted, single-quoted, braced or unquoted password, 4 to 128 bytes or units; the first capture that takes part | None; 43 stopwords, 18 secret regex exclusions; reviewed overlaps with the four host-first semicolon rules |
 | `connection-string.password.jdbc-oracle` | `jdbc:oracle:thin:` or `jdbc:oracle:oci:` URL with `user/password@` and a host | Password, 1 to 128 bytes | None; 43 stopwords, the 31 `database-uri` secret regex exclusions and 2 stopwords, 2 full-match exclusions |
 | `connection-string.password.jdbc-query-oracle-sqlite` | Oracle JDBC URL with a host, or SQLite JDBC URL with a path, and a query | Lowercase `password=` query value, 4 to 128 bytes | None; 43 stopwords, 18 secret regex exclusions |
-| `connection-string.password.other-database-uri` | `mssql`, `sqlserver`, `oracle`, `clickhouse`, `cockroachdb`, `couchdb`, `influxdb`, `cassandra`, `neo4j` or `bolt` URI with an optional `+driver` suffix, or `postgres`, `postgresql`, `mysql` or `mariadb` with a `+driver` suffix | User information password, 1 to 256 bytes | The `database-uri` exclusions |
+| `connection-string.password.other-database-uri` | `mssql`, `sqlserver`, `oracle`, `clickhouse`, `cockroachdb`, `couchdb`, `influxdb`, `cassandra`, `neo4j`, `bolt`, `redshift`, `snowflake`, `trino`, `presto` or `db2` URI with an optional `+driver` suffix, or `postgres`, `postgresql`, `mysql` or `mariadb` with a `+driver` suffix | User information password, 1 to 256 bytes | The `database-uri` exclusions |
 | `other-service-uri-password` | `nats`, `mqtt`, `mqtts`, `memcached`, `memcache`, `valkey`, `valkeys` or `sftp` URI | Password, 1 to 256 bytes; user name empty or up to 128 bytes | The `service-uri-password` exclusions |
 
 - These rules were written for Rustleaks. They reuse byte classes and
@@ -277,21 +283,122 @@ More URI schemes:
   gives one connection finding. `database-uri` does not match
   `postgresql+psycopg2://`, so the `+driver` forms belong to
   `other-database-uri`.
-- Not matched: HTTP and HTTPS credential URLs, `rabbitmq://` (RabbitMQ
+- Not matched: the Redshift query keys `UID` and `PWD` (`jdbc-query` reads
+  only `password=`), other JDBC drivers such as `jdbc:vertica:`, HTTP and
+  HTTPS credential URLs, `rabbitmq://` (RabbitMQ
   clients use `amqp://`, which `service-uri-password` matches),
   `couchbase://`, the semicolon form `sqlserver://host;user=...;password=...`,
   and other schemes. A general HTTPS rule would overlap the provider token
   rules for tokens in Git URLs and match many documentation URLs, so the rule
   file has none.
 
+### Client logins, statements and credential files (8 rules)
+
+| Rule ID | Matches | Secret | Entropy or predicate |
+| --- | --- | --- | --- |
+| `connection-string.password.go-mysql-dsn` | [Go MySQL driver DSN](https://github.com/go-sql-driver/mysql#dsn-data-source-name) `user:password@tcp(address)/` with `tcp`, `tcp4`, `tcp6` or `unix` | Password, 1 to 128 bytes | None; 43 stopwords, the 31 `database-uri` secret regex exclusions and 2 stopwords, example tuples and hosts |
+| `connection-string.password.oracle-ezconnect` | Oracle `user/password@` after `sqlplus`, `rman`, `expdp`, `impdp` or `sqlldr`, or before an EZConnect `//host[:port][/service]` or `host:port/service` | Password, 1 to 128 bytes; the first capture that takes part | None; the `jdbc-oracle` exclusions |
+| `jaas-password` | JAAS login module entry, such as a Kafka `sasl.jaas.config` value | Quoted `password` option value, 1 to 256 bytes; the first capture that takes part | None; 27 stopwords, the `database-uri` secret exclusions, 4 Kafka documentation examples |
+| `sql-statement-password` | SQL `CREATE` or `ALTER` `USER`, `ROLE` or `LOGIN` with `PASSWORD` or `IDENTIFIED BY` | Password, 4 to 128 bytes or units; the first capture that takes part | None; 43 stopwords, the `database-uri` secret exclusions, hash, template and placeholder exclusions |
+| `sql-grant-password` | SQL `GRANT ... IDENTIFIED BY` | Single-quoted password, 4 to 128 units | None; the `sql-statement-password` exclusions except the ClickHouse one |
+| `sql-set-password` | SQL `SET PASSWORD` | Single-quoted password, 4 to 128 units | None; the `sql-statement-password` exclusions except the ClickHouse one |
+| `netrc-password` | `password` token in a file named `.netrc` or `_netrc` | Bare or double-quoted value, 1 to 256 bytes or units; the first capture that takes part | None; 27 stopwords, the `database-uri` secret exclusions |
+| `pgpass-password` | [PostgreSQL password file](https://www.postgresql.org/docs/18/libpq-pgpass.html) line in a file named `.pgpass` or `pgpass.conf` | Password field, 1 to 256 units | None; 27 stopwords, the `database-uri` secret exclusions, example tuples |
+
+- These rules were written for Rustleaks. They reuse the stopwords and
+  exclusions of the rules above and are not imported from another scanner.
+- Go MySQL DSN: the user name is up to 128 ASCII letters, digits or `_$.-`
+  and the match starts at its first byte. The password cannot hold a
+  space, quote, backtick, slash or at sign; the first colon ends the user
+  name. The network name is lowercase, and the address in parentheses and
+  the slash after it are required, so `user@host` text and a `mysql://`
+  URI do not match. The user and password `user:password`, `foo:bar` and
+  the other example tuples, and `example` hosts, are dropped. A `unix`
+  socket and an empty `tcp()` address count as local hosts.
+- Oracle: the user name is ASCII letters, digits or `_$#` and starts with a
+  letter. Only the password has a length limit; the user name, host and
+  service have none, which keeps the compiled pattern small. Without a command name, the user name must follow
+  the start of the input, ASCII whitespace, a quote, a backtick, `=`, `(`,
+  a comma, a semicolon or `>`, and the connect identifier must be
+  `//host[:port][/service]` or `host:port/service`. A colon or slash
+  before the user name blocks the match, so `jdbc:oracle:thin:` URLs stay
+  with `jdbc-oracle`, and paths and package specifications such as
+  `src/app@1.2.3` do not match. The rule runs only on input that holds
+  `@//`, `oracle`, `sqlplus`, `rman target`, `rman catalog`,
+  `rman auxiliary`, `expdp`, `impdp`, `sqlldr`, `:1521/`, `:1522/` or
+  `:2484/`, so a bare `host:port/service` form in a file with none of
+  these is not read. Without a command name, a match at port 80, 443,
+  8000, 8080 or 8443 is dropped, so paths and media types such as
+  `docs/intro@host:8080/path` and `text/plain@srv:80/x` do not match.
+- JAAS: a class name that ends in `LoginModule`, then `required`,
+  `requisite`, `sufficient` or `optional`, then up to 8 options before the
+  `password` option. Options can be on later lines, after a properties
+  line continuation, or in a JSON string with escaped quotes. Values in
+  double quotes, single quotes or escaped double quotes are read;
+  `${...}` references such as `${file:...}` and `${env:...}` are dropped,
+  and so are the Kafka documentation passwords `admin-secret`,
+  `alice-secret`, `bob-secret` and `client-secret`. `user_<name>` options
+  of a broker entry are not read.
+- SQL: `CREATE` and `ALTER` statements, `GRANT ... IDENTIFIED BY` and
+  `SET PASSWORD` are three rules, so that each pattern starts with its
+  statement keyword and the search can look for that keyword first. Each
+  statement gives one finding, from its own rule. ASCII case-insensitive
+  keywords; names, values and other text are matched with their case. Only
+  the password has a length limit. After the name come an optional
+  ClickHouse `ON CLUSTER` and `HOST` clause. Between them and `PASSWORD`
+  only the PostgreSQL role options, such as `WITH`, `LOGIN`, `ENCRYPTED`,
+  `CONNECTION LIMIT n` and `VALID UNTIL '...'`, are accepted. `PASSWORD`
+  takes a single-quoted value, optionally after `=` or with an `N` prefix;
+  `IDENTIFIED BY` also takes a double-quoted value or an Oracle bare word.
+  A quoted value does not start or end with a space, and a single-quoted
+  value holds no double quote, so a statement that code joins from
+  several strings, as in `"... PASSWORD '", password, "'"`, does not
+  match. A value that starts and ends with `+`, `.` or `||`, as in
+  `"... IDENTIFIED BY "+pass+";"`, is dropped. The closing quote can be
+  followed by whitespace, `;`, `,`, `)`, a quote, a backtick or a
+  backslash, so a statement inside a code string is read.
+  These are dropped: MySQL `IDENTIFIED BY PASSWORD '<hash>'`, Oracle
+  `IDENTIFIED BY VALUES`, ClickHouse `IDENTIFIED WITH <name>_hash BY`, and
+  md5, SCRAM-SHA-256, MySQL and Redshift `sha256|<digest>|<salt>` hashes.
+  A Redshift `sha256|<text>` value without a 64-digit digest and salt is a
+  clear-text password and is reported, and so are values after the
+  `_password` methods such as `sha256_password BY`. So are
+  `%s`, `%(name)s` and other templates, string concatenation, all-caps
+  names with underscores such as `PASSWORD_HERE`, text in angle brackets,
+  values that end in `...`, and words such as `mypassword` and `secret`.
+  `GRANT` text before `IDENTIFIED BY` holds no semicolon or line break, and
+  `GRANT` and `SET PASSWORD` take only a single-quoted value. The keywords
+  need one space. `sql-statement-password` runs only on input that holds
+  `create user`, `create role`, `create login`, `alter user`, `alter role`,
+  `alter login`, `identified by` or `identified with`. `sql-grant-password`
+  runs only on input that holds `identified by`, and `sql-set-password`
+  only on input that holds `set password`.
+- `.netrc`: the path must end in `.netrc` or `_netrc`. A value cannot start
+  with a quote, colon or equals sign, so `password = value` lines of other
+  formats do not match. The key must start a line after optional spaces or
+  tabs, or follow a space or tab after a byte other than `#`, so comment
+  lines such as `# password x` do not match. An email address, the
+  anonymous FTP password convention, is dropped. A GitHub, GitLab, Heroku
+  or npm token that its own rule reports at the same bytes keeps that
+  rule's finding (see [Shared boundaries](#shared-boundaries)).
+- `.pgpass`: the path must end in `.pgpass` or `pgpass.conf`. Each field
+  keeps backslash escapes, and the password ends at an unescaped colon or
+  the end of the line. The port is digits or `*`; lines that start with
+  `#` are comments. The example line `hostname:port:database:username:password`
+  does not match, and the tuples `user:password` and the like are dropped.
+- None of the 8 rules has an entropy floor. The SQL and `.netrc` rules
+  apply no local host allowlist: a SQL account host such as
+  `'app'@'localhost'` is not where the client connects, and a `.netrc`
+  entry names its machine apart from the password.
+
 ## Shared boundaries
 
 ASCII scope:
 
-- In the 6 connection string rules and the 5 added rules, every consumed
-  match byte is ASCII,
-  including allowed ASCII control bytes. The surrounding fragment can contain
-  any bytes. No text normalization runs.
+- In the 6 connection string rules, the 5 added rules and the 8 client,
+  statement and file rules, every consumed match byte is ASCII, including
+  allowed ASCII control bytes. The surrounding fragment can contain any
+  bytes. No text normalization runs.
 - Unicode and invalid-byte connection values are out of scope. A comparison
   with another tool must use raw ASCII input and account for each tool's own
   source, finding and match rules.
@@ -338,6 +445,11 @@ Findings and overlap:
   these ranges to another tool's match geometry.
 - Optional decoding can give separate decoded findings. This does not change
   the literal percent handling of libpq passwords or the raw capture.
+- Nine `[[overlaps]]` entries drop the `netrc-password` finding when
+  `github-pat`, `github-fine-grained-pat`, `github-oauth`,
+  `github-app-token`, `github-refresh-token`, `gitlab-pat`, `gitlab-ptt`,
+  `heroku-api-key-v2` or `npm-access-token` reports the same token at the
+  same bytes of a `.netrc` file.
 - The generic filter drops a generic finding whose secret lies inside the
   connection finding's secret, at the same bytes. Findings from specific
   provider rules stay next to connection findings for the same password.
@@ -367,11 +479,12 @@ Resources:
 
 ## Local development hosts
 
-14 of the 18 reporting rules of the file have a full-match allowlist for a
+17 of the 26 reporting rules of the file have a full-match allowlist for a
 development password at a local host, and so does
 `rustleaks.mongodb-password` of `rustleaks-extra-v1`. The 3 Git credential
-URL rules and the MongoDB comma rule, whose passwords always hold a comma,
-do not. The allowlist hides a finding only when both hold:
+URL rules, the MongoDB comma rule, whose passwords always hold a comma, and
+the JAAS, 3 SQL statement and `.netrc` rules, whose matches hold no host, do
+not. The allowlist hides a finding only when both hold:
 
 - Every host of the match is local: `localhost` or a name that ends in
   `.localhost` (ASCII case-insensitive, with an optional trailing dot), an
@@ -379,12 +492,23 @@ do not. The allowlist hides a finding only when both hold:
   optional port. The semicolon forms also accept `::1`, `(local)`, `.` and
   `(localdb)`, an optional `tcp:` or `lpc:` prefix, a `\instance` name and a
   `,port` or `:port`. The libpq forms also accept a socket directory that
-  starts with `/`.
-- The password is 1 to 16 lowercase ASCII letters followed by up to 4 ASCII
-  digits, or exactly `yourStrong(!)Password`. That is the one literal example
-  password in the Microsoft SQL Server and Azure SQL Edge container
-  documentation; the other examples there are placeholders in angle
-  brackets.
+  starts with `/`, the Go MySQL DSN form a `unix(...)` socket or an empty
+  `tcp()` address, and the `.pgpass` form `\:\:1` or a socket directory.
+- The password is one of these:
+  - 1 to 16 lowercase ASCII letters followed by up to 4 ASCII digits;
+  - exactly `yourStrong(!)Password`. That is the one literal example
+    password in the Microsoft SQL Server and Azure SQL Edge container
+    documentation; the other examples there are placeholders in angle
+    brackets; or
+  - an all-caps placeholder followed by up to 4 ASCII digits. It is 2 to 4
+    groups of 1 to 16 capital letters joined by `_`, such as `DB_PASS`,
+    `CHANGE_ME` or `YOUR_PASSWORD`, or up to 12 capital letters before and
+    after `PASS`, `PWD` or `SECRET`, such as `PASSWORD` or `PASSWORD123`.
+    It can also be exactly `CHANGEME`, `ADMIN`, `ROOT`, `POSTGRES` or
+    `MYSQL`. A value
+    in capitals without `_` or one of these words, such as a random
+    `QWRTZKXBVNML`, is still reported, and so is a mixed-case value such
+    as `Password`.
 
 A strong password at a local host is still reported: SSH tunnels, port
 forwards and database proxies reach real databases through `localhost`.
@@ -402,7 +526,7 @@ ends of the match, so the host and password are the ones the rule reported.
 | `mongodb-password-comma`, `mongodb-password-comma-tuple`, `service-uri-password` | The same pinned Betterleaks configuration | MIT, `LICENSE.betterleaks` |
 | 3 Git credential URL rules | Apache-2.0 Veles (OSV-SCALIBR) sources, as recorded per rule | Apache-2.0, `LICENSE.veles` |
 | `connection-string.password.libpq-quoted` and `connection-string.password.libpq-unquoted` | Written for Rustleaks from the PostgreSQL documentation | MIT, repository license |
-| `connection-string.password.` `password-first`, `jdbc-oracle`, `jdbc-query-oracle-sqlite` and `other-database-uri`, and `other-service-uri-password` | Written for Rustleaks. Byte classes come from the Kingfisher rules and exclusions from the Betterleaks rules above | MIT, repository license; the copied parts keep the licenses above |
+| `connection-string.password.` `password-first`, `jdbc-oracle`, `jdbc-query-oracle-sqlite`, `other-database-uri`, `go-mysql-dsn` and `oracle-ezconnect`, and `other-service-uri-password`, `jaas-password`, `sql-statement-password`, `sql-grant-password`, `sql-set-password`, `netrc-password` and `pgpass-password` | Written for Rustleaks. Byte classes come from the Kingfisher rules and exclusions from the Betterleaks rules above | MIT, repository license; the copied parts keep the licenses above |
 
 The table shows 12-character commits. The provenance JSON records the full
 commit IDs.
@@ -432,6 +556,10 @@ Changes made:
 - The 4 semicolon forms add an ASCII word boundary as a last way for the host
   key to start. A semicolon consumed by one match then does not hide the next
   connection.
+- `unquoted` and `odbc-braced` also accept the Redshift and DB2 JDBC
+  prefixes, and `jdbc-query` the Redshift, Snowflake, Trino, Presto and
+  ClickHouse dialects. The source rules read only the SQL Server prefix and
+  the PostgreSQL, MariaDB and MySQL dialects.
 
 The rule file does not claim to match the full source rules or the Kingfisher
 scanner. It finds local candidates and does not show that a remote service

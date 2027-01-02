@@ -690,6 +690,69 @@ fn the_gitleaks_curl_rule_keeps_the_same_credential() {
     assert_replaced(&two, &second, &[gitleaks], command);
 }
 
+/// The sorted rule IDs that report `secret` at its first place in `input`,
+/// scanned as the file `path`.
+fn rules_at_path(engine: &Engine, input: &str, secret: &str, path: &str) -> Vec<String> {
+    let fragment = Fragment::builder(input.as_bytes().to_vec())
+        .file_path(path)
+        .build();
+    let outcome = engine.scan_fragment(&fragment, &ScanOptions::default());
+    assert!(outcome.is_complete());
+    let start = input.find(secret).unwrap();
+    let mut rules: Vec<_> = summary(outcome.findings())
+        .into_iter()
+        .filter(|(_, found, range)| found == secret && *range == exact(start, start + secret.len()))
+        .map(|(rule, _, _)| rule)
+        .collect();
+    rules.sort();
+    rules
+}
+
+#[test]
+fn a_token_rule_keeps_a_token_used_as_a_netrc_password() {
+    let netrc = "rustleaks.netrc-password";
+    for (rule, token) in [
+        ("github-pat", format!("ghp_{}", body(36))),
+        (
+            "github-fine-grained-pat",
+            format!("github_pat_{}", body(82)),
+        ),
+        ("gitlab-pat", format!("glpat-{}", body(20))),
+        ("github-oauth", format!("gho_{}", body(36))),
+        ("github-app-token", format!("ghu_{}", body(36))),
+        ("github-app-token", format!("ghs_{}", body(36))),
+        ("github-refresh-token", format!("ghr_{}", body(36))),
+        ("gitlab-ptt", format!("glptt-{}", lower_hex(40))),
+        ("heroku-api-key-v2", format!("HRKU-AA{}", body(58))),
+        ("npm-access-token", format!("npm_{}", lower(36))),
+    ] {
+        let input = format!("machine git.corp.internal login ci password {token}\n");
+        assert_eq!(
+            rules_at_path(builtin(), &input, &token, "home/.netrc"),
+            [rule],
+            "kept {rule}"
+        );
+        assert_eq!(
+            rules_at_path(without_overlaps(), &input, &token, "home/.netrc"),
+            sorted(&[rule, netrc]),
+            "without overlaps: {rule}"
+        );
+    }
+    // Any other password keeps the .netrc finding.
+    let password = ["Winter", "2026", "Db"].concat();
+    let input = format!("machine db.corp.internal login app password {password}\n");
+    for engine in [builtin(), without_overlaps()] {
+        assert_eq!(
+            rules_at_path(engine, &input, &password, "home/.netrc"),
+            [netrc]
+        );
+    }
+}
+
+fn lower_hex(length: usize) -> String {
+    "7f3a9c1e5b2d8046".chars().cycle().take(length).collect()
+}
+
 #[test]
 fn the_labeled_telegram_rules_keep_a_bot_token() {
     let token = format!("{}:{}{}", "8351947260", "AA", body(33));
