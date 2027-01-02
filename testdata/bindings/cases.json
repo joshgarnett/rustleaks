@@ -18,6 +18,11 @@
             "end_column": 0,
             "secret_range": null
           }
+        ],
+        "redacted": [
+          {"percent": 100, "text": []},
+          {"percent": 0, "text": null},
+          {"percent": 101, "text": null}
         ]
       }
     },
@@ -601,6 +606,134 @@
             "end_column": 24,
             "secret_range": null
           }
+        ]
+      }
+    },
+    {
+      "name": "redaction-of-two-secrets-on-one-line",
+      "engine": {"config": null, "rules": ["github-pat"]},
+      "scan": {"input": ["first=", "ghp_", "Ab3De5Gh7Jk9Ab3De5Gh7Jk9Ab3De5Gh7Jk9", " second=", "ghp_", "Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3", "\n"]},
+      "expect": {
+        "error": null,
+        "findings": [
+          {"rule_id": "github-pat", "secret": ["ghp_", "Ab3De5Gh7Jk9Ab3De5Gh7Jk9Ab3De5Gh7Jk9"], "match": ["ghp_", "Ab3De5Gh7Jk9Ab3De5Gh7Jk9Ab3De5Gh7Jk9"], "start_line": 1, "end_line": 1, "start_column": 7, "end_column": 46, "secret_range": [6, 46]},
+          {"rule_id": "github-pat", "secret": ["ghp_", "Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3"], "match": ["ghp_", "Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3"], "start_line": 1, "end_line": 1, "start_column": 55, "end_column": 94, "secret_range": [54, 94]}
+        ],
+        "redacted": [
+          {"percent": 100, "text": ["first=REDACTED second=REDACTED\n"]},
+          {"percent": 50, "text": ["first=", "ghp_", "Ab3De5Gh7Jk9Ab3D", "... second=", "ghp_", "Zy9Xw7Vu5Ts3Zy9X", "...\n"]}
+        ]
+      }
+    },
+    {
+      "name": "redaction-of-overlapping-secrets",
+      "engine": {"config": "configs/overlap.toml", "rules": null},
+      "scan": {"input": ["xFRONT123456BACKx\n"]},
+      "expect": {
+        "error": null,
+        "findings": [
+          {"rule_id": "synthetic-back", "secret": ["123456BACK"], "match": ["123456BACK"], "start_line": 1, "end_line": 1, "start_column": 7, "end_column": 16, "secret_range": [6, 16]},
+          {"rule_id": "synthetic-front", "secret": ["FRONT123456"], "match": ["FRONT123456"], "start_line": 1, "end_line": 1, "start_column": 2, "end_column": 12, "secret_range": [1, 12]}
+        ],
+        "redacted": [
+          {"percent": 100, "text": ["xREDACTEDx\n"]},
+          {"percent": 50, "text": ["xFRONT...x\n"]}
+        ]
+      }
+    },
+    {
+      "name": "redaction-of-a-secret-in-decoded-text",
+      "engine": {"config": "configs/marker.toml", "rules": null, "decode_depth": 1},
+      "scan": {"input": ["first line\naWQ6IE1BUkstQUJDRCBva2F5\nlast\n"]},
+      "expect": {
+        "error": null,
+        "findings": [
+          {"rule_id": "synthetic-marker", "secret": ["ABCD"], "match": ["MARK-ABCD"], "start_line": 2, "end_line": 2, "start_column": 2, "end_column": 25, "secret_range": null}
+        ],
+        "redacted": [
+          {"percent": 100, "text": ["first line\nREDACTED\nlast\n"]},
+          {"percent": 50, "text": ["first line\nREDACTED\nlast\n"]}
+        ]
+      }
+    },
+    {
+      "name": "redaction-of-a-secret-over-three-lines",
+      "engine": {"config": "configs/redaction.toml", "rules": null},
+      "scan": {"input": ["a=", "tok_", "Ab3De5Gh7Jk9", " BEGIN\nKABCDEFGHIJ\nKLMNOP ", "tok_", "Zy9Xw7Vu5Ts3", "\n"]},
+      "expect": {
+        "error": null,
+        "findings": [
+          {"rule_id": "synthetic-block", "secret": ["KABCDEFGHIJ\nKLMNOP"], "match": ["BEGIN\nKABCDEFGHIJ\nKLMNOP"], "start_line": 1, "end_line": 3, "start_column": 20, "end_column": 7, "secret_range": [25, 43]},
+          {"rule_id": "synthetic-token", "secret": ["tok_", "Ab3De5Gh7Jk9"], "match": ["tok_", "Ab3De5Gh7Jk9"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 18, "secret_range": [2, 18]},
+          {"rule_id": "synthetic-token", "secret": ["tok_", "Zy9Xw7Vu5Ts3"], "match": ["tok_", "Zy9Xw7Vu5Ts3"], "start_line": 3, "end_line": 3, "start_column": 9, "end_column": 24, "secret_range": [44, 60]}
+        ],
+        "redacted": [
+          {"percent": 100, "text": ["a=REDACTED BEGIN\nREDACTED REDACTED\n"]},
+          {"percent": 50, "text": ["a=", "tok_", "Ab3D... BEGIN\nKABCDEFGH... ", "tok_", "Zy9X...\n"]}
+        ]
+      }
+    },
+    {
+      "name": "redaction-of-a-raw-secret-beside-decoded-text",
+      "engine": {"config": "configs/redaction.toml", "rules": null, "decode_depth": 1},
+      "scan": {"input": ["a=", "tok_", "Ab3De5Gh7Jk9", " b=aWQ6IE1BUkstQUJDRCBva2F5\n"]},
+      "expect": {
+        "error": null,
+        "findings": [
+          {"rule_id": "synthetic-token", "secret": ["tok_", "Ab3De5Gh7Jk9"], "match": ["tok_", "Ab3De5Gh7Jk9"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 18, "secret_range": [2, 18]},
+          {"rule_id": "synthetic-marker", "secret": ["ABCD"], "match": ["MARK-ABCD"], "start_line": 1, "end_line": 1, "start_column": 22, "end_column": 45, "secret_range": null}
+        ],
+        "redacted": [
+          {"percent": 100, "text": ["a=REDACTED b=REDACTED\n"]},
+          {"percent": 50, "text": ["a=", "tok_", "Ab3D... b=REDACTED\n"]}
+        ]
+      }
+    },
+    {
+      "name": "redaction-of-a-short-secret-before-a-long-one",
+      "engine": {"config": "configs/redaction.toml", "rules": null},
+      "scan": {"input": ["k=AAAA123456BBBB12345678901234567890123456\n"]},
+      "expect": {
+        "error": null,
+        "findings": [
+          {"rule_id": "synthetic-long", "secret": ["BBBB12345678901234567890123456"], "match": ["BBBB12345678901234567890123456"], "start_line": 1, "end_line": 1, "start_column": 13, "end_column": 42, "secret_range": [12, 42]},
+          {"rule_id": "synthetic-short", "secret": ["AAAA123456"], "match": ["AAAA123456"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 12, "secret_range": [2, 12]}
+        ],
+        "redacted": [
+          {"percent": 100, "text": ["k=REDACTED\n"]},
+          {"percent": 50, "text": ["k=AAAA1...\n"]}
+        ]
+      }
+    },
+    {
+      "name": "redaction-with-crlf-line-ends",
+      "engine": {"config": "configs/redaction.toml", "rules": null, "decode_depth": 1},
+      "scan": {"input": ["a=", "tok_", "Ab3De5Gh7Jk9", "\r\nb=aWQ6IE1BUkstQUJDRCBva2F5\r\n"]},
+      "expect": {
+        "error": null,
+        "findings": [
+          {"rule_id": "synthetic-token", "secret": ["tok_", "Ab3De5Gh7Jk9"], "match": ["tok_", "Ab3De5Gh7Jk9"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 18, "secret_range": [2, 18]},
+          {"rule_id": "synthetic-marker", "secret": ["ABCD"], "match": ["MARK-ABCD"], "start_line": 2, "end_line": 2, "start_column": 4, "end_column": 27, "secret_range": null}
+        ],
+        "redacted": [
+          {"percent": 100, "text": ["a=REDACTED\r\nb=REDACTED\r\n"]},
+          {"percent": 50, "text": ["a=", "tok_", "Ab3D...\r\nb=REDACTED\r\n"]}
+        ]
+      }
+    },
+    {
+      "name": "redaction-of-multi-byte-characters",
+      "engine": {"config": "configs/redaction.toml", "rules": null},
+      "scan": {"input": ["v=S\u00e9\u00e9\u00e9\u00e9\u00e9x\n"]},
+      "expect": {
+        "error": null,
+        "findings": [
+          {"rule_id": "synthetic-wide", "secret": ["S\u00e9\u00e9\u00e9\u00e9\u00e9"], "match": ["S\u00e9\u00e9\u00e9\u00e9\u00e9"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 13, "secret_range": [2, 13]}
+        ],
+        "redacted": [
+          {"percent": 100, "text": ["v=REDACTEDx\n"]},
+          {"percent": 50, "text": ["v=S\u00e9\u00e9...x\n"]},
+          {"percent": 75, "text": ["v=S\u00e9...x\n"]}
         ]
       }
     }

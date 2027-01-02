@@ -18,6 +18,9 @@ mod coverage_cases;
 #[path = "../support/native_harness.rs"]
 mod native_harness;
 #[allow(dead_code, reason = "shared test support; these tests use part of it")]
+#[path = "../support/provider_addition_cases.rs"]
+mod provider_addition_cases;
+#[allow(dead_code, reason = "shared test support; these tests use part of it")]
 #[path = "../support/provider_rule_cases.rs"]
 mod provider_rule_cases;
 #[allow(dead_code, reason = "shared test support; these tests use part of it")]
@@ -32,6 +35,7 @@ mod association_coverage;
 mod contextual_rule_deltas;
 mod format_coverage;
 mod native_predicates;
+mod provider_additions;
 mod provider_rules;
 mod remaining_verified_rules;
 mod rule_file_format;

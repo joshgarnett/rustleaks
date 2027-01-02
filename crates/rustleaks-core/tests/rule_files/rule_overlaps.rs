@@ -751,4 +751,34 @@ fn a_token_rule_keeps_a_token_used_as_a_netrc_password() {
 
 fn lower_hex(length: usize) -> String {
     "7f3a9c1e5b2d8046".chars().cycle().take(length).collect()
+#[test]
+fn the_labeled_telegram_rules_keep_a_bot_token() {
+    let token = format!("{}:{}{}", "8351947260", "AA", body(33));
+    assert_replaced(
+        &format!("TELEGRAM_TOKEN = \"{token}\"\n"),
+        &token,
+        &["telegram-bot-api-token"],
+        "rustleaks.telegram-bot-token",
+    );
+    // The default rule does not end at an escaped quote; its companion does.
+    assert_replaced(
+        &format!("TELEGRAM_TOKEN={token}\\\"\n"),
+        &token,
+        &["rustleaks.telegram-bot-api-token-delimiter"],
+        "rustleaks.telegram-bot-token",
+    );
+    // A vertical tab before the operator is not whitespace to the default
+    // rule.
+    assert_replaced(
+        &format!("TELEGRAM_TOKEN\x0b= {token}\n"),
+        &token,
+        &["rustleaks.telegram-bot-api-token-context-vt"],
+        "rustleaks.telegram-bot-token",
+    );
+    // Without a Telegram label only the unlabeled rule reports the token.
+    assert_alone(
+        &format!("BOT_TOKEN = \"{token}\"\n"),
+        &token,
+        "rustleaks.telegram-bot-token",
+    );
 }

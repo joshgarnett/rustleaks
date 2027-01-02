@@ -2333,3 +2333,56 @@ keywords = ["aik_client_"]
         ],
     );
 }
+
+#[test]
+fn join_entries_name_a_known_algorithm_and_a_rule_with_a_go_regex() {
+    let join = |fields: &str| format!("[[joins]]\ndescription = 'wrapped'\n{fields}\n");
+    let jwt = "rule = 'jwt-base64'\nalgorithm = 'base64-jwt-lines-v1'";
+    assert!(native::compile_rule_files(&[&join(jwt)]).is_ok());
+    // The built-in extra rules already join `jwt-base64`.
+    assert!(matches!(
+        native::compile_rule_files(&[rustleaks_core::config::EXTRA_RULES_V1, &join(jwt)]),
+        Err(RuleFileError::InvalidNativeJoin)
+    ));
+    let bytes_rule = "[[rules]]\nid = 'rustleaks.example-bytes'\n\
+                      regex = { dialect = 'bytes-v1', pattern = 'ZXlK[A-Za-z0-9]{60}' }\n";
+    for contents in [
+        join("rule = 'jwt-base64'\nalgorithm = 'base64-jwt-lines-v2'"),
+        join("rule = 'jwt-base64'"),
+        join("algorithm = 'base64-jwt-lines-v1'"),
+        join("rule = 'rustleaks.missing'\nalgorithm = 'base64-jwt-lines-v1'"),
+        join("rule = 'jwt-base64'\nalgorithm = 1"),
+        format!("{}{}", join(jwt), join(jwt)),
+        format!(
+            "{bytes_rule}{}",
+            join("rule = 'rustleaks.example-bytes'\nalgorithm = 'base64-jwt-lines-v1'")
+        ),
+        "joins = 'jwt-base64'\n".to_owned(),
+    ] {
+        assert!(
+            matches!(
+                native::compile_rule_files(&[&contents]),
+                Err(RuleFileError::InvalidNativeJoin)
+            ),
+            "{contents}"
+        );
+    }
+    assert!(matches!(
+        native::compile_rule_files(&[&join(&format!("{jwt}\nwidth = 64"))]),
+        Err(RuleFileError::UnknownPackField)
+    ));
+    assert!(matches!(
+        native::compile_rule_files(&[&join(&format!("{jwt}\nRule = 'jwt-base64'"))]),
+        Err(RuleFileError::AmbiguousPackField)
+    ));
+    // The configuration loader rejects the rule file field as an unknown key.
+    let error = ConfigLoader::new().load_toml(&join(jwt)).unwrap_err();
+    assert!(
+        matches!(
+            &error,
+            rustleaks_core::config::ConfigError::UnknownKey { scope, key, .. }
+                if scope == "config" && key == "joins"
+        ),
+        "{error:?}"
+    );
+}

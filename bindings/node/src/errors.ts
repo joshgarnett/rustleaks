@@ -189,7 +189,8 @@ export class ClosedError extends RustleaksError {
 export interface TextEncodingErrorDetails {
   /**
    * The argument or option that holds the text: `"input"`, `"path"`,
-   * `"config"` or `"rules[N]"` for the rule ID at index N.
+   * `"config"`, `"rules[N]"` for the rule ID at index N, or `"text"` for
+   * the text of `redactText`.
    */
   readonly field: string;
   /** The index of the first lone surrogate, in UTF-16 code units. */
@@ -198,16 +199,17 @@ export interface TextEncodingErrorDetails {
 
 /**
  * Text that UTF-8 cannot encode: a string with a lone surrogate given as
- * the input of `scanText`, a `path`, a `config` or a rule ID. Node would
- * replace a lone surrogate with U+FFFD, which would change offsets and
- * could hide a match, so the package rejects it. The error holds the field
- * and the index, never the text.
+ * the input of `scanText`, a `path`, a `config`, a rule ID or the text of
+ * `redactText`. Node would replace a lone surrogate with U+FFFD, which
+ * would change offsets and could hide a match, so the package rejects it.
+ * The error holds the field and the index, never the text.
  */
 export class TextEncodingError extends RustleaksError {
   override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_TEXT_ENCODING";
   /**
    * The argument or option that holds the text: `"input"`, `"path"`,
-   * `"config"` or `"rules[N]"` for the rule ID at index N.
+   * `"config"`, `"rules[N]"` for the rule ID at index N, or `"text"` for
+   * the text of `redactText`.
    */
   readonly field: string;
   /** The index of the first lone surrogate, in UTF-16 code units. */

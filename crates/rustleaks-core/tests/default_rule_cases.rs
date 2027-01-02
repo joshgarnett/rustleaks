@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use rustleaks_core::Engine;
 use rustleaks_core::config::{CompiledConfig, ConfigLoader};
 use rustleaks_core::model::{
@@ -891,6 +891,330 @@ fn jwt_base64_match_ends_at_the_first_line_break() {
     assert_eq!(jwt_ranges(&input), only_token);
 }
 
+/// A JWT whose header is `header` and whose payload holds a `sub` of
+/// `subject_len` bytes, with a 32-byte signature, in standard Base64.
+fn encoded_jwt(header: &str, subject_len: usize) -> String {
+    let payload = format!("{{\"sub\":\"{}\"}}", body("q7m2z9v4l1c8", subject_len));
+    let signature = (0_u8..32).map(|byte| byte * 7 + 3).collect::<Vec<_>>();
+    let jwt = [
+        URL_SAFE_NO_PAD.encode(header),
+        URL_SAFE_NO_PAD.encode(payload),
+        URL_SAFE_NO_PAD.encode(signature),
+    ]
+    .join(".");
+    STANDARD.encode(jwt)
+}
+
+const JWT_HEADER: &str = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}";
+
+/// `text` split into lines of `width` bytes, each followed by `newline`.
+fn wrap(text: &str, width: usize, newline: &str) -> String {
+    text.as_bytes()
+        .chunks(width)
+        .map(|line| std::str::from_utf8(line).unwrap().to_owned() + newline)
+        .collect()
+}
+
+#[test]
+fn jwt_base64_joins_a_token_that_a_base64_encoder_wrapped() {
+    // Subjects of 100, 101 and 102 bytes give each padding length.
+    for subject_len in [100, 101, 102] {
+        let padded = encoded_jwt(JWT_HEADER, subject_len);
+        let unpadded = padded.trim_end_matches('=').to_owned();
+        for token in [&padded, &unpadded] {
+            for width in [60, 64, 76] {
+                for newline in ["\n", "\r\n"] {
+                    let input = wrap(token, width, newline);
+                    assert!(input.matches(newline).count() > 2);
+                    // One finding: the token and the line breaks in it.
+                    let end = input.len() - newline.len();
+                    let findings = scan(&single_rule("jwt-base64"), input.as_bytes(), 0);
+                    assert_eq!(findings.len(), 1, "{subject_len} {width} {newline:?}");
+                    let finding = &findings[0];
+                    assert_eq!(finding.secret_range(), exact(0, end));
+                    assert_eq!(finding.match_range(), exact(0, end));
+                    assert_eq!(finding.secret().as_bytes(), &input.as_bytes()[..end]);
+                    let lines = token.len().div_ceil(width);
+                    let location = finding.location();
+                    assert_eq!((location.start_line(), location.start_column()), (0, 1));
+                    // On a later line, the end column counts from the line
+                    // break before it, as for any match over lines.
+                    assert_eq!(
+                        (location.end_line(), location.end_column()),
+                        (lines - 1, token.len() - (lines - 1) * width + 1)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn jwt_base64_join_takes_a_payload_on_the_next_line() {
+    // A 35-byte header: it and its `.` are the 48 bytes that the first line
+    // of 64 Base64 bytes decodes to, so the second line starts with the
+    // encoded payload, `ZXlK`.
+    let header = "{\"alg\":\"HS256\",\"typ\":\"JWT\",\"k\":\"x\"}";
+    assert_eq!(header.len(), 35);
+    let input = wrap(&encoded_jwt(header, 100), 64, "\n");
+    assert!(input[65..].starts_with("ZXlK"));
+    let end = input.len() - 1;
+    assert_eq!(jwt_ranges(&input), (exact(0, end), exact(0, end)));
+    // After a last line that does not end with a header and its `.`, a line
+    // that starts with `ZXlK` starts another token.
+    let first = wrap(&encoded_jwt(JWT_HEADER, 100), 64, "\n");
+    let two = format!("{first}{input}");
+    let ranges = scan(&single_rule("jwt-base64"), two.as_bytes(), 0)
+        .iter()
+        .map(Finding::secret_range)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        ranges,
+        [exact(0, first.len() - 1), exact(first.len(), two.len() - 1)]
+    );
+    // A short payload line ends the token. The regex match that starts on
+    // it runs on over the next line, a token of its own, and the search
+    // after the joined match finds that token.
+    let short = STANDARD
+        .encode(
+            [
+                URL_SAFE_NO_PAD.encode(header),
+                URL_SAFE_NO_PAD.encode("{\"sub\":\"x\"}"),
+                "c2ln".to_owned(),
+            ]
+            .join("."),
+        )
+        .trim_end_matches('=')
+        .to_owned();
+    let next = encoded_jwt(JWT_HEADER, 100);
+    let input = format!("{}{next}\n", wrap(&short, 64, "\n"));
+    let ranges = scan(&single_rule("jwt-base64"), input.as_bytes(), 0)
+        .iter()
+        .map(Finding::secret_range)
+        .collect::<Vec<_>>();
+    let end = short.len() + 1;
+    assert_eq!(
+        ranges,
+        [exact(0, end), exact(end + 1, end + 1 + next.len())]
+    );
+}
+
+#[test]
+fn jwt_base64_join_stops_after_a_full_last_line() {
+    // A JWT of 96 bytes, whose Base64 text is two full lines of 64 bytes.
+    let token = (1..40)
+        .map(|subject_len| encoded_jwt(JWT_HEADER, subject_len))
+        .find(|token| token.len() == 128)
+        .unwrap();
+    let wrapped = wrap(&token, 64, "\n");
+    let whole = (exact(0, 129), exact(0, 129));
+    assert_eq!(jwt_ranges(&wrapped), whole);
+    // A next line that is not part of the token: a word, Base64 of other
+    // bytes, or text with three more `.` than the two of the JWT.
+    for after in ["EOF", "Q7m2Z9v4", "YS5iLmMuZA=="] {
+        let input = format!("{wrapped}{after}\n");
+        assert_eq!(jwt_ranges(&input), whole, "{after}");
+    }
+    // Text with two more `.` is taken, as a JWE has four.
+    let input = format!("{wrapped}YS5iLmM=\n");
+    let end = input.len() - 1;
+    assert_eq!(jwt_ranges(&input), (exact(0, end), exact(0, end)));
+}
+
+#[test]
+fn jwt_base64_join_reads_only_wrapped_base64_jwt_lines() {
+    let token = encoded_jwt(JWT_HEADER, 150);
+    let first_line = |width: usize| (exact(0, width), exact(0, width));
+    // An unwrapped token, then a line of the same Base64 text.
+    let input = format!("{token}\n{}\n", &token[64..128]);
+    assert_eq!(
+        jwt_ranges(&input),
+        (exact(0, token.len()), exact(0, token.len()))
+    );
+    // Lines of 80 bytes.
+    assert_eq!(jwt_ranges(&wrap(&token, 80, "\n")), first_line(80));
+    // Indented later lines.
+    let indented = wrap(&token, 64, "\n").replace('\n', "\n  ");
+    assert_eq!(jwt_ranges(&indented), first_line(64));
+    // A first line that does not decode to JWT characters.
+    let other = format!("ZXlKaGJHY2lPaU{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 150));
+    assert_eq!(jwt_ranges(&wrap(&other, 64, "\n")), first_line(64));
+    // A first line of 64 bytes after other text on its line is joined.
+    let input = format!("token: {}", wrap(&token, 64, "\n"));
+    let end = input.len() - 1;
+    assert_eq!(jwt_ranges(&input), (exact(7, end), exact(7, end)));
+}
+
+#[test]
+fn jwt_base64_join_never_changes_whether_a_token_is_reported() {
+    let token = encoded_jwt(JWT_HEADER, 150);
+    let input = wrap(&token, 64, "\n");
+    let (first, later) = (&token[20..32], &token[140..152]);
+    assert!(!token[..64].contains(later) && !token[64..].contains(first));
+    let secret_ranges = |allowlist: &str| {
+        let config = ConfigLoader::new()
+            .load_toml(&format!(
+                "[extend]\nuseDefault = true\n[[rules]]\nid = 'jwt-base64'\n\
+                 [[rules.allowlists]]\n{allowlist}\n"
+            ))
+            .unwrap();
+        let engine = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
+            .build()
+            .unwrap();
+        scan(&engine, input.as_bytes(), 0)
+            .iter()
+            .map(Finding::secret_range)
+            .collect::<Vec<_>>()
+    };
+    // A stopword or an allowlist regex that only a later line holds would
+    // hide the joined finding, so the first line is reported unjoined.
+    assert_eq!(
+        secret_ranges(&format!("stopwords = ['{}']", later.to_lowercase())),
+        [exact(0, 64)]
+    );
+    for target in ["secret", "match", "line"] {
+        assert_eq!(
+            secret_ranges(&format!("regexTarget = '{target}'\nregexes = ['{later}']")),
+            [exact(0, 64)],
+            "{target}"
+        );
+    }
+    // One that the first line holds hides the token, joined or not.
+    assert!(secret_ranges(&format!("stopwords = ['{}']", first.to_lowercase())).is_empty());
+    for target in ["secret", "match", "line"] {
+        assert!(
+            secret_ranges(&format!("regexTarget = '{target}'\nregexes = ['{first}']")).is_empty(),
+            "{target}"
+        );
+    }
+    // Neither: the joined finding.
+    assert_eq!(
+        secret_ranges("stopwords = ['not-in-the-token']"),
+        [exact(0, input.len() - 1)]
+    );
+}
+
+#[test]
+fn jwt_base64_join_that_is_not_reported_hides_no_later_match() {
+    // A 35-byte header fills the first line of 64 Base64 bytes with itself
+    // and its `.`, so the second line starts with the encoded payload.
+    let header = "{\"alg\":\"HS256\",\"typ\":\"JWT\",\"k\":\"x\"}";
+    let wrapped = wrap(&encoded_jwt(header, 100), 64, "\n");
+    assert!(wrapped[65..].starts_with("ZXlK") && wrapped.matches('\n').count() > 3);
+    // An allow comment hides the first line. The payload line is then
+    // reported from its own match, joined over the lines after it.
+    let input = format!("# gitleaks:allow {wrapped}");
+    let start = input.find('\n').unwrap() + 1;
+    let ranges = scan(&single_rule("jwt-base64"), input.as_bytes(), 0)
+        .iter()
+        .map(Finding::secret_range)
+        .collect::<Vec<_>>();
+    assert_eq!(ranges, [exact(start, input.len() - 1)]);
+    // A line allowlist that matches only the third line hides both joined
+    // candidates, so the first and second lines are each reported alone.
+    let third = &wrapped[130..142];
+    let config = ConfigLoader::new()
+        .load_toml(&format!(
+            "[extend]\nuseDefault = true\n[[rules]]\nid = 'jwt-base64'\n\
+             [[rules.allowlists]]\nregexTarget = 'line'\nregexes = ['{third}']\n"
+        ))
+        .unwrap();
+    let engine = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
+        .build()
+        .unwrap();
+    let ranges = scan(&engine, wrapped.as_bytes(), 0)
+        .iter()
+        .map(Finding::secret_range)
+        .collect::<Vec<_>>();
+    assert_eq!(ranges, [exact(0, 64), exact(65, 129)]);
+}
+
+#[test]
+fn jwt_base64_join_at_the_end_of_a_fragment() {
+    let token = encoded_jwt(JWT_HEADER, 150);
+    let wrapped = wrap(&token, 64, "\n");
+    let unterminated = wrapped.trim_end_matches('\n');
+    let lines = unterminated.matches('\n').count() + 1;
+    let last_len = unterminated.len() - unterminated.rfind('\n').unwrap() - 1;
+    let scan_part = |continued: usize| {
+        let outcome = single_rule("jwt-base64").scan_fragment(
+            &Fragment::builder(unterminated)
+                .start_line(0)
+                .continued_bytes(continued)
+                .build(),
+            &ScanOptions::default(),
+        );
+        assert!(outcome.is_complete());
+        outcome.findings().to_vec()
+    };
+    // At the end of the input, the last line is taken. As `reports.md` says
+    // for a match that runs to the end of a file without a final newline,
+    // the end line is the start line and the end column is 0; the last line
+    // and column give the real end, counted as on other later lines.
+    let [finding] = &scan_part(0)[..] else {
+        panic!("one finding expected");
+    };
+    assert_eq!(finding.secret_range(), exact(0, unterminated.len()));
+    let location = finding.location();
+    assert_eq!(
+        [
+            location.start_line(),
+            location.end_line(),
+            location.end_column(),
+            location.last_line(),
+            location.last_column()
+        ],
+        [0, 0, 0, lines - 1, last_len + 1]
+    );
+    // When the next part repeats the end of this one, a line that the end of
+    // the part cuts is not taken.
+    let [finding] = &scan_part(8)[..] else {
+        panic!("one finding expected");
+    };
+    let before_last = unterminated.rfind('\n').unwrap();
+    assert_eq!(finding.secret_range(), exact(0, before_last));
+}
+
+#[test]
+fn jwt_base64_join_takes_base64_of_other_jwt_characters() {
+    // A known limit: a line of Base64 of text that a JWT can hold, such as
+    // `hello-world.foo_bar`, after a first line of 76 bytes, is taken.
+    let first = &encoded_jwt(JWT_HEADER, 150)[..76];
+    let next = STANDARD.encode("hello-world.foo_bar");
+    let input = format!("{first}\n{next}\n");
+    let end = input.len() - 1;
+    assert_eq!(jwt_ranges(&input), (exact(0, end), exact(0, end)));
+    // Base64 of text with a byte that a JWT does not hold is not taken.
+    let input = format!("{first}\n{}\n", STANDARD.encode("hello world"));
+    assert_eq!(jwt_ranges(&input), (exact(0, 76), exact(0, 76)));
+}
+
+#[test]
+fn jwt_base64_join_is_dropped_when_a_configuration_replaces_the_regex() {
+    let input = wrap(&encoded_jwt(JWT_HEADER, 150), 64, "\n");
+    let extended = |rule: &str| {
+        let config = ConfigLoader::new()
+            .load_toml(&format!(
+                "[extend]\nuseDefault = true\n[[rules]]\nid = 'jwt-base64'\n{rule}\n"
+            ))
+            .unwrap();
+        let engine = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
+            .build()
+            .unwrap();
+        scan(&engine, input.as_bytes(), 0)
+            .iter()
+            .map(Finding::secret_range)
+            .collect::<Vec<_>>()
+    };
+    // The join reads the lines after a match of the built-in regex.
+    assert_eq!(
+        extended("regex = '''ZXlK[A-Za-z0-9+/]{40,}'''")[0],
+        exact(0, 64)
+    );
+    // A configuration that only adds to the rule keeps the join.
+    assert_eq!(extended("tags = ['jwt']"), [exact(0, input.len() - 1)]);
+}
+
 #[test]
 fn azure_ad_client_secrets_next_to_each_other_each_have_a_finding() {
     const RULE: &str = "azure-ad-client-secret";
@@ -1006,4 +1330,82 @@ fn generic_api_key_still_reads_a_value_on_the_next_line() {
         let input = format!("{before}{value}{after}");
         assert_generic(&input, &value, before.len());
     }
+}
+
+// `doppler-api-token` (from the default rule text): `dp.`, then `pt.` and 43
+// ASCII letters or digits, or `ct.`, `sa.`, `scim.`, `audit.` or `st.` with
+// an optional lowercase config name of 2 to 35 bytes and a dot, and 40 to 44
+// letters or digits. The prefix is case-sensitive and the body is not. The
+// rule has no boundary, so the whole match is the secret.
+#[test]
+fn doppler_tokens_of_each_type_have_exact_spans() {
+    let engine = single_rule("doppler-api-token");
+    let alphabet = "Q7m2Z9v4L1c8R5s0N6b3X";
+    for (kind, length) in [
+        ("pt.", 43),
+        ("ct.", 43),
+        ("sa.", 40),
+        ("scim.", 44),
+        ("audit.", 43),
+        ("st.", 43),
+        ("st.prd.", 40),
+        ("st.dev_personal.", 44),
+        ("st.ci-42.", 43),
+    ] {
+        let secret = format!("dp.{kind}{}", body(alphabet, length));
+        for (before, after) in [("DOPPLER_TOKEN=", "\n"), ("token: \"", "\""), ("x ", "")] {
+            let input = format!("{before}{secret}{after}");
+            let findings = scan(&engine, input.as_bytes(), 0);
+            assert_eq!(findings.len(), 1, "{kind} {before}");
+            assert_eq!(findings[0].secret().as_bytes(), secret.as_bytes(), "{kind}");
+            let start = before.len();
+            assert_eq!(
+                findings[0].secret_range(),
+                exact(start, start + secret.len()),
+                "{kind}"
+            );
+            assert_eq!(
+                findings[0].match_range(),
+                exact(start, start + secret.len())
+            );
+        }
+    }
+}
+
+#[test]
+fn doppler_personal_tokens_keep_their_43_byte_body() {
+    let engine = single_rule("doppler-api-token");
+    // As before, a longer personal token body gives its first 43 bytes.
+    let long = format!("dp.pt.{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 44));
+    let findings = scan(&engine, format!("x {long}\n").as_bytes(), 0);
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].secret().as_bytes(), &long.as_bytes()[..49]);
+    let short = format!("dp.pt.{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 42));
+    assert!(scan(&engine, format!("x {short}\n").as_bytes(), 0).is_empty());
+}
+
+#[test]
+fn doppler_near_misses_are_not_reported() {
+    let engine = single_rule("doppler-api-token");
+    let alphabet = "Q7m2Z9v4L1c8R5s0N6b3X";
+    for value in [
+        // A type that Doppler does not issue.
+        format!("dp.xt.{}", body(alphabet, 43)),
+        // A short body, and a config name of one byte.
+        format!("dp.ct.{}", body(alphabet, 39)),
+        format!("dp.st.p.{}", body(alphabet, 43)),
+        // An upper-case prefix or config name.
+        format!("DP.CT.{}", body(alphabet, 43)),
+        format!("dp.st.PRD.{}", body(alphabet, 43)),
+        // A body byte outside letters and digits.
+        format!("dp.sa.{}-{}", body(alphabet, 20), body(alphabet, 22)),
+    ] {
+        assert!(
+            scan(&engine, format!("x {value}\n").as_bytes(), 0).is_empty(),
+            "a Doppler near miss must not be reported"
+        );
+    }
+    // The entropy check still rejects a repeated body.
+    let repeated = format!("dp.ct.{}", "a".repeat(43));
+    assert!(scan(&engine, format!("x {repeated}\n").as_bytes(), 0).is_empty());
 }

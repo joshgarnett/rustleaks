@@ -18,7 +18,7 @@ for them is in `src/native.rs`.
 | Rule file | Rules | Files |
 | --- | ---: | --- |
 | `rustleaks-extra-v1` | 4 | `.toml`, `.md` |
-| `rustleaks-providers-v1` | 303 | `.toml`, `.md`, `.provenance.json` |
+| `rustleaks-providers-v1` | 315 | `.toml`, `.md`, `.provenance.json` |
 | `rustleaks-connections-v1` | 27 | `.toml`, `.md`, `.provenance.json` |
 
 - `<id>.toml` holds the rules.
@@ -63,9 +63,9 @@ tests can call.
 
 The normal loader (a configuration given to `ConfigLoader`, `--config`,
 configuration variables and `extend`) rejects the rule file tables
-described below. It also rejects a top-level `overlaps` key, as it rejects
-any unknown key (`ConfigError::UnknownKey`), so a configuration file cannot
-declare overlaps.
+described below. It also rejects top-level `overlaps` and `joins` keys, as
+it rejects any unknown key (`ConfigError::UnknownKey`), so a configuration
+file cannot declare overlaps or joins.
 
 ## Rule file features
 
@@ -216,7 +216,7 @@ predicate = { algorithm = "vercel-cl100k-ratio-v1" }
 ```
 
 It accepts only a 60-byte ASCII capture of the form
-`[vV][cC][kK]_[A-Za-z0-9_-]{56}`, counts cl100k tokens, and accepts counts
+`[vV][cC][kKpPaArRiI]_[A-Za-z0-9_-]{56}`, counts cl100k tokens, and accepts counts
 above 24. This is the source condition `60 / token_count < 2.5`. The token
 data, its sources, licenses and generator are described in the
 [tokenizer data README](../../crates/rustleaks-core/data/README.md).
@@ -261,6 +261,69 @@ a pair when the secrets differ, such as a prefix of a longer token. Keep
 `INTENDED_REPLACEMENTS` in `tests/rule_precedence.rs` and the table in
 [Built-in rules](../user/built-in-rules.md#findings-from-two-rules) equal to
 the rule file entries, and add a case to `tests/rule_files/rule_overlaps.rs`.
+
+### Matches over wrapped lines
+
+A rule file can name a rule whose matches continue on the lines after them,
+and the algorithm that reads those lines:
+
+```toml
+[[joins]]
+description = "A Base64-encoded JWT that a Base64 encoder wrapped over lines"
+rule = "jwt-base64"
+algorithm = "base64-jwt-lines-v1"
+```
+
+After each match of the rule in the text as written, the algorithm reads the
+lines that follow. When it takes lines, the match ends at the end of the last
+one, and so does a secret that ended with the first line. The location, the
+line and the allowlists then read the joined text. When the joined finding
+is reported, the search for the next match of the rule goes on after it;
+otherwise matches that start in the joined lines are searched as usual.
+When it takes no line, the match stays as the regex found it. Decoded text
+is not joined.
+
+A join never changes whether a match is reported. The first-line candidate
+is checked first: when entropy, a predicate, an allowlist or a stopword
+rejects it, there is no finding, joined or not. When it passes and the
+joined candidate does not, for example because an allowlist regex or a
+stopword matches only a later line, the first-line finding is reported
+without the join. So a candidate gets at most one extra check, and the regex
+runs once.
+
+- `rule` and `algorithm` are needed, and `description` is optional. Other
+  fields are rejected. The rule can be in any rule file or in the
+  Gitleaks-based rules, must have a Go-dialect regex, and has at most one
+  join.
+- An extending configuration that sets `regex` on the rule removes the join,
+  since the algorithm reads the lines after a match of the built-in regex.
+- `CompiledRule` has no accessor for the join.
+
+`base64-jwt-lines-v1` joins a Base64-encoded JWT that a Base64 encoder
+wrapped over lines:
+
+1. The match has no `=`, ends at a line break (LF or CRLF), is W bytes long
+   with W one of 60, 64 and 76, and decodes to JWT characters
+   (`A-Za-z0-9-_.`).
+2. The next line is taken when it is 1 to W standard or URL-safe Base64
+   bytes, with `=` only as its last one or two bytes. Its length must not
+   leave a remainder of one when divided by four, and its unused bits must
+   be zero. It must decode to JWT characters, and the decoded text must then
+   have at most four `.`, as a JWE has.
+3. A line that starts with `ZXlK`, the encoded `eyJ` that starts a JWT
+   part, is taken only when the text decoded so far has exactly one `.`, as
+   its last byte. Otherwise it starts another token.
+4. The join stops after a line shorter than W, a line with `=`, or 64 lines.
+   A line without a line break after it is taken only at the end of the
+   input, not at the end of a fragment whose end the next one repeats
+   (`Fragment::continued_bytes` above 0).
+
+It charges one work unit for the match and one for each line read.
+
+A known limit: the algorithm cannot tell a later line of a token from a
+line of Base64 of other text that holds only JWT characters. So after a
+first line of W bytes, a line such as `aGVsbG8td29ybGQuZm9vX2Jhcg==`, the
+Base64 of `hello-world.foo_bar`, is taken.
 
 ## Ordering and partial results
 
@@ -452,7 +515,7 @@ These notes add to the steps above.
   specific findings stay. Fixtures are written by hand and never sent to a
   provider. The tests are a regression contract, not a measure of accuracy
   on real data.
-- The 3 Rustleaks rule files and the Gitleaks-based rules give 556 rules,
+- The 3 Rustleaks rule files and the Gitleaks-based rules give 568 rules,
   including 32 hidden helpers.
 - The build checks that the provider provenance is consistent. Nothing is
   downloaded at build or run time.

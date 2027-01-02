@@ -199,15 +199,42 @@ and prints `false`. See [Safe logging](#safe-logging).
 ### Mask the secret
 
 `WithRedaction(100)` replaces each secret with `REDACTED` in `Secret`,
-`Match` and `Line`. Lower values keep the start of the secret.
+`Match` and `Line`. `Line` hides every secret that the scan reports on that
+line, not only the finding's own, and the encoded text of a secret found in
+decoded text. Lower values keep the start of each secret, so use 100 for
+text that leaves the machine.
 
 ```go
 engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"), rustleaks.WithRedaction(100))
 ```
 
+### Mask secrets in the input
+
+`RedactText(input, findings, percent)` returns a copy of the scanned input
+with the secret of each finding masked where it is, as `WithRedaction`
+masks `Line`: 100 gives `REDACTED`, and lower values keep the start of each
+secret.
+
+```go
+masked, err := rustleaks.RedactText(input, result.Findings, percent)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Print(string(masked))
+```
+
+At 100 this prints `string AWSToken = "REDACTED";`. Pass the input and the
+findings of the same scan. A finding without an exact `SecretRange`, such as
+one in decoded text, is masked in the span of its lines and columns, the
+encoded text, with `REDACTED` at any percent. Ranges that overlap or touch
+are masked as one, and below 100 no part of a later secret in them is shown.
+`percent` must be from 1 to 100; other values return an error that wraps
+`ErrInvalidOption`. Use 100 to hide every secret completely.
+
 ### Remove secrets from the input
 
-Use the byte ranges, not lines and columns, and only when `OK` is true:
+To replace secrets in another way, use the byte ranges, not lines and
+columns, and only when `OK` is true:
 
 ```go
 // Remove each secret from the input with its byte range. Work from the
@@ -315,7 +342,7 @@ default, and on a scan they change that scan only.
 | `WithDecodeDepth(n)` | Both | 0, no decoding | How many levels of base64, hex, percent-encoded and Unicode-escaped text to decode. |
 | `WithBase64Mode(mode)` | Both | `Base64Compatible` | `Base64Extended` also decodes padded URL-safe and unpadded standard base64. See [Decoding](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/configuration.md#decoding). |
 | `WithAllowComments(honor)` | Both | `true` | Whether a `rustleaks:allow` or `gitleaks:allow` comment hides the findings on its line. |
-| `WithRedaction(percent)` | Both | 0, no masking | Masks part of each secret in `Secret`, `Match` and `Line`. 100 gives `REDACTED`. |
+| `WithRedaction(percent)` | Both | 0, no masking | Masks part of each secret in `Secret`, `Match` and `Line`. 100 gives `REDACTED` and hides every reported secret. |
 | `WithBudget(kind, limit)` | Both | Only `BudgetFindingRecords`, 100,000 finding records | Limits one kind of scan work. See [Budgets](#budgets). |
 
 Three defaults differ from the `rustleaks` command:
@@ -377,7 +404,7 @@ for what each budget counts and how budgets behave in the engine.
 | `*IncompleteError` | A scan stopped early. `Termination` says why: `TerminationCancelled`, `TerminationDeadline`, `TerminationBudget` or `TerminationOther`. For a budget, `Budget`, `Limit`, `Consumed` and `Requested` say which budget ran out, its limit, what the scan used and what the next step asked for. `Usage` is what the scan used. |
 | `*InputTooLargeError` | The input is longer than the input limit. `Size` is the input length and `Limit` the limit, both in bytes. It wraps `ErrInputTooLarge`, so `errors.Is(err, rustleaks.ErrInputTooLarge)` is true. |
 | `ErrClosed` | The engine is closed, or the process is a child that a fork made from a process with engines. |
-| `ErrInvalidOption` | An option has a bad value, such as a negative decode depth or a path over 32,768 bytes. `New` or the scan returns it before the library runs. The message names the option and the value. |
+| `ErrInvalidOption` | An option has a bad value, such as a negative decode depth, a path over 32,768 bytes or a `RedactText` percent outside 1 to 100. `New`, the scan or `RedactText` returns it before the library runs. The message names the option and the value. |
 | `*LibraryError` | The native library failed. `Kind`, a `LibraryErrorKind`, says how: `LibraryLoad` (it could not be found, extracted or loaded, or lacks an export), `LibraryVersion` (its version or ABI number differs from the package), `LibraryEngine` (it could not build or use an engine, for example because a thread could not start) or `LibraryPanic` (it caught an internal panic). |
 
 A `*LibraryError` of kind `LibraryLoad` or `LibraryVersion` comes from the
@@ -467,9 +494,15 @@ send the secret, match or line, copy them into a type of your own.
 `fmt` cannot call the methods of a `Finding` stored in an unexported field
 of your own struct, and prints its fields, including the secret.
 
-`WithRedaction` masks the secret in `Secret`, `Match` and `Line` of the
-findings that a scan returns. The package does not erase inputs or findings
-from memory.
+`WithRedaction(100)` masks the findings that a scan returns: `Secret`
+holds `REDACTED`, `Match` holds `REDACTED` in place of each copy of the
+finding's own secret, and `Line` holds `REDACTED` in place of every secret
+that the scan reports on that line. `Secret` and `Line` are then safe to
+log. `Match` can hold more of a credential than its secret. Below 100 each
+field keeps the start of each secret. `RedactText` masks the secrets in a
+copy of the input; see [Mask secrets in the
+input](#mask-secrets-in-the-input). The package does not erase inputs or
+findings from memory.
 
 ## Windows library
 

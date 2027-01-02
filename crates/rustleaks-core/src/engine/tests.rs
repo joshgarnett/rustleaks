@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicUsize;
@@ -1532,17 +1533,16 @@ fn generic_filter_ignores_file_columns_and_end_geometry() {
         .build()
         .unwrap();
 
-    let filtered = filter_findings(&ReplacedBy::default(), vec![generic, specific], 100);
+    let filtered = filter_findings(&ReplacedBy::default(), vec![generic, specific]);
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].rule_id().as_bytes(), b"specific");
-    assert_eq!(filtered[0].secret().as_bytes(), b"REDACTED");
 }
 
 // Simple quadratic filters that the optimized code is compared with. The
 // explicit cases below state the expected results independently.
-fn reference_filter_findings(findings: Vec<Finding>, redact: usize) -> Vec<Finding> {
+fn reference_filter_findings(findings: Vec<Finding>) -> Vec<Finding> {
     let include = reference_include(&findings, findings.len());
-    apply_finding_filter(findings, include, redact)
+    apply_finding_filter(findings, include)
 }
 
 fn reference_is_generic(finding: &Finding) -> bool {
@@ -1721,19 +1721,16 @@ fn decoded_probe(rule_id: &[u8], secret: &[u8], column: usize) -> Finding {
 }
 
 fn assert_generic_filters_match_reference(findings: &[Finding]) {
-    for redact in [0, 100] {
-        assert_eq!(
-            filter_findings(&ReplacedBy::default(), findings.to_vec(), redact),
-            reference_filter_findings(findings.to_vec(), redact),
-            "{findings:?}",
-        );
-    }
-    let complete = reference_filter_findings(findings.to_vec(), 0);
+    assert_eq!(
+        filter_findings(&ReplacedBy::default(), findings.to_vec()),
+        reference_filter_findings(findings.to_vec()),
+        "{findings:?}",
+    );
+    let complete = reference_filter_findings(findings.to_vec());
     assert_eq!(
         filter_findings_cancellable(
             &ReplacedBy::default(),
             findings.to_vec(),
-            0,
             ScanControl::unlimited()
         ),
         (complete.clone(), None),
@@ -1747,7 +1744,6 @@ fn assert_generic_filters_match_reference(findings: &[Finding]) {
         let outcome = filter_findings_cancellable(
             &ReplacedBy::default(),
             findings.to_vec(),
-            0,
             ScanControl::cancellable(&cancel),
         );
         (outcome, polls.load(Ordering::SeqCst))
@@ -1883,7 +1879,6 @@ fn filter_counting_polls(findings: &[Finding]) -> (Vec<Finding>, usize) {
     let (filtered, termination) = filter_findings_cancellable(
         &ReplacedBy::default(),
         findings.to_vec(),
-        0,
         ScanControl::cancellable(&count),
     );
     assert_eq!(termination, None);
@@ -2033,7 +2028,6 @@ fn generic_filter_polls_before_each_comparison_and_stops_work_on_cancellation() 
         let (filtered, termination) = filter_findings_with_cancellation(
             &ReplacedBy::default(),
             findings.clone(),
-            100,
             ScanControl::cancellable(&cancel),
             |finding, other| {
                 comparisons.fetch_add(1, Ordering::SeqCst);
@@ -2051,7 +2045,6 @@ fn generic_filter_polls_before_each_comparison_and_stops_work_on_cancellation() 
         } else {
             assert_eq!(filtered.len(), 1);
             assert_eq!(filtered[0].rule_id().as_bytes(), b"plain");
-            assert_eq!(filtered[0].secret().as_bytes(), b"REDACTED");
         }
     }
 }
@@ -2082,14 +2075,10 @@ fn cancellable_generic_filter_polls_grow_linearly_and_match_the_plain_filter() {
         let (filtered, termination) = filter_findings_cancellable(
             &ReplacedBy::default(),
             findings.clone(),
-            0,
             ScanControl::cancellable(&count),
         );
         assert_eq!(termination, None);
-        assert_eq!(
-            filtered,
-            filter_findings(&ReplacedBy::default(), findings, 0)
-        );
+        assert_eq!(filtered, filter_findings(&ReplacedBy::default(), findings));
         assert_eq!(filtered.len(), 2 * lines);
         // 3 * lines findings: two index polls and one outer poll each,
         // plus one comparison per generic finding, whose bucket starts
@@ -2119,9 +2108,9 @@ fn generic_filter_polls_grow_linearly_with_occurrences_on_one_line() {
         assert_eq!(filtered, findings[count..]);
         assert_eq!(
             filtered,
-            filter_findings(&ReplacedBy::default(), findings.clone(), 0)
+            filter_findings(&ReplacedBy::default(), findings.clone())
         );
-        assert_eq!(filtered, reference_filter_findings(findings, 0));
+        assert_eq!(filtered, reference_filter_findings(findings));
         // 2 * count findings: two index polls and one outer poll each, plus
         // one comparison per generic finding, with the only specific
         // finding whose range contains its range. Comparing each generic
@@ -2153,9 +2142,9 @@ fn generic_filter_compares_one_container_when_one_finding_covers_the_line() {
         assert_eq!(filtered, findings[count..]);
         assert_eq!(
             filtered,
-            filter_findings(&ReplacedBy::default(), findings.clone(), 0)
+            filter_findings(&ReplacedBy::default(), findings.clone())
         );
-        assert_eq!(filtered, reference_filter_findings(findings, 0));
+        assert_eq!(filtered, reference_filter_findings(findings));
         assert_eq!(polls, expected_polls, "{count} occurrences");
 
         // The long finding is first, so each generic finding is compared
@@ -2166,9 +2155,9 @@ fn generic_filter_compares_one_container_when_one_finding_covers_the_line() {
         assert_eq!(filtered, [&findings[..1], &findings[count + 1..]].concat());
         assert_eq!(
             filtered,
-            filter_findings(&ReplacedBy::default(), findings.clone(), 0)
+            filter_findings(&ReplacedBy::default(), findings.clone())
         );
-        assert_eq!(filtered, reference_filter_findings(findings, 0));
+        assert_eq!(filtered, reference_filter_findings(findings));
         assert_eq!(polls, expected_polls, "{count} occurrences");
     }
 }
@@ -2200,9 +2189,9 @@ fn generic_filter_compares_one_of_many_containers_with_the_same_range() {
             assert_eq!(filtered, whole_line);
             assert_eq!(
                 filtered,
-                filter_findings(&ReplacedBy::default(), findings.clone(), 0)
+                filter_findings(&ReplacedBy::default(), findings.clone())
             );
-            assert_eq!(filtered, reference_filter_findings(findings, 0));
+            assert_eq!(filtered, reference_filter_findings(findings));
             // count + 20 findings: two index polls and one outer poll each.
             // Each generic finding has twenty containers. The first of them
             // in the list suppresses it, so the other nineteen are not
@@ -2274,14 +2263,13 @@ fn generic_suppression_outcomes_and_poll_counts_are_explicit() {
         let (filtered, termination) = filter_findings_cancellable(
             &ReplacedBy::default(),
             findings.clone(),
-            0,
             ScanControl::cancellable(&count),
         );
         assert_eq!(termination, None);
         assert_eq!(polls.load(Ordering::SeqCst), expected_polls, "{findings:?}");
         assert_eq!(ids(&filtered), retained, "{findings:?}");
         assert_eq!(
-            ids(&filter_findings(&ReplacedBy::default(), findings, 0)),
+            ids(&filter_findings(&ReplacedBy::default(), findings)),
             retained
         );
     }
@@ -2309,7 +2297,6 @@ fn generic_suppression_outcomes_and_poll_counts_are_explicit() {
         let (filtered, termination) = filter_findings_cancellable(
             &ReplacedBy::default(),
             findings.clone(),
-            0,
             ScanControl::cancellable(&cancel),
         );
         assert_eq!(
@@ -2324,7 +2311,6 @@ fn generic_suppression_outcomes_and_poll_counts_are_explicit() {
     let (filtered, termination) = filter_findings_cancellable(
         &ReplacedBy::default(),
         findings,
-        0,
         ScanControl::cancellable(&cancel),
     );
     assert_eq!(termination, None);
@@ -2374,12 +2360,11 @@ fn generic_suppression_compares_exact_ranges() {
         let (cancellable, termination) = filter_findings_cancellable(
             &ReplacedBy::default(),
             findings.clone(),
-            0,
             ScanControl::cancellable(&never),
         );
         assert_eq!(termination, None);
         for filtered in [
-            filter_findings(&ReplacedBy::default(), findings.clone(), 0),
+            filter_findings(&ReplacedBy::default(), findings.clone()),
             cancellable,
         ] {
             let ids = filtered
@@ -2473,7 +2458,7 @@ fn generic_suppression_with_exact_ranges_compares_only_containing_ranges() {
         assert_eq!(polls, expected_polls, "{findings:?}");
         assert_eq!(rule_ids(&filtered), retained, "{findings:?}");
         assert_eq!(
-            rule_ids(&filter_findings(&ReplacedBy::default(), findings, 0)),
+            rule_ids(&filter_findings(&ReplacedBy::default(), findings)),
             retained
         );
     }
@@ -2508,7 +2493,6 @@ fn rule_ids_when_cancelled_at(findings: &[Finding], limit: usize) -> Vec<String>
     let (filtered, termination) = filter_findings_cancellable(
         &ReplacedBy::default(),
         findings.to_vec(),
-        0,
         ScanControl::cancellable(&cancel),
     );
     assert_eq!(
@@ -2545,7 +2529,6 @@ fn generic_filter_compares_containers_in_list_order_up_to_the_first_suppressor()
     let (filtered, termination) = filter_findings_with_cancellation(
         &ReplacedBy::default(),
         findings.clone(),
-        0,
         ScanControl::cancellable(&never),
         |finding, other| {
             compared.push(other.rule_id().as_bytes().to_vec());
@@ -2614,7 +2597,6 @@ fn a_cancelled_filter_keeps_a_generic_finding_whose_suppressor_is_not_returned()
         let (filtered, termination) = filter_findings_cancellable(
             &ReplacedBy::default(),
             findings,
-            0,
             ScanControl::cancellable(&cancel),
         );
         assert_eq!(termination, Some(ScanTermination::Cancelled));
@@ -2641,7 +2623,7 @@ fn a_cancelled_filter_keeps_a_generic_finding_whose_suppressor_is_not_returned()
     );
     // Without cancellation the generic finding is suppressed.
     assert_eq!(
-        filter_findings(&ReplacedBy::default(), vec![generic, specific], 0)
+        filter_findings(&ReplacedBy::default(), vec![generic, specific])
             .iter()
             .map(|finding| finding.rule_id().as_bytes().to_vec())
             .collect::<Vec<_>>(),
@@ -2670,8 +2652,9 @@ fn private_filter_replays_the_composite_corpus() {
             .iter()
             .map(finding_from_json)
             .collect();
-        let redact = usize::try_from(request["redact_percent"].as_u64().unwrap()).unwrap();
-        let actual = filter_findings(&ReplacedBy::default(), inputs, redact);
+        // No filter probe redacts; a scan redacts after the filter.
+        assert_eq!(request["redact_percent"].as_u64(), Some(0), "{id}");
+        let actual = filter_findings(&ReplacedBy::default(), inputs);
         let expected = response["findings"].as_array().unwrap();
         assert_eq!(actual.len(), expected.len(), "{id}");
         for (finding, value) in actual.iter().zip(expected) {
@@ -2894,12 +2877,9 @@ fn overlap_filter_drops_only_a_finding_whose_keeper_reports_the_same_place() {
             .collect::<Vec<_>>()
     };
     let expected = ids(&[findings[1].clone(), findings[2].clone()]);
-    assert_eq!(
-        ids(&filter_findings(&replaced, findings.clone(), 0)),
-        expected
-    );
+    assert_eq!(ids(&filter_findings(&replaced, findings.clone())), expected);
     let (filtered, termination) =
-        filter_findings_cancellable(&replaced, findings, 0, ScanControl::cancellable(&|| false));
+        filter_findings_cancellable(&replaced, findings, ScanControl::cancellable(&|| false));
     assert_eq!(termination, None);
     assert_eq!(ids(&filtered), expected);
 }
@@ -2918,7 +2898,6 @@ fn cancelled_overlap_filter_keeps_a_replaced_finding_whose_keeper_is_cut_off() {
         let (filtered, termination) = filter_findings_cancellable(
             &overlap_replacements(),
             findings.clone(),
-            0,
             ScanControl::cancellable(&cancel),
         );
         let rules: Vec<_> = filtered
@@ -3501,4 +3480,160 @@ fn the_search_after_a_match_finds_a_keyword_in_any_case() {
         let found = secrets.contains(&value);
         assert!(found, "no value found after the keyword {name}");
     }
+}
+
+/// The rule ID and redacted line of each finding of a scan of `content`
+/// with redaction at `percent`.
+fn redacted_lines(
+    detector: &Engine,
+    content: &[u8],
+    percent: usize,
+    decode_depth: usize,
+) -> Vec<(Vec<u8>, Vec<u8>)> {
+    detector
+        .scan_fragment(
+            &Fragment::new(content),
+            &ScanOptions::builder()
+                .redaction_percent(percent)
+                .max_decode_depth(decode_depth)
+                .build(),
+        )
+        .into_findings()
+        .iter()
+        .map(|finding| {
+            (
+                finding.rule_id().as_bytes().to_vec(),
+                finding.line().as_bytes().to_vec(),
+            )
+        })
+        .collect()
+}
+
+/// Synthetic tokens for the redaction tests, built at run time.
+fn redaction_tokens() -> [String; 2] {
+    [
+        ["tok", "_Ab3De5Gh7Jk9"].concat(),
+        ["tok", "_Zy9Xw7Vu5Ts3"].concat(),
+    ]
+}
+
+#[test]
+fn redacted_findings_on_one_line_share_a_line_that_masks_every_secret() {
+    let detector = engine("[[rules]]\nid = 'token'\nregex = '''tok_[A-Za-z0-9]{12}'''\n");
+    let [first, second] = redaction_tokens();
+    let content = format!("first={first} second={second}\n");
+    for (percent, expected) in [
+        (100, "first=REDACTED second=REDACTED"),
+        (50, "first=tok_Ab3D... second=tok_Zy9X..."),
+    ] {
+        let lines = redacted_lines(&detector, content.as_bytes(), percent, 0);
+        assert_eq!(lines.len(), 2);
+        for (_, line) in &lines {
+            assert!(line == expected.as_bytes(), "line at {percent}");
+        }
+    }
+
+    // Many findings on one long line keep one redacted copy of it.
+    let mut long = String::new();
+    for index in 0..500 {
+        write!(long, "tok_{index:012} and some text between ").unwrap();
+    }
+    assert!(long.len() > 4096);
+    let findings = detector
+        .scan_fragment(
+            &Fragment::new(format!("{long}\n").as_bytes()),
+            &ScanOptions::builder().redaction_percent(100).build(),
+        )
+        .into_findings();
+    assert_eq!(findings.len(), 500);
+    let first = findings[0].line().as_bytes().as_ptr();
+    assert!(
+        findings
+            .iter()
+            .all(|finding| finding.line().as_bytes().as_ptr() == first)
+    );
+    assert!(!contains_bytes(findings[0].line().as_bytes(), b"tok_"));
+}
+
+#[test]
+fn redacted_lines_hide_all_of_partly_overlapping_secrets() {
+    let detector = engine(
+        "[[rules]]\nid = 'front'\nregex = '''FRONT[0-9]{6}'''\n\
+         [[rules]]\nid = 'back'\nregex = '''[0-9]{6}BACK'''\n",
+    );
+    // FRONT123456 and 123456BACK share 123456. At 50 the line keeps the
+    // start of the first secret only up to the start of the second.
+    for (percent, expected) in [(100, "xREDACTEDx"), (50, "xFRONT...x")] {
+        let lines = redacted_lines(&detector, b"xFRONT123456BACKx\n", percent, 0);
+        assert_eq!(lines.len(), 2);
+        for (_, line) in &lines {
+            assert!(line == expected.as_bytes(), "line at {percent}");
+        }
+    }
+}
+
+#[test]
+fn redacted_lines_hide_the_secret_of_a_finding_over_several_lines() {
+    let detector = engine(
+        "[[rules]]\nid = 'token'\nregex = '''tok_[A-Za-z0-9]{12}'''\n\
+         [[rules]]\nid = 'block'\nregex = '''BEGIN\\r?\\n(K[A-Z0-9]{10}\\r?\\n[A-Z0-9]{6})'''\n\
+         secretGroup = 1\n",
+    );
+    let [first, second] = redaction_tokens();
+    let content = format!("a={first} BEGIN\nKABCDEFGHIJ\nKLMNOP {second}\n");
+    let lines = redacted_lines(&detector, content.as_bytes(), 100, 0);
+    let expected: [(&[u8], &[u8]); 3] = [
+        (b"block", b"a=REDACTED BEGIN\nREDACTED REDACTED"),
+        (b"token", b"a=REDACTED BEGIN"),
+        // The line of the third line starts inside the secret of the block,
+        // so it starts with the marker.
+        (b"token", b"REDACTED REDACTED"),
+    ];
+    assert_eq!(lines.len(), expected.len());
+    for (index, ((rule, line), (expected_rule, expected_line))) in
+        lines.iter().zip(expected).enumerate()
+    {
+        assert_eq!(rule.as_slice(), expected_rule, "finding {index}");
+        assert!(line == expected_line, "line of finding {index}");
+    }
+}
+
+#[test]
+fn redacted_lines_hide_the_encoded_form_of_a_decoded_secret() {
+    let detector = engine(
+        "[[rules]]\nid = 'token'\nregex = '''tok_[A-Za-z0-9]{12}'''\n\
+         [[rules]]\nid = 'marker'\nregex = '''MARK-([A-Z]{4})'''\nsecretGroup = 1\n\
+         keywords = ['mark-']\n",
+    );
+    let [first, _] = redaction_tokens();
+    let encoded = base64::engine::general_purpose::STANDARD.encode("id: MARK-WXYZ okay");
+    // The encoded value has no exact secret range, so it is masked
+    // completely at any percent.
+    for (line_end, percent, expected) in [
+        ("\n", 100, "a=REDACTED b=REDACTED"),
+        ("\n", 50, "a=tok_Ab3D... b=REDACTED"),
+        ("\r\n", 100, "a=REDACTED b=REDACTED\r"),
+        ("\r\n", 50, "a=tok_Ab3D... b=REDACTED\r"),
+    ] {
+        let content = format!("a={first} b={encoded}{line_end}");
+        let lines = redacted_lines(&detector, content.as_bytes(), percent, 1);
+        let rules = lines
+            .iter()
+            .map(|(rule, _)| rule.as_slice())
+            .collect::<Vec<_>>();
+        assert_eq!(rules, [b"token".as_slice(), b"marker"]);
+        for (_, line) in &lines {
+            assert!(line == expected.as_bytes(), "line at {percent}");
+        }
+    }
+}
+
+#[test]
+fn redacted_lines_keep_whole_characters() {
+    let detector = engine("[[rules]]\nid = 'wide'\nregex = '''S[é]{5}'''\n");
+    // The secret has 11 bytes. Half of it, rounded to even, is 6 bytes,
+    // which ends inside the third character, so 5 bytes are kept.
+    let lines = redacted_lines(&detector, "v=Séééééx\r\n".as_bytes(), 50, 0);
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].1 == "v=Séé...x\r".as_bytes(), "the line differs");
 }
