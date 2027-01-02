@@ -962,6 +962,23 @@ fn command_line_passwords_are_reported_once() {
             "case {case}"
         );
     }
+    // A password of digits, and a value with a colon that is not a port
+    // mapping, are still reported.
+    let digits = ["123", "456"].concat();
+    let colon = format!("{p}:3306");
+    for (case, (input, secret)) in [
+        (format!("mysql -uroot -p{digits} app\n"), &digits),
+        (format!("mysql -uroot -p{colon} app\n"), &colon),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            builtin_findings(&input),
+            [(MYSQL.to_owned(), place(&input, secret))],
+            "case {case}"
+        );
+    }
     // The match starts at the command and ends after the password.
     let input = format!("echo x; mysql -u root -p{p} app\n");
     let config = ConfigLoader::new()
@@ -1039,6 +1056,22 @@ fn command_line_password_near_misses_are_not_reported() {
         // A name that only ends in PGPASSWORD, and other operators.
         format!("MY_PGPASSWORD={p}"),
         format!("PGPASSWORD: {p}"),
+        // Docker port mappings after a container named mysql or mariadb.
+        "docker run --name mysql -p127.0.0.1:3306:3306 -d mysql:8".to_owned(),
+        "docker run --name mysql -p3307:3306 -d mysql:8".to_owned(),
+        "docker run --name mariadb -p13306:3306 mariadb".to_owned(),
+        "docker run --name some-mysql -p0.0.0.0:3306:3306/tcp mysql".to_owned(),
+        "docker run --name mysql -p3306-3310:3306-3310 mysql".to_owned(),
+        "docker run --name mysql -p[::1]:3306:3306 mysql".to_owned(),
+        // More placeholders: the redis.conf example, double underscores,
+        // REPLACE_ME and CHANGE_ME, example words and bind variables.
+        "redis-cli -a foobared ping".to_owned(),
+        "PGPASSWORD=__PASSWORD__ psql".to_owned(),
+        "MYSQL_PWD=REPLACE_ME mysql".to_owned(),
+        "sshpass -p CHANGE_ME ssh app@host".to_owned(),
+        "mysql -uroot -pexample_pw app".to_owned(),
+        "mysql -uroot -p:password app".to_owned(),
+        "redis-cli -a @password ping".to_owned(),
     ]
     .into_iter()
     .enumerate()

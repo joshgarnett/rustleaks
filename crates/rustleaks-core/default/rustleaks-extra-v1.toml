@@ -80,9 +80,13 @@ keywords = ["mysql", "mariadb"]
 description = "Variables, placeholders and example passwords"
 regexTarget = "secret"
 regexes = [
-    '''(?i)^(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\}|%[^%]+%|\$.*|[x*.#_-]+|(?:[a-z]+[_-]?){0,4}(?:pass|passwd|password|pwd)|passw0rd|p@ssw0rd|secret|changeme|changeit|test|example|postgres|root|mysql|redis|my-secret-pw)$''',
+    '''(?i)^(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\}|%[^%]+%|\$.*|[x*.#_-]+|__\w+__|[:@](?:[a-z]+_?){1,4}|(?:[a-z]+[_-]?){0,4}(?:pass|passwd|password|pwd)|example(?:[_-]?[a-z]+)*|(?:change|replace)[_-]?me|passw0rd|p@ssw0rd|secret|changeit|test|postgres|root|mysql|redis|foobared|my-secret-pw)$''',
     '''[#$%]\{|\{\{|%\([A-Za-z_]''',
 ]
+[[rules.allowlists]]
+description = "Docker port mappings, such as -p127.0.0.1:3306:3306 after --name mysql"
+regexTarget = "secret"
+regexes = ['''^(?:\[[0-9A-Fa-f:.]+\]:|[0-9.]+:)?[0-9]{1,5}(?:-[0-9]{1,5})?:[0-9]{1,5}(?:-[0-9]{1,5})?(?:/(?:tcp|udp|sctp))?$''']
 
 [[rules]]
 id = "rustleaks.database-password-variable"
@@ -94,7 +98,7 @@ keywords = ["pgpassword", "mysql_pwd"]
 description = "Variables, placeholders and example passwords"
 regexTarget = "secret"
 regexes = [
-    '''(?i)^(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\}|%[^%]+%|\$.*|[x*.#_-]+|(?:[a-z]+[_-]?){0,4}(?:pass|passwd|password|pwd)|passw0rd|p@ssw0rd|secret|changeme|changeit|test|example|postgres|root|mysql|redis|my-secret-pw)$''',
+    '''(?i)^(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\}|%[^%]+%|\$.*|[x*.#_-]+|__\w+__|[:@](?:[a-z]+_?){1,4}|(?:[a-z]+[_-]?){0,4}(?:pass|passwd|password|pwd)|example(?:[_-]?[a-z]+)*|(?:change|replace)[_-]?me|passw0rd|p@ssw0rd|secret|changeit|test|postgres|root|mysql|redis|foobared|my-secret-pw)$''',
     '''[#$%]\{|\{\{|%\([A-Za-z_]''',
 ]
 
@@ -108,7 +112,7 @@ keywords = ["redis-cli"]
 description = "Variables, placeholders and example passwords"
 regexTarget = "secret"
 regexes = [
-    '''(?i)^(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\}|%[^%]+%|\$.*|[x*.#_-]+|(?:[a-z]+[_-]?){0,4}(?:pass|passwd|password|pwd)|passw0rd|p@ssw0rd|secret|changeme|changeit|test|example|postgres|root|mysql|redis|my-secret-pw)$''',
+    '''(?i)^(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\}|%[^%]+%|\$.*|[x*.#_-]+|__\w+__|[:@](?:[a-z]+_?){1,4}|(?:[a-z]+[_-]?){0,4}(?:pass|passwd|password|pwd)|example(?:[_-]?[a-z]+)*|(?:change|replace)[_-]?me|passw0rd|p@ssw0rd|secret|changeit|test|postgres|root|mysql|redis|foobared|my-secret-pw)$''',
     '''[#$%]\{|\{\{|%\([A-Za-z_]''',
 ]
 
@@ -122,7 +126,7 @@ keywords = ["sshpass"]
 description = "Variables, placeholders and example passwords"
 regexTarget = "secret"
 regexes = [
-    '''(?i)^(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\}|%[^%]+%|\$.*|[x*.#_-]+|(?:[a-z]+[_-]?){0,4}(?:pass|passwd|password|pwd)|passw0rd|p@ssw0rd|secret|changeme|changeit|test|example|postgres|root|mysql|redis|my-secret-pw)$''',
+    '''(?i)^(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\}|%[^%]+%|\$.*|[x*.#_-]+|__\w+__|[:@](?:[a-z]+_?){1,4}|(?:[a-z]+[_-]?){0,4}(?:pass|passwd|password|pwd)|example(?:[_-]?[a-z]+)*|(?:change|replace)[_-]?me|passw0rd|p@ssw0rd|secret|changeit|test|postgres|root|mysql|redis|foobared|my-secret-pw)$''',
     '''[#$%]\{|\{\{|%\([A-Za-z_]''',
 ]
 

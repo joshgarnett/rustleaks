@@ -320,7 +320,10 @@
   `redis-cli -a` and `--pass`, and `rustleaks.sshpass-password-command` for
   `sshpass -p`. Passwords with symbols or low entropy that
   `generic-api-key` missed are now reported; where `generic-api-key`
-  reported the same password, its finding is replaced. (#294)
+  reported the same password, its finding is replaced. Baseline and ignore
+  entries for the old findings no longer match them. Shell variables,
+  placeholders, example words and Docker port mappings such as
+  `docker run --name mysql -p3306:3306` are not reported. (#294)
 - New rule `rustleaks.basic-auth-credentials` reports `Basic` followed by
   base64 text that decodes to `user:password`, outside curl too, such as in
   code, YAML, Dockerfiles and logs. Inside a curl header `curl-auth-header`

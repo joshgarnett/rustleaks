@@ -166,16 +166,25 @@ Command line notes:
   backslash. So a quoted shell variable or substitution is not read as a
   password.
 - The command line exclusions hide a password that starts with `$`. They
-  also hide a value in angle, square or curly brackets, `%NAME%`, and runs
-  of `x`, `*`, `.`, `#`, `_` or `-`. They hide up to 4 words of letters,
-  each optionally followed by `_` or `-`, that end in `pass`, `passwd`,
-  `password` or `pwd`, such as `db_password` or `mysecretpassword`. They
-  hide these words in any case: `passw0rd`, `p@ssw0rd`, `secret`,
-  `changeme`, `changeit`, `test`, `example`, `postgres`, `root`, `mysql`,
-  `redis` and `my-secret-pw`. They also hide a password that holds `#{`,
+  also hide a value in angle, square or curly brackets, `%NAME%`, a name
+  between double underscores such as `__PASSWORD__`, and runs of `x`, `*`,
+  `.`, `#`, `_` or `-`. They hide up to 4 words of letters after `:` or
+  `@`, as a bind parameter or variable such as `:password` writes it. They hide up to 4
+  words of letters, each optionally followed by `_` or `-`, that end in
+  `pass`, `passwd`, `password` or `pwd`, such as `db_password` or
+  `mysecretpassword`, and `example` with more words, such as `example_pw`.
+  They hide these words in any case: `passw0rd`, `p@ssw0rd`, `secret`,
+  `changeme`, `change_me`, `replace_me`, `changeit`, `test`, `postgres`,
+  `root`, `mysql`, `redis`, `foobared`, the example of `redis.conf`, and
+  `my-secret-pw`. They also hide a password that holds `#{`,
   `${`, `%{`, `{{` or `%(` and a name, as interpolation in Ruby, shell,
   templates and Python writes it. The global allowlist also hides shell
   variables and templates.
+- `mysql-password-command` also hides a Docker port mapping, such as the
+  `-p127.0.0.1:3306:3306` or `-p3307:3306` of `docker run --name mysql`:
+  ports with at least one `:`, an optional IPv4 or bracketed IPv6 address
+  and an optional `/tcp`, `/udp` or `/sctp`. A password of digits alone,
+  such as `-p123456`, is still reported.
 - A password of a value at or below the entropy floor of 2, such as `root`
   or `1234`, is not reported.
 - `generic-api-key` also reports some `--password=` and `PGPASSWORD=`

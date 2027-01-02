@@ -233,7 +233,8 @@ The extra rules also report passwords given on a command line:
 assignment. A `-p` followed by a space is not read, because the tool then
 asks for the password. Shell variables, substitutions, placeholders in
 brackets, masks and example words such as `password`, `changeme` or
-`my-secret-pw` are not reported.
+`my-secret-pw` are not reported, and neither is a Docker port mapping such
+as the `-p3306:3306` of `docker run --name mysql`.
 
 `rustleaks.basic-auth-credentials` reports `Basic` followed by base64 text
 that decodes to `user:password`, in any file, such as a header in code, YAML
