@@ -3882,6 +3882,8 @@ fn jaas_rejects_references_placeholders_examples_and_entries_without_a_password(
 // Passwords in SQL statements.
 
 const SQL: &str = "rustleaks.sql-statement-password";
+const SQL_GRANT: &str = "rustleaks.sql-grant-password";
+const SQL_SET: &str = "rustleaks.sql-set-password";
 
 #[test]
 fn sql_statement_passwords_keep_exact_ranges() {
@@ -3900,12 +3902,6 @@ fn sql_statement_passwords_keep_exact_ranges() {
         Case::whole("CREATE USER app IDENTIFIED BY ", p, ";"),
         Case::whole("ALTER USER app IDENTIFIED BY \"", p, "\";"),
         Case::whole("CREATE USER app PASSWORD = '", p, "' "),
-        Case::whole(
-            "GRANT ALL PRIVILEGES ON app.* TO 'app'@'%' IDENTIFIED BY '",
-            p,
-            "';",
-        ),
-        Case::whole("SET PASSWORD FOR 'app'@'localhost' = PASSWORD('", p, "')"),
         // The match leaves out the line break after the value.
         Case {
             lead: "",
@@ -3935,6 +3931,86 @@ fn sql_statement_passwords_keep_exact_ranges() {
     }
     let w = weak_password();
     Case::whole("CREATE USER app_rw WITH PASSWORD '", &w, "';").assert_one(all_rules(), SQL);
+}
+
+// GRANT and SET PASSWORD are rules of their own, so that each pattern starts
+// with its keyword. Each statement gives one finding, from its own rule.
+#[test]
+fn sql_grant_and_set_password_statements_keep_exact_ranges() {
+    let p = strong_password();
+    let p = p.as_str();
+    let w = weak_password();
+    for case in [
+        Case::whole(
+            "GRANT ALL PRIVILEGES ON app.* TO 'app'@'%' IDENTIFIED BY '",
+            p,
+            "';",
+        ),
+        Case::whole("grant usage on *.* to app identified by '", p, "'"),
+        Case::whole("GRANT\tSELECT ON app.* TO app IDENTIFIED BY '", p, "';"),
+        Case {
+            lead: "cursor.execute(\"",
+            before: "GRANT ALL ON app.* TO 'app'@'%' IDENTIFIED BY '",
+            secret: p,
+            after: "'\")",
+            matched_after: "'\"",
+        },
+        Case::whole("GRANT ALL ON app.* TO app IDENTIFIED BY '", &w, "';"),
+    ] {
+        case.assert_one(all_rules(), SQL_GRANT);
+    }
+    for case in [
+        Case::whole("SET PASSWORD FOR 'app'@'localhost' = PASSWORD('", p, "')"),
+        Case::whole("SET PASSWORD = '", p, "';"),
+        Case::whole("set password for app=password( '", p, "')"),
+        Case::whole("SET PASSWORD FOR [app] = '", p, "'"),
+        Case {
+            lead: "db.Exec(`",
+            before: "SET PASSWORD FOR app = '",
+            secret: p,
+            after: "'`)",
+            matched_after: "'`",
+        },
+        Case::whole("SET PASSWORD FOR app = '", &w, "';"),
+    ] {
+        case.assert_one(all_rules(), SQL_SET);
+    }
+}
+
+#[test]
+fn sql_grant_and_set_password_need_their_statement() {
+    let p = strong_password();
+    for input in [
+        // The keyword must start a word.
+        format!("REGRANT ALL ON app.* TO app IDENTIFIED BY '{p}';"),
+        format!("RESET PASSWORD FOR app = '{p}';"),
+        format!("offset password = '{p}';"),
+        // GRANT text stops at a semicolon or a line break.
+        format!("GRANT ALL ON app.* TO app; IDENTIFIED BY '{p}';"),
+        format!("GRANT ALL ON app.* TO app\nIDENTIFIED BY '{p}';"),
+        // GRANT takes only a single-quoted value.
+        format!("GRANT ALL ON app.* TO app IDENTIFIED BY \"{p}\";"),
+        format!("GRANT ALL ON app.* TO app IDENTIFIED BY {p};"),
+        // SET PASSWORD needs `=` and a single-quoted value.
+        format!("SET PASSWORD FOR app '{p}';"),
+        format!("SET PASSWORD = \"{p}\";"),
+        // Hashes, templates and placeholders are skipped as in CREATE USER.
+        format!(
+            "SET PASSWORD FOR app = '*{}';",
+            "0123456789ABCDEF0123".repeat(2)
+        ),
+        "SET PASSWORD FOR app = PASSWORD('%s');".to_owned(),
+        "SET PASSWORD = '${DB_PASS}';".to_owned(),
+        "GRANT ALL ON app.* TO app IDENTIFIED BY 'changeme';".to_owned(),
+        "GRANT ALL ON app.* TO app IDENTIFIED BY 'PASSWORD_HERE';".to_owned(),
+        "q = 'GRANT ALL ON app.* TO app IDENTIFIED BY '+pwd+';'".to_owned(),
+    ] {
+        // Other rules, such as `generic-api-key`, can read some of these.
+        let sql_finding = outcomes(all_rules(), &input, &ScanOptions::default())
+            .iter()
+            .any(|(rule, _, _)| rule.starts_with("rustleaks.sql-"));
+        assert!(!sql_finding, "input of {} bytes", input.len());
+    }
 }
 
 #[test]

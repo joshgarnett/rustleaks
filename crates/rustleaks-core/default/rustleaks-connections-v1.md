@@ -4,8 +4,8 @@ This file is the reference for maintainers of the `rustleaks-connections-v1`
 rules. For the rules a scan uses, see [Built-in
 rules](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/built-in-rules.md).
 
-This rule file adds 25 namespaced rules for passwords in connection strings,
-credential URLs, client logins, SQL statements and credential files: 21
+This rule file adds 27 namespaced rules for passwords in connection strings,
+credential URLs, client logins, SQL statements and credential files: 23
 password rules, 3 Git credential URL rules and 1 hidden helper rule. Every scan uses these rules unless a configuration
 replaces the built-in rules. They run locally.
 They add no parser, dependency, expression interpreter, validator or client
@@ -292,14 +292,16 @@ More URI schemes:
   rules for tokens in Git URLs and match many documentation URLs, so the rule
   file has none.
 
-### Client logins, statements and credential files (6 rules)
+### Client logins, statements and credential files (8 rules)
 
 | Rule ID | Matches | Secret | Entropy or predicate |
 | --- | --- | --- | --- |
 | `connection-string.password.go-mysql-dsn` | [Go MySQL driver DSN](https://github.com/go-sql-driver/mysql#dsn-data-source-name) `user:password@tcp(address)/` with `tcp`, `tcp4`, `tcp6` or `unix` | Password, 1 to 128 bytes | None; 43 stopwords, the 31 `database-uri` secret regex exclusions and 2 stopwords, example tuples and hosts |
 | `connection-string.password.oracle-ezconnect` | Oracle `user/password@` after `sqlplus`, `rman`, `expdp`, `impdp` or `sqlldr`, or before an EZConnect `//host[:port][/service]` or `host:port/service` | Password, 1 to 128 bytes; the first capture that takes part | None; the `jdbc-oracle` exclusions |
 | `jaas-password` | JAAS login module entry, such as a Kafka `sasl.jaas.config` value | Quoted `password` option value, 1 to 256 bytes; the first capture that takes part | None; 27 stopwords, the `database-uri` secret exclusions, 4 Kafka documentation examples |
-| `sql-statement-password` | SQL `CREATE` or `ALTER` `USER`, `ROLE` or `LOGIN` with `PASSWORD` or `IDENTIFIED BY`, `GRANT ... IDENTIFIED BY` and `SET PASSWORD` | Password, 4 to 128 bytes or units; the first capture that takes part | None; 43 stopwords, the `database-uri` secret exclusions, hash, template and placeholder exclusions |
+| `sql-statement-password` | SQL `CREATE` or `ALTER` `USER`, `ROLE` or `LOGIN` with `PASSWORD` or `IDENTIFIED BY` | Password, 4 to 128 bytes or units; the first capture that takes part | None; 43 stopwords, the `database-uri` secret exclusions, hash, template and placeholder exclusions |
+| `sql-grant-password` | SQL `GRANT ... IDENTIFIED BY` | Single-quoted password, 4 to 128 units | None; the `sql-statement-password` exclusions except the ClickHouse one |
+| `sql-set-password` | SQL `SET PASSWORD` | Single-quoted password, 4 to 128 units | None; the `sql-statement-password` exclusions except the ClickHouse one |
 | `netrc-password` | `password` token in a file named `.netrc` or `_netrc` | Bare or double-quoted value, 1 to 256 bytes or units; the first capture that takes part | None; 27 stopwords, the `database-uri` secret exclusions |
 | `pgpass-password` | [PostgreSQL password file](https://www.postgresql.org/docs/18/libpq-pgpass.html) line in a file named `.pgpass` or `pgpass.conf` | Password field, 1 to 256 units | None; 27 stopwords, the `database-uri` secret exclusions, example tuples |
 
@@ -337,8 +339,12 @@ More URI schemes:
   and so are the Kafka documentation passwords `admin-secret`,
   `alice-secret`, `bob-secret` and `client-secret`. `user_<name>` options
   of a broker entry are not read.
-- SQL: ASCII case-insensitive keywords; names, values and other text are
-  matched with their case. Only the password has a length limit. After the name come an optional
+- SQL: `CREATE` and `ALTER` statements, `GRANT ... IDENTIFIED BY` and
+  `SET PASSWORD` are three rules, so that each pattern starts with its
+  statement keyword and the search can look for that keyword first. Each
+  statement gives one finding, from its own rule. ASCII case-insensitive
+  keywords; names, values and other text are matched with their case. Only
+  the password has a length limit. After the name come an optional
   ClickHouse `ON CLUSTER` and `HOST` clause. Between them and `PASSWORD`
   only the PostgreSQL role options, such as `WITH`, `LOGIN`, `ENCRYPTED`,
   `CONNECTION LIMIT n` and `VALID UNTIL '...'`, are accepted. `PASSWORD`
@@ -359,10 +365,14 @@ More URI schemes:
   `_password` methods such as `sha256_password BY`. So are
   `%s`, `%(name)s` and other templates, string concatenation, all-caps
   names with underscores such as `PASSWORD_HERE`, text in angle brackets,
-  values that end in `...`, and words such as `mypassword` and `secret`. The rule runs only
-  on input that holds `create user`, `create role`, `create login`,
-  `alter user`, `alter role`, `alter login`, `identified by`,
-  `identified with` or `set password` with one space.
+  values that end in `...`, and words such as `mypassword` and `secret`.
+  `GRANT` text before `IDENTIFIED BY` holds no semicolon or line break, and
+  `GRANT` and `SET PASSWORD` take only a single-quoted value. The keywords
+  need one space. `sql-statement-password` runs only on input that holds
+  `create user`, `create role`, `create login`, `alter user`, `alter role`,
+  `alter login`, `identified by` or `identified with`. `sql-grant-password`
+  runs only on input that holds `identified by`, and `sql-set-password`
+  only on input that holds `set password`.
 - `.netrc`: the path must end in `.netrc` or `_netrc`. A value cannot start
   with a quote, colon or equals sign, so `password = value` lines of other
   formats do not match. The key must start a line after optional spaces or
@@ -376,7 +386,7 @@ More URI schemes:
   the end of the line. The port is digits or `*`; lines that start with
   `#` are comments. The example line `hostname:port:database:username:password`
   does not match, and the tuples `user:password` and the like are dropped.
-- None of the 6 rules has an entropy floor. The SQL and `.netrc` rules
+- None of the 8 rules has an entropy floor. The SQL and `.netrc` rules
   apply no local host allowlist: a SQL account host such as
   `'app'@'localhost'` is not where the client connects, and a `.netrc`
   entry names its machine apart from the password.
@@ -385,7 +395,7 @@ More URI schemes:
 
 ASCII scope:
 
-- In the 6 connection string rules, the 5 added rules and the 6 client,
+- In the 6 connection string rules, the 5 added rules and the 8 client,
   statement and file rules, every consumed match byte is ASCII, including
   allowed ASCII control bytes. The surrounding fragment can contain any
   bytes. No text normalization runs.
@@ -469,11 +479,11 @@ Resources:
 
 ## Local development hosts
 
-17 of the 24 reporting rules of the file have a full-match allowlist for a
+17 of the 26 reporting rules of the file have a full-match allowlist for a
 development password at a local host, and so does
 `rustleaks.mongodb-password` of `rustleaks-extra-v1`. The 3 Git credential
 URL rules, the MongoDB comma rule, whose passwords always hold a comma, and
-the JAAS, SQL statement and `.netrc` rules, whose matches hold no host, do
+the JAAS, 3 SQL statement and `.netrc` rules, whose matches hold no host, do
 not. The allowlist hides a finding only when both hold:
 
 - Every host of the match is local: `localhost` or a name that ends in
@@ -516,7 +526,7 @@ ends of the match, so the host and password are the ones the rule reported.
 | `mongodb-password-comma`, `mongodb-password-comma-tuple`, `service-uri-password` | The same pinned Betterleaks configuration | MIT, `LICENSE.betterleaks` |
 | 3 Git credential URL rules | Apache-2.0 Veles (OSV-SCALIBR) sources, as recorded per rule | Apache-2.0, `LICENSE.veles` |
 | `connection-string.password.libpq-quoted` and `connection-string.password.libpq-unquoted` | Written for Rustleaks from the PostgreSQL documentation | MIT, repository license |
-| `connection-string.password.` `password-first`, `jdbc-oracle`, `jdbc-query-oracle-sqlite`, `other-database-uri`, `go-mysql-dsn` and `oracle-ezconnect`, and `other-service-uri-password`, `jaas-password`, `sql-statement-password`, `netrc-password` and `pgpass-password` | Written for Rustleaks. Byte classes come from the Kingfisher rules and exclusions from the Betterleaks rules above | MIT, repository license; the copied parts keep the licenses above |
+| `connection-string.password.` `password-first`, `jdbc-oracle`, `jdbc-query-oracle-sqlite`, `other-database-uri`, `go-mysql-dsn` and `oracle-ezconnect`, and `other-service-uri-password`, `jaas-password`, `sql-statement-password`, `sql-grant-password`, `sql-set-password`, `netrc-password` and `pgpass-password` | Written for Rustleaks. Byte classes come from the Kingfisher rules and exclusions from the Betterleaks rules above | MIT, repository license; the copied parts keep the licenses above |
 
 The table shows 12-character commits. The provenance JSON records the full
 commit IDs.

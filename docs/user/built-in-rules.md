@@ -4,7 +4,7 @@ This guide is for people who want to know which rules a Rustleaks scan uses.
 
 ## What a scan uses
 
-Rustleaks has 554 built-in rules. The default configuration loads all of
+Rustleaks has 556 built-in rules. The default configuration loads all of
 them; a custom configuration or `--enable-rule` can change the selection.
 See [Configuration](configuration.md). The count includes helper rules
 that other rules depend on. Helpers do not report findings by themselves.

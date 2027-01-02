@@ -668,9 +668,9 @@ regexes = ['''(?:^(?:admin|alice|bob|client)-secret$)''']
 
 [[rules]]
 id = "rustleaks.sql-statement-password"
-description = "ASCII password in a SQL CREATE, ALTER, GRANT or SET PASSWORD statement for a user, role or login"
-regex = '''\b(?:(?i:create|alter)[\t\x20]+(?i:user|role|login)\s+(?:(?i:if)[\t\x20]+(?i:not)[\t\x20]+(?i:exists)\s+)?(?:'[\x20-\x26\x28-\x7e]+'|"[\x20\x21\x23-\x7e]+"|\x60[\x20-\x5f\x61-\x7e]+\x60|\[[\x20-\x5c\x5e-\x7e]+\]|[A-Za-z0-9_$.#{}%:-]+)(?:@(?:'[\x20-\x26\x28-\x7e]*'|"[\x20\x21\x23-\x7e]*"|\x60[\x20-\x5f\x61-\x7e]*\x60|[A-Za-z0-9_.%-]+))?(?:\s+(?i:on)[\t\x20]+(?i:cluster)[\t\x20]+[A-Za-z0-9_.{}-]+)?(?:\s+(?i:host)[\t\x20]+(?:(?i:ip|name|regexp|like)[\t\x20]+'[\x20-\x26\x28-\x7e]*'(?:[\t\x20]*,[\t\x20]*'[\x20-\x26\x28-\x7e]*'){0,3}|(?i:local|any|none)))?(?:\s+(?:(?i:with|login|nologin|superuser|nosuperuser|createdb|nocreatedb|createrole|nocreaterole|inherit|noinherit|replication|noreplication|bypassrls|nobypassrls|encrypted|unencrypted)|(?i:connection)[\t\x20]+(?i:limit)[\t\x20]+-?[0-9]+|(?i:valid)[\t\x20]+(?i:until)[\t\x20]+'[\x20-\x26\x28-\x7e]*'))*\s+(?:(?i:password)[\t\x20]*=?[\t\x20]*(?i:n)?'((?:[\x21\x23-\x26\x28-\x7e]|'')(?:[\x20\x21\x23-\x26\x28-\x7e]|''){2,126}(?:[\x21\x23-\x26\x28-\x7e]|''))'|(?i:identified)[\t\x20]+(?:(?i:with)[\t\x20]+[A-Za-z0-9_]+[\t\x20]+)?(?i:by)[\t\x20]+(?:'((?:[\x21\x23-\x26\x28-\x7e]|'')(?:[\x20\x21\x23-\x26\x28-\x7e]|''){2,126}(?:[\x21\x23-\x26\x28-\x7e]|''))'|"([\x21\x23-\x2b\x2d-\x7e][\x20\x21\x23-\x7e]{2,126}[\x21\x23-\x2b\x2d-\x7e])"|([A-Za-z][A-Za-z0-9_$#]{3,127})))|(?i:grant)[\t\x20][\x20-\x3a\x3c-\x7e]*?[\t\x20](?i:identified)[\t\x20]+(?i:by)[\t\x20]+'((?:[\x21\x23-\x26\x28-\x7e]|'')(?:[\x20\x21\x23-\x26\x28-\x7e]|''){2,126}(?:[\x21\x23-\x26\x28-\x7e]|''))'|(?i:set)[\t\x20]+(?i:password)(?:[\t\x20]+(?i:for)[\t\x20]+(?:'[\x20-\x26\x28-\x7e]+'|"[\x20\x21\x23-\x7e]+"|\x60[\x20-\x5f\x61-\x7e]+\x60|\[[\x20-\x5c\x5e-\x7e]+\]|[A-Za-z0-9_$.#{}%:-]+)(?:@(?:'[\x20-\x26\x28-\x7e]*'|"[\x20\x21\x23-\x7e]*"|\x60[\x20-\x5f\x61-\x7e]*\x60|[A-Za-z0-9_.%-]+))?)?[\t\x20]*=[\t\x20]*(?:(?i:password)[\t\x20]*\([\t\x20]*)?'((?:[\x21\x23-\x26\x28-\x7e]|'')(?:[\x20\x21\x23-\x26\x28-\x7e]|''){2,126}(?:[\x21\x23-\x26\x28-\x7e]|''))')(?:[\s;,)"'\x60\\]|$)'''
-keywords = ["create user", "create role", "create login", "alter user", "alter role", "alter login", "identified by", "identified with", "set password"]
+description = "ASCII password in a SQL CREATE or ALTER statement for a user, role or login"
+regex = '''\b(?i:create|alter)[\t\x20]+(?i:user|role|login)\s+(?:(?i:if)[\t\x20]+(?i:not)[\t\x20]+(?i:exists)\s+)?(?:'[\x20-\x26\x28-\x7e]+'|"[\x20\x21\x23-\x7e]+"|\x60[\x20-\x5f\x61-\x7e]+\x60|\[[\x20-\x5c\x5e-\x7e]+\]|[A-Za-z0-9_$.#{}%:-]+)(?:@(?:'[\x20-\x26\x28-\x7e]*'|"[\x20\x21\x23-\x7e]*"|\x60[\x20-\x5f\x61-\x7e]*\x60|[A-Za-z0-9_.%-]+))?(?:\s+(?i:on)[\t\x20]+(?i:cluster)[\t\x20]+[A-Za-z0-9_.{}-]+)?(?:\s+(?i:host)[\t\x20]+(?:(?i:ip|name|regexp|like)[\t\x20]+'[\x20-\x26\x28-\x7e]*'(?:[\t\x20]*,[\t\x20]*'[\x20-\x26\x28-\x7e]*'){0,3}|(?i:local|any|none)))?(?:\s+(?:(?i:with|login|nologin|superuser|nosuperuser|createdb|nocreatedb|createrole|nocreaterole|inherit|noinherit|replication|noreplication|bypassrls|nobypassrls|encrypted|unencrypted)|(?i:connection)[\t\x20]+(?i:limit)[\t\x20]+-?[0-9]+|(?i:valid)[\t\x20]+(?i:until)[\t\x20]+'[\x20-\x26\x28-\x7e]*'))*\s+(?:(?i:password)[\t\x20]*=?[\t\x20]*(?i:n)?'((?:[\x21\x23-\x26\x28-\x7e]|'')(?:[\x20\x21\x23-\x26\x28-\x7e]|''){2,126}(?:[\x21\x23-\x26\x28-\x7e]|''))'|(?i:identified)[\t\x20]+(?:(?i:with)[\t\x20]+[A-Za-z0-9_]+[\t\x20]+)?(?i:by)[\t\x20]+(?:'((?:[\x21\x23-\x26\x28-\x7e]|'')(?:[\x20\x21\x23-\x26\x28-\x7e]|''){2,126}(?:[\x21\x23-\x26\x28-\x7e]|''))'|"([\x21\x23-\x2b\x2d-\x7e][\x20\x21\x23-\x7e]{2,126}[\x21\x23-\x2b\x2d-\x7e])"|([A-Za-z][A-Za-z0-9_$#]{3,127})))(?:[\s;,)"'\x60\\]|$)'''
+keywords = ["create user", "create role", "create login", "alter user", "alter role", "alter login", "identified by", "identified with"]
 [[rules.allowlists]]
 description = "Conventional password placeholders and code markers"
 regexTarget = "secret"
@@ -688,6 +688,46 @@ regexes = ['''(?:(?i)^md5[0-9a-f]{32}$)''', '''(?:^SCRAM-SHA-256\$)''', '''(?:^\
 description = "ClickHouse password hashes declared with IDENTIFIED WITH a _hash method"
 regexTarget = "match"
 regexes = ['''(?:(?i)\bidentified[\t\x20]+with[\t\x20]+[a-z0-9_]{0,59}_hash[\t\x20]+by[\t\x20])''']
+
+
+[[rules]]
+id = "rustleaks.sql-grant-password"
+description = "ASCII password in a SQL GRANT statement with IDENTIFIED BY"
+regex = '''\b(?i:grant)[\t\x20][\x20-\x3a\x3c-\x7e]*?[\t\x20](?i:identified)[\t\x20]+(?i:by)[\t\x20]+'((?:[\x21\x23-\x26\x28-\x7e]|'')(?:[\x20\x21\x23-\x26\x28-\x7e]|''){2,126}(?:[\x21\x23-\x26\x28-\x7e]|''))'(?:[\s;,)"'\x60\\]|$)'''
+keywords = ["identified by"]
+[[rules.allowlists]]
+description = "Conventional password placeholders and code markers"
+regexTarget = "secret"
+stopwords = ["${", "$(", "#{", "{{", "$env:", "redacted", "masked", "filtered", "****", "xxxx", "placeholder", "your_password", "yourpassword", "your-password", "your password", "insert_password", "replace_password", "changeme", "change_me", "change-me", "change.me", "change me", "replaceme", "replace_me", "replace-me", "replace.me", "replace me", "db_password", "database_password", "process.env", "os.environ", "config.", "config[", "settings.", "settings[", "secret.", "secrets.", "secrets[", "credential.", "credentials.", "credentials[", "getpassword(", "getenv("]
+[[rules.allowlists]]
+description = "Database URI secret rejection predicates"
+regexTarget = "secret"
+regexes = ["(?:(?i)^(?:true|false|null)$)", "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)", "(?:^\\$(?:[0-9]+|{[0-9]+})$)", "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)", "(?:^\\${(?:[A-Z_]+|[a-z_]+)}$)", "(?:^\\{\\{[ \\t]*[A-Za-z0-9_ ().|]+[ \\t]*}}$)", "(?:^\\$\\{\\{[ \\t]*(?:(?:env|github|secrets|vars)(?:\\.[A-Za-z][A-Za-z0-9_]+)+[A-Za-z0-9_ \"'&./=|]*)[ \\t]*}}$)", "(?:^%(?:[A-Z_]+|[a-z_]+)%$)", "(?:^%[+\\-# 0]?[bcdeEfFgGoOpqstTUvxX]$)", "(?:^\\{[0-9]{0,2}}$)", "(?:^@(?:[A-Z_]+|[a-z_]+)@$)", "(?:^/Users/(?i)[a-z0-9]+/[A-Za-z0-9_ .-/]+$)", "(?:^/(?:bin|etc|home|opt|tmp|usr|var)/[A-Za-z0-9_ ./-]+$)", "(?:(?i)^(?:[a-z0-9]+[_.-])?(?:your[_.-]?(?:password|passwd|pwd)|(?:password|passwd|pwd)[_.-]goes[_.-]?here|replace[_.-]?me|insert[_.-].*[_.-]here|placeholder)$)", "(?:^\\*+$)", "(?:^\\.+$)", "(?:(?i)^x{4,}$)", "(?:^•+$)", "(?:(?i)^\\[?(?:redacted|masked|filtered)\\]?$)", "(?:^\\$\\{.*}$)", "(?:^\\$\\([^\\r\\n]+\\)$)", "(?:^#\\{[^}\\r\\n]+}$)", "(?:^\\{\\{[ \\t]*.+[ \\t]*}}$)", "(?:^%\\{[^}]+}$)", "(?:^\\$[A-Za-z_][A-Za-z0-9_]*$)", "(?:(?i)^\\$env:[A-Za-z_][A-Za-z0-9_]*$)", "(?:^%[A-Za-z_][A-Za-z0-9_]*%$)", "(?:^<[^>]+>$)", "(?:^\\[[A-Za-z_][A-Za-z0-9_.-]*]$)", "(?:^\\{[^}]+}$)", "(?:(?:\\$\\{|#\\{|\\{\\{|%\\{))"]
+stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c"]
+[[rules.allowlists]]
+description = "Password hashes, keywords, placeholders, templates and string concatenation"
+regexTarget = "secret"
+regexes = ['''(?:(?i)^md5[0-9a-f]{32}$)''', '''(?:^SCRAM-SHA-256\$)''', '''(?:^\*[0-9A-Fa-f]{40}$)''', '''(?:(?i)^(?:password|values)$)''', '''(?:^%\([A-Za-z_][A-Za-z0-9_]*\)s$)''', '''(?:(?:["'\x60][\t\x20]*[+.&|]|[+.&|][\t\x20]*["'\x60]))''', '''(?:^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$)''', '''(?:<[^<>]{1,64}>)''', '''(?:(?i)^(?:my|your|new|some|the)?[_.-]?(?:pass(?:word)?|passwd|pwd|secret|value)(?:[_.-]?here)?$)''', '''(?:(?:\.\.\.|…)$)''', '''(?:(?i)^sha256\|[0-9a-f]{64}\|[0-9a-f]{64}$)''', '''(?:^(?:\+.*\+|\..*\.|\|\|.*\|\|)$)''']
+
+
+[[rules]]
+id = "rustleaks.sql-set-password"
+description = "ASCII password in a SQL SET PASSWORD statement"
+regex = '''\b(?i:set)[\t\x20]+(?i:password)(?:[\t\x20]+(?i:for)[\t\x20]+(?:'[\x20-\x26\x28-\x7e]+'|"[\x20\x21\x23-\x7e]+"|\x60[\x20-\x5f\x61-\x7e]+\x60|\[[\x20-\x5c\x5e-\x7e]+\]|[A-Za-z0-9_$.#{}%:-]+)(?:@(?:'[\x20-\x26\x28-\x7e]*'|"[\x20\x21\x23-\x7e]*"|\x60[\x20-\x5f\x61-\x7e]*\x60|[A-Za-z0-9_.%-]+))?)?[\t\x20]*=[\t\x20]*(?:(?i:password)[\t\x20]*\([\t\x20]*)?'((?:[\x21\x23-\x26\x28-\x7e]|'')(?:[\x20\x21\x23-\x26\x28-\x7e]|''){2,126}(?:[\x21\x23-\x26\x28-\x7e]|''))'(?:[\s;,)"'\x60\\]|$)'''
+keywords = ["set password"]
+[[rules.allowlists]]
+description = "Conventional password placeholders and code markers"
+regexTarget = "secret"
+stopwords = ["${", "$(", "#{", "{{", "$env:", "redacted", "masked", "filtered", "****", "xxxx", "placeholder", "your_password", "yourpassword", "your-password", "your password", "insert_password", "replace_password", "changeme", "change_me", "change-me", "change.me", "change me", "replaceme", "replace_me", "replace-me", "replace.me", "replace me", "db_password", "database_password", "process.env", "os.environ", "config.", "config[", "settings.", "settings[", "secret.", "secrets.", "secrets[", "credential.", "credentials.", "credentials[", "getpassword(", "getenv("]
+[[rules.allowlists]]
+description = "Database URI secret rejection predicates"
+regexTarget = "secret"
+regexes = ["(?:(?i)^(?:true|false|null)$)", "(?:^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$)", "(?:^\\$(?:[0-9]+|{[0-9]+})$)", "(?:^\\$(?:[A-Z_]+|[a-z_]+)$)", "(?:^\\${(?:[A-Z_]+|[a-z_]+)}$)", "(?:^\\{\\{[ \\t]*[A-Za-z0-9_ ().|]+[ \\t]*}}$)", "(?:^\\$\\{\\{[ \\t]*(?:(?:env|github|secrets|vars)(?:\\.[A-Za-z][A-Za-z0-9_]+)+[A-Za-z0-9_ \"'&./=|]*)[ \\t]*}}$)", "(?:^%(?:[A-Z_]+|[a-z_]+)%$)", "(?:^%[+\\-# 0]?[bcdeEfFgGoOpqstTUvxX]$)", "(?:^\\{[0-9]{0,2}}$)", "(?:^@(?:[A-Z_]+|[a-z_]+)@$)", "(?:^/Users/(?i)[a-z0-9]+/[A-Za-z0-9_ .-/]+$)", "(?:^/(?:bin|etc|home|opt|tmp|usr|var)/[A-Za-z0-9_ ./-]+$)", "(?:(?i)^(?:[a-z0-9]+[_.-])?(?:your[_.-]?(?:password|passwd|pwd)|(?:password|passwd|pwd)[_.-]goes[_.-]?here|replace[_.-]?me|insert[_.-].*[_.-]here|placeholder)$)", "(?:^\\*+$)", "(?:^\\.+$)", "(?:(?i)^x{4,}$)", "(?:^•+$)", "(?:(?i)^\\[?(?:redacted|masked|filtered)\\]?$)", "(?:^\\$\\{.*}$)", "(?:^\\$\\([^\\r\\n]+\\)$)", "(?:^#\\{[^}\\r\\n]+}$)", "(?:^\\{\\{[ \\t]*.+[ \\t]*}}$)", "(?:^%\\{[^}]+}$)", "(?:^\\$[A-Za-z_][A-Za-z0-9_]*$)", "(?:(?i)^\\$env:[A-Za-z_][A-Za-z0-9_]*$)", "(?:^%[A-Za-z_][A-Za-z0-9_]*%$)", "(?:^<[^>]+>$)", "(?:^\\[[A-Za-z_][A-Za-z0-9_.-]*]$)", "(?:^\\{[^}]+}$)", "(?:(?:\\$\\{|#\\{|\\{\\{|%\\{))"]
+stopwords = ["abcdefghijklmnopqrstuvwxyz", "014df517-39d1-4453-b7b3-9930c563627c"]
+[[rules.allowlists]]
+description = "Password hashes, keywords, placeholders, templates and string concatenation"
+regexTarget = "secret"
+regexes = ['''(?:(?i)^md5[0-9a-f]{32}$)''', '''(?:^SCRAM-SHA-256\$)''', '''(?:^\*[0-9A-Fa-f]{40}$)''', '''(?:(?i)^(?:password|values)$)''', '''(?:^%\([A-Za-z_][A-Za-z0-9_]*\)s$)''', '''(?:(?:["'\x60][\t\x20]*[+.&|]|[+.&|][\t\x20]*["'\x60]))''', '''(?:^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$)''', '''(?:<[^<>]{1,64}>)''', '''(?:(?i)^(?:my|your|new|some|the)?[_.-]?(?:pass(?:word)?|passwd|pwd|secret|value)(?:[_.-]?here)?$)''', '''(?:(?:\.\.\.|…)$)''', '''(?:(?i)^sha256\|[0-9a-f]{64}\|[0-9a-f]{64}$)''', '''(?:^(?:\+.*\+|\..*\.|\|\|.*\|\|)$)''']
 
 
 [[rules]]

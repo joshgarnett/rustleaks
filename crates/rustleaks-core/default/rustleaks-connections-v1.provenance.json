@@ -2222,10 +2222,40 @@
         "allowlists": "The 43 unquoted-rule stopwords, the database-uri secret predicates, and exclusions for md5, SCRAM-SHA-256, MySQL and Redshift sha256|digest|salt hashes, a match exclusion for ClickHouse IDENTIFIED WITH <name>_hash BY hashes, the words PASSWORD and VALUES, all-caps names with underscores such as PASSWORD_HERE, text in angle brackets, password words and the word value, with an optional my, your, new, some or the before and here after, values that end in an ellipsis, %(name)s templates and string concatenation. Values that start and end with +, . or || are dropped.",
         "boundary": "ASCII word boundary before the statement keyword; ASCII case-insensitive keywords; the value ends at whitespace, semicolon, comma, closing parenthesis or the end of the input.",
         "capture": "The first capture that takes part: the password value without quotes; a doubled single quote stays as two bytes.",
-        "domain": "SQL CREATE or ALTER USER, ROLE or LOGIN with an optional IF NOT EXISTS, a name, up to 8 PostgreSQL role options and PASSWORD 'value', PASSWORD = 'value', PASSWORD = N'value' or IDENTIFIED [WITH plugin] BY 'value', \"value\" or a bare word; GRANT ... IDENTIFIED BY 'value'; and SET PASSWORD [FOR name] = [PASSWORD(]'value'.",
-        "limits": "Names and an optional @host part without a length limit; an optional ClickHouse ON CLUSTER and HOST clause; only keywords are case-insensitive; quoted values 4..128 units that do not start or end with a space and hold no double quote in single quotes; double-quoted values 4..128 bytes that do not start or end with a space or comma; bare IDENTIFIED BY values 4..128 bytes starting with a letter; GRANT text without a semicolon or line break."
+        "domain": "SQL CREATE or ALTER USER, ROLE or LOGIN with an optional IF NOT EXISTS, a name, up to 8 PostgreSQL role options and PASSWORD 'value', PASSWORD = 'value', PASSWORD = N'value' or IDENTIFIED [WITH plugin] BY 'value', \"value\" or a bare word. GRANT and SET PASSWORD statements are separate rules, so that each rule's pattern starts with its own keyword.",
+        "limits": "Names and an optional @host part without a length limit; an optional ClickHouse ON CLUSTER and HOST clause; only keywords are case-insensitive; quoted values 4..128 units that do not start or end with a space and hold no double quote in single quotes; double-quoted values 4..128 bytes that do not start or end with a space or comma; bare IDENTIFIED BY values 4..128 bytes starting with a letter."
       },
       "native_id": "rustleaks.sql-statement-password",
+      "source": {
+        "kind": "original-rustleaks-implementation",
+        "reviewed_on": "2027-01-01"
+      }
+    },
+    {
+      "id": "rustleaks.sql-grant-password",
+      "intentional_native_selection": {
+        "allowlists": "The 43 unquoted-rule stopwords, the database-uri secret predicates, and the hash, keyword, placeholder, template and string concatenation exclusions of rustleaks.sql-statement-password.",
+        "boundary": "ASCII word boundary before GRANT; ASCII case-insensitive keywords; the value ends at whitespace, semicolon, comma, closing parenthesis, a quote, a backtick, a backslash or the end of the input.",
+        "capture": "The only capture: the password value without quotes; a doubled single quote stays as two bytes.",
+        "domain": "SQL GRANT ... IDENTIFIED BY 'value', the MySQL 5.x form that creates or changes an account password.",
+        "limits": "GRANT text without a semicolon or line break before IDENTIFIED BY; only keywords are case-insensitive; single-quoted values 4..128 units that do not start or end with a space and hold no double quote."
+      },
+      "native_id": "rustleaks.sql-grant-password",
+      "source": {
+        "kind": "original-rustleaks-implementation",
+        "reviewed_on": "2027-01-01"
+      }
+    },
+    {
+      "id": "rustleaks.sql-set-password",
+      "intentional_native_selection": {
+        "allowlists": "The 43 unquoted-rule stopwords, the database-uri secret predicates, and the hash, keyword, placeholder, template and string concatenation exclusions of rustleaks.sql-statement-password.",
+        "boundary": "ASCII word boundary before SET; ASCII case-insensitive keywords; the value ends at whitespace, semicolon, comma, closing parenthesis, a quote, a backtick, a backslash or the end of the input.",
+        "capture": "The only capture: the password value without quotes; a doubled single quote stays as two bytes.",
+        "domain": "SQL SET PASSWORD [FOR name] = 'value' or = PASSWORD('value').",
+        "limits": "Names and an optional @host part without a length limit; only keywords are case-insensitive; single-quoted values 4..128 units that do not start or end with a space and hold no double quote."
+      },
+      "native_id": "rustleaks.sql-set-password",
       "source": {
         "kind": "original-rustleaks-implementation",
         "reviewed_on": "2027-01-01"

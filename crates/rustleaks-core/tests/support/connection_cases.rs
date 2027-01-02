@@ -97,7 +97,7 @@ pub const ADDED_FORMS: [(&str, &str, &str, &str); 5] = [
 /// (rule ID, file path, text before the secret, secret, text after it) for
 /// the input `{before}{secret}{after}`. One case for each rule for client
 /// logins, SQL statements and credential files.
-pub const FILE_AND_STATEMENT_FORMS: [(&str, &str, &str, &str, &str); 6] = [
+pub const FILE_AND_STATEMENT_FORMS: [(&str, &str, &str, &str, &str); 8] = [
     (
         "rustleaks.connection-string.password.go-mysql-dsn",
         "",
@@ -123,6 +123,20 @@ pub const FILE_AND_STATEMENT_FORMS: [(&str, &str, &str, &str, &str); 6] = [
         "rustleaks.sql-statement-password",
         "",
         "CREATE USER app WITH PASSWORD '",
+        "Q7vx9Lm2Rk4p",
+        "';",
+    ),
+    (
+        "rustleaks.sql-grant-password",
+        "",
+        "GRANT ALL ON app.* TO 'app'@'%' IDENTIFIED BY '",
+        "Q7vx9Lm2Rk4p",
+        "';",
+    ),
+    (
+        "rustleaks.sql-set-password",
+        "",
+        "SET PASSWORD FOR 'app'@'%' = '",
         "Q7vx9Lm2Rk4p",
         "';",
     ),

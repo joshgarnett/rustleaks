@@ -82,8 +82,9 @@
   a JAAS file, also for weak passwords and passwords with symbols. (#293)
 - New rule `rustleaks.sql-statement-password` reports the password in a SQL
   `CREATE` or `ALTER` `USER`, `ROLE` or `LOGIN` statement with `PASSWORD`
-  or `IDENTIFIED BY`, in `GRANT ... IDENTIFIED BY` and in `SET PASSWORD`.
-  It skips password hashes, templates and placeholders.
+  or `IDENTIFIED BY`. New rules `rustleaks.sql-grant-password` and
+  `rustleaks.sql-set-password` report it in `GRANT ... IDENTIFIED BY` and
+  in `SET PASSWORD`. They skip password hashes, templates and placeholders.
 - New rules `rustleaks.netrc-password` and `rustleaks.pgpass-password`
   report the password of a `.netrc` or `_netrc` file and of a `.pgpass` or
   `pgpass.conf` line. A GitHub, GitLab, Heroku or npm token in a `.netrc`
