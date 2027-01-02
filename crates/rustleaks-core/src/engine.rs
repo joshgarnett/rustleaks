@@ -24,8 +24,8 @@ use crate::model::{
 };
 use crate::native::{NativeKeyword, NativeRelation, NativeRequired};
 use crate::regex::{
-    ATTEMPT_COST_FLOOR, ByteSpan, Caches, CaptureScratch, GoRegex, LiteralSet, NativeByteRegex,
-    NormalizedHaystack, RegexCaches,
+    ATTEMPT_COST_FLOOR, AnchorBranch, ByteSpan, Caches, CaptureScratch, GoRegex, LiteralSet,
+    MIN_BOUNDED_LITERAL_LEN, NativeByteRegex, NormalizedHaystack, RegexCaches,
 };
 
 /// Largest total keyword length that receives a full DFA prefilter.
@@ -711,10 +711,20 @@ fn occurrence(finding: &Finding) -> Option<Occurrence<'_>> {
 /// Where one rule's literal-anchored search takes its occurrences from.
 #[derive(Clone, Debug)]
 struct RuleLiteralAnchor {
-    /// Index into the regex's literal-node candidates.
+    /// One plan for each branch of the regex's literal-anchor shape, in
+    /// order.
+    branches: Box<[BranchLiteralAnchor]>,
+}
+
+/// Where the search of one branch takes its occurrences from.
+#[derive(Clone, Debug)]
+struct BranchLiteralAnchor {
+    /// Index into the branch's literal-node candidates.
     candidate: usize,
     /// Prefilter patterns covering every literal of that candidate: keywords,
-    /// or other patterns that the keyword automaton finds.
+    /// or other patterns that the keyword automaton finds. A pattern covers
+    /// a literal that it equals or, in a bounded branch of an alternation,
+    /// starts.
     pattern_indexes: Box<[usize]>,
 }
 
@@ -2718,17 +2728,36 @@ impl Engine {
                 })
             });
         }
-        if let Some(anchor) = rule_pass.literal_anchor
-            && let Some(starts) = rule_pass
-                .keyword_occurrences
-                .rule_starts(&anchor.pattern_indexes)
-        {
-            let (spans, collected) = regex.find_all_literal_anchored_counted(
-                normalized,
-                anchor.candidate,
-                &starts,
-                context.regex_caches.as_deref_mut(),
-            );
+        if let Some(anchor) = rule_pass.literal_anchor {
+            let occurrences = rule_pass.keyword_occurrences;
+            let (spans, collected) = match &*anchor.branches {
+                [branch] => occurrences
+                    .rule_starts(&branch.pattern_indexes)
+                    .map(|starts| {
+                        regex.find_all_literal_anchored_counted(
+                            normalized,
+                            &[(branch.candidate, &starts)],
+                            context.regex_caches.as_deref_mut(),
+                        )
+                    }),
+                branches => branches
+                    .iter()
+                    .map(|branch| occurrences.rule_starts(&branch.pattern_indexes))
+                    .collect::<Option<Vec<_>>>()
+                    .map(|starts| {
+                        let plans = branches
+                            .iter()
+                            .zip(&starts)
+                            .map(|(branch, starts)| (branch.candidate, starts.as_ref()))
+                            .collect::<Vec<_>>();
+                        regex.find_all_literal_anchored_counted(
+                            normalized,
+                            &plans,
+                            context.regex_caches.as_deref_mut(),
+                        )
+                    }),
+            }
+            .unwrap_or((None, 0));
             context.collected_spans(collected)?;
             if let Some(spans) = spans {
                 return Ok(spans);
@@ -4020,7 +4049,8 @@ impl EngineBuilder {
             for pattern in rule_literal_anchors
                 .iter()
                 .flatten()
-                .flat_map(|plan| plan.pattern_indexes.iter())
+                .flat_map(|plan| plan.branches.iter())
+                .flat_map(|branch| branch.pattern_indexes.iter())
             {
                 recorded_patterns[*pattern] = true;
             }
@@ -4068,8 +4098,10 @@ const MAX_ANCHOR_PATTERNS: usize = 256;
 ///
 /// Such a search has no other source of occurrences: its literals are often
 /// neither keywords nor required literals, such as `data ` of
-/// `data[\t ]+source`. Rules are taken in order, each with all of its
-/// literals, until [`MAX_ANCHOR_PATTERNS`] would be passed.
+/// `data[\t ]+source`. In a branch of an alternation, a known pattern that
+/// starts a literal also finds it, as `atatt3` finds `atatt3x`. Rules are
+/// taken in order, each with all of its literals, until
+/// [`MAX_ANCHOR_PATTERNS`] would be passed.
 fn bounded_anchor_patterns(
     config: &CompiledConfig,
     keywords: &[String],
@@ -4086,20 +4118,28 @@ fn bounded_anchor_patterns(
             // Native rules do not use the anchored search.
             continue;
         }
-        let Some(candidate) = rule
+        let Some(shape) = rule
             .regex_matcher
             .as_ref()
             .and_then(GoRegex::literal_anchor)
-            .filter(|shape| shape.has_bounded_leading())
-            .and_then(|shape| shape.candidates().last())
         else {
             continue;
         };
-        let missing = candidate
-            .literals()
+        let alternation = shape.branches().len() > 1;
+        let missing = shape
+            .branches()
             .iter()
-            .filter(|literal| !known.contains(literal.as_ref()) && !added.contains(*literal))
-            .collect::<Vec<_>>();
+            .filter(|branch| branch.has_bounded_leading())
+            .filter_map(|branch| branch.candidates().last())
+            .flat_map(|candidate| candidate.literals().iter())
+            .filter(|literal| {
+                let known_prefix = || {
+                    pattern_prefix(literal, |prefix| known.contains(prefix).then_some(())).is_some()
+                };
+                let found = known.contains(literal.as_ref()) || (alternation && known_prefix());
+                !found && !added.contains(*literal)
+            })
+            .collect::<BTreeSet<_>>();
         if added.len() + missing.len() > MAX_ANCHOR_PATTERNS {
             break;
         }
@@ -4365,10 +4405,11 @@ fn keyword_dfa_is_bounded(keywords: &[impl AsRef<[u8]>]) -> bool {
     bytes <= KEYWORD_DFA_BYTE_LIMIT && prefixes <= KEYWORD_DFA_PREFIX_LIMIT
 }
 
-/// Selects the longest literal-node candidate whose literals are all
-/// patterns of the keyword automaton.
+/// Selects, for each branch of a rule's literal-anchor shape, the longest
+/// literal-node candidate whose literals are all found by patterns of the
+/// keyword automaton. The rule is anchored only when every branch is.
 ///
-/// Each literal must be a pattern, so the keyword pass reports each
+/// Each literal must be found by a pattern, so the keyword pass reports each
 /// occurrence the anchored search depends on. A pattern is a keyword of any
 /// rule, or a native pattern such as a required literal.
 fn plan_literal_anchor(
@@ -4376,7 +4417,26 @@ fn plan_literal_anchor(
     pattern_ids: &BTreeMap<Vec<u8>, usize>,
 ) -> Option<RuleLiteralAnchor> {
     let shape = rule.regex_matcher.as_ref()?.literal_anchor()?;
-    shape
+    let alternation = shape.branches().len() > 1;
+    let branches = shape
+        .branches()
+        .iter()
+        .map(|branch| plan_branch_anchor(branch, alternation, pattern_ids))
+        .collect::<Option<_>>()?;
+    Some(RuleLiteralAnchor { branches })
+}
+
+fn plan_branch_anchor(
+    branch: &AnchorBranch,
+    alternation: bool,
+    pattern_ids: &BTreeMap<Vec<u8>, usize>,
+) -> Option<BranchLiteralAnchor> {
+    // A pattern that starts a literal occurs wherever the literal does, at
+    // the same offset, so its occurrences include every one of the literal.
+    // Only a bounded branch of an alternation uses one; the other shapes
+    // offer shorter candidates of their own.
+    let by_prefix = alternation && branch.has_bounded_leading();
+    branch
         .candidates()
         .iter()
         .enumerate()
@@ -4385,13 +4445,28 @@ fn plan_literal_anchor(
             let pattern_indexes = choice
                 .literals()
                 .iter()
-                .map(|literal| pattern_ids.get(literal.as_ref()).copied())
+                .map(|literal| {
+                    pattern_ids.get(literal.as_ref()).copied().or_else(|| {
+                        by_prefix
+                            .then(|| pattern_prefix(literal, |prefix| pattern_ids.get(prefix)))
+                            .flatten()
+                            .copied()
+                    })
+                })
                 .collect::<Option<BTreeSet<_>>>()?;
-            Some(RuleLiteralAnchor {
+            Some(BranchLiteralAnchor {
                 candidate,
                 pattern_indexes: pattern_indexes.into_iter().collect(),
             })
         })
+}
+
+/// Returns what `lookup` gives for the longest proper prefix of `literal`, of
+/// at least [`MIN_BOUNDED_LITERAL_LEN`] bytes, for which it gives anything.
+fn pattern_prefix<T>(literal: &[u8], lookup: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
+    (MIN_BOUNDED_LITERAL_LEN..literal.len())
+        .rev()
+        .find_map(|length| lookup(&literal[..length]))
 }
 
 /// Result of one stateless fragment scan.

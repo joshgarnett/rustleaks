@@ -203,10 +203,10 @@ thread than with the pool.
 Literal-anchor analysis runs once for every rule expression, and the result
 is kept with the regex. Allowlist, path and native predicate expressions skip
 it and the [required-literal](#required-literals) analysis, which only rule
-expressions use. It keeps
-at most 32 literal-node choices, each with at most 64 literals of at most 64
-bytes. Enumeration spends at most 16,384 steps. Hitting a limit drops only
-longer choices.
+expressions use. It keeps at most 32 literal-node choices for each of at most
+8 branches, each choice with at most 64 literals of at most 64 bytes.
+Enumeration spends at most 16,384 steps for each branch. Hitting a limit
+drops only longer choices.
 
 ## Keyword automaton
 
@@ -305,7 +305,7 @@ them is kept in the engine.
 
 Rules whose prefix shape is proven at compile time use anchored search.
 The proof is in `crates/rustleaks-core/src/regex/literal_anchor.rs`. There
-are two shapes:
+are two shapes, and alternations of them:
 
 - Bounded repetitions of one class, then a literal, as in the template
   `(?i)[\w.-]{0,50}?(?:key|token)...` of many Gitleaks rules. One anchored
@@ -317,6 +317,15 @@ are two shapes:
   each of the bytes before it that can start the leading part. When an
   expression has an unbounded repetition, it must repeat one position, so
   that the attempts can be charged as below.
+- An alternation of at most 8 branches, each of one of these shapes, as in
+  `atlassian-api-token`, whose branches are a keyword template and
+  `\b(ATATT3...)`. A branch may start with its literal when another branch
+  does not. A group alternation at the start, after look-around only, is
+  split with the rest of the expression, so `\b(?:X|Y)T` is read as
+  `\bXT|\bYT`. Each branch offers starts from the occurrences of its own
+  literals, and the search tries all of them in ascending order with an
+  anchored search of the whole expression. An attempt is charged the
+  farthest reach of any branch.
 
 It serves pure-ASCII passes, and other passes when three things hold:
 
@@ -335,6 +344,9 @@ are raw offsets and the start of every match is ASCII.
   `lob-api-key`, whose keywords are `test_` and `live_`, is a required
   literal that the automaton finds. The automaton also finds the other
   literals of bounded leading parts, such as `data ` of `data[\t ]+source`.
+  In a bounded branch of an alternation, a pattern of at least 3 bytes that
+  starts a literal also finds it: the keyword `atatt3` finds `atatt3x` and
+  the other literals that run on into the token.
 - The keyword pass records the start of each hit for the patterns that these
   rules use. For a haystack of `len` bytes, each pass records at most
   `len / 64 + 1` offsets per pattern and `len / 16 + 1` across all patterns.

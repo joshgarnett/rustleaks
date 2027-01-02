@@ -31,7 +31,7 @@ use regex_automata::{
 pub(crate) type Caches<'c> = Option<&'c mut RegexCaches>;
 
 pub(crate) use caches::RegexCaches;
-pub(crate) use literal_anchor::LiteralAnchorShape;
+pub(crate) use literal_anchor::{AnchorBranch, LiteralAnchorShape, MIN_BOUNDED_LITERAL_LEN};
 pub(crate) use required_literals::LiteralSet;
 
 /// Maximum accepted source-pattern length.
