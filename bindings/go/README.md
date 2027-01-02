@@ -199,9 +199,9 @@ and prints `false`. See [Safe logging](#safe-logging).
 ### Mask the secret
 
 `WithRedaction(100)` replaces each secret with `REDACTED` in `Secret`,
-`Match` and `Line`. `Line` hides every secret that the scan reports on that
-line, not only the finding's own, and the encoded text of a secret found in
-decoded text. Lower values keep the start of each secret, so use 100 for
+`Match` and `Line`, also in the `Required` findings. `Line` hides every
+secret that the scan reports on that line, not only the finding's own, and
+the encoded text of a secret found in decoded text. Lower values keep the start of each secret, so use 100 for
 text that leaves the machine.
 
 ```go
@@ -211,9 +211,9 @@ engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"), rustleaks.
 ### Mask secrets in the input
 
 `RedactText(input, findings, percent)` returns a copy of the scanned input
-with the secret of each finding masked where it is, as `WithRedaction`
-masks `Line`: 100 gives `REDACTED`, and lower values keep the start of each
-secret.
+with the secret of each finding and of each of its `Required` findings
+masked where it is. It masks them as `WithRedaction` masks `Line`: 100
+gives `REDACTED`, and lower values keep the start of each secret.
 
 ```go
 masked, err := rustleaks.RedactText(input, result.Findings, percent)
@@ -463,6 +463,7 @@ never stops a scan.
 | `SecretRange`, `MatchRange` | Byte offsets into the input, from `Start` up to `End`. `OK` is false when no exact range exists, for example for decoded text. |
 | `Entropy` | Shannon entropy of the secret. |
 | `Path` | The path given with `WithPath`. |
+| `Required` | The required findings of a rule with `[[rules.required]]`, in order. See below. |
 
 Lines and columns follow
 [Line and column numbers](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/reports.md#line-and-column-numbers):
@@ -479,6 +480,16 @@ Findings of one scan whose lines are equal and shorter than 4,096 bytes
 share one `Line` string, and findings on one longer line usually do too,
 so many findings on one long line do not copy it many times.
 
+A rule with `[[rules.required]]` reports a finding only when the rules it
+needs match nearby. Their matches are in `Required`, as `RequiredFinding`
+values with `RuleID`, `Secret`, `Match`, `Line`, the four position fields,
+`SecretRange` and `MatchRange`, which mean what they mean in a `Finding`.
+These required rules report no findings of their own, but their secrets
+can be real secrets. For example, a `rustleaks.association.aws-session-token`
+finding holds the AWS access key and secret access key in `Required`.
+`WithRedaction` and `RedactText` mask these secrets too. `Required` is nil
+for other findings.
+
 ## Safe logging
 
 Findings hold secret bytes. The `String`, `GoString`, `Format`, `LogValue`
@@ -486,7 +497,9 @@ and `MarshalJSON` methods of `Finding` leave out `Secret`, `Match` and
 `Line`. So `fmt` (`%v`, `%+v`, `%#v`, `%s`), `slog` with the text or JSON
 handler, and `json.Marshal` never write the secret. That holds for one
 finding, a pointer to one, the `[]Finding` that a scan returns, and
-findings in maps and in exported struct fields.
+findings in maps and in exported struct fields. A `RequiredFinding` has the
+same methods, and the JSON form of a `Finding` holds its `Required` list
+without their `Secret`, `Match` and `Line`.
 
 The JSON form has every other field, under the Go field names. To store or
 send the secret, match or line, copy them into a type of your own.
@@ -494,10 +507,11 @@ send the secret, match or line, copy them into a type of your own.
 `fmt` cannot call the methods of a `Finding` stored in an unexported field
 of your own struct, and prints its fields, including the secret.
 
-`WithRedaction(100)` masks the findings that a scan returns: `Secret`
-holds `REDACTED`, `Match` holds `REDACTED` in place of each copy of the
-finding's own secret, and `Line` holds `REDACTED` in place of every secret
-that the scan reports on that line. `Secret` and `Line` are then safe to
+`WithRedaction(100)` masks the findings that a scan returns. `Secret`
+holds `REDACTED`. `Match` holds `REDACTED` in place of every secret that
+the scan reports in it and of each copy of the finding's own secret.
+`Line` holds `REDACTED` in place of every secret that the scan reports on
+that line. `Secret` and `Line` are then safe to
 log. `Match` can hold more of a credential than its secret. Below 100 each
 field keeps the start of each secret. `RedactText` masks the secrets in a
 copy of the input; see [Mask secrets in the

@@ -413,9 +413,7 @@ fn assert_long_input(
 #[test]
 fn notify_unbounded_whitespace_and_service_name_remain_resource_controlled() {
     let rule = "rustleaks.canadian-digital-service-notify-api-key";
-    let engine = Engine::builder(shipped_config().select_rules([rule]).unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(shipped_config().select_rules([rule]).unwrap()).unwrap();
     for length in [8_192, 262_144] {
         let (input, path, expected) = long_input(rule, length);
         let whitespace = repeated("\t\n\u{b}\u{c}\r ", length);

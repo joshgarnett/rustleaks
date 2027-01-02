@@ -458,8 +458,8 @@ fn series(
             _ => helper_shape(id, *size)?,
         });
     }
-    let engine = Engine::builder(config).build()?;
-    let options = ScanOptions::builder().max_decode_depth(depth).build();
+    let engine = Engine::new(config)?;
+    let options = ScanOptions::builder().decode_depth(depth).build();
     // Build matchers on first use outside the timers with the smallest shape.
     let warm = Fragment::builder(shapes[0].bytes.clone())
         .start_line(1)
@@ -642,9 +642,9 @@ fn many_findings(id: &str, iterations: usize) -> Result<Vec<Phase>> {
         input.extend_from_slice(many_token(line).as_bytes());
         input.push(b'\n');
     }
-    let engine = Engine::builder(ConfigLoader::new().load_toml(MANY_CONFIG)?).build()?;
+    let engine = Engine::new(ConfigLoader::new().load_toml(MANY_CONFIG)?)?;
     let fragment = Fragment::builder(input.clone()).start_line(1).build();
-    let options = ScanOptions::builder().max_decode_depth(0).build();
+    let options = ScanOptions::builder().decode_depth(0).build();
     let mut scan = phase(
         "scan",
         iterations,

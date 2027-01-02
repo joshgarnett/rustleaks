@@ -13,7 +13,7 @@ fn assert_send_sync<T: Send + Sync>() {}
 
 fn build_engine(config: &str) -> Engine {
     let config = ConfigLoader::new().load_toml(config).unwrap();
-    Engine::builder(config).build().unwrap()
+    Engine::new(config).unwrap()
 }
 
 #[test]
@@ -118,7 +118,7 @@ keywords = ["key"]
             .is_empty()
     );
 
-    let ignore_marker = ScanOptions::builder().honor_allow_markers(false).build();
+    let ignore_marker = ScanOptions::builder().allow_comments(false).build();
     let findings = engine.scan_fragment(&allowed, &ignore_marker);
     assert_eq!(findings.findings()[0].secret().as_bytes(), b"AB12");
     assert_eq!(
@@ -136,11 +136,22 @@ keywords = ["key"]
     let below = ScanOptions::builder()
         .max_target_bytes(Some(raw.content().len() - 1))
         .build();
-    assert!(engine.scan_fragment(&raw, &below).findings().is_empty());
+    let skipped = engine.scan_fragment(&raw, &below);
+    assert!(skipped.findings().is_empty());
+    // The skip is visible, and the scan is still complete.
+    assert!(skipped.content_skipped());
+    assert!(skipped.is_complete());
     let exact = ScanOptions::builder()
         .max_target_bytes(Some(raw.content().len()))
         .build();
-    assert_eq!(engine.scan_fragment(&raw, &exact).findings().len(), 1);
+    let scanned = engine.scan_fragment(&raw, &exact);
+    assert_eq!(scanned.findings().len(), 1);
+    assert!(!scanned.content_skipped());
+    // Without a rule keyword no content rule reaches the size check, so no
+    // finding was lost and nothing is reported as skipped.
+    let no_keyword = engine.scan_fragment(&Fragment::new(b"value=AB12"), &below);
+    assert!(no_keyword.findings().is_empty());
+    assert!(!no_keyword.content_skipped());
 
     let unmatched = build_engine(
         r#"
@@ -433,7 +444,7 @@ tags = ["credential"]
     let fragment = Fragment::builder(raw.as_bytes())
         .file_path("encoded.txt")
         .build();
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     let outcome = engine.scan_fragment(&fragment, &options);
 
     assert_eq!(outcome.findings().len(), 1);
@@ -492,14 +503,14 @@ keywords = ["secret"]
     );
     let nested = STANDARD.encode(format!("secret={}", STANDARD.encode(b"decoded-secret")));
     let nested = Fragment::new(nested.as_bytes());
-    let one_pass = ScanOptions::builder().max_decode_depth(1).build();
+    let one_pass = ScanOptions::builder().decode_depth(1).build();
     assert!(
         engine
             .scan_fragment(&nested, &one_pass)
             .findings()
             .is_empty()
     );
-    let two_passes = ScanOptions::builder().max_decode_depth(2).build();
+    let two_passes = ScanOptions::builder().decode_depth(2).build();
     let outcome = engine.scan_fragment(&nested, &two_passes);
     assert_eq!(outcome.findings().len(), 1);
     assert_eq!(
@@ -573,7 +584,7 @@ skipReport = true
     let inherited = Fragment::builder(b"%41UXILIARY-VALUE")
         .inherited_from_finding(true)
         .build();
-    let decoded = ScanOptions::builder().max_decode_depth(1).build();
+    let decoded = ScanOptions::builder().decode_depth(1).build();
     let outcome = composite.scan_fragment(&inherited, &decoded);
     assert_eq!(outcome.findings().len(), 1);
     assert_eq!(outcome.findings()[0].rule_id().as_bytes(), b"auxiliary");
@@ -697,7 +708,7 @@ fn extension_keeps_a_disabled_required_rule_as_a_helper() {
         .unwrap();
     // `secondary` stays for `primary` but does not report on its own.
     assert!(config.rule("secondary").unwrap().skip_report());
-    let engine = Engine::builder(config).build().unwrap();
+    let engine = Engine::new(config).unwrap();
     assert_eq!(
         composite_ids(&engine, b"PRIMARY SECONDARY"),
         [("primary".to_owned(), vec!["secondary".to_owned()])]
@@ -711,7 +722,7 @@ fn selection_keeps_a_required_rule_as_a_helper() {
     let selected = config.select_rules(["primary"]).unwrap();
     assert_eq!(selected.ordered_rule_ids(), ["primary"]);
     assert!(selected.rule("secondary").unwrap().skip_report());
-    let engine = Engine::builder(selected).build().unwrap();
+    let engine = Engine::new(selected).unwrap();
     assert_eq!(
         composite_ids(&engine, b"PRIMARY SECONDARY"),
         [("primary".to_owned(), vec!["secondary".to_owned()])]
@@ -720,9 +731,7 @@ fn selection_keeps_a_required_rule_as_a_helper() {
     assert!(composite_ids(&engine, b"SECONDARY").is_empty());
 
     // A selected required rule alone reports, as it does in the full set.
-    let engine = Engine::builder(config.select_rules(["secondary"]).unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(config.select_rules(["secondary"]).unwrap()).unwrap();
     assert_eq!(
         composite_ids(&engine, b"PRIMARY SECONDARY"),
         [("secondary".to_owned(), vec![])]
@@ -826,7 +835,7 @@ secretGroup = 1
     let fragment = Fragment::new(format!("value = {encoded}\n").into_bytes());
     let scan = |keep_lines| {
         let options = ScanOptions::builder()
-            .max_decode_depth(1)
+            .decode_depth(1)
             .redaction_percent(100)
             .keep_lines(keep_lines)
             .build();
@@ -953,9 +962,7 @@ fn varied_fragments() -> Vec<Vec<u8>> {
 
 #[test]
 fn scans_with_scratch_match_scans_without() {
-    let engine = Engine::builder(ConfigLoader::new().load_default().unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap();
     let fragments = varied_fragments();
     let options = ScanOptions::default();
     let control = ScanControl::unlimited();

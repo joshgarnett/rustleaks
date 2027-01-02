@@ -14,7 +14,7 @@ use super::{compile_rule_files, rule_file_engine};
 fn scan(engine: &Engine, bytes: &[u8], depth: usize) -> Vec<Finding> {
     let outcome = engine.scan_fragment(
         &Fragment::new(bytes),
-        &ScanOptions::builder().max_decode_depth(depth).build(),
+        &ScanOptions::builder().decode_depth(depth).build(),
     );
     assert!(outcome.is_complete());
     outcome.findings().to_vec()
@@ -39,9 +39,7 @@ regexes = ['''^ABCD0000$''']
 
 #[test]
 fn composition_is_explicit_and_base_outcomes_remain_equal() {
-    let plain = Engine::builder(default_rules_alone().load_default().unwrap())
-        .build()
-        .unwrap();
+    let plain = Engine::new(default_rules_alone().load_default().unwrap()).unwrap();
     let native = rule_file_engine(&[]);
     // An AWS access key shape, built from parts so that the source holds no
     // complete key.
@@ -54,10 +52,6 @@ fn composition_is_explicit_and_base_outcomes_remain_equal() {
         assert_eq!(left.findings(), right.findings());
         assert_eq!(left.usage(), right.usage());
         assert_eq!(left.termination(), right.termination());
-        assert_eq!(
-            serde_json::to_value(left.findings()).unwrap(),
-            serde_json::to_value(right.findings()).unwrap()
-        );
     }
     let composed = rule_file_engine(&[PACK]);
     assert!(plain.config().rule("rustleaks.sample").is_none());
@@ -260,7 +254,7 @@ mod byte_entropy {
     }
 
     fn engine(entropy: &str) -> Engine {
-        Engine::builder(compiled(entropy)).build().unwrap()
+        Engine::new(compiled(entropy)).unwrap()
     }
 
     fn input(secret: &[u8]) -> Vec<u8> {
@@ -356,7 +350,7 @@ mod byte_entropy {
     #[test]
     fn native_compilation_projection_and_rebuilding_retain_typed_metadata() {
         let full = compile_rule_files(&[&pack(&table("lt", 3.5))]);
-        let engine = Engine::builder(full.clone()).build().unwrap();
+        let engine = Engine::new(full.clone()).unwrap();
         assert_eq!(full, *engine.config());
         for config in [
             full.clone(),
@@ -369,7 +363,7 @@ mod byte_entropy {
                 rule.native_entropy(),
                 Some(("byte-shannon-f64-v1", "lt", 3.5))
             );
-            let rebuilt = Engine::builder(cloned).build().unwrap();
+            let rebuilt = Engine::new(cloned).unwrap();
             let result =
                 rebuilt.scan_fragment(&Fragment::new(b"ent=0000"), &ScanOptions::default());
             assert!(result.is_complete());
@@ -441,7 +435,7 @@ mod byte_entropy {
                 "rustleaks.generic-entropy-control",
             ])
             .unwrap();
-        let engine = Engine::builder(config).build().unwrap();
+        let engine = Engine::new(config).unwrap();
         let scan = engine.scan_fragment(&Fragment::new(b"ent=0011"), &ScanOptions::default());
         assert!(scan.is_complete());
         assert_eq!(scan.findings().len(), 1);
@@ -524,9 +518,8 @@ mod byte_entropy {
     #[test]
     fn scalar_entropy_rules_and_reports_retain_exact_values() {
         for scalar in ["0.0", "1.0", "3.5"] {
-            let loaded = Engine::builder(ConfigLoader::new().load_toml(&pack(scalar)).unwrap())
-                .build()
-                .unwrap();
+            let loaded =
+                Engine::new(ConfigLoader::new().load_toml(&pack(scalar)).unwrap()).unwrap();
             let native = engine(scalar);
             assert!(
                 native
@@ -555,7 +548,7 @@ mod byte_entropy {
         let loaded = config_loader
             .compile(
                 config_loader
-                    .parse_toml(rustleaks_core::config::DEFAULT_CONFIG, None)
+                    .parse_toml(rustleaks_core::config::GITLEAKS_RULES, None)
                     .unwrap(),
             )
             .unwrap();
@@ -595,12 +588,11 @@ regexes = ['''^BAD$''']
             .iter()
             .filter(|id| id.starts_with("rustleaks."))
             .collect::<Vec<_>>();
-        Engine::builder(
+        Engine::new(
             config
                 .select_rules(ids.iter().map(|id| id.as_str()))
                 .unwrap(),
         )
-        .build()
         .unwrap()
     }
 
@@ -726,8 +718,25 @@ skipReport = true
             b"GOOD"
         );
         let removed = raw[0].clone().without_detected_secrets();
-        assert!(!serde_json::to_string(&removed).unwrap().contains("ABCD"));
-        assert!(!serde_json::to_string(&removed).unwrap().contains("GOOD"));
+        let mut kept = vec![
+            removed.secret().as_bytes(),
+            removed.match_text().as_bytes(),
+            removed.line().as_bytes(),
+        ];
+        for required in removed.required_findings() {
+            kept.extend([
+                required.secret().as_bytes(),
+                required.match_text().as_bytes(),
+                required.line().as_bytes(),
+            ]);
+        }
+        for value in kept {
+            assert!(
+                !value
+                    .windows(4)
+                    .any(|part| part == b"ABCD" || part == b"GOOD")
+            );
+        }
     }
 
     #[test]
@@ -906,14 +915,13 @@ skipReport = true
             findings[0].secret_range(),
             FindingRange::Exact(ByteRange::new(1, 3).unwrap())
         );
-        let rebuilt = Engine::builder(
+        let rebuilt = Engine::new(
             engine
                 .config()
                 .clone()
                 .select_rules(["rustleaks.helper", "rustleaks.parent"])
                 .unwrap(),
         )
-        .build()
         .unwrap();
         assert_eq!(scan(&rebuilt, b"xA7B HELP", 0), findings);
         for prefix in [b"\xff\x80".as_slice(), "é".as_bytes()] {
@@ -999,13 +1007,11 @@ skipReport = true
     #[test]
     fn required_arrays_and_native_composition_keep_equal_results_and_usage() {
         let arrays = TUPLES.replace("[rules.required]\ncontract = \"buffer-v1\"\nedges = [{ id = \"rustleaks.helper\", relation = \"same-candidate\" }]", "[[rules.required]]\nid = \"rustleaks.helper\"\nwithinLines = 0\nwithinColumns = 0");
-        let direct = Engine::builder(ConfigLoader::new().load_toml(&arrays).unwrap())
-            .build()
-            .unwrap();
+        let direct = Engine::new(ConfigLoader::new().load_toml(&arrays).unwrap()).unwrap();
         let native = selected(&arrays);
         for depth in 0..=2 {
             let fragment = Fragment::new(encoded(b"pair=BAD:WXYZ pair=GOOD:ABCD", depth));
-            let options = ScanOptions::builder().max_decode_depth(depth).build();
+            let options = ScanOptions::builder().decode_depth(depth).build();
             for budget in [
                 ScanBudget::unlimited(),
                 ScanBudget::unlimited().max_work_units(7),
@@ -1037,7 +1043,7 @@ skipReport = true
                 .is_empty()
         );
         let decoded_options = ScanOptions::builder()
-            .max_decode_depth(1)
+            .decode_depth(1)
             .max_target_bytes(Some(tuple.len()))
             .build();
         let decoded = engine.scan_fragment(&fragment, &decoded_options);
@@ -1056,7 +1062,7 @@ skipReport = true
             FindingRange::Unavailable
         );
         let too_small = ScanOptions::builder()
-            .max_decode_depth(1)
+            .decode_depth(1)
             .max_target_bytes(Some(tuple.len() - 1))
             .build();
         assert!(
@@ -1076,7 +1082,7 @@ skipReport = true
             STANDARD.encode(b"pair=GOOD:WXYZ")
         );
         let fragment = Fragment::new(bytes.as_bytes());
-        let options = ScanOptions::builder().max_decode_depth(1).build();
+        let options = ScanOptions::builder().decode_depth(1).build();
         let complete = engine.scan_fragment(&fragment, &options);
         assert!(complete.is_complete());
         assert_eq!(complete.findings().len(), 2);
@@ -1125,7 +1131,7 @@ skipReport = true
         let mut bytes = b"\xff ".to_vec();
         bytes.extend(encoded(b"pair=GOOD:ABCD pair=GOOD:WXYZ", 2));
         let fragment = Fragment::new(bytes);
-        let options = ScanOptions::builder().max_decode_depth(2).build();
+        let options = ScanOptions::builder().decode_depth(2).build();
         let complete = engine.scan_fragment(&fragment, &options);
         assert_eq!(complete.findings().len(), 2);
         let usage = complete.usage();
@@ -1319,7 +1325,13 @@ skipReport = true
                 assert_eq!(finding.required_findings().as_ptr(), shared.as_ptr());
                 assert_eq!(helper_secrets(finding), helper_secrets(kept));
                 for (kept, required) in kept.required_findings().iter().zip(shared) {
-                    assert_eq!(kept.line().as_bytes(), fragment.content().as_bytes());
+                    if redact == 0 {
+                        assert_eq!(kept.line().as_bytes(), fragment.content().as_bytes());
+                    } else {
+                        // A scan that redacts masks the helpers too.
+                        assert_eq!(kept.secret().as_bytes(), b"REDACTED");
+                        assert!(!kept.line().is_empty());
+                    }
                     assert!(required.line().is_empty());
                     assert_eq!(required.location(), kept.location());
                     assert_eq!(required.match_range(), kept.match_range());
@@ -1506,9 +1518,7 @@ mod native_bytes {
             .iter()
             .filter(|id| id.starts_with("rustleaks."))
             .map(String::as_str);
-        Engine::builder(config.clone().select_rules(ids).unwrap())
-            .build()
-            .unwrap()
+        Engine::new(config.clone().select_rules(ids).unwrap()).unwrap()
     }
 
     #[test]
@@ -1725,7 +1735,7 @@ mod native_bytes {
         let engine = selected(&pack(r"marker=(\xFF[A-Z]{4})", &["\u{212a}ey", "missing"]));
         let fragment = Fragment::new(b"KEY marker=\xffABCD marker=\xffWXYZ");
         // No decoder or later rule can add checkpoints after this rule completes.
-        let options = ScanOptions::builder().max_decode_depth(0).build();
+        let options = ScanOptions::builder().decode_depth(0).build();
         let complete = engine.scan_fragment(&fragment, &options);
         assert!(complete.is_complete());
         assert_eq!(complete.findings().len(), 2);
@@ -2066,7 +2076,7 @@ fn groq() -> String {
 }
 
 fn rule_ids_found(config: rustleaks_core::config::CompiledConfig, input: &str) -> Vec<String> {
-    let engine = Engine::builder(config).build().unwrap();
+    let engine = Engine::new(config).unwrap();
     engine
         .scan_fragment(&Fragment::new(input.as_bytes()), &ScanOptions::default())
         .findings()
@@ -2077,7 +2087,7 @@ fn rule_ids_found(config: rustleaks_core::config::CompiledConfig, input: &str) -
 
 // The default rules without the Rustleaks rule files.
 fn default_rules_alone() -> ConfigLoader {
-    ConfigLoader::new().with_default_config(rustleaks_core::config::DEFAULT_CONFIG)
+    ConfigLoader::new().with_default_config(rustleaks_core::config::GITLEAKS_RULES)
 }
 
 #[test]
@@ -2197,7 +2207,7 @@ fn a_regex_override_makes_a_builtin_relation_rule_a_plain_rule() {
             .required_rules()
             .is_empty()
     );
-    let engine = Engine::builder(config).build().unwrap();
+    let engine = Engine::new(config).unwrap();
     let outcome = engine.scan_fragment(&Fragment::new(line.as_bytes()), &ScanOptions::default());
     let found = outcome
         .findings()
@@ -2257,7 +2267,7 @@ fn a_selected_parent_keeps_its_helper_without_reporting_it() {
 /// reports both rule IDs.
 fn assert_composite_found(pack: &str, inputs: &[String]) {
     let engine = rule_file_engine(&[pack]);
-    let options = ScanOptions::builder().max_decode_depth(2).build();
+    let options = ScanOptions::builder().decode_depth(2).build();
     let control = ScanControl::unlimited();
     for input in inputs {
         let fragment = Fragment::new(input.as_bytes());

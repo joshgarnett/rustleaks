@@ -100,12 +100,11 @@ fn every_prefix_and_bit_flip_of_every_archive_seed_is_recoverable() {
 }
 
 fn engine() -> Engine {
-    Engine::builder(
+    Engine::new(
         ConfigLoader::new()
             .load_toml("[[rules]]\nid = 'planted'\nregex = '''PLANTED_[A-Z0-9]{20}'''\n")
             .unwrap(),
     )
-    .build()
     .unwrap()
 }
 

@@ -72,14 +72,12 @@ fn run() -> Result<(), String> {
     let config = ConfigLoader::new()
         .load_default()
         .map_err(|error| format!("built-in rules: {error}"))?;
-    let engine = Engine::builder(config)
-        .build()
-        .map_err(|error| format!("engine: {error}"))?;
+    let engine = Engine::new(config).map_err(|error| format!("engine: {error}"))?;
     let options = ScanOptions::builder()
-        .max_decode_depth(0)
+        .decode_depth(0)
         .base64_mode(Base64Mode::Compatible)
         .redaction_percent(0)
-        .honor_allow_markers(true)
+        .allow_comments(true)
         .build();
     let control = ScanControl::unlimited()
         .with_budget(ScanBudget::unlimited().max_finding_records(MAX_FINDING_RECORDS));

@@ -596,8 +596,35 @@ func (e *Engine) readFindings(result unsafe.Pointer, path string) ([]Finding, er
 		f.SecretRange = nativeRange(view.secretStart, view.secretEnd, view.secretRangeExact)
 		f.MatchRange = nativeRange(view.matchStart, view.matchEnd, view.matchRangeExact)
 		f.Entropy = view.entropy
+		if view.requiredCount > 0 {
+			f.Required = make([]RequiredFinding, view.requiredCount)
+			for j := range f.Required {
+				if err := readRequired(result, uintptr(i), uintptr(j), &f.Required[j], &lines); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 	return findings, nil
+}
+
+// readRequired copies required finding index of finding finding.
+func readRequired(result unsafe.Pointer, finding, index uintptr, out *RequiredFinding, lines *lineCache) error {
+	var view requiredView
+	if status := callResultRequired(result, finding, index, &view); status != statusOK {
+		return statusError("read a required finding", status)
+	}
+	out.RuleID = nativeString(view.ruleID)
+	out.Secret = nativeString(view.secret)
+	out.Match = nativeString(view.matchText)
+	out.Line = lines.line(view.line)
+	out.StartLine = int(view.startLine)
+	out.EndLine = int(view.endLine)
+	out.StartColumn = int(view.startColumn)
+	out.EndColumn = int(view.endColumn)
+	out.SecretRange = nativeRange(view.secretStart, view.secretEnd, view.secretRangeExact)
+	out.MatchRange = nativeRange(view.matchStart, view.matchEnd, view.matchRangeExact)
+	return nil
 }
 
 // lineCache gives findings of one result with equal lines one string. The

@@ -338,6 +338,62 @@ export interface FindingJSON {
   readonly matchRange: readonly [start: number, end: number] | null;
   /** The Shannon entropy of the secret. */
   readonly entropy: number;
+  /**
+   * The required findings, as `toJSON()` of each gives them. See
+   * {@link Finding.required}.
+   */
+  readonly required: readonly RequiredFindingJSON[];
+}
+
+/**
+ * The fields of a required finding that hold no secret, as `toJSON()`
+ * returns them. They have the meaning of the fields of the same names in
+ * {@link FindingJSON}.
+ */
+export interface RequiredFindingJSON {
+  /** The ID of the required rule that matched. */
+  readonly ruleId: string;
+  /** The line of the start of the match, from 1. */
+  readonly startLine: number;
+  /** The line of the end of the match, from 1. */
+  readonly endLine: number;
+  /** The column of the start of the match, counted as in {@link FindingJSON.startColumn}. */
+  readonly startColumn: number;
+  /** The column of the end of the match, counted as `startColumn` is. */
+  readonly endColumn: number;
+  /**
+   * The byte offsets `[start, end)` of the secret in the input, or `null`
+   * when no exact range exists, as for decoded text.
+   */
+  readonly secretRange: readonly [start: number, end: number] | null;
+  /** The byte offsets `[start, end)` of the match in the input, or `null`. */
+  readonly matchRange: readonly [start: number, end: number] | null;
+}
+
+/**
+ * A match of a rule that a finding's rule needs through
+ * `[[rules.required]]`, such as the AWS access key and secret access key
+ * that `rustleaks.association.aws-session-token` needs. It can hold a real
+ * secret. Like a {@link Finding}, it shows only the fields of
+ * {@link RequiredFindingJSON} in `console.log`, `util.inspect` and
+ * `JSON.stringify`; `secret`, `match` and `line` are getters over private
+ * fields. With the `redaction` option, its secret is masked in all three.
+ */
+export interface RequiredFinding extends RequiredFindingJSON {
+  /** The secret, decoded from UTF-8 with invalid bytes replaced by U+FFFD. */
+  readonly secret: string;
+  /** The text that the rule matched, decoded as `secret` is. */
+  readonly match: string;
+  /** The line that holds the match, decoded as `secret` is. */
+  readonly line: string;
+  /** The exact bytes of the secret, in a new array on each call. */
+  secretBytes(): Uint8Array<ArrayBuffer>;
+  /** The exact bytes of the match, in a new array on each call. */
+  matchBytes(): Uint8Array<ArrayBuffer>;
+  /** The exact bytes of the line, in a new array on each call. */
+  lineBytes(): Uint8Array<ArrayBuffer>;
+  /** A plain object with the fields that hold no secret. */
+  toJSON(): RequiredFindingJSON;
 }
 
 /**
@@ -367,6 +423,15 @@ export interface Finding extends FindingJSON {
   matchBytes(): Uint8Array<ArrayBuffer>;
   /** The exact bytes of the line, in a new array on each call. */
   lineBytes(): Uint8Array<ArrayBuffer>;
+  /**
+   * The required findings of a rule with `[[rules.required]]`, in order,
+   * and empty for other rules: the matches of the rules that the finding's
+   * rule needs. Some hold a real secret, such as the AWS secret access key
+   * that `rustleaks.association.aws-session-token` needs, so mask them too:
+   * `redactText` masks their secret ranges, and with the `redaction` option
+   * their secrets are masked as the finding's is.
+   */
+  readonly required: readonly RequiredFinding[];
   /** A plain object with the fields that hold no secret. */
   toJSON(): FindingJSON;
 }

@@ -12,8 +12,9 @@ can use, and the steps for a change. For what users see, see
 
 The Rustleaks rule files live in `crates/rustleaks-core/default/` and are built into
 `rustleaks-core` as the constants `config::EXTRA_RULES_V1`,
-`config::PROVIDER_RULES_V1` and `config::CONNECTION_RULES_V1`. The loader
-for them is in `src/native.rs`.
+`config::PROVIDER_RULES_V1` and `config::CONNECTION_RULES_V1`. They are
+hidden from the documented API and are there for the tests and the
+evaluation tools. The loader for them is in `src/native.rs`.
 
 | Rule file | Rules | Files |
 | --- | ---: | --- |
@@ -354,7 +355,7 @@ A change to the Gitleaks-based rules needs normal review, and:
 - for an added allowlist, an update to
   `crates/rustleaks-core/tests/default_rules.rs`, which names the allowlists
   that Rustleaks adds;
-- an update of `DEFAULT_CONFIG_SHA256` and `BUILTIN_RULES_SHA256` in
+- an update of `GITLEAKS_RULES_SHA256` and `BUILTIN_RULES_SHA256` in
   `rustleaks-core` and a regenerated quality baseline (see
   [Quality corpus](#quality-corpus));
 - an update to

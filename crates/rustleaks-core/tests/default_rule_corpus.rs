@@ -49,10 +49,7 @@ fn every_default_rule_sample_gives_its_recorded_findings() {
             continue;
         }
         let selected = default.select_rules([sample.rule_id.as_str()]).unwrap();
-        engines.insert(
-            sample.rule_id.clone(),
-            Engine::builder(selected).build().unwrap(),
-        );
+        engines.insert(sample.rule_id.clone(), Engine::new(selected).unwrap());
     }
     assert_eq!(engines.len(), 220);
 

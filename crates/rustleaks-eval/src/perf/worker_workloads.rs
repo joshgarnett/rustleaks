@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
 use std::time::Instant;
 
-use rustleaks_core::config::DEFAULT_CONFIG_BYTES;
+use rustleaks_core::config::GITLEAKS_RULES;
 use rustleaks_core::model::{Fragment, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl, ScanOutcome};
 use serde_json::json;
@@ -249,23 +249,23 @@ pub(super) fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Err
         "config-parse-and-compile",
         1,
         compile_ns,
-        DEFAULT_CONFIG_BYTES.len() as u64,
+        GITLEAKS_RULES.len() as u64,
         "config-bytes",
-        DEFAULT_CONFIG_BYTES,
-        DEFAULT_CONFIG_BYTES,
+        GITLEAKS_RULES.as_bytes(),
+        GITLEAKS_RULES.as_bytes(),
     );
     compile.outcome_fnv1a64.clone_from(&rule_ids);
     compile.counts["rules"] = json!(crate::gitleaks_rules().rules);
     let start = Instant::now();
-    let detector = Engine::builder(config).build()?;
+    let detector = Engine::new(config)?;
     let mut construction = phase(
         "engine-construction",
         1,
         elapsed(start)?,
         crate::gitleaks_rules().rules as u64,
         "compiled-rules",
-        DEFAULT_CONFIG_BYTES,
-        DEFAULT_CONFIG_BYTES,
+        GITLEAKS_RULES.as_bytes(),
+        GITLEAKS_RULES.as_bytes(),
     );
     construction.outcome_fnv1a64.clone_from(&rule_ids);
     let start = Instant::now();
@@ -282,8 +282,8 @@ pub(super) fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Err
         elapsed(start)?,
         clones.len() as u64,
         "engine-clones",
-        DEFAULT_CONFIG_BYTES,
-        DEFAULT_CONFIG_BYTES,
+        GITLEAKS_RULES.as_bytes(),
+        GITLEAKS_RULES.as_bytes(),
     );
     cloning.outcome_fnv1a64 = rule_ids;
     cloning.counts = json!({
@@ -314,7 +314,7 @@ pub(super) fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Err
                     INPUT_BYTES as u64,
                     "input-bytes",
                     &fixture.input,
-                    DEFAULT_CONFIG_BYTES,
+                    GITLEAKS_RULES.as_bytes(),
                 );
                 result.findings = FRAGMENTS as u64;
                 result.counts = json!({
@@ -363,7 +363,7 @@ mod tests {
         let config = rustleaks_core::config::ConfigLoader::new()
             .load_toml(super::super::SIMPLE_CONFIG)
             .unwrap();
-        let detector = Engine::builder(config).build().unwrap();
+        let detector = Engine::new(config).unwrap();
         let fragments = (0..8)
             .map(|_| Fragment::builder(raw.as_slice()).start_line(0).build())
             .collect::<Vec<_>>();

@@ -131,6 +131,7 @@ fn composite_and_redaction_corpus_matches_expected_outcomes() {
     let mut private_operations = BTreeSet::new();
     let mut bounded_resource_exclusions = BTreeSet::new();
     let mut valid_domain_exclusions = BTreeSet::new();
+    let mut masked_required_cases = BTreeSet::new();
     for request in requests {
         let response = responses.get(&request.id).unwrap();
         assert_eq!(request.operation, response.operation, "{}", request.id);
@@ -158,8 +159,7 @@ fn composite_and_redaction_corpus_matches_expected_outcomes() {
                     .unwrap_or_else(|error| panic!("{}: Rust config error: {error}", request.id));
                 let fragment = build_fragment(&request.fragment);
                 let options = build_options(&request.options);
-                let mut actual = Engine::builder(config)
-                    .build()
+                let mut actual = Engine::new(config)
                     .unwrap()
                     .scan_fragment(&fragment, &options)
                     .findings()
@@ -168,6 +168,14 @@ fn composite_and_redaction_corpus_matches_expected_outcomes() {
                     .collect::<Vec<_>>();
                 actual.sort();
                 let mut expected = response.findings.clone();
+                if request.options.redact_percent > 0
+                    && expected
+                        .iter()
+                        .any(|finding| !finding.required_findings.is_empty())
+                {
+                    mask_recorded_required(&mut expected, request.options.redact_percent);
+                    masked_required_cases.insert(request.id.clone());
+                }
                 expected.sort();
                 assert_eq!(actual, expected, "composite corpus case {}", request.id);
             }
@@ -207,6 +215,77 @@ fn composite_and_redaction_corpus_matches_expected_outcomes() {
         &valid_domain_exclusions,
         &private_operations,
     );
+    assert_masked_required_cases(&masked_required_cases);
+}
+
+/// The recorded cases that redact composite findings.
+fn assert_masked_required_cases(cases: &BTreeSet<String>) {
+    let expected = [
+        "redact-composite-aux-unredacted",
+        "redact-decoded-composite",
+        "redact-detector-partial",
+    ];
+    assert_eq!(cases, &expected.map(str::to_owned).into_iter().collect());
+}
+
+/// Gitleaks, which recorded the corpus, does not redact the required
+/// findings of a redacted scan. Rustleaks masks each of them: its secret as
+/// `RequiredFinding::redacted` documents, its line by the position of every
+/// reported secret, as the line of its finding, and its match by position,
+/// which for these cases masks only its own secret. So the expected required
+/// findings are the recorded ones masked that way. Every required finding of
+/// these cases starts on the line of its finding, so its masked line is the
+/// recorded line of that finding. The rest of each finding is compared as
+/// recorded.
+fn mask_recorded_required(findings: &mut [CanonicalFinding], percent: usize) {
+    for finding in findings {
+        for required in &mut finding.required_findings {
+            assert_eq!(
+                required.start_line, finding.start_line,
+                "a required finding on another line needs its own expected line"
+            );
+            let secret = decode_base64(&required.secret_base64);
+            let masked = mask(&secret, percent);
+            let matched = replace_all(&decode_base64(&required.match_base64), &secret, &masked);
+            required.line_base64.clone_from(&finding.line_base64);
+            required.match_base64 = corpus::encode_base64(&matched);
+            required.secret_base64 = corpus::encode_base64(&masked);
+        }
+    }
+}
+
+/// The documented mask: `REDACTED` at 100 and above, otherwise the first
+/// `round_ties_even(len * (100 - percent) / 100)` bytes and `...`.
+fn mask(secret: &[u8], percent: usize) -> Vec<u8> {
+    if percent >= 100 {
+        return b"REDACTED".to_vec();
+    }
+    let scaled = secret.len() * (100 - percent);
+    let (whole, rest) = (scaled / 100, scaled % 100);
+    let kept = if rest > 50 || (rest == 50 && whole % 2 == 1) {
+        whole + 1
+    } else {
+        whole
+    };
+    [&secret[..kept], b"..."].concat()
+}
+
+fn replace_all(haystack: &[u8], needle: &[u8], replacement: &[u8]) -> Vec<u8> {
+    if needle.is_empty() {
+        return haystack.to_vec();
+    }
+    let mut output = Vec::new();
+    let mut rest = haystack;
+    while let Some(index) = rest
+        .windows(needle.len())
+        .position(|window| window == needle)
+    {
+        output.extend_from_slice(&rest[..index]);
+        output.extend_from_slice(replacement);
+        rest = &rest[index + needle.len()..];
+    }
+    output.extend_from_slice(rest);
+    output
 }
 
 fn assert_replay_inventory(
@@ -314,8 +393,7 @@ fn assert_detect_resource_case(
     assert_eq!(request.operation, "detect", "{id}");
     assert!(response.error.is_none(), "{id}: recorded error");
     let config = load_config(&request).unwrap_or_else(|error| panic!("{id}: {error}"));
-    let actual = Engine::builder(config)
-        .build()
+    let actual = Engine::new(config)
         .unwrap()
         .scan_fragment(
             &build_fragment(&request.fragment),
@@ -440,10 +518,10 @@ fn build_options(input: &RequestOptions) -> ScanOptions {
             .saturating_sub(1)
     });
     ScanOptions::builder()
-        .max_decode_depth(usize::try_from(input.max_decode_depth).unwrap_or(0))
+        .decode_depth(usize::try_from(input.max_decode_depth).unwrap_or(0))
         .max_target_bytes(maximum)
         .redaction_percent(input.redact_percent)
-        .honor_allow_markers(!input.ignore_allow_marker)
+        .allow_comments(!input.ignore_allow_marker)
         .build()
 }
 

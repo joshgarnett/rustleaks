@@ -450,7 +450,7 @@ fn write_gitleaks_rules(root: &Path) -> Result<()> {
         std::process::id(),
         std::thread::current().id()
     ));
-    std::fs::write(&temporary, rustleaks_core::config::DEFAULT_CONFIG)?;
+    std::fs::write(&temporary, rustleaks_core::config::GITLEAKS_RULES)?;
     std::fs::rename(&temporary, root.join(GITLEAKS_RULES_FILE))?;
     Ok(())
 }

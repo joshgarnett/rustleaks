@@ -368,7 +368,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(actual_message, message);
     }
     let config = ConfigLoader::new().load_default()?;
-    let engine = Engine::builder(config).build()?;
+    let engine = Engine::new(config)?;
     let control = ScanControl::unlimited().with_budget(
         ScanBudget::unlimited()
             .max_work_units(10_000)

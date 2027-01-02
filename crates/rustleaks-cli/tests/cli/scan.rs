@@ -41,7 +41,7 @@ fn allow_comments_on_earlier_lines_do_not_hide_a_last_line_without_newline() {
 
     let mut rows = report_rows(&scan(&["-f", "json"]));
     rows.sort();
-    let row = |file: &str, line: i128, secret: &str| {
+    let row = |file: &str, line: i64, secret: &str| {
         (
             "fixture-token".to_owned(),
             file.to_owned(),
@@ -164,7 +164,7 @@ fn every_line_token_of_a_large_input_is_found_by_dir_and_by_stdin_in_small_write
                 (
                     "fixture-token".to_owned(),
                     file.to_owned(),
-                    i128::try_from(line + 1).unwrap(),
+                    i64::try_from(line + 1).unwrap(),
                     format!("{line:04}"),
                     String::new(),
                 )
@@ -286,12 +286,12 @@ fn secrets_across_a_file_part_end_are_found_once() {
     };
     assert_eq!(scan("keys"), [("private-key".to_owned(), 1_239)]);
     assert_eq!(scan("line"), [("github-pat".to_owned(), 1)]);
-    let block_lines = i128::try_from(private_key_block(0).matches('\n').count()).unwrap();
+    let block_lines = i64::try_from(private_key_block(0).matches('\n').count()).unwrap();
     let mut expected = (0..blocks)
         .map(|index| {
             (
                 "private-key".to_owned(),
-                1 + block_lines * i128::try_from(index).unwrap(),
+                1 + block_lines * i64::try_from(index).unwrap(),
             )
         })
         .collect::<Vec<_>>();
@@ -574,7 +574,7 @@ fn a_dir_scan_follows_the_condition_of_a_global_allowlist() {
     let fixture = Fixture::new();
     fixture.write("vendor/in.txt", "token=EXAM\ntoken=KEEP\n");
     fixture.write("src/in.txt", "token=EXAM\n");
-    let row = |file: &str, line: i128, secret: &str| {
+    let row = |file: &str, line: i64, secret: &str| {
         (
             "fixture-token".to_owned(),
             file.to_owned(),

@@ -152,12 +152,12 @@ mod tests {
             (Shape::PercentInvalidPrefix, 1),
         ] {
             let fixture = build(KIB, shape, depth);
-            let engine = Engine::builder(fixture.compile().unwrap()).build().unwrap();
+            let engine = Engine::new(fixture.compile().unwrap()).unwrap();
             let outcome = engine.scan_fragment_controlled(
                 &Fragment::builder(fixture.input.clone())
                     .start_line(0)
                     .build(),
-                &ScanOptions::builder().max_decode_depth(depth).build(),
+                &ScanOptions::builder().decode_depth(depth).build(),
                 &ScanControl::unlimited().with_budget(
                     ScanBudget::unlimited()
                         .max_work_units(fixture.expected_work.unwrap())

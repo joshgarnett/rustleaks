@@ -14,9 +14,7 @@ use rustleaks_core::{
 };
 
 fn engine(config: &str) -> Engine {
-    Engine::builder(ConfigLoader::new().load_toml(config).unwrap())
-        .build()
-        .unwrap()
+    Engine::new(ConfigLoader::new().load_toml(config).unwrap()).unwrap()
 }
 
 fn transaction_engine() -> Engine {
@@ -224,7 +222,7 @@ fn nested_decode_limits_charge_whole_passes_before_scanning_them() {
         let outer = base64::engine::general_purpose::STANDARD.encode(inner.as_bytes());
         let fragment = Fragment::new(outer);
         let total_bytes = inner.len() + plain.len();
-        let options = ScanOptions::builder().max_decode_depth(2).build();
+        let options = ScanOptions::builder().decode_depth(2).build();
         for limit in [
             0,
             inner.len() - 1,
@@ -368,10 +366,7 @@ fn session_finding(line: usize) -> Finding {
 #[test]
 fn interleaved_sessions_keep_policy_identity_and_owned_batches_isolated() {
     let policy = SessionPolicy::builder()
-        .ignores(
-            IgnoreSet::parse_go_compatible(b"fixture.txt:state:1\ncommit-a:fixture.txt:state:2")
-                .ignores,
-        )
+        .ignores(IgnoreSet::parse(b"fixture.txt:state:1\ncommit-a:fixture.txt:state:2").ignores)
         .baseline(Baseline::from_findings(&[session_finding(3)]))
         .build();
     let mut first = ScanSession::new(policy.clone());

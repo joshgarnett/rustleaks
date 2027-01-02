@@ -45,7 +45,7 @@ fn observe(
     stop: Stop,
 ) -> Observed {
     // Decode like the CLI, so decoded passes run the rules too.
-    let options = ScanOptions::builder().max_decode_depth(5).build();
+    let options = ScanOptions::builder().decode_depth(5).build();
     let polls = AtomicUsize::new(0);
     let limit = match stop {
         Stop::AtPoll(limit) => limit,
@@ -117,16 +117,14 @@ fn assert_same_at_every_stop(engine: &Engine, fragment: &Fragment, steps: usize,
 }
 
 fn default_engine() -> Engine {
-    Engine::builder(ConfigLoader::new().load_default().unwrap())
-        .build()
-        .unwrap()
+    Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap()
 }
 
 #[test]
 fn every_keyword_combination_runs_the_same_rules_in_rule_order() {
     // Rules share keywords, need none, have only an empty keyword, check only
     // the path, or have a keyword with a Go-lowercase rune.
-    let engine = Engine::builder(config_with_empty_keywords(
+    let engine = Engine::new(config_with_empty_keywords(
         r#"
 [[rules]]
 id = "a-two"
@@ -160,7 +158,6 @@ regex = 'H[0-9]{3}'
 keywords = ["\U0000212Aey"]
 "#,
     ))
-    .build()
     .unwrap();
     let keywords = ["alpha", "beta", "gamma", "delta", "key"];
     for mask in 0_u32..(1 << keywords.len()) {

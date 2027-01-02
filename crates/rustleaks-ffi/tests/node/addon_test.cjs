@@ -39,7 +39,7 @@ function throws(call) {
 test("the shipped addon exports the version constants and no test hook", () => {
   const shipped = require(shippedPath);
   assert.equal(shipped.nativeAbi, 2);
-  assert.equal(shipped.resultFormat, 1);
+  assert.equal(shipped.resultFormat, 2);
   assert.equal(shipped.napiVersion, 8);
   assert.equal(typeof shipped.version, "string");
   assert.equal(shipped.version, addon.version);

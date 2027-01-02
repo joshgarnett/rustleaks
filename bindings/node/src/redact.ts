@@ -4,10 +4,15 @@
 import { types } from "node:util";
 
 import { checkBytes, checkText, checkWhole, describe } from "./options";
-import type { FindingJSON } from "./types";
+import type { FindingJSON, RequiredFindingJSON } from "./types";
+
+/** The fields of a required finding that redactText reads. */
+type RequiredPosition = Pick<RequiredFindingJSON, "secretRange" | "startLine" | "endLine" | "startColumn" | "endColumn">;
 
 /** The fields of a finding that redactText reads. */
-type Position = Pick<FindingJSON, "secretRange" | "startLine" | "endLine" | "startColumn" | "endColumn">;
+type Position = Pick<FindingJSON, "secretRange" | "startLine" | "endLine" | "startColumn" | "endColumn"> & {
+  readonly required?: readonly RequiredPosition[] | undefined;
+};
 
 const encoder = new TextEncoder();
 // ignoreBOM keeps a byte order mark at the start of the text.
@@ -19,8 +24,10 @@ const ELLIPSIS = encoder.encode("...");
  * Returns a copy of `text` with the secret of each finding masked, for text
  * that you log or store after a scan. Pass the text and the findings of one
  * scan, or their `toJSON()` objects. Only `secretRange`, `startLine`,
- * `startColumn`, `endLine` and `endColumn` are read. Each secret is masked
- * where it is, not by its value:
+ * `startColumn`, `endLine`, `endColumn` and `required` are read. The secret
+ * of each required finding in `required` is masked as a finding's secret
+ * is, since it can hold a secret too. Each secret is masked where it is,
+ * not by its value:
  *
  * - A finding with a `secretRange` is masked in that range.
  * - A finding without one, such as one in decoded text, is masked in the
@@ -70,9 +77,9 @@ export function redactText(text: string | Uint8Array, findings: readonly Positio
 }
 
 /** A finding position as a whole number from 0, or a TypeError. */
-function position(value: unknown, name: string, index: number): number {
+function position(value: unknown, name: string, finding: string): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new TypeError(`findings[${index}].${name} must be a whole number from 0, not ${typeof value === "number" ? value : describe(value)}`);
+    throw new TypeError(`${finding}.${name} must be a whole number from 0, not ${typeof value === "number" ? value : describe(value)}`);
   }
   return value;
 }
@@ -130,17 +137,17 @@ function redact(data: Uint8Array, findings: readonly Position[], percent: number
     return start < end ? [start, end] : undefined;
   };
   const spans: Span[] = [];
-  findings.forEach((finding: Position, index: number) => {
+  const add = (finding: RequiredPosition, name: string): void => {
     if (typeof finding !== "object" || finding === null) {
-      throw new TypeError(`findings[${index}] must be a finding, not ${describe(finding)}`);
+      throw new TypeError(`${name} must be a finding, not ${describe(finding)}`);
     }
     const range: unknown = finding.secretRange;
     if (range !== null) {
       if (!Array.isArray(range) || range.length !== 2) {
-        throw new TypeError(`findings[${index}].secretRange must be null or [start, end], not ${describe(range)}`);
+        throw new TypeError(`${name}.secretRange must be null or [start, end], not ${describe(range)}`);
       }
-      const rawStart = Math.min(position(range[0], "secretRange[0]", index), size);
-      const rawEnd = Math.min(position(range[1], "secretRange[1]", index), size);
+      const rawStart = Math.min(position(range[0], "secretRange[0]", name), size);
+      const rawEnd = Math.min(position(range[1], "secretRange[1]", name), size);
       // An empty range masks nothing, even inside a character.
       if (rawStart >= rawEnd) {
         return;
@@ -156,10 +163,10 @@ function redact(data: Uint8Array, findings: readonly Position[], percent: number
       spans.push([start, end, keep, true]);
       return;
     }
-    const startLine = position(finding.startLine, "startLine", index);
-    const startColumn = position(finding.startColumn, "startColumn", index);
-    const endLine = position(finding.endLine, "endLine", index);
-    const endColumn = position(finding.endColumn, "endColumn", index);
+    const startLine = position(finding.startLine, "startLine", name);
+    const startColumn = position(finding.startColumn, "startColumn", name);
+    const endLine = position(finding.endLine, "endLine", name);
+    const endColumn = position(finding.endColumn, "endColumn", name);
     if (startLine === 0 && startColumn === 0) {
       return;
     }
@@ -167,6 +174,18 @@ function redact(data: Uint8Array, findings: readonly Position[], percent: number
     if (span !== undefined) {
       spans.push([span[0], span[1], 0, false]);
     }
+  };
+  findings.forEach((finding: Position, index: number) => {
+    const name = `findings[${index}]`;
+    add(finding, name);
+    const required: unknown = finding.required;
+    if (required === undefined) {
+      return;
+    }
+    if (!Array.isArray(required)) {
+      throw new TypeError(`${name}.required must be an array or undefined, not ${describe(required)}`);
+    }
+    required.forEach((entry: RequiredPosition, slot: number) => add(entry, `${name}.required[${slot}]`));
   });
   spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const parts: Uint8Array[] = [];

@@ -34,9 +34,7 @@ fn default_config() -> &'static CompiledConfig {
 }
 
 fn single_rule(rule: &str) -> Engine {
-    Engine::builder(default_config().select_rules([rule]).unwrap())
-        .build()
-        .unwrap()
+    Engine::new(default_config().select_rules([rule]).unwrap()).unwrap()
 }
 
 /// Scans `input` as a fragment that starts at line 1.
@@ -358,7 +356,7 @@ fn an_xai_key_before_a_new_ending_moves_to_the_delimiter_rule() {
     // a delimiter. `rustleaks.xai-api-key-delimiter` now also reports the key
     // before `,`, `)`, `&` or a final period, and the reviewed overlap keeps
     // its finding for the same bytes.
-    let engine = Engine::builder(default_config().clone()).build().unwrap();
+    let engine = Engine::new(default_config().clone()).unwrap();
     let key = format!("xai-{}", cycle("Q7m2Z9v4L1c8R5s0N6b3XaYkWpEdTf", 80));
     for after in [",", ")", "&next=1", "."] {
         let text = format!("x {key}{after}");
@@ -405,9 +403,7 @@ fn jwt_keeps_its_old_match_before_an_escaped_line_break() {
         "{{\"request\":\"GET / HTTP/1.1\\nAuthorization: Bearer {token}\\nAccept: */*\\nHost: x\"}}"
     );
     let findings = scan(&single_rule("jwt"), text.as_bytes());
-    let old = Engine::builder(ConfigLoader::new().load_toml(OLD_JWT).unwrap())
-        .build()
-        .unwrap();
+    let old = Engine::new(ConfigLoader::new().load_toml(OLD_JWT).unwrap()).unwrap();
     let old_findings = scan(&old, text.as_bytes());
     assert_eq!(findings.len(), 1);
     assert_eq!(old_findings.len(), 1);
@@ -692,7 +688,7 @@ fn bounded_rules_do_not_report_a_token_inside_a_longer_run() {
 /// range; the finding in the input as written stays.
 #[test]
 fn default_rules_report_a_bounded_token_after_a_json_escape() {
-    let engine = Engine::builder(default_config().clone()).build().unwrap();
+    let engine = Engine::new(default_config().clone()).unwrap();
     for token in bounded() {
         if token.rule == "rustleaks.brave-search-api-key" {
             continue;
@@ -703,7 +699,7 @@ fn default_rules_report_a_bounded_token_after_a_json_escape() {
             let start = before.len();
             let end = start + token.secret.len();
             for depth in [0, 5] {
-                let options = ScanOptions::builder().max_decode_depth(depth).build();
+                let options = ScanOptions::builder().decode_depth(depth).build();
                 let outcome = engine.scan_fragment(&Fragment::new(text.as_bytes()), &options);
                 assert!(outcome.is_complete());
                 let label = format!("{} after {escape:?} at depth {depth}", token.rule);

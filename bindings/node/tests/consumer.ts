@@ -17,6 +17,8 @@ import {
   LibraryError,
   type LibraryErrorKind,
   redactText,
+  type RequiredFinding,
+  type RequiredFindingJSON,
   type Rule,
   RustleaksError,
   type RustleaksErrorCode,
@@ -44,6 +46,14 @@ async function main(): Promise<void> {
     const range: readonly [number, number] | null = finding.secretRange;
     const path: string | Uint8Array | undefined = finding.path;
     console.log(json.ruleId, bytes.length, text.length, range, path, rules.length, records);
+    for (const required of finding.required) {
+      const helper: RequiredFinding = required;
+      const helperJson: RequiredFindingJSON = helper.toJSON();
+      const helperText: string = helper.secret + helper.match + helper.line;
+      console.log(helperJson.ruleId, helper.secretBytes().length, helperText.length, helper.matchRange);
+    }
+    const listed: readonly RequiredFindingJSON[] = json.required;
+    console.log(listed.length);
   }
   const first: Finding | undefined = (await engine.scanText("text")).findings[0];
   console.log(first?.ruleId, version);
@@ -82,6 +92,8 @@ async function main(): Promise<void> {
   result.findings.push(first);
   // @ts-expect-error a finding's fields are read-only.
   first.ruleId = "other";
+  // @ts-expect-error the required findings are read-only.
+  first?.required.push(first.required[0]);
   await engine.close();
 }
 

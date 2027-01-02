@@ -25,15 +25,13 @@ fn default_config() -> &'static CompiledConfig {
 }
 
 fn single_rule(rule: &str) -> Engine {
-    Engine::builder(default_config().select_rules([rule]).unwrap())
-        .build()
-        .unwrap()
+    Engine::new(default_config().select_rules([rule]).unwrap()).unwrap()
 }
 
 fn scan(engine: &Engine, input: &[u8], depth: usize) -> Vec<Finding> {
     let outcome = engine.scan_fragment(
         &Fragment::builder(input).start_line(0).build(),
-        &ScanOptions::builder().max_decode_depth(depth).build(),
+        &ScanOptions::builder().decode_depth(depth).build(),
     );
     assert!(outcome.is_complete());
     outcome.findings().to_vec()
@@ -772,9 +770,7 @@ fn jwt_base64_does_not_read_the_lines_after_the_token() {
              [[rules.allowlists]]\nstopwords = ['test']\n",
         )
         .unwrap();
-    let extended = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
-        .build()
-        .unwrap();
+    let extended = Engine::new(config.select_rules(["jwt-base64"]).unwrap()).unwrap();
     let flag = format!("SESSION={token}\nTEST_MODE=false\n");
     let found = scan(&extended, flag.as_bytes(), 0);
     assert_eq!(found.len(), 1);
@@ -1058,9 +1054,7 @@ fn jwt_base64_join_never_changes_whether_a_token_is_reported() {
                  [[rules.allowlists]]\n{allowlist}\n"
             ))
             .unwrap();
-        let engine = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
-            .build()
-            .unwrap();
+        let engine = Engine::new(config.select_rules(["jwt-base64"]).unwrap()).unwrap();
         scan(&engine, input.as_bytes(), 0)
             .iter()
             .map(Finding::secret_range)
@@ -1119,9 +1113,7 @@ fn jwt_base64_join_that_is_not_reported_hides_no_later_match() {
              [[rules.allowlists]]\nregexTarget = 'line'\nregexes = ['{third}']\n"
         ))
         .unwrap();
-    let engine = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(config.select_rules(["jwt-base64"]).unwrap()).unwrap();
     let ranges = scan(&engine, wrapped.as_bytes(), 0)
         .iter()
         .map(Finding::secret_range)
@@ -1198,9 +1190,7 @@ fn jwt_base64_join_is_dropped_when_a_configuration_replaces_the_regex() {
                 "[extend]\nuseDefault = true\n[[rules]]\nid = 'jwt-base64'\n{rule}\n"
             ))
             .unwrap();
-        let engine = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
-            .build()
-            .unwrap();
+        let engine = Engine::new(config.select_rules(["jwt-base64"]).unwrap()).unwrap();
         scan(&engine, input.as_bytes(), 0)
             .iter()
             .map(Finding::secret_range)
@@ -1608,7 +1598,7 @@ fn heroku_api_key_reads_a_lone_uuid_after_an_empty_value() {
 // never the secret of a finding that starts on the first line (#288).
 #[test]
 fn no_rule_reads_the_next_assignment_after_an_empty_value() {
-    let engine = Engine::builder(default_config().clone()).build().unwrap();
+    let engine = Engine::new(default_config().clone()).unwrap();
     let value = body("Tq8vLm2Rk4pXw9", 21);
     for (case, first) in [
         ("double quotes", "TOKEN=\"\""),
@@ -1696,7 +1686,7 @@ fn generic_api_key_reads_typed_and_subscript_assignments() {
     }
     // After a bare or symbol subscript key, only a quoted value is read. No
     // built-in rule reports these lines; the first is from the Linux kernel.
-    let engine = Engine::builder(default_config().clone()).build().unwrap();
+    let engine = Engine::new(default_config().clone()).unwrap();
     for (case, input) in [
         "\t\tpRFCalibrateInfo->TxIQC_8723B[PATH_S1][IDX_0xC94][KEY] = rOFDM0_XCTxAFE;\n".to_owned(),
         format!("self._cache[cache_key] = {value}\n"),
@@ -1734,7 +1724,7 @@ fn generic_api_key_reads_typed_and_subscript_assignments() {
 // the token, and the provider rule still reads a plain assignment.
 #[test]
 fn keyword_rules_leave_typed_and_subscript_assignments_to_generic_api_key() {
-    let engine = Engine::builder(default_config().clone()).build().unwrap();
+    let engine = Engine::new(default_config().clone()).unwrap();
     let token = body("q7m2z9v4l1c8r5s0n6b3x", 32);
     for (case, before) in [
         "const FASTLY_API_TOKEN: &str = \"",

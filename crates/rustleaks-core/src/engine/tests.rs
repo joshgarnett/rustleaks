@@ -10,9 +10,7 @@ use super::*;
 use crate::config::ConfigLoader;
 
 fn engine(config: &str) -> Engine {
-    Engine::builder(ConfigLoader::new().load_toml(config).unwrap())
-        .build()
-        .unwrap()
+    Engine::new(ConfigLoader::new().load_toml(config).unwrap()).unwrap()
 }
 
 fn source_location(newlines: &[usize], raw: &[u8], start: usize, end: usize) -> SourceLocation {
@@ -251,7 +249,7 @@ fn prefilter_keyword_ids(config: &CompiledConfig) -> BTreeMap<String, usize> {
 
 #[test]
 fn keyword_indexes_match_the_reference_lookup_for_every_matched_subset() {
-    let detector = Engine::builder(config_with_empty_keywords(
+    let detector = Engine::new(config_with_empty_keywords(
         r#"
 [[rules]]
 id = "a-two"
@@ -278,7 +276,6 @@ regex = "F"
 keywords = ["\U0000212Aey", "\U00000130x"]
 "#,
     ))
-    .build()
     .unwrap();
     let keyword_ids = prefilter_keyword_ids(&detector.config);
     assert_eq!(
@@ -335,9 +332,7 @@ keywords = ["\U0000212Aey", "\U00000130x"]
 
 #[test]
 fn default_rule_keyword_indexes_match_the_reference_lookup() {
-    let detector = Engine::builder(ConfigLoader::new().load_default().unwrap())
-        .build()
-        .unwrap();
+    let detector = Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap();
     let keyword_ids = prefilter_keyword_ids(&detector.config);
     assert_eq!(detector.keyword_count, keyword_ids.len());
     assert_eq!(
@@ -361,7 +356,7 @@ fn default_rule_keyword_indexes_match_the_reference_lookup() {
 
 #[test]
 fn keyword_gates_and_work_units_are_pinned() {
-    let detector = Engine::builder(config_with_empty_keywords(
+    let detector = Engine::new(config_with_empty_keywords(
         r#"
 [[rules]]
 id = "a-two"
@@ -384,7 +379,6 @@ regex = "TOK"
 keywords = ["gamma"]
 "#,
     ))
-    .build()
     .unwrap();
     let outcome = detector.scan_fragment(&Fragment::new(b"beta TOK"), &ScanOptions::default());
     assert!(outcome.is_complete());
@@ -423,7 +417,7 @@ secretGroup = 1
 "#,
     );
     let fragment = Fragment::new(b"+///AHRva2VuPUFCMTIhIQ==");
-    let compatible = ScanOptions::builder().max_decode_depth(1).build();
+    let compatible = ScanOptions::builder().decode_depth(1).build();
     assert!(
         detector
             .scan_fragment(&fragment, &compatible)
@@ -441,7 +435,7 @@ secretGroup = 1
     );
     let options = ScanOptions::builder()
         .base64_mode(Base64Mode::Extended)
-        .max_decode_depth(1)
+        .decode_depth(1)
         .build();
     let admitted = detector.scan_fragment_controlled(
         &fragment,
@@ -495,7 +489,7 @@ regex = "hello"
 keywords = ["agvsbg8g"]
 "#,
     );
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     let outcome = detector.scan_fragment(&Fragment::new(encoded.as_bytes()), &options);
     assert!(outcome.is_complete());
     assert_eq!(outcome.findings().len(), 2);
@@ -1018,7 +1012,7 @@ fn decoded_and_raw_findings_share_only_the_original_line() {
     let mut raw = vec![b'.'; 4096];
     raw.extend_from_slice(b"abcdefghijkl YWJjZGVmZ2hpamts");
     let fragment = Fragment::new(raw);
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     let outcome = detector.scan_fragment(&fragment, &options);
     assert!(outcome.is_complete());
     assert_eq!(outcome.findings().len(), 2);
@@ -1099,7 +1093,7 @@ fn cached_locations_match_pinned_loop_for_reordered_crlf_and_empty_spans() {
 #[test]
 fn marker_cache_checks_the_reported_line_and_the_disabled_option() {
     let detector = engine("[[rules]]\nid = 'probe'\nregex = 'ZX9'\n");
-    let disabled = ScanOptions::builder().honor_allow_markers(false).build();
+    let disabled = ScanOptions::builder().allow_comments(false).build();
     for (raw, suppressed_count, offsets) in [
         (b"ZX9 rustleaks:allow ZX9".as_slice(), 0, vec![0, 20]),
         (b"rustleaks:allow\nZX9".as_slice(), 1, vec![16]),
@@ -1307,7 +1301,7 @@ regexes = ['''^ZX9(?: ZX9){3}$''']
     let decoded = b"ZX9 ZX9 ZX9 ZX9";
     let encoded = base64::engine::general_purpose::STANDARD.encode(decoded);
     let fragment = Fragment::new(encoded.as_bytes());
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     let suppressed = detector.scan_fragment(&fragment, &options);
     assert!(suppressed.is_complete());
     assert!(suppressed.findings().is_empty());
@@ -2941,9 +2935,7 @@ fn prefilter_native_words(engine: &Engine, raw: &[u8]) -> Option<Box<[u64]>> {
 
 #[test]
 fn prefilter_finds_native_patterns_like_the_native_automaton() {
-    let engine = Engine::builder(ConfigLoader::new().load_default().unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap();
     let matcher = engine.native_keyword_matcher.as_ref().unwrap();
     assert_eq!(matcher.kind(), AhoCorasickKind::ContiguousNFA);
     assert!(engine.native_from_prefilter);
@@ -3054,9 +3046,7 @@ keywords = ["test_", "live_"]
 fn native_keyword_misses_charge_like_the_detection_path() {
     // The full path visits every rule and skips the fast gates, so it is the
     // reference for findings, usage and where a work budget stops the scan.
-    let engine = Engine::builder(ConfigLoader::new().load_default().unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap();
     let gates = engine.native_fast_gates.iter().flatten().count();
     let native = engine
         .config
@@ -3125,9 +3115,7 @@ fn native_keyword_misses_charge_like_the_detection_path() {
 
 #[test]
 fn deferred_byte_matchers_count_captures_like_their_built_matchers() {
-    let engine = Engine::builder(ConfigLoader::new().load_default().unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap();
     let mut checked = 0;
     for rule in engine.config.rules.values() {
         if let Some(regex) = &rule.native_byte_matcher {
@@ -3223,10 +3211,7 @@ fn findings_that_start_in_the_continued_bytes_are_left_to_the_next_fragment() {
             .continued_bytes(continued)
             .build();
         detector
-            .scan_fragment(
-                &fragment,
-                &ScanOptions::builder().max_decode_depth(1).build(),
-            )
+            .scan_fragment(&fragment, &ScanOptions::builder().decode_depth(1).build())
             .into_findings()
             .len()
     };
@@ -3251,10 +3236,7 @@ fn findings_that_start_in_the_continued_bytes_are_left_to_the_next_fragment() {
             .continued_bytes(continued)
             .build();
         detector
-            .scan_fragment(
-                &fragment,
-                &ScanOptions::builder().max_decode_depth(1).build(),
-            )
+            .scan_fragment(&fragment, &ScanOptions::builder().decode_depth(1).build())
             .into_findings()
             .iter()
             .map(|finding| finding.secret().as_bytes().to_vec())
@@ -3318,9 +3300,7 @@ fn a_composite_finding_across_the_continued_bytes_is_reported_once() {
 
 #[test]
 fn a_generic_match_that_starts_a_line_before_another_rule_is_dropped() {
-    let detector = Engine::builder(ConfigLoader::new().load_default().unwrap())
-        .build()
-        .unwrap();
+    let detector = Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap();
     let token = ["gh", "p_", "q7m2z9v4l1c8r5s0n6b3", "x3k9d2f7h1j5w8y4"].concat();
     for content in [
         format!("const apiKey =\n  \"{token}\";\n"),
@@ -3351,16 +3331,14 @@ fn a_generic_match_that_starts_a_line_before_another_rule_is_dropped() {
 #[test]
 fn a_decoded_finding_ends_with_its_encoded_text_before_a_line_break() {
     use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-    let detector = Engine::builder(ConfigLoader::new().load_default().unwrap())
-        .build()
-        .unwrap();
+    let detector = Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap();
     let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"HS256","typ":"JWT"}"#);
     let payload = URL_SAFE_NO_PAD.encode(br#"{"sub":"synthetic","n":1}"#);
     let signature = URL_SAFE_NO_PAD.encode((0..32).collect::<Vec<u8>>());
     let jwt = format!("{header}.{payload}.{signature}");
     let encoded = STANDARD.encode(jwt.as_bytes());
     assert_eq!(encoded.len(), 156);
-    let options = ScanOptions::builder().max_decode_depth(5).build();
+    let options = ScanOptions::builder().decode_depth(5).build();
     let decoded_jwt = |content: String| {
         detector
             .scan_fragment(&Fragment::new(content.as_bytes()), &options)
@@ -3404,9 +3382,7 @@ fn a_decoded_finding_ends_with_its_encoded_text_before_a_line_break() {
 
 #[test]
 fn a_value_after_a_quoted_name_that_holds_a_keyword_is_found() {
-    let detector = Engine::builder(ConfigLoader::new().load_default().unwrap())
-        .build()
-        .unwrap();
+    let detector = Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap();
     let findings = |content: String| {
         detector
             .scan_fragment(&Fragment::new(content.as_bytes()), &ScanOptions::default())
@@ -3495,7 +3471,7 @@ fn redacted_lines(
             &Fragment::new(content),
             &ScanOptions::builder()
                 .redaction_percent(percent)
-                .max_decode_depth(decode_depth)
+                .decode_depth(decode_depth)
                 .build(),
         )
         .into_findings()

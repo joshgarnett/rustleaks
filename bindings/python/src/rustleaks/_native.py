@@ -35,12 +35,13 @@ from ctypes import (
     c_uint64,
     c_void_p,
 )
+from collections.abc import Iterable
 from typing import Any
 
 from ._errors import LibraryError
 from ._version import __version__
 
-ABI_VERSION = 4
+ABI_VERSION = 5
 
 OK = 0
 ERROR_INVALID_ARGUMENT = 1
@@ -181,6 +182,26 @@ class FindingView(Structure):
         ("match_start", c_uint64),
         ("match_end", c_uint64),
         ("entropy", c_double),
+        ("required_count", c_size_t),
+        ("secret_range_exact", c_uint8),
+        ("match_range_exact", c_uint8),
+    ]
+
+
+class RequiredView(Structure):
+    _fields_ = [
+        ("rule_id", Bytes),
+        ("secret", Bytes),
+        ("match_text", Bytes),
+        ("line", Bytes),
+        ("start_line", c_uint64),
+        ("end_line", c_uint64),
+        ("start_column", c_uint64),
+        ("end_column", c_uint64),
+        ("secret_start", c_uint64),
+        ("secret_end", c_uint64),
+        ("match_start", c_uint64),
+        ("match_end", c_uint64),
         ("secret_range_exact", c_uint8),
         ("match_range_exact", c_uint8),
     ]
@@ -241,6 +262,12 @@ FUNCTIONS: dict[str, tuple[Any, ...]] = {
     "rustleaks_result_status": (POINTER(Result), POINTER(StatusView)),
     "rustleaks_result_count": (POINTER(Result), POINTER(c_size_t)),
     "rustleaks_result_finding": (POINTER(Result), c_size_t, POINTER(FindingView)),
+    "rustleaks_result_required": (
+        POINTER(Result),
+        c_size_t,
+        c_size_t,
+        POINTER(RequiredView),
+    ),
     "rustleaks_result_free": (POINTER(Result),),
     "rustleaks_error_kind": (POINTER(Error), POINTER(c_int32)),
     "rustleaks_error_message": (POINTER(Error), _out_bytes, POINTER(c_size_t)),
@@ -286,8 +313,13 @@ def set_library_path(path: str) -> None:
         _library_path = path
 
 
-def _declare(library: ctypes.CDLL) -> None:
-    for name, argtypes in FUNCTIONS.items():
+# The exports that every ABI number has, which the identity check uses.
+_IDENTITY_FUNCTIONS = ("rustleaks_abi_version", "rustleaks_version")
+
+
+def _declare(library: ctypes.CDLL, names: Iterable[str] = FUNCTIONS) -> None:
+    for name in names:
+        argtypes = FUNCTIONS[name]
         function = getattr(library, name)
         function.argtypes = argtypes
         function.restype = c_int32
@@ -379,11 +411,18 @@ def load(path: str) -> ctypes.CDLL:
         raise LibraryError(
             f"cannot load the Rustleaks native library {path}: {error}{_hint()}"
         ) from error
+    # The ABI number is checked before the other exports are declared, so a
+    # library of another version fails with the version error, not with a
+    # missing export.
+    try:
+        _declare(loaded, _IDENTITY_FUNCTIONS)
+    except AttributeError as error:
+        raise LibraryError(f"{path} lacks an export: {error}{_hint()}") from error
+    _check_identity(loaded, path)
     try:
         _declare(loaded)
     except AttributeError as error:
         raise LibraryError(f"{path} lacks an export: {error}{_hint()}") from error
-    _check_identity(loaded, path)
     return loaded
 
 

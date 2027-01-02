@@ -17,7 +17,7 @@ use std::error::Error;
 use std::hint::black_box;
 use std::time::Instant;
 
-use rustleaks_core::config::{CompiledConfig, ConfigLoader, DEFAULT_CONFIG_BYTES};
+use rustleaks_core::config::{CompiledConfig, ConfigLoader, GITLEAKS_RULES};
 use rustleaks_core::model::{ByteRange, FindingRange, Fragment, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl, ScanOutcome};
 use serde_json::{Value, json};
@@ -617,7 +617,9 @@ pub(super) fn run(id: &str, iterations: usize) -> Fallible<Vec<Phase>> {
         None => crate::gitleaks_config()?,
     };
     let compile_ns = elapsed(start)?;
-    let config_bytes = toml.as_deref().map_or(DEFAULT_CONFIG_BYTES, str::as_bytes);
+    let config_bytes = toml
+        .as_deref()
+        .map_or(GITLEAKS_RULES.as_bytes(), str::as_bytes);
     if toml.is_none() {
         ensure_default_rules(&config)?;
     }
@@ -636,7 +638,7 @@ pub(super) fn run(id: &str, iterations: usize) -> Fallible<Vec<Phase>> {
     compile.outcome_fnv1a64.clone_from(&rule_ids);
     compile.counts["rules"] = json!(rule_count);
     let start = Instant::now();
-    let detector = Engine::builder(config).build()?;
+    let detector = Engine::new(config)?;
     let mut build_phase = phase(
         "engine-construction",
         1,
@@ -647,7 +649,7 @@ pub(super) fn run(id: &str, iterations: usize) -> Fallible<Vec<Phase>> {
         config_bytes,
     );
     build_phase.outcome_fnv1a64 = rule_ids;
-    let options = ScanOptions::builder().max_decode_depth(0).build();
+    let options = ScanOptions::builder().decode_depth(0).build();
     let controls = plan
         .scans
         .iter()

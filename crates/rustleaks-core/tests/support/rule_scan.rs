@@ -75,11 +75,10 @@ pub fn pack_rule(pack: &str, id: &str) -> toml::Value {
 pub fn ordinary_engine(rule: toml::Value) -> Engine {
     let mut source = toml::Table::new();
     source.insert("rules".into(), toml::Value::Array(vec![rule]));
-    Engine::builder(
+    Engine::new(
         ConfigLoader::new()
             .load_toml(&toml::to_string(&source).unwrap())
             .unwrap(),
     )
-    .build()
     .unwrap()
 }

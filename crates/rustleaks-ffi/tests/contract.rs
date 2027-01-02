@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 
 use rustleaks_ffi::abi::{
     ERROR_CONFIG, ERROR_INPUT_TOO_LARGE, ERROR_RULE_SELECTION, OPTION_ALLOW_COMMENTS,
-    OPTION_DECODE_DEPTH, OPTION_MAX_FINDING_RECORDS, OPTION_MAX_INPUT_BYTES, TERMINATION_BUDGET,
-    TERMINATION_COMPLETE,
+    OPTION_DECODE_DEPTH, OPTION_MAX_FINDING_RECORDS, OPTION_MAX_INPUT_BYTES,
+    OPTION_REDACTION_PERCENT, TERMINATION_BUDGET, TERMINATION_COMPLETE,
 };
-use rustleaks_ffi::harness::{Engine, Finding, Options, scan_args};
+use rustleaks_ffi::harness::{Engine, Finding, Options, Required, scan_args};
 use serde_json::Value;
 
 fn corpus() -> PathBuf {
@@ -69,6 +69,7 @@ fn engine(spec: &Value) -> Result<Engine, String> {
         (OPTION_DECODE_DEPTH, "decode_depth"),
         (OPTION_MAX_INPUT_BYTES, "max_input_bytes"),
         (OPTION_MAX_FINDING_RECORDS, "max_finding_records"),
+        (OPTION_REDACTION_PERCENT, "redaction"),
     ] {
         if let Some(value) = spec.get(name).and_then(Value::as_u64) {
             options.set_u64(key, value).unwrap();
@@ -137,24 +138,95 @@ fn check_finding(name: &str, index: usize, actual: &Finding, expected: &Value, p
         .map(|range| (range[0].as_u64().unwrap(), range[1].as_u64().unwrap()));
     assert_eq!(actual.secret_range, range, "{context} secret range");
     assert_eq!(actual.path, path, "{context} path");
+    let required = expected
+        .get("required")
+        .map_or(&[][..], |list| list.as_array().expect("a required list"));
+    assert_eq!(
+        actual.required.len(),
+        required.len(),
+        "{context} required count"
+    );
+    for (slot, (actual, expected)) in actual.required.iter().zip(required).enumerate() {
+        check_required(&format!("{context} required {slot}"), actual, expected);
+    }
+}
+
+/// Checks one required finding. The messages leave the values out, since
+/// they can hold secrets.
+fn check_required(context: &str, actual: &Required, expected: &Value) {
+    assert!(
+        actual.rule_id == expected["rule_id"].as_str().unwrap().as_bytes(),
+        "{context} rule ID differs"
+    );
+    assert!(
+        actual.secret == segments(&expected["secret"]),
+        "{context} secret differs"
+    );
+    assert!(
+        actual.match_text == segments(&expected["match"]),
+        "{context} match differs"
+    );
+    if let Some(line) = expected.get("line") {
+        assert!(actual.line == segments(line), "{context} line differs");
+    }
+    let number = |field: &str| expected[field].as_u64().expect(field);
+    assert_eq!(
+        (
+            actual.start_line,
+            actual.end_line,
+            actual.start_column,
+            actual.end_column
+        ),
+        (
+            number("start_line"),
+            number("end_line"),
+            number("start_column"),
+            number("end_column")
+        ),
+        "{context} location"
+    );
+    let range = expected["secret_range"]
+        .as_array()
+        .map(|range| (range[0].as_u64().unwrap(), range[1].as_u64().unwrap()));
+    assert_eq!(actual.secret_range, range, "{context} secret range");
 }
 
 /// Checks the `redacted` texts of a case with `redact_text` of
 /// `rustleaks-core` over the findings that the C ABI returned.
 fn check_redacted(name: &str, input: &[u8], actual: &[Finding], expected: Option<&Value>) {
-    use rustleaks_core::model::{ByteRange, Finding as CoreFinding, FindingRange, Location};
+    use rustleaks_core::model::{
+        ByteRange, Finding as CoreFinding, FindingRange, Location, RequiredFinding,
+    };
     let Some(expected) = expected else {
         return;
     };
     let to_usize = |value: u64| usize::try_from(value).unwrap();
+    let to_range = |range: Option<(u64, u64)>| {
+        range.map_or(FindingRange::Unavailable, |(start, end)| {
+            FindingRange::Exact(ByteRange::new(to_usize(start), to_usize(end)).unwrap())
+        })
+    };
     let findings = actual
         .iter()
         .map(|finding| {
-            let range = finding
-                .secret_range
-                .map_or(FindingRange::Unavailable, |(start, end)| {
-                    FindingRange::Exact(ByteRange::new(to_usize(start), to_usize(end)).unwrap())
-                });
+            let range = to_range(finding.secret_range);
+            let required = finding.required.iter().map(|required| {
+                RequiredFinding::builder()
+                    .rule_id(required.rule_id.clone())
+                    .secret(required.secret.clone())
+                    .location(
+                        Location::new(
+                            to_usize(required.start_line),
+                            to_usize(required.end_line),
+                            to_usize(required.start_column),
+                            to_usize(required.end_column),
+                        )
+                        .unwrap(),
+                    )
+                    .secret_range(to_range(required.secret_range))
+                    .build()
+                    .expect("a valid required finding")
+            });
             CoreFinding::builder()
                 .rule_id(finding.rule_id.clone())
                 .secret(finding.secret.clone())
@@ -168,6 +240,7 @@ fn check_redacted(name: &str, input: &[u8], actual: &[Finding], expected: Option
                     .unwrap(),
                 )
                 .secret_range(range)
+                .required_findings(required)
                 .build()
                 .expect("a valid finding")
         })

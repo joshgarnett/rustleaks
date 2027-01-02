@@ -54,7 +54,7 @@ fn a_default_scan_reports_builtin_rules() {
         "{}",
         String::from_utf8_lossy(&found.stderr)
     );
-    let report = rustleaks_core::session::Baseline::from_go_json(&found.stdout).unwrap();
+    let report = rustleaks_core::session::Baseline::from_json(&found.stdout).unwrap();
     let rows = report.entries();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].rule_id().as_bytes(), b"rustleaks.groq-api-key");
@@ -99,7 +99,7 @@ fn builtin_uri_rule_keeps_global_suppression() {
             "case {case}: {}",
             String::from_utf8_lossy(&result.stderr)
         );
-        let report = rustleaks_core::session::Baseline::from_go_json(&result.stdout).unwrap();
+        let report = rustleaks_core::session::Baseline::from_json(&result.stdout).unwrap();
         assert!(!report.was_null());
         let rows = report.entries();
         assert_eq!(rows.len(), usize::from(found), "case {case}");
@@ -161,7 +161,7 @@ fn six_builtin_byte_predicates_survive_cli_rule_selection() {
                 "{id}: {}",
                 String::from_utf8_lossy(&result.stderr)
             );
-            let report = rustleaks_core::session::Baseline::from_go_json(&result.stdout).unwrap();
+            let report = rustleaks_core::session::Baseline::from_json(&result.stdout).unwrap();
             assert!(!report.was_null());
             let rows = report.entries();
             assert_eq!(rows.len(), usize::try_from(count).unwrap(), "{id}");
@@ -254,7 +254,7 @@ fn builtin_rules_keep_redaction_ignores_baselines_and_source_exclusions() {
     fixture.write("node_modules/ignored.txt", &value);
     let first = output(&fixture.0, &args(&["dir", "."]));
     assert_eq!(first.status.code(), Some(1));
-    let report = rustleaks_core::session::Baseline::from_go_json(&first.stdout).unwrap();
+    let report = rustleaks_core::session::Baseline::from_json(&first.stdout).unwrap();
     assert!(!report.was_null());
     let rows = report.entries();
     assert_eq!(rows.len(), 1);
@@ -371,14 +371,14 @@ fn redaction_hides_every_line_of_a_wrapped_base64_jwt() {
             // it, from the first line to the last.
             let found = scan(&[]);
             assert_eq!(found.status.code(), Some(1), "{width} {newline:?}");
-            let report = rustleaks_core::session::Baseline::from_go_json(&found.stdout).unwrap();
+            let report = rustleaks_core::session::Baseline::from_json(&found.stdout).unwrap();
             let rows = report.entries();
             assert_eq!(rows.len(), 1, "{width} {newline:?}");
             assert_eq!(rows[0].rule_id().as_bytes(), b"jwt-base64");
             assert_eq!(rows[0].secret().as_bytes(), lines.join(newline).as_bytes());
             assert_eq!(
                 (rows[0].start_line(), rows[0].end_line()),
-                (1, i128::try_from(lines.len()).unwrap())
+                (1, i64::try_from(lines.len()).unwrap())
             );
             // A redacted report shows no line of the token.
             let redacted = scan(&["--redact"]);

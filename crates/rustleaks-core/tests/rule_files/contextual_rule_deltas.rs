@@ -45,12 +45,11 @@ fn build(selected: bool, extras: bool, without_ids: bool) -> Engine {
     };
     files.push(&text);
     let config = compile_rule_files(&files);
-    Engine::builder(if selected {
+    Engine::new(if selected {
         config.select_rules(IDS).unwrap()
     } else {
         config
     })
-    .build()
     .unwrap()
 }
 fn selected() -> &'static Engine {

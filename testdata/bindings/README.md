@@ -28,8 +28,9 @@ has:
     rule.
   - `rules`: a list of rule IDs to select, or `null` for every rule.
   - `allow_comments` (optional, default `true`), `decode_depth` (optional,
-    default 0), `max_input_bytes` (optional, default 10,000,000) and
-    `max_finding_records` (optional, default 100,000): engine options.
+    default 0), `max_input_bytes` (optional, default 10,000,000),
+    `max_finding_records` (optional, default 100,000) and `redaction`
+    (optional, default 0, the redaction percent): engine options.
 - `scan`: one scan with the engine.
   - `input`: the scanned bytes, as a list of segments.
   - `path` (optional): the path given to the scan, as a string.
@@ -57,6 +58,13 @@ optional, and a runner checks it only when it is present. It also has `secret_ra
 the secret in the input. It is `null` when the secret has no exact range, as
 for decoded text and path-only rules. Every finding of a case has the case's
 `path`.
+
+A finding can also have `required`, the list of its required findings in
+order, for a rule with `[[rules.required]]`. Each has `rule_id`, `secret`,
+`match`, `start_line`, `end_line`, `start_column`, `end_column` and
+`secret_range`, and optionally `line`, as a finding does. Without `required`, the finding has no
+required findings, and a runner checks that too. The redaction helpers mask
+the secret ranges of the required findings as well.
 
 A segment is a JSON string, which stands for its UTF-8 bytes, or an object
 `{"hex": "..."}` with an even number of hex digits, which stands for those

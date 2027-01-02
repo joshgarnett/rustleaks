@@ -12,9 +12,7 @@ use rustleaks_core::{
 };
 
 fn engine(config: &str) -> Engine {
-    Engine::builder(ConfigLoader::new().load_toml(config).unwrap())
-        .build()
-        .unwrap()
+    Engine::new(ConfigLoader::new().load_toml(config).unwrap()).unwrap()
 }
 
 fn two_rule_engine() -> Engine {
@@ -92,7 +90,7 @@ keywords = ["secret"]
 "#,
     );
     let fragment = Fragment::new(format!("secret={}", STANDARD.encode(b"decoded-secret")));
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     let probe = engine.scan_fragment_controlled(&fragment, &options, &ScanControl::unlimited());
     let decoded_bytes = probe.usage().decoded_bytes();
     assert!(decoded_bytes > 0);
@@ -142,7 +140,7 @@ keywords = ["secret"]
         .with_budget(ScanBudget::unlimited().max_work_units(through_decode_entry));
     let outcome = engine.scan_fragment_controlled(
         &fragment,
-        &ScanOptions::builder().max_decode_depth(1).build(),
+        &ScanOptions::builder().decode_depth(1).build(),
         &control,
     );
 
@@ -368,8 +366,7 @@ fn completed_rule_prefixes_preserve_session_filters_duplicates_and_merge_order()
             let mut builder = SessionPolicy::builder();
             if ignore {
                 let fingerprint = global_fingerprint(&outcomes[1].findings()[0]);
-                builder =
-                    builder.ignores(IgnoreSet::parse_go_compatible(fingerprint.as_bytes()).ignores);
+                builder = builder.ignores(IgnoreSet::parse(fingerprint.as_bytes()).ignores);
             }
             if baseline {
                 builder = builder.baseline(Baseline::from_findings(outcomes[2].findings()));
@@ -427,7 +424,7 @@ keywords = ["secret"]
     );
     let nested = STANDARD.encode(format!("secret={}", STANDARD.encode(b"decoded-secret")));
     let fragment = Fragment::new(nested);
-    let options = ScanOptions::builder().max_decode_depth(2).build();
+    let options = ScanOptions::builder().decode_depth(2).build();
     let complete = engine.scan_fragment(&fragment, &options);
     assert_eq!(complete.findings().len(), 1);
     let mut cancelled = 0;
@@ -524,7 +521,7 @@ const fn double_encoded_work(lines: usize) -> usize {
 #[test]
 fn predecessor_charging_matches_a_per_unit_signal_at_every_budget() {
     let engine = double_encoded_token_engine();
-    let options = ScanOptions::builder().max_decode_depth(2).build();
+    let options = ScanOptions::builder().decode_depth(2).build();
     let never = || false;
     for lines in [2, 3] {
         let fragment = double_encoded_lines(lines);
@@ -571,7 +568,7 @@ fn predecessor_charging_matches_a_per_unit_signal_at_every_budget() {
 #[test]
 fn double_encoded_work_grows_linearly_with_lines() {
     let engine = double_encoded_token_engine();
-    let options = ScanOptions::builder().max_decode_depth(2).build();
+    let options = ScanOptions::builder().decode_depth(2).build();
     let never = || false;
     let mut totals = Vec::new();
     for lines in [64, 128] {
@@ -592,7 +589,7 @@ fn double_encoded_work_grows_linearly_with_lines() {
 #[test]
 fn predecessor_visits_poll_cancellation_once_per_work_unit() {
     let engine = double_encoded_token_engine();
-    let options = ScanOptions::builder().max_decode_depth(2).build();
+    let options = ScanOptions::builder().decode_depth(2).build();
     for lines in [2, 3, 4, 5] {
         let polls = AtomicUsize::new(0);
         let count_polls = || {
@@ -853,7 +850,7 @@ fn bounded_enumeration_preserves_keyword_anchor_results_and_cancels_between_span
 fn decoder_candidate_enumeration_shares_the_cumulative_span_limit() {
     let engine = engine("[[rules]]\nid = 'r'\nregex = 'NEVER'\n");
     let fragment = Fragment::new("YWJjZGVmZ2hpamts\nYWJjZGVmZ2hpamts\n");
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     for maximum in [1, 2, 3] {
         let outcome = bounded_outcome(
             &engine,
@@ -887,7 +884,7 @@ fn decoder_candidate_enumeration_shares_the_cumulative_span_limit() {
 fn decoded_finding_payload_charges_original_line_and_generated_tags() {
     let engine = engine("[[rules]]\nid = 'r'\nregex = 'abcdefghijkl'\n");
     let fragment = Fragment::new("YWJjZGVmZ2hpamts");
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     // Rule ID + encoded source line + decoded match/secret + two tags.
     let payload = 1 + 16 + 12 + 12 + 14 + 14;
     for maximum in [payload - 1, payload, payload + 1] {
@@ -1015,7 +1012,7 @@ fn normalization_usage_includes_capture_allowlist_and_path_searches() {
     let exact = bounded_outcome(
         &decoder,
         &Fragment::new(b"\xff"),
-        &ScanOptions::builder().max_decode_depth(1).build(),
+        &ScanOptions::builder().decode_depth(1).build(),
         ScanBudget::unlimited().max_normalization_bytes(unit),
     );
     assert!(exact.is_complete());
@@ -1027,7 +1024,7 @@ fn normalization_usage_includes_capture_allowlist_and_path_searches() {
     let exact = bounded_outcome(
         &skipped,
         &Fragment::new(b"\xff"),
-        &ScanOptions::builder().max_decode_depth(1).build(),
+        &ScanOptions::builder().decode_depth(1).build(),
         ScanBudget::unlimited().max_normalization_bytes(0),
     );
     assert!(exact.is_complete());

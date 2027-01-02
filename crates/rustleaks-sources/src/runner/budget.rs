@@ -846,12 +846,11 @@ mod tests {
     use crate::{SourceIssueKind, SourceStage};
 
     fn engine() -> Engine {
-        Engine::builder(
+        Engine::new(
             ConfigLoader::new()
                 .load_toml("[[rules]]\nid = 'synthetic'\nregex = 'A'\n")
                 .unwrap(),
         )
-        .build()
         .unwrap()
     }
 

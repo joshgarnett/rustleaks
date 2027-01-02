@@ -38,9 +38,7 @@ fn engine() -> &'static Engine {
                 "#,
             )
             .expect("the fixed fuzz configuration is valid");
-        Engine::builder(config)
-            .build()
-            .expect("the fixed fuzz engine builds")
+        Engine::new(config).expect("the fixed fuzz engine builds")
     })
 }
 
@@ -70,10 +68,10 @@ fuzz_target!(|data: &[u8]| {
         } else {
             Base64Mode::Extended
         })
-        .max_decode_depth(limits.decode_depth)
+        .decode_depth(limits.decode_depth)
         .max_target_bytes(Some(limits.input_bytes + DECODE_SUFFIX.len()))
         .redaction_percent(usize::from(control % 101))
-        .honor_allow_markers(control & 2 == 0)
+        .allow_comments(control & 2 == 0)
         .build();
 
     let scan = || -> ScanOutcome {

@@ -21,12 +21,13 @@ use crate::exports::{
     rustleaks_error_kind, rustleaks_error_message, rustleaks_options_add_rule_id,
     rustleaks_options_free, rustleaks_options_new, rustleaks_options_set_bool,
     rustleaks_options_set_config, rustleaks_options_set_u64, rustleaks_result_count,
-    rustleaks_result_finding, rustleaks_result_free, rustleaks_result_status, rustleaks_scan,
-    rustleaks_version,
+    rustleaks_result_finding, rustleaks_result_free, rustleaks_result_required,
+    rustleaks_result_status, rustleaks_scan, rustleaks_version,
 };
 use crate::handles::EngineHandle;
 use crate::harness::{
-    self, Cancel, Engine, Error, Finding, Options, empty_finding_view, scan_args,
+    self, Cancel, Engine, Error, Finding, Options, empty_finding_view, empty_required_view,
+    scan_args,
 };
 use rustleaks_core::config::CompiledConfig;
 
@@ -207,6 +208,11 @@ fn null_handles_and_out_pointers_are_invalid_arguments() {
         assert_eq!(rustleaks_result_count(ptr::null(), &raw mut count), invalid);
         assert_eq!(
             rustleaks_result_finding(ptr::null(), 0, &raw mut finding_view),
+            invalid
+        );
+        let mut required_view = empty_required_view();
+        assert_eq!(
+            rustleaks_result_required(ptr::null(), 0, 0, &raw mut required_view),
             invalid
         );
         assert_eq!(rustleaks_error_kind(ptr::null(), &raw mut kind), invalid);
@@ -959,6 +965,18 @@ fn views_have_null_pointers_for_empty_lists() {
         );
         assert!(view.path.ptr.is_null() && view.path.len == 0);
         assert!(!view.tags.is_null() && view.tag_count == 2);
+        assert_eq!(view.required_count, 0);
+        let mut required = empty_required_view();
+        for (finding, index) in [(0, 0), (1, 0)] {
+            assert_eq!(
+                rustleaks_result_required(result, finding, index, &raw mut required),
+                ERROR_INVALID_ARGUMENT
+            );
+        }
+        assert_eq!(
+            rustleaks_result_required(result, 0, 0, ptr::null_mut()),
+            ERROR_INVALID_ARGUMENT
+        );
         assert_eq!(
             rustleaks_result_finding(result, 1, &raw mut view),
             ERROR_INVALID_ARGUMENT
@@ -1360,4 +1378,87 @@ fn an_engine_from_another_process_is_closed_and_free_releases_nothing() {
 #[test]
 fn a_caller_thread_engine_from_another_process_is_closed_too() {
     check_engine_in_another_process(1);
+}
+
+#[test]
+fn required_findings_come_with_their_ranges_and_are_masked_when_the_scan_redacts() {
+    const CONFIG: &[u8] = br#"
+[[rules]]
+id = "primary"
+regex = '''PRIMARY=([a-z0-9-]{12})'''
+secretGroup = 1
+  [[rules.required]]
+  id = "helper"
+
+[[rules]]
+id = "helper"
+regex = '''AUX=([a-z0-9-]{12})'''
+secretGroup = 1
+skipReport = true
+"#;
+    let input = [
+        b"PRIMARY=".as_slice(),
+        b"first-secret",
+        b"\nAUX=",
+        b"other-secret",
+    ]
+    .concat();
+    let scan = |percent: u64| {
+        let engine = engine_with(CONFIG, |options| {
+            options
+                .set_u64(crate::abi::OPTION_REDACTION_PERCENT, percent)
+                .unwrap();
+        })
+        .unwrap();
+        let outcome = engine.scan(&input, None, None).unwrap();
+        assert_eq!(outcome.status.termination, TERMINATION_COMPLETE);
+        assert_eq!(outcome.findings.len(), 1);
+        outcome.findings[0].required.clone()
+    };
+
+    let required = scan(0);
+    assert_eq!(required.len(), 1);
+    let helper = &required[0];
+    assert_eq!(helper.rule_id, b"helper");
+    assert!(
+        helper.secret == b"other-secret",
+        "the helper secret differs"
+    );
+    assert!(
+        helper.match_text == b"AUX=other-secret",
+        "the helper match differs"
+    );
+    // The helper is on line 2, where columns count from 2.
+    assert_eq!(
+        (
+            helper.start_line,
+            helper.end_line,
+            helper.start_column,
+            helper.end_column
+        ),
+        (2, 2, 2, 17)
+    );
+    assert_eq!(helper.secret_range, Some((25, 37)));
+    assert_eq!(helper.match_range, Some((21, 37)));
+
+    // With redaction the helper secret is masked in the secret, the match
+    // and the line, and its ranges stay exact.
+    let masked = scan(100);
+    assert_eq!(masked.len(), 1);
+    assert!(
+        masked[0].secret == b"REDACTED",
+        "the helper secret is not masked"
+    );
+    assert!(
+        masked[0].match_text == b"AUX=REDACTED",
+        "the helper match is not masked"
+    );
+    assert!(
+        !masked[0]
+            .line
+            .windows(12)
+            .any(|part| part == b"other-secret"),
+        "the helper line holds the secret"
+    );
+    assert_eq!(masked[0].secret_range, Some((25, 37)));
 }

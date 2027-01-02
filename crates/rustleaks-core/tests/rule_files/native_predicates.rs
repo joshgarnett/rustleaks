@@ -58,7 +58,7 @@ fn selected(pack: &str) -> Engine {
     let config = config
         .select_rules(ids.iter().map(|id| id.as_str()))
         .unwrap();
-    Engine::builder(config.clone()).build().unwrap()
+    Engine::new(config.clone()).unwrap()
 }
 
 fn mapbox(payload: &[u8]) -> Vec<u8> {
@@ -192,7 +192,7 @@ fn vercel_boundary_clone_and_projection_remain_bound() {
         .clone()
         .select_rules(["rustleaks.vercel-predicate-test"])
         .unwrap();
-    let engine = Engine::builder(projection).build().unwrap();
+    let engine = Engine::new(projection).unwrap();
     assert!(
         engine
             .scan_fragment(&Fragment::new(reject_24()), &ScanOptions::default())

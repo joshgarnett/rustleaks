@@ -113,10 +113,42 @@ var (
 	_ [0]struct{} = [unsafe.Sizeof(findingView{}.matchEnd) - unsafe.Sizeof(C.rustleaks_finding_view{}.match_end)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.entropy) - unsafe.Offsetof(C.rustleaks_finding_view{}.entropy)]struct{}{}
 	_ [0]struct{} = [unsafe.Sizeof(findingView{}.entropy) - unsafe.Sizeof(C.rustleaks_finding_view{}.entropy)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(findingView{}.requiredCount) - unsafe.Offsetof(C.rustleaks_finding_view{}.required_count)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.requiredCount) - unsafe.Sizeof(C.rustleaks_finding_view{}.required_count)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.secretRangeExact) - unsafe.Offsetof(C.rustleaks_finding_view{}.secret_range_exact)]struct{}{}
 	_ [0]struct{} = [unsafe.Sizeof(findingView{}.secretRangeExact) - unsafe.Sizeof(C.rustleaks_finding_view{}.secret_range_exact)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.matchRangeExact) - unsafe.Offsetof(C.rustleaks_finding_view{}.match_range_exact)]struct{}{}
 	_ [0]struct{} = [unsafe.Sizeof(findingView{}.matchRangeExact) - unsafe.Sizeof(C.rustleaks_finding_view{}.match_range_exact)]struct{}{}
+
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}) - unsafe.Sizeof(C.rustleaks_required_view{})]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.ruleID) - unsafe.Offsetof(C.rustleaks_required_view{}.rule_id)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.ruleID) - unsafe.Sizeof(C.rustleaks_required_view{}.rule_id)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.secret) - unsafe.Offsetof(C.rustleaks_required_view{}.secret)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.secret) - unsafe.Sizeof(C.rustleaks_required_view{}.secret)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.matchText) - unsafe.Offsetof(C.rustleaks_required_view{}.match_text)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.matchText) - unsafe.Sizeof(C.rustleaks_required_view{}.match_text)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.line) - unsafe.Offsetof(C.rustleaks_required_view{}.line)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.line) - unsafe.Sizeof(C.rustleaks_required_view{}.line)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.startLine) - unsafe.Offsetof(C.rustleaks_required_view{}.start_line)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.startLine) - unsafe.Sizeof(C.rustleaks_required_view{}.start_line)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.endLine) - unsafe.Offsetof(C.rustleaks_required_view{}.end_line)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.endLine) - unsafe.Sizeof(C.rustleaks_required_view{}.end_line)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.startColumn) - unsafe.Offsetof(C.rustleaks_required_view{}.start_column)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.startColumn) - unsafe.Sizeof(C.rustleaks_required_view{}.start_column)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.endColumn) - unsafe.Offsetof(C.rustleaks_required_view{}.end_column)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.endColumn) - unsafe.Sizeof(C.rustleaks_required_view{}.end_column)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.secretStart) - unsafe.Offsetof(C.rustleaks_required_view{}.secret_start)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.secretStart) - unsafe.Sizeof(C.rustleaks_required_view{}.secret_start)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.secretEnd) - unsafe.Offsetof(C.rustleaks_required_view{}.secret_end)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.secretEnd) - unsafe.Sizeof(C.rustleaks_required_view{}.secret_end)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.matchStart) - unsafe.Offsetof(C.rustleaks_required_view{}.match_start)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.matchStart) - unsafe.Sizeof(C.rustleaks_required_view{}.match_start)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.matchEnd) - unsafe.Offsetof(C.rustleaks_required_view{}.match_end)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.matchEnd) - unsafe.Sizeof(C.rustleaks_required_view{}.match_end)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.secretRangeExact) - unsafe.Offsetof(C.rustleaks_required_view{}.secret_range_exact)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.secretRangeExact) - unsafe.Sizeof(C.rustleaks_required_view{}.secret_range_exact)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.matchRangeExact) - unsafe.Offsetof(C.rustleaks_required_view{}.match_range_exact)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.matchRangeExact) - unsafe.Sizeof(C.rustleaks_required_view{}.match_range_exact)]struct{}{}
 
 	_ [0]struct{} = [unsafe.Sizeof(statusView{}) - unsafe.Sizeof(C.rustleaks_status_view{})]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(statusView{}.termination) - unsafe.Offsetof(C.rustleaks_status_view{}.termination)]struct{}{}
@@ -207,6 +239,7 @@ func abiFieldTypes(
 	cArgs *C.rustleaks_scan_args, goArgs *scanArgs,
 	cRule *C.rustleaks_rule_view, goRule *ruleView,
 	cFinding *C.rustleaks_finding_view, goFinding *findingView,
+	cRequired *C.rustleaks_required_view, goRequired *requiredView,
 	cStatus *C.rustleaks_status_view, goStatus *statusView,
 ) {
 	sameTypes[*C.uint8_t, unsafe.Pointer](cBytes.ptr, goBytes.ptr)
@@ -251,8 +284,24 @@ func abiFieldTypes(
 	sameTypes[C.uint64_t, uint64](cFinding.match_start, goFinding.matchStart)
 	sameTypes[C.uint64_t, uint64](cFinding.match_end, goFinding.matchEnd)
 	sameTypes[C.double, float64](cFinding.entropy, goFinding.entropy)
+	sameTypes[C.size_t, uintptr](cFinding.required_count, goFinding.requiredCount)
 	sameTypes[C.uint8_t, uint8](cFinding.secret_range_exact, goFinding.secretRangeExact)
 	sameTypes[C.uint8_t, uint8](cFinding.match_range_exact, goFinding.matchRangeExact)
+
+	sameTypes[C.rustleaks_bytes, nativeBytes](cRequired.rule_id, goRequired.ruleID)
+	sameTypes[C.rustleaks_bytes, nativeBytes](cRequired.secret, goRequired.secret)
+	sameTypes[C.rustleaks_bytes, nativeBytes](cRequired.match_text, goRequired.matchText)
+	sameTypes[C.rustleaks_bytes, nativeBytes](cRequired.line, goRequired.line)
+	sameTypes[C.uint64_t, uint64](cRequired.start_line, goRequired.startLine)
+	sameTypes[C.uint64_t, uint64](cRequired.end_line, goRequired.endLine)
+	sameTypes[C.uint64_t, uint64](cRequired.start_column, goRequired.startColumn)
+	sameTypes[C.uint64_t, uint64](cRequired.end_column, goRequired.endColumn)
+	sameTypes[C.uint64_t, uint64](cRequired.secret_start, goRequired.secretStart)
+	sameTypes[C.uint64_t, uint64](cRequired.secret_end, goRequired.secretEnd)
+	sameTypes[C.uint64_t, uint64](cRequired.match_start, goRequired.matchStart)
+	sameTypes[C.uint64_t, uint64](cRequired.match_end, goRequired.matchEnd)
+	sameTypes[C.uint8_t, uint8](cRequired.secret_range_exact, goRequired.secretRangeExact)
+	sameTypes[C.uint8_t, uint8](cRequired.match_range_exact, goRequired.matchRangeExact)
 
 	sameTypes[C.int32_t, int32](cStatus.termination, goStatus.termination)
 	sameTypes[C.int32_t, int32](cStatus.budget, goStatus.budget)
@@ -379,6 +428,15 @@ func callResultFinding(result unsafe.Pointer, index uintptr, out *findingView) i
 		(*C.rustleaks_result)(result),
 		C.size_t(index),
 		(*C.rustleaks_finding_view)(unsafe.Pointer(out)),
+	))
+}
+
+func callResultRequired(result unsafe.Pointer, finding, index uintptr, out *requiredView) int32 {
+	return int32(C.rustleaks_result_required(
+		(*C.rustleaks_result)(result),
+		C.size_t(finding),
+		C.size_t(index),
+		(*C.rustleaks_required_view)(unsafe.Pointer(out)),
 	))
 }
 

@@ -269,7 +269,7 @@ fn representative_archive_driver() -> Result<()> {
         if expanded == 0 || expected.is_empty() {
             return Err("empty archive benchmark fixture".into());
         }
-        let serialized = serde_json::to_vec(&expected)?;
+        let serialized = archive_scale::fragment_manifest(&expected);
         let mut elapsed = Duration::ZERO;
         for _ in 0..iterations {
             // Copying compressed fixture bytes and constructing options are setup.

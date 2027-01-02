@@ -192,7 +192,7 @@ fn scan_detector_request(request: &Request) -> Vec<CanonicalFinding> {
     let config = ConfigLoader::new()
         .load_toml(&config_text(request))
         .unwrap();
-    let engine = Engine::builder(config).build().unwrap();
+    let engine = Engine::new(config).unwrap();
 
     let content = decode_base64(&request.fragment.content_base64);
     let file = decode_base64(&request.fragment.file_base64);
@@ -234,9 +234,9 @@ fn scan_detector_request(request: &Request) -> Vec<CanonicalFinding> {
             .saturating_sub(1)
     });
     let options = ScanOptions::builder()
-        .max_decode_depth(canonical_decode_depth(request.options.max_decode_depth))
+        .decode_depth(canonical_decode_depth(request.options.max_decode_depth))
         .max_target_bytes(maximum)
-        .honor_allow_markers(!request.options.ignore_allow_marker)
+        .allow_comments(!request.options.ignore_allow_marker)
         .build();
     engine
         .scan_fragment(&fragment.build(), &options)

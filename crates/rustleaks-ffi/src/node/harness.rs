@@ -8,16 +8,20 @@
 
 use std::sync::Arc;
 
-use rustleaks_core::model::{ByteRange, ByteText, Finding, FindingRange, Location};
+use rustleaks_core::model::{
+    ByteRange, ByteText, Finding, FindingRange, Location, RequiredFinding,
+};
 
 use super::options::{
     DEFAULT_MAX_RESULT_BYTES, DETECTION_SLOTS, ENGINE_SLOTS, engine_settings, scan_request,
 };
 use super::pack::{
     FORMAT_VERSION, H_BUDGET, H_BYTES_LENGTH, H_BYTES_OFFSET, H_CONSUMED, H_FINDINGS, H_FORMAT,
-    H_LIMIT, H_REQUESTED, H_REQUIRED, H_STRINGS, H_TAGS, H_TERMINATION, H_USAGE, HEADER_SLOTS,
-    R_DESCRIPTION, R_ENTROPY, R_LINE, R_LOCATION, R_MATCH, R_MATCH_RANGE, R_RULE_ID, R_SECRET,
-    R_SECRET_RANGE, R_TAG_COUNT, R_TAG_START, RECORD_SLOTS, TERMINATION_RESULT_TOO_LARGE,
+    H_LIMIT, H_REQUESTED, H_REQUIRED, H_REQUIRED_FINDINGS, H_STRINGS, H_TAGS, H_TERMINATION,
+    H_USAGE, HEADER_SLOTS, Q_LINE, Q_LOCATION, Q_MATCH, Q_MATCH_RANGE, Q_RULE_ID, Q_SECRET,
+    Q_SECRET_RANGE, R_DESCRIPTION, R_ENTROPY, R_LINE, R_LOCATION, R_MATCH, R_MATCH_RANGE,
+    R_REQUIRED_COUNT, R_REQUIRED_START, R_RULE_ID, R_SECRET, R_SECRET_RANGE, R_TAG_COUNT,
+    R_TAG_START, RECORD_SLOTS, REQUIRED_SLOTS, TERMINATION_RESULT_TOO_LARGE,
 };
 use crate::abi::MAX_PATH_BYTES;
 use crate::abi::{
@@ -131,6 +135,29 @@ pub struct UnpackedFinding {
     pub match_range: [f64; 2],
     /// The entropy.
     pub entropy: f64,
+    /// The required findings, in order.
+    pub required: Vec<UnpackedRequired>,
+}
+
+/// A required finding read back from a packed result.
+#[derive(Debug, PartialEq)]
+pub struct UnpackedRequired {
+    /// The rule ID.
+    pub rule_id: Vec<u8>,
+    /// The secret bytes.
+    pub secret: Vec<u8>,
+    /// The match bytes.
+    pub matched: Vec<u8>,
+    /// The line bytes.
+    pub line: Vec<u8>,
+    /// Where the secret, the match and the line start in the byte region.
+    pub offsets: [usize; 3],
+    /// Start line, end line, start column and end column.
+    pub location: [f64; 4],
+    /// Secret start and end in the input, or -1 and -1.
+    pub secret_range: [f64; 2],
+    /// Match start and end in the input, or -1 and -1.
+    pub match_range: [f64; 2],
 }
 
 /// A packed result read back.
@@ -170,9 +197,10 @@ fn range(slots: &[f64]) -> [f64; 2] {
 /// Reads a packed result as the TypeScript reader does, and checks the
 /// layout of the module docs of `pack`: the header counts and offsets, a
 /// string table whose bytes start the byte region back to back, records
-/// whose tags follow one another, and finding bytes that follow the string
-/// bytes in finding order, where a line can only point to the line of the
-/// finding before it.
+/// whose tags and required records follow one another, and finding bytes
+/// that follow the string bytes in finding order, each finding's required
+/// findings after it, where a line can only point to the line just before
+/// it.
 ///
 /// # Panics
 ///
@@ -208,9 +236,15 @@ pub fn unpack(buffer: &[u8]) -> Unpacked {
     let tags = index(header[H_TAGS]);
     let bytes_offset = index(header[H_BYTES_OFFSET]);
     let bytes_length = index(header[H_BYTES_LENGTH]);
+    let required_records = index(header[H_REQUIRED_FINDINGS]);
     assert_eq!(
         bytes_offset,
-        (HEADER_SLOTS + 2 * strings + RECORD_SLOTS * findings + tags) * SLOT_BYTES
+        (HEADER_SLOTS
+            + 2 * strings
+            + RECORD_SLOTS * findings
+            + tags
+            + REQUIRED_SLOTS * required_records)
+            * SLOT_BYTES
     );
     assert_eq!(bytes_offset + bytes_length, buffer.len());
     if termination == f64::from(TERMINATION_RESULT_TOO_LARGE) {
@@ -220,7 +254,10 @@ pub fn unpack(buffer: &[u8]) -> Unpacked {
         assert_eq!(index(header[H_REQUIRED]), buffer.len());
     }
     if termination != f64::from(TERMINATION_COMPLETE) {
-        assert_eq!([findings, strings, tags, bytes_length], [0; 4]);
+        assert_eq!(
+            [findings, strings, tags, bytes_length, required_records],
+            [0; 5]
+        );
     }
     let all = slots(buffer, bytes_offset / SLOT_BYTES);
     let region = &buffer[bytes_offset..];
@@ -237,7 +274,9 @@ pub fn unpack(buffer: &[u8]) -> Unpacked {
     let string = |slot: f64| table[index(slot)].clone();
     let records = HEADER_SLOTS + 2 * strings;
     let tag_slots = records + RECORD_SLOTS * findings;
+    let required_slots = tag_slots + tags;
     let mut next_tag = 0;
+    let mut next_required = 0;
     let mut previous_line: Option<(usize, usize)> = None;
     let mut unpacked = Vec::with_capacity(findings);
     for at in 0..findings {
@@ -253,33 +292,44 @@ pub fn unpack(buffer: &[u8]) -> Unpacked {
             .map(|tag| string(*tag))
             .collect();
         next_tag += tag_count;
-        let (secret_offset, secret) = span(region, record[R_SECRET], record[R_SECRET + 1]);
-        assert_eq!(secret_offset, next, "secret {at} is out of order");
-        next += secret.len();
-        let (match_offset, matched) = span(region, record[R_MATCH], record[R_MATCH + 1]);
-        assert_eq!(match_offset, next, "match {at} is out of order");
-        next += matched.len();
-        let (line_offset, line) = span(region, record[R_LINE], record[R_LINE + 1]);
-        if line_offset == next {
-            next += line.len();
-        } else {
-            assert_eq!(
-                previous_line,
-                Some((line_offset, line.len())),
-                "line {at} is neither new nor the previous line"
-            );
-        }
-        previous_line = Some((line_offset, line.len()));
-        let location = [
-            record[R_LOCATION],
-            record[R_LOCATION + 1],
-            record[R_LOCATION + 2],
-            record[R_LOCATION + 3],
-        ];
-        assert!(index(location[0]) <= index(location[1]));
-        for column in &location[2..] {
-            let _ = index(*column);
-        }
+        let (texts, offsets) = read_texts(
+            region,
+            [R_SECRET, R_MATCH, R_LINE].map(|slot| [record[slot], record[slot + 1]]),
+            &mut next,
+            &mut previous_line,
+        );
+        let [secret, matched, line] = texts;
+        let location = read_location(&record[R_LOCATION..R_LOCATION + 4]);
+        assert_eq!(index(record[R_REQUIRED_START]), next_required);
+        let required_count = index(record[R_REQUIRED_COUNT]);
+        assert!(
+            next_required + required_count <= required_records,
+            "finding {at} has required records past the required slots"
+        );
+        let required = (0..required_count)
+            .map(|slot| {
+                let slots = &all[required_slots + REQUIRED_SLOTS * (next_required + slot)..]
+                    [..REQUIRED_SLOTS];
+                let (texts, offsets) = read_texts(
+                    region,
+                    [Q_SECRET, Q_MATCH, Q_LINE].map(|slot| [slots[slot], slots[slot + 1]]),
+                    &mut next,
+                    &mut previous_line,
+                );
+                let [secret, matched, line] = texts;
+                UnpackedRequired {
+                    rule_id: string(slots[Q_RULE_ID]),
+                    secret,
+                    matched,
+                    line,
+                    offsets,
+                    location: read_location(&slots[Q_LOCATION..Q_LOCATION + 4]),
+                    secret_range: range(&slots[Q_SECRET_RANGE..]),
+                    match_range: range(&slots[Q_MATCH_RANGE..]),
+                }
+            })
+            .collect();
+        next_required += required_count;
         unpacked.push(UnpackedFinding {
             rule_id: string(record[R_RULE_ID]),
             description: string(record[R_DESCRIPTION]),
@@ -287,20 +337,66 @@ pub fn unpack(buffer: &[u8]) -> Unpacked {
             secret,
             matched,
             line,
-            offsets: [secret_offset, match_offset, line_offset],
+            offsets,
             location,
             secret_range: range(&record[R_SECRET_RANGE..]),
             match_range: range(&record[R_MATCH_RANGE..]),
             entropy: record[R_ENTROPY],
+            required,
         });
     }
     assert_eq!(next_tag, tags, "tag slots that no finding uses");
+    assert_eq!(
+        next_required, required_records,
+        "required records that no finding uses"
+    );
     assert_eq!(next, bytes_length, "bytes that no string or finding uses");
     Unpacked {
         header,
         strings: table,
         findings: unpacked,
     }
+}
+
+/// Reads the secret, match and line of one record: the secret and the
+/// match at `next`, and the line at `next` or at the line just before it.
+fn read_texts(
+    region: &[u8],
+    slots: [[f64; 2]; 3],
+    next: &mut usize,
+    previous_line: &mut Option<(usize, usize)>,
+) -> ([Vec<u8>; 3], [usize; 3]) {
+    let (secret_offset, secret) = span(region, slots[0][0], slots[0][1]);
+    assert_eq!(secret_offset, *next, "a secret is out of order");
+    *next += secret.len();
+    let (match_offset, matched) = span(region, slots[1][0], slots[1][1]);
+    assert_eq!(match_offset, *next, "a match is out of order");
+    *next += matched.len();
+    let (line_offset, line) = span(region, slots[2][0], slots[2][1]);
+    if line_offset == *next {
+        *next += line.len();
+    } else {
+        assert_eq!(
+            *previous_line,
+            Some((line_offset, line.len())),
+            "a line is neither new nor the previous line"
+        );
+    }
+    *previous_line = Some((line_offset, line.len()));
+    (
+        [secret, matched, line],
+        [secret_offset, match_offset, line_offset],
+    )
+}
+
+/// Four location slots: whole numbers, the start line not after the end.
+fn read_location(slots: &[f64]) -> [f64; 4] {
+    let location = [slots[0], slots[1], slots[2], slots[3]];
+    assert!(index(location[0]) <= index(location[1]));
+    for column in &location[2..] {
+        let _ = index(*column);
+    }
+    location
 }
 
 /// A fuzz byte as a slot value. Most kinds are the special and edge values
@@ -624,7 +720,11 @@ fn distinct_strings(findings: &[Finding]) -> Vec<&[u8]> {
     let mut strings: Vec<&[u8]> = Vec::new();
     for finding in findings {
         let own = [finding.rule_id(), finding.description()];
-        for string in own.into_iter().chain(finding.tags()) {
+        let required = finding
+            .required_findings()
+            .iter()
+            .map(RequiredFinding::rule_id);
+        for string in own.into_iter().chain(finding.tags()).chain(required) {
             if !strings.contains(&string.as_bytes()) {
                 strings.push(string.as_bytes());
             }
@@ -639,17 +739,32 @@ fn packed_size(findings: &[Finding]) -> u64 {
     let strings = distinct_strings(findings);
     let string_bytes: usize = strings.iter().map(|string| string.len()).sum();
     let tags: usize = findings.iter().map(|finding| finding.tags().len()).sum();
+    let required: usize = findings
+        .iter()
+        .map(|finding| finding.required_findings().len())
+        .sum();
     let mut finding_bytes = 0;
     let mut previous: Option<&[u8]> = None;
     for finding in findings {
-        finding_bytes += finding.secret().len() + finding.match_text().len();
-        let line = finding.line().as_bytes();
-        if !same_address(previous, line) {
-            finding_bytes += line.len();
+        let own = std::iter::once((finding.secret(), finding.match_text(), finding.line()));
+        let helpers = finding
+            .required_findings()
+            .iter()
+            .map(|required| (required.secret(), required.match_text(), required.line()));
+        for (secret, matched, line) in own.chain(helpers) {
+            finding_bytes += secret.len() + matched.len();
+            let line = line.as_bytes();
+            if !same_address(previous, line) {
+                finding_bytes += line.len();
+            }
+            previous = Some(line);
         }
-        previous = Some(line);
     }
-    let slots = HEADER_SLOTS + 2 * strings.len() + RECORD_SLOTS * findings.len() + tags;
+    let slots = HEADER_SLOTS
+        + 2 * strings.len()
+        + RECORD_SLOTS * findings.len()
+        + tags
+        + REQUIRED_SLOTS * required;
     u64::try_from(slots * SLOT_BYTES + string_bytes + finding_bytes).unwrap_or(u64::MAX)
 }
 
@@ -702,7 +817,9 @@ fn range_slots(range: FindingRange) -> [f64; 2] {
 fn check_pack(findings: &[Finding], status: &StatusView, max_bytes: u64) {
     let header_bytes = HEADER_SLOTS * SLOT_BYTES;
     let size = packed_size(findings);
-    let buffer = super::pack::pack(findings, status, max_bytes)
+    let required: Vec<&[RequiredFinding]> =
+        findings.iter().map(Finding::required_findings).collect();
+    let buffer = super::pack::pack(findings, &required, status, max_bytes)
         .unwrap_or_else(|error| panic!("pack failed: {}", error.message()));
     let capacity = buffer.capacity();
     let unpacked = unpack(&buffer);
@@ -735,7 +852,7 @@ fn check_pack(findings: &[Finding], status: &StatusView, max_bytes: u64) {
         assert!(unpacked.strings.iter().any(|read| read == string));
     }
     assert_eq!(unpacked.findings.len(), findings.len());
-    let mut previous: Option<(&[u8], &UnpackedFinding)> = None;
+    let mut previous: Option<(&[u8], usize)> = None;
     for (read, finding) in unpacked.findings.iter().zip(findings) {
         assert_eq!(read.rule_id, finding.rule_id().as_bytes());
         assert_eq!(read.description, finding.description().as_bytes());
@@ -745,14 +862,8 @@ fn check_pack(findings: &[Finding], status: &StatusView, max_bytes: u64) {
         assert_eq!(read.matched, finding.match_text().as_bytes());
         let line = finding.line().as_bytes();
         assert_eq!(read.line, line);
-        // A line at the previous finding's address is stored once.
-        match previous {
-            Some((bytes, before)) if same_address(Some(bytes), line) => {
-                assert_eq!(read.offsets[2], before.offsets[2]);
-            }
-            _ => assert_eq!(read.offsets[2], read.offsets[1] + read.matched.len()),
-        }
-        previous = Some((line, read));
+        // A line at the address of the line just before it is stored once.
+        check_line(&mut previous, line, read.offsets, read.matched.len());
         assert_eq!(read.location, location_slots(finding.location()));
         assert_eq!(read.secret_range, range_slots(finding.secret_range()));
         assert_eq!(read.match_range, range_slots(finding.match_range()));
@@ -760,7 +871,34 @@ fn check_pack(findings: &[Finding], status: &StatusView, max_bytes: u64) {
             read.entropy.to_bits(),
             f64::from(finding.entropy()).to_bits()
         );
+        assert_eq!(read.required.len(), finding.required_findings().len());
+        for (read, required) in read.required.iter().zip(finding.required_findings()) {
+            assert_eq!(read.rule_id, required.rule_id().as_bytes());
+            assert_eq!(read.secret, required.secret().as_bytes());
+            assert_eq!(read.matched, required.match_text().as_bytes());
+            let line = required.line().as_bytes();
+            assert_eq!(read.line, line);
+            check_line(&mut previous, line, read.offsets, read.matched.len());
+            assert_eq!(read.location, location_slots(required.location()));
+            assert_eq!(read.secret_range, range_slots(required.secret_range()));
+            assert_eq!(read.match_range, range_slots(required.match_range()));
+        }
     }
+}
+
+/// Checks that `line` is stored after its match, or points to the line just
+/// before it when that line has the same address.
+fn check_line<'a>(
+    previous: &mut Option<(&'a [u8], usize)>,
+    line: &'a [u8],
+    offsets: [usize; 3],
+    match_len: usize,
+) {
+    match *previous {
+        Some((bytes, at)) if same_address(Some(bytes), line) => assert_eq!(offsets[2], at),
+        _ => assert_eq!(offsets[2], offsets[1] + match_len),
+    }
+    *previous = Some((line, offsets[2]));
 }
 
 fn bytes(reader: &mut Reader<'_>, len: usize) -> Vec<u8> {
@@ -806,6 +944,25 @@ fn finding(reader: &mut Reader<'_>, strings: &[Vec<u8>], shared: &[Arc<Vec<u8>>;
     };
     let secret_range = range(reader);
     let match_range = range(reader);
+    let required: Vec<RequiredFinding> = (0..reader.byte() % 4)
+        .map(|_| {
+            let line = match reader.byte() % 3 {
+                0 => ByteText::from_shared(Arc::clone(&shared[0])),
+                1 => ByteText::from_shared(Arc::clone(&shared[1])),
+                _ => ByteText::from(sized(reader)),
+            };
+            RequiredFinding::builder()
+                .rule_id(pick(reader))
+                .secret(sized(reader))
+                .match_text(sized(reader))
+                .line(line)
+                .location(location)
+                .secret_range(range(reader))
+                .match_range(range(reader))
+                .build()
+                .unwrap_or_else(|_| panic!("the rule ID and location are set"))
+        })
+        .collect();
     let entropy = match reader.byte() % 4 {
         0 => f32::from_bits(u32::from_be_bytes([
             reader.byte(),
@@ -826,6 +983,7 @@ fn finding(reader: &mut Reader<'_>, strings: &[Vec<u8>], shared: &[Arc<Vec<u8>>;
         .secret_range(secret_range)
         .match_range(match_range)
         .entropy(entropy)
+        .required_findings(required)
         .build()
         .unwrap_or_else(|_| panic!("the rule ID and location are set"))
 }

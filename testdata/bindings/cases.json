@@ -736,6 +736,161 @@
           {"percent": 75, "text": ["v=S\u00e9...x\n"]}
         ]
       }
+    },
+    {
+      "name": "required-findings-of-a-composite-rule",
+      "engine": {"config": null, "rules": ["rustleaks.association.aws-session-token"]},
+      "scan": {
+        "input": [
+          "AWS_ACCESS_KEY_ID=AKIA", "Q7ZR4TUV2WXY3KLM\n",
+          "AWS_SECRET_ACCESS_KEY=\"", "h7Kq2Lm9Pz4Rt6Vx8Bn3", "Cj5Df1Gs0Wy+Ea/Uo2Ik\"\n",
+          "AWS_SESSION_TOKEN=\"", "FQoGZXIvYXdzEN3", "k8Lp2Qm7Rt4Vw9X\""
+        ],
+        "path": "deploy/aws.env"
+      },
+      "expect": {
+        "error": null,
+        "findings": [
+          {
+            "rule_id": "rustleaks.association.aws-session-token",
+            "secret": ["FQoGZXIvYXdzEN3", "k8Lp2Qm7Rt4Vw9X"],
+            "match": ["AWS_SESSION_TOKEN=\"", "FQoGZXIvYXdzEN3", "k8Lp2Qm7Rt4Vw9X\""],
+            "start_line": 3,
+            "end_line": 3,
+            "start_column": 2,
+            "end_column": 51,
+            "secret_range": [123, 153],
+            "required": [
+              {
+                "rule_id": "rustleaks.association.helper.aws-access-token",
+                "secret": ["AKIA", "Q7ZR4TUV2WXY3KLM"],
+                "match": ["AKIA", "Q7ZR4TUV2WXY3KLM"],
+                "start_line": 1,
+                "end_line": 1,
+                "start_column": 19,
+                "end_column": 38,
+                "secret_range": [18, 38]
+              },
+              {
+                "rule_id": "rustleaks.association.helper.aws-secret-access-key",
+                "secret": ["h7Kq2Lm9Pz4Rt6Vx8Bn3", "Cj5Df1Gs0Wy+Ea/Uo2Ik"],
+                "match": ["SECRET_ACCESS_KEY=\"", "h7Kq2Lm9Pz4Rt6Vx8Bn3", "Cj5Df1Gs0Wy+Ea/Uo2Ik\""],
+                "start_line": 2,
+                "end_line": 2,
+                "start_column": 6,
+                "end_column": 65,
+                "secret_range": [62, 102]
+              }
+            ]
+          }
+        ],
+        "redacted": [
+          {"percent": 100, "text": ["AWS_ACCESS_KEY_ID=REDACTED\nAWS_SECRET_ACCESS_KEY=\"REDACTED\"\nAWS_SESSION_TOKEN=\"REDACTED\""]},
+          {"percent": 0, "text": null}
+        ]
+      }
+    },
+    {
+      "name": "required-findings-on-one-line-redacted-at-100",
+      "engine": {"config": null, "rules": ["rustleaks.association.aws-session-token"], "redaction": 100},
+      "scan": {
+        "input": [
+          "AWS_ACCESS_KEY_ID=AKIA", "Q7ZR4TUV2WXY3KLM",
+          " AWS_SECRET_ACCESS_KEY=\"", "h7Kq2Lm9Pz4Rt6Vx8Bn3", "Cj5Df1Gs0Wy+Ea/Uo2Ik\"",
+          " AWS_SESSION_TOKEN=\"", "FQoGZXIvYXdzEN3", "k8Lp2Qm7Rt4Vw9X\""
+        ]
+      },
+      "expect": {
+        "error": null,
+        "findings": [
+          {
+            "rule_id": "rustleaks.association.aws-session-token",
+            "secret": ["REDACTED"],
+            "match": ["AWS_SESSION_TOKEN=\"", "REDACTED", "\""],
+            "line": ["AWS_ACCESS_KEY_ID=", "REDACTED", " AWS_SECRET_ACCESS_KEY=\"", "REDACTED", "\" AWS_SESSION_TOKEN=\"", "REDACTED", "\""],
+            "start_line": 1,
+            "end_line": 1,
+            "start_column": 105,
+            "end_column": 154,
+            "secret_range": [123, 153],
+            "required": [
+              {
+                "rule_id": "rustleaks.association.helper.aws-access-token",
+                "secret": ["REDACTED"],
+                "match": ["REDACTED"],
+                "line": ["AWS_ACCESS_KEY_ID=", "REDACTED", " AWS_SECRET_ACCESS_KEY=\"", "REDACTED", "\" AWS_SESSION_TOKEN=\"", "REDACTED", "\""],
+                "start_line": 1,
+                "end_line": 1,
+                "start_column": 19,
+                "end_column": 38,
+                "secret_range": [18, 38]
+              },
+              {
+                "rule_id": "rustleaks.association.helper.aws-secret-access-key",
+                "secret": ["REDACTED"],
+                "match": ["SECRET_ACCESS_KEY=\"", "REDACTED", "\""],
+                "line": ["AWS_ACCESS_KEY_ID=", "REDACTED", " AWS_SECRET_ACCESS_KEY=\"", "REDACTED", "\" AWS_SESSION_TOKEN=\"", "REDACTED", "\""],
+                "start_line": 1,
+                "end_line": 1,
+                "start_column": 44,
+                "end_column": 103,
+                "secret_range": [62, 102]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "required-findings-on-one-line-redacted-at-50",
+      "engine": {"config": null, "rules": ["rustleaks.association.aws-session-token"], "redaction": 50},
+      "scan": {
+        "input": [
+          "AWS_ACCESS_KEY_ID=AKIA", "Q7ZR4TUV2WXY3KLM",
+          " AWS_SECRET_ACCESS_KEY=\"", "h7Kq2Lm9Pz4Rt6Vx8Bn3", "Cj5Df1Gs0Wy+Ea/Uo2Ik\"",
+          " AWS_SESSION_TOKEN=\"", "FQoGZXIvYXdzEN3", "k8Lp2Qm7Rt4Vw9X\""
+        ]
+      },
+      "expect": {
+        "error": null,
+        "findings": [
+          {
+            "rule_id": "rustleaks.association.aws-session-token",
+            "secret": ["FQoGZXIvYXdzEN3", "..."],
+            "match": ["AWS_SESSION_TOKEN=\"", "FQoGZXIvYXdzEN3", "...", "\""],
+            "line": ["AWS_ACCESS_KEY_ID=", "AKIA", "Q7ZR4T...", " AWS_SECRET_ACCESS_KEY=\"", "h7Kq2Lm9Pz4Rt6Vx8Bn3", "...", "\" AWS_SESSION_TOKEN=\"", "FQoGZXIvYXdzEN3", "...", "\""],
+            "start_line": 1,
+            "end_line": 1,
+            "start_column": 105,
+            "end_column": 154,
+            "secret_range": [123, 153],
+            "required": [
+              {
+                "rule_id": "rustleaks.association.helper.aws-access-token",
+                "secret": ["AKIA", "Q7ZR4T..."],
+                "match": ["AKIA", "Q7ZR4T..."],
+                "line": ["AWS_ACCESS_KEY_ID=", "AKIA", "Q7ZR4T...", " AWS_SECRET_ACCESS_KEY=\"", "h7Kq2Lm9Pz4Rt6Vx8Bn3", "...", "\" AWS_SESSION_TOKEN=\"", "FQoGZXIvYXdzEN3", "...", "\""],
+                "start_line": 1,
+                "end_line": 1,
+                "start_column": 19,
+                "end_column": 38,
+                "secret_range": [18, 38]
+              },
+              {
+                "rule_id": "rustleaks.association.helper.aws-secret-access-key",
+                "secret": ["h7Kq2Lm9Pz4Rt6Vx8Bn3", "..."],
+                "match": ["SECRET_ACCESS_KEY=\"", "h7Kq2Lm9Pz4Rt6Vx8Bn3", "...", "\""],
+                "line": ["AWS_ACCESS_KEY_ID=", "AKIA", "Q7ZR4T...", " AWS_SECRET_ACCESS_KEY=\"", "h7Kq2Lm9Pz4Rt6Vx8Bn3", "...", "\" AWS_SESSION_TOKEN=\"", "FQoGZXIvYXdzEN3", "...", "\""],
+                "start_line": 1,
+                "end_line": 1,
+                "start_column": 44,
+                "end_column": 103,
+                "secret_range": [62, 102]
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

@@ -147,7 +147,7 @@ rule selections and counts; the case IDs are synthetic names. JSON parse
 errors do not repeat the input. This does not make user-supplied metadata
 safe to publish.
 
-Reports record the SHA-256 of `gitleaks.toml` (`DEFAULT_CONFIG_SHA256`), the
+Reports record the SHA-256 of `gitleaks.toml` (`GITLEAKS_RULES_SHA256`), the
 fingerprint of each built-in rule file, the rule profile (`default-rules`) and
 the corpus fingerprint.
 These fingerprints use FNV-1a, which detects accidental changes but does not

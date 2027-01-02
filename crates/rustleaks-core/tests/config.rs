@@ -18,6 +18,22 @@
     reason = "SHA-256 constants are written as in the standard"
 )]
 
+/// Builds a configuration struct, which is `#[non_exhaustive]`, from its
+/// default and the named fields.
+macro_rules! with_fields {
+    ($type:ident { $($field:ident $(: $value:expr)?),* $(,)? }) => {{
+        let mut built = $type::default();
+        $(with_fields!(@set built $field $(, $value)?);)*
+        built
+    }};
+    (@set $target:ident $field:ident) => {
+        $target.$field = $field;
+    };
+    (@set $target:ident $field:ident, $value:expr) => {
+        $target.$field = $value;
+    };
+}
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,9 +43,9 @@ use rustleaks_core::Engine;
 use rustleaks_core::config::{
     AllowlistSpec, BUILTIN_RULES_SHA256, CONNECTION_RULES_V1, CompiledAllowlist, CompiledConfig,
     Condition, ConfigError, ConfigExtension, ConfigLoader, ConfigOrigin, ConfigWarningKind,
-    DEFAULT_CONFIG, DEFAULT_CONFIG_BYTES, DEFAULT_CONFIG_SHA256, EXTRA_RULES_V1,
-    FileSystemResolver, PROVIDER_RULES_V1, RawConfig, RawGlobalAllowlist, RegexTarget,
-    RequiredRuleSpec, ResolverError, RuleSpec, VirtualResolver,
+    EXTRA_RULES_V1, FileSystemResolver, GITLEAKS_RULES, GITLEAKS_RULES_SHA256, PROVIDER_RULES_V1,
+    RawConfig, RawGlobalAllowlist, RegexTarget, RequiredRuleSpec, ResolverError, RuleSpec,
+    VirtualResolver,
 };
 use rustleaks_core::model::{Fragment, ScanOptions};
 
@@ -365,15 +381,13 @@ fn config_raw_is_constructible_permissive_and_serializable() {
     let reparsed = loader.parse_toml(&serialized, None).unwrap();
     assert_eq!(raw, reparsed);
 
-    let constructed = RawConfig {
+    let constructed = with_fields!(RawConfig {
         title: "constructed".into(),
-        rules: vec![RuleSpec {
+        rules: vec![with_fields!(RuleSpec {
             id: "r".into(),
             path: ".rs".into(),
-            ..RuleSpec::default()
-        }],
-        ..RawConfig::default()
-    };
+        })],
+    });
     assert_eq!(loader.compile(constructed).unwrap().rules().len(), 1);
 }
 
@@ -402,34 +416,29 @@ fn config_compile_validates_and_normalizes_rules() {
     );
 
     let normalized = ConfigLoader::new()
-        .compile(RawConfig {
-            rules: vec![RuleSpec {
+        .compile(with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "r".into(),
                 regex: "x".into(),
-                allowlists: vec![AllowlistSpec {
+                allowlists: vec![with_fields!(AllowlistSpec {
                     commits: vec![" CommitA ".into(), "commita".into()],
                     stop_words: vec!["StopWord".into(), "stopword".into()],
-                    ..AllowlistSpec::default()
-                }],
-                ..RuleSpec::default()
-            }],
-            ..RawConfig::default()
-        })
+                })],
+            })],
+        }))
         .unwrap();
     let allowlist = &normalized.rule("r").unwrap().allowlists()[0];
     assert_eq!(allowlist.commits().collect::<Vec<_>>(), ["commita"]);
     assert_eq!(allowlist.stop_words().collect::<Vec<_>>(), ["stopword"]);
 
     let empty = ConfigLoader::new()
-        .compile(RawConfig {
-            rules: vec![RuleSpec {
+        .compile(with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "empty-allowlist".into(),
                 regex: "x".into(),
                 allowlists: vec![AllowlistSpec::default()],
-                ..RuleSpec::default()
-            }],
-            ..RawConfig::default()
-        })
+            })],
+        }))
         .unwrap_err();
     assert_eq!(
         empty.to_string(),
@@ -478,15 +487,13 @@ fn non_finite_entropy_fails_to_load_at_every_level() {
     // A configuration built in code.
     for entropy in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let error = loader
-            .compile(RawConfig {
-                rules: vec![RuleSpec {
+            .compile(with_fields!(RawConfig {
+                rules: vec![with_fields!(RuleSpec {
                     id: "probe".into(),
                     regex: "x".into(),
                     entropy,
-                    ..RuleSpec::default()
-                }],
-                ..RawConfig::default()
-            })
+                })],
+            }))
             .unwrap_err();
         assert_rejected(error, &format!("{entropy}"));
     }
@@ -523,7 +530,7 @@ fn non_finite_entropy_fails_to_load_at_every_level() {
     // off, so a secret with one repeated byte (entropy zero) is reported.
     let findings = |entropy: &str, input: &str| {
         let config = loader.load_toml(&rule(entropy)).unwrap();
-        let engine = Engine::builder(config).build().unwrap();
+        let engine = Engine::new(config).unwrap();
         let outcome =
             engine.scan_fragment(&Fragment::new(input.as_bytes()), &ScanOptions::default());
         assert!(outcome.is_complete());
@@ -548,34 +555,30 @@ fn non_finite_entropy_fails_to_load_at_every_level() {
 #[test]
 fn config_compile_handles_required_and_targeted_allowlists() {
     let config = ConfigLoader::new()
-        .compile(RawConfig {
+        .compile(with_fields!(RawConfig {
             rules: vec![
-                RuleSpec {
+                with_fields!(RuleSpec {
                     id: "base".into(),
                     regex: "base".into(),
-                    ..RuleSpec::default()
-                },
-                RuleSpec {
+                }),
+                with_fields!(RuleSpec {
                     id: "dependent".into(),
                     regex: "dependent".into(),
-                    required: vec![RequiredRuleSpec {
+                    required: vec![with_fields!(RequiredRuleSpec {
                         id: "base".into(),
                         within_lines: Some(2),
                         within_columns: None,
-                    }],
-                    ..RuleSpec::default()
-                },
+                    })],
+                }),
             ],
-            allowlists: vec![RawGlobalAllowlist {
+            allowlists: vec![with_fields!(RawGlobalAllowlist {
                 target_rules: vec!["dependent".into()],
-                allowlist: AllowlistSpec {
+                allowlist: with_fields!(AllowlistSpec {
                     regexes: vec!["fake".into()],
                     regex_target: RegexTarget::Match,
-                    ..AllowlistSpec::default()
-                },
-            }],
-            ..RawConfig::default()
-        })
+                }),
+            })],
+        }))
         .unwrap();
     assert_eq!(config.rule("dependent").unwrap().allowlists().len(), 1);
     assert_eq!(
@@ -584,18 +587,15 @@ fn config_compile_handles_required_and_targeted_allowlists() {
     );
 
     let error = ConfigLoader::new()
-        .compile(RawConfig {
-            rules: vec![RuleSpec {
+        .compile(with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "dependent".into(),
                 regex: "x".into(),
-                required: vec![RequiredRuleSpec {
+                required: vec![with_fields!(RequiredRuleSpec {
                     id: "missing".into(),
-                    ..RequiredRuleSpec::default()
-                }],
-                ..RuleSpec::default()
-            }],
-            ..RawConfig::default()
-        })
+                })],
+            })],
+        }))
         .unwrap_err();
     assert!(
         error
@@ -611,61 +611,55 @@ fn config_compile_handles_required_and_targeted_allowlists() {
 /// and the scan decides for each finding.
 #[test]
 fn source_path_pruning_follows_the_condition_of_global_allowlists() {
-    let global = |allowlist: AllowlistSpec| RawGlobalAllowlist {
-        target_rules: Vec::new(),
-        allowlist,
+    let global = |allowlist: AllowlistSpec| {
+        with_fields!(RawGlobalAllowlist {
+            target_rules: Vec::new(),
+            allowlist,
+        })
     };
     let config = ConfigLoader::new()
-        .compile(RawConfig {
-            rules: vec![RuleSpec {
+        .compile(with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "rule".into(),
                 regex: "secret".into(),
-                ..RuleSpec::default()
-            }],
+            })],
             allowlists: vec![
                 // OR: a path match is enough, also beside other criteria.
-                global(AllowlistSpec {
+                global(with_fields!(AllowlistSpec {
                     paths: vec![r"(^|/)generated/".into(), r"\\vendor\\".into()],
                     stop_words: vec!["generated".into()],
-                    ..AllowlistSpec::default()
-                }),
+                })),
                 // AND with `paths` alone.
-                global(AllowlistSpec {
+                global(with_fields!(AllowlistSpec {
                     condition: Condition::And,
                     paths: vec![r"(^|/)build/".into()],
-                    ..AllowlistSpec::default()
-                }),
+                })),
                 // AND beside a stopword, a regex and a commit: the path
                 // does not decide.
-                global(AllowlistSpec {
+                global(with_fields!(AllowlistSpec {
                     condition: Condition::And,
                     paths: vec![r"(^|/)fixtures/".into()],
                     stop_words: vec!["example".into()],
-                    ..AllowlistSpec::default()
-                }),
-                global(AllowlistSpec {
+                })),
+                global(with_fields!(AllowlistSpec {
                     condition: Condition::And,
                     paths: vec![r"(^|/)samples/".into()],
                     regexes: vec!["EXAMPLE".into()],
-                    ..AllowlistSpec::default()
-                }),
-                global(AllowlistSpec {
+                })),
+                global(with_fields!(AllowlistSpec {
                     condition: Condition::And,
                     paths: vec![r"(^|/)history/".into()],
                     commits: vec!["abc123".into()],
-                    ..AllowlistSpec::default()
-                }),
+                })),
                 // An allowlist with `targetRules` never skips a file.
-                RawGlobalAllowlist {
+                with_fields!(RawGlobalAllowlist {
                     target_rules: vec!["rule".into()],
-                    allowlist: AllowlistSpec {
+                    allowlist: with_fields!(AllowlistSpec {
                         paths: vec![r"(^|/)targeted/".into()],
-                        ..AllowlistSpec::default()
-                    },
-                },
+                    }),
+                }),
             ],
-            ..RawConfig::default()
-        })
+        }))
         .unwrap();
 
     assert!(config.source_path_allowed(b"src/generated/file.txt", None));
@@ -736,29 +730,19 @@ fn config_allowlist_fixtures_match_error_categories() {
 }
 
 fn pattern_allowlist_config(local: bool, paths: Vec<String>, regexes: Vec<String>) -> RawConfig {
-    let allowlist = AllowlistSpec {
-        paths,
-        regexes,
-        ..AllowlistSpec::default()
-    };
+    let allowlist = with_fields!(AllowlistSpec { paths, regexes });
     if local {
-        RawConfig {
-            rules: vec![RuleSpec {
+        with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "r".into(),
                 regex: "token".into(),
                 allowlists: vec![allowlist],
-                ..RuleSpec::default()
-            }],
-            ..RawConfig::default()
-        }
+            })],
+        })
     } else {
-        RawConfig {
-            allowlists: vec![RawGlobalAllowlist {
-                allowlist,
-                ..RawGlobalAllowlist::default()
-            }],
-            ..RawConfig::default()
-        }
+        with_fields!(RawConfig {
+            allowlists: vec![with_fields!(RawGlobalAllowlist { allowlist })],
+        })
     }
 }
 
@@ -998,14 +982,12 @@ fn config_extend_matches_merge_matrix_and_is_reentrant() {
 
 #[test]
 fn config_extend_rejects_conflicts_and_missing_paths_but_retains_urls() {
-    let conflict = RawConfig {
-        extend: ConfigExtension {
+    let conflict = with_fields!(RawConfig {
+        extend: with_fields!(ConfigExtension {
             path: "base.toml".into(),
             use_default: true,
-            ..ConfigExtension::default()
-        },
-        ..RawConfig::default()
-    };
+        }),
+    });
     assert_eq!(
         ConfigLoader::new()
             .compile(conflict)
@@ -1013,13 +995,11 @@ fn config_extend_rejects_conflicts_and_missing_paths_but_retains_urls() {
             .to_string(),
         "unable to load config due to extend.path and extend.useDefault being set"
     );
-    let url = RawConfig {
-        extend: ConfigExtension {
+    let url = with_fields!(RawConfig {
+        extend: with_fields!(ConfigExtension {
             url: "https://example.invalid/config.toml".into(),
-            ..ConfigExtension::default()
-        },
-        ..RawConfig::default()
-    };
+        }),
+    });
     let url = ConfigLoader::new().compile(url).unwrap();
     assert_eq!(url.extension().url, "https://example.invalid/config.toml");
     assert!(
@@ -1192,7 +1172,7 @@ fn the_corpus_default_is_the_unchanged_gitleaks_file() {
 fn builtin_rules_digest_covers_every_rule_file() {
     let mut input = Vec::new();
     for text in [
-        DEFAULT_CONFIG,
+        GITLEAKS_RULES,
         EXTRA_RULES_V1,
         PROVIDER_RULES_V1,
         CONNECTION_RULES_V1,
@@ -1202,7 +1182,7 @@ fn builtin_rules_digest_covers_every_rule_file() {
         input.push(0);
     }
     assert_eq!(sha256_hex(&input), BUILTIN_RULES_SHA256);
-    assert_ne!(BUILTIN_RULES_SHA256, DEFAULT_CONFIG_SHA256);
+    assert_ne!(BUILTIN_RULES_SHA256, GITLEAKS_RULES_SHA256);
     assert_eq!(BUILTIN_RULES_SHA256.len(), 64);
     assert!(
         BUILTIN_RULES_SHA256
@@ -1213,10 +1193,9 @@ fn builtin_rules_digest_covers_every_rule_file() {
 
 #[test]
 fn default_config_is_exact_and_effective() {
-    assert_eq!(DEFAULT_CONFIG.as_bytes(), DEFAULT_CONFIG_BYTES);
-    assert_eq!(sha256_hex(DEFAULT_CONFIG_BYTES), DEFAULT_CONFIG_SHA256);
+    assert_eq!(sha256_hex(GITLEAKS_RULES.as_bytes()), GITLEAKS_RULES_SHA256);
     let default = ConfigLoader::new()
-        .with_default_config(DEFAULT_CONFIG)
+        .with_default_config(GITLEAKS_RULES)
         .load_default()
         .unwrap();
     assert_eq!(default.rules().len(), 222);
@@ -1241,7 +1220,7 @@ fn the_builtin_default_checks_min_version_against_the_current_version() {
             newer,
             "{current}"
         );
-        let alone = loader.clone().with_default_config(DEFAULT_CONFIG);
+        let alone = loader.clone().with_default_config(GITLEAKS_RULES);
         assert_eq!(
             alone.load_default().unwrap().requires_newer_version(),
             newer,
@@ -1399,30 +1378,26 @@ fn compiled_configuration_is_send_and_sync() {
 #[test]
 fn selected_rules_preserve_requested_order_and_rebuild_effective_indexes() {
     let config = ConfigLoader::new()
-        .compile(RawConfig {
+        .compile(with_fields!(RawConfig {
             rules: vec![
-                RuleSpec {
+                with_fields!(RuleSpec {
                     id: "alpha".into(),
                     regex: "alpha".into(),
                     keywords: vec!["alpha-keyword".into()],
-                    ..RuleSpec::default()
-                },
-                RuleSpec {
+                }),
+                with_fields!(RuleSpec {
                     id: "beta".into(),
                     regex: "beta".into(),
                     keywords: vec!["beta-keyword".into()],
-                    ..RuleSpec::default()
-                },
+                }),
             ],
-            allowlists: vec![RawGlobalAllowlist {
+            allowlists: vec![with_fields!(RawGlobalAllowlist {
                 target_rules: vec!["beta".into()],
-                allowlist: AllowlistSpec {
+                allowlist: with_fields!(AllowlistSpec {
                     regexes: vec!["allowed".into()],
-                    ..AllowlistSpec::default()
-                },
-            }],
-            ..RawConfig::default()
-        })
+                }),
+            })],
+        }))
         .unwrap();
 
     let selected = config.select_rules(["beta", "beta"]).unwrap();
@@ -1461,15 +1436,13 @@ fn selected_rules_preserve_requested_order_and_rebuild_effective_indexes() {
 
 #[test]
 fn min_version_is_structured_and_advisory() {
-    let raw = RawConfig {
+    let raw = with_fields!(RawConfig {
         min_version: "v99.0.0".into(),
-        rules: vec![RuleSpec {
+        rules: vec![with_fields!(RuleSpec {
             id: "r".into(),
             regex: "r".into(),
-            ..RuleSpec::default()
-        }],
-        ..RawConfig::default()
-    };
+        })],
+    });
     let loader = ConfigLoader::new().with_current_version("v8.25.0").unwrap();
     assert!(loader.compile(raw).unwrap().requires_newer_version());
     for (current, required, newer) in [
@@ -1478,10 +1451,9 @@ fn min_version_is_structured_and_advisory() {
         ("8.25.0+build.7", "v8.25.0+other", false),
         ("8.25.0", "v8.25.1+meta", true),
     ] {
-        let raw = RawConfig {
+        let raw = with_fields!(RawConfig {
             min_version: required.into(),
-            ..RawConfig::default()
-        };
+        });
         let loader = ConfigLoader::new().with_current_version(current).unwrap();
         assert_eq!(
             loader.compile(raw).unwrap().requires_newer_version(),
@@ -1489,10 +1461,9 @@ fn min_version_is_structured_and_advisory() {
             "{current} {required}"
         );
     }
-    let invalid = RawConfig {
+    let invalid = with_fields!(RawConfig {
         min_version: "not semver".into(),
-        ..RawConfig::default()
-    };
+    });
     assert_eq!(
         ConfigLoader::new()
             .compile(invalid.clone())
@@ -1512,15 +1483,13 @@ fn min_version_is_structured_and_advisory() {
 #[test]
 fn rule_selection_rejects_a_caller_sized_projection_before_clone_growth() {
     let config = ConfigLoader::new()
-        .compile(RawConfig {
-            rules: vec![RuleSpec {
+        .compile(with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "large".into(),
                 description: "x".repeat(CompiledConfig::MAX_SELECTED_BYTES + 1),
                 regex: "large".into(),
-                ..RuleSpec::default()
-            }],
-            ..RawConfig::default()
-        })
+            })],
+        }))
         .unwrap();
     let error = config.select_rules(["large"]).unwrap_err();
     assert!(error.to_string().contains("byte safety limit"));
@@ -2065,15 +2034,13 @@ fn rules_with_only_empty_keywords_are_rejected() {
     );
     // A constructed configuration.
     let error = ConfigLoader::new()
-        .compile(RawConfig {
-            rules: vec![RuleSpec {
+        .compile(with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "r".into(),
                 regex: "x".into(),
                 keywords: vec![String::new()],
-                ..RuleSpec::default()
-            }],
-            ..RawConfig::default()
-        })
+            })],
+        }))
         .unwrap_err();
     assert!(
         matches!(error, ConfigError::EmptyKeyword { .. }),
@@ -2184,21 +2151,18 @@ fn allowlist_patterns_that_match_everything_are_rejected() {
     }
 
     let error = ConfigLoader::new()
-        .compile(RawConfig {
-            rules: vec![RuleSpec {
+        .compile(with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "r".into(),
                 regex: "x".into(),
-                ..RuleSpec::default()
-            }],
-            allowlists: vec![RawGlobalAllowlist {
+            })],
+            allowlists: vec![with_fields!(RawGlobalAllowlist {
                 target_rules: Vec::new(),
-                allowlist: AllowlistSpec {
+                allowlist: with_fields!(AllowlistSpec {
                     paths: vec![String::new()],
-                    ..AllowlistSpec::default()
-                },
-            }],
-            ..RawConfig::default()
-        })
+                }),
+            })],
+        }))
         .unwrap_err();
     assert_eq!(
         error.to_string(),
@@ -2250,7 +2214,7 @@ fn allowlist_patterns_that_can_fail_still_load() {
         .load_toml("[extend]\nuseDefault = true\n")
         .unwrap();
     ConfigLoader::new()
-        .with_default_config(DEFAULT_CONFIG)
+        .with_default_config(GITLEAKS_RULES)
         .load_default()
         .unwrap();
 }
@@ -2352,15 +2316,13 @@ fn skip_report_rules_that_no_rule_requires_are_rejected() {
     assert_eq!(error.to_string(), skip_message("h"));
 
     let error = ConfigLoader::new()
-        .compile(RawConfig {
-            rules: vec![RuleSpec {
+        .compile(with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "h".into(),
                 regex: "y".into(),
                 skip_report: true,
-                ..RuleSpec::default()
-            }],
-            ..RawConfig::default()
-        })
+            })],
+        }))
         .unwrap_err();
     assert_eq!(error.to_string(), skip_message("h"));
 }
@@ -2495,11 +2457,11 @@ skipReport = "1"
     assert!(!primary.skip_report());
     assert_eq!(
         primary.required_rules(),
-        [RequiredRuleSpec {
+        [with_fields!(RequiredRuleSpec {
             id: "123".into(),
             within_lines: Some(1),
             within_columns: Some(2),
-        }]
+        })]
     );
     let helper = config.rule("123").unwrap();
     assert_eq!(helper.regex(), Some("123"));
@@ -2539,21 +2501,18 @@ fn duplicate_rule_ids_in_one_config_are_rejected() {
     );
     assert_eq!(error.to_string(), duplicate_message("b", 2));
     let error = ConfigLoader::new()
-        .compile(RawConfig {
+        .compile(with_fields!(RawConfig {
             rules: vec![
-                RuleSpec {
+                with_fields!(RuleSpec {
                     id: "same".into(),
                     regex: "first".into(),
-                    ..RuleSpec::default()
-                },
-                RuleSpec {
+                }),
+                with_fields!(RuleSpec {
                     id: "same".into(),
                     regex: "second".into(),
-                    ..RuleSpec::default()
-                },
+                }),
             ],
-            ..RawConfig::default()
-        })
+        }))
         .unwrap_err();
     assert_eq!(error.to_string(), duplicate_message("same", 2));
 }
@@ -2636,15 +2595,13 @@ fn unreachable_entropy_thresholds_are_rejected() {
     );
     // A constructed configuration.
     let error = ConfigLoader::new()
-        .compile(RawConfig {
-            rules: vec![RuleSpec {
+        .compile(with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "r".into(),
                 regex: "x".into(),
                 entropy: 7.5,
-                ..RuleSpec::default()
-            }],
-            ..RawConfig::default()
-        })
+            })],
+        }))
         .unwrap_err();
     assert_eq!(error.to_string(), entropy_message("r", "7.5"));
 }
@@ -2959,7 +2916,7 @@ fn allowlists_that_are_not_in_effect_or_hide_nothing_load() {
 
 /// The IDs of the rules that report `content` in a file at `path`.
 fn reported_rules(config: CompiledConfig, path: &str, content: &str) -> Vec<String> {
-    let engine = Engine::builder(config).build().unwrap();
+    let engine = Engine::new(config).unwrap();
     let fragment = Fragment::builder(content).file_path(path).build();
     let outcome = engine.scan_fragment(&fragment, &ScanOptions::default());
     assert!(outcome.is_complete());

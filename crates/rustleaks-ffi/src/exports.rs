@@ -28,7 +28,7 @@ use rustleaks_core::config::BUILTIN_RULES_SHA256;
 
 use crate::abi::{
     ABI_VERSION, Bytes, ERROR_ABI_MISMATCH, ERROR_CLOSED, ERROR_INVALID_ARGUMENT, ERROR_PANIC,
-    FindingView, RuleView, SCAN_SET_ALL, STATUS_OK, ScanArgs, StatusView,
+    FindingView, RequiredView, RuleView, SCAN_SET_ALL, STATUS_OK, ScanArgs, StatusView,
 };
 use crate::cancel::CancelHandle;
 use crate::handles::{EngineHandle, FfiError, Options, ResultHandle, ScanRequest, check_path_len};
@@ -825,6 +825,32 @@ pub unsafe extern "C" fn rustleaks_result_finding(
         unsafe {
             let result = borrow(result)?;
             let view = result.finding(index).ok_or(ERROR_INVALID_ARGUMENT)?;
+            write_out(out, view)
+        }
+    })
+}
+
+/// Writes the view of required finding `index` of finding `finding`. An
+/// index at or past the finding's `required_count` is invalid.
+///
+/// # Safety
+///
+/// `result` must be null or a live result handle. `out` must be null or
+/// valid for one write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rustleaks_result_required(
+    result: *const ResultHandle,
+    finding: usize,
+    index: usize,
+    out: *mut RequiredView,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: forwarded from the caller.
+        unsafe {
+            let result = borrow(result)?;
+            let view = result
+                .required(finding, index)
+                .ok_or(ERROR_INVALID_ARGUMENT)?;
             write_out(out, view)
         }
     })

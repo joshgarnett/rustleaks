@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use rustleaks_core::config::DEFAULT_CONFIG_BYTES;
+use rustleaks_core::config::GITLEAKS_RULES;
 use rustleaks_core::model::Fragment;
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
 use serde_json::json;
@@ -101,23 +101,23 @@ pub(super) fn run(id: &str, iterations: usize) -> Fallible<Vec<Phase>> {
         "config-parse-and-compile",
         1,
         compile_ns,
-        DEFAULT_CONFIG_BYTES.len() as u64,
+        GITLEAKS_RULES.len() as u64,
         "config-bytes",
-        DEFAULT_CONFIG_BYTES,
-        DEFAULT_CONFIG_BYTES,
+        GITLEAKS_RULES.as_bytes(),
+        GITLEAKS_RULES.as_bytes(),
     );
     compile.outcome_fnv1a64.clone_from(&rule_ids);
     compile.counts["rules"] = json!(crate::gitleaks_rules().rules);
     let start = Instant::now();
-    let detector = Engine::builder(config).build()?;
+    let detector = Engine::new(config)?;
     let mut construction = phase(
         "engine-construction",
         1,
         elapsed(start)?,
         crate::gitleaks_rules().rules as u64,
         "compiled-rules",
-        DEFAULT_CONFIG_BYTES,
-        DEFAULT_CONFIG_BYTES,
+        GITLEAKS_RULES.as_bytes(),
+        GITLEAKS_RULES.as_bytes(),
     );
     construction.outcome_fnv1a64 = rule_ids;
     let expected = &case.probe.expected;
@@ -151,7 +151,7 @@ pub(super) fn run(id: &str, iterations: usize) -> Fallible<Vec<Phase>> {
                     case.input_bytes as u64,
                     "input-bytes",
                     &[],
-                    DEFAULT_CONFIG_BYTES,
+                    GITLEAKS_RULES.as_bytes(),
                 );
                 result.input_fnv1a64.clone_from(&input_hash);
                 result.findings = (expected.findings.len() * case.fragments.len()) as u64;

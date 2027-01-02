@@ -185,7 +185,7 @@ fn scan_phase_with_control(
 ) -> Result<Phase> {
     let input = fragment.content().as_bytes();
     let control_bytes = control.map_or(0, |(fragment, _)| fragment.content().as_bytes().len());
-    let options = ScanOptions::builder().max_decode_depth(0).build();
+    let options = ScanOptions::builder().decode_depth(0).build();
     let mut result = phase(
         name,
         iterations,
@@ -227,7 +227,7 @@ fn scan_phase_with_control(
 }
 
 fn engine(config: &str) -> Result<Engine> {
-    Ok(Engine::builder(ConfigLoader::new().load_toml(config)?).build()?)
+    Ok(Engine::new(ConfigLoader::new().load_toml(config)?)?)
 }
 
 fn fragment(input: Vec<u8>, path: Option<&str>) -> Fragment {
@@ -281,7 +281,7 @@ fn allowlist_build(iterations: usize) -> Result<Vec<Phase>> {
             drop(built.take());
             let start = Instant::now();
             let compiled = black_box(ConfigLoader::new().load_toml(&config)?);
-            let engine = black_box(Engine::builder(compiled).build()?);
+            let engine = black_box(Engine::new(compiled)?);
             result.elapsed_ns += elapsed(start)?;
             built = Some(engine);
         }

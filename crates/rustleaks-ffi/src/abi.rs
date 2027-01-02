@@ -4,7 +4,7 @@
 /// The ABI number. A wrapper passes it to `rustleaks_options_new`, which
 /// fails unless it is equal. Change it whenever a function, a type layout or
 /// the meaning of a value changes.
-pub const ABI_VERSION: u32 = 4;
+pub const ABI_VERSION: u32 = 5;
 
 /// Status of a call that succeeded.
 pub const STATUS_OK: i32 = 0;
@@ -271,6 +271,44 @@ pub struct FindingView {
     pub match_end: u64,
     /// Shannon entropy of the secret.
     pub entropy: f64,
+    /// Number of required findings, which `rustleaks_result_required`
+    /// returns.
+    pub required_count: usize,
+    /// 1 when `secret_start` and `secret_end` are exact input offsets.
+    pub secret_range_exact: u8,
+    /// 1 when `match_start` and `match_end` are exact input offsets.
+    pub match_range_exact: u8,
+}
+
+/// One required finding of a finding: a match of a rule that the
+/// finding's rule needs through `[[rules.required]]`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct RequiredView {
+    /// Rule ID of the required rule.
+    pub rule_id: Bytes,
+    /// The secret.
+    pub secret: Bytes,
+    /// The text that the rule matched.
+    pub match_text: Bytes,
+    /// The source line that holds the match.
+    pub line: Bytes,
+    /// First line of the match.
+    pub start_line: u64,
+    /// Last line of the match.
+    pub end_line: u64,
+    /// Column of the first byte of the match.
+    pub start_column: u64,
+    /// Column of the last byte of the match.
+    pub end_column: u64,
+    /// Start of the secret in the input, when `secret_range_exact` is 1.
+    pub secret_start: u64,
+    /// End of the secret in the input, when `secret_range_exact` is 1.
+    pub secret_end: u64,
+    /// Start of the match in the input, when `match_range_exact` is 1.
+    pub match_start: u64,
+    /// End of the match in the input, when `match_range_exact` is 1.
+    pub match_end: u64,
     /// 1 when `secret_start` and `secret_end` are exact input offsets.
     pub secret_range_exact: u8,
     /// 1 when `match_start` and `match_end` are exact input offsets.

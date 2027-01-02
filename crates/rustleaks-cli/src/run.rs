@@ -260,9 +260,7 @@ fn set_up<R: Read + Send + 'static>(
             status.reason = CompletionReason::ReportFailure;
             fatal_exit(stderr, error)
         })?;
-    let engine = Engine::builder(config.selected)
-        .build()
-        .map_err(|error| error_exit(stderr, error))?;
+    let engine = Engine::new(config.selected).map_err(|error| error_exit(stderr, error))?;
     let keep_lines = report
         .as_ref()
         .is_some_and(|report| report.format == ReportFormat::Template);
@@ -443,9 +441,7 @@ fn write_outputs(
     status: &mut CompletionStatus,
 ) -> i32 {
     let findings = &result.findings;
-    if invocation.options.verbose
-        && output::verbose(stdout, findings, invocation.options.redact).is_err()
-    {
+    if invocation.options.verbose && output::verbose(stdout, findings).is_err() {
         status.reason = CompletionReason::ReportFailure;
         return 1;
     }
@@ -555,11 +551,11 @@ fn build_scan_options(
     keep_lines: bool,
 ) -> ScanOptions {
     ScanOptions::builder()
-        .max_decode_depth(limits.decode_depth)
+        .decode_depth(limits.decode_depth)
         .base64_mode(invocation.options.base64_mode)
         .max_target_bytes(limits.engine_max)
         .redaction_percent(invocation.options.redact)
-        .honor_allow_markers(!invocation.options.ignore_allow_markers)
+        .allow_comments(!invocation.options.ignore_allow_markers)
         .keep_lines(keep_lines)
         .build()
 }

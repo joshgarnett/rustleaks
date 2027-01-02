@@ -1024,7 +1024,7 @@ fn engine() -> Engine {
             "#,
         )
         .expect("compile runner config");
-    Engine::builder(config).build().expect("build engine")
+    Engine::new(config).expect("build engine")
 }
 
 fn runner_files(worker_count: usize) -> Vec<Vec<u8>> {
@@ -1088,7 +1088,7 @@ fn runner_worker_counts_preserve_complete_duplicate_aware_multiset() {
 
 #[test]
 fn runner_applies_one_session_policy_to_worker_batches() {
-    let parsed = IgnoreSet::parse_go_compatible(b"file:example-token:1\n");
+    let parsed = IgnoreSet::parse(b"file:example-token:1\n");
     assert!(parsed.issues.is_empty());
     let policy = SessionPolicy::builder().ignores(parsed.ignores).build();
     let mut source = FragmentSource {
@@ -1215,12 +1215,11 @@ fn resolved_expected(path: &Path) -> PathBuf {
 }
 
 fn budget_engine() -> Engine {
-    Engine::builder(
+    Engine::new(
         ConfigLoader::new()
             .load_toml("[[rules]]\nid = 'synthetic'\nregex = 'A'\n")
             .unwrap(),
     )
-    .build()
     .unwrap()
 }
 
@@ -1408,12 +1407,11 @@ fn aggregate_work_and_finding_limits_do_not_multiply_by_workers() {
 fn aggregate_decoded_bytes_charge_whole_passes_across_workers() {
     use rustleaks_core::ScanBudget;
     use rustleaks_sources::{SourceBudget, SourceBudgetKind, SourceBudgetScope};
-    let detector = Engine::builder(
+    let detector = Engine::new(
         ConfigLoader::new()
             .load_toml("[[rules]]\nid = 'decoded'\nregex = 'marker=VALUE'\n")
             .unwrap(),
     )
-    .build()
     .unwrap();
     for workers in [1, 4] {
         for total in [0, 11, 12, 35, 36] {
@@ -1427,7 +1425,7 @@ fn aggregate_decoded_bytes_charge_whole_passes_across_workers() {
                 .run(
                     &mut budget_fragments(3, "bWFya2VyPVZBTFVF"),
                     &detector,
-                    ScanOptions::builder().max_decode_depth(1).build(),
+                    ScanOptions::builder().decode_depth(1).build(),
                     &SessionPolicy::default(),
                     &CancellationToken::new(),
                 );
@@ -1455,14 +1453,13 @@ fn aggregate_decoded_bytes_charge_whole_passes_across_workers() {
 fn per_fragment_exhaustion_discards_its_completed_rule_prefix() {
     use rustleaks_core::ScanBudget;
     use rustleaks_sources::{SourceBudget, SourceBudgetKind, SourceBudgetScope};
-    let detector = Engine::builder(
+    let detector = Engine::new(
         ConfigLoader::new()
             .load_toml(
                 "[[rules]]\nid = 'a-first'\nregex = 'A'\n[[rules]]\nid = 'b-last'\nregex = 'B'\n",
             )
             .unwrap(),
     )
-    .build()
     .unwrap();
     for workers in [1, 4] {
         let budget = SourceBudget::unlimited()
@@ -1592,7 +1589,7 @@ fn original_byte_fragment_and_issue_admissions_have_zero_and_inclusive_limits() 
 fn source_budgets_count_findings_before_session_suppression() {
     use rustleaks_core::ScanBudget;
     use rustleaks_sources::SourceBudget;
-    let ignores = IgnoreSet::parse_go_compatible(b"synthetic-0:synthetic:1\n").ignores;
+    let ignores = IgnoreSet::parse(b"synthetic-0:synthetic:1\n").ignores;
     let policy = SessionPolicy::builder().ignores(ignores).build();
     let budget = SourceBudget::unlimited()
         .per_fragment(ScanBudget::unlimited().max_finding_records(1))

@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from typing import overload
 
 from ._engine import _check_int, _encode_text
-from ._types import Finding
+from ._types import Finding, RequiredFinding
 
 __all__ = ["redact_text"]
 
@@ -26,7 +26,8 @@ def redact_text(
 ) -> bytes | str:
     """Returns ``text`` with the secret of each finding masked, for text that
     you log or store after a scan. Pass the text and the findings of one
-    scan. Each secret is masked where it is, not by its value:
+    scan. The secrets of their ``required`` findings are masked too, with
+    the same rules. Each secret is masked where it is, not by its value:
 
     - A finding with a ``secret_range`` is masked in that range.
     - A finding without one, such as one in decoded text, is masked in the
@@ -92,6 +93,13 @@ def _continuation(byte: int) -> bool:
     return byte & 0xC0 == 0x80
 
 
+def _positions(findings: Iterable[Finding]) -> Iterable[Finding | RequiredFinding]:
+    # Each finding, then its required findings, as core masks them.
+    for finding in findings:
+        yield finding
+        yield from finding.required
+
+
 def _redact(data: bytes, findings: Iterable[Finding], percent: int) -> bytes:
     size = len(data)
     newlines: list[int] = []
@@ -118,7 +126,7 @@ def _redact(data: bytes, findings: Iterable[Finding], percent: int) -> bytes:
             end += 1
         return start, end
 
-    def location_span(finding: Finding) -> tuple[int, int] | None:
+    def location_span(finding: Finding | RequiredFinding) -> tuple[int, int] | None:
         base = line_start(finding.start_line)
         if base is None or finding.start_column < 1:
             return None
@@ -132,7 +140,7 @@ def _redact(data: bytes, findings: Iterable[Finding], percent: int) -> bytes:
             end = min(base + finding.end_column, size)
         return whole_characters(start, end) if start < end else None
 
-    def whole_lines(finding: Finding) -> tuple[int, int] | None:
+    def whole_lines(finding: Finding | RequiredFinding) -> tuple[int, int] | None:
         if finding.start_line < 1 or finding.start_line - 2 >= len(newlines):
             return None
         start = 0 if finding.start_line == 1 else newlines[finding.start_line - 2] + 1
@@ -146,7 +154,7 @@ def _redact(data: bytes, findings: Iterable[Finding], percent: int) -> bytes:
 
     # Each span is (start, end, kept bytes, exact).
     spans: list[tuple[int, int, int, bool]] = []
-    for finding in findings:
+    for finding in _positions(findings):
         secret = finding.secret_range
         if secret is not None:
             start, end = min(max(secret.start, 0), size), min(max(secret.stop, 0), size)

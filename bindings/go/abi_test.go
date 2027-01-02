@@ -94,13 +94,14 @@ func TestABIStructFieldsHaveChecks(t *testing.T) {
 	checks := string(data)
 	// The parameter of abiFieldTypes that holds each Go struct.
 	parameters := map[string]string{
-		"nativeBytes": "goBytes",
-		"scanArgs":    "goArgs",
-		"ruleView":    "goRule",
-		"findingView": "goFinding",
-		"statusView":  "goStatus",
+		"nativeBytes":  "goBytes",
+		"scanArgs":     "goArgs",
+		"ruleView":     "goRule",
+		"findingView":  "goFinding",
+		"requiredView": "goRequired",
+		"statusView":   "goStatus",
 	}
-	for _, value := range []any{nativeBytes{}, scanArgs{}, ruleView{}, findingView{}, statusView{}} {
+	for _, value := range []any{nativeBytes{}, scanArgs{}, ruleView{}, findingView{}, requiredView{}, statusView{}} {
 		kind := reflect.TypeOf(value)
 		for index := range kind.NumField() {
 			field := kind.Field(index)
