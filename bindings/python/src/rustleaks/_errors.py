@@ -94,12 +94,13 @@ class LibraryError(Error):
 
 
 class ConfigError(Error):
-    """The configuration or the rule selection is not valid.
+    """The configuration, the baseline or the rule selection is not valid.
 
-    ``kind`` is ``"config"`` for a configuration that does not load and
-    ``"rule_selection"`` for a rule ID that the configuration does not have.
-    The message is the full message of the library and can quote
-    configuration text.
+    ``kind`` is ``"config"`` for a configuration or a ``baseline`` that
+    does not load and ``"rule_selection"`` for a rule ID that the
+    configuration does not have. The message is the full message of the
+    library and can quote configuration text. For a baseline it gives the
+    line and column of the error and quotes nothing of the report.
     """
 
     kind: ConfigErrorKind
@@ -134,12 +135,14 @@ class ClosedError(Error):
 
 class TextEncodingError(Error):
     """Text cannot be encoded as UTF-8: the text given to ``scan_text`` or
-    ``redact_text``, a scan ``path``, a ``config`` string or a rule ID.
+    ``redact_text``, a scan ``path``, a ``config`` string, a rule ID, an
+    ignore file or a ``baseline`` string.
 
     ``position`` is the index of the first character that cannot be encoded,
     such as a lone surrogate. ``field`` names the argument that holds the
-    text: ``"text"``, ``"path"``, ``"config"`` or ``"rules[N]"`` for the rule
-    ID at index N. The exception does not hold the text.
+    text: ``"text"``, ``"path"``, ``"config"``, ``"rules[N]"`` for the rule
+    ID at index N, ``"ignore_files[N]"`` for the ignore file at index N, or
+    ``"baseline"``. The exception does not hold the text.
     """
 
     position: int

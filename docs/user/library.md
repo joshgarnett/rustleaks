@@ -518,6 +518,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   session at the end.
 - `session::global_fingerprint` and `session::qualified_fingerprint` build
   fingerprints without a session.
+- `SessionPolicy::with_redaction_percent` gives a policy with the same
+  ignore set and baseline and another redaction percent, and shares them.
+  Use it when scans of one session use different redaction percents.
+
+The Go, Python and Node.js packages apply ignore files and a baseline in
+the same way, with the same rules: `WithIgnoreFile` and `WithBaseline` in
+Go, `ignore_files` and `baseline` in Python, and `ignoreFiles` and
+`baseline` in Node.js. They take the file contents, and every scan of the
+engine leaves out the findings that they cover. A scan with a redaction
+percent above 0 compares baseline entries without the match and the
+secret. Each finding of the packages has the fingerprint that
+`qualified_fingerprint` gives, as `Fingerprint`, `fingerprint` and
+`fingerprint`, and the last line and column of `Location`, as `LastLine`
+and `LastColumn`, `last_line` and `last_column`, and `lastLine` and
+`lastColumn`.
 
 ## Built-in rules
 

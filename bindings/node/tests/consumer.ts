@@ -32,7 +32,15 @@ import {
 async function main(): Promise<void> {
   const budget: Budget = { findingRecords: 1_000, workUnits: Infinity };
   const mode: Base64Mode = "extended";
-  const options: EngineOptions = { allowComments: false, budget, base64Mode: mode, rules: ["aws-access-token"], config: new Uint8Array(0) };
+  const options: EngineOptions = {
+    allowComments: false,
+    budget,
+    base64Mode: mode,
+    rules: ["aws-access-token"],
+    config: new Uint8Array(0),
+    ignoreFiles: ["config/app.env:aws-access-token:1", new Uint8Array(0)],
+    baseline: "[]",
+  };
   await using engine: Engine = await createEngine(options);
   const rules: readonly Rule[] = engine.rules;
   const scan: ScanOptions = { path: new Uint8Array([0x61]), signal: AbortSignal.timeout(1_000), timeoutMs: 5_000, redaction: 50 };
@@ -45,12 +53,14 @@ async function main(): Promise<void> {
     const text: string = finding.secret + finding.match + finding.line;
     const range: readonly [number, number] | null = finding.secretRange;
     const path: string | Uint8Array | undefined = finding.path;
-    console.log(json.ruleId, bytes.length, text.length, range, path, rules.length, records);
+    const fingerprint: string | Uint8Array = finding.fingerprint;
+    const last: number = finding.lastLine + finding.lastColumn + json.lastLine;
+    console.log(json.ruleId, bytes.length, text.length, range, path, fingerprint, last, rules.length, records);
     for (const required of finding.required) {
       const helper: RequiredFinding = required;
       const helperJson: RequiredFindingJSON = helper.toJSON();
       const helperText: string = helper.secret + helper.match + helper.line;
-      console.log(helperJson.ruleId, helper.secretBytes().length, helperText.length, helper.matchRange);
+      console.log(helperJson.ruleId, helper.secretBytes().length, helperText.length, helper.matchRange, helper.lastLine, helperJson.lastColumn);
     }
     const listed: readonly RequiredFindingJSON[] = json.required;
     console.log(listed.length);

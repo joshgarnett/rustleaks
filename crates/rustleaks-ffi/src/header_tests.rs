@@ -140,7 +140,7 @@ fn rust_functions(source: &str) -> BTreeMap<String, Vec<String>> {
 fn header_declares_every_export_with_its_parameter_types() {
     let header = header_functions(&strip_comments(HEADER));
     let exports = rust_functions(EXPORTS);
-    assert_eq!(exports.len(), 27, "{:?}", exports.keys());
+    assert_eq!(exports.len(), 29, "{:?}", exports.keys());
     assert_eq!(header, exports);
     for name in exports.keys() {
         assert_eq!(
@@ -441,10 +441,13 @@ fn header_structs_have_the_rust_layout_and_types() {
                     match_text: Bytes,
                     line: Bytes,
                     path: Bytes,
+                    fingerprint: Bytes,
                     start_line: u64,
                     end_line: u64,
                     start_column: u64,
                     end_column: u64,
+                    last_line: u64,
+                    last_column: u64,
                     secret_start: u64,
                     secret_end: u64,
                     match_start: u64,
@@ -469,6 +472,8 @@ fn header_structs_have_the_rust_layout_and_types() {
                     end_line: u64,
                     start_column: u64,
                     end_column: u64,
+                    last_line: u64,
+                    last_column: u64,
                     secret_start: u64,
                     secret_end: u64,
                     match_start: u64,

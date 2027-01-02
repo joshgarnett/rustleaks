@@ -139,6 +139,12 @@ test("bad engine options reject with TypeError or RangeError that names the opti
     [{ rules: "aws-access-token" }, TypeError, "rules"],
     [{ rules: [1] }, TypeError, "rules[0]"],
     [{ rules: [] }, RangeError, "rules"],
+    [{ ignoreFiles: "a:b:1" }, TypeError, "ignoreFiles"],
+    [{ ignoreFiles: null }, TypeError, "ignoreFiles"],
+    [{ ignoreFiles: ["a:b:1", 1] }, TypeError, "ignoreFiles[1]"],
+    [{ ignoreFiles: [new Uint16Array(1)] }, TypeError, "ignoreFiles[0]"],
+    [{ baseline: 1 }, TypeError, "baseline"],
+    [{ baseline: null }, TypeError, "baseline"],
     [{ workers: 0 }, RangeError, "workers"],
     [{ workers: 1.5 }, RangeError, "workers"],
     [{ workers: "2" }, TypeError, "workers"],
@@ -247,6 +253,8 @@ test("a lone surrogate in each string field rejects with its field and index", a
       [() => marker.scanBytes(new Uint8Array(1), { path: text }), "path"],
       [() => createEngine({ config: `# ${text}` }), "config"],
       [() => createEngine({ config: markerConfig, rules: ["example-marker", text] }), "rules[1]"],
+      [() => createEngine({ config: markerConfig, ignoreFiles: ["a:b:1", text] }), "ignoreFiles[1]"],
+      [() => createEngine({ config: markerConfig, baseline: text }), "baseline"],
     ];
     for (const [call, field] of cases) {
       const error = await rejection(call());
@@ -433,6 +441,76 @@ test("an option getter that detaches the input rejects instead of scanning no by
   const error = await rejection(marker.scanBytes(bytes, options));
   assert.ok(error instanceof TypeError, String(error));
   assert.equal(error.message, "input is a view on a detached ArrayBuffer");
+});
+
+test("ignore files and a baseline leave out the findings they name", async () => {
+  const input = "MARK-ABCD\nMARK-EFGH\nMARK-IJKL\n";
+  const lines = async (options, scan = {}) => {
+    const engine = await createEngine({ config: markerConfig, ...options });
+    try {
+      const { findings } = await engine.scanText(input, { path: "app/.env", ...scan });
+      return findings.map((finding) => finding.startLine);
+    } finally {
+      await engine.close();
+    }
+  };
+  // Strings and bytes both work, and the files add up.
+  const ignores = ["app/.env:example-marker:1\n", new TextEncoder().encode("app/.env:example-marker:3")];
+  assert.deepEqual(await lines({ ignoreFiles: ignores }), [2]);
+  assert.deepEqual(await lines({ ignoreFiles: [] }), [1, 2, 3]);
+  // The ignore files are copied when createEngine is called.
+  const bytes = new TextEncoder().encode("app/.env:example-marker:2");
+  const building = createEngine({ config: markerConfig, ignoreFiles: [bytes] });
+  bytes.fill(0);
+  const copied = await building;
+  assert.deepEqual((await copied.scanText(input, { path: "app/.env" })).findings.map((finding) => finding.startLine), [1, 3]);
+  await copied.close();
+
+  const entry = (line, secret) =>
+    JSON.stringify({
+      RuleID: "example-marker",
+      Description: "A synthetic marker",
+      StartLine: line,
+      EndLine: line,
+      StartColumn: line === 1 ? 1 : 2,
+      EndColumn: line === 1 ? 9 : 10,
+      Match: `MARK-${secret}`,
+      Secret: secret,
+      File: "app/.env",
+      Commit: "",
+      Entropy: 2,
+      Author: "",
+      Email: "",
+      Date: "",
+      Message: "",
+    });
+  const report = `[${entry(1, "ABCD")}, ${entry(2, "WXYZ")}]`;
+  assert.deepEqual(await lines({ baseline: report }), [2, 3]);
+  assert.deepEqual(await lines({ baseline: new TextEncoder().encode(report) }), [2, 3]);
+  // With redaction the match and the secret are not compared, for the
+  // engine option and for a scan option.
+  assert.deepEqual(await lines({ baseline: report, redaction: 100 }), [3]);
+  assert.deepEqual(await lines({ baseline: report }, { redaction: 50 }), [3]);
+  assert.deepEqual(await lines({ baseline: report, redaction: 100 }, { redaction: 0 }), [2, 3]);
+
+  // A report that does not parse is a config error that quotes nothing.
+  const error = await rejection(createEngine({ config: markerConfig, baseline: '[{"Secret": "SYNTHETICVALUE"' }));
+  assert.ok(error instanceof rustleaks.ConfigError, String(error));
+  assert.equal(error.kind, "config");
+  assert.match(error.message, /the baseline is not a JSON report: the error is at line 1 column \d+/);
+  assert.ok(!error.message.includes("SYNTHETIC"), "the message quotes the report");
+});
+
+test("a finding gives its fingerprint, as bytes for a byte path", async () => {
+  const text = await marker.scanText("x\nMARK-ABCD", { path: "dir/app.env" });
+  assert.equal(text.findings[0].fingerprint, "dir/app.env:example-marker:2");
+  const none = await marker.scanText("MARK-ABCD");
+  assert.equal(none.findings[0].fingerprint, ":example-marker:1");
+  const path = Uint8Array.of(0x64, 0xff, 0x2f, 0x61);
+  const bytes = await marker.scanText("MARK-ABCD", { path });
+  const fingerprint = bytes.findings[0].fingerprint;
+  assert.ok(fingerprint instanceof Uint8Array);
+  assert.deepEqual(Buffer.from(fingerprint), Buffer.concat([Buffer.from(path), Buffer.from(":example-marker:1")]));
 });
 
 test("a byte path reaches path rules and findings carry a copy of it", async () => {

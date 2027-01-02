@@ -147,12 +147,45 @@
   such as `rustleaks.association.aws-session-token` in its required
   findings. `Finding::redacted`, called on one finding, still leaves them
   unchanged.
+- The Go, Python and Node.js packages now give each finding its
+  fingerprint, the value that the `rustleaks` command reports and that
+  ignore files and baselines use: `Finding.Fingerprint`,
+  `Finding.fingerprint` and `finding.fingerprint`, such as
+  `app/.env:aws-access-token:3`. In Python and Node.js it is bytes for a
+  bytes path. They also give where a match ends, as `LastLine` and
+  `LastColumn`, `last_line` and `last_column`, and `lastLine` and
+  `lastColumn`, on findings and required findings, like
+  `Location::last_line` and `last_column` in Rust. These differ from the
+  end line and column only for a match that crosses the last line break of
+  the input, whose report fields keep the start line and end column 0.
+- The Go, Python and Node.js packages can leave out the findings that
+  ignore files and a baseline cover, with the rules of the command:
+  `WithIgnoreFile` and `WithBaseline` in Go, `ignore_files` and `baseline`
+  in Python, and `ignoreFiles` and `baseline` in Node.js. They take the
+  contents of `.rustleaksignore` or `.gitleaksignore` files and of a JSON
+  report; the packages read no files. With a redaction percent above 0 a
+  baseline entry matches without its match and secret, as with
+  `--redact`. A report that does not parse is a configuration error:
+  `ConfigError` of kind `ConfigLoad` in Go and of kind `"config"` in
+  Python and Node.js. Its message gives the line and column and quotes
+  nothing of the report.
+- `SessionPolicy::with_redaction_percent` in `rustleaks-core` returns a
+  policy with the same ignore set and baseline and another redaction
+  percent, without copying them.
 - Breaking, for code that calls the C library directly: the C ABI of
-  `rustleaks-ffi` is version 5. `rustleaks_finding_view` has a new
-  `required_count` field, and `rustleaks_result_required` returns each
-  required finding. The Node.js result buffer is format 2. The Go, Python
-  and Node.js packages check these numbers, so each package needs the
-  library of its own version, as before.
+  `rustleaks-ffi` is version 5. `rustleaks_finding_view` has new
+  `required_count`, `fingerprint`, `last_line` and `last_column` fields,
+  `rustleaks_required_view` has new `last_line` and `last_column` fields,
+  and `rustleaks_result_required` returns each required finding.
+  `rustleaks_options_add_ignore_file` and `rustleaks_options_set_baseline`
+  set ignore files and a baseline. The Node.js result buffer is format 2,
+  and the interface of the Node.js addon is version 3. The Go, Python and
+  Node.js packages check these numbers, so each package needs the library
+  of its own version, as before.
+- Breaking, for Python code that builds a `Finding` or a
+  `RequiredFinding` itself, such as for `redact_text`: they have the new
+  fields `last_line` and `last_column`, and a `Finding` also has
+  `fingerprint`, with no default.
 - `ScanOutcome::content_skipped()` returns `true` when a content rule did
   not search a fragment, or a decoded pass of it, because it is longer than
   `ScanOptions::max_target_bytes`. Such a scan stays complete, as before,

@@ -18,11 +18,12 @@ use crate::exports::{
     rustleaks_cancel_new, rustleaks_cancel_set, rustleaks_engine_free,
     rustleaks_engine_max_input_bytes, rustleaks_engine_new, rustleaks_engine_rule,
     rustleaks_engine_rule_count, rustleaks_engine_workers, rustleaks_error_free,
-    rustleaks_error_kind, rustleaks_error_message, rustleaks_options_add_rule_id,
-    rustleaks_options_free, rustleaks_options_new, rustleaks_options_set_bool,
-    rustleaks_options_set_config, rustleaks_options_set_u64, rustleaks_result_count,
-    rustleaks_result_finding, rustleaks_result_free, rustleaks_result_required,
-    rustleaks_result_status, rustleaks_scan, rustleaks_version,
+    rustleaks_error_kind, rustleaks_error_message, rustleaks_options_add_ignore_file,
+    rustleaks_options_add_rule_id, rustleaks_options_free, rustleaks_options_new,
+    rustleaks_options_set_baseline, rustleaks_options_set_bool, rustleaks_options_set_config,
+    rustleaks_options_set_u64, rustleaks_result_count, rustleaks_result_finding,
+    rustleaks_result_free, rustleaks_result_required, rustleaks_result_status, rustleaks_scan,
+    rustleaks_version,
 };
 use crate::handles::EngineHandle;
 use crate::harness::{
@@ -162,6 +163,14 @@ fn null_handles_and_out_pointers_are_invalid_arguments() {
         );
         assert_eq!(
             rustleaks_options_add_rule_id(ptr::null_mut(), ptr::null(), 0),
+            invalid
+        );
+        assert_eq!(
+            rustleaks_options_add_ignore_file(ptr::null_mut(), ptr::null(), 0),
+            invalid
+        );
+        assert_eq!(
+            rustleaks_options_set_baseline(ptr::null_mut(), ptr::null(), 0),
             invalid
         );
         assert_eq!(rustleaks_options_set_u64(ptr::null_mut(), 1, 1), invalid);
@@ -305,7 +314,25 @@ fn null_bytes_are_valid_only_with_length_zero() {
             rustleaks_options_add_rule_id(raw, ptr::null(), 2),
             ERROR_INVALID_ARGUMENT
         );
+        assert_eq!(
+            rustleaks_options_add_ignore_file(raw, ptr::null(), 0),
+            STATUS_OK
+        );
+        assert_eq!(
+            rustleaks_options_add_ignore_file(raw, ptr::null(), 1),
+            ERROR_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            rustleaks_options_set_baseline(raw, ptr::null(), 0),
+            STATUS_OK
+        );
+        assert_eq!(
+            rustleaks_options_set_baseline(raw, ptr::null(), 3),
+            ERROR_INVALID_ARGUMENT
+        );
     }
+    // An empty baseline is not a report, so replace it with an empty list.
+    options.set_baseline(b"[]").unwrap();
     // An empty configuration has no rules.
     options.set_config(b"").unwrap();
     let empty = Engine::new(&options).unwrap();
@@ -420,6 +447,196 @@ fn findings_carry_every_field_and_the_given_path() {
         (2, 2, 2, 6)
     );
     assert_eq!(second.secret_range, Some((8, 13)));
+    // The fingerprint uses the `/` form of the path on Windows, as the
+    // `rustleaks` command does.
+    let path = if cfg!(windows) {
+        "dir/file.txt"
+    } else {
+        r"dir\file.txt"
+    };
+    assert_eq!(first.fingerprint, format!("{path}:token:1").as_bytes());
+    assert_eq!(second.fingerprint, format!("{path}:token:2").as_bytes());
+    assert_eq!((first.last_line, first.last_column), (1, 7));
+    assert_eq!((second.last_line, second.last_column), (2, 6));
+}
+
+const BLOCK_CONFIG: &[u8] = br#"
+[[rules]]
+id = "block"
+regex = '''(?s)BEGIN.*?END'''
+keywords = ["begin"]
+"#;
+
+#[test]
+fn a_match_over_the_last_line_break_reports_where_it_ends() {
+    let engine = engine_with(BLOCK_CONFIG, |_| {}).unwrap();
+    let outcome = engine
+        .scan(b"x\nBEGIN\nEND", Some(&scan_args(b"")), None)
+        .unwrap();
+    let [finding] = outcome.findings.as_slice() else {
+        panic!("one finding");
+    };
+    // The report keeps the start line and end column 0; the last byte is
+    // on line 3, column 4, counted from the line break before it.
+    assert_eq!(
+        (
+            finding.start_line,
+            finding.end_line,
+            finding.start_column,
+            finding.end_column,
+            finding.last_line,
+            finding.last_column
+        ),
+        (2, 2, 2, 0, 3, 4)
+    );
+    assert_eq!(finding.fingerprint, b":block:2");
+}
+
+const MARKER_CONFIG: &[u8] = br#"
+[[rules]]
+id = "marker"
+description = "A synthetic marker"
+regex = '''MARK-([A-Z]{4})'''
+secretGroup = 1
+keywords = ["mark-"]
+"#;
+
+/// Three findings of `MARKER_CONFIG`, on lines 1, 2 and 3. Each secret has
+/// four different letters, so its entropy is 2.
+const FILTER_INPUT: &[u8] = b"MARK-ABCD\nMARK-ABCD\nMARK-ABCD\n";
+
+/// The start lines of the findings that a scan of `FILTER_INPUT` keeps.
+fn kept_lines(engine: &Engine, redaction: Option<u64>) -> Vec<u64> {
+    let mut args = scan_args(b"app/.env");
+    if let Some(percent) = redaction {
+        args.overrides = crate::abi::SCAN_SET_REDACTION_PERCENT;
+        args.redaction_percent = percent;
+    }
+    let outcome = engine.scan(FILTER_INPUT, Some(&args), None).unwrap();
+    assert_eq!(outcome.status.termination, TERMINATION_COMPLETE);
+    // The usage counts every finding, before the filters.
+    assert_eq!(outcome.status.finding_records, 3);
+    outcome
+        .findings
+        .iter()
+        .map(|finding| finding.start_line)
+        .collect()
+}
+
+#[test]
+fn ignore_files_drop_findings_by_fingerprint_and_add_up() {
+    let engine = engine_with(MARKER_CONFIG, |options| {
+        options
+            .add_ignore_file(b"# comment\r\n  app/.env:marker:1  \r\n")
+            .unwrap();
+        // A commit entry does not cover a finding without a commit, and an
+        // entry with two fields is kept but covers nothing.
+        options
+            .add_ignore_file(b"commit:app/.env:marker:2\napp:marker\n")
+            .unwrap();
+        // The path of an entry is compared with `/` for each `\`.
+        options.add_ignore_file(br"app\.env:marker:3").unwrap();
+    })
+    .unwrap();
+    assert_eq!(kept_lines(&engine, None), [2]);
+}
+
+/// A JSON report entry for the finding of `FILTER_INPUT` on `line`.
+fn baseline_entry(line: u64, secret: &str) -> String {
+    let column = if line == 1 { 1 } else { 2 };
+    let end = column + 8;
+    format!(
+        r#"{{"RuleID":"marker","Description":"A synthetic marker","StartLine":{line},"EndLine":{line},"StartColumn":{column},"EndColumn":{end},"Match":"MARK-{secret}","Secret":"{secret}","File":"app/.env","Commit":"","Entropy":2,"Author":"","Email":"","Date":"","Message":"","Tags":[],"Fingerprint":"not compared"}}"#
+    )
+}
+
+#[test]
+fn a_baseline_drops_equal_findings_and_skips_secrets_with_redaction() {
+    let report = format!(
+        "[{}, {}]",
+        baseline_entry(1, "ABCD"),
+        baseline_entry(3, "WXYZ")
+    );
+    let with_baseline = |percent: Option<u64>| {
+        engine_with(MARKER_CONFIG, |options| {
+            options.set_baseline(report.as_bytes()).unwrap();
+            if let Some(percent) = percent {
+                options
+                    .set_u64(crate::abi::OPTION_REDACTION_PERCENT, percent)
+                    .unwrap();
+            }
+        })
+        .unwrap()
+    };
+    let engine = with_baseline(None);
+    // Without redaction the match and secret must be equal too, so only
+    // line 1 is in the baseline.
+    assert_eq!(kept_lines(&engine, None), [2, 3]);
+    assert_eq!(kept_lines(&engine, Some(0)), [2, 3]);
+    // With redaction they are not compared.
+    assert_eq!(kept_lines(&engine, Some(100)), [2]);
+    assert_eq!(kept_lines(&engine, Some(1)), [2]);
+    // The engine percent applies when the scan sets none.
+    let redacted = with_baseline(Some(50));
+    assert_eq!(kept_lines(&redacted, None), [2]);
+    assert_eq!(kept_lines(&redacted, Some(0)), [2, 3]);
+
+    // A later baseline replaces the earlier one, and `null` is an empty
+    // report.
+    let engine = engine_with(MARKER_CONFIG, |options| {
+        options.set_baseline(report.as_bytes()).unwrap();
+        options.set_baseline(b"null").unwrap();
+    })
+    .unwrap();
+    assert_eq!(kept_lines(&engine, None), [1, 2, 3]);
+}
+
+#[test]
+fn a_baseline_that_does_not_parse_fails_the_build_without_quoting_it() {
+    for (report, line) in [
+        (
+            &br#"[{"Secret": "SYNTHETICVALUE", "StartLine": "one"}]"#[..],
+            "line 1 ",
+        ),
+        (br#"{"Secret": "SYNTHETICVALUE"}"#, "line 1 "),
+        (b"[\n{\"Secret\": \"SYNTHETICVALUE\"", "line 2 "),
+        (b"", "line 1 "),
+    ] {
+        let error = engine_with(MARKER_CONFIG, |options| {
+            options.set_baseline(report).unwrap();
+        })
+        .unwrap_err();
+        assert_eq!(error.kind, ERROR_CONFIG);
+        assert!(
+            error
+                .message
+                .starts_with("the baseline is not a JSON report: the error is at line "),
+            "{}",
+            error.message
+        );
+        assert!(error.message.contains(line), "{}", error.message);
+        assert!(error.message.contains(" column "), "{}", error.message);
+        assert!(
+            !error.message.contains("SYNTHETIC"),
+            "the message quotes the report"
+        );
+    }
+}
+
+#[test]
+fn options_debug_shows_only_the_length_of_a_baseline() {
+    let report = br#"[{"Secret": "SYNTHETICVALUE"}]"#;
+    let mut options = crate::handles::Options::default();
+    options.set_baseline(report);
+    let text = format!("{options:?}");
+    assert!(
+        text.contains(&format!("BaselineBytes {{ len: {} }}", report.len())),
+        "{text}"
+    );
+    assert!(
+        !text.contains("SYNTHETIC"),
+        "the debug form quotes the report"
+    );
 }
 
 #[test]

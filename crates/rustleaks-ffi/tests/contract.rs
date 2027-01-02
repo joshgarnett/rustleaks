@@ -60,6 +60,14 @@ fn engine(spec: &Value) -> Result<Engine, String> {
                 .unwrap();
         }
     }
+    if let Some(files) = spec.get("ignore_files") {
+        for file in files.as_array().expect("a list of ignore files") {
+            options.add_ignore_file(&segments(file)).unwrap();
+        }
+    }
+    if let Some(baseline) = spec.get("baseline") {
+        options.set_baseline(&segments(baseline)).unwrap();
+    }
     if let Some(allow) = spec.get("allow_comments").and_then(Value::as_bool) {
         options
             .set_bool(OPTION_ALLOW_COMMENTS, u8::from(allow))
@@ -133,6 +141,19 @@ fn check_finding(name: &str, index: usize, actual: &Finding, expected: &Value, p
         ),
         "{context} location"
     );
+    assert_eq!(
+        (actual.last_line, actual.last_column),
+        expected_last(expected),
+        "{context} last line and column"
+    );
+    assert_eq!(
+        actual.fingerprint,
+        expected["fingerprint"]
+            .as_str()
+            .expect("a fingerprint")
+            .as_bytes(),
+        "{context} fingerprint"
+    );
     let range = expected["secret_range"]
         .as_array()
         .map(|range| (range[0].as_u64().unwrap(), range[1].as_u64().unwrap()));
@@ -149,6 +170,22 @@ fn check_finding(name: &str, index: usize, actual: &Finding, expected: &Value, p
     for (slot, (actual, expected)) in actual.required.iter().zip(required).enumerate() {
         check_required(&format!("{context} required {slot}"), actual, expected);
     }
+}
+
+/// The last line and column that a finding or required finding expects:
+/// `last_line` and `last_column`, or the end line and column without them.
+fn expected_last(expected: &Value) -> (u64, u64) {
+    let number = |field: &str, default: &str| {
+        expected
+            .get(field)
+            .unwrap_or(&expected[default])
+            .as_u64()
+            .expect(field)
+    };
+    (
+        number("last_line", "end_line"),
+        number("last_column", "end_column"),
+    )
 }
 
 /// Checks one required finding. The messages leave the values out, since
@@ -184,6 +221,11 @@ fn check_required(context: &str, actual: &Required, expected: &Value) {
             number("end_column")
         ),
         "{context} location"
+    );
+    assert_eq!(
+        (actual.last_line, actual.last_column),
+        expected_last(expected),
+        "{context} last line and column"
     );
     let range = expected["secret_range"]
         .as_array()

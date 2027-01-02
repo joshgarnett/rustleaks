@@ -133,6 +133,20 @@ func buildEngine(s *engineSettings) (unsafe.Pointer, error) {
 			return nil, err
 		}
 	}
+	for _, file := range s.ignoreFiles {
+		status := callOptionsAddIgnoreFile(options, bytesPointer(file), uintptr(len(file)))
+		runtime.KeepAlive(file)
+		if err := set("add an ignore file", status); err != nil {
+			return nil, err
+		}
+	}
+	if s.hasBaseline {
+		status := callOptionsSetBaseline(options, bytesPointer(s.baseline), uintptr(len(s.baseline)))
+		runtime.KeepAlive(s.baseline)
+		if err := set("set the baseline", status); err != nil {
+			return nil, err
+		}
+	}
 	for _, id := range s.rules {
 		status := callOptionsAddRuleID(options, stringPointer(id), uintptr(len(id)))
 		runtime.KeepAlive(id)
@@ -589,10 +603,13 @@ func (e *Engine) readFindings(result unsafe.Pointer, path string) ([]Finding, er
 		} else {
 			f.Path = nativeString(view.path)
 		}
+		f.Fingerprint = nativeString(view.fingerprint)
 		f.StartLine = int(view.startLine)
 		f.EndLine = int(view.endLine)
 		f.StartColumn = int(view.startColumn)
 		f.EndColumn = int(view.endColumn)
+		f.LastLine = int(view.lastLine)
+		f.LastColumn = int(view.lastColumn)
 		f.SecretRange = nativeRange(view.secretStart, view.secretEnd, view.secretRangeExact)
 		f.MatchRange = nativeRange(view.matchStart, view.matchEnd, view.matchRangeExact)
 		f.Entropy = view.entropy
@@ -622,6 +639,8 @@ func readRequired(result unsafe.Pointer, finding, index uintptr, out *RequiredFi
 	out.EndLine = int(view.endLine)
 	out.StartColumn = int(view.startColumn)
 	out.EndColumn = int(view.endColumn)
+	out.LastLine = int(view.lastLine)
+	out.LastColumn = int(view.lastColumn)
 	out.SecretRange = nativeRange(view.secretStart, view.secretEnd, view.secretRangeExact)
 	out.MatchRange = nativeRange(view.matchStart, view.matchEnd, view.matchRangeExact)
 	return nil

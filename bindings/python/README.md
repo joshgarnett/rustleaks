@@ -218,6 +218,50 @@ differs, read the Default rule changes of each version since the one you
 recorded in the
 [changelog](https://github.com/joshgarnett/rustleaks/blob/main/CHANGELOG.md).
 
+## Ignore files and baselines
+
+An engine can leave out the findings that an ignore file or a baseline
+covers, with the rules of the `rustleaks` command. The package reads no
+files, so pass their contents, as `str` or `bytes`:
+
+- `ignore_files` takes a list of ignore files in the `.rustleaksignore`
+  and `.gitleaksignore` format. A scan leaves out a finding whose
+  `fingerprint` a line names. The files add up.
+- `baseline` takes a JSON report of the `rustleaks` command, or of
+  Gitleaks, as `--baseline-path` does. A scan leaves out a finding equal to
+  an entry of the report. With a `redaction` above 0, for the engine or the
+  scan, the match and the secret are not compared, as with `--redact`. A
+  report that does not parse raises `ConfigError` with `kind == "config"`;
+  its message gives the line and column and quotes nothing of the report.
+
+See [Ignore files](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/configuration.md#ignore-files)
+for the format. The `fingerprint` of each finding is the value to write in
+an ignore file.
+
+```python
+import rustleaks
+
+config = """
+[[rules]]
+id = "example-marker"
+regex = '''MARK-([A-Z]{4})'''
+secretGroup = 1
+keywords = ["mark-"]
+"""
+data = b"MARK-ABCD\nMARK-EFGH\n"
+
+with rustleaks.Engine(config=config) as engine:
+    findings = engine.scan(data, path="app/.env").findings
+assert [finding.fingerprint for finding in findings] == [
+    "app/.env:example-marker:1",
+    "app/.env:example-marker:2",
+]
+
+with rustleaks.Engine(config=config, ignore_files=[findings[0].fingerprint + "\n"]) as engine:
+    kept = engine.scan(data, path="app/.env").findings
+assert [finding.start_line for finding in kept] == [2]
+```
+
 ## Options and defaults
 
 Every option is a keyword argument of `Engine`, except `path`, which only
@@ -226,6 +270,8 @@ native library.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
+| `ignore_files` | None | A list of ignore files, as `str` or `bytes`; see [Ignore files and baselines](https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md#ignore-files-and-baselines). |
+| `baseline` | None | A JSON report, as `str` or `bytes`, whose findings scans leave out. |
 | `workers` | One per CPU that the process may use, up to 12 | How many scans the engine runs at once, from 1 to 256. |
 | `max_input_bytes` | 10,000,000 | The largest input, in bytes. A longer input raises `InputTooLargeError`; it is never skipped. `rustleaks.UNLIMITED` turns the limit off. |
 | `budget` | 100,000 finding records | A `Budget` with limits for each scan. See [Budgets, timeouts and cancellation](https://github.com/joshgarnett/rustleaks/blob/main/bindings/python/README.md#budgets-timeouts-and-cancellation). |
@@ -329,9 +375,11 @@ A `Finding` is a frozen dataclass:
 | `rule_id`, `description`, `tags` | The rule that matched. Findings in decoded text also have `decoded:NAME` and `decode-depth:N` tags. |
 | `secret`, `match`, `line` | `bytes`: the secret, the text that the rule matched, and the line that holds the match. |
 | `start_line`, `end_line`, `start_column`, `end_column` | The same values as the report fields of the command. See [Line and column numbers](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/reports.md#line-and-column-numbers). |
+| `last_line`, `last_column` | The line and column of the last byte of the match. They equal `end_line` and `end_column`, except for a match that crosses the last line break of the input: the reports give it the start line as its end line and 0 as its end column. |
 | `secret_range`, `match_range` | `range` of byte offsets into the input, or `None` when no exact range exists, as for decoded text. |
 | `entropy` | The Shannon entropy of the secret. |
 | `path` | The `path` given to the scan, as `str` or `bytes`, or `None`. |
+| `fingerprint` | The fingerprint that the command reports and that ignore files name: the path, the rule ID and the start line joined with `:`, such as `"app/.env:aws-access-token:3"`, or `":aws-access-token:3"` without a path. On Windows each `\` of the path is `/`. `bytes` for a `bytes` path, and `str` otherwise. It holds no secret. |
 | `required` | A tuple of `RequiredFinding`: the matches of the rules that the finding's rule needs through `[[rules.required]]`, in order. It is empty for other rules. |
 
 Lines and columns follow the rules in [Line and column
@@ -347,7 +395,8 @@ many findings on one large line do not copy it many times.
 
 A `RequiredFinding` is a frozen dataclass with the fields `rule_id`,
 `secret`, `match`, `line`, `start_line`, `end_line`, `start_column`,
-`end_column`, `secret_range` and `match_range`, which mean what they mean
+`end_column`, `last_line`, `last_column`, `secret_range` and
+`match_range`, which mean what they mean
 in a `Finding`. A required finding can hold a real secret. For example,
 `rustleaks.association.aws-session-token` reports an AWS session token, and
 its required findings hold the access key ID and the secret access key
@@ -361,12 +410,12 @@ argument types raise `TypeError` and bad values raise `ValueError`. A
 
 | Error | When |
 | --- | --- |
-| `ConfigError` | The configuration does not load (`kind == "config"`), or a selected rule does not exist or `rules` names more than 4,096 IDs (`kind == "rule_selection"`). The message can quote configuration text. |
+| `ConfigError` | The configuration or the `baseline` does not load (`kind == "config"`), or a selected rule does not exist or `rules` names more than 4,096 IDs (`kind == "rule_selection"`). The message can quote configuration text, but never the baseline. |
 | `InputTooLargeError` | The input is longer than `max_input_bytes`. It has `size` and `limit`. |
 | `IncompleteScanError` | The scan stopped early. Its subclasses are `ScanCancelledError`, `ScanTimeoutError` and `BudgetExceededError`. |
 | `ClosedError` | The engine is closed, or was created before the process forked. |
 | `LibraryError` | The native library cannot be used, or failed inside. `kind` is `"load"` (missing, cannot load or lacks an export), `"version"` (another ABI number or version), `"engine"` (a failure outside the configuration, such as a thread that cannot start in a restricted process, or a call that the library rejected) or `"panic"` (the library caught an internal error; the engine stays usable). |
-| `TextEncodingError` | Text that UTF-8 cannot encode, such as a lone surrogate: the text given to `scan_text`, a `str` path, a `config` string or a rule ID. It has `field` (`"text"`, `"path"`, `"config"` or `"rules[N]"`) and `position`. A path from `os.listdir` or `os.walk` with a name that is not valid in the file system encoding holds such surrogates; pass `os.fsencode(path)` instead. |
+| `TextEncodingError` | Text that UTF-8 cannot encode, such as a lone surrogate: the text given to `scan_text`, a `str` path, a `config` string, a rule ID, an ignore file or a `baseline` string. It has `field` (`"text"`, `"path"`, `"config"`, `"rules[N]"`, `"ignore_files[N]"` or `"baseline"`) and `position`. A path from `os.listdir` or `os.walk` with a name that is not valid in the file system encoding holds such surrogates; pass `os.fsencode(path)` instead. |
 
 A status that this version of the package does not name raises
 `rustleaks.Error` itself. A `LibraryError` with `kind == "load"` or

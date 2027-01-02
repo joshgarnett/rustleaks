@@ -141,10 +141,13 @@ class ReferenceTest(unittest.TestCase):
             end_line=1,
             start_column=2,
             end_column=3,
+            last_line=1,
+            last_column=3,
             secret_range=range(1, 2),
             match_range=None,
             entropy=0.5,
             path="p",
+            fingerprint="p:rule:1",
         )
         self.assertEqual(compare([same], [want], "p"), [])
         for name, value in {

@@ -95,6 +95,8 @@ var (
 	_ [0]struct{} = [unsafe.Sizeof(findingView{}.line) - unsafe.Sizeof(C.rustleaks_finding_view{}.line)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.path) - unsafe.Offsetof(C.rustleaks_finding_view{}.path)]struct{}{}
 	_ [0]struct{} = [unsafe.Sizeof(findingView{}.path) - unsafe.Sizeof(C.rustleaks_finding_view{}.path)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(findingView{}.fingerprint) - unsafe.Offsetof(C.rustleaks_finding_view{}.fingerprint)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.fingerprint) - unsafe.Sizeof(C.rustleaks_finding_view{}.fingerprint)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.startLine) - unsafe.Offsetof(C.rustleaks_finding_view{}.start_line)]struct{}{}
 	_ [0]struct{} = [unsafe.Sizeof(findingView{}.startLine) - unsafe.Sizeof(C.rustleaks_finding_view{}.start_line)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.endLine) - unsafe.Offsetof(C.rustleaks_finding_view{}.end_line)]struct{}{}
@@ -103,6 +105,10 @@ var (
 	_ [0]struct{} = [unsafe.Sizeof(findingView{}.startColumn) - unsafe.Sizeof(C.rustleaks_finding_view{}.start_column)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.endColumn) - unsafe.Offsetof(C.rustleaks_finding_view{}.end_column)]struct{}{}
 	_ [0]struct{} = [unsafe.Sizeof(findingView{}.endColumn) - unsafe.Sizeof(C.rustleaks_finding_view{}.end_column)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(findingView{}.lastLine) - unsafe.Offsetof(C.rustleaks_finding_view{}.last_line)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.lastLine) - unsafe.Sizeof(C.rustleaks_finding_view{}.last_line)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(findingView{}.lastColumn) - unsafe.Offsetof(C.rustleaks_finding_view{}.last_column)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(findingView{}.lastColumn) - unsafe.Sizeof(C.rustleaks_finding_view{}.last_column)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.secretStart) - unsafe.Offsetof(C.rustleaks_finding_view{}.secret_start)]struct{}{}
 	_ [0]struct{} = [unsafe.Sizeof(findingView{}.secretStart) - unsafe.Sizeof(C.rustleaks_finding_view{}.secret_start)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(findingView{}.secretEnd) - unsafe.Offsetof(C.rustleaks_finding_view{}.secret_end)]struct{}{}
@@ -137,6 +143,10 @@ var (
 	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.startColumn) - unsafe.Sizeof(C.rustleaks_required_view{}.start_column)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.endColumn) - unsafe.Offsetof(C.rustleaks_required_view{}.end_column)]struct{}{}
 	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.endColumn) - unsafe.Sizeof(C.rustleaks_required_view{}.end_column)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.lastLine) - unsafe.Offsetof(C.rustleaks_required_view{}.last_line)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.lastLine) - unsafe.Sizeof(C.rustleaks_required_view{}.last_line)]struct{}{}
+	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.lastColumn) - unsafe.Offsetof(C.rustleaks_required_view{}.last_column)]struct{}{}
+	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.lastColumn) - unsafe.Sizeof(C.rustleaks_required_view{}.last_column)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.secretStart) - unsafe.Offsetof(C.rustleaks_required_view{}.secret_start)]struct{}{}
 	_ [0]struct{} = [unsafe.Sizeof(requiredView{}.secretStart) - unsafe.Sizeof(C.rustleaks_required_view{}.secret_start)]struct{}{}
 	_ [0]struct{} = [unsafe.Offsetof(requiredView{}.secretEnd) - unsafe.Offsetof(C.rustleaks_required_view{}.secret_end)]struct{}{}
@@ -275,10 +285,13 @@ func abiFieldTypes(
 	sameTypes[C.rustleaks_bytes, nativeBytes](cFinding.match_text, goFinding.matchText)
 	sameTypes[C.rustleaks_bytes, nativeBytes](cFinding.line, goFinding.line)
 	sameTypes[C.rustleaks_bytes, nativeBytes](cFinding.path, goFinding.path)
+	sameTypes[C.rustleaks_bytes, nativeBytes](cFinding.fingerprint, goFinding.fingerprint)
 	sameTypes[C.uint64_t, uint64](cFinding.start_line, goFinding.startLine)
 	sameTypes[C.uint64_t, uint64](cFinding.end_line, goFinding.endLine)
 	sameTypes[C.uint64_t, uint64](cFinding.start_column, goFinding.startColumn)
 	sameTypes[C.uint64_t, uint64](cFinding.end_column, goFinding.endColumn)
+	sameTypes[C.uint64_t, uint64](cFinding.last_line, goFinding.lastLine)
+	sameTypes[C.uint64_t, uint64](cFinding.last_column, goFinding.lastColumn)
 	sameTypes[C.uint64_t, uint64](cFinding.secret_start, goFinding.secretStart)
 	sameTypes[C.uint64_t, uint64](cFinding.secret_end, goFinding.secretEnd)
 	sameTypes[C.uint64_t, uint64](cFinding.match_start, goFinding.matchStart)
@@ -296,6 +309,8 @@ func abiFieldTypes(
 	sameTypes[C.uint64_t, uint64](cRequired.end_line, goRequired.endLine)
 	sameTypes[C.uint64_t, uint64](cRequired.start_column, goRequired.startColumn)
 	sameTypes[C.uint64_t, uint64](cRequired.end_column, goRequired.endColumn)
+	sameTypes[C.uint64_t, uint64](cRequired.last_line, goRequired.lastLine)
+	sameTypes[C.uint64_t, uint64](cRequired.last_column, goRequired.lastColumn)
 	sameTypes[C.uint64_t, uint64](cRequired.secret_start, goRequired.secretStart)
 	sameTypes[C.uint64_t, uint64](cRequired.secret_end, goRequired.secretEnd)
 	sameTypes[C.uint64_t, uint64](cRequired.match_start, goRequired.matchStart)
@@ -343,6 +358,14 @@ func callOptionsSetConfig(options, config unsafe.Pointer, n uintptr) int32 {
 
 func callOptionsAddRuleID(options, id unsafe.Pointer, n uintptr) int32 {
 	return int32(C.rustleaks_options_add_rule_id((*C.rustleaks_options)(options), bytePtr(id), C.size_t(n)))
+}
+
+func callOptionsAddIgnoreFile(options, ignores unsafe.Pointer, n uintptr) int32 {
+	return int32(C.rustleaks_options_add_ignore_file((*C.rustleaks_options)(options), bytePtr(ignores), C.size_t(n)))
+}
+
+func callOptionsSetBaseline(options, baseline unsafe.Pointer, n uintptr) int32 {
+	return int32(C.rustleaks_options_set_baseline((*C.rustleaks_options)(options), bytePtr(baseline), C.size_t(n)))
 }
 
 func callOptionsSetU64(options unsafe.Pointer, key uint32, value uint64) int32 {

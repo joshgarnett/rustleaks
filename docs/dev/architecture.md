@@ -142,10 +142,11 @@ baseline file and parses it. `rustleaks-report` writes findings through the
 ### C ABI
 
 `rustleaks-ffi` is the C ABI that the Go and Python bindings call. It copies
-each input into a `Fragment`, scans it with
-`Engine::scan_fragment_with_scratch` and returns the `ScanOutcome` as views
-of pointers and lengths, which the wrappers copy before they free the
-result. It builds each engine on a new thread with an 8 MiB stack. By
+each input into a `Fragment` and scans it with
+`Engine::scan_fragment_with_scratch`. A `SessionPolicy` gives each finding
+its fingerprint and drops the findings that the engine's ignore files and
+baseline cover. The library returns the outcome as views of pointers and
+lengths, which the wrappers copy before they free the result. It builds each engine on a new thread with an 8 MiB stack. By
 default it also runs scans on threads that the engine owns, with the same
 stack. A caller such as a Go program on musl can call it on a thread with a
 128 KiB stack, which is too small for some patterns. `crates/rustleaks-ffi/include/rustleaks.h` declares the

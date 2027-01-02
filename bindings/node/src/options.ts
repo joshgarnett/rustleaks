@@ -51,6 +51,8 @@ const ENGINE_KEYS = new Set<string>([
   ...DETECTION_KEYS,
   "config",
   "rules",
+  "ignoreFiles",
+  "baseline",
   "workers",
   "maxInputBytes",
   "maxResultBytes",
@@ -382,26 +384,43 @@ function atoiPoolSize(value: string): number {
 export interface EngineRequest {
   readonly config: string | Uint8Array<ArrayBuffer> | undefined;
   readonly rules: string[] | undefined;
+  readonly ignoreFiles: (string | Uint8Array<ArrayBuffer>)[] | undefined;
+  readonly baseline: string | Uint8Array<ArrayBuffer> | undefined;
   readonly slots: Float64Array;
   readonly workers: number;
   readonly maxQueuedBytes: number;
 }
 
+/** A text or bytes option, checked, with bytes copied. */
+function readTextOrBytes(name: string, value: unknown): string | Uint8Array<ArrayBuffer> {
+  if (typeof value === "string") {
+    checkText(name, value);
+    return value;
+  }
+  if (types.isUint8Array(value)) {
+    checkBytes(name, value);
+    return copyBytes(value);
+  }
+  throw new TypeError(`${name} must be a string or a Uint8Array, not ${describe(value)}`);
+}
+
 /** Reads and checks the options of createEngine. @internal */
 export function readEngineOptions(value: unknown): EngineRequest {
   const options = readOptions("options", value, ENGINE_KEYS);
-  let config: string | Uint8Array<ArrayBuffer> | undefined;
-  if (options.config !== undefined) {
-    if (typeof options.config === "string") {
-      checkText("config", options.config);
-      config = options.config;
-    } else if (types.isUint8Array(options.config)) {
-      checkBytes("config", options.config);
-      config = copyBytes(options.config);
-    } else {
-      throw new TypeError(`config must be a string or a Uint8Array, not ${describe(options.config)}`);
+  const config = options.config === undefined ? undefined : readTextOrBytes("config", options.config);
+  let ignoreFiles: (string | Uint8Array<ArrayBuffer>)[] | undefined;
+  if (options.ignoreFiles !== undefined) {
+    const list = options.ignoreFiles;
+    if (!Array.isArray(list)) {
+      throw new TypeError(`ignoreFiles must be an array of strings and Uint8Arrays, not ${describe(list)}`);
+    }
+    const length = (list as unknown[]).length;
+    ignoreFiles = [];
+    for (let index = 0; index < length; index += 1) {
+      ignoreFiles.push(readTextOrBytes(`ignoreFiles[${index}]`, (list as unknown[])[index]));
     }
   }
+  const baseline = options.baseline === undefined ? undefined : readTextOrBytes("baseline", options.baseline);
   let rules: string[] | undefined;
   if (options.rules !== undefined) {
     const list = options.rules;
@@ -452,7 +471,7 @@ export function readEngineOptions(value: unknown): EngineRequest {
     slots[12] = limit;
   }
   const maxQueuedBytes = options.maxQueuedBytes === undefined ? DEFAULT_QUEUED_BYTES : checkLimit("maxQueuedBytes", options.maxQueuedBytes);
-  return { config, rules, slots, workers, maxQueuedBytes };
+  return { config, rules, ignoreFiles, baseline, slots, workers, maxQueuedBytes };
 }
 
 /** The scan options, checked, with the values that the addon takes. @internal */

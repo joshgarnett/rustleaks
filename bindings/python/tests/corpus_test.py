@@ -54,7 +54,19 @@ def engine_options(spec: dict[str, Any]) -> dict[str, Any]:
         options["budget"] = rustleaks.Budget(finding_records=spec["max_finding_records"])
     if "redaction" in spec:
         options["redaction"] = spec["redaction"]
+    if "ignore_files" in spec:
+        options["ignore_files"] = [segments(file) for file in spec["ignore_files"]]
+    if "baseline" in spec:
+        options["baseline"] = segments(spec["baseline"])
     return options
+
+
+def expected_last(wanted: dict[str, Any]) -> tuple[int, int]:
+    """The last line and column, or the end line and column without them."""
+    return (
+        wanted.get("last_line", wanted["end_line"]),
+        wanted.get("last_column", wanted["end_column"]),
+    )
 
 
 class CorpusTest(unittest.TestCase):
@@ -143,6 +155,8 @@ class CorpusTest(unittest.TestCase):
                 wanted["end_column"],
             ),
         )
+        self.assertEqual((actual.last_line, actual.last_column), expected_last(wanted))
+        self.assertEqual(actual.fingerprint, wanted["fingerprint"])
         expected_range = wanted["secret_range"]
         if expected_range is None:
             self.assertIsNone(actual.secret_range)
@@ -171,6 +185,7 @@ class CorpusTest(unittest.TestCase):
                 wanted["end_column"],
             ),
         )
+        self.assertEqual((actual.last_line, actual.last_column), expected_last(wanted))
         expected_range = wanted["secret_range"]
         if expected_range is None:
             self.assertIsNone(actual.secret_range)

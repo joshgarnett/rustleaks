@@ -31,6 +31,7 @@ const loadLibrarySearchSystem32 = 0x00000800
 type nativeProcs struct {
 	abiVersion, version, builtinRulesSHA256                    uintptr
 	optionsNew, optionsSetConfig, optionsAddRuleID             uintptr
+	optionsAddIgnoreFile, optionsSetBaseline                   uintptr
 	optionsSetU64, optionsSetBool, optionsFree                 uintptr
 	engineNew, engineFree, engineWorkers, engineMaxInputBytes  uintptr
 	engineRuleCount, engineRule                                uintptr
@@ -42,33 +43,35 @@ type nativeProcs struct {
 
 func (p *nativeProcs) symbols() map[string]*uintptr {
 	return map[string]*uintptr{
-		"rustleaks_abi_version":            &p.abiVersion,
-		"rustleaks_version":                &p.version,
-		"rustleaks_builtin_rules_sha256":   &p.builtinRulesSHA256,
-		"rustleaks_options_new":            &p.optionsNew,
-		"rustleaks_options_set_config":     &p.optionsSetConfig,
-		"rustleaks_options_add_rule_id":    &p.optionsAddRuleID,
-		"rustleaks_options_set_u64":        &p.optionsSetU64,
-		"rustleaks_options_set_bool":       &p.optionsSetBool,
-		"rustleaks_options_free":           &p.optionsFree,
-		"rustleaks_engine_new":             &p.engineNew,
-		"rustleaks_engine_free":            &p.engineFree,
-		"rustleaks_engine_workers":         &p.engineWorkers,
-		"rustleaks_engine_max_input_bytes": &p.engineMaxInputBytes,
-		"rustleaks_engine_rule_count":      &p.engineRuleCount,
-		"rustleaks_engine_rule":            &p.engineRule,
-		"rustleaks_cancel_new":             &p.cancelNew,
-		"rustleaks_cancel_set":             &p.cancelSet,
-		"rustleaks_cancel_free":            &p.cancelFree,
-		"rustleaks_scan":                   &p.scan,
-		"rustleaks_result_status":          &p.resultStatus,
-		"rustleaks_result_count":           &p.resultCount,
-		"rustleaks_result_finding":         &p.resultFinding,
-		"rustleaks_result_required":        &p.resultRequired,
-		"rustleaks_result_free":            &p.resultFree,
-		"rustleaks_error_kind":             &p.errorKind,
-		"rustleaks_error_message":          &p.errorMessage,
-		"rustleaks_error_free":             &p.errorFree,
+		"rustleaks_abi_version":             &p.abiVersion,
+		"rustleaks_version":                 &p.version,
+		"rustleaks_builtin_rules_sha256":    &p.builtinRulesSHA256,
+		"rustleaks_options_new":             &p.optionsNew,
+		"rustleaks_options_set_config":      &p.optionsSetConfig,
+		"rustleaks_options_add_rule_id":     &p.optionsAddRuleID,
+		"rustleaks_options_add_ignore_file": &p.optionsAddIgnoreFile,
+		"rustleaks_options_set_baseline":    &p.optionsSetBaseline,
+		"rustleaks_options_set_u64":         &p.optionsSetU64,
+		"rustleaks_options_set_bool":        &p.optionsSetBool,
+		"rustleaks_options_free":            &p.optionsFree,
+		"rustleaks_engine_new":              &p.engineNew,
+		"rustleaks_engine_free":             &p.engineFree,
+		"rustleaks_engine_workers":          &p.engineWorkers,
+		"rustleaks_engine_max_input_bytes":  &p.engineMaxInputBytes,
+		"rustleaks_engine_rule_count":       &p.engineRuleCount,
+		"rustleaks_engine_rule":             &p.engineRule,
+		"rustleaks_cancel_new":              &p.cancelNew,
+		"rustleaks_cancel_set":              &p.cancelSet,
+		"rustleaks_cancel_free":             &p.cancelFree,
+		"rustleaks_scan":                    &p.scan,
+		"rustleaks_result_status":           &p.resultStatus,
+		"rustleaks_result_count":            &p.resultCount,
+		"rustleaks_result_finding":          &p.resultFinding,
+		"rustleaks_result_required":         &p.resultRequired,
+		"rustleaks_result_free":             &p.resultFree,
+		"rustleaks_error_kind":              &p.errorKind,
+		"rustleaks_error_message":           &p.errorMessage,
+		"rustleaks_error_free":              &p.errorFree,
 	}
 }
 
@@ -210,6 +213,14 @@ func callOptionsSetConfig(options, config unsafe.Pointer, n uintptr) int32 {
 
 func callOptionsAddRuleID(options, id unsafe.Pointer, n uintptr) int32 {
 	return call(procs.optionsAddRuleID, uintptr(options), uintptr(id), n)
+}
+
+func callOptionsAddIgnoreFile(options, ignores unsafe.Pointer, n uintptr) int32 {
+	return call(procs.optionsAddIgnoreFile, uintptr(options), uintptr(ignores), n)
+}
+
+func callOptionsSetBaseline(options, baseline unsafe.Pointer, n uintptr) int32 {
+	return call(procs.optionsSetBaseline, uintptr(options), uintptr(baseline), n)
 }
 
 func callOptionsSetU64(options unsafe.Pointer, key uint32, value uint64) int32 {

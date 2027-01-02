@@ -12,9 +12,9 @@ import (
 // or [WithMaxInputBytes].
 const Unlimited uint64 = math.MaxUint64
 
-// Option configures [New]. [WithConfig], [WithRules], [WithWorkers] and
-// [WithMaxInputBytes] return one, and a [DetectionOption] is one too. A nil
-// Option is ignored.
+// Option configures [New]. [WithConfig], [WithRules], [WithIgnoreFile],
+// [WithBaseline], [WithWorkers] and [WithMaxInputBytes] return one, and a
+// [DetectionOption] is one too. A nil Option is ignored.
 type Option interface {
 	applyEngine(*engineSettings)
 }
@@ -155,6 +155,9 @@ type engineSettings struct {
 	config        []byte
 	hasConfig     bool
 	rules         []string
+	ignoreFiles   [][]byte
+	baseline      []byte
+	hasBaseline   bool
 	workers       setting[uint64]
 	maxInputBytes setting[uint64]
 	detection     detectionSettings
@@ -203,6 +206,37 @@ func WithRules(ids ...string) Option {
 			}
 		}
 		s.rules = append(s.rules, ids...)
+	})
+}
+
+// WithIgnoreFile makes every scan of the engine leave out the findings that
+// an ignore file names, as the rustleaks command does. contents is the
+// file in the .rustleaksignore and .gitleaksignore format: one fingerprint
+// on each line, as [Finding.Fingerprint] gives it, with # comments. Several
+// WithIgnoreFile options add up. As in the command, a line with other than
+// 3 or 4 fields is kept as it is, and a line of 64 KiB or more ends the
+// file. The package reads no files, so read the file and pass its
+// contents. The bytes are copied.
+func WithIgnoreFile(contents []byte) Option {
+	file := append([]byte(nil), contents...)
+	return engineOption(func(s *engineSettings) {
+		s.ignoreFiles = append(s.ignoreFiles, file)
+	})
+}
+
+// WithBaseline makes every scan of the engine leave out the findings that
+// a baseline holds, as the --baseline-path flag of the rustleaks command
+// does. report is a JSON report of the command, or of Gitleaks. A finding
+// equal to an entry of the report is left out. With a redaction percent
+// above 0, set with [WithRedaction] for the engine or the scan, the match
+// and the secret are not compared, as with --redact. A report that does not
+// parse makes [New] fail with a [*ConfigError] of kind [ConfigLoad]; its
+// message gives the line and column and quotes nothing of the report. A
+// later WithBaseline replaces an earlier one. The bytes are copied.
+func WithBaseline(report []byte) Option {
+	baseline := append([]byte(nil), report...)
+	return engineOption(func(s *engineSettings) {
+		s.baseline, s.hasBaseline = baseline, true
 	})
 }
 

@@ -22,8 +22,8 @@ import type { Finding, FindingJSON, RequiredFinding, RequiredFindingJSON, ScanRe
 export const RESULT_FORMAT = 2;
 
 const HEADER = RESULT_HEADER_SLOTS;
-const RECORD = 21;
-const REQUIRED = 15;
+const RECORD = 24;
+const REQUIRED = 17;
 const decoder = new TextDecoder();
 
 /** The usage of a scan that never reached the addon. @internal */
@@ -72,7 +72,17 @@ function copy(spans: Spans, offset: number, length: number): Uint8Array<ArrayBuf
 }
 
 // The fields of RequiredFindingJSON, in the order of toJSON and inspect.
-const REQUIRED_FIELDS = ["ruleId", "startLine", "endLine", "startColumn", "endColumn", "secretRange", "matchRange"] as const;
+const REQUIRED_FIELDS = [
+  "ruleId",
+  "startLine",
+  "endLine",
+  "startColumn",
+  "endColumn",
+  "lastLine",
+  "lastColumn",
+  "secretRange",
+  "matchRange",
+] as const;
 
 /**
  * A required finding, built as a finding is: the fields that hold no
@@ -84,6 +94,8 @@ class RustleaksRequiredFinding implements RequiredFinding {
   readonly endLine: number;
   readonly startColumn: number;
   readonly endColumn: number;
+  readonly lastLine: number;
+  readonly lastColumn: number;
   readonly secretRange: readonly [start: number, end: number] | null;
   readonly matchRange: readonly [start: number, end: number] | null;
   readonly #spans: Spans;
@@ -94,6 +106,8 @@ class RustleaksRequiredFinding implements RequiredFinding {
     this.endLine = json.endLine;
     this.startColumn = json.startColumn;
     this.endColumn = json.endColumn;
+    this.lastLine = json.lastLine;
+    this.lastColumn = json.lastColumn;
     this.secretRange = json.secretRange;
     this.matchRange = json.matchRange;
     this.#spans = spans;
@@ -154,10 +168,13 @@ const FIELDS = [
   "description",
   "tags",
   "path",
+  "fingerprint",
   "startLine",
   "endLine",
   "startColumn",
   "endColumn",
+  "lastLine",
+  "lastColumn",
   "secretRange",
   "matchRange",
   "entropy",
@@ -174,10 +191,13 @@ class RustleaksFinding implements Finding {
   readonly description: string;
   readonly tags: readonly string[];
   readonly path: string | Uint8Array | undefined;
+  readonly fingerprint: string | Uint8Array;
   readonly startLine: number;
   readonly endLine: number;
   readonly startColumn: number;
   readonly endColumn: number;
+  readonly lastLine: number;
+  readonly lastColumn: number;
   readonly secretRange: readonly [start: number, end: number] | null;
   readonly matchRange: readonly [start: number, end: number] | null;
   readonly entropy: number;
@@ -189,10 +209,13 @@ class RustleaksFinding implements Finding {
     this.description = json.description;
     this.tags = json.tags;
     this.path = json.path;
+    this.fingerprint = json.fingerprint;
     this.startLine = json.startLine;
     this.endLine = json.endLine;
     this.startColumn = json.startColumn;
     this.endColumn = json.endColumn;
+    this.lastLine = json.lastLine;
+    this.lastColumn = json.lastColumn;
     this.secretRange = json.secretRange;
     this.matchRange = json.matchRange;
     this.entropy = json.entropy;
@@ -346,6 +369,16 @@ export function readResult(buffer: unknown, context: ReadContext): ScanResult {
   for (let index = 0; index < strings; index += 1) {
     table.push(text(shared, slots[HEADER + 2 * index] as number, slots[HEADER + 2 * index + 1] as number));
   }
+  // A fingerprint holds the path, so for a byte path it is bytes too: the
+  // exact bytes of its string, which need not be UTF-8.
+  const bytePath = context.path instanceof Uint8Array;
+  const fingerprint = (index: number): string | Uint8Array => {
+    if (!bytePath) {
+      return table[index] as string;
+    }
+    const offset = slots[HEADER + 2 * index] as number;
+    return shared.bytes.slice(offset, offset + (slots[HEADER + 2 * index + 1] as number));
+  };
   // Each finding has its own tag slots, but findings of one rule name the
   // same tag strings. Keyed on those string indices, each distinct tag
   // list is built and frozen once per result.
@@ -392,6 +425,8 @@ export function readResult(buffer: unknown, context: ReadContext): ScanResult {
               endLine: slots[q + 8] as number,
               startColumn: slots[q + 9] as number,
               endColumn: slots[q + 10] as number,
+              lastLine: slots[q + 15] as number,
+              lastColumn: slots[q + 16] as number,
               secretRange: range(slots, q + 11),
               matchRange: range(slots, q + 13),
             },
@@ -417,10 +452,13 @@ export function readResult(buffer: unknown, context: ReadContext): ScanResult {
           description: table[slots[at + 1] as number] as string,
           tags: tagList,
           path: context.path,
+          fingerprint: fingerprint(slots[at + 21] as number),
           startLine: slots[at + 10] as number,
           endLine: slots[at + 11] as number,
           startColumn: slots[at + 12] as number,
           endColumn: slots[at + 13] as number,
+          lastLine: slots[at + 22] as number,
+          lastColumn: slots[at + 23] as number,
           secretRange: range(slots, at + 14),
           matchRange: range(slots, at + 16),
           entropy: slots[at + 18] as number,

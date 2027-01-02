@@ -30,10 +30,13 @@ def finding(
         end_line=start_line if end_line is None else end_line,
         start_column=start_column,
         end_column=end_column,
+        last_line=start_line if end_line is None else end_line,
+        last_column=end_column,
         secret_range=secret_range,
         match_range=secret_range,
         entropy=0.0,
         path=None,
+        fingerprint=f":synthetic:{start_line}",
     )
 
 
@@ -92,6 +95,8 @@ class RedactTextTest(unittest.TestCase):
             end_line=1,
             start_column=14,
             end_column=17,
+            last_line=1,
+            last_column=17,
             secret_range=range(13, 17),
             match_range=range(9, 17),
         )

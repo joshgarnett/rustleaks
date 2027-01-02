@@ -55,6 +55,8 @@ class RequiredFinding:
     end_line: int
     start_column: int
     end_column: int
+    last_line: int
+    last_column: int
     secret_range: range | None
     match_range: range | None
 
@@ -85,7 +87,11 @@ class Finding:
     ``start_line``, ``end_line``, ``start_column`` and ``end_column`` follow
     the rules of the ``rustleaks`` reports: lines count from 1, and columns
     count bytes from 1, plus 1 on every line after the first. A finding of a
-    rule with only a path pattern has line and column 0.
+    rule with only a path pattern has line and column 0. ``last_line`` and
+    ``last_column`` give the line and column of the last byte of the
+    match. They equal ``end_line`` and ``end_column``, except for a match
+    that crosses the last line break of the input: the reports give it the
+    start line as its end line and 0 as its end column.
 
     ``secret_range`` and ``match_range`` are ranges of byte offsets into the
     input, or ``None`` when no exact range exists, as for decoded text. Use
@@ -95,6 +101,13 @@ class Finding:
     ``path`` is the path given to the scan, or ``None``: a ``str`` for a
     ``str`` or ``os.PathLike[str]`` path, and ``bytes`` for a ``bytes`` or
     ``os.PathLike[bytes]`` path.
+
+    ``fingerprint`` is the fingerprint that the ``rustleaks`` command
+    reports and that ignore files name: the path, the rule ID and the start
+    line joined with ``:``, such as ``"app/.env:aws-access-token:3"``, or
+    ``":aws-access-token:3"`` without a path. On Windows each ``\\`` of
+    the path is ``/``. It is ``bytes`` for a ``bytes`` path and ``str``
+    otherwise. It holds no secret.
 
     ``required`` holds the required findings, in order, of a rule with
     ``[[rules.required]]``, and is empty for other rules. They can hold
@@ -113,10 +126,13 @@ class Finding:
     end_line: int
     start_column: int
     end_column: int
+    last_line: int
+    last_column: int
     secret_range: range | None
     match_range: range | None
     entropy: float
     path: str | bytes | None
+    fingerprint: str | bytes
     required: tuple[RequiredFinding, ...] = ()
 
     def __reduce_ex__(self, protocol: object) -> NoReturn:

@@ -31,6 +31,11 @@ has:
     default 0), `max_input_bytes` (optional, default 10,000,000),
     `max_finding_records` (optional, default 100,000) and `redaction`
     (optional, default 0, the redaction percent): engine options.
+  - `ignore_files` (optional): a list of ignore files, each a list of
+    segments, in the `.rustleaksignore` format. The engine drops the
+    findings whose fingerprints they name.
+  - `baseline` (optional): a baseline report as a list of segments. The
+    engine drops the findings equal to its entries.
 - `scan`: one scan with the engine.
   - `input`: the scanned bytes, as a list of segments.
   - `path` (optional): the path given to the scan, as a string.
@@ -38,7 +43,8 @@ has:
   - `error`: `null`, or the kind of error that building the engine or the
     scan returns: `config`, `rule_selection` or `input_too_large`.
     `budget_exceeded` means that the scan stopped because a budget ran
-    out; a binding reports that as its incomplete scan error.
+    out; a binding reports that as its incomplete scan error. A baseline
+    that is not a report is a `config` error.
   - `findings`: the findings in order. Empty when `error` is not `null`.
   - `redacted` (optional): a list of `{"percent": N, "text": [...]}`
     entries. For each, the runner masks the findings in the input with the
@@ -54,7 +60,12 @@ has:
 
 A finding has `rule_id`; `secret`, `match` and `line` as lists of segments;
 and `start_line`, `end_line`, `start_column` and `end_column`. `line` is
-optional, and a runner checks it only when it is present. It also has `secret_range`, the `[start, end]` byte offsets of
+optional, and a runner checks it only when it is present. `last_line` and
+`last_column` give the last byte of the match; without them, a runner
+expects the end line and end column. `fingerprint` is the fingerprint that
+the `rustleaks` command reports: the case's `path` (empty without one), the
+rule ID and the start line, joined with `:`. On Windows the fingerprint
+has `/` for each `\` of the path, so the case paths hold no `\`. It also has `secret_range`, the `[start, end]` byte offsets of
 the secret in the input. It is `null` when the secret has no exact range, as
 for decoded text and path-only rules. Every finding of a case has the case's
 `path`.
@@ -62,7 +73,8 @@ for decoded text and path-only rules. Every finding of a case has the case's
 A finding can also have `required`, the list of its required findings in
 order, for a rule with `[[rules.required]]`. Each has `rule_id`, `secret`,
 `match`, `start_line`, `end_line`, `start_column`, `end_column` and
-`secret_range`, and optionally `line`, as a finding does. Without `required`, the finding has no
+`secret_range`, and optionally `line`, `last_line` and `last_column`, as a
+finding does. A required finding has no fingerprint. Without `required`, the finding has no
 required findings, and a runner checks that too. The redaction helpers mask
 the secret ranges of the required findings as well.
 

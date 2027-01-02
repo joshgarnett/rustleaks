@@ -18,11 +18,12 @@ use crate::exports::{
     rustleaks_cancel_new, rustleaks_cancel_set, rustleaks_engine_free,
     rustleaks_engine_max_input_bytes, rustleaks_engine_new, rustleaks_engine_rule,
     rustleaks_engine_rule_count, rustleaks_engine_workers, rustleaks_error_free,
-    rustleaks_error_kind, rustleaks_error_message, rustleaks_options_add_rule_id,
-    rustleaks_options_free, rustleaks_options_new, rustleaks_options_set_bool,
-    rustleaks_options_set_config, rustleaks_options_set_u64, rustleaks_result_count,
-    rustleaks_result_finding, rustleaks_result_free, rustleaks_result_required,
-    rustleaks_result_status, rustleaks_scan, rustleaks_version,
+    rustleaks_error_kind, rustleaks_error_message, rustleaks_options_add_ignore_file,
+    rustleaks_options_add_rule_id, rustleaks_options_free, rustleaks_options_new,
+    rustleaks_options_set_baseline, rustleaks_options_set_bool, rustleaks_options_set_config,
+    rustleaks_options_set_u64, rustleaks_result_count, rustleaks_result_finding,
+    rustleaks_result_free, rustleaks_result_required, rustleaks_result_status, rustleaks_scan,
+    rustleaks_version,
 };
 use crate::handles::{self, EngineHandle, FfiError, ResultHandle};
 
@@ -219,6 +220,26 @@ impl Options {
         check(unsafe { rustleaks_options_add_rule_id(self.0, id.as_ptr(), id.len()) })
     }
 
+    /// Adds the entries of one ignore file.
+    ///
+    /// # Errors
+    ///
+    /// Returns the status of the call.
+    pub fn add_ignore_file(&mut self, ignores: &[u8]) -> Result<(), Error> {
+        // SAFETY: the handle is live and owned; the bytes are a valid slice.
+        check(unsafe { rustleaks_options_add_ignore_file(self.0, ignores.as_ptr(), ignores.len()) })
+    }
+
+    /// Sets the baseline report.
+    ///
+    /// # Errors
+    ///
+    /// Returns the status of the call.
+    pub fn set_baseline(&mut self, baseline: &[u8]) -> Result<(), Error> {
+        // SAFETY: the handle is live and owned; the bytes are a valid slice.
+        check(unsafe { rustleaks_options_set_baseline(self.0, baseline.as_ptr(), baseline.len()) })
+    }
+
     /// Sets a numeric option.
     ///
     /// # Errors
@@ -322,14 +343,20 @@ pub struct Finding {
     pub line: Vec<u8>,
     /// Path given to the scan.
     pub path: Vec<u8>,
+    /// Fingerprint.
+    pub fingerprint: Vec<u8>,
     /// First line.
     pub start_line: u64,
-    /// Last line.
+    /// End line, as the report gives it.
     pub end_line: u64,
     /// First column.
     pub start_column: u64,
-    /// Last column.
+    /// End column, as the report gives it.
     pub end_column: u64,
+    /// Line of the last byte.
+    pub last_line: u64,
+    /// Column of the last byte.
+    pub last_column: u64,
     /// Exact secret range in the input.
     pub secret_range: Option<(u64, u64)>,
     /// Exact match range in the input.
@@ -356,12 +383,16 @@ pub struct Required {
     pub line: Vec<u8>,
     /// First line.
     pub start_line: u64,
-    /// Last line.
+    /// End line, as the report gives it.
     pub end_line: u64,
     /// First column.
     pub start_column: u64,
-    /// Last column.
+    /// End column, as the report gives it.
     pub end_column: u64,
+    /// Line of the last byte.
+    pub last_line: u64,
+    /// Column of the last byte.
+    pub last_column: u64,
     /// Exact secret range in the input.
     pub secret_range: Option<(u64, u64)>,
     /// Exact match range in the input.
@@ -610,10 +641,13 @@ pub const fn empty_finding_view() -> FindingView {
         match_text: Bytes::EMPTY,
         line: Bytes::EMPTY,
         path: Bytes::EMPTY,
+        fingerprint: Bytes::EMPTY,
         start_line: 0,
         end_line: 0,
         start_column: 0,
         end_column: 0,
+        last_line: 0,
+        last_column: 0,
         secret_start: 0,
         secret_end: 0,
         match_start: 0,
@@ -637,6 +671,8 @@ pub const fn empty_required_view() -> RequiredView {
         end_line: 0,
         start_column: 0,
         end_column: 0,
+        last_line: 0,
+        last_column: 0,
         secret_start: 0,
         secret_end: 0,
         match_start: 0,
@@ -664,6 +700,8 @@ unsafe fn required_finding(view: &RequiredView) -> Required {
             end_line: view.end_line,
             start_column: view.start_column,
             end_column: view.end_column,
+            last_line: view.last_line,
+            last_column: view.last_column,
             secret_range: range(view.secret_range_exact, view.secret_start, view.secret_end),
             match_range: range(view.match_range_exact, view.match_start, view.match_end),
         }
@@ -687,10 +725,13 @@ unsafe fn finding(view: &FindingView) -> Finding {
             match_text: copy(view.match_text),
             line: copy(view.line),
             path: copy(view.path),
+            fingerprint: copy(view.fingerprint),
             start_line: view.start_line,
             end_line: view.end_line,
             start_column: view.start_column,
             end_column: view.end_column,
+            last_line: view.last_line,
+            last_column: view.last_column,
             secret_range: range(view.secret_range_exact, view.secret_start, view.secret_end),
             match_range: range(view.match_range_exact, view.match_start, view.match_end),
             entropy: view.entropy,
@@ -863,7 +904,7 @@ pub fn exercise(data: &[u8]) {
             // Accepted worker counts start that many threads; keep it small.
             value %= 3;
         }
-        let status = match kind % 3 {
+        let status = match kind % 5 {
             0 => {
                 let status = options.set_u64(key, value);
                 if status.is_ok() {
@@ -875,9 +916,17 @@ pub fn exercise(data: &[u8]) {
                 status
             }
             1 => options.set_bool(key, reader.byte() % 3),
-            _ => {
+            2 => {
                 let len = usize::from(reader.byte() % 32);
                 options.add_rule_id(reader.take(len))
+            }
+            3 => {
+                let len = usize::from(reader.byte());
+                options.add_ignore_file(reader.take(len))
+            }
+            _ => {
+                let len = usize::from(reader.byte());
+                options.set_baseline(reader.take(len))
             }
         };
         if let Err(error) = status {
@@ -960,6 +1009,22 @@ fn check_outcome(input: &[u8], path: &[u8], redacted: bool, args: &Scan<'_>, out
     for finding in &outcome.findings {
         assert_eq!(finding.path, path);
         assert!(finding.start_line <= finding.end_line);
+        assert!(finding.end_line <= finding.last_line);
+        let mut fingerprint = if cfg!(windows) {
+            path.iter()
+                .map(|byte| if *byte == b'\\' { b'/' } else { *byte })
+                .collect()
+        } else {
+            path.to_vec()
+        };
+        fingerprint.push(b':');
+        fingerprint.extend_from_slice(&finding.rule_id);
+        fingerprint.push(b':');
+        fingerprint.extend_from_slice(finding.start_line.to_string().as_bytes());
+        assert!(
+            finding.fingerprint == fingerprint,
+            "the fingerprint differs"
+        );
         for (start, end) in [finding.secret_range, finding.match_range]
             .into_iter()
             .flatten()

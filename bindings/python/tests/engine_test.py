@@ -7,11 +7,13 @@ import base64
 import copy
 import dataclasses
 import gc
+import json
 import pathlib
 import pickle
 import sys
 import traceback
 import unittest
+from typing import Any
 
 from support import MARKER_CONFIG, MARKER_SECRET, aws_key, marker_input
 
@@ -140,6 +142,8 @@ class OptionsTest(unittest.TestCase):
         cases = [
             ({"config": MARKER_CONFIG + "#\ud800\n"}, "config", len(MARKER_CONFIG) + 1),
             ({"rules": ["synthetic-marker", "x\ud800"]}, "rules[1]", 1),
+            ({"ignore_files": ["a:b:1", "x\ud800"]}, "ignore_files[1]", 1),
+            ({"baseline": "[\ud800]"}, "baseline", 1),
         ]
         for options, field, position in cases:
             with self.subTest(options), self.assertRaises(rustleaks.TextEncodingError) as caught:
@@ -147,6 +151,57 @@ class OptionsTest(unittest.TestCase):
             self.assertEqual((caught.exception.field, caught.exception.position), (field, position))
             self.assertIn(field, str(caught.exception))
             self.assertIsNone(caught.exception.__context__)
+
+    def test_ignore_files_and_baseline(self) -> None:
+        data = b"MARK-ABCD\nMARK-EFGH\nMARK-IJKL\n"
+
+        def kept(**options: Any) -> list[int]:
+            scan = options.pop("scan", {})
+            with rustleaks.Engine(config=MARKER_CONFIG, **options) as engine:
+                findings = engine.scan(data, path="app/.env", **scan).findings
+            return [finding.start_line for finding in findings]
+
+        # str and bytes both work, and the files add up.
+        ignores = ["app/.env:synthetic-marker:1\n", b"app/.env:synthetic-marker:3"]
+        self.assertEqual(kept(ignore_files=ignores), [2])
+        self.assertEqual(kept(ignore_files=iter(ignores)), [2])
+        self.assertEqual(kept(ignore_files=[]), [1, 2, 3])
+
+        def entry(line: int, secret: str) -> dict[str, Any]:
+            return {
+                "RuleID": "synthetic-marker",
+                "Description": "A synthetic marker",
+                "StartLine": line,
+                "EndLine": line,
+                "StartColumn": 1 if line == 1 else 2,
+                "EndColumn": 9 if line == 1 else 10,
+                "Match": "MARK-" + secret,
+                "Secret": secret,
+                "File": "app/.env",
+                "Commit": "",
+                "Entropy": 2,
+                "Author": "",
+                "Email": "",
+                "Date": "",
+                "Message": "",
+            }
+
+        report = json.dumps([entry(1, "ABCD"), entry(2, "WXYZ")])
+        self.assertEqual(kept(baseline=report), [2, 3])
+        self.assertEqual(kept(baseline=report.encode()), [2, 3])
+        # With redaction the match and the secret are not compared.
+        self.assertEqual(kept(baseline=report, redaction=100), [3])
+        self.assertEqual(kept(baseline=report, scan={"redaction": 50}), [3])
+        self.assertEqual(kept(baseline=report, redaction=100, scan={"redaction": 0}), [2, 3])
+
+        with self.assertRaises(rustleaks.ConfigError) as caught:
+            rustleaks.Engine(config=MARKER_CONFIG, baseline='[{"Secret": "SYNTHETICVALUE"')
+        self.assertEqual(caught.exception.kind, "config")
+        self.assertRegex(
+            str(caught.exception),
+            r"^the baseline is not a JSON report: the error is at line 1 column \d+$",
+        )
+        self.assertNotIn("SYNTHETIC", str(caught.exception))
 
     def test_unknown_rule_is_a_selection_error(self) -> None:
         with self.assertRaises(rustleaks.ConfigError) as caught:
@@ -200,6 +255,11 @@ class OptionsTest(unittest.TestCase):
             ({"rules": "aws-access-token"}, TypeError),
             ({"rules": [1]}, TypeError),
             ({"rules": []}, ValueError),
+            ({"ignore_files": "a:b:1"}, TypeError),
+            ({"ignore_files": b"a:b:1"}, TypeError),
+            ({"ignore_files": ["a:b:1", 1]}, TypeError),
+            ({"baseline": 1}, TypeError),
+            ({"baseline": pathlib.Path("baseline.json")}, TypeError),
             ({"config": 1}, TypeError),
             ({"config": pathlib.Path("rules.toml")}, TypeError),
         ]
@@ -607,6 +667,25 @@ class FindingTest(unittest.TestCase):
     def test_copies(self) -> None:
         self.assertIs(copy.copy(self.finding), self.finding)
         self.assertIs(copy.deepcopy(self.finding), self.finding)
+
+    def test_fingerprint_and_last_position(self) -> None:
+        self.assertEqual(self.finding.fingerprint, "config/app.env:synthetic-marker:1")
+        self.assertEqual((self.finding.last_line, self.finding.last_column), (1, 16))
+        self.assertIn("fingerprint='config/app.env:synthetic-marker:1'", repr(self.finding))
+        with rustleaks.Engine(config=MARKER_CONFIG) as engine:
+            (none,) = engine.scan(marker_input()).findings
+            (raw,) = engine.scan(marker_input(), path=b"d\xff/a").findings
+        self.assertEqual(none.fingerprint, ":synthetic-marker:1")
+        self.assertEqual(raw.fingerprint, b"d\xff/a:synthetic-marker:1")
+        block = "[[rules]]\nid = \"block\"\nregex = '(?s)BEGIN.*?END'\nkeywords = [\"begin\"]\n"
+        with rustleaks.Engine(config=block) as engine:
+            (finding,) = engine.scan(b"BEGIN\nEND").findings
+        # The report fields keep the start line and end column 0; the last
+        # fields give where the match ends.
+        self.assertEqual(
+            (finding.end_line, finding.end_column, finding.last_line, finding.last_column),
+            (1, 0, 2, 4),
+        )
 
     def test_types(self) -> None:
         finding = self.finding

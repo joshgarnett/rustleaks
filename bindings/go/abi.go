@@ -112,10 +112,13 @@ type findingView struct {
 	matchText        nativeBytes
 	line             nativeBytes
 	path             nativeBytes
+	fingerprint      nativeBytes
 	startLine        uint64
 	endLine          uint64
 	startColumn      uint64
 	endColumn        uint64
+	lastLine         uint64
+	lastColumn       uint64
 	secretStart      uint64
 	secretEnd        uint64
 	matchStart       uint64
@@ -136,6 +139,8 @@ type requiredView struct {
 	endLine          uint64
 	startColumn      uint64
 	endColumn        uint64
+	lastLine         uint64
+	lastColumn       uint64
 	secretStart      uint64
 	secretEnd        uint64
 	matchStart       uint64
