@@ -1,5 +1,7 @@
 //! Counts ordinary cl100k tokens only for the complete Vercel ASCII capture
-//! domain. Generated data retains source merge ranks. See data/README.md.
+//! domain: `vc`, one of `k`, `p`, `a`, `r` or `i` (the AI Gateway,
+//! personal, app access, app refresh and integration token types), `_` and
+//! 56 bytes. Generated data retains source merge ranks. See data/README.md.
 //! Algorithm behavior follows the MIT-licensed tiktoken and tiktoken-rs
 //! projects. See data/LICENSE.tiktoken and data/LICENSE.tiktoken-rs for
 //! attribution.
@@ -147,7 +149,12 @@ pub(crate) fn token_count<E>(
 ) -> Result<Option<usize>, E> {
     work()?;
     if secret.len() != 60
-        || !secret[..4].eq_ignore_ascii_case(b"vck_")
+        || !secret[..2].eq_ignore_ascii_case(b"vc")
+        || !matches!(
+            secret[2].to_ascii_lowercase(),
+            b'k' | b'p' | b'a' | b'r' | b'i'
+        )
+        || secret[3] != b'_'
         || !secret[4..]
             .iter()
             .all(|byte| byte.is_ascii_alphanumeric() || punctuation(*byte))

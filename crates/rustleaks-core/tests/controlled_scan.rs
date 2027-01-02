@@ -1104,8 +1104,10 @@ fn redaction_and_session_retained_fields_obey_the_conservative_payload_bound() {
             }
         }
     }
-    // Empty-secret full redaction inserts eight bytes at every rune boundary.
-    // Four empty matches each retain: rule ID 1, line 35, match 8, secret 8.
+    // Empty-secret full redaction inserts eight bytes at every rune boundary
+    // of the match. An empty secret masks nothing in the line, which the
+    // findings on it share. Four empty matches each retain: rule ID 1, line
+    // 3, match 8, secret 8.
     let empty = engine("[[rules]]\nid = 'r'\nregex = '(?:)'\n");
     let outcome = bounded_outcome(
         &empty,
@@ -1122,7 +1124,7 @@ fn redaction_and_session_retained_fields_obey_the_conservative_payload_bound() {
             .iter()
             .map(owned_finding_fields)
             .sum::<usize>(),
-        208
+        80
     );
 }
 

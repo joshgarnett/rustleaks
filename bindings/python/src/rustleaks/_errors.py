@@ -133,8 +133,8 @@ class ClosedError(Error):
 
 
 class TextEncodingError(Error):
-    """Text cannot be encoded as UTF-8: the text given to ``scan_text``, a
-    scan ``path``, a ``config`` string or a rule ID.
+    """Text cannot be encoded as UTF-8: the text given to ``scan_text`` or
+    ``redact_text``, a scan ``path``, a ``config`` string or a rule ID.
 
     ``position`` is the index of the first character that cannot be encoded,
     such as a lone surrogate. ``field`` names the argument that holds the

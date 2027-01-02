@@ -1767,3 +1767,81 @@ fn keyword_rules_leave_typed_and_subscript_assignments_to_generic_api_key() {
         "plain assignment"
     );
 }
+
+// `doppler-api-token` (from the default rule text): `dp.`, then `pt.` and 43
+// ASCII letters or digits, or `ct.`, `sa.`, `scim.`, `audit.` or `st.` with
+// an optional lowercase config name of 2 to 35 bytes and a dot, and 40 to 44
+// letters or digits. The prefix is case-sensitive and the body is not. The
+// rule has no boundary, so the whole match is the secret.
+#[test]
+fn doppler_tokens_of_each_type_have_exact_spans() {
+    let engine = single_rule("doppler-api-token");
+    let alphabet = "Q7m2Z9v4L1c8R5s0N6b3X";
+    for (kind, length) in [
+        ("pt.", 43),
+        ("ct.", 43),
+        ("sa.", 40),
+        ("scim.", 44),
+        ("audit.", 43),
+        ("st.", 43),
+        ("st.prd.", 40),
+        ("st.dev_personal.", 44),
+        ("st.ci-42.", 43),
+    ] {
+        let secret = format!("dp.{kind}{}", body(alphabet, length));
+        for (before, after) in [("DOPPLER_TOKEN=", "\n"), ("token: \"", "\""), ("x ", "")] {
+            let input = format!("{before}{secret}{after}");
+            let findings = scan(&engine, input.as_bytes(), 0);
+            assert_eq!(findings.len(), 1, "{kind} {before}");
+            assert_eq!(findings[0].secret().as_bytes(), secret.as_bytes(), "{kind}");
+            let start = before.len();
+            assert_eq!(
+                findings[0].secret_range(),
+                exact(start, start + secret.len()),
+                "{kind}"
+            );
+            assert_eq!(
+                findings[0].match_range(),
+                exact(start, start + secret.len())
+            );
+        }
+    }
+}
+
+#[test]
+fn doppler_personal_tokens_keep_their_43_byte_body() {
+    let engine = single_rule("doppler-api-token");
+    // As before, a longer personal token body gives its first 43 bytes.
+    let long = format!("dp.pt.{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 44));
+    let findings = scan(&engine, format!("x {long}\n").as_bytes(), 0);
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].secret().as_bytes(), &long.as_bytes()[..49]);
+    let short = format!("dp.pt.{}", body("Q7m2Z9v4L1c8R5s0N6b3X", 42));
+    assert!(scan(&engine, format!("x {short}\n").as_bytes(), 0).is_empty());
+}
+
+#[test]
+fn doppler_near_misses_are_not_reported() {
+    let engine = single_rule("doppler-api-token");
+    let alphabet = "Q7m2Z9v4L1c8R5s0N6b3X";
+    for value in [
+        // A type that Doppler does not issue.
+        format!("dp.xt.{}", body(alphabet, 43)),
+        // A short body, and a config name of one byte.
+        format!("dp.ct.{}", body(alphabet, 39)),
+        format!("dp.st.p.{}", body(alphabet, 43)),
+        // An upper-case prefix or config name.
+        format!("DP.CT.{}", body(alphabet, 43)),
+        format!("dp.st.PRD.{}", body(alphabet, 43)),
+        // A body byte outside letters and digits.
+        format!("dp.sa.{}-{}", body(alphabet, 20), body(alphabet, 22)),
+    ] {
+        assert!(
+            scan(&engine, format!("x {value}\n").as_bytes(), 0).is_empty(),
+            "a Doppler near miss must not be reported"
+        );
+    }
+    // The entropy check still rejects a repeated body.
+    let repeated = format!("dp.ct.{}", "a".repeat(43));
+    assert!(scan(&engine, format!("x {repeated}\n").as_bytes(), 0).is_empty());
+}

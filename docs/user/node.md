@@ -9,8 +9,9 @@ Its user guide is the package README,
 the package page on [npm](https://www.npmjs.com/package/rustleaks). It covers
 the requirements, installation, scanning, files and folders, rules, options
 and defaults, offsets, findings, errors, budgets, the thread pool, closing,
-untrusted content, safe logging, TypeScript, bundlers, examples, common
-mistakes, troubleshooting and licenses.
+untrusted content, safe logging and masking secrets in scanned text,
+TypeScript, bundlers, examples, common mistakes, troubleshooting and
+licenses.
 
 To build the package from a checkout of this repository, see [Building the
 packages](../dev/testing.md#building-the-packages).

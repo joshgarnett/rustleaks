@@ -104,6 +104,14 @@ stopwords = [
 # - Telegram: https://core.telegram.org/bots/api#authorizing-your-bot
 # - Slack: https://docs.slack.dev/authentication/tokens/
 # - Google: https://docs.cloud.google.com/docs/authentication/api-keys
+# - JWT: the sample token on https://www.jwt.io/, signed with the key
+#   `your-256-bit-secret`
+# - Slack: https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/
+#   (team and channel IDs of zeros and a token of 24 `X`)
+# - reCAPTCHA: the v2 test site key and test secret key on
+#   https://developers.google.com/recaptcha/docs/faq
+# - AWS: the access key ID and secret access key in
+#   https://docs.aws.amazon.com/IAM/latest/UserGuide/security-creds.html
 [[allowlists]]
 description = "Published vendor documentation examples"
 regexes = [
@@ -113,6 +121,11 @@ regexes = [
     '''^123456:ABC\-DEF1234ghIkl\-zyx57W2v1u123ew11$''',
     '''^xoxp\-111\-222\-333\-d6bc768406e5c2e6958cfc399b438004$''',
     '''^AIz[a]SyDaGmWKa4JsXZ\-HjGw7ISLn_3namBGewQe$''',
+    '''^e[y]JhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.e[y]JzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ\.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c$''',
+    '''^(?:https?://)?hooks\.slack\.com/services/T0{8}/B0{8}/X{24}$''',
+    '''^6LeIxAcTAAAAA(?:JcZVRqyHh71UMIEGNQ_MXjiZKhI|GG\-vFI1TnRWxMZNFuojJ4WifJWe)$''',
+    '''^AKIAIOSFODNN7EXAMPL[E]$''',
+    '''^wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKE[Y]$''',
 ]
 [[rules]]
 id = "1password-secret-key"
@@ -413,6 +426,12 @@ description = "Discovered a potential authorization token provided in a curl com
 regex = '''\bcurl\b(?:.*?|.*?(?:[\r\n]{1,2}.*?){1,5})[ \t\n\r](?:-H|--header)(?:=|[ \t]{0,5})(?:"(?i)(?:Authorization:[ \t]{0,5}(?:Basic[ \t]([a-z0-9+/]{8,}={0,3})|(?:Bearer|(?:Api-)?Token)[ \t]([\w=~@.+/-]{8,})|([\w=~@.+/-]{8,}))|(?:(?:X-(?:[a-z]+-)?)?(?:Api-?)?(?:Key|Token)):[ \t]{0,5}([\w=~@.+/-]{8,}))"|'(?i)(?:Authorization:[ \t]{0,5}(?:Basic[ \t]([a-z0-9+/]{8,}={0,3})|(?:Bearer|(?:Api-)?Token)[ \t]([\w=~@.+/-]{8,})|([\w=~@.+/-]{8,}))|(?:(?:X-(?:[a-z]+-)?)?(?:Api-?)?(?:Key|Token)):[ \t]{0,5}([\w=~@.+/-]{8,}))')(?:\B|\s|\z)'''
 entropy = 2.75
 keywords = ["curl"]
+[[rules.allowlists]]
+description = "Documentation tokens marked EXAMPLE"
+regexTarget = "secret"
+regexes = [
+    '''^(?:[a-z]{2,10}[_-](?:[a-z]{2,6}[_-])?|SG\.)EXAMPLE''',
+]
 
 [[rules]]
 id = "curl-auth-user"
@@ -496,9 +515,16 @@ keywords = ["discord"]
 [[rules]]
 id = "doppler-api-token"
 description = "Discovered a Doppler API token, posing a risk to environment and secrets management security."
-regex = '''dp\.pt\.(?i)[a-z0-9]{43}'''
+regex = '''dp\.(?:pt\.(?i:[a-z0-9]{43})|(?:ct|sa|scim|audit|st(?:\.[a-z0-9_-]{2,35})?)\.(?i:[a-z0-9]{40,44}))'''
 entropy = 2
-keywords = ["dp.pt."]
+keywords = [
+    "dp.pt.",
+    "dp.ct.",
+    "dp.st.",
+    "dp.sa.",
+    "dp.scim.",
+    "dp.audit.",
+]
 
 [[rules]]
 id = "droneci-access-token"
@@ -2277,6 +2303,10 @@ keywords = [
 paths = [
     '''(?:^|/)@octokit/auth-token/README\.md$''',
 ]
+[[rules.allowlists]]
+description = "Documentation tokens marked EXAMPLE"
+regexTarget = "secret"
+regexes = ['''EXAMPLE''']
 
 [[rules]]
 id = "github-fine-grained-pat"
@@ -2284,6 +2314,10 @@ description = "Found a GitHub Fine-Grained Personal Access Token, risking unauth
 regex = '''github_pat_\w{82}'''
 entropy = 3
 keywords = ["github_pat_"]
+[[rules.allowlists]]
+description = "Documentation tokens marked EXAMPLE"
+regexTarget = "secret"
+regexes = ['''EXAMPLE''']
 
 [[rules]]
 id = "github-oauth"
@@ -2291,6 +2325,10 @@ description = "Discovered a GitHub OAuth Access Token, posing a risk of compromi
 regex = '''(?:\b|\\(?:[A-Za-z]|[0-9]{1,3}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|x[0-9A-Fa-f]{2})|\x60[0abefnrtv]|%[0-9A-Fa-f]{2}|(?:\x1b|\^\[|\\(?:u001[bB]|x1[bB]|033|[eE]))?\[[0-?]*[ -/]*[A-Za-z]|\x1b[ -/]*[0-9A-Za-z]|=[0-9A-Fa-f]{2})(gho_[0-9a-zA-Z]{36})'''
 entropy = 3
 keywords = ["gho_"]
+[[rules.allowlists]]
+description = "Documentation tokens marked EXAMPLE"
+regexTarget = "secret"
+regexes = ['''EXAMPLE''']
 
 [[rules]]
 id = "github-pat"
@@ -2302,6 +2340,10 @@ keywords = ["ghp_"]
 paths = [
     '''(?:^|/)@octokit/auth-token/README\.md$''',
 ]
+[[rules.allowlists]]
+description = "Documentation tokens marked EXAMPLE"
+regexTarget = "secret"
+regexes = ['''EXAMPLE''']
 
 [[rules]]
 id = "github-refresh-token"
@@ -2309,6 +2351,10 @@ description = "Detected a GitHub Refresh Token, which could allow prolonged unau
 regex = '''(?:\b|\\(?:[A-Za-z]|[0-9]{1,3}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|x[0-9A-Fa-f]{2})|\x60[0abefnrtv]|%[0-9A-Fa-f]{2}|(?:\x1b|\^\[|\\(?:u001[bB]|x1[bB]|033|[eE]))?\[[0-?]*[ -/]*[A-Za-z]|\x1b[ -/]*[0-9A-Za-z]|=[0-9A-Fa-f]{2})(ghr_[0-9a-zA-Z]{36})'''
 entropy = 3
 keywords = ["ghr_"]
+[[rules.allowlists]]
+description = "Documentation tokens marked EXAMPLE"
+regexTarget = "secret"
+regexes = ['''EXAMPLE''']
 
 [[rules]]
 id = "gitlab-cicd-job-token"
@@ -3233,6 +3279,10 @@ keywords = [
     "rk_live",
     "rk_prod",
 ]
+[[rules.allowlists]]
+description = "Documentation tokens marked EXAMPLE"
+regexTarget = "secret"
+regexes = ['''EXAMPLE''']
 
 [[rules]]
 id = "sumologic-access-id"

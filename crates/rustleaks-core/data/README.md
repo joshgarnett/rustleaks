@@ -2,10 +2,13 @@
 
 This page is for maintainers of the built-in rules. The files here are data
 for the `vercel-cl100k-ratio-v1` predicate of the
-`rustleaks.vercel-ai-gateway-key` rule.
+`rustleaks.vercel-ai-gateway-key` and `rustleaks.vercel-access-token` rules.
 
 `cl100k-vercel60-v1.bin` contains only lookup records reachable when counting
-ordinary cl100k tokens in `[vV][cC][kK]_[A-Za-z0-9_-]{56}`. It is immutable
+ordinary cl100k tokens in `[vV][cC][kKpPaArRiI]_[A-Za-z0-9_-]{56}`. The
+table holds every vocabulary entry of letters, of letters after one `_` or
+`-`, of up to three digits or of `_` and `-`, so the letter after `vc` does not
+change which records are reachable. It is immutable
 compile-time data. The runtime never reads a file, initializes a vocabulary,
 allocates tokenizer storage, or downloads data.
 

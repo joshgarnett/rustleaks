@@ -139,6 +139,54 @@ fn check_finding(name: &str, index: usize, actual: &Finding, expected: &Value, p
     assert_eq!(actual.path, path, "{context} path");
 }
 
+/// Checks the `redacted` texts of a case with `redact_text` of
+/// `rustleaks-core` over the findings that the C ABI returned.
+fn check_redacted(name: &str, input: &[u8], actual: &[Finding], expected: Option<&Value>) {
+    use rustleaks_core::model::{ByteRange, Finding as CoreFinding, FindingRange, Location};
+    let Some(expected) = expected else {
+        return;
+    };
+    let to_usize = |value: u64| usize::try_from(value).unwrap();
+    let findings = actual
+        .iter()
+        .map(|finding| {
+            let range = finding
+                .secret_range
+                .map_or(FindingRange::Unavailable, |(start, end)| {
+                    FindingRange::Exact(ByteRange::new(to_usize(start), to_usize(end)).unwrap())
+                });
+            CoreFinding::builder()
+                .rule_id(finding.rule_id.clone())
+                .secret(finding.secret.clone())
+                .location(
+                    Location::new(
+                        to_usize(finding.start_line),
+                        to_usize(finding.end_line),
+                        to_usize(finding.start_column),
+                        to_usize(finding.end_column),
+                    )
+                    .unwrap(),
+                )
+                .secret_range(range)
+                .build()
+                .expect("a valid finding")
+        })
+        .collect::<Vec<_>>();
+    for entry in expected.as_array().expect("a redaction list") {
+        let percent = to_usize(entry["percent"].as_u64().expect("a percent"));
+        let actual = rustleaks_core::model::redact_text(input, 1, &findings, percent);
+        if entry["text"].is_null() {
+            assert!(actual.is_err(), "{name} accepts percent {percent}");
+        } else {
+            // The message leaves the texts out, since they can hold secrets.
+            assert!(
+                actual.ok() == Some(segments(&entry["text"])),
+                "{name} redacted at {percent} differs"
+            );
+        }
+    }
+}
+
 #[test]
 fn every_binding_case_holds_through_the_c_abi() {
     let text = std::fs::read_to_string(corpus().join("cases.json")).expect("cases.json");
@@ -159,6 +207,8 @@ fn every_binding_case_holds_through_the_c_abi() {
                 for (index, (actual, expected)) in actual.iter().zip(findings).enumerate() {
                     check_finding(name, index, actual, expected, path);
                 }
+                let input = segments(&case["scan"]["input"]);
+                check_redacted(name, &input, &actual, expect.get("redacted"));
             }
             (Err(actual), Some(expected)) => {
                 assert_eq!(actual, expected, "{name} error");

@@ -11,9 +11,9 @@ import unittest
 import support
 
 import rustleaks
-from rustleaks import _engine, _errors, _types
+from rustleaks import _engine, _errors, _redact, _types
 
-PRIVATE_MODULES = (_engine, _errors, _types)
+PRIVATE_MODULES = (_engine, _errors, _redact, _types)
 
 
 class PublicNamesTest(unittest.TestCase):

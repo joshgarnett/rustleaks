@@ -26728,6 +26728,441 @@
       "source_global_filter": "(matchesAny(finding[\"secret\"], [\n  `(?i)^true|false|null$`,\n  `^(?i:a+|b+|c+|d+|e+|f+|g+|h+|i+|j+|k+|l+|m+|n+|o+|p+|q+|r+|s+|t+|u+|v+|w+|x+|y+|z+|\\*+|\\.+)$`,\n  `^\\$(?:\\d+|{\\d+})$`,\n  `^\\$(?:[A-Z_]+|[a-z_]+)$`,\n  `^\\${(?:[A-Z_]+|[a-z_]+)}$`,\n  `^\\{\\{[ \\t]*[\\w ().|]+[ \\t]*}}$`,\n  `^\\$\\{\\{[ \\t]*(?:(?:env|github|secrets|vars)(?:\\.[A-Za-z]\\w+)+[\\w \"'&./=|]*)[ \\t]*}}$`,\n  `^%(?:[A-Z_]+|[a-z_]+)%$`,\n  `^%[+\\-# 0]?[bcdeEfFgGoOpqstTUvxX]$`,\n  `^\\{\\d{0,2}}$`,\n  `^@(?:[A-Z_]+|[a-z_]+)@$`,\n  `^/Users/(?i)[a-z0-9]+/[\\w .-/]+$`,\n  `^/(?:bin|etc|home|opt|tmp|usr|var)/[\\w ./-]+$`\n]) || containsAny(finding[\"secret\"], [\n  \"abcdefghijklmnopqrstuvwxyz\",\n  \"014df517-39d1-4453-b7b3-9930c563627c\"\n]))\n\n",
       "source_global_prefilter": "matchesAny(attributes[\"path\"], [\n  `gitleaks\\.toml`,\n  `(?i)\\.(?:bmp|gif|jpe?g|png|svg|tiff?)$`,\n  `(?i)\\.(?:eot|[ot]tf|woff2?)$`,\n  `go\\.(?:mod|sum|work(?:\\.sum)?)$`,\n  `(?:^|/)vendor/modules\\.txt$`,\n  `(?:^|/)vendor/(?:github\\.com|golang\\.org/x|google\\.golang\\.org|gopkg\\.in|istio\\.io|k8s\\.io|sigs\\.k8s\\.io)(?:/.*)?$`,\n  `(?:^|/)gradlew(?:\\.bat)?$`,\n  `(?:^|/)gradle\\.lockfile$`,\n  `(?:^|/)mvnw(?:\\.cmd)?$`,\n  `(?:^|/)\\.mvn/wrapper/MavenWrapperDownloader\\.java$`,\n  `(?:^|/)node_modules(?:/.*)?$`,\n  `(?:^|/)(?:bun\\.lockb?|deno\\.lock|npm-shrinkwrap\\.json|package-lock\\.json|pnpm-lock\\.yaml|yarn\\.lock)$`,\n  `(?:^|/)bower_components(?:/.*)?$`,\n  `(?:^|/)(?:angular|bootstrap|jquery(?:-?ui)?|plotly|swagger-?ui)[a-zA-Z0-9.-]*(?:\\.min)?\\.js(?:\\.map)?$`,\n  `(?:^|/)javascript\\.json$`,\n  `(?:^|/)(?:Pipfile|poetry)\\.lock$`,\n  `(?i)(?:^|/)(?:v?env|virtualenv)/lib(?:64)?(?:/.*)?$`,\n  `(?i)(?:^|/)(?:lib(?:64)?/python[23](?:\\.\\d{1,2})+|python/[23](?:\\.\\d{1,2})+/lib(?:64)?)(?:/.*)?$`,\n  `(?i)(?:^|/)[a-z0-9_.]+-[0-9.]+\\.dist-info(?:/.+)?$`,\n  `(?:^|/)vendor/(?:bundle|ruby)(?:/.*?)?$`,\n  `\\.gem$`,\n  `verification-metadata\\.xml`,\n  `Database.refactorlog`,\n])\n\n",
       "source_id": "betterleaks.xai-api-key"
+    },
+    {
+      "credential_role": "Discord webhook URL; anyone with the URL can post to the channel",
+      "entropy": null,
+      "id": "rustleaks.discord-webhook-url",
+      "issuer_references": [
+        "https://discord.com/developers/docs/resources/webhook"
+      ],
+      "keywords": [
+        "discord.com/api/",
+        "discordapp.com/api/"
+      ],
+      "native_id": "rustleaks.discord-webhook-url",
+      "native_pattern": "\\b((?i:https?://(?:(?:ptb|canary)\\.)?discord(?:app)?\\.com/api/(?:v[0-9]{1,2}/)?webhooks/)[0-9]{17,20}/[A-Za-z0-9_-]{60,72})(?:[^A-Za-z0-9_-]|$)",
+      "precision_policy": "The secret is the URL from the scheme to the end of the token. ASCII case variants of the scheme and host are accepted; the ID is 17 to 20 digits (a Discord snowflake) and the token 60 to 72 URL-safe bytes, then a byte that cannot continue the token. A token of one repeated X, x, 0 or * is a placeholder and is hidden.",
+      "reporting": true,
+      "secret_group": 1,
+      "selection": "Written for Rustleaks from the issuer's token format. No pattern was copied from another scanner. The default global allowlist of gitleaks.toml applies.",
+      "source": {
+        "kind": "first-party rule",
+        "license": "MIT",
+        "project": "Rustleaks"
+      },
+      "validation_and_revocation_not_imported": true
+    },
+    {
+      "credential_role": "Google OAuth 2.0 client secret",
+      "entropy": {
+        "algorithm": "byte-shannon-f64-v1",
+        "reject": "lt",
+        "threshold": 3.5
+      },
+      "id": "rustleaks.google-oauth-client-secret",
+      "issuer_references": [
+        "https://developers.google.com/identity/protocols/oauth2"
+      ],
+      "keywords": [
+        "gocspx-"
+      ],
+      "native_id": "rustleaks.google-oauth-client-secret",
+      "native_pattern": "\\b(GOCSPX-[A-Za-z0-9_-]{28})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|\\.?[^0-9A-Za-z_(+./=\\[{\\-]|\\.$)",
+      "precision_policy": "Case-sensitive GOCSPX- prefix and 28 URL-safe bytes, a leading word boundary and the shared terminal delimiters. Byte entropy below 3.5 is rejected.",
+      "reporting": true,
+      "secret_group": 1,
+      "selection": "Written for Rustleaks from the issuer's token format. No pattern was copied from another scanner. The default global allowlist of gitleaks.toml applies.",
+      "source": {
+        "kind": "first-party rule",
+        "license": "MIT",
+        "project": "Rustleaks"
+      },
+      "validation_and_revocation_not_imported": true
+    },
+    {
+      "credential_role": "Contentful Content Management API personal access token",
+      "entropy": {
+        "algorithm": "byte-shannon-f64-v1",
+        "reject": "lt",
+        "threshold": 3.5
+      },
+      "id": "rustleaks.contentful-personal-access-token",
+      "issuer_references": [
+        "https://www.contentful.com/developers/docs/references/authentication/"
+      ],
+      "keywords": [
+        "cfpat-"
+      ],
+      "native_id": "rustleaks.contentful-personal-access-token",
+      "native_pattern": "\\b(CFPAT-[A-Za-z0-9_-]{43})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|\\.?[^0-9A-Za-z_(+./=\\[{\\-]|\\.$)",
+      "precision_policy": "Case-sensitive CFPAT- prefix and 43 URL-safe bytes, a leading word boundary and the shared terminal delimiters. Byte entropy below 3.5 is rejected.",
+      "reporting": true,
+      "secret_group": 1,
+      "selection": "Written for Rustleaks from the issuer's token format. No pattern was copied from another scanner. The default global allowlist of gitleaks.toml applies.",
+      "source": {
+        "kind": "first-party rule",
+        "license": "MIT",
+        "project": "Rustleaks"
+      },
+      "validation_and_revocation_not_imported": true
+    },
+    {
+      "credential_role": "Webhook signing secret of Stripe or of Svix, which uses the same whsec_ prefix",
+      "entropy": {
+        "algorithm": "byte-shannon-f64-v1",
+        "reject": "lt",
+        "threshold": 3.5
+      },
+      "id": "rustleaks.whsec-webhook-signing-secret",
+      "issuer_references": [
+        "https://docs.stripe.com/webhooks",
+        "https://docs.svix.com/receiving/verifying-payloads/how-manual"
+      ],
+      "keywords": [
+        "whsec_"
+      ],
+      "native_id": "rustleaks.whsec-webhook-signing-secret",
+      "native_pattern": "\\b(whsec_[A-Za-z0-9+/]{32,88}={0,2})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|\\.?[^0-9A-Za-z_(+./=\\[{\\-]|\\.$)",
+      "precision_policy": "Case-sensitive whsec_ prefix, 32 to 88 Base64 bytes and up to two '=', a leading word boundary and the shared terminal delimiters. This covers the 32-byte dashboard form, the 64-hex Stripe CLI form and Svix Base64 secrets. Byte entropy below 3.5 is rejected.",
+      "reporting": true,
+      "secret_group": 1,
+      "selection": "Written for Rustleaks from the issuer's token format. No pattern was copied from another scanner. The default global allowlist of gitleaks.toml applies.",
+      "source": {
+        "kind": "first-party rule",
+        "license": "MIT",
+        "project": "Rustleaks"
+      },
+      "validation_and_revocation_not_imported": true
+    },
+    {
+      "credential_role": "Square OAuth application secret",
+      "entropy": {
+        "algorithm": "byte-shannon-f64-v1",
+        "reject": "lt",
+        "threshold": 3.5
+      },
+      "id": "rustleaks.square-oauth-secret",
+      "issuer_references": [
+        "https://developer.squareup.com/docs/oauth-api/overview"
+      ],
+      "keywords": [
+        "sq0csp-"
+      ],
+      "native_id": "rustleaks.square-oauth-secret",
+      "native_pattern": "\\b(sq0csp-[A-Za-z0-9_-]{43})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|\\.?[^0-9A-Za-z_(+./=\\[{\\-]|\\.$)",
+      "precision_policy": "Case-sensitive sq0csp- prefix and 43 URL-safe bytes, a leading word boundary and the shared terminal delimiters. Byte entropy below 3.5 is rejected.",
+      "reporting": true,
+      "secret_group": 1,
+      "selection": "Written for Rustleaks from the issuer's token format. No pattern was copied from another scanner. The default global allowlist of gitleaks.toml applies.",
+      "source": {
+        "kind": "first-party rule",
+        "license": "MIT",
+        "project": "Rustleaks"
+      },
+      "validation_and_revocation_not_imported": true
+    },
+    {
+      "credential_role": "Anthropic OAuth access token (sk-ant-oat01-) or refresh token (sk-ant-ort01-)",
+      "entropy": {
+        "algorithm": "byte-shannon-f64-v1",
+        "reject": "lt",
+        "threshold": 3.5
+      },
+      "id": "rustleaks.anthropic-oauth-token",
+      "issuer_references": [
+        "https://docs.anthropic.com/en/api/overview"
+      ],
+      "keywords": [
+        "sk-ant-oat01-",
+        "sk-ant-ort01-"
+      ],
+      "native_id": "rustleaks.anthropic-oauth-token",
+      "native_pattern": "\\b(sk-ant-o[ar]t01-[A-Za-z0-9_-]{40,200})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|\\.?[^0-9A-Za-z_(+./=\\[{\\-]|\\.$)",
+      "precision_policy": "Case-sensitive prefix and 40 to 200 URL-safe bytes, a leading word boundary and the shared terminal delimiters. The body length range is a detector scope, not an issuer rule. Byte entropy below 3.5 is rejected.",
+      "reporting": true,
+      "secret_group": 1,
+      "selection": "Written for Rustleaks from the issuer's token format. No pattern was copied from another scanner. The default global allowlist of gitleaks.toml applies.",
+      "source": {
+        "kind": "first-party rule",
+        "license": "MIT",
+        "project": "Rustleaks"
+      },
+      "validation_and_revocation_not_imported": true
+    },
+    {
+      "credential_role": "Telegram bot token",
+      "entropy": {
+        "algorithm": "byte-shannon-f64-v1",
+        "reject": "lt",
+        "threshold": 3.5
+      },
+      "id": "rustleaks.telegram-bot-token",
+      "issuer_references": [
+        "https://core.telegram.org/bots/api#authorizing-your-bot"
+      ],
+      "keywords": [
+        ":aa"
+      ],
+      "native_id": "rustleaks.telegram-bot-token",
+      "native_pattern": "\\b(?i:bot)?([0-9]{8,12}:AA[A-Za-z0-9_-]{33})(?:[^A-Za-z0-9_-]|$)",
+      "precision_policy": "Needs no label. The token is a bot ID of 8 to 12 digits, a colon, AA and 33 URL-safe bytes, after a word boundary or after the letters bot that start a word, as in a Bot API URL but not in robot, then a byte that cannot continue the token. Byte entropy below 3.5 is rejected. Where telegram-bot-api-token or its companions report the same secret, their finding is kept.",
+      "reporting": true,
+      "secret_group": 1,
+      "selection": "Written for Rustleaks from the issuer's token format. No pattern was copied from another scanner. The default global allowlist of gitleaks.toml applies.",
+      "source": {
+        "kind": "first-party rule",
+        "license": "MIT",
+        "project": "Rustleaks"
+      },
+      "validation_and_revocation_not_imported": true
+    },
+    {
+      "credential_role": "Vercel personal access token (vcp_), app access token (vca_), app refresh token (vcr_) or integration token (vci_)",
+      "entropy": {
+        "algorithm": "byte-shannon-f64-v1",
+        "reject": "lt",
+        "threshold": 3.5
+      },
+      "id": "rustleaks.vercel-access-token",
+      "keywords": [
+        "vcp_",
+        "vca_",
+        "vcr_",
+        "vci_"
+      ],
+      "native_id": "rustleaks.vercel-access-token",
+      "native_pattern": "(?i)\\b(vc[pari]_[A-Za-z0-9_-]{56})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|\\.?[^0-9A-Za-z_(+./=\\[{\\-]|\\.$)",
+      "original_detection_rules": [
+        {
+          "filter": "entropy(finding[\"secret\"]) < 3.5 || tokenRatio(finding[\"secret\"]) >= 2.5",
+          "filter_line": 11096,
+          "id": "vercel-personal-access-token",
+          "id_line": 11037,
+          "regex": "(?i)\\b(vcp_[A-Za-z0-9_-]{56})(?:\\\\?['\"\\x60]|[\\s;)]|\\\\[nr]|$)",
+          "regex_line": 11039
+        },
+        {
+          "filter": "entropy(finding[\"secret\"]) < 3.5 || tokenRatio(finding[\"secret\"]) >= 2.5",
+          "filter_line": 10979,
+          "id": "vercel-app-access-token",
+          "id_line": 10963,
+          "regex": "(?i)\\b(vca_[A-Za-z0-9_-]{56})(?:\\\\?['\"\\x60]|[\\s;)]|\\\\[nr]|$)",
+          "regex_line": 10965
+        },
+        {
+          "filter": "entropy(finding[\"secret\"]) < 3.5 || tokenRatio(finding[\"secret\"]) >= 2.5",
+          "filter_line": 11005,
+          "id": "vercel-app-refresh-token",
+          "id_line": 10987,
+          "regex": "(?i)\\b(vcr_[A-Za-z0-9_-]{56})(?:\\\\?['\"\\x60]|[\\s;)]|\\\\[nr]|$)",
+          "regex_line": 10989
+        },
+        {
+          "filter": "entropy(finding[\"secret\"]) < 3.5 || tokenRatio(finding[\"secret\"]) >= 2.5",
+          "filter_line": 11029,
+          "id": "vercel-integration-token",
+          "id_line": 11013,
+          "regex": "(?i)\\b(vci_[A-Za-z0-9_-]{56})(?:\\\\?['\"\\x60]|[\\s;)]|\\\\[nr]|$)",
+          "regex_line": 11015
+        }
+      ],
+      "predicate": {
+        "algorithm": "vercel-cl100k-ratio-v1"
+      },
+      "reporting": true,
+      "secret_group": 1,
+      "source": {
+        "license": "MIT",
+        "license_path": "LICENSE.betterleaks",
+        "project": "Betterleaks",
+        "repository": "https://github.com/betterleaks/betterleaks",
+        "revision": "b4b1c4455987636400ce693bd9d8a8e2cf375ed9",
+        "sha256": "4f0f09269ccae22e98d15851c08597c26c64b2f2b8b2abafd969875720e809e9",
+        "tag": "v2.0.0-rc.8",
+        "url": "https://raw.githubusercontent.com/betterleaks/betterleaks/b4b1c4455987636400ce693bd9d8a8e2cf375ed9/config/betterleaks.toml"
+      },
+      "source_global_filter_disposition": "The default global allowlist of gitleaks.toml applies in place of the Betterleaks global filter. It has the same secret regexes and stop words and the same paths except the Betterleaks bun.lock and bun.lockb path.",
+      "transformations": [
+        "The four source rules are joined in one rule with the prefix class vc[pari]_.",
+        "The Betterleaks ending (quote, escaped quote, whitespace, ';', ')', literal \\n or \\r, or end of input) is replaced by the shared Rustleaks terminal delimiters, which also accept other characters that cannot continue a token.",
+        "tokenRatio >= 2.5 is kept as the vercel-cl100k-ratio-v1 predicate, whose domain takes the k, p, a, r and i token types.",
+        "Validation and analysis are not imported."
+      ],
+      "validation_and_revocation_not_imported": true
+    },
+    {
+      "credential_role": "Bitbucket Data Center HTTP access token",
+      "entropy": {
+        "algorithm": "byte-shannon-f64-v1",
+        "reject": "lt",
+        "threshold": 3.5
+      },
+      "id": "rustleaks.bitbucket-data-center-token",
+      "keywords": [
+        "bbdc-"
+      ],
+      "native_id": "rustleaks.bitbucket-data-center-token",
+      "native_pattern": "\\b(BBDC-[A-Za-z0-9+/]{32,120}={0,2})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|\\.?[^0-9A-Za-z_(+./=\\[{\\-]|\\.$)",
+      "original_detection_rules": [
+        {
+          "filter": "entropy(finding[\"secret\"]) < 3.5 || tokenRatio(finding[\"secret\"]) >= 2.5",
+          "filter_line": 1256,
+          "id": "bitbucket-data-center-token",
+          "id_line": 1251,
+          "regex": "\\b(BBDC-[A-Za-z0-9+/=]{32,})(?:\\\\?['\"\\x60]|[\\s;)]|\\\\[nr]|$)",
+          "regex_line": 1253
+        }
+      ],
+      "reporting": true,
+      "secret_group": 1,
+      "source": {
+        "license": "MIT",
+        "license_path": "LICENSE.betterleaks",
+        "project": "Betterleaks",
+        "repository": "https://github.com/betterleaks/betterleaks",
+        "revision": "b4b1c4455987636400ce693bd9d8a8e2cf375ed9",
+        "sha256": "4f0f09269ccae22e98d15851c08597c26c64b2f2b8b2abafd969875720e809e9",
+        "tag": "v2.0.0-rc.8",
+        "url": "https://raw.githubusercontent.com/betterleaks/betterleaks/b4b1c4455987636400ce693bd9d8a8e2cf375ed9/config/betterleaks.toml"
+      },
+      "source_global_filter_disposition": "The default global allowlist of gitleaks.toml applies in place of the Betterleaks global filter. It has the same secret regexes and stop words and the same paths except the Betterleaks bun.lock and bun.lockb path.",
+      "transformations": [
+        "The unbounded body is limited to 32 to 120 Base64 bytes with up to two trailing '='.",
+        "The Betterleaks ending (quote, escaped quote, whitespace, ';', ')', literal \\n or \\r, or end of input) is replaced by the shared Rustleaks terminal delimiters, which also accept other characters that cannot continue a token.",
+        "tokenRatio is not imported: the Vercel predicate covers only 60-byte Vercel tokens. Byte entropy below 3.5 is still rejected, so this rule can report values that the source hides as word-like."
+      ],
+      "validation_and_revocation_not_imported": true
+    },
+    {
+      "credential_role": "CircleCI personal API token",
+      "entropy": {
+        "algorithm": "byte-shannon-f64-v1",
+        "reject": "lt",
+        "threshold": 3.5
+      },
+      "id": "rustleaks.circleci-personal-token",
+      "keywords": [
+        "ccipat_"
+      ],
+      "native_id": "rustleaks.circleci-personal-token",
+      "native_pattern": "\\b(CCIPAT_[A-Za-z0-9]{22}_[a-z0-9]{40})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|\\.?[^0-9A-Za-z_(+./=\\[{\\-]|\\.$)",
+      "original_detection_rules": [
+        {
+          "filter": "entropy(finding[\"secret\"]) < 3.5 || tokenRatio(finding[\"secret\"]) >= 2.5",
+          "filter_line": 1740,
+          "id": "circleci-personal-token",
+          "id_line": 1707,
+          "regex": "\\b(CCIPAT_[a-zA-Z0-9]{22}_[a-z0-9]{40})",
+          "regex_line": 1709
+        }
+      ],
+      "reporting": true,
+      "secret_group": 1,
+      "source": {
+        "license": "MIT",
+        "license_path": "LICENSE.betterleaks",
+        "project": "Betterleaks",
+        "repository": "https://github.com/betterleaks/betterleaks",
+        "revision": "b4b1c4455987636400ce693bd9d8a8e2cf375ed9",
+        "sha256": "4f0f09269ccae22e98d15851c08597c26c64b2f2b8b2abafd969875720e809e9",
+        "tag": "v2.0.0-rc.8",
+        "url": "https://raw.githubusercontent.com/betterleaks/betterleaks/b4b1c4455987636400ce693bd9d8a8e2cf375ed9/config/betterleaks.toml"
+      },
+      "source_global_filter_disposition": "The default global allowlist of gitleaks.toml applies in place of the Betterleaks global filter. It has the same secret regexes and stop words and the same paths except the Betterleaks bun.lock and bun.lockb path.",
+      "transformations": [
+        "The shared Rustleaks terminal delimiters are added after the token; the source has no ending, so a longer run no longer matches its first 40 bytes.",
+        "tokenRatio is not imported. Byte entropy below 3.5 is rejected."
+      ],
+      "validation_and_revocation_not_imported": true
+    },
+    {
+      "credential_role": "Cloudflare user (cfut_) or account (cfat_) API token, or Global API Key (cfk_)",
+      "entropy": {
+        "algorithm": "byte-shannon-f64-v1",
+        "reject": "lt",
+        "threshold": 3.0
+      },
+      "id": "rustleaks.cloudflare-api-token-v2",
+      "keywords": [
+        "cfut_",
+        "cfat_",
+        "cfk_"
+      ],
+      "native_id": "rustleaks.cloudflare-api-token-v2",
+      "native_pattern": "\\b(cf(?:[ua]t|k)_[A-Za-z0-9]{40}[a-f0-9]{8})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|\\.?[^0-9A-Za-z_(+./=\\[{\\-]|\\.$)",
+      "original_detection_rules": [
+        {
+          "filter": "entropy(finding[\"secret\"]) < 3.0 || tokenRatio(finding[\"secret\"]) >= 2.5",
+          "filter_line": 2130,
+          "id": "cloudflare-api-key.2",
+          "id_line": 2046,
+          "regex": "\\b(cf[ua]t_[A-Za-z0-9]{40}[a-f0-9]{8})(?:\\\\?['\"\\x60]|[\\s;)]|\\\\[nr]|$)",
+          "regex_line": 2048
+        }
+      ],
+      "reporting": true,
+      "secret_group": 1,
+      "source": {
+        "license": "MIT",
+        "license_path": "LICENSE.betterleaks",
+        "project": "Betterleaks",
+        "repository": "https://github.com/betterleaks/betterleaks",
+        "revision": "b4b1c4455987636400ce693bd9d8a8e2cf375ed9",
+        "sha256": "4f0f09269ccae22e98d15851c08597c26c64b2f2b8b2abafd969875720e809e9",
+        "tag": "v2.0.0-rc.8",
+        "url": "https://raw.githubusercontent.com/betterleaks/betterleaks/b4b1c4455987636400ce693bd9d8a8e2cf375ed9/config/betterleaks.toml"
+      },
+      "source_global_filter_disposition": "The default global allowlist of gitleaks.toml applies in place of the Betterleaks global filter. It has the same secret regexes and stop words and the same paths except the Betterleaks bun.lock and bun.lockb path.",
+      "transformations": [
+        "The Betterleaks ending (quote, escaped quote, whitespace, ';', ')', literal \\n or \\r, or end of input) is replaced by the shared Rustleaks terminal delimiters, which also accept other characters that cannot continue a token.",
+        "tokenRatio is not imported. Byte entropy below 3.0 is rejected.",
+        "The Global API Key prefix cfk_ is added with the body of cfut_ and cfat_, 40 letters or digits and an 8-byte lowercase hexadecimal checksum, from the issuer's token format list at https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/.",
+        "The account ID component is used by the source only for validation, which is not imported."
+      ],
+      "validation_and_revocation_not_imported": true
+    },
+    {
+      "credential_role": "Weights & Biases v1 API key",
+      "entropy": {
+        "algorithm": "byte-shannon-f64-v1",
+        "reject": "lt",
+        "threshold": 3.5
+      },
+      "id": "rustleaks.wandb-api-key-v1",
+      "keywords": [
+        "wandb_v1_"
+      ],
+      "native_id": "rustleaks.wandb-api-key-v1",
+      "native_pattern": "(?i)\\b(wandb_v1_[A-Za-z0-9_]{77})(?:\\\\?['\"\\x60]|[\\s;]|\\\\[nr]|$|\\.?[^0-9A-Za-z_(+./=\\[{\\-]|\\.$)",
+      "original_detection_rules": [
+        {
+          "filter": "entropy(finding[\"secret\"]) < 3.5 || tokenRatio(finding[\"secret\"]) >= 2.5",
+          "filter_line": 11338,
+          "id": "weights-and-biases-api-key-v1",
+          "id_line": 11321,
+          "regex": "(?i)\\b(wandb_v1_[A-Za-z0-9_]{77})(?:\\\\?['\"\\x60]|[\\s;)]|\\\\[nr]|$)",
+          "regex_line": 11323
+        }
+      ],
+      "reporting": true,
+      "secret_group": 1,
+      "source": {
+        "license": "MIT",
+        "license_path": "LICENSE.betterleaks",
+        "project": "Betterleaks",
+        "repository": "https://github.com/betterleaks/betterleaks",
+        "revision": "b4b1c4455987636400ce693bd9d8a8e2cf375ed9",
+        "sha256": "4f0f09269ccae22e98d15851c08597c26c64b2f2b8b2abafd969875720e809e9",
+        "tag": "v2.0.0-rc.8",
+        "url": "https://raw.githubusercontent.com/betterleaks/betterleaks/b4b1c4455987636400ce693bd9d8a8e2cf375ed9/config/betterleaks.toml"
+      },
+      "source_global_filter_disposition": "The default global allowlist of gitleaks.toml applies in place of the Betterleaks global filter. It has the same secret regexes and stop words and the same paths except the Betterleaks bun.lock and bun.lockb path.",
+      "transformations": [
+        "The Betterleaks ending (quote, escaped quote, whitespace, ';', ')', literal \\n or \\r, or end of input) is replaced by the shared Rustleaks terminal delimiters, which also accept other characters that cannot continue a token.",
+        "tokenRatio is not imported. Byte entropy below 3.5 is rejected."
+      ],
+      "validation_and_revocation_not_imported": true
     }
   ],
   "schema_version": 1,

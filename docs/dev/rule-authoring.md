@@ -18,7 +18,7 @@ for them is in `src/native.rs`.
 | Rule file | Rules | Files |
 | --- | ---: | --- |
 | `rustleaks-extra-v1` | 6 | `.toml`, `.md` |
-| `rustleaks-providers-v1` | 303 | `.toml`, `.md`, `.provenance.json` |
+| `rustleaks-providers-v1` | 315 | `.toml`, `.md`, `.provenance.json` |
 | `rustleaks-connections-v1` | 19 | `.toml`, `.md`, `.provenance.json` |
 
 - `<id>.toml` holds the rules.
@@ -216,7 +216,7 @@ predicate = { algorithm = "vercel-cl100k-ratio-v1" }
 ```
 
 It accepts only a 60-byte ASCII capture of the form
-`[vV][cC][kK]_[A-Za-z0-9_-]{56}`, counts cl100k tokens, and accepts counts
+`[vV][cC][kKpPaArRiI]_[A-Za-z0-9_-]{56}`, counts cl100k tokens, and accepts counts
 above 24. This is the source condition `60 / token_count < 2.5`. The token
 data, its sources, licenses and generator are described in the
 [tokenizer data README](../../crates/rustleaks-core/data/README.md).
@@ -515,7 +515,7 @@ These notes add to the steps above.
   specific findings stay. Fixtures are written by hand and never sent to a
   provider. The tests are a regression contract, not a measure of accuracy
   on real data.
-- The 3 Rustleaks rule files and the Gitleaks-based rules give 550 rules,
+- The 3 Rustleaks rule files and the Gitleaks-based rules give 562 rules,
   including 32 hidden helpers.
 - The build checks that the provider provenance is consistent. Nothing is
   downloaded at build or run time.

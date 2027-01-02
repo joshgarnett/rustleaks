@@ -836,8 +836,9 @@ secretGroup = 1
     let dropped = scan(false);
     assert_eq!(kept.findings().len(), 1);
     assert_eq!(dropped.findings().len(), 1);
-    // Redaction replaces the line of a finding in decoded text.
-    assert_eq!(kept.findings()[0].line().as_bytes(), b"REDACTED");
+    // Redaction replaces the encoded text in the line of a finding in
+    // decoded text.
+    assert_eq!(kept.findings()[0].line().as_bytes(), b"value = REDACTED");
     assert!(dropped.findings()[0].line().is_empty());
     assert_eq!(dropped.findings()[0].secret().as_bytes(), b"REDACTED");
     assert_eq!(kept.usage(), dropped.usage());

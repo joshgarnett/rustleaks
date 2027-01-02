@@ -19,6 +19,9 @@
  * }
  * ```
  *
+ * {@link redactText} masks the secrets of findings in the scanned text, for
+ * text that you log or store.
+ *
  * The guide is the README of the package, also at
  * https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md.
  *
@@ -55,6 +58,7 @@ export type {
   TextEncodingErrorDetails,
 } from "./errors";
 export { builtinRulesSha256, version } from "./loader";
+export { redactText } from "./redact";
 export type {
   Base64Mode,
   Budget,

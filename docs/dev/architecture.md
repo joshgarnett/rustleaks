@@ -163,10 +163,11 @@ it loads.
   package keeps its own copy of the header in `bindings/go/rustleaks.h`.
   `abi.go` holds the ABI number, and `library.go` loads the library once and
   checks it. The public API is in `engine.go`,
-  `options.go`, `finding.go` and `errors.go`.
+  `options.go`, `finding.go`, `redact.go` and `errors.go`.
 - Python: `src/rustleaks/_native.py` declares every export and struct with
   `ctypes` and holds the ABI number. The public API is in `_engine.py`,
-  `_types.py` and `_errors.py`, and `__init__.py` exports it.
+  `_types.py`, `_redact.py` and `_errors.py`, and `__init__.py` exports
+  it.
 
 See [Using Rustleaks from Go](../user/go.md) and [Using Rustleaks from
 Python](../user/python.md).

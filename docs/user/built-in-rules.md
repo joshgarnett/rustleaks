@@ -4,7 +4,7 @@ This guide is for people who want to know which rules a Rustleaks scan uses.
 
 ## What a scan uses
 
-Rustleaks has 550 built-in rules. The default configuration loads all of
+Rustleaks has 562 built-in rules. The default configuration loads all of
 them; a custom configuration or `--enable-rule` can change the selection.
 See [Configuration](configuration.md). The count includes helper rules
 that other rules depend on. Helpers do not report findings by themselves.
@@ -20,7 +20,7 @@ The built-in rules are:
 | --- | --- |
 | Gitleaks-based rules | API keys, tokens and private keys for many services, and generic secrets such as `api_key = "..."` |
 | Rustleaks extra rules | Azure Service Bus and Event Hubs keys, Azure App Configuration secrets, MongoDB URI passwords, the credentials of each curl command, and generic secrets in one-line XML elements and XML key and value attributes |
-| Rustleaks provider rules | API keys and tokens for many more service providers, such as Groq, NVIDIA, Figma, Slack session tokens, Mapbox and Vercel |
+| Rustleaks provider rules | API keys and tokens for many more service providers, such as Groq, NVIDIA, Figma, Slack session tokens, Mapbox and Vercel, Discord webhook URLs, and Telegram bot tokens without a Telegram name nearby |
 | Rustleaks connection rules | Passwords in database connection strings, JDBC and ODBC URLs, libpq keyword strings, service URIs and Git URLs with credentials |
 
 The rules are kept in four files so that each file keeps its source and
@@ -104,7 +104,23 @@ in its own releases. Rustleaks has added these allowlists:
     next line is then not reported.
 - A global allowlist hides, from every rule, the exact example values that
   Discord, Azurite, Telegram, Slack and Google publish in their
-  documentation.
+  documentation. It also hides the sample token of jwt.io, the Slack
+  documentation webhook URL with zero team and channel IDs, the reCAPTCHA
+  v2 test site key and test secret key, and the AWS documentation access key
+  ID and secret access key.
+- `stripe-access-token`, `github-pat`, `github-oauth`, `github-app-token`,
+  `github-refresh-token` and `github-fine-grained-pat` do not report a token
+  that holds the upper-case word `EXAMPLE`, such as a documentation token
+  that starts `ghp_EXAMPLE`. A random token of these rules holds that word
+  with a chance below one in 10^10. `curl-auth-header` does
+  not report a credential that starts with a lower-case prefix, such as
+  `sk_live_` or `ghp_`, or `SG.`, directly followed by `EXAMPLE`. Other
+  credentials that hold the word, such as `Qz7EXAMPLE9`, are still reported.
+- `doppler-api-token` also reports Doppler CLI (`dp.ct.`), service
+  (`dp.st.`, with an optional config name such as `dp.st.prd.`), service
+  account (`dp.sa.`), SCIM (`dp.scim.`) and audit (`dp.audit.`) tokens with
+  40 to 44 letters or digits. Personal tokens (`dp.pt.`) keep their 43-byte
+  secret.
 
 Rustleaks has also changed these rules and allowlists, so that each secret
 gets a finding at its own place:
@@ -372,6 +388,7 @@ only one finding is reported:
 | `rustleaks.monday-api-token` | `jwt` | A Monday token is a JWT |
 | `rustleaks.connection-string.password.double-quoted`, `single-quoted`, `odbc-braced` or `unquoted` | `rustleaks.connection-string.password.password-first` | A password between two host properties belongs to the connection before it |
 | `curl-auth-user` | `rustleaks.curl-auth-user-command` | Same curl credential |
+| `telegram-bot-api-token`, `rustleaks.telegram-bot-api-token-delimiter` or `rustleaks.telegram-bot-api-token-context-vt` | `rustleaks.telegram-bot-token` | Same Telegram bot token; the rule that reads the Telegram name keeps its ID |
 
 The secret is always reported. A rule that is not reported for one secret
 still reports every secret that the other rule does not, for example a

@@ -1,9 +1,10 @@
 # Binding contract cases
 
 This folder holds the cases that every language binding must pass: the Rust
-test of the C ABI, and the Go, Python and Node package tests. Each binding builds
-an engine and scans as a case says, and compares the result with the
-expected error or findings.
+test of the C ABI (`crates/rustleaks-ffi/tests/contract.rs`), and the Go,
+Python and Node package tests. Each binding builds an engine and scans as a
+case says, and compares the result with the expected error, findings and
+redacted texts.
 
 | File | Contents | Read by |
 | --- | --- | --- |
@@ -38,6 +39,17 @@ has:
     `budget_exceeded` means that the scan stopped because a budget ran
     out; a binding reports that as its incomplete scan error.
   - `findings`: the findings in order. Empty when `error` is not `null`.
+  - `redacted` (optional): a list of `{"percent": N, "text": [...]}`
+    entries. For each, the runner masks the findings in the input with the
+    redaction helper at `percent` and compares the result with `text`, a
+    list of segments. `text` is `null` when the helper must reject the
+    percent. Only a case without an error has it. The Rust runner uses
+    `rustleaks_core::model::redact_text` over the findings that the C ABI
+    returns; the Go, Python and Node runners use `RedactText`,
+    `redact_text` and `redactText`. The expected texts follow
+    [Redacting or rewriting scanned
+    text](../../docs/user/library.md#redacting-or-rewriting-scanned-text),
+    so all four helpers give the same result.
 
 A finding has `rule_id`; `secret`, `match` and `line` as lists of segments;
 and `start_line`, `end_line`, `start_column` and `end_column`. `line` is

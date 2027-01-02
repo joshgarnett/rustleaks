@@ -31,6 +31,9 @@ mod coverage_cases;
 #[path = "support/extra_rule_cases.rs"]
 mod extra_rule_cases;
 #[allow(dead_code)]
+#[path = "support/provider_addition_cases.rs"]
+mod provider_addition_cases;
+#[allow(dead_code)]
 #[path = "support/provider_rule_cases.rs"]
 mod provider_rule_cases;
 #[allow(dead_code)]
@@ -155,6 +158,7 @@ fn pack_positives() -> Vec<Positive> {
 fn authored_pack_positives() -> Vec<Positive> {
     provider_rule_cases::positives()
         .into_iter()
+        .chain(provider_addition_cases::positives())
         .chain(shared_delta_cases::positives())
         .chain(contextual_delta_cases::positives())
         .chain(connection_cases::positives())
@@ -346,6 +350,17 @@ const INTENDED_REPLACEMENTS: &[(&str, &str)] = &[
     ),
     ("jwt", "rustleaks.temporal-cloud-api-key"),
     ("jwt", "rustleaks.monday-api-token"),
+    // The labeled Telegram rules keep a bot token that the unlabeled rule
+    // also reports.
+    ("rustleaks.telegram-bot-token", "telegram-bot-api-token"),
+    (
+        "rustleaks.telegram-bot-token",
+        "rustleaks.telegram-bot-api-token-delimiter",
+    ),
+    (
+        "rustleaks.telegram-bot-token",
+        "rustleaks.telegram-bot-api-token-context-vt",
+    ),
     // The same curl credential; the default rule keeps its ID.
     ("rustleaks.curl-auth-user-command", "curl-auth-user"),
     // A password between two host properties belongs to the host-first rule.
