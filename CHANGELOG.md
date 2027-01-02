@@ -46,12 +46,46 @@
   gets `latest` and `next` names an older version, for `rustleaks` and
   every `@rustleaks/binding-*` package, so `npm install rustleaks@next`
   never installs a version older than `latest`. (#289)
+- With `--redact`, or a redaction percent above 0 in the library and the Go,
+  Python and Node.js packages, the `Line` of a finding now masks every
+  secret that the scan reports on that line. It masks each secret where it
+  is, not only the finding's own secret by its value. This includes the secrets of findings that span several
+  lines and of required findings. Before, a template report that prints
+  `{{.Line}}` showed the other secrets of a line in full. Secrets that
+  overlap or touch are masked as one; below 100 percent the mask keeps at
+  most the start of the first secret, up to the next secret and to a whole
+  UTF-8 character. The `Line` of a finding in decoded text now keeps the
+  rest of the line, and the encoded text of a decoded secret is replaced
+  with `REDACTED` at any percent, also in the `Line` of other findings on
+  that line. Before, a decoded finding's `Line` was its masked secret, and
+  another finding's `Line` showed the encoded text. The findings on one
+  line share one masked copy of it, so memory no longer grows with the
+  number of findings times the line length. (#282, #283)
+- A redaction helper masks the secrets of findings in the scanned text,
+  for text that you log or store: `rustleaks_core::model::redact_text` in
+  the library, `RedactText` in Go, `redact_text` in Python and `redactText`
+  in Node.js. It masks each secret where it is, with the rules of the
+  redacted `Line`: an exact secret range, or for a finding without one,
+  such as a finding in decoded text, the span of its location. The percent
+  must be from 1 to 100: `redact_text` in Rust returns
+  `RedactError::InvalidPercent`, `RedactText` returns an error that wraps
+  `ErrInvalidOption`, Python raises `ValueError` and Node.js throws
+  `RangeError`. Python and Node.js default to 100, which hides every
+  secret.
 
 ### Default rule changes
 
 - `jwt-base64`: the match ends at the first line break, as the secret does,
-  so a report that hides the secret shows no line of a wrapped token. The
-  later lines of a wrapped token are not part of the finding. (#260)
+  so a report that hides the secret shows no line of a wrapped token. A
+  token that a Base64 encoder wraps at 60, 64 or 76 bytes is one finding
+  again: its match and secret run to the last line of the token, so
+  redacting the secret or match range hides the whole token. The later
+  lines of a token wrapped at another width are not part of the finding. A
+  new `[[joins]]` entry in `rustleaks-extra-v1` declares this. A payload
+  line that was its own finding before is now part of the joined finding
+  that starts on the line above. An ignore-file or baseline entry for the
+  first line now also covers it, and an entry for the payload line no
+  longer matches. (#260)
 - New provider rules report credentials by their own form, without a name
   nearby. Where `generic-api-key` reported such a value under a name, the
   new rule's finding replaces it. The rules are:

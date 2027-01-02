@@ -14,10 +14,11 @@ use extra_rule_cases::{KEY, MONGODB_URIS, azure_fields, curl_commands};
 const PACK: &str = rustleaks_core::config::EXTRA_RULES_V1;
 
 fn engine() -> Engine {
-    // The ordinary loader rejects the rule file field `overlaps` as an
-    // unknown key, so the test leaves it out.
+    // The ordinary loader rejects the rule file fields `overlaps` and
+    // `joins` as unknown keys, so the test leaves them out.
     let mut value: toml::Value = toml::from_str(PACK).unwrap();
     value.as_table_mut().unwrap().remove("overlaps");
+    value.as_table_mut().unwrap().remove("joins");
     let text = toml::to_string(&value).unwrap();
     Engine::builder(ConfigLoader::new().load_toml(&text).unwrap())
         .build()

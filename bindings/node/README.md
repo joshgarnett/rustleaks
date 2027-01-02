@@ -403,7 +403,7 @@ Every other error of the package is a subclass of `RustleaksError`. Its
 | `ResultTooLargeError` | `ERR_RUSTLEAKS_RESULT_TOO_LARGE` | The findings need a result larger than `maxResultBytes`. It has `limit` and `usage`. |
 | `BusyError` | `ERR_RUSTLEAKS_BUSY` | Every worker is busy, and the waiting byte scans would hold more than `maxQueuedBytes`. |
 | `ClosedError` | `ERR_RUSTLEAKS_CLOSED` | The engine is closed. |
-| `TextEncodingError` | `ERR_RUSTLEAKS_TEXT_ENCODING` | A string with a lone surrogate. It has `field` (`"input"`, `"path"`, `"config"` or `"rules[N]"`) and `index`. |
+| `TextEncodingError` | `ERR_RUSTLEAKS_TEXT_ENCODING` | A string with a lone surrogate. It has `field` (`"input"`, `"path"`, `"config"`, `"rules[N]"` or `"text"` for `redactText`) and `index`. |
 | `LibraryError` | `ERR_RUSTLEAKS_LIBRARY` | The addon cannot be used, or failed inside. `kind` is `"packageMissing"`, `"unsupportedPlatform"`, `"load"` or `"version"` (see [Troubleshooting](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#troubleshooting)), `"engine"` (a failure outside the configuration, such as an allocation) or `"panic"` (the addon caught an internal error; the engine stays usable). |
 | `IncompleteScanError` | `ERR_RUSTLEAKS_INCOMPLETE` | The scan stopped early. Its subclasses are `ScanCancelledError`, `ScanTimeoutError` and `BudgetExceededError`. |
 | `ScanCancelledError` | `ERR_RUSTLEAKS_CANCELLED` | The scan's `signal` was aborted. Its `name` is `"AbortError"` and its `cause` is `signal.reason`. |
@@ -556,11 +556,50 @@ freed. The same is true of your input and of the copies the package makes.
   send `toJSON()` and the byte methods.
 - Error messages never hold scanned input. A `ConfigError` message can
   quote configuration text.
-- `redaction: 100` replaces each secret with `REDACTED` in `secret`,
-  `match` and `line`. A lower percent keeps the start of the secret and
-  replaces the rest with `...`. For a finding in decoded text, the whole
-  `line` becomes the replacement, because the line holds the secret in
-  encoded form.
+- `redaction: 100` replaces each secret with `REDACTED`. `secret` holds
+  `REDACTED`, and `match` holds it in place of each copy of the finding's
+  own secret. `line` holds it in place of every secret that the scan
+  reports on that line, including the encoded text of a secret found in
+  decoded text. `secret` and `line` are then safe to log. `match` can hold
+  more of a credential than its secret. A lower percent keeps the start of
+  each secret and replaces the rest with `...`; the encoded text of a
+  decoded secret is still replaced with `REDACTED`.
+
+To log or store the scanned text itself, mask its secrets first with
+`redactText(text, findings, percent)`. It returns a copy of the text with
+the secret of each finding replaced where it is, as the `redaction` option
+masks `line`: `REDACTED` at 100, the default, and the start of the secret
+and `...` below 100.
+
+```js
+import assert from "node:assert/strict";
+import { createEngine, redactText } from "rustleaks";
+
+const config = `
+[[rules]]
+id = "example-marker"
+regex = '''MARK-([A-Z]{4})'''
+secretGroup = 1
+keywords = ["mark-"]
+`;
+
+await using engine = await createEngine({ config });
+const text = "token: MARK-ABCD\n";
+const { findings } = await engine.scanText(text);
+assert.equal(redactText(text, findings), "token: MARK-REDACTED\n");
+assert.equal(redactText(text, findings, 50), "token: MARK-AB...\n");
+```
+
+Pass the text and the findings of the same scan, or their `toJSON()`
+objects. A finding without a `secretRange`, such as one in decoded text, is
+masked in the span of its lines and columns, the encoded text, with
+`REDACTED` at any percent. Ranges that overlap or touch are masked as one,
+and below 100 no part of a later secret in them is shown. Masks keep whole
+UTF-8 characters. A `Uint8Array` gives a new `Uint8Array`. A string is
+encoded as UTF-8, and the result is decoded as UTF-8. `percent` must be a
+whole number from 1 to 100; other values throw a `RangeError`. Use 100 to
+hide every secret completely. `redactText` runs in JavaScript and does not
+load the addon.
 
 ## TypeScript
 

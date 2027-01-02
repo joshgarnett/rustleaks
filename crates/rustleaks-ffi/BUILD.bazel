@@ -263,7 +263,10 @@ rustleaks_integration_test(
     name = "contract_test",
     src = "tests/contract.rs",
     data = ["//testdata:bindings"],
-    deps = [":rustleaks_ffi"],
+    deps = [
+        ":rustleaks_ffi",
+        "//crates/rustleaks-core:rustleaks_core",
+    ],
 )
 
 # Scans the core corpus inputs with core and through the C ABI and compares.

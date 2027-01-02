@@ -14,5 +14,6 @@
   "builtinRulesSha256",
   "createEngine",
   "isRustleaksError",
+  "redactText",
   "version"
 ]

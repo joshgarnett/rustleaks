@@ -487,3 +487,42 @@ fn nul_report_path_discards_the_report() {
         .collect::<Vec<_>>();
     assert_eq!(names, ["config.toml"]);
 }
+
+/// With `--redact`, the template `Line` of each finding hides every secret
+/// that the scan reports on its line.
+#[test]
+fn redacted_template_lines_hide_every_secret_of_the_line() {
+    let fixture = Fixture::new();
+    let first = ["gh", "p_", &"Ab3De5Gh7Jk9".repeat(3)].concat();
+    let second = ["gh", "p_", &"Zy9Xw7Vu5Ts3".repeat(3)].concat();
+    fixture.write("in/t.txt", format!("first={first} second={second}\n"));
+    fixture.write("line.tmpl", "{{range .}}{{.Secret}} | {{.Line}}\n{{end}}");
+    let result = command(&fixture.0)
+        .args([
+            "dir",
+            "in",
+            "--no-banner",
+            "--log-level=fatal",
+            "--redact",
+            "--report-format=template",
+            "--report-template=line.tmpl",
+            "--report-path=-",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let report = String::from_utf8(result.stdout).unwrap();
+    // The messages leave the report out, since it could hold the tokens.
+    assert!(
+        !report.contains(&first) && !report.contains(&second),
+        "a token is in the report"
+    );
+    let rows = report.lines().collect::<Vec<_>>();
+    assert!(!rows.is_empty());
+    for row in rows {
+        assert!(
+            row == "REDACTED | first=REDACTED second=REDACTED",
+            "a row differs"
+        );
+    }
+}

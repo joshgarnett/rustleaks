@@ -590,3 +590,109 @@ test("await using closes the engine", async () => {
   assert.equal(kept.closed, true);
   assert.ok((await rejection(kept.scanText("x"))) instanceof rustleaks.ClosedError);
 });
+
+/** @typedef {{ secretRange: [number, number] | null, startLine: number, startColumn: number, endLine: number, endColumn: number }} Position */
+
+/**
+ * A finding position for redactText with an exact secret range on line 1.
+ * @param {number} start
+ * @param {number} end
+ * @returns {Position}
+ */
+function exact(start, end) {
+  return { secretRange: [start, end], startLine: 1, startColumn: start + 1, endLine: 1, endColumn: end };
+}
+
+/**
+ * A finding position for redactText without a secret range, as in decoded text.
+ * @param {number} startLine
+ * @param {number} startColumn
+ * @param {number} endLine
+ * @param {number} endColumn
+ * @returns {Position}
+ */
+function located(startLine, startColumn, endLine, endColumn) {
+  return { secretRange: null, startLine, startColumn, endLine, endColumn };
+}
+
+test("redactText masks ranges and locations as the Rust helper does", () => {
+  const { redactText } = rustleaks;
+  /** @type {[name: string, text: string, findings: Position[], percent: number, want: string][]} */
+  const cases = [
+    ["no findings", "abc\n", [], 100, "abc\n"],
+    ["one range", "key ABCDEF end", [exact(4, 10)], 100, "key REDACTED end"],
+    ["percent 1", "key ABCDEF end", [exact(4, 10)], 1, "key ABCDEF... end"],
+    ["2.5 rounds to 2", "ABCDE", [exact(0, 5)], 50, "AB..."],
+    ["3.5 rounds to 4", "ABCDEFG", [exact(0, 7)], 50, "ABCD..."],
+    ["touching", "aaBBCCdd", [exact(4, 6), exact(2, 4)], 100, "aaREDACTEDdd"],
+    ["short before long", "k=AAAA123456BBBB12345678901234567890123456\n", [exact(12, 42), exact(2, 12)], 50, "k=AAAA1...\n"],
+    ["partly overlapping", "xFRONT123456BACKx", [exact(1, 12), exact(6, 16)], 50, "xFRONT...x"],
+    ["same start", "aaBBCCdd", [exact(2, 6), exact(2, 4)], 50, "aa...dd"],
+    ["empty range", "abcd", [exact(2, 2)], 100, "abcd"],
+    ["empty range in a character", "v=Séx", [exact(4, 4)], 100, "v=Séx"],
+    ["past the end", "abcd", [exact(2, 40)], 100, "abREDACTED"],
+    ["outside", "abcd", [exact(10, 20)], 100, "abcd"],
+    ["widened", "v=Séééééx", [exact(4, 12)], 100, "v=SREDACTEDx"],
+    ["whole characters kept", "v=Séééééx", [exact(2, 13)], 50, "v=Séé...x"],
+    ["location", "v=ENCODED end", [located(1, 3, 1, 9)], 50, "v=REDACTED end"],
+    ["later line", "first\nv=ENCODED end\r\n", [located(2, 4, 2, 10)], 50, "first\nv=REDACTED end\r\n"],
+    ["end column 0", "first\nv=ENCODED", [located(2, 4, 2, 0)], 100, "first\nv=REDACTED"],
+    ["two lines", "ab\ncd\nef", [located(1, 2, 2, 2)], 100, "aREDACTEDd\nef"],
+    ["range in a location", "v=ENCODED end", [located(1, 3, 1, 9), exact(4, 6)], 50, "v=REDACTED end"],
+    ["outside the line", "one\ntwo\nthree\n", [located(2, 40, 2, 50)], 50, "one\nREDACTED\nthree\n"],
+    ["lines", "one\ntwo\nthree\n", [located(1, 0, 2, 0)], 100, "REDACTED\nthree\n"],
+    ["carriage return", "one\r\ntwo", [located(1, 0, 1, 0)], 100, "REDACTED\r\ntwo"],
+    ["end line first", "one\ntwo\n", [located(2, 0, 1, 0)], 100, "one\nREDACTED\n"],
+    ["line past the input", "one\n", [located(3, 1, 3, 2)], 100, "one\n"],
+    ["empty line", "one\n\ntwo", [located(2, 0, 2, 0)], 100, "one\n\ntwo"],
+    ["path only", "one\n", [located(0, 0, 0, 0)], 100, "one\n"],
+  ];
+  for (const [name, text, findings, percent, want] of cases) {
+    // The messages leave the texts out, since they can hold secrets.
+    assert.ok(redactText(text, findings, percent) === want, name);
+    assert.ok(Buffer.from(redactText(Buffer.from(text), findings, percent)).equals(Buffer.from(want)), `${name} as bytes`);
+  }
+  // The default percent is 100.
+  assert.equal(redactText("abcd", [exact(1, 3)]), "aREDACTEDd");
+});
+
+test("redactText takes findings of a scan and gives a new array for bytes", async () => {
+  const text = "token: MARK-ABCD\n";
+  const { findings } = await marker.scanText(text);
+  assert.equal(rustleaks.redactText(text, findings), "token: MARK-REDACTED\n");
+  assert.equal(rustleaks.redactText(text, findings.map((finding) => finding.toJSON()), 50), "token: MARK-AB...\n");
+  const input = Buffer.from(text);
+  const output = rustleaks.redactText(input, []);
+  assert.ok(output instanceof Uint8Array && !Buffer.isBuffer(output));
+  assert.notEqual(output.buffer, input.buffer);
+  assert.deepEqual(Buffer.from(output), input);
+});
+
+test("redactText counts UTF-8 bytes and keeps a byte order mark", () => {
+  const { redactText } = rustleaks;
+  // "é" takes two bytes.
+  assert.equal(redactText("é=SECRET;", [exact(3, 9)]), "é=REDACTED;");
+  // "éé" is 4 bytes; 75 percent would keep 1, half of a character, so it
+  // keeps none.
+  assert.equal(redactText("x=éé", [exact(2, 6)], 50), "x=é...");
+  assert.equal(redactText("x=éé", [exact(2, 6)], 75), "x=...");
+  assert.equal(redactText("\ufeffab", [exact(4, 5)]), "\ufeffaREDACTED");
+});
+
+test("redactText rejects bad arguments with TypeError, RangeError or TextEncodingError", () => {
+  const { redactText } = rustleaks;
+  for (const percent of [-1, 0, 101, 0.5, NaN]) {
+    assert.throws(() => redactText("abc", [], percent), { name: "RangeError", message: /^percent must be a whole number from 1 to 100/ });
+  }
+  for (const percent of [null, "50", true]) {
+    assert.throws(() => redactText("abc", [], /** @type {any} */ (percent)), { name: "TypeError", message: /^percent must be a number/ });
+  }
+  assert.throws(() => redactText(/** @type {any} */ (123), []), { name: "TypeError", message: "text must be a string or a Uint8Array, not a number" });
+  assert.throws(() => redactText("abc", /** @type {any} */ ("findings")), { name: "TypeError", message: "findings must be an array, not a string" });
+  assert.throws(() => redactText("abc", /** @type {any} */ ([null])), { name: "TypeError", message: "findings[0] must be a finding, not null" });
+  assert.throws(() => redactText("abc", /** @type {any} */ ([{ ...exact(0, 1), secretRange: [1] }])), { name: "TypeError", message: /^findings\[0\]\.secretRange must be null or \[start, end\]/ });
+  assert.throws(() => redactText("abc", [exact(-1, 2)]), { name: "TypeError", message: /^findings\[0\]\.secretRange\[0\] must be a whole number from 0/ });
+  assert.throws(() => redactText("abc", [located(/** @type {any} */ ("1"), 1, 1, 2)]), { name: "TypeError", message: /^findings\[0\]\.startLine must be a whole number from 0/ });
+  assert.throws(() => redactText("abc", [located(1, /** @type {any} */ (undefined), 1, 2)]), { name: "TypeError", message: /^findings\[0\]\.startColumn must be a whole number from 0/ });
+  assert.throws(() => redactText("ab\ud800", []), { code: "ERR_RUSTLEAKS_TEXT_ENCODING", field: "text", index: 2 });
+});

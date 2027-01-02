@@ -60,8 +60,10 @@ type Finding struct {
 	Match string
 	// Line is the source line that holds the match. On every line after
 	// the first, it starts with the line break that ends the line before
-	// it. Findings of one scan with equal lines shorter than 4,096 bytes
-	// share one string, and findings on one longer line usually do too.
+	// it. With [WithRedaction], every secret that the scan reports on the
+	// line is masked. Findings of one scan with equal lines shorter than
+	// 4,096 bytes share one string, and findings on one longer line usually
+	// do too, also with redaction.
 	Line string
 	// StartLine, EndLine, StartColumn and EndColumn give the position of
 	// the match with the same values as the rustleaks command reports.

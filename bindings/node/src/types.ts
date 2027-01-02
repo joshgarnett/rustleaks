@@ -98,10 +98,11 @@ export interface DetectionOptions {
    */
   readonly base64Mode?: Base64Mode | undefined;
   /**
-   * The percent of each secret to hide in `secret`, `match` and `line`, a
-   * whole number from 0 to 100. 100 replaces the secret with `REDACTED`. A
-   * lower percent keeps the start of the secret and replaces the rest with
-   * `...`. Default: 0.
+   * The percent of each secret to hide, a whole number from 0 to 100. It
+   * masks `secret`, each copy of the secret in `match`, and in `line` every
+   * secret that the scan reports on that line, as `redactText` masks text.
+   * 100 replaces each secret with `REDACTED`. A lower percent keeps the
+   * start of each secret and replaces the rest with `...`. Default: 0.
    */
   readonly redaction?: number | undefined;
   /**
