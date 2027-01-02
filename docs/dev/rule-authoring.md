@@ -259,8 +259,8 @@ redaction, with the generic filter. A finding in decoded text has no exact
 secret range. It is removed when a `keep` finding in decoded text has the
 same file, commit, start line, secret and tags and a location that
 overlaps its own; the location of such a finding covers the encoded text
-that holds it. Any
-other finding without an exact secret range is never removed.
+that holds it. Any other finding without an exact secret range is never
+removed.
 
 - `keep` and `drop` are rule IDs, and `description` is optional. Other fields
   are rejected. A rule with `generic` in its ID (ASCII case-insensitive)

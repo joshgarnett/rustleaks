@@ -396,7 +396,8 @@ A finding that a [reviewed pair of rules](built-in-rules.md#findings-from-two-ru
 removes has the same range as the finding that is kept. So the exact ranges
 of the reported findings also cover the removed findings. In decoded text a
 pair removes a finding only when the kept finding holds the same secret,
-starts on the same line and has an overlapping location.
+has the same tags, starts on the same line and has an overlapping
+location.
 
 Findings keep secret bytes in memory and are not cleared when dropped. The
 `Debug` output of a finding shows its rule ID, file path, location and byte
