@@ -200,8 +200,10 @@ only as many caches as there are searches at the same time. A Git history
 scan, whose workers often wait for Git, uses a few megabytes more for each
 thread than with the pool.
 
-Literal-anchor analysis runs once for every compiled expression, including
-allowlist and path expressions, and the result is kept with the regex. It keeps
+Literal-anchor analysis runs once for every rule expression, and the result
+is kept with the regex. Allowlist, path and native predicate expressions skip
+it and the [required-literal](#required-literals) analysis, which only rule
+expressions use. It keeps
 at most 32 literal-node choices, each with at most 64 literals of at most 64
 bytes. Enumeration spends at most 16,384 steps. Hitting a limit drops only
 longer choices.

@@ -454,6 +454,14 @@ impl fmt::Debug for GoRegex {
 /// A `bytes-v1` matcher, its capture count and its required literals.
 type ByteBackend = (LazyBackend, usize, Option<Box<[LiteralSet]>>);
 
+/// Whether compilation runs the literal analyses: the required literals and
+/// the literal-anchor shape. Only rule expressions use them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Literals {
+    Analyze,
+    Skip,
+}
+
 /// How much load-time checking a pattern receives.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PatternCheck {
@@ -636,25 +644,36 @@ impl GoRegex {
         allow(dead_code, reason = "used by tests and the go_regex fuzz target")
     )]
     pub(crate) fn compile(source: &str) -> Result<Self, GoRegexError> {
-        Self::compile_mode(source, false, PatternCheck::Full)
+        Self::compile_mode(source, false, PatternCheck::Full, Literals::Analyze)
     }
 
     /// Compiles a Go regexp with the given load-time check.
     pub(crate) fn compile_checked(source: &str, check: PatternCheck) -> Result<Self, GoRegexError> {
-        Self::compile_mode(source, false, check)
+        Self::compile_mode(source, false, check, Literals::Analyze)
+    }
+
+    /// Compiles a Go regexp with the given load-time check, without the
+    /// literal analyses: it offers no required literals and no literal-anchor
+    /// shape, which only rule expressions use.
+    pub(crate) fn compile_without_literals(
+        source: &str,
+        check: PatternCheck,
+    ) -> Result<Self, GoRegexError> {
+        Self::compile_mode(source, false, check, Literals::Skip)
     }
 
     /// Compiles a Go pattern constrained to the complete input. Absolute
     /// anchors enter HIR after source translation and flag interpretation, so
     /// quote-to-end syntax cannot consume a synthetic pattern suffix.
     pub(crate) fn compile_whole(source: &str) -> Result<Self, GoRegexError> {
-        Self::compile_mode(source, true, PatternCheck::Full)
+        Self::compile_mode(source, true, PatternCheck::Full, Literals::Skip)
     }
 
     fn compile_mode(
         source: &str,
         whole_input: bool,
         check: PatternCheck,
+        literals: Literals,
     ) -> Result<Self, GoRegexError> {
         let translated = Self::translate(source)?;
         let (backend, literal_anchor, required) = if Self::needs_compile_stack(&translated.pattern)
@@ -667,6 +686,7 @@ impl GoRegex {
                 |pattern| Self::build_backend(pattern, false)
             };
             let (regex, literal_anchor) = Self::on_compile_stack(&translated.pattern, build)?;
+            let literal_anchor = literal_anchor.filter(|_| literals == Literals::Analyze);
             (LazyBackend::built(regex), literal_anchor, None)
         } else {
             let hir = match check {
@@ -675,8 +695,13 @@ impl GoRegex {
                 }
                 PatternCheck::BuiltIn => Self::parse_hir(&translated.pattern, true, whole_input)?,
             };
-            let literal_anchor = LiteralAnchorShape::analyze(&hir);
-            let required = required_literals::required_literals(&hir);
+            let (literal_anchor, required) = match literals {
+                Literals::Analyze => (
+                    LiteralAnchorShape::analyze(&hir),
+                    required_literals::required_literals(&hir),
+                ),
+                Literals::Skip => (None, None),
+            };
             (
                 LazyBackend::deferred(&translated.pattern, whole_input, true),
                 literal_anchor,
@@ -2801,6 +2826,32 @@ mod tests {
         };
         assert!(estimated > limit);
         assert_eq!(limit, super::PIKEVM_WORKING_SIZE_LIMIT);
+    }
+
+    #[test]
+    fn expressions_without_literal_analysis_match_the_same() {
+        use super::PatternCheck;
+        // No `k` or `s`: their case folds would stop the required-literal
+        // analysis.
+        let pattern = r"(?i)[\w.-]{0,8}?(?:auth|code)=([a-z]{8})";
+        let haystack = b"my_auth=abcdefgh code=ijklmnop AUTH=short";
+        for check in [PatternCheck::Full, PatternCheck::BuiltIn] {
+            let analyzed = GoRegex::compile_checked(pattern, check).unwrap();
+            assert!(analyzed.literal_anchor().is_some());
+            assert!(analyzed.required_literals().is_some());
+            let plain = GoRegex::compile_without_literals(pattern, check).unwrap();
+            assert!(plain.literal_anchor().is_none());
+            assert!(plain.required_literals().is_none());
+            assert_eq!(plain.find_all(haystack), analyzed.find_all(haystack));
+            assert_eq!(plain.find_all(haystack).len(), 2);
+        }
+        // Acceptance decisions do not depend on the analysis.
+        let over = r"\pL{1000}".repeat(10);
+        assert!(matches!(
+            GoRegex::compile_without_literals(&over, PatternCheck::Full),
+            Err(GoRegexError::WorkingSetTooLarge { .. })
+        ));
+        assert!(GoRegex::compile_without_literals("(", PatternCheck::BuiltIn).is_err());
     }
 
     #[test]
