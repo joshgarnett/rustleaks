@@ -138,7 +138,7 @@ test("every export, member and option of the declarations has a doc comment", ()
   assert.equal(repository.length, 1, "one TypeScript 6.0.3 repository in the runfiles");
   const ts = require(runfile(`${repository[0]}/lib/typescript.js`));
   const declarations = fs.readdirSync(packageDir).filter((name) => name.endsWith(".d.ts"));
-  assert.deepEqual(declarations.sort(), ["engine.d.ts", "errors.d.ts", "index.d.ts", "loader.d.ts", "options.d.ts", "result.d.ts", "types.d.ts"]);
+  assert.deepEqual(declarations.sort(), ["engine.d.ts", "errors.d.ts", "index.d.ts", "loader.d.ts", "options.d.ts", "redact.d.ts", "result.d.ts", "types.d.ts"]);
   const program = ts.createProgram(
     declarations.map((name) => path.join(packageDir, name)),
     { noEmit: true, types: [], lib: ["lib.es2024.d.ts", "lib.esnext.disposable.d.ts"], strict: true, module: ts.ModuleKind.NodeNext },

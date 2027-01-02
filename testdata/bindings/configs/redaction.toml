@@ -1,0 +1,38 @@
+# Synthetic rules for the redaction cases.
+[[rules]]
+id = "synthetic-block"
+description = "A synthetic value over two lines after BEGIN"
+regex = '''BEGIN\r?\n(K[A-Z0-9]{10}\r?\n[A-Z0-9]{6})'''
+secretGroup = 1
+keywords = ["begin"]
+
+[[rules]]
+id = "synthetic-long"
+description = "A long synthetic value"
+regex = '''BBBB[0-9]{26}'''
+keywords = ["bbbb"]
+
+[[rules]]
+id = "synthetic-marker"
+description = "A synthetic marker"
+regex = '''MARK-([A-Z]{4})'''
+secretGroup = 1
+keywords = ["mark-"]
+
+[[rules]]
+id = "synthetic-short"
+description = "A short synthetic value"
+regex = '''AAAA[0-9]{6}'''
+keywords = ["aaaa"]
+
+[[rules]]
+id = "synthetic-token"
+description = "A synthetic token"
+regex = '''tok_[A-Za-z0-9]{12}'''
+keywords = ["tok_"]
+
+[[rules]]
+id = "synthetic-wide"
+description = "A synthetic value of two-byte characters"
+regex = '''S[é]{5}'''
+keywords = ["sé"]

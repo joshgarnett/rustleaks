@@ -385,15 +385,57 @@ removes has the same range as the finding that is kept. So the exact ranges
 of the reported findings also cover the removed findings.
 
 Findings keep secret bytes in memory and are not cleared when dropped. Their
-`Debug` output leaves the contents out. `Finding::redacted(percent)` masks the
-main secret only. It does not change `required_findings()`; mask each of them
-with `RequiredFinding::redacted(percent)`, which follows the same rule, or
-take only its masked secret with `RequiredFinding::redacted_secret(percent)`.
-`Finding::without_detected_secrets()` removes every detected secret,
-including the values of required findings. `Finding` also implements
+`Debug` output leaves the contents out. `Finding` also implements
 `serde::Serialize` with the JSON report field names. That output includes the
-secret. Before you log findings or send them elsewhere, use one of these
-methods or copy only the fields you need.
+secret. Before you log findings or send them elsewhere, mask them as this
+section says, or copy only the fields you need.
+
+A scan with `redaction_percent` above 0 masks the fields of each finding:
+
+- `secret()`: at 100 or more, `REDACTED`; below 100, the start of the
+  secret and `...`.
+- `match_text()`: every copy of the finding's own secret is replaced in the
+  same way. The match can hold more of a credential than its secret, and
+  other text.
+- `line()`: every secret of the scan's findings, and of their required
+  findings, that overlaps the line is masked where it is. Ranges are
+  widened to whole UTF-8 characters, and ranges that overlap or touch are
+  masked as one. Below 100, a masked range keeps at most the start of its
+  first secret, cut back to a whole character and to the start of the next
+  secret, so no part of a later secret is shown. A secret without an exact
+  range, such as one in decoded text, is masked in the span of its location,
+  the encoded text, with `REDACTED` at any percent. The findings that start
+  on one line with the same line text share one masked copy of it.
+- `required_findings()` are not changed. Mask each of them with
+  `RequiredFinding::redacted(percent)`, or take only its masked secret with
+  `RequiredFinding::redacted_secret(percent)`.
+
+At 100, `secret()` and `line()` hold no part of a reported secret. Below 100
+they keep the start of each secret. Use 100 for text that leaves the
+machine.
+
+`Finding::redacted(percent)`, called on one finding, masks its main secret
+in `secret()`, `match_text()` and `line()` by value, and does not know the
+other findings of the scan. The whole line of a finding in decoded text is
+replaced with its masked secret. `Finding::without_detected_secrets()`
+removes every detected secret, including the values of required findings.
+
+To mask the secrets in the scanned text itself, call
+`rustleaks_core::model::redact_text(content, first_line, findings, percent)`.
+`content` and `first_line` are those of the scanned fragment, and `findings`
+come from that scan. It returns a copy of `content` with every secret of the
+findings and of their `required_findings()` masked by position, with the
+rules of `line()` above. A finding without an exact range is masked in the
+span of its location. Only when that span is not in `content` are its whole
+lines masked, from its start line through its end line, without the line
+break at the end. A finding of a rule that matches only a path masks
+nothing. `percent` must be from 1 to 100; other values return
+`RedactError::InvalidPercent`. Use 100 to hide every secret completely.
+
+The Go, Python and Node.js packages have the same helper: `RedactText`,
+`redact_text` and `redactText`. They give the same result for the same
+findings. Their findings have no required findings, so they mask the
+findings only.
 
 ## Sessions, ignore files and baselines
 

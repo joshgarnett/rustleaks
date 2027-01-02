@@ -355,9 +355,11 @@ class Engine:
         padded URL-safe and unpadded standard base64 and keeps binary
         output. It matters only when ``decode_depth`` is above 0.
     ``redaction``
-        The percent of each secret to hide in ``secret``, ``match`` and
-        ``line``, from 0 to 100. The default is 0. 100 replaces each secret
-        with ``REDACTED``.
+        The percent of each secret to hide, from 0 to 100. The default is
+        0. It masks ``secret``, each copy of the secret in ``match``, and in
+        ``line`` every secret that the scan reports on that line, as
+        ``redact_text`` masks text. 100 replaces each secret with
+        ``REDACTED``; lower values keep the start of each secret.
 
     ``scan`` and ``scan_text`` take ``budget``, ``allow_comments``,
     ``decode_depth``, ``base64_mode`` and ``redaction`` too, for one scan.

@@ -256,11 +256,12 @@ class OptionsTest(unittest.TestCase):
                     self.assertEqual(finding.match, b"MARK-" + replacement)
                     self.assertEqual(finding.line, b"name = MARK-" + replacement)
                     self.assertEqual(finding.secret_range, range(12, 16))
-            (decoded,) = engine.scan(encoded, decode_depth=1, redaction=100).findings
-            # The line of a decoded finding holds the secret in encoded
-            # form, so the whole line is replaced.
-            self.assertEqual(decoded.secret, b"REDACTED")
-            self.assertEqual(decoded.line, b"REDACTED")
+            for percent in (100, 50):
+                (decoded,) = engine.scan(encoded, decode_depth=1, redaction=percent).findings
+                # The line of a decoded finding holds the secret in encoded
+                # form, so the encoded text is replaced at any percent.
+                self.assertEqual(decoded.line, b"value = REDACTED")
+            self.assertEqual(decoded.secret, half)
             self.assertNotIn(secret, decoded.match)
             (unredacted,) = engine.scan(marker_input()).findings
             self.assertEqual(unredacted.line, b"name = MARK-" + secret)

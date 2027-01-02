@@ -301,6 +301,31 @@ func ExampleWithRedaction() {
 	// string AWSToken = "REDACTED";
 }
 
+func ExampleRedactText() {
+	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+
+	input := []byte("string AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";\n")
+	result, err := engine.ScanBytes(context.Background(), input)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Mask each secret in a copy of the input before you log or store it.
+	for _, percent := range []int{100, 50} {
+		masked, err := rustleaks.RedactText(input, result.Findings, percent)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Print(string(masked))
+	}
+	// Output:
+	// string AWSToken = "REDACTED";
+	// string AWSToken = "AKIALALEME...";
+}
+
 func ExampleWithMaxInputBytes() {
 	engine, err := rustleaks.New(rustleaks.WithMaxInputBytes(16))
 	if err != nil {

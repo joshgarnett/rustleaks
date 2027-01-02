@@ -14,6 +14,11 @@ use std::sync::Arc;
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
+mod redact;
+
+pub(crate) use redact::redacted_lines;
+pub use redact::{RedactError, redact_text};
+
 /// Owned, byte-preserving text.
 ///
 /// `ByteText` is used for source-derived values, including paths and commit
@@ -1319,6 +1324,21 @@ impl Finding {
     /// Sets a required-finding list that other findings can share.
     pub(crate) fn set_shared_required_findings(&mut self, findings: Arc<[RequiredFinding]>) {
         self.required_findings = RequiredList::Shared(findings);
+    }
+
+    /// [`Self::redacted`] with `line`, which masks the secrets by position,
+    /// in place of the line that it builds.
+    #[must_use]
+    pub(crate) fn redacted_with_line(mut self, percent: usize, line: ByteText) -> Self {
+        let replacement = redacted_secret(self.secret.as_bytes(), percent);
+        self.line = line;
+        self.match_text = replace_all_bytes(
+            self.match_text.as_bytes(),
+            self.secret.as_bytes(),
+            &replacement,
+        );
+        self.secret = replacement.into();
+        self
     }
 
     /// Returns a copy with its primary secret masked using Go's byte-oriented

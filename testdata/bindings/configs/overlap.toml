@@ -1,0 +1,12 @@
+# Two rules whose secrets overlap, for the redaction cases.
+[[rules]]
+id = "synthetic-front"
+description = "A synthetic value with a front marker"
+regex = '''FRONT[0-9]{6}'''
+keywords = ["front"]
+
+[[rules]]
+id = "synthetic-back"
+description = "A synthetic value with a back marker"
+regex = '''[0-9]{6}BACK'''
+keywords = ["back"]

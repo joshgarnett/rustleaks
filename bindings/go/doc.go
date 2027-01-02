@@ -79,8 +79,10 @@
 // A [Finding] holds the secret in its Secret, Match and Line fields. Its
 // String, GoString, Format, LogValue and MarshalJSON methods leave those
 // fields out, so fmt, log/slog and encoding/json do not write the secret.
-// [WithRedaction] masks the secret in the findings. The package does not
-// erase inputs or findings from memory.
+// [WithRedaction] masks the secret in the findings, and [RedactText] masks
+// the secrets of the findings in a copy of the scanned input, for text that
+// you log or store. The package does not erase inputs or findings from
+// memory.
 //
 // Lines count from 1. Columns count bytes, from 1 on the first line of the
 // input and from 2 on each later line, as the rustleaks command reports

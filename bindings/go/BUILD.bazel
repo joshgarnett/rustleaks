@@ -35,6 +35,7 @@ go_library(
         "lock_windows.go",
         "nocgo.go",
         "options.go",
+        "redact.go",
         "rustleaks.h",
         "unsupported_windows.go",
     ],

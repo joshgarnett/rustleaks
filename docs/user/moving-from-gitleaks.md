@@ -318,3 +318,13 @@ reasons for a difference:
   field holds them. Rustleaks takes only the last line, so it reports these
   findings. `Line` then starts with the newline before the last line, as on
   other lines.
+- **Redacted lines.** With `--redact` or `--redact=N`, Gitleaks masks only
+  a finding's own secret in the template `Line` field, by its value, so a
+  line with two secrets shows the other one. It replaces the whole `Line`
+  of a finding in decoded text with its masked secret. Rustleaks
+  masks every secret that the scan reports on the line where it is,
+  including the secrets of required findings and the encoded text of
+  secrets found in decoded text, which it replaces with `REDACTED` at any
+  percent. Below 100 a mask keeps at most the start of its first secret, cut
+  to a whole UTF-8 character. `Secret` and `Match` are redacted as in
+  Gitleaks. See [Redaction](reports.md#redaction).

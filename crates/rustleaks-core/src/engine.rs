@@ -1780,9 +1780,10 @@ impl Engine {
 
         let mut findings = Vec::new();
         match self.scan_passes(fragment, options, context, buffers, &mut findings) {
-            Ok(()) => finish_complete(findings, &self.replaced_by, options, context),
+            Ok(()) => finish_complete(findings, fragment, &self.replaced_by, options, context),
             Err(termination) => finish_partial(
                 findings,
+                fragment,
                 &self.replaced_by,
                 options,
                 context.usage,
@@ -3410,6 +3411,7 @@ fn within_proximity(
 
 fn finish_partial(
     findings: Vec<Finding>,
+    fragment: &Fragment,
     replaced_by: &ReplacedBy,
     options: &ScanOptions,
     usage: ScanUsage,
@@ -3421,9 +3423,10 @@ fn finish_partial(
     // when callers require a hard cardinality ceiling.
     let findings = drop_lines(findings, options);
     ScanOutcome::partial(
-        drop_redacted_lines(
-            filter_findings(replaced_by, findings, options.redaction_percent()),
-            options,
+        redact_findings(
+            filter_findings(replaced_by, findings),
+            fragment,
+            options.redaction_percent(),
         ),
         usage,
         termination,
@@ -3432,17 +3435,14 @@ fn finish_partial(
 
 fn finish_complete(
     findings: Vec<Finding>,
+    fragment: &Fragment,
     replaced_by: &ReplacedBy,
     options: &ScanOptions,
     context: &ScanContext<'_>,
 ) -> ScanOutcome {
-    let (findings, termination) = filter_findings_cancellable(
-        replaced_by,
-        drop_lines(findings, options),
-        options.redaction_percent(),
-        context.control,
-    );
-    let findings = drop_redacted_lines(findings, options);
+    let (findings, termination) =
+        filter_findings_cancellable(replaced_by, drop_lines(findings, options), context.control);
+    let findings = redact_findings(findings, fragment, options.redaction_percent());
     match termination {
         Some(termination) => ScanOutcome::partial(findings, context.usage, termination),
         None => ScanOutcome::complete(findings, context.usage),
@@ -3460,32 +3460,15 @@ fn drop_lines(mut findings: Vec<Finding>, options: &ScanOptions) -> Vec<Finding>
     findings
 }
 
-/// Empties the lines again after the filter. Redaction gives a finding in
-/// decoded text a line of its own; without redaction the filter changes no
-/// line.
-fn drop_redacted_lines(findings: Vec<Finding>, options: &ScanOptions) -> Vec<Finding> {
-    if options.redaction_percent() == 0 {
-        return findings;
-    }
-    drop_lines(findings, options)
-}
-
 fn filter_findings_cancellable(
     replaced_by: &ReplacedBy,
     findings: Vec<Finding>,
-    redact: usize,
     control: ScanControl<'_>,
 ) -> (Vec<Finding>, Option<ScanTermination>) {
     if control.cancellation.is_none() {
-        return (filter_findings(replaced_by, findings, redact), None);
+        return (filter_findings(replaced_by, findings), None);
     }
-    filter_findings_with_cancellation(
-        replaced_by,
-        findings,
-        redact,
-        control,
-        suppresses_generic_finding,
-    )
+    filter_findings_with_cancellation(replaced_by, findings, control, suppresses_generic_finding)
 }
 
 /// Applies the same selection as [`filter_findings`] with a cancellation
@@ -3508,7 +3491,6 @@ fn filter_findings_cancellable(
 fn filter_findings_with_cancellation(
     replaced_by: &ReplacedBy,
     findings: Vec<Finding>,
-    redact: usize,
     control: ScanControl<'_>,
     mut suppresses: impl FnMut(&Finding, &Finding) -> bool,
 ) -> (Vec<Finding>, Option<ScanTermination>) {
@@ -3571,7 +3553,7 @@ fn filter_findings_with_cancellation(
         }
     }
     let termination = cancelled.then_some(ScanTermination::Cancelled);
-    (apply_finding_filter(findings, include, redact), termination)
+    (apply_finding_filter(findings, include), termination)
 }
 
 /// Reports whether `other`, a candidate for the generic `finding` from
@@ -3930,28 +3912,31 @@ impl Iterator for Candidates<'_> {
     }
 }
 
-fn apply_finding_filter(findings: Vec<Finding>, include: Vec<bool>, redact: usize) -> Vec<Finding> {
+fn apply_finding_filter(findings: Vec<Finding>, include: Vec<bool>) -> Vec<Finding> {
     findings
         .into_iter()
         .zip(include)
-        .filter_map(|(finding, include)| {
-            if !include {
-                return None;
-            }
-            Some(if redact > 0 {
-                finding.redacted(redact)
-            } else {
-                finding
-            })
-        })
+        .filter_map(|(finding, include)| include.then_some(finding))
         .collect()
 }
 
-fn filter_findings(
-    replaced_by: &ReplacedBy,
-    findings: Vec<Finding>,
-    redact: usize,
-) -> Vec<Finding> {
+/// Masks the secrets of the findings of `fragment` at `percent`, when it is
+/// above 0. The line of each finding masks every secret of the findings
+/// whose span overlaps it, and the findings on one line share one masked
+/// copy of it.
+fn redact_findings(findings: Vec<Finding>, fragment: &Fragment, percent: usize) -> Vec<Finding> {
+    if percent == 0 {
+        return findings;
+    }
+    let lines = crate::model::redacted_lines(&findings, fragment, percent);
+    findings
+        .into_iter()
+        .zip(lines)
+        .map(|(finding, line)| finding.redacted_with_line(percent, line))
+        .collect()
+}
+
+fn filter_findings(replaced_by: &ReplacedBy, findings: Vec<Finding>) -> Vec<Finding> {
     let replaced = replaced_by
         .replaced(&findings, || false)
         .expect("an unpolled filter is never cancelled");
@@ -3963,7 +3948,7 @@ fn filter_findings(
         })
         .collect::<Vec<_>>();
 
-    apply_finding_filter(findings, include, redact)
+    apply_finding_filter(findings, include)
 }
 
 /// Builder for [`Engine`].

@@ -142,7 +142,8 @@ function readOptions(what: string, value: unknown, known: ReadonlySet<string>): 
   return options;
 }
 
-function checkWhole(name: string, value: unknown, minimum: number, maximum: number): number {
+/** A whole number from minimum to maximum. @internal */
+export function checkWhole(name: string, value: unknown, minimum: number, maximum: number): number {
   if (typeof value !== "number") {
     throw new TypeError(`${name} must be a number, not ${describe(value)}`);
   }
