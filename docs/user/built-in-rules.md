@@ -154,17 +154,24 @@ gets a finding at its own place:
   then the value, is still reported, also with `=` padding. For the rules
   other than `generic-api-key`, so is a value alone on the line after an
   empty quoted value, such as a UUID after `HEROKU_API_KEY=""`.
-- The same rules read a value after a string type annotation or a
-  subscript, as in `const API_KEY: &str = "..."`,
-  `const apiKey: string = "..."`, `val apiKey: String = "..."`,
-  `api_key: Optional[str] = "..."`, `config["api_secret"] = "..."` and
-  `ENV["API_TOKEN"] ||= "..."`. The annotation is `str`, `string`, `String`
-  or `Str`, `&str` or `&'static str`, optionally followed by `?` or by
-  `| None`, `| null` or `| undefined`, or inside `Optional[...]`,
-  `Final[...]` or `ClassVar[...]`, or `Final` alone. Other types, and a call after `=`, as
-  in `String::from("...")`, are not read. The `generic-api-key` allowlists
-  for hex digests, Git object IDs and UUIDs above also apply to these forms,
-  so `const TOKEN_MD5: &str = "<hex digest>"` is not reported.
+- The same rules read a value after a string type annotation, as in
+  `const API_KEY: &str = "..."`, `const apiKey: string = "..."`,
+  `val apiKey: String = "..."` and `api_key: Optional[str] = "..."`. The
+  annotation is `str` or `string`, `&str` or `&'static str`, optionally
+  followed by `?` or by `| None`, `| null` or `| undefined`, or inside
+  `Optional[...]`, `Final[...]` or `ClassVar[...]`, or `Final` alone. These
+  names match in any case, so `String` and `STR` are read too. Other types,
+  and a call after `=`, as in `String::from("...")`, are not read.
+- The same rules read a value after a subscript whose key holds the
+  keyword. After a quoted key, as in `config["api_secret"] = ...` or
+  `ENV['API_TOKEN'] ||= ...`, any value is read. After a bare or symbol
+  key, as in `config[:api_key] = "..."` or `config[api_key] = '...'`, the
+  operator must be `=`, `||=` or `??=`, and a quote must follow it, after
+  at most one space. So `self._cache[cache_key] = some_value` is not
+  reported.
+- The `generic-api-key` allowlists for hex digests, Git object IDs and
+  UUIDs above also apply to these forms, so
+  `const TOKEN_MD5: &str = "<hex digest>"` is not reported.
 - `curl-auth-user` hides a credential as a placeholder only when its whole
   password is one. The placeholders are `changeit`, `changeme`, `pass`,
   `passwd`, `password`, `pwd`, `test`, `token`, runs of `x` or `*` joined by
@@ -207,9 +214,8 @@ entropy. They do not report a value of only letters, or a value with
 `xxxxx` or `your_`. They skip the `<key>` element of a property list, and
 names that are not secret names, such as `keyId`, `apiVersion`,
 `KeyVaultName`, `clientId` and the form fields `authenticity_token` and
-`_token`. A finding
-of either rule is dropped when another rule reports the same secret, as for
-`generic-api-key`.
+`_token`. A finding of either rule is dropped when another rule reports the
+same secret, as for `generic-api-key`.
 
 Rustleaks has also changed where a token can end, for the rules that need a
 delimiter after the token:

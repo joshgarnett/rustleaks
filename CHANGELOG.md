@@ -68,12 +68,17 @@
   `API_KEY=<value>` gives one finding on the second line with only
   `<value>` as its secret. Before, the whole second line was the secret of
   a finding that started on the first line. (#287, #288)
-- The same 101 rules now also read a value after a string type annotation
-  or a subscript, such as `const API_KEY: &str = "<value>"`,
-  `const apiKey: string = "<value>"`, `val apiKey: String = "<value>"`,
-  `api_key: Optional[str] = "<value>"`, `config["api_secret"] = "<value>"`
-  and `ENV["API_TOKEN"] ||= "<value>"`. Expect new findings in Rust,
-  TypeScript, Kotlin, Swift, Python, PHP and Ruby code.
+- The same 101 rules now also read a value after a string type annotation,
+  such as `const API_KEY: &str = "<value>"`,
+  `const apiKey: string = "<value>"`, `val apiKey: String = "<value>"` and
+  `api_key: Optional[str] = "<value>"`, with the type names in any case.
+  They also read a value after a subscript whose key holds the keyword:
+  any value after a quoted key, as in `config["api_secret"] = <value>` or
+  `ENV['API_TOKEN'] ||= <value>`. After a bare or symbol key, the operator
+  must be `=`, `||=` or `??=` and a quote must follow it, as in
+  `config[:api_key] = "<value>"`, so `cache[cache_key] = value` is not
+  read. Expect new findings in Rust, TypeScript, Kotlin, Swift, Python,
+  PHP and Ruby code.
 - `generic-api-key` allowlists for hex digests under hash-like names, Git
   object IDs under commit or revision names, and UUIDs under identifier
   names: they also hide these values after a type annotation, a subscript

@@ -1326,7 +1326,11 @@ fn keyword_rules_read_typed_and_subscript_assignments() {
         "ENV['API_TOKEN'] ||= '",
         "$config['api_key'] = '",
         "config[:api_key] = \"",
+        "config[api_key] = '",
+        "params[:api_token] ||= \"",
         "headers[\"X-Api-Key\"]=\"",
+        "API_KEY: STRING = \"",
+        "api_key: OPTIONAL[STR] = \"",
     ]
     .into_iter()
     .enumerate()
@@ -1337,6 +1341,33 @@ fn keyword_rules_read_typed_and_subscript_assignments() {
             [(value.clone(), before.len(), 0, 0)],
             "case {case}"
         );
+    }
+    // After a quoted subscript key, an unquoted value is read too.
+    for (case, before) in ["settings[\"api_key\"] = ", "$config['api_token']="]
+        .into_iter()
+        .enumerate()
+    {
+        let input = format!("{before}{value};\n");
+        assert_same!(
+            lines("generic-api-key", &input),
+            [(value.clone(), before.len(), 0, 0)],
+            "quoted key, case {case}"
+        );
+    }
+    // After a bare or symbol subscript key, only a quoted value is read. No
+    // built-in rule reports these lines; the first is from the Linux kernel.
+    let engine = Engine::builder(default_config().clone()).build().unwrap();
+    for (case, input) in [
+        "\t\tpRFCalibrateInfo->TxIQC_8723B[PATH_S1][IDX_0xC94][KEY] = rOFDM0_XCTxAFE;\n".to_owned(),
+        format!("self._cache[cache_key] = {value}\n"),
+        format!("config[:api_key] = {value}\n"),
+        format!("config[api_key] ||= {value}\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let reported = !scan(&engine, input.as_bytes(), 0).is_empty();
+        assert!(!reported, "bare key, case {case}");
     }
     // Near misses: a declaration without a value, a type that is not a
     // string type, a call after the operator, and a hash-like name, which

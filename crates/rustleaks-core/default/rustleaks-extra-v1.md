@@ -7,10 +7,11 @@ rules](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/built-in-rul
 This rule file adds 6 namespaced rules. They find Azure Service Bus and
 Event Hubs keys, Azure App Configuration keys, MongoDB URI passwords, the
 credentials of each curl command, and generic secrets in one-line XML
-elements and XML key and value attributes. It has no hidden helper rules. Every scan uses these
-rules unless a configuration replaces the built-in rules. They run locally.
-They do not contact a provider or check whether a credential is active. They
-use the normal matching, allowlist, overlap filtering and decoding behavior.
+elements and XML key and value attributes. It has no hidden helper rules.
+Every scan uses these rules unless a configuration replaces the built-in
+rules. They run locally. They do not contact a provider or check whether a
+credential is active. They use the normal matching, allowlist, overlap
+filtering and decoding behavior.
 
 ## Loading the rule file
 
