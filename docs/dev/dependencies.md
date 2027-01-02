@@ -109,6 +109,7 @@ Rustleaks build fetches them:
 | glibc 2.28 source | `github.com/bminor/glibc` | GNU Linux targets. The module extracts only the files that the glibc build uses, with `http_bsdtar_archive` |
 | `bsdtar` of `tar.bzl` | `github.com/hermeticbuild/bsdtar-prebuilt` | `http_bsdtar_archive`, for the glibc source and the macOS SDK |
 | glibc 2.28 headers | `github.com/cerisier/glibc-headers` | GNU Linux targets |
+| Linux kernel headers | `github.com/cerisier/kernel-headers` | GNU and musl Linux targets |
 | macOS SDK | `swcdn.apple.com`, then `web.archive.org` | macOS targets |
 | musl 1.2.6 source | `musl.libc.org`, then `mirror.bazel.build` and `deb.debian.org` | The shared musl `libc.so` that the musl binding shared libraries link against as an import, `DT_NEEDED libc.so`. It is not shipped. The module applies three musl CVE patches |
 | `with_cfg.bzl` 1.2.0 | `github.com/fmeum/with_cfg.bzl` | The module's runtime build rules |
