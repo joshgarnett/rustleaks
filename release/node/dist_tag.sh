@@ -17,7 +17,9 @@
 #
 # - A stable version gets latest when it is not older than the version
 #   that latest names, and latest-MAJOR.MINOR otherwise. latest must name a
-#   stable version.
+#   stable version. When it gets latest and next names an older version,
+#   next moves to it too, so that next never names a version older than
+#   latest. When next is set, it must name a semantic version.
 # - A pre-release gets next when next names no version or one that is not
 #   newer, and next-MAJOR.MINOR otherwise, as a back-port of a stable
 #   version gets latest-MAJOR.MINOR. When next is set, it must name a
@@ -27,7 +29,9 @@
 # same dist-tag. No dist-tag that the rule prints reads as a version range,
 # which npm refuses as a dist-tag.
 #
-# The dist-tag goes to standard output, on one line. On a problem the script
+# The dist-tag to publish with goes to standard output, on one line. When
+# next also moves to the version, a second line holds next; the publish job
+# adds it with npm dist-tag after the publish. On a problem the script
 # prints one line to standard error and exits 1. The line starts with
 # "dist_tag.sh: ", and registry text in it is quoted, with each character
 # outside printable ASCII replaced by "?", so that it cannot start a
@@ -92,6 +96,7 @@ const tagged = (tag) => (Object.hasOwn(tags, tag) ? tags[tag] : undefined);
 const line = `${semver.major(version)}.${semver.minor(version)}`;
 
 let tag;
+let moved;
 if (semver.prerelease(version) === null) {
   const latest = tagged("latest");
   if (latest === undefined) {
@@ -101,6 +106,13 @@ if (semver.prerelease(version) === null) {
     fail(`${name}: dist-tag latest names ${shown(latest)}, not a stable version`);
   }
   tag = semver.gte(version, latest) ? "latest" : `latest-${line}`;
+  const next = tagged("next");
+  if (next !== undefined && !exact(next)) {
+    fail(`${name}: dist-tag next names ${shown(next)}, not a semantic version`);
+  }
+  if (tag === "latest" && next !== undefined && semver.lt(next, version)) {
+    moved = "next";
+  }
 } else {
   const next = tagged("next");
   if (next !== undefined && !exact(next)) {
@@ -111,5 +123,5 @@ if (semver.prerelease(version) === null) {
 if (semver.validRange(tag) !== null) {
   fail(`the dist-tag ${tag} reads as a version range`);
 }
-process.stdout.write(`${tag}\n`);
+process.stdout.write(moved === undefined ? `${tag}\n` : `${tag}\n${moved}\n`);
 ' -- "${semver}" "$2" "$3"
