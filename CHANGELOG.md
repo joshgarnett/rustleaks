@@ -326,8 +326,11 @@
   `docker run --name mysql -p3306:3306` are not reported. (#294)
 - New rule `rustleaks.basic-auth-credentials` reports `Basic` followed by
   base64 text that decodes to `user:password`, outside curl too, such as in
-  code, YAML, Dockerfiles and logs. Inside a curl header `curl-auth-header`
-  keeps reporting it.
+  code, YAML, Dockerfiles and logs. It also reports a token sent as the
+  user with no password, or with no user as the password, such as an Azure
+  DevOps personal access token. Placeholders, masks and common example
+  pairs such as `root:root` are not reported. Inside a curl header
+  `curl-auth-header` keeps reporting it.
 
 ## [0.4.0] - 2026-12-09
 

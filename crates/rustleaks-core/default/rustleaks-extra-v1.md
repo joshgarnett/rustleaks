@@ -198,20 +198,25 @@ Basic notes:
   must start a word. The text ends at a byte that is not a base64 letter,
   `_` or `-`.
 - The predicate accepts printable text with a nonempty user without `:` and
-  a nonempty password, or a user of 20 to 256 letters, digits, `_` or `-`
-  and no password, as an API key sent as the user. Control characters are
-  rejected.
+  a nonempty password. It also accepts a user of 20 to 256 letters, digits,
+  `_` or `-` and no password, as an API key sent as the user. It accepts no
+  user and a password of 20 to 256 such characters, as an Azure DevOps
+  personal access token is sent. Control characters are rejected.
 - It rejects a password of up to 4 words of letters, each optionally
   followed by `_` or `-`, that ends in `pass`, `passwd`, `password`, `pwd`,
-  `secret` or `token`, such as `testpassword` or `my_password`. It rejects
-  the passwords `changeme`, `changeit` and `test`, and a password that is a
-  mask, a value in brackets, a template or a shell variable.
-- It rejects a user that is a value in brackets, a template or a shell
-  variable, and a user that holds `"`, `{` or `}`, such as the JSON header
-  of a JWT.
+  `secret` or `token`, such as `testpassword` or `my_password`. Up to 3
+  digits may follow, as in `password1`. It rejects the passwords
+  `changeme`, `changeit` and `test`. It also rejects a password that is a
+  mask, a value in brackets, a template, a `printf` placeholder such as
+  `%s` or a shell variable.
+- It rejects a user that is a value in brackets, a template, a `printf`
+  placeholder or a shell variable, and a user that holds `"`, `{` or `}`,
+  such as the JSON header of a JWT. With no password, it rejects a user
+  that is a mask of `x`, `*`, `.` or `0`.
 - It rejects common example pairs, such as `username:password`,
-  `admin:admin` and `foo:bar`, and the RFC 7617 examples: the user
-  `Aladdin` with any password, and `test:123£`.
+  `admin:admin`, `root:root`, `guest:guest`, `api:key`, `user:123456` and
+  `foo:bar`, and the RFC 7617 examples: the user `Aladdin` with any
+  password, and `test:123£`.
 - No header name is needed, so the rule reads a value in code, YAML,
   Dockerfiles, `.env` files and logs. Inside a curl header,
   `curl-auth-header` reports the same text, and the overlap keeps its

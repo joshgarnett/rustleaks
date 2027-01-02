@@ -1121,6 +1121,9 @@ fn basic_credentials_are_reported_outside_curl() {
             ["sk_", "Q7m2Z9v4L1c8R5s0H3k8"].concat().as_str(),
             String::new(),
         ),
+        // No user and a token as the password, as an Azure DevOps personal
+        // access token is sent.
+        ("", ["q7m2z9v4l1c8r5s0h3k8", "b6n1x4w7t2"].concat()),
     ]
     .into_iter()
     .enumerate()
@@ -1172,6 +1175,18 @@ fn basic_near_misses_are_not_reported() {
         STANDARD.encode("Aladdin:open sesame"),
         STANDARD.encode("aladdin:opensesame"),
         STANDARD.encode("test:123\u{a3}"),
+        // Common example pairs, a placeholder password with digits, printf
+        // placeholders and masks.
+        STANDARD.encode("root:root"),
+        STANDARD.encode("guest:guest"),
+        STANDARD.encode("api:key"),
+        STANDARD.encode("username:password1"),
+        STANDARD.encode("user:123456"),
+        STANDARD.encode("%s:%s"),
+        STANDARD.encode(format!("{}:", "x".repeat(24))),
+        STANDARD.encode(format!(":{}", "x".repeat(24))),
+        // No user and a password that is too short for a token.
+        STANDARD.encode(":q7m2z9v4l1c8"),
     ];
     // Base64 of `user:password` with nonzero unused bits: 20 bytes leave 2
     // unused bits in the last character.
