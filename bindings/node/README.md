@@ -576,9 +576,10 @@ freed. The same is true of your input and of the copies the package makes.
   decoded text. `secret` and `line` are then safe to log. `match` can hold
   more of a credential than its secret. A lower percent keeps the start of
   each secret and replaces the rest with `...`; the encoded text of a
-  decoded secret is still replaced with `REDACTED`. The secret of each
-  required finding is masked in its `secret`, `match` and `line` the same
-  way.
+  decoded secret is still replaced with `REDACTED`. Each required finding
+  is masked the same way: its `secret` is masked, and its `line` holds
+  the mask in place of every secret that the scan reports on that line.
+  Its `match` holds the mask in place of every reported secret in it.
 
 To log or store the scanned text itself, mask its secrets first with
 `redactText(text, findings, percent)`. It returns a copy of the text with

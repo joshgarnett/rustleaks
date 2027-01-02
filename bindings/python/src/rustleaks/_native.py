@@ -35,6 +35,7 @@ from ctypes import (
     c_uint64,
     c_void_p,
 )
+from collections.abc import Iterable
 from typing import Any
 
 from ._errors import LibraryError
@@ -312,8 +313,13 @@ def set_library_path(path: str) -> None:
         _library_path = path
 
 
-def _declare(library: ctypes.CDLL) -> None:
-    for name, argtypes in FUNCTIONS.items():
+# The exports that every ABI number has, which the identity check uses.
+_IDENTITY_FUNCTIONS = ("rustleaks_abi_version", "rustleaks_version")
+
+
+def _declare(library: ctypes.CDLL, names: Iterable[str] = FUNCTIONS) -> None:
+    for name in names:
+        argtypes = FUNCTIONS[name]
         function = getattr(library, name)
         function.argtypes = argtypes
         function.restype = c_int32
@@ -405,11 +411,18 @@ def load(path: str) -> ctypes.CDLL:
         raise LibraryError(
             f"cannot load the Rustleaks native library {path}: {error}{_hint()}"
         ) from error
+    # The ABI number is checked before the other exports are declared, so a
+    # library of another version fails with the version error, not with a
+    # missing export.
+    try:
+        _declare(loaded, _IDENTITY_FUNCTIONS)
+    except AttributeError as error:
+        raise LibraryError(f"{path} lacks an export: {error}{_hint()}") from error
+    _check_identity(loaded, path)
     try:
         _declare(loaded)
     except AttributeError as error:
         raise LibraryError(f"{path} lacks an export: {error}{_hint()}") from error
-    _check_identity(loaded, path)
     return loaded
 
 

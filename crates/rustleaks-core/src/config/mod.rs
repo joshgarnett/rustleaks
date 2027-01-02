@@ -68,6 +68,16 @@ pub const GITLEAKS_RULES: &str = include_str!("../../default/gitleaks.toml");
 #[deprecated(since = "0.5.0", note = "use `GITLEAKS_RULES`")]
 pub const DEFAULT_CONFIG: &str = GITLEAKS_RULES;
 
+/// Byte view of [`GITLEAKS_RULES`].
+#[deprecated(since = "0.5.0", note = "use `GITLEAKS_RULES.as_bytes()`")]
+pub const DEFAULT_CONFIG_BYTES: &[u8] = GITLEAKS_RULES.as_bytes();
+
+/// SHA-256 of `gitleaks.toml`, in lowercase hex. To notice changed
+/// built-in rules, use [`BUILTIN_RULES_SHA256`], which covers every
+/// built-in rule file.
+#[deprecated(since = "0.5.0", note = "use `BUILTIN_RULES_SHA256`")]
+pub const DEFAULT_CONFIG_SHA256: &str = GITLEAKS_RULES_SHA256;
+
 // The constants below are for the Rustleaks tests and evaluation tools and
 // are not part of the supported API. The loader rejects the text of the
 // Rustleaks rule files, which use fields that only built-in rule files have.

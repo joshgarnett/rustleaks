@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -137,6 +138,19 @@ func loadDLL(path, want string) (syscall.Handle, nativeProcs, error) {
 		return fail("cannot load the library", callErr)
 	}
 	handle := syscall.Handle(result)
+	// Every ABI number has rustleaks_abi_version. It is read first, so a
+	// library of another version fails with the version error, not with a
+	// missing export.
+	if address, err := syscall.GetProcAddress(handle, "rustleaks_abi_version"); err == nil {
+		var abi uint32
+		status, _, _ := syscall.SyscallN(address, uintptr(unsafe.Pointer(&abi)))
+		if int32(uint32(status)) == statusOK && abi != abiVersion {
+			_ = syscall.FreeLibrary(handle)
+			return 0, loaded, &LibraryError{Kind: LibraryVersion, Op: "check library", Path: path,
+				Message: "the library has ABI number " + strconv.FormatUint(uint64(abi), 10) +
+					", but this package needs " + strconv.Itoa(abiVersion)}
+		}
+	}
 	for symbol, target := range loaded.symbols() {
 		address, err := syscall.GetProcAddress(handle, symbol)
 		if err != nil {

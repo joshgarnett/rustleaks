@@ -229,28 +229,25 @@ fn assert_masked_required_cases(cases: &BTreeSet<String>) {
 }
 
 /// Gitleaks, which recorded the corpus, does not redact the required
-/// findings of a redacted scan. Rustleaks masks each of them as
-/// `RequiredFinding::redacted` documents, so the expected required findings
-/// are the recorded ones masked that way. The rest of each finding is
-/// compared as recorded.
+/// findings of a redacted scan. Rustleaks masks each of them: its secret as
+/// `RequiredFinding::redacted` documents, its line by the position of every
+/// reported secret, as the line of its finding, and its match by position,
+/// which for these cases masks only its own secret. So the expected required
+/// findings are the recorded ones masked that way. Every required finding of
+/// these cases starts on the line of its finding, so its masked line is the
+/// recorded line of that finding. The rest of each finding is compared as
+/// recorded.
 fn mask_recorded_required(findings: &mut [CanonicalFinding], percent: usize) {
     for finding in findings {
-        // A helper of a finding in decoded text holds the secret in encoded
-        // form in its line, which the mask then replaces.
-        let decoded = finding
-            .tags_base64
-            .iter()
-            .any(|tag| decode_base64(tag).starts_with(b"decoded:"));
         for required in &mut finding.required_findings {
+            assert_eq!(
+                required.start_line, finding.start_line,
+                "a required finding on another line needs its own expected line"
+            );
             let secret = decode_base64(&required.secret_base64);
             let masked = mask(&secret, percent);
-            let line = if decoded {
-                masked.clone()
-            } else {
-                replace_all(&decode_base64(&required.line_base64), &secret, &masked)
-            };
             let matched = replace_all(&decode_base64(&required.match_base64), &secret, &masked);
-            required.line_base64 = corpus::encode_base64(&line);
+            required.line_base64.clone_from(&finding.line_base64);
             required.match_base64 = corpus::encode_base64(&matched);
             required.secret_base64 = corpus::encode_base64(&masked);
         }

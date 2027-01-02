@@ -3937,13 +3937,15 @@ fn redact_findings(findings: Vec<Finding>, fragment: &Fragment, percent: usize) 
     if percent == 0 {
         return findings;
     }
-    let lines = crate::model::redacted_lines(&findings, fragment, percent);
+    let mut masks = crate::model::ScanMasks::new(&findings, fragment, percent);
     let mut findings = findings
         .into_iter()
-        .zip(lines)
-        .map(|(finding, line)| finding.redacted_with_line(percent, line))
+        .map(|finding| {
+            let line = masks.line(finding.line(), finding.location().start_line());
+            finding.redacted_with_line(percent, line)
+        })
         .collect::<Vec<_>>();
-    crate::model::redact_required_findings(&mut findings, percent);
+    crate::model::redact_required_findings(&mut findings, percent, &mut masks);
     findings
 }
 

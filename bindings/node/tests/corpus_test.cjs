@@ -64,6 +64,9 @@ function engineOptions(spec) {
   if ("max_finding_records" in spec) {
     options.budget = { findingRecords: spec.max_finding_records };
   }
+  if ("redaction" in spec) {
+    options.redaction = spec.redaction;
+  }
   return options;
 }
 
@@ -150,6 +153,9 @@ for (const testCase of cases) {
         // These messages leave the values out, since they can hold secrets.
         assert.ok(Buffer.from(helper.secretBytes()).equals(segments(want.secret)), `${name} secret differs`);
         assert.ok(Buffer.from(helper.matchBytes()).equals(segments(want.match)), `${name} match differs`);
+        if ("line" in want) {
+          assert.ok(Buffer.from(helper.lineBytes()).equals(segments(want.line)), `${name} line differs`);
+        }
         assert.deepEqual(
           [helper.startLine, helper.endLine, helper.startColumn, helper.endColumn],
           [want.start_line, want.end_line, want.start_column, want.end_column],

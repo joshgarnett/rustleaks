@@ -418,9 +418,11 @@ outcome is still complete, and `ScanOutcome::content_skipped()` returns
 `is_complete()`, before you treat a result as clean.
 
 The Go, Python and Node.js packages set an input size limit, a finding
-record limit and a path length limit by default. An input over the size
-limit is not scanned: the scan fails with an input-too-large error, so
-their results never skip content. See Options and defaults
+record limit and a path length limit by default. They never set
+`max_target_bytes`, so their content rules search the whole input. An
+input over their size limit is not scanned: the scan fails with an
+input-too-large error. With that limit off, an input of any size is
+scanned. See Options and defaults
 for [Go](../../bindings/go/README.md#options-and-defaults),
 [Python](../../bindings/python/README.md#options-and-defaults) and
 [Node.js](../../bindings/node/README.md#options-and-defaults).

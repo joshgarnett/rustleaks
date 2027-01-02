@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::{ByteText, Finding, FindingRange, Fragment, Location, go_redaction_retained_len};
+use super::{
+    ByteRange, ByteText, Finding, FindingRange, Fragment, Location, go_redaction_retained_len,
+};
 
 const REDACTED: &[u8] = b"REDACTED";
 const ELLIPSIS: &[u8] = b"...";
@@ -74,62 +76,78 @@ pub fn redact_text(
     Ok(output)
 }
 
-/// The redacted line of each finding, for a scan of `fragment` with
-/// redaction at `percent`, which is above 0.
+/// The masks of a scan of one fragment with redaction at a percent above 0.
 ///
-/// Each line masks every secret of `findings` whose span overlaps it, with
-/// the same rules as [`redact_text`]. Findings that start on the same line
-/// with the same line text share one masked copy of it. A finding without a
-/// line keeps an empty line.
-pub(crate) fn redacted_lines(
-    findings: &[Finding],
-    fragment: &Fragment,
-    percent: usize,
-) -> Vec<ByteText> {
-    if findings.iter().all(|finding| finding.line().is_empty()) {
-        return findings.iter().map(|_| ByteText::default()).collect();
+/// They hold every secret of the findings and of their required findings.
+/// Each line and match masks every secret whose span overlaps it, with the
+/// same rules as [`redact_text`]. Lines with the same text at the same place
+/// share one masked copy.
+pub(crate) struct ScanMasks<'a> {
+    masks: Masks<'a>,
+    lines: BTreeMap<(usize, usize), ByteText>,
+}
+
+impl<'a> ScanMasks<'a> {
+    pub(crate) fn new(findings: &[Finding], fragment: &'a Fragment, percent: usize) -> Self {
+        Self {
+            masks: Masks::new(
+                fragment.content().as_bytes(),
+                fragment.start_line(),
+                positions(findings),
+                percent,
+            ),
+            lines: BTreeMap::new(),
+        }
     }
-    let content = fragment.content().as_bytes();
-    let masks = Masks::new(content, fragment.start_line(), positions(findings), percent);
-    // The masked line of each line span of the fragment.
-    let mut lines = BTreeMap::<(usize, usize), ByteText>::new();
-    findings
-        .iter()
-        .map(|finding| {
-            let line = finding.line().as_bytes();
-            if line.is_empty() {
-                return ByteText::default();
-            }
-            // An empty match at the end of content without a line break is
-            // on the line after the last one, and its line is all of the
-            // content.
-            let Some(span) = masks
-                .line_start(finding.location().start_line())
-                .or_else(|| masks.newlines.is_empty().then_some(0))
-                .and_then(|start| Some((start, start.checked_add(line.len())?)))
-            else {
-                return REDACTED.into();
-            };
-            lines
-                .entry(span)
-                .or_insert_with(|| {
-                    // The engine takes each line from the fragment. A line
-                    // that is not there has no known secret positions, so
-                    // all of it is masked.
-                    if content.get(span.0..span.1) != Some(line) {
-                        return REDACTED.into();
-                    }
-                    let mut masked = Vec::with_capacity(line.len());
-                    masks.write(span.0, span.1, &mut masked);
-                    if masked.len() >= SHARED_LINE_BYTES {
-                        ByteText::from_shared(Arc::new(masked))
-                    } else {
-                        masked.into()
-                    }
-                })
-                .clone_shared()
-        })
-        .collect()
+
+    /// The masked copy of `line`, the line of a finding or required finding
+    /// that starts on line `start_line`. An empty line stays empty.
+    pub(crate) fn line(&mut self, line: &ByteText, start_line: usize) -> ByteText {
+        let masks = &self.masks;
+        let bytes = line.as_bytes();
+        if bytes.is_empty() {
+            return ByteText::default();
+        }
+        // An empty match at the end of content without a line break is on
+        // the line after the last one, and its line is all of the content.
+        let Some(span) = masks
+            .line_start(start_line)
+            .or_else(|| masks.newlines.is_empty().then_some(0))
+            .and_then(|start| Some((start, start.checked_add(bytes.len())?)))
+        else {
+            return REDACTED.into();
+        };
+        self.lines
+            .entry(span)
+            .or_insert_with(|| {
+                // The engine takes each line from the fragment. A line that
+                // is not there has no known secret positions, so all of it
+                // is masked.
+                if masks.content.get(span.0..span.1) != Some(bytes) {
+                    return REDACTED.into();
+                }
+                let mut masked = Vec::with_capacity(bytes.len());
+                masks.write(span.0, span.1, &mut masked);
+                if masked.len() >= SHARED_LINE_BYTES {
+                    ByteText::from_shared(Arc::new(masked))
+                } else {
+                    masked.into()
+                }
+            })
+            .clone_shared()
+    }
+
+    /// The masked copy of the content in `range`, or `None` when the range
+    /// is not in the content.
+    pub(crate) fn span(&self, range: ByteRange) -> Option<ByteText> {
+        let (start, end) = (range.start(), range.end());
+        if end > self.masks.content.len() {
+            return None;
+        }
+        let mut masked = Vec::with_capacity(end - start);
+        self.masks.write(start, end, &mut masked);
+        Some(masked.into())
+    }
 }
 
 /// The secret range and location of each finding and of each of its required

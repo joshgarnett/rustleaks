@@ -357,8 +357,12 @@ export function readResult(buffer: unknown, context: ReadContext): ScanResult {
   const findings: Finding[] = [];
   for (let index = 0; index < count; index += 1) {
     const at = records + RECORD * index;
-    const tagStart = tags + (slots[at + 2] as number);
+    const tagOffset = slots[at + 2] as number;
     const tagCount = slots[at + 3] as number;
+    if (!(tagOffset >= 0 && tagCount >= 0 && tagOffset + tagCount <= tagSlots)) {
+      throw malformed(`finding ${index} has tags outside the tag slots`);
+    }
+    const tagStart = tags + tagOffset;
     const indices = slots.subarray(tagStart, tagStart + tagCount);
     const key = indices.join(",");
     let tagList = tagLists.get(key);
@@ -372,6 +376,9 @@ export function readResult(buffer: unknown, context: ReadContext): ScanResult {
     }
     const requiredStart = slots[at + 19] as number;
     const requiredLength = slots[at + 20] as number;
+    if (!(requiredStart >= 0 && requiredLength >= 0 && requiredStart + requiredLength <= requiredCount)) {
+      throw malformed(`finding ${index} has required findings outside the required records`);
+    }
     let required = noRequired;
     if (requiredLength > 0) {
       const list: RequiredFinding[] = [];

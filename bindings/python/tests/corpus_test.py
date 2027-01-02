@@ -52,6 +52,8 @@ def engine_options(spec: dict[str, Any]) -> dict[str, Any]:
         options["max_input_bytes"] = spec["max_input_bytes"]
     if "max_finding_records" in spec:
         options["budget"] = rustleaks.Budget(finding_records=spec["max_finding_records"])
+    if "redaction" in spec:
+        options["redaction"] = spec["redaction"]
     return options
 
 
@@ -158,6 +160,8 @@ class CorpusTest(unittest.TestCase):
         self.assertEqual(actual.rule_id, wanted["rule_id"])
         self.assertTrue(actual.secret == segments(wanted["secret"]), "secret differs")
         self.assertTrue(actual.match == segments(wanted["match"]), "match differs")
+        if "line" in wanted:
+            self.assertTrue(actual.line == segments(wanted["line"]), "line differs")
         self.assertEqual(
             (actual.start_line, actual.end_line, actual.start_column, actual.end_column),
             (

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use rustleaks_ffi::abi::{
     ERROR_CONFIG, ERROR_INPUT_TOO_LARGE, ERROR_RULE_SELECTION, OPTION_ALLOW_COMMENTS,
-    OPTION_DECODE_DEPTH, OPTION_MAX_FINDING_RECORDS, OPTION_MAX_INPUT_BYTES, TERMINATION_BUDGET,
-    TERMINATION_COMPLETE,
+    OPTION_DECODE_DEPTH, OPTION_MAX_FINDING_RECORDS, OPTION_MAX_INPUT_BYTES,
+    OPTION_REDACTION_PERCENT, TERMINATION_BUDGET, TERMINATION_COMPLETE,
 };
 use rustleaks_ffi::harness::{Engine, Finding, Options, Required, scan_args};
 use serde_json::Value;
@@ -69,6 +69,7 @@ fn engine(spec: &Value) -> Result<Engine, String> {
         (OPTION_DECODE_DEPTH, "decode_depth"),
         (OPTION_MAX_INPUT_BYTES, "max_input_bytes"),
         (OPTION_MAX_FINDING_RECORDS, "max_finding_records"),
+        (OPTION_REDACTION_PERCENT, "redaction"),
     ] {
         if let Some(value) = spec.get(name).and_then(Value::as_u64) {
             options.set_u64(key, value).unwrap();
@@ -165,6 +166,9 @@ fn check_required(context: &str, actual: &Required, expected: &Value) {
         actual.match_text == segments(&expected["match"]),
         "{context} match differs"
     );
+    if let Some(line) = expected.get("line") {
+        assert!(actual.line == segments(line), "{context} line differs");
+    }
     let number = |field: &str| expected[field].as_u64().expect(field);
     assert_eq!(
         (

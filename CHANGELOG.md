@@ -94,10 +94,9 @@
     `load_go_json`, and `IgnoreSet::parse` and `IgnoreSet::extend` replace
     `parse_go_compatible` and `extend_go_compatible`.
   - `config::GITLEAKS_RULES` replaces `config::DEFAULT_CONFIG`.
-- Breaking: `config::DEFAULT_CONFIG_BYTES` and
-  `config::DEFAULT_CONFIG_SHA256` are removed; use
-  `GITLEAKS_RULES.as_bytes()`, or `BUILTIN_RULES_SHA256` to notice changed
-  rules. `EXTRA_RULES_V1`, `PROVIDER_RULES_V1` and `CONNECTION_RULES_V1`
+- `config::DEFAULT_CONFIG_BYTES` and `config::DEFAULT_CONFIG_SHA256` are
+  deprecated; use `GITLEAKS_RULES.as_bytes()`, or `BUILTIN_RULES_SHA256`
+  to notice changed rules. `EXTRA_RULES_V1`, `PROVIDER_RULES_V1` and `CONNECTION_RULES_V1`
   are no longer part of the documented API, since `ConfigLoader` rejects
   their text.
 - Breaking: `BaselineParseError::Json` holds a `BaselineJsonError`, with
@@ -122,8 +121,10 @@
   of the required findings are masked in the results. Their string, log and
   JSON forms leave the secrets out, as for findings.
 - A scan with `redaction_percent` above 0 now also masks the required
-  findings of each finding, as `RequiredFinding::redacted` does: their
-  secret, and each copy of it in their match and line. Before, they kept
+  findings of each finding. Their secret is masked as
+  `RequiredFinding::redacted` masks it, and their line and match mask
+  every secret that the scan reports there, by position, as the line of a
+  finding does. Before, they kept
   the secret in full, so a redacted scan still held the secret of a rule
   such as `rustleaks.association.aws-session-token` in its required
   findings. `Finding::redacted`, called on one finding, still leaves them
@@ -138,8 +139,10 @@
   not search a fragment, or a decoded pass of it, because it is longer than
   `ScanOptions::max_target_bytes`. Such a scan stays complete, as before,
   so check this flag before you treat its result as clean. The Go, Python
-  and Node.js packages are not affected: they fail with an input-too-large
-  error instead of skipping content.
+  and Node.js packages are not affected: they never set this limit, so
+  their content rules search the whole input. Their own input size limit
+  fails a larger input with an input-too-large error before the scan, and
+  with that limit off any size is scanned.
 - The `Debug` output of a `Finding` and of a `RequiredFinding` now shows
   the rule ID and, for a finding, the file path as text, as the Go, Python
   and Node.js forms do. It still shows only the lengths of the secret, the

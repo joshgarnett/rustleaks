@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 mod redact;
 
-pub(crate) use redact::redacted_lines;
+pub(crate) use redact::ScanMasks;
 pub use redact::{RedactError, redact_text};
 
 /// Owned, byte-preserving text.
@@ -840,6 +840,28 @@ impl RequiredFinding {
         self
     }
 
+    /// Masks this required finding for a scan that redacts: the secret as
+    /// [`Self::redacted`] masks it, and the line and the match by the
+    /// position of every secret that `masks` holds. A match without an
+    /// exact range has the copies of its own secret replaced.
+    pub(crate) fn redacted_in_scan(mut self, percent: usize, masks: &mut ScanMasks<'_>) -> Self {
+        let replacement = redacted_secret(self.secret.as_bytes(), percent);
+        self.line = masks.line(&self.line, self.location.start_line());
+        self.match_text = self
+            .match_range
+            .exact()
+            .and_then(|range| masks.span(range))
+            .unwrap_or_else(|| {
+                replace_all_bytes(
+                    self.match_text.as_bytes(),
+                    self.secret.as_bytes(),
+                    &replacement,
+                )
+            });
+        self.secret = replacement.into();
+        self
+    }
+
     /// Returns the matched rule ID.
     #[must_use]
     pub const fn rule_id(&self) -> &ByteText {
@@ -1363,10 +1385,15 @@ impl Finding {
 /// A shared list of required findings and its copy without lines.
 type SharedCopy = (Arc<[RequiredFinding]>, Arc<[RequiredFinding]>);
 
-/// Masks the required findings of `findings` as [`RequiredFinding::redacted`]
-/// does. A list that several findings share is masked once and stays
-/// shared, so the masked findings use no more memory than the raw ones.
-pub(crate) fn redact_required_findings(findings: &mut [Finding], percent: usize) {
+/// Masks the required findings of `findings` for a scan that redacts, with
+/// the masks of the scan. A list that several findings share is masked once
+/// and stays shared, so the masked findings use no more memory than the raw
+/// ones.
+pub(crate) fn redact_required_findings(
+    findings: &mut [Finding],
+    percent: usize,
+    masks: &mut ScanMasks<'_>,
+) {
     // Each raw list, by its address, with its masked copy. Keeping the raw
     // list keeps its address unique while the loop runs.
     type RawAndMasked = (Arc<[RequiredFinding]>, Arc<[RequiredFinding]>);
@@ -1379,7 +1406,7 @@ pub(crate) fn redact_required_findings(findings: &mut [Finding], percent: usize)
             RequiredList::Owned(values) => RequiredList::Owned(
                 values
                     .into_iter()
-                    .map(|required| required.redacted(percent))
+                    .map(|required| required.redacted_in_scan(percent, masks))
                     .collect(),
             ),
             RequiredList::Shared(values) => {
@@ -1388,7 +1415,7 @@ pub(crate) fn redact_required_findings(findings: &mut [Finding], percent: usize)
                     let shared = values
                         .iter()
                         .cloned()
-                        .map(|required| required.redacted(percent))
+                        .map(|required| required.redacted_in_scan(percent, masks))
                         .collect();
                     (values, shared)
                 });

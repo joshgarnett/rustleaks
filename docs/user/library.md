@@ -420,11 +420,12 @@ A scan with `redaction_percent` above 0 masks the fields of each finding:
   range, such as one in decoded text, is masked in the span of its location,
   the encoded text, with `REDACTED` at any percent. The findings that start
   on one line with the same line text share one masked copy of it.
-- `required_findings()`: each is masked as
-  `RequiredFinding::redacted(percent)` masks it. Its secret is replaced as
-  the finding's secret is, and every copy of the secret in its match and
-  its line is replaced too. A required finding in decoded text gets its
-  masked secret as its whole line.
+- `required_findings()`: the secret of each is masked as the finding's
+  secret is. Its `line()` masks every secret of the scan's findings and
+  their required findings that overlaps the line, as the finding's
+  `line()` does. Its `match_text()` masks, by position, every such secret
+  in the match. A required finding without an exact match range has only
+  the copies of its own secret in its match replaced.
 
 At 100, `secret()` and `line()` hold no part of a reported secret. Below 100
 they keep the start of each secret. Use 100 for text that leaves the

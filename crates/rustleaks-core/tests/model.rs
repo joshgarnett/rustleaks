@@ -891,3 +891,58 @@ skipReport = true
     // The result is the same as masking one required finding by itself.
     assert_eq!(raw.clone().redacted(100), full);
 }
+
+/// When a finding and its required finding are on one line, a scan that
+/// redacts masks every secret of the line in the line of each, by position,
+/// and the required match by position too.
+#[test]
+fn scan_redaction_masks_every_secret_in_the_lines_of_required_findings() {
+    let engine = Engine::new(
+        ConfigLoader::new()
+            .load_toml(
+                r#"
+[[rules]]
+id = "primary"
+regex = '''PRIMARY=([a-z0-9-]{12})'''
+secretGroup = 1
+  [[rules.required]]
+  id = "helper"
+
+[[rules]]
+id = "helper"
+regex = '''AUX=([a-z0-9-]{12})'''
+secretGroup = 1
+skipReport = true
+"#,
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    let input = [
+        b"PRIMARY=".as_slice(),
+        b"first-secret AUX=",
+        b"other-secret",
+    ]
+    .concat();
+    for (percent, line, helper_match) in [
+        (
+            100,
+            b"PRIMARY=REDACTED AUX=REDACTED".as_slice(),
+            b"AUX=REDACTED".as_slice(),
+        ),
+        // Each 12-byte secret keeps 6 bytes at 50.
+        (50, b"PRIMARY=first-... AUX=other-...", b"AUX=other-..."),
+    ] {
+        let options = ScanOptions::builder().redaction_percent(percent).build();
+        let outcome = engine.scan_fragment(&Fragment::new(input.clone()), &options);
+        let finding = &outcome.findings()[0];
+        assert_eq!(finding.line().as_bytes(), line, "percent {percent}");
+        let helper = &finding.required_findings()[0];
+        assert_eq!(helper.line().as_bytes(), line, "percent {percent}");
+        assert_eq!(
+            helper.match_text().as_bytes(),
+            helper_match,
+            "percent {percent}"
+        );
+    }
+}

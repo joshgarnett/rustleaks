@@ -45,6 +45,7 @@ type corpusEngine struct {
 	DecodeDepth       *int      `json:"decode_depth"`
 	MaxInputBytes     *uint64   `json:"max_input_bytes"`
 	MaxFindingRecords *uint64   `json:"max_finding_records"`
+	Redaction         *int      `json:"redaction"`
 }
 
 type expectedFinding struct {
@@ -62,14 +63,15 @@ type expectedFinding struct {
 }
 
 type expectedRequired struct {
-	RuleID      string   `json:"rule_id"`
-	Secret      segments `json:"secret"`
-	Match       segments `json:"match"`
-	StartLine   int      `json:"start_line"`
-	EndLine     int      `json:"end_line"`
-	StartColumn int      `json:"start_column"`
-	EndColumn   int      `json:"end_column"`
-	SecretRange *[2]int  `json:"secret_range"`
+	RuleID      string    `json:"rule_id"`
+	Secret      segments  `json:"secret"`
+	Match       segments  `json:"match"`
+	Line        *segments `json:"line"`
+	StartLine   int       `json:"start_line"`
+	EndLine     int       `json:"end_line"`
+	StartColumn int       `json:"start_column"`
+	EndColumn   int       `json:"end_column"`
+	SecretRange *[2]int   `json:"secret_range"`
 }
 
 // segments is a list of JSON strings and {"hex": "..."} objects, joined.
@@ -141,6 +143,9 @@ func (c corpusEngine) options(t *testing.T, dir string) []Option {
 	}
 	if c.MaxInputBytes != nil {
 		opts = append(opts, WithMaxInputBytes(*c.MaxInputBytes))
+	}
+	if c.Redaction != nil {
+		opts = append(opts, WithRedaction(*c.Redaction))
 	}
 	if c.MaxFindingRecords != nil {
 		opts = append(opts, WithBudget(BudgetFindingRecords, *c.MaxFindingRecords))
@@ -316,6 +321,9 @@ func checkCorpusRequired(t *testing.T, context string, got []RequiredFinding, wa
 		}
 		if !bytes.Equal([]byte(g.Match), w.Match) {
 			t.Errorf("%s: required %d Match differs from the case", context, i)
+		}
+		if w.Line != nil && !bytes.Equal([]byte(g.Line), *w.Line) {
+			t.Errorf("%s: required %d Line differs from the case", context, i)
 		}
 		gotPosition := [4]int{g.StartLine, g.EndLine, g.StartColumn, g.EndColumn}
 		wantPosition := [4]int{w.StartLine, w.EndLine, w.StartColumn, w.EndColumn}

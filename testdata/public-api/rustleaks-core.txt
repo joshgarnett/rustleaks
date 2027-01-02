@@ -265,6 +265,8 @@ impl rustleaks_core::config::ConfigResolver for rustleaks_core::config::VirtualR
 pub fn rustleaks_core::config::VirtualResolver::resolve(&self, core::option::Option<&rustleaks_core::config::ConfigOrigin>, &str) -> core::result::Result<rustleaks_core::config::ResolvedConfig, rustleaks_core::config::ResolverError>
 pub const rustleaks_core::config::BUILTIN_RULES_SHA256: &str
 pub const rustleaks_core::config::DEFAULT_CONFIG: &str
+pub const rustleaks_core::config::DEFAULT_CONFIG_BYTES: &[u8]
+pub const rustleaks_core::config::DEFAULT_CONFIG_SHA256: &str
 pub const rustleaks_core::config::GITLEAKS_RULES: &str
 pub const rustleaks_core::config::MAX_CONFIG_FILE_BYTES: u64
 pub trait rustleaks_core::config::ConfigResolver: core::marker::Send + core::marker::Sync
