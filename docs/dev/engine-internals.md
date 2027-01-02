@@ -694,9 +694,17 @@ itself used up to about 0.45 GB more, because more fragments waited for the
 workers and more Git output waited for the parser. On the same host, `dir`
 scans of large public repositories were within 4 percent of their best time
 at 12 threads and used about half the memory of 36 threads. A folder of
-100,000 small files was no faster with more than two threads. With one
-detection thread, a second reader thread made scans at most a few percent
-faster for much more CPU time.
+100,000 small files was no faster with more than two threads.
+
+With one detection thread, a second reader thread was measured on
+2027-01-02 on the same host, with a warm cache, the median of five `dir`
+scans and an optimized build. It made scans 4 to 9 percent faster on the
+linux and gitlab trees, 27 percent faster on the typescript tree and
+42 percent faster on the folder of 100,000 small files. It made the django
+tree and a 128 MiB synthetic tree no faster. It used 10 to 26 percent more
+CPU time on each of them, mostly system time, and the same peak RSS within
+3 MB. Users pass `--jobs 1` to limit CPU time, so it keeps one reader.
+Linux hosts were not measured.
 
 ## C ABI threads and limits
 
