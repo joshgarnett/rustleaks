@@ -377,6 +377,7 @@ given and with `/` separators.
 | `secretRange`, `matchRange` | `[start, end]` byte offsets into the input, from `start` up to but not including `end`, so `subarray(start, end)` gives the bytes; or `null` when no exact range exists, as for decoded text. |
 | `entropy` | The Shannon entropy of the secret. |
 | `path` | The `path` given to the scan, or `undefined`. |
+| `required` | The required findings of a rule with `[[rules.required]]`, in order, and an empty array for other rules. See below. |
 
 Lines and columns follow the rules in [Line and column
 numbers](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/reports.md#line-and-column-numbers): lines count from 1, and
@@ -388,6 +389,16 @@ with the line break that ends the line before it, as in
 
 Findings are frozen. Findings on one long line share its bytes, so many
 findings on one large line do not copy it many times.
+
+A rule with `[[rules.required]]` reports a finding only when the rules it
+needs also match nearby. Each of those matches is a `RequiredFinding` in
+`finding.required`, with `ruleId`, `secret`, `match`, `line`, the byte
+methods, the four positions, `secretRange` and `matchRange`, which mean
+what they mean for a finding. A required finding can hold a real secret:
+`rustleaks.association.aws-session-token`, for example, reports the session
+token and keeps the AWS access key and secret access key that it needs as
+required findings. Mask them too. `redactText` masks their secret ranges,
+and the `redaction` option masks their secrets as it masks the finding's.
 
 ## Errors
 
@@ -546,8 +557,10 @@ freed. The same is true of your input and of the copies the package makes.
 - `console.log(finding)`, `util.inspect`, `JSON.stringify(finding)` and
   `{ ...finding }` show the rule and the position, never `secret`, `match`
   or `line`. Those are getters on the prototype over private fields. Log
-  the finding itself, or the fields you need, not those three.
-- `toJSON()` returns a plain object with the fields that hold no secret.
+  the finding itself, or the fields you need, not those three. The same
+  holds for each required finding in `finding.required`.
+- `toJSON()` returns a plain object with the fields that hold no secret,
+  and the `toJSON()` of each required finding in `required`.
   A byte `path` stays a `Uint8Array`, which `JSON.stringify` writes as an
   object with one key per byte, so convert it before you write JSON.
 - `postMessage` and `structuredClone` throw for an engine, a result, a
@@ -563,13 +576,15 @@ freed. The same is true of your input and of the copies the package makes.
   decoded text. `secret` and `line` are then safe to log. `match` can hold
   more of a credential than its secret. A lower percent keeps the start of
   each secret and replaces the rest with `...`; the encoded text of a
-  decoded secret is still replaced with `REDACTED`.
+  decoded secret is still replaced with `REDACTED`. The secret of each
+  required finding is masked in its `secret`, `match` and `line` the same
+  way.
 
 To log or store the scanned text itself, mask its secrets first with
 `redactText(text, findings, percent)`. It returns a copy of the text with
-the secret of each finding replaced where it is, as the `redaction` option
-masks `line`: `REDACTED` at 100, the default, and the start of the secret
-and `...` below 100.
+the secret of each finding and of each of its required findings replaced
+where it is, as the `redaction` option masks `line`: `REDACTED` at 100,
+the default, and the start of the secret and `...` below 100.
 
 ```js
 import assert from "node:assert/strict";
@@ -633,7 +648,7 @@ adds.
 Besides the functions and error classes, the package exports these types:
 `Engine`, `EngineOptions`, `ScanOptions`, `DetectionOptions`, `Budget`,
 `BudgetName`, `Base64Mode`, `Usage`, `Rule`, `ScanResult`, `Finding`,
-`FindingJSON`, `ConfigErrorKind`, `LibraryErrorKind`, `RustleaksErrorCode`
+`FindingJSON`, `RequiredFinding`, `RequiredFindingJSON`, `ConfigErrorKind`, `LibraryErrorKind`, `RustleaksErrorCode`
 and `Termination`. It also exports the type of the second argument of each
 error constructor that takes one: `ConfigErrorDetails`,
 `InputTooLargeErrorDetails`, `ResultTooLargeErrorDetails`,
@@ -727,7 +742,7 @@ again. Each message starts as below.
 | `@rustleaks/binding-win32-x64-msvc cannot run on this Node, which does not export the Node-API function napi_create_external that the addon needs.` (with the function's name) | On Windows, a Node that is not an official Node.js build can lack a Node-API function that the addon needs. Use an official Node.js build. |
 | `@rustleaks/binding-win32-x64-msvc has no exports:` | On Windows, this Node lacks a Node-API function and the addon could not name it, or a bundler replaced the addon with a stub. Use an official Node.js build, and mark `rustleaks` as external in a bundler. |
 | `@rustleaks/binding-linux-x64-gnu is installed but its addon cannot load:` | Node could not load the addon file. The rest of the message is Node's error, also in `error.cause`. |
-| `@rustleaks/binding-linux-x64-gnu is version 0.3.0-alpha.1 (native ABI 1, result format 1), but the rustleaks package is version 0.4.0 (native ABI 2, result format 1).` | The two packages come from different versions, as after a partial upgrade or with a lockfile that pins one of them. Install the same version of both: `npm install rustleaks@0.4.0`. |
+| `@rustleaks/binding-linux-x64-gnu is version 0.3.0-alpha.1 (native ABI 1, result format 1), but the rustleaks package is version 0.4.0 (native ABI 2, result format 2).` | The two packages come from different versions, as after a partial upgrade or with a lockfile that pins one of them. Install the same version of both: `npm install rustleaks@0.4.0`. |
 
 ## License
 

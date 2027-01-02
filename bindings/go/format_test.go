@@ -137,6 +137,106 @@ func TestCollectionsLeaveOutTheSecret(t *testing.T) {
 	}
 }
 
+// requiredConfig has a rule whose required rule holds requiredMarker, a
+// second synthetic secret.
+const requiredConfig = `
+[[rules]]
+id = "synthetic-primary"
+regex = '''SYNTH-([A-Z]{12})'''
+secretGroup = 1
+keywords = ["synth-"]
+  [[rules.required]]
+  id = "synthetic-helper"
+
+[[rules]]
+id = "synthetic-helper"
+regex = '''AUX-([A-Z]{12})'''
+secretGroup = 1
+skipReport = true
+`
+
+// requiredMarker is the synthetic secret of the required rule.
+var requiredMarker = strings.Repeat("MN", 6)
+
+// TestRequiredFindingsLeaveOutTheSecret checks the printed, logged and
+// encoded forms of a required finding, and that WithRedaction masks its
+// secret.
+func TestRequiredFindingsLeaveOutTheSecret(t *testing.T) {
+	e := newEngine(t, WithConfig([]byte(requiredConfig)))
+	input := "SYNTH-" + formatMarker + "\nAUX-" + requiredMarker + "\n"
+	findings, err := findingsOf(e.ScanString(context.Background(), input, WithPath("app.env")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 || len(findings[0].Required) != 1 {
+		t.Fatalf("got %d findings, want 1 with 1 required finding", len(findings))
+	}
+	r := findings[0].Required[0]
+	if r.RuleID != "synthetic-helper" || r.Secret != requiredMarker || r.Match != "AUX-"+requiredMarker {
+		t.Fatalf("required finding %v has the wrong rule, secret or match", r)
+	}
+	// AUX- starts at byte 19, on line 2, where columns count from 2.
+	if got, want := r.String(), "{RuleID:synthetic-helper StartLine:2 EndLine:2 StartColumn:2 EndColumn:17}"; got != want {
+		t.Errorf("String() = %s, want %s", got, want)
+	}
+	if got, want := fmt.Sprintf("%#v", r), `rustleaks.RequiredFinding{RuleID:"synthetic-helper", StartLine:2, EndLine:2, StartColumn:2, EndColumn:17}`; got != want {
+		t.Errorf("%%#v = %s, want %s", got, want)
+	}
+	if want := (Range{Start: 23, End: 35, OK: true}); r.SecretRange != want {
+		t.Errorf("SecretRange = %+v, want %+v", r.SecretRange, want)
+	}
+	checkNoRequired := func(name, text string) {
+		t.Helper()
+		if strings.Contains(text, requiredMarker) || strings.Contains(text, formatMarker) {
+			t.Errorf("%s holds a secret", name)
+		}
+	}
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
+		checkNoRequired("Sprintf("+verb+", required)", fmt.Sprintf(verb, r))
+		checkNoRequired("Sprintf("+verb+", findings)", fmt.Sprintf(verb, findings))
+	}
+	var out bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&out, nil))
+	logger.Info("found", "required", r, "findings", findings)
+	checkNoRequired("slog", out.String())
+	if !strings.Contains(out.String(), "synthetic-helper") {
+		t.Error("slog output has no required rule ID")
+	}
+	encoded, err := json.Marshal(findings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkNoRequired("json.Marshal", string(encoded))
+	var decoded []struct{ Required []map[string]any }
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if len(decoded) != 1 || len(decoded[0].Required) != 1 || decoded[0].Required[0]["RuleID"] != "synthetic-helper" {
+		t.Errorf("JSON has no required finding with its rule ID")
+	}
+	for _, field := range []string{"Secret", "Match", "Line"} {
+		if _, ok := decoded[0].Required[0][field]; ok {
+			t.Errorf("required JSON has %s", field)
+		}
+	}
+
+	redacted := newEngine(t, WithConfig([]byte(requiredConfig)), WithRedaction(100))
+	masked, err := findingsOf(redacted.ScanString(context.Background(), input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(masked) != 1 || len(masked[0].Required) != 1 {
+		t.Fatalf("got %d redacted findings, want 1 with 1 required finding", len(masked))
+	}
+	m := masked[0].Required[0]
+	if m.Secret != "REDACTED" || m.Match != "AUX-REDACTED" || strings.Contains(m.Line, requiredMarker) {
+		t.Error("WithRedaction(100) left the required secret in the required finding")
+	}
+	if m.SecretRange != r.SecretRange {
+		t.Errorf("redacted SecretRange = %+v, want %+v", m.SecretRange, r.SecretRange)
+	}
+}
+
 // TestUnexportedFieldShowsTheSecret pins the limit that the docs state: fmt
 // cannot call the methods of a Finding in an unexported struct field, so it
 // prints the fields, secret included. If this test fails, fmt changed and

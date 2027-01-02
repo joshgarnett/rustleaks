@@ -58,6 +58,13 @@ the secret in the input. It is `null` when the secret has no exact range, as
 for decoded text and path-only rules. Every finding of a case has the case's
 `path`.
 
+A finding can also have `required`, the list of its required findings in
+order, for a rule with `[[rules.required]]`. Each has `rule_id`, `secret`,
+`match`, `start_line`, `end_line`, `start_column`, `end_column` and
+`secret_range`, as a finding does. Without `required`, the finding has no
+required findings, and a runner checks that too. The redaction helpers mask
+the secret ranges of the required findings as well.
+
 A segment is a JSON string, which stands for its UTF-8 bytes, or an object
 `{"hex": "..."}` with an even number of hex digits, which stands for those
 bytes. A list of segments stands for their bytes joined in order. Segments

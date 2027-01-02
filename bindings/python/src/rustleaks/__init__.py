@@ -74,7 +74,7 @@ from ._errors import (
     TextEncodingError,
 )
 from ._redact import redact_text
-from ._types import UNLIMITED, Budget, Finding, Rule, ScanResult, Usage
+from ._types import UNLIMITED, Budget, Finding, RequiredFinding, Rule, ScanResult, Usage
 from ._version import __version__
 
 __all__ = [
@@ -94,6 +94,7 @@ __all__ = [
     "InputTooLargeError",
     "LibraryError",
     "LibraryKind",
+    "RequiredFinding",
     "Rule",
     "ScanCancelledError",
     "ScanResult",

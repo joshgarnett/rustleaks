@@ -35,6 +35,7 @@ type nativeProcs struct {
 	engineRuleCount, engineRule                                uintptr
 	cancelNew, cancelSet, cancelFree                           uintptr
 	scan, resultStatus, resultCount, resultFinding, resultFree uintptr
+	resultRequired                                             uintptr
 	errorKind, errorMessage, errorFree                         uintptr
 }
 
@@ -62,6 +63,7 @@ func (p *nativeProcs) symbols() map[string]*uintptr {
 		"rustleaks_result_status":          &p.resultStatus,
 		"rustleaks_result_count":           &p.resultCount,
 		"rustleaks_result_finding":         &p.resultFinding,
+		"rustleaks_result_required":        &p.resultRequired,
 		"rustleaks_result_free":            &p.resultFree,
 		"rustleaks_error_kind":             &p.errorKind,
 		"rustleaks_error_message":          &p.errorMessage,
@@ -270,6 +272,10 @@ func callResultCount(result unsafe.Pointer, out *uintptr) int32 {
 
 func callResultFinding(result unsafe.Pointer, index uintptr, out *findingView) int32 {
 	return call(procs.resultFinding, uintptr(result), index, uintptr(unsafe.Pointer(out)))
+}
+
+func callResultRequired(result unsafe.Pointer, finding, index uintptr, out *requiredView) int32 {
+	return call(procs.resultRequired, uintptr(result), finding, index, uintptr(unsafe.Pointer(out)))
 }
 
 func callResultFree(result unsafe.Pointer) int32 {

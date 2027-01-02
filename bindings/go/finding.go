@@ -83,6 +83,41 @@ type Finding struct {
 	Entropy float64
 	// Path is the path given with [WithPath].
 	Path string
+	// Required holds the required findings of a rule with
+	// [[rules.required]], in order: the matches of the rules that the rule
+	// needs, which report no findings of their own. They can hold a real
+	// secret, such as the AWS secret access key of the built-in rule
+	// rustleaks.association.aws-session-token. [RedactText] masks their
+	// secrets too, and with [WithRedaction] their secrets are masked as the
+	// finding's own secret is. It is nil for other findings.
+	Required []RequiredFinding
+}
+
+// RequiredFinding is a required finding of a [Finding]: a match of a rule
+// that the finding's rule needs through [[rules.required]].
+//
+// Secret, Match and Line hold the secret. The String, GoString, Format,
+// LogValue and MarshalJSON methods leave them out, as those of [Finding]
+// do.
+type RequiredFinding struct {
+	// RuleID names the required rule.
+	RuleID string
+	// Secret is the secret.
+	Secret string
+	// Match is the full text that the rule matched.
+	Match string
+	// Line is the source line that holds the match, as in [Finding.Line].
+	Line string
+	// StartLine, EndLine, StartColumn and EndColumn give the position of
+	// the match, counted as for [Finding].
+	StartLine   int
+	EndLine     int
+	StartColumn int
+	EndColumn   int
+	// SecretRange and MatchRange are the byte offsets of the secret and
+	// the match in the input, as for [Finding].
+	SecretRange Range
+	MatchRange  Range
 }
 
 // String returns the rule ID, path and position. It never includes Secret,
@@ -112,14 +147,18 @@ func (f Finding) GoString() string {
 }
 
 func (f Finding) writePosition(b *strings.Builder, sep, colon string) {
+	writePosition(b, sep, colon, f.StartLine, f.EndLine, f.StartColumn, f.EndColumn)
+}
+
+func writePosition(b *strings.Builder, sep, colon string, startLine, endLine, startColumn, endColumn int) {
 	for _, field := range []struct {
 		name  string
 		value int
 	}{
-		{"StartLine", f.StartLine},
-		{"EndLine", f.EndLine},
-		{"StartColumn", f.StartColumn},
-		{"EndColumn", f.EndColumn},
+		{"StartLine", startLine},
+		{"EndLine", endLine},
+		{"StartColumn", startColumn},
+		{"EndColumn", endColumn},
 	} {
 		b.WriteString(sep)
 		b.WriteString(field.name)
@@ -170,6 +209,7 @@ type findingJSON struct {
 	MatchRange  Range
 	Entropy     float64
 	Path        string
+	Required    []RequiredFinding `json:",omitempty"`
 }
 
 // MarshalJSON implements json.Marshaler. It writes every field except
@@ -188,5 +228,81 @@ func (f Finding) MarshalJSON() ([]byte, error) {
 		MatchRange:  f.MatchRange,
 		Entropy:     f.Entropy,
 		Path:        f.Path,
+		Required:    f.Required,
+	})
+}
+
+// String returns the rule ID and position. It never includes Secret, Match
+// or Line.
+func (r RequiredFinding) String() string {
+	var b strings.Builder
+	b.WriteString("{RuleID:")
+	b.WriteString(r.RuleID)
+	writePosition(&b, " ", ":", r.StartLine, r.EndLine, r.StartColumn, r.EndColumn)
+	b.WriteString("}")
+	return b.String()
+}
+
+// GoString returns a Go-syntax view of the rule ID and position. It never
+// includes Secret, Match or Line.
+func (r RequiredFinding) GoString() string {
+	var b strings.Builder
+	b.WriteString("rustleaks.RequiredFinding{RuleID:")
+	b.WriteString(strconv.Quote(r.RuleID))
+	writePosition(&b, ", ", ":", r.StartLine, r.EndLine, r.StartColumn, r.EndColumn)
+	b.WriteString("}")
+	return b.String()
+}
+
+// Format implements fmt.Formatter so that every verb prints the String or
+// GoString form, never the secret.
+func (r RequiredFinding) Format(s fmt.State, verb rune) {
+	switch {
+	case verb == 'v' && s.Flag('#'):
+		_, _ = io.WriteString(s, r.GoString())
+	case verb == 'v' || verb == 's':
+		_, _ = io.WriteString(s, r.String())
+	case verb == 'q':
+		_, _ = io.WriteString(s, strconv.Quote(r.String()))
+	default:
+		_, _ = fmt.Fprintf(s, "%%!%c(rustleaks.RequiredFinding=%s)", verb, r.String())
+	}
+}
+
+// LogValue implements slog.LogValuer. It logs the rule ID and position,
+// never the secret.
+func (r RequiredFinding) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("rule_id", r.RuleID),
+		slog.Int("start_line", r.StartLine),
+		slog.Int("end_line", r.EndLine),
+		slog.Int("start_column", r.StartColumn),
+		slog.Int("end_column", r.EndColumn),
+	)
+}
+
+// requiredJSON is the JSON form of a RequiredFinding: every field but
+// Secret, Match and Line.
+type requiredJSON struct {
+	RuleID      string
+	StartLine   int
+	EndLine     int
+	StartColumn int
+	EndColumn   int
+	SecretRange Range
+	MatchRange  Range
+}
+
+// MarshalJSON implements json.Marshaler. It writes every field except
+// Secret, Match and Line, under the Go field names.
+func (r RequiredFinding) MarshalJSON() ([]byte, error) {
+	return json.Marshal(requiredJSON{
+		RuleID:      r.RuleID,
+		StartLine:   r.StartLine,
+		EndLine:     r.EndLine,
+		StartColumn: r.StartColumn,
+		EndColumn:   r.EndColumn,
+		SecretRange: r.SecretRange,
+		MatchRange:  r.MatchRange,
 	})
 }

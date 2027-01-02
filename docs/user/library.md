@@ -448,8 +448,11 @@ nothing. `percent` must be from 1 to 100; other values return
 
 The Go, Python and Node.js packages have the same helper: `RedactText`,
 `redact_text` and `redactText`. They give the same result for the same
-findings. Their findings have no required findings, so they mask the
-findings only.
+findings, and they also mask the secrets of the required findings. Their
+findings hold the required findings as `Required`, `required` and
+`required`. With the packages' redaction option, the secrets of the
+required findings are masked too, which a Rust scan with
+`redaction_percent` does not do.
 
 ## Sessions, ignore files and baselines
 

@@ -39,6 +39,7 @@ STRUCTS = {
     "rustleaks_scan_args": _native.ScanArgs,
     "rustleaks_rule_view": _native.RuleView,
     "rustleaks_finding_view": _native.FindingView,
+    "rustleaks_required_view": _native.RequiredView,
     "rustleaks_status_view": _native.StatusView,
 }
 
@@ -141,7 +142,8 @@ class HeaderTest(unittest.TestCase):
             _native.Bytes: 16,
             _native.ScanArgs: 112,
             _native.RuleView: 64,
-            _native.FindingView: 192,
+            _native.FindingView: 200,
+            _native.RequiredView: 136,
             _native.StatusView: 80,
         }
         for struct, size in expected.items():
@@ -150,7 +152,9 @@ class HeaderTest(unittest.TestCase):
                 self.assertEqual(ctypes.alignment(struct), 8)
         self.assertEqual(_native.ScanArgs.allow_comments.offset, 104)
         self.assertEqual(_native.FindingView.entropy.offset, 176)
-        self.assertEqual(_native.FindingView.match_range_exact.offset, 185)
+        self.assertEqual(_native.FindingView.required_count.offset, 184)
+        self.assertEqual(_native.FindingView.match_range_exact.offset, 193)
+        self.assertEqual(_native.RequiredView.match_range_exact.offset, 129)
 
     def test_handles_are_declared(self) -> None:
         found = set(re.findall(r"typedef struct (\w+) \1;", self.header))

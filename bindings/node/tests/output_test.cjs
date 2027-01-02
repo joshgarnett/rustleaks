@@ -12,7 +12,7 @@ const { MessageChannel } = require("node:worker_threads");
 
 const { awsKey, load } = require("./support.cjs");
 
-const { createEngine } = load();
+const { createEngine, redactText } = load();
 
 let engine;
 let result;
@@ -50,7 +50,10 @@ test("a finding has the documented fields and decoded text", () => {
     "secretRange",
     "matchRange",
     "entropy",
+    "required",
   ]);
+  assert.deepEqual(finding.required, []);
+  assert.ok(Object.isFrozen(finding.required));
   assert.equal(finding.secret, key);
   assert.equal(finding.match, key);
   assert.equal(finding.line, `\naws_access_key_id = ${key}`);
@@ -171,4 +174,84 @@ test("findings on one long line share it and decode it once, and share tag lists
   assert.deepEqual(findings[3].tags, ["two"]);
   assert.ok(Object.isFrozen(findings[3].tags));
   await marker.close();
+});
+
+// A rule with a required rule, whose helper value can be a secret of its own.
+const COMPOSITE = `
+[[rules]]
+id = "primary"
+regex = '''PRIMARY=([a-z0-9-]{12})'''
+secretGroup = 1
+  [[rules.required]]
+  id = "helper"
+
+[[rules]]
+id = "helper"
+regex = '''AUX=([a-z0-9-]{12})'''
+secretGroup = 1
+skipReport = true
+`;
+
+test("required findings carry their values and no output shows them", async () => {
+  // Built at run time, so that no committed line holds a whole value.
+  const primary = ["first", "secret"].join("-");
+  const helper = ["other", "secret"].join("-");
+  const text = `PRIMARY=${primary}\nAUX=${helper}`;
+  const composite = await createEngine({ config: COMPOSITE });
+  try {
+    const { findings } = await composite.scanText(text);
+    assert.equal(findings.length, 1);
+    const [finding] = findings;
+    assert.equal(finding.required.length, 1);
+    const [required] = finding.required;
+    assert.deepEqual(Object.keys(required), ["ruleId", "startLine", "endLine", "startColumn", "endColumn", "secretRange", "matchRange"]);
+    assert.equal(required.ruleId, "helper");
+    // These messages leave the values out, since they hold secrets.
+    assert.ok(required.secret === helper, "the helper secret differs");
+    assert.ok(required.match === `AUX=${helper}`, "the helper match differs");
+    assert.ok(required.line === `\nAUX=${helper}`, "the helper line differs");
+    assert.ok(Buffer.from(required.secretBytes()).toString() === helper, "the helper bytes differ");
+    // Line 2, where columns count from 2.
+    assert.deepEqual([required.startLine, required.endLine, required.startColumn, required.endColumn], [2, 2, 2, 17]);
+    assert.deepEqual(required.secretRange, [25, 37]);
+    assert.deepEqual(required.matchRange, [21, 37]);
+    assert.ok(Object.isFrozen(required) && Object.isFrozen(finding.required));
+    assert.equal(Object.prototype.toString.call(required), "[object RequiredFinding]");
+    const outputs = {
+      "console.log finding": printed(finding),
+      "console.log required": printed(required),
+      "util.inspect finding": util.inspect(finding, { showHidden: true, getters: true, depth: Infinity }),
+      "util.inspect required": util.inspect(required, { showHidden: true, getters: true, depth: Infinity }),
+      "util.format": util.format("%o %O %j", finding, required, required),
+      "JSON.stringify finding": JSON.stringify(finding),
+      "JSON.stringify required": JSON.stringify(required),
+      spread: util.inspect({ ...required }, { showHidden: true, getters: true }),
+      "String required": String(required),
+    };
+    for (const [name, output] of Object.entries(outputs)) {
+      assert.ok(!output.includes(helper), `${name} shows the helper secret`);
+      assert.ok(!output.includes(primary), `${name} shows the secret`);
+    }
+    assert.match(outputs["console.log required"], /^RequiredFinding \{\n {2}ruleId: 'helper'/);
+    assert.deepEqual(JSON.parse(outputs["JSON.stringify finding"]).required, [
+      { ruleId: "helper", startLine: 2, endLine: 2, startColumn: 2, endColumn: 17, secretRange: [25, 37], matchRange: [21, 37] },
+    ]);
+    assert.throws(() => structuredClone(required), { name: "DataCloneError" });
+    assert.throws(() => structuredClone(finding.required), { name: "DataCloneError" });
+
+    // redactText masks the helper secret too, from the findings or their JSON.
+    const masked = "PRIMARY=REDACTED\nAUX=REDACTED";
+    assert.ok(redactText(text, findings) === masked, "redactText leaves a secret");
+    assert.ok(redactText(text, findings.map((each) => each.toJSON())) === masked, "redactText of JSON leaves a secret");
+
+    // With the redaction option, the helper secret is masked in its fields.
+    const redacted = await composite.scanText(text, { redaction: 100 });
+    const [hidden] = redacted.findings[0].required;
+    assert.ok(hidden.secret === "REDACTED", "the helper secret is not masked");
+    assert.ok(hidden.match === "AUX=REDACTED", "the helper match is not masked");
+    assert.ok(!hidden.line.includes(helper), "the helper line holds the secret");
+    assert.deepEqual(hidden.secretRange, [25, 37]);
+  } finally {
+    await composite.close();
+  }
 });

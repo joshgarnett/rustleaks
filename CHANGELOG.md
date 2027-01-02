@@ -111,6 +111,22 @@
   later releases can add a configuration key or a variant. Build the
   structs from `default()` and set their fields, and give a `match` on the
   enums a `_` arm.
+- The Go, Python and Node.js packages now return the required findings of
+  a finding, for rules with `[[rules.required]]`, as `Finding.Required`,
+  `Finding.required` and `finding.required`. Each has the rule ID, secret,
+  match, line, location and secret and match ranges, like
+  `RequiredFinding` in Rust. Some rules keep a real secret only there, such
+  as the AWS secret access key of `rustleaks.association.aws-session-token`.
+  `RedactText`, `redact_text` and `redactText` now mask those secrets too,
+  as `redact_text` in Rust does, and with the redaction option the secrets
+  of the required findings are masked in the results. Their string, log and
+  JSON forms leave the secrets out, as for findings.
+- Breaking, for code that calls the C library directly: the C ABI of
+  `rustleaks-ffi` is version 5. `rustleaks_finding_view` has a new
+  `required_count` field, and `rustleaks_result_required` returns each
+  required finding. The Node.js result buffer is format 2. The Go, Python
+  and Node.js packages check these numbers, so each package needs the
+  library of its own version, as before.
 - `ScanOutcome::content_skipped()` returns `true` when a content rule did
   not search a fragment, or a decoded pass of it, because it is longer than
   `ScanOptions::max_target_bytes`. Such a scan stays complete, as before,

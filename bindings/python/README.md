@@ -332,6 +332,7 @@ A `Finding` is a frozen dataclass:
 | `secret_range`, `match_range` | `range` of byte offsets into the input, or `None` when no exact range exists, as for decoded text. |
 | `entropy` | The Shannon entropy of the secret. |
 | `path` | The `path` given to the scan, as `str` or `bytes`, or `None`. |
+| `required` | A tuple of `RequiredFinding`: the matches of the rules that the finding's rule needs through `[[rules.required]]`, in order. It is empty for other rules. |
 
 Lines and columns follow the rules in [Line and column
 numbers](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/reports.md#line-and-column-numbers): lines count from 1, and
@@ -343,6 +344,14 @@ with the line break that ends the line before it, as in
 
 Findings with the same long line share one `bytes` object for `line`, so
 many findings on one large line do not copy it many times.
+
+A `RequiredFinding` is a frozen dataclass with the fields `rule_id`,
+`secret`, `match`, `line`, `start_line`, `end_line`, `start_column`,
+`end_column`, `secret_range` and `match_range`, which mean what they mean
+in a `Finding`. A required finding can hold a real secret. For example,
+`rustleaks.association.aws-session-token` reports an AWS session token, and
+its required findings hold the access key ID and the secret access key
+next to it. Treat them as you treat the finding's own secret.
 
 ## Errors
 
@@ -502,8 +511,9 @@ Findings hold secret bytes in memory, and they are not erased when they are
 freed. The same is true of your input.
 
 - `repr(finding)` and `str(finding)` show the rule and the position, never
-  `secret`, `match` or `line`. Log the finding itself, or the fields you
-  need, not those three fields.
+  `secret`, `match` or `line`, also for the required findings in
+  `required`. Log the finding itself, or the fields you need, not those
+  three fields.
 - Error messages never hold scanned bytes. A `ConfigError` message can
   quote configuration text.
 - The traceback of an error from `scan` or `scan_text` holds the frames of
@@ -518,15 +528,16 @@ freed. The same is true of your input.
   decoded text. `secret` and `line` are then safe to log. `match` can hold
   more of a credential than its secret. A lower percent keeps the start of
   each secret and replaces the rest with `...`; the encoded text of a
-  decoded secret is still replaced with `REDACTED`.
+  decoded secret is still replaced with `REDACTED`. The secrets of the
+  required findings are masked in the same way.
 - `dataclasses.asdict(finding)` and similar helpers copy every field,
   including the secret.
 
 To log or store the scanned text itself, mask its secrets first with
 `redact_text(text, findings, percent=100)`. It returns a copy of the text
-with the secret of each finding replaced where it is, as the `redaction`
-option masks `line`: `REDACTED` at 100, the default, and the start of the
-secret and `...` below 100.
+with the secret of each finding, and of each of its required findings,
+replaced where it is, as the `redaction` option masks `line`: `REDACTED`
+at 100, the default, and the start of the secret and `...` below 100.
 
 ```python
 import rustleaks
@@ -546,15 +557,15 @@ with rustleaks.Engine(config=config) as engine:
     assert rustleaks.redact_text(text.encode(), findings, 50) == b"token: MARK-AB...\n"
 ```
 
-Pass the text and the findings of the same scan. A finding without a
-`secret_range`, such as one in decoded text, is masked in the span of its
+Pass the text and the findings of the same scan. A finding or required
+finding without a `secret_range`, such as one in decoded text, is masked in the span of its
 lines and columns, the encoded text, with `REDACTED` at any percent.
 Ranges that overlap or touch are masked as one, and below 100 no part of a
 later secret in them is shown. Masks keep whole UTF-8 characters.
 `percent` must be from 1 to 100; other values raise `ValueError`. Use 100
 to hide every secret completely. Bytes-like text gives `bytes`. A `str` is
 encoded as `scan_text` encodes it, and the result is decoded as UTF-8.
-`percent` must be an `int` from 0 to 100.
+A `percent` that is not an `int` raises `TypeError`.
 
 ## Examples
 

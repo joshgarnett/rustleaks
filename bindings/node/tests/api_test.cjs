@@ -591,7 +591,7 @@ test("await using closes the engine", async () => {
   assert.ok((await rejection(kept.scanText("x"))) instanceof rustleaks.ClosedError);
 });
 
-/** @typedef {{ secretRange: [number, number] | null, startLine: number, startColumn: number, endLine: number, endColumn: number }} Position */
+/** @typedef {{ secretRange: [number, number] | null, startLine: number, startColumn: number, endLine: number, endColumn: number, required?: Position[] }} Position */
 
 /**
  * A finding position for redactText with an exact secret range on line 1.
@@ -646,6 +646,11 @@ test("redactText masks ranges and locations as the Rust helper does", () => {
     ["line past the input", "one\n", [located(3, 1, 3, 2)], 100, "one\n"],
     ["empty line", "one\n\ntwo", [located(2, 0, 2, 0)], 100, "one\n\ntwo"],
     ["path only", "one\n", [located(0, 0, 0, 0)], 100, "one\n"],
+    ["required range", "key ABCD aux WXYZ", [{ ...exact(4, 8), required: [exact(13, 17)] }], 100, "key REDACTED aux REDACTED"],
+    ["required range at 50", "key ABCD aux WXYZ", [{ ...exact(4, 8), required: [exact(13, 17)] }], 50, "key AB... aux WX..."],
+    ["required location", "v=ENCODED end", [{ ...exact(10, 13), required: [located(1, 3, 1, 9)] }], 50, "v=REDACTED en..."],
+    ["required path only", "one\n", [{ ...located(0, 0, 0, 0), required: [exact(0, 3)] }], 100, "REDACTED\n"],
+    ["no required findings", "key ABCD", [{ ...exact(4, 8), required: [] }], 100, "key REDACTED"],
   ];
   for (const [name, text, findings, percent, want] of cases) {
     // The messages leave the texts out, since they can hold secrets.
@@ -694,5 +699,8 @@ test("redactText rejects bad arguments with TypeError, RangeError or TextEncodin
   assert.throws(() => redactText("abc", [exact(-1, 2)]), { name: "TypeError", message: /^findings\[0\]\.secretRange\[0\] must be a whole number from 0/ });
   assert.throws(() => redactText("abc", [located(/** @type {any} */ ("1"), 1, 1, 2)]), { name: "TypeError", message: /^findings\[0\]\.startLine must be a whole number from 0/ });
   assert.throws(() => redactText("abc", [located(1, /** @type {any} */ (undefined), 1, 2)]), { name: "TypeError", message: /^findings\[0\]\.startColumn must be a whole number from 0/ });
+  assert.throws(() => redactText("abc", /** @type {any} */ ([{ ...exact(0, 1), required: "x" }])), { name: "TypeError", message: "findings[0].required must be an array or undefined, not a string" });
+  assert.throws(() => redactText("abc", /** @type {any} */ ([{ ...exact(0, 1), required: [null] }])), { name: "TypeError", message: "findings[0].required[0] must be a finding, not null" });
+  assert.throws(() => redactText("abc", [{ ...exact(0, 1), required: [exact(-1, 2)] }]), { name: "TypeError", message: /^findings\[0\]\.required\[0\]\.secretRange\[0\] must be a whole number from 0/ });
   assert.throws(() => redactText("ab\ud800", []), { code: "ERR_RUSTLEAKS_TEXT_ENCODING", field: "text", index: 2 });
 });

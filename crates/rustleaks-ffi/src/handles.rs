@@ -4,7 +4,9 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use rustleaks_core::config::{CompiledConfig, ConfigLoader};
-use rustleaks_core::model::{Base64Mode, ByteText, Finding, Fragment, ScanOptions};
+use rustleaks_core::model::{
+    Base64Mode, ByteText, Finding, Fragment, RequiredFinding, ScanOptions,
+};
 use rustleaks_core::{
     Engine, ScanBudget, ScanBudgetKind, ScanControl, ScanOutcome, ScanScratch, ScanTermination,
 };
@@ -18,7 +20,7 @@ use crate::abi::{
     OPTION_MAX_COLLECTED_SPANS, OPTION_MAX_DECODED_BYTES, OPTION_MAX_FINDING_PAYLOAD_BYTES,
     OPTION_MAX_FINDING_RECORDS, OPTION_MAX_INPUT_BYTES, OPTION_MAX_NORMALIZATION_BYTES,
     OPTION_MAX_WORK_UNITS, OPTION_REDACTION_PERCENT, OPTION_SCAN_ON_CALLER_THREAD, OPTION_WORKERS,
-    RuleView, SCAN_SET_ALLOW_COMMENTS, SCAN_SET_BASE64_MODE, SCAN_SET_DEADLINE,
+    RequiredView, RuleView, SCAN_SET_ALLOW_COMMENTS, SCAN_SET_BASE64_MODE, SCAN_SET_DEADLINE,
     SCAN_SET_DECODE_DEPTH, SCAN_SET_MAX_COLLECTED_SPANS, SCAN_SET_MAX_DECODED_BYTES,
     SCAN_SET_MAX_FINDING_PAYLOAD_BYTES, SCAN_SET_MAX_FINDING_RECORDS,
     SCAN_SET_MAX_NORMALIZATION_BYTES, SCAN_SET_MAX_WORK_UNITS, SCAN_SET_REDACTION_PERCENT,
@@ -632,7 +634,12 @@ impl EngineInner {
             Some(ScanTermination::BudgetExceeded { .. }) => TERMINATION_BUDGET,
             Some(_) => TERMINATION_OTHER,
         };
-        ResultHandle::new(outcome, job.path, termination)
+        ResultHandle::new(
+            outcome,
+            job.path,
+            termination,
+            to_usize(job.detection.redaction_percent),
+        )
     }
 }
 
@@ -935,15 +942,39 @@ pub struct ResultHandle {
     /// then the result has its final address and never moves again, and the
     /// views stay valid whatever storage `ByteText` uses.
     tags: OnceLock<Vec<ViewList>>,
+    /// The required findings of every finding with their secrets masked,
+    /// for a scan with a redaction percent above 0. The engine masks the
+    /// findings but not their required findings, which the bindings return
+    /// too.
+    masked_required: Option<Vec<Vec<RequiredFinding>>>,
 }
 
 impl ResultHandle {
-    fn new(outcome: ScanOutcome, path: Arc<Vec<u8>>, termination: i32) -> Self {
+    fn new(
+        outcome: ScanOutcome,
+        path: Arc<Vec<u8>>,
+        termination: i32,
+        redaction_percent: usize,
+    ) -> Self {
+        let masked_required = (redaction_percent > 0).then(|| {
+            outcome
+                .findings()
+                .iter()
+                .map(|finding| {
+                    finding
+                        .required_findings()
+                        .iter()
+                        .map(|required| required.clone().redacted(redaction_percent))
+                        .collect()
+                })
+                .collect()
+        });
         Self {
             outcome: Some(outcome),
             path,
             termination,
             tags: OnceLock::new(),
+            masked_required,
         }
     }
 
@@ -955,6 +986,7 @@ impl ResultHandle {
             path,
             termination,
             tags: OnceLock::new(),
+            masked_required: None,
         }
     }
 
@@ -1022,6 +1054,43 @@ impl ResultHandle {
         let tags = tags.get(index)?;
         Some(finding_view(finding, tags, &self.path))
     }
+
+    /// The required findings of finding `index`, in order, with their
+    /// secrets masked when the scan redacts, or `None` when there is no
+    /// such finding.
+    #[must_use]
+    pub fn required_findings(&self, index: usize) -> Option<&[RequiredFinding]> {
+        match &self.masked_required {
+            Some(masked) => masked.get(index).map(Vec::as_slice),
+            None => self.findings().get(index).map(Finding::required_findings),
+        }
+    }
+
+    /// The view of required finding `index` of finding `finding`. Its
+    /// pointers are valid while the result is.
+    #[must_use]
+    pub fn required(&self, finding: usize, index: usize) -> Option<RequiredView> {
+        let required = self.required_findings(finding)?.get(index)?;
+        let location = required.location();
+        let secret = required.secret_range().exact();
+        let matched = required.match_range().exact();
+        Some(RequiredView {
+            rule_id: Bytes::of(required.rule_id().as_bytes()),
+            secret: Bytes::of(required.secret().as_bytes()),
+            match_text: Bytes::of(required.match_text().as_bytes()),
+            line: Bytes::of(required.line().as_bytes()),
+            start_line: as_u64(location.start_line()),
+            end_line: as_u64(location.end_line()),
+            start_column: as_u64(location.start_column()),
+            end_column: as_u64(location.end_column()),
+            secret_start: secret.map_or(0, |range| as_u64(range.start())),
+            secret_end: secret.map_or(0, |range| as_u64(range.end())),
+            match_start: matched.map_or(0, |range| as_u64(range.start())),
+            match_end: matched.map_or(0, |range| as_u64(range.end())),
+            secret_range_exact: u8::from(secret.is_some()),
+            match_range_exact: u8::from(matched.is_some()),
+        })
+    }
 }
 
 fn finding_view(finding: &Finding, tags: &ViewList, path: &[u8]) -> FindingView {
@@ -1046,6 +1115,7 @@ fn finding_view(finding: &Finding, tags: &ViewList, path: &[u8]) -> FindingView 
         match_start: matched.map_or(0, |range| as_u64(range.start())),
         match_end: matched.map_or(0, |range| as_u64(range.end())),
         entropy: f64::from(finding.entropy()),
+        required_count: finding.required_findings().len(),
         secret_range_exact: u8::from(secret.is_some()),
         match_range_exact: u8::from(matched.is_some()),
     }

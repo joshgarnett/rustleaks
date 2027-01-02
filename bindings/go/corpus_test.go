@@ -57,6 +57,19 @@ type expectedFinding struct {
 	StartColumn int       `json:"start_column"`
 	EndColumn   int       `json:"end_column"`
 	SecretRange *[2]int   `json:"secret_range"`
+	// Required is absent for a finding without required findings.
+	Required []expectedRequired `json:"required"`
+}
+
+type expectedRequired struct {
+	RuleID      string   `json:"rule_id"`
+	Secret      segments `json:"secret"`
+	Match       segments `json:"match"`
+	StartLine   int      `json:"start_line"`
+	EndLine     int      `json:"end_line"`
+	StartColumn int      `json:"start_column"`
+	EndColumn   int      `json:"end_column"`
+	SecretRange *[2]int  `json:"secret_range"`
 }
 
 // segments is a list of JSON strings and {"hex": "..."} objects, joined.
@@ -282,5 +295,39 @@ func checkCorpusFindings(t *testing.T, method string, got []Finding, want []expe
 			check("SecretRange", g.SecretRange, Range{Start: w.SecretRange[0], End: w.SecretRange[1], OK: true})
 		}
 		check("Path", g.Path, path)
+		checkCorpusRequired(t, fmt.Sprintf("%s: finding %d", method, i), g.Required, w.Required)
+	}
+}
+
+// checkCorpusRequired compares required findings. The messages leave the
+// secrets and matches out, since they are real secrets of the scanned text.
+func checkCorpusRequired(t *testing.T, context string, got []RequiredFinding, want []expectedRequired) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("%s: %d required findings, want %d", context, len(got), len(want))
+	}
+	for i, w := range want {
+		g := got[i]
+		if g.RuleID != w.RuleID {
+			t.Errorf("%s: required %d RuleID = %q, want %q", context, i, g.RuleID, w.RuleID)
+		}
+		if !bytes.Equal([]byte(g.Secret), w.Secret) {
+			t.Errorf("%s: required %d Secret differs from the case", context, i)
+		}
+		if !bytes.Equal([]byte(g.Match), w.Match) {
+			t.Errorf("%s: required %d Match differs from the case", context, i)
+		}
+		gotPosition := [4]int{g.StartLine, g.EndLine, g.StartColumn, g.EndColumn}
+		wantPosition := [4]int{w.StartLine, w.EndLine, w.StartColumn, w.EndColumn}
+		if gotPosition != wantPosition {
+			t.Errorf("%s: required %d position %v, want %v", context, i, gotPosition, wantPosition)
+		}
+		wantRange := Range{}
+		if w.SecretRange != nil {
+			wantRange = Range{Start: w.SecretRange[0], End: w.SecretRange[1], OK: true}
+		}
+		if g.SecretRange != wantRange {
+			t.Errorf("%s: required %d SecretRange = %+v, want %+v", context, i, g.SecretRange, wantRange)
+		}
 	}
 }

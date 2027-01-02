@@ -8,7 +8,7 @@ import "unsafe"
 // the constants against the header text on every system, Windows too.
 
 // abiVersion is the ABI number this package was written for.
-const abiVersion = 4
+const abiVersion = 5
 
 // Status and error kinds.
 const (
@@ -121,6 +121,25 @@ type findingView struct {
 	matchStart       uint64
 	matchEnd         uint64
 	entropy          float64
+	requiredCount    uintptr
+	secretRangeExact uint8
+	matchRangeExact  uint8
+}
+
+// requiredView is rustleaks_required_view.
+type requiredView struct {
+	ruleID           nativeBytes
+	secret           nativeBytes
+	matchText        nativeBytes
+	line             nativeBytes
+	startLine        uint64
+	endLine          uint64
+	startColumn      uint64
+	endColumn        uint64
+	secretStart      uint64
+	secretEnd        uint64
+	matchStart       uint64
+	matchEnd         uint64
 	secretRangeExact uint8
 	matchRangeExact  uint8
 }

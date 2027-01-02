@@ -619,6 +619,89 @@ class FindingTest(unittest.TestCase):
         self.assertEqual(finding.secret_range, range(12, 16))
 
 
+COMPOSITE_CONFIG = """
+[[rules]]
+id = "primary"
+regex = '''PRIMARY=([a-z0-9-]{12})'''
+secretGroup = 1
+  [[rules.required]]
+  id = "helper"
+
+[[rules]]
+id = "helper"
+regex = '''AUX=([a-z0-9-]{12})'''
+secretGroup = 1
+skipReport = true
+"""
+
+
+def composite_input() -> tuple[bytes, bytes]:
+    """The input and the helper secret, built at run time."""
+    helper = ("other" + "-" + "secret").encode()
+    return b"PRIMARY=" + b"first-secret" + b"\nAUX=" + helper, helper
+
+
+class RequiredFindingTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        data, cls.helper_secret = composite_input()
+        with rustleaks.Engine(config=COMPOSITE_CONFIG) as engine:
+            (cls.finding,) = engine.scan(data).findings
+        with rustleaks.Engine(config=COMPOSITE_CONFIG, redaction=100) as engine:
+            (cls.redacted,) = engine.scan(data).findings
+
+    def test_fields(self) -> None:
+        (required,) = self.finding.required
+        self.assertIsInstance(required, rustleaks.RequiredFinding)
+        self.assertEqual(required.rule_id, "helper")
+        # The messages leave the values out, since they hold the secret.
+        self.assertTrue(required.secret == self.helper_secret, "secret differs")
+        self.assertTrue(required.match == b"AUX=" + self.helper_secret, "match differs")
+        self.assertIsInstance(required.line, bytes)
+        # The helper is on line 2, where columns count from 2.
+        self.assertEqual(
+            (required.start_line, required.end_line, required.start_column, required.end_column),
+            (2, 2, 2, 17),
+        )
+        self.assertEqual(required.secret_range, range(25, 37))
+        self.assertEqual(required.match_range, range(21, 37))
+
+    def test_repr_leaves_out_secret_bytes(self) -> None:
+        (required,) = self.finding.required
+        secret = self.helper_secret.decode()
+        for text in (repr(required), str(required), repr(self.finding), str(self.finding)):
+            self.assertNotIn(secret, text)
+            self.assertNotIn("first-secret", text)
+        self.assertIn("rule_id='helper'", repr(required))
+
+    def test_cannot_be_pickled(self) -> None:
+        (required,) = self.finding.required
+        for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
+            with self.subTest(protocol), self.assertRaises(TypeError):
+                pickle.dumps(required, protocol)
+        self.assertIs(copy.copy(required), required)
+        self.assertIs(copy.deepcopy(required), required)
+
+    def test_redaction_masks_required_secrets(self) -> None:
+        (required,) = self.redacted.required
+        self.assertEqual(required.secret, b"REDACTED")
+        self.assertEqual(required.match, b"AUX=REDACTED")
+        self.assertNotIn(self.helper_secret, required.line)
+        self.assertEqual(required.secret_range, range(25, 37))
+
+    def test_redact_text_masks_required_secrets(self) -> None:
+        data, _ = composite_input()
+        self.assertEqual(
+            rustleaks.redact_text(data, [self.finding]),
+            b"PRIMARY=REDACTED\nAUX=REDACTED",
+        )
+
+    def test_other_findings_have_none(self) -> None:
+        with rustleaks.Engine(config=MARKER_CONFIG) as engine:
+            (finding,) = engine.scan(marker_input()).findings
+        self.assertEqual(finding.required, ())
+
+
 class LifecycleTest(unittest.TestCase):
     def test_close(self) -> None:
         engine = rustleaks.Engine(config=MARKER_CONFIG)

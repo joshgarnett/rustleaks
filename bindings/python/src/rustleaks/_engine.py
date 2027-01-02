@@ -26,7 +26,7 @@ from ._errors import (
     ScanTimeoutError,
     TextEncodingError,
 )
-from ._types import UNLIMITED, Budget, Finding, Rule, ScanResult, Usage
+from ._types import UNLIMITED, Budget, Finding, RequiredFinding, Rule, ScanResult, Usage
 
 __all__ = ["Base64Mode", "CancelToken", "Engine", "builtin_rules_sha256"]
 
@@ -1006,6 +1006,7 @@ def _read_result(
     _check(library.rustleaks_result_count(result, byref(count)), "result_count")
     findings = []
     view = _native.FindingView()
+    required_view = _native.RequiredView()
     # Equal line views share one bytes object, and equal rule text one str.
     lines: dict[tuple[int | None, int], bytes] = {}
     texts: dict[bytes, str] = {}
@@ -1026,6 +1027,13 @@ def _read_result(
             line = lines[key] = _native.read_bytes(view.line)
         tags = tuple(text(view.tags[i]) for i in range(view.tag_count))
         tags = tag_lists.setdefault(tags, tags)
+        required = []
+        for slot in range(view.required_count):
+            _check(
+                library.rustleaks_result_required(result, index, slot, byref(required_view)),
+                "result_required",
+            )
+            required.append(_required_finding(required_view, text))
         findings.append(
             Finding(
                 rule_id=text(view.rule_id),
@@ -1046,9 +1054,29 @@ def _read_result(
                 ),
                 entropy=view.entropy,
                 path=path,
+                required=tuple(required),
             )
         )
     return ScanResult(findings=tuple(findings), usage=_usage(status))
+
+
+def _required_finding(
+    view: _native.RequiredView, text: Callable[[_native.Bytes], str]
+) -> RequiredFinding:
+    return RequiredFinding(
+        rule_id=text(view.rule_id),
+        secret=_native.read_bytes(view.secret),
+        match=_native.read_bytes(view.match_text),
+        line=_native.read_bytes(view.line),
+        start_line=view.start_line,
+        end_line=view.end_line,
+        start_column=view.start_column,
+        end_column=view.end_column,
+        secret_range=(
+            range(view.secret_start, view.secret_end) if view.secret_range_exact else None
+        ),
+        match_range=(range(view.match_start, view.match_end) if view.match_range_exact else None),
+    )
 
 
 def _after_fork_in_child() -> None:
