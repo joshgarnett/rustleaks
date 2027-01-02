@@ -6,7 +6,7 @@ from __future__ import annotations
 import dataclasses
 from typing import NoReturn
 
-__all__ = ["UNLIMITED", "Budget", "Finding", "Rule", "ScanResult", "Usage"]
+__all__ = ["UNLIMITED", "Budget", "Finding", "RequiredFinding", "Rule", "ScanResult", "Usage"]
 
 #: A budget or input limit with this value is off. It is 2**64 - 1.
 UNLIMITED: int = 2**64 - 1
@@ -29,6 +29,43 @@ class Rule:
     description: str
     tags: tuple[str, ...]
     keywords: tuple[str, ...]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class RequiredFinding:
+    """A required finding of a ``Finding``: a match of a rule that the
+    finding's rule needs through ``[[rules.required]]``.
+
+    Its fields mean what the fields of the same names mean in ``Finding``.
+    ``secret``, ``match`` and ``line`` are bytes, and ``repr`` and ``str``
+    leave them out. The secret of a required finding can be a real secret,
+    such as the AWS secret access key that
+    ``rustleaks.association.aws-session-token`` needs. With the
+    ``redaction`` option, its secret is masked in all three, as the secret
+    of a finding is.
+
+    Required findings cannot be pickled, because they hold secrets.
+    """
+
+    rule_id: str
+    secret: bytes = dataclasses.field(repr=False)
+    match: bytes = dataclasses.field(repr=False)
+    line: bytes = dataclasses.field(repr=False)
+    start_line: int
+    end_line: int
+    start_column: int
+    end_column: int
+    secret_range: range | None
+    match_range: range | None
+
+    def __reduce_ex__(self, protocol: object) -> NoReturn:
+        raise TypeError("cannot pickle a rustleaks RequiredFinding, because it holds a secret")
+
+    def __copy__(self) -> RequiredFinding:
+        return self
+
+    def __deepcopy__(self, memo: object) -> RequiredFinding:
+        return self
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -59,6 +96,10 @@ class Finding:
     ``str`` or ``os.PathLike[str]`` path, and ``bytes`` for a ``bytes`` or
     ``os.PathLike[bytes]`` path.
 
+    ``required`` holds the required findings, in order, of a rule with
+    ``[[rules.required]]``, and is empty for other rules. They can hold
+    secrets too; ``redact_text`` masks their secret ranges.
+
     Findings cannot be pickled, because they hold secrets.
     """
 
@@ -76,6 +117,7 @@ class Finding:
     match_range: range | None
     entropy: float
     path: str | bytes | None
+    required: tuple[RequiredFinding, ...] = ()
 
     def __reduce_ex__(self, protocol: object) -> NoReturn:
         raise TypeError("cannot pickle a rustleaks Finding, because it holds a secret")

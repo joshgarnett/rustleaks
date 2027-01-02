@@ -52,7 +52,7 @@ fn builtin_rules_are_independent_of_complete_target_selection() {
     );
     assert!(status(&directory.stderr).contains("status=complete"));
     for result in [&input, &directory] {
-        let report = rustleaks_core::session::Baseline::from_go_json(&result.stdout).unwrap();
+        let report = rustleaks_core::session::Baseline::from_json(&result.stdout).unwrap();
         assert!(!report.was_null());
         let rows = report.entries();
         assert_eq!(rows.len(), 1);
@@ -675,7 +675,7 @@ fn assert_archive_case(case: &ArchiveCase, result: &Output) {
     ] {
         assert!(fields.contains(&expected.as_str()), "{expected}: {stderr}");
     }
-    let report = rustleaks_core::session::Baseline::from_go_json(&result.stdout).unwrap();
+    let report = rustleaks_core::session::Baseline::from_json(&result.stdout).unwrap();
     assert!(!report.was_null());
     let rows = report.entries();
     assert_eq!(rows.len(), files.len());

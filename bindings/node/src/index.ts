@@ -68,6 +68,8 @@ export type {
   EngineOptions,
   Finding,
   FindingJSON,
+  RequiredFinding,
+  RequiredFindingJSON,
   Rule,
   ScanOptions,
   ScanResult,

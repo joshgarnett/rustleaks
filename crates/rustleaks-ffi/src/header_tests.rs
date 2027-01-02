@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::mem::offset_of;
 
-use crate::abi::{self, Bytes, FindingView, RuleView, ScanArgs, StatusView};
+use crate::abi::{self, Bytes, FindingView, RequiredView, RuleView, ScanArgs, StatusView};
 
 const HEADER: &str = include_str!("../include/rustleaks.h");
 const EXPORTS: &str = include_str!("exports.rs");
@@ -93,6 +93,7 @@ fn c_type(rust: &str) -> String {
         "ScanArgs" => "rustleaks_scan_args",
         "RuleView" => "rustleaks_rule_view",
         "FindingView" => "rustleaks_finding_view",
+        "RequiredView" => "rustleaks_required_view",
         "StatusView" => "rustleaks_status_view",
         other => panic!("no C type for Rust type {other}"),
     };
@@ -139,7 +140,7 @@ fn rust_functions(source: &str) -> BTreeMap<String, Vec<String>> {
 fn header_declares_every_export_with_its_parameter_types() {
     let header = header_functions(&strip_comments(HEADER));
     let exports = rust_functions(EXPORTS);
-    assert_eq!(exports.len(), 26, "{:?}", exports.keys());
+    assert_eq!(exports.len(), 27, "{:?}", exports.keys());
     assert_eq!(header, exports);
     for name in exports.keys() {
         assert_eq!(
@@ -380,6 +381,10 @@ macro_rules! rust_layout {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one table lists the layout of every ABI struct"
+)]
 fn header_structs_have_the_rust_layout_and_types() {
     let header = header_structs(&strip_comments(HEADER));
     let rust = BTreeMap::from([
@@ -445,6 +450,29 @@ fn header_structs_have_the_rust_layout_and_types() {
                     match_start: u64,
                     match_end: u64,
                     entropy: f64,
+                    required_count: usize,
+                    secret_range_exact: u8,
+                    match_range_exact: u8,
+                ]
+            ),
+        ),
+        (
+            "rustleaks_required_view".to_owned(),
+            rust_layout!(
+                RequiredView,
+                [
+                    rule_id: Bytes,
+                    secret: Bytes,
+                    match_text: Bytes,
+                    line: Bytes,
+                    start_line: u64,
+                    end_line: u64,
+                    start_column: u64,
+                    end_column: u64,
+                    secret_start: u64,
+                    secret_end: u64,
+                    match_start: u64,
+                    match_end: u64,
                     secret_range_exact: u8,
                     match_range_exact: u8,
                 ]

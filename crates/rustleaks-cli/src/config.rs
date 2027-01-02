@@ -551,7 +551,7 @@ impl IgnoreLoader<'_> {
             }
             let line_number = index.saturating_add(1);
             let mut stop = false;
-            for issue in self.ignores.extend_go_compatible(&line) {
+            for issue in self.ignores.extend(&line) {
                 let warning = match issue {
                     IgnoreIssue::InvalidFieldCount { fields, .. } => {
                         let noun = if fields == 1 { "field" } else { "fields" };
@@ -586,7 +586,7 @@ impl IgnoreLoader<'_> {
 /// Reads a baseline report and parses it with the file-free core parser.
 ///
 /// The CLI reads the file itself so that the core engine reads no files.
-/// The errors are those of `Baseline::load_go_json`. A file larger than
+/// The errors are those of `Baseline::load`. A file larger than
 /// [`MAX_BASELINE_FILE_BYTES`] gives `BaselineLoadError::Io`.
 fn load_baseline(path: &Path) -> Result<Baseline, BaselineLoadError> {
     load_baseline_limited(path, MAX_BASELINE_FILE_BYTES)
@@ -597,7 +597,7 @@ fn load_baseline_limited(path: &Path, limit: u64) -> Result<Baseline, BaselineLo
         path: path.to_path_buf(),
         source,
     })?;
-    Baseline::from_go_json(&bytes).map_err(|source| BaselineLoadError::Parse {
+    Baseline::from_json(&bytes).map_err(|source| BaselineLoadError::Parse {
         path: path.to_path_buf(),
         source,
     })
@@ -857,7 +857,7 @@ mod tests {
             }
         }
         for (index, case) in cases.iter().enumerate() {
-            let expected = IgnoreSet::parse_go_compatible(case);
+            let expected = IgnoreSet::parse(case);
             let (ignores, warnings) = load_ignore_file(&format!("ignore-equal-{index}"), case);
             assert_eq!(ignores, expected.ignores, "case {index}");
             assert_eq!(warnings.len(), expected.issues.len(), "case {index}");
@@ -937,7 +937,7 @@ mod tests {
         std::fs::write(root.join("bad.json"), b"{}").unwrap();
 
         let baseline = load_baseline(&root.join("baseline.json")).unwrap();
-        assert_eq!(baseline, Baseline::from_go_json(report).unwrap());
+        assert_eq!(baseline, Baseline::from_json(report).unwrap());
         assert_eq!(baseline.len(), 1);
         let entry = &baseline.entries()[0];
         assert_eq!(entry.rule_id().as_bytes(), b"fixture-token");
@@ -950,7 +950,7 @@ mod tests {
         for name in ["bad.json", "missing.json"] {
             let path = root.join(name);
             let actual = load_baseline(&path).unwrap_err();
-            let expected = Baseline::load_go_json(&path).unwrap_err();
+            let expected = Baseline::load(&path).unwrap_err();
             assert_eq!(actual.to_string(), expected.to_string(), "{name}");
             assert_eq!(
                 matches!(actual, BaselineLoadError::Io { .. }),

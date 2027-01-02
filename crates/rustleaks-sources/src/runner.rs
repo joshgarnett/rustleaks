@@ -1744,7 +1744,7 @@ regex = '''B'''
 "#,
             )
             .unwrap();
-        let engine = Engine::builder(config).build().unwrap();
+        let engine = Engine::new(config).unwrap();
         let polls = AtomicUsize::new(0);
         let cancellation = || polls.fetch_add(1, Ordering::SeqCst) >= 5;
         let outcome = engine.scan_fragment_controlled(
@@ -1790,7 +1790,7 @@ regex = '''B'''
         let config = ConfigLoader::new()
             .load_toml("[[rules]]\nid = 'token'\nregex = '''token-[0-9]+[ab]'''\n")
             .unwrap();
-        Engine::builder(config).build().unwrap()
+        Engine::new(config).unwrap()
     }
 
     /// Source order of the secrets emitted by `TokenFragments`.

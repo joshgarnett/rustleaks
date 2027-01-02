@@ -7,10 +7,11 @@ import (
 	"slices"
 )
 
-// RedactText returns a copy of input with the secret of each finding masked,
-// for text that you log or store after a scan. Pass the input and the
-// findings of one scan. Each secret is masked where it is, not by its
-// value:
+// RedactText returns a copy of input with the secret of each finding and of
+// each of its [Finding.Required] findings masked, for text that you log or
+// store after a scan. Pass the input and the findings of one scan. Each
+// secret is masked where it is, not by its value, and a required finding is
+// masked by the same rules as a finding:
 //
 //   - A finding whose [Finding.SecretRange] is exact is masked in that range.
 //   - A finding without an exact range, such as one in decoded text, is
@@ -73,7 +74,7 @@ func RedactText(input []byte, findings []Finding, percent int) ([]byte, error) {
 		}
 		return start, end
 	}
-	locationSpan := func(f Finding) (int, int, bool) {
+	locationSpan := func(f position) (int, int, bool) {
 		base, ok := lineStart(f.StartLine)
 		if !ok || f.StartColumn < 1 {
 			return 0, 0, false
@@ -94,7 +95,7 @@ func RedactText(input []byte, findings []Finding, percent int) ([]byte, error) {
 		start, end = wholeCharacters(start, end)
 		return start, end, true
 	}
-	wholeLines := func(f Finding) (int, int, bool) {
+	wholeLines := func(f position) (int, int, bool) {
 		if f.StartLine < 1 || f.StartLine-2 >= len(newlines) {
 			return 0, 0, false
 		}
@@ -111,8 +112,15 @@ func RedactText(input []byte, findings []Finding, percent int) ([]byte, error) {
 		}
 		return start, end, start < end
 	}
-	spans := make([]span, 0, len(findings))
+	positions := make([]position, 0, len(findings))
 	for _, f := range findings {
+		positions = append(positions, position{f.SecretRange, f.StartLine, f.EndLine, f.StartColumn, f.EndColumn})
+		for _, r := range f.Required {
+			positions = append(positions, position{r.SecretRange, r.StartLine, r.EndLine, r.StartColumn, r.EndColumn})
+		}
+	}
+	spans := make([]span, 0, len(positions))
+	for _, f := range positions {
 		if r := f.SecretRange; r.OK {
 			start, end := min(max(r.Start, 0), size), min(max(r.End, 0), size)
 			if start >= end {
@@ -165,6 +173,13 @@ func RedactText(input []byte, findings []Finding, percent int) ([]byte, error) {
 		offset = end
 	}
 	return append(out, input[offset:]...), nil
+}
+
+// position is the secret range and location of a finding or of one of its
+// required findings.
+type position struct {
+	SecretRange                                Range
+	StartLine, EndLine, StartColumn, EndColumn int
 }
 
 // retainedLength is how many bytes of a secret of n bytes the redaction

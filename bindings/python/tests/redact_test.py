@@ -6,6 +6,7 @@ build findings by hand.
 
 from __future__ import annotations
 
+import dataclasses
 import unittest
 
 import rustleaks
@@ -79,6 +80,34 @@ class RedactTextTest(unittest.TestCase):
             with self.subTest(name):
                 # The message leaves the texts out, since they can hold secrets.
                 self.assertTrue(rustleaks.redact_text(text, findings, percent) == want, "differs")
+
+    def test_required_findings_are_masked(self) -> None:
+        text = b"key=ABCD aux=WXYZ far"
+        required = rustleaks.RequiredFinding(
+            rule_id="helper",
+            secret=b"",
+            match=b"",
+            line=b"",
+            start_line=1,
+            end_line=1,
+            start_column=14,
+            end_column=17,
+            secret_range=range(13, 17),
+            match_range=range(9, 17),
+        )
+        primary = dataclasses.replace(exact(4, 8), required=(required,))
+        self.assertTrue(
+            rustleaks.redact_text(text, [primary]) == b"key=REDACTED aux=REDACTED far", "differs"
+        )
+        self.assertTrue(
+            rustleaks.redact_text(text, [primary], 50) == b"key=AB... aux=WX... far", "differs"
+        )
+        # A required finding without a range is masked in its location.
+        located_helper = dataclasses.replace(required, secret_range=None)
+        primary = dataclasses.replace(exact(4, 8), required=(located_helper,))
+        self.assertTrue(
+            rustleaks.redact_text(text, [primary], 50) == b"key=AB... aux=REDACTED far", "differs"
+        )
 
     def test_default_percent_is_100(self) -> None:
         self.assertEqual(rustleaks.redact_text(b"abcd", [exact(1, 3)]), b"aREDACTEDd")

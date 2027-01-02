@@ -91,7 +91,7 @@ fn public_debug_and_detected_secret_removal_do_not_disclose_finding_bytes() {
     assert_debug_omits_all(&fragment, SENSITIVE);
 
     let required_builder = RequiredFinding::builder()
-        .rule_id(REQUIRED_SECRET)
+        .rule_id("debug-required-rule")
         .location(location)
         .match_range(range)
         .secret_range(range)
@@ -103,7 +103,7 @@ fn public_debug_and_detected_secret_removal_do_not_disclose_finding_bytes() {
     assert_debug_omits_all(&required, SENSITIVE);
 
     let finding_builder = Finding::builder()
-        .rule_id(SECRET)
+        .rule_id("debug-rule")
         .description(SECRET)
         .location(location)
         .match_range(range)
@@ -111,7 +111,7 @@ fn public_debug_and_detected_secret_removal_do_not_disclose_finding_bytes() {
         .line(SECRET)
         .match_text(SECRET)
         .secret(SECRET)
-        .file(SECRET)
+        .file("debug/path.env")
         .symlink_file(SECRET)
         .commit(SECRET)
         .link(SECRET)
@@ -126,6 +126,18 @@ fn public_debug_and_detected_secret_removal_do_not_disclose_finding_bytes() {
     assert_debug_omits_all(&finding_builder, SENSITIVE);
     let finding = finding_builder.build().unwrap();
     assert_debug_omits_all(&finding, SENSITIVE);
+    // Debug names the rule, the file and the position, as the Go, Python
+    // and Node.js forms do.
+    let shown = format!("{finding:?}");
+    assert!(shown.starts_with("Finding { rule_id: \"debug-rule\", file: \"debug/path.env\", "));
+    assert!(shown.contains(
+        "location: Location { start_line: 2, end_line: 2, start_column: 3, end_column: 31,"
+    ));
+    assert!(shown.contains("secret_range: Exact(ByteRange { start: 4, end: 31 })"));
+    assert!(
+        format!("{:?}", finding.required_findings()[0])
+            .starts_with("RequiredFinding { rule_id: \"debug-required-rule\", ")
+    );
 
     let baseline = Baseline::from_findings(std::slice::from_ref(&finding));
     assert_debug_omits_all(&baseline, SENSITIVE);
@@ -144,7 +156,7 @@ fn public_debug_and_detected_secret_removal_do_not_disclose_finding_bytes() {
     session.add_finding(finding.clone());
     assert_debug_omits_all(&session, SENSITIVE);
 
-    let engine = Engine::builder(
+    let engine = Engine::new(
         ConfigLoader::new()
             .load_toml(
                 r#"
@@ -164,7 +176,6 @@ skipReport = true
             )
             .unwrap(),
     )
-    .build()
     .unwrap();
     let complete = engine.scan_fragment(&Fragment::new(COMPOSITE), &ScanOptions::default());
     assert_eq!(complete.findings()[0].required_findings().len(), 1);
@@ -187,9 +198,35 @@ skipReport = true
             .iter()
             .all(|finding| finding.secret().is_empty())
     );
-    let serialized = serde_json::to_vec(&sanitized).unwrap();
-    assert!(!contains_bytes(&serialized, SECRET));
-    assert!(!contains_bytes(&serialized, REQUIRED_SECRET));
+    let mut texts = vec![
+        sanitized.rule_id(),
+        sanitized.description(),
+        sanitized.line(),
+        sanitized.match_text(),
+        sanitized.secret(),
+        sanitized.file(),
+        sanitized.symlink_file(),
+        sanitized.commit(),
+        sanitized.link(),
+        sanitized.author(),
+        sanitized.email(),
+        sanitized.date(),
+        sanitized.message(),
+        sanitized.fingerprint(),
+    ];
+    texts.extend(sanitized.tags());
+    for required in sanitized.required_findings() {
+        texts.extend([
+            required.rule_id(),
+            required.line(),
+            required.match_text(),
+            required.secret(),
+        ]);
+    }
+    for text in texts {
+        assert!(!contains_bytes(text.as_bytes(), SECRET));
+        assert!(!contains_bytes(text.as_bytes(), REQUIRED_SECRET));
+    }
     assert_debug_omits_all(&sanitized, SENSITIVE);
 }
 
@@ -653,23 +690,23 @@ fn finding_redaction_uses_go_bytes_round_to_even_and_keeps_auxiliaries() {
 #[test]
 fn scan_options_keep_their_values_and_models_are_send_sync() {
     let defaults = ScanOptions::default();
-    assert_eq!(defaults.max_decode_depth(), 0);
+    assert_eq!(defaults.decode_depth(), 0);
     assert_eq!(defaults.max_target_bytes(), None);
     assert_eq!(defaults.redaction_percent(), 0);
-    assert!(defaults.honor_allow_markers());
+    assert!(defaults.allow_comments());
     assert!(defaults.keep_lines());
 
     let options = ScanOptions::builder()
-        .max_decode_depth(5)
+        .decode_depth(5)
         .max_target_bytes(Some(1_000_000))
         .redaction_percent(75)
-        .honor_allow_markers(false)
+        .allow_comments(false)
         .keep_lines(false)
         .build();
-    assert_eq!(options.max_decode_depth(), 5);
+    assert_eq!(options.decode_depth(), 5);
     assert_eq!(options.max_target_bytes(), Some(1_000_000));
     assert_eq!(options.redaction_percent(), 75);
-    assert!(!options.honor_allow_markers());
+    assert!(!options.allow_comments());
     assert!(!options.keep_lines());
     let oversized = ScanOptions::builder().redaction_percent(1_000).build();
     assert_eq!(oversized.redaction_percent(), 1_000);
@@ -684,53 +721,6 @@ fn scan_options_keep_their_values_and_models_are_send_sync() {
     assert_send_sync::<RequiredFinding>();
     assert_send_sync::<ScanOptions>();
     assert_send_sync::<ModelError>();
-}
-
-#[test]
-fn finding_serde_uses_go_field_names_and_utf8_replacement() {
-    let finding = Finding::builder()
-        .rule_id("test-rule")
-        .description("")
-        .location(Location::new(1, 2, 1, 2).expect("valid location"))
-        .line("not serialized")
-        .match_text([b'm', 0xff, 0x80])
-        .secret("a secret")
-        .file("auth.py")
-        .commit("0000000000000000")
-        .author("John Doe")
-        .email("johndoe@gmail.com")
-        .date("10-19-2003")
-        .message("opps")
-        .build()
-        .expect("complete finding");
-
-    let value = serde_json::to_value(&finding).expect("serialize finding");
-    assert_eq!(
-        value,
-        serde_json::json!({
-            "RuleID": "test-rule",
-            "Description": "",
-            "StartLine": 1,
-            "EndLine": 2,
-            "StartColumn": 1,
-            "EndColumn": 2,
-            "Match": "m��",
-            "Secret": "a secret",
-            "File": "auth.py",
-            "SymlinkFile": "",
-            "Commit": "0000000000000000",
-            "Entropy": 0.0,
-            "Author": "John Doe",
-            "Email": "johndoe@gmail.com",
-            "Date": "10-19-2003",
-            "Message": "opps",
-            "Tags": [],
-            "Fingerprint": ""
-        })
-    );
-    assert!(value.get("Line").is_none());
-    assert!(value.get("Link").is_none());
-    assert!(value.get("Fragment").is_none());
 }
 
 /// A required finding masks its secret as `Finding::redacted` masks the
@@ -800,14 +790,14 @@ skipReport = true
 "#,
         )
         .unwrap();
-    let engine = Engine::builder(config).build().unwrap();
+    let engine = Engine::new(config).unwrap();
     let helper = ["helper", "client", "42"].concat();
     let decoded = format!("client={helper} password={}", "Primary9Z");
     let encoded = base64::engine::general_purpose::STANDARD.encode(&decoded);
     let line = format!("value: {encoded}");
     let outcome = engine.scan_fragment(
         &Fragment::new(line.as_bytes()),
-        &ScanOptions::builder().max_decode_depth(1).build(),
+        &ScanOptions::builder().decode_depth(1).build(),
     );
     assert!(outcome.is_complete());
     assert_eq!(outcome.findings().len(), 1);
@@ -845,4 +835,170 @@ skipReport = true
         required.redacted(50).line().as_bytes(),
         b"client=helperc... password=Primary9Z"
     );
+}
+
+/// A scan that redacts masks the required findings as
+/// `RequiredFinding::redacted` does, so no secret of a composite finding is
+/// left in full at 100.
+#[test]
+fn scan_redaction_masks_required_findings() {
+    let engine = Engine::new(
+        ConfigLoader::new()
+            .load_toml(
+                r#"
+[[rules]]
+id = "primary"
+regex = '''PRIMARY=([a-z0-9-]{12})'''
+secretGroup = 1
+  [[rules.required]]
+  id = "helper"
+
+[[rules]]
+id = "helper"
+regex = '''AUX=([a-z0-9-]{12})'''
+secretGroup = 1
+skipReport = true
+"#,
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    let helper_secret = [b"other".as_slice(), b"-secret"].concat();
+    let input = [b"PRIMARY=first-secret\nAUX=".as_slice(), &helper_secret].concat();
+    let scan = |percent: usize| {
+        let options = ScanOptions::builder().redaction_percent(percent).build();
+        let outcome = engine.scan_fragment(&Fragment::new(input.clone()), &options);
+        assert!(outcome.is_complete());
+        assert_eq!(outcome.findings().len(), 1);
+        outcome.findings()[0].required_findings()[0].clone()
+    };
+
+    let raw = scan(0);
+    assert!(raw.secret().as_bytes().eq(helper_secret.as_slice()));
+
+    let full = scan(100);
+    assert_eq!(full.secret().as_bytes(), b"REDACTED");
+    assert_eq!(full.match_text().as_bytes(), b"AUX=REDACTED");
+    assert!(!contains_bytes(full.line().as_bytes(), &helper_secret));
+    // The ranges still point at the secret in the input.
+    assert_eq!(full.secret_range(), raw.secret_range());
+
+    // Below 100 the start of the secret stays: 12 bytes at 50 keep 6.
+    let half = scan(50);
+    assert_eq!(half.secret().as_bytes(), b"other-...");
+    assert_eq!(half.match_text().as_bytes(), b"AUX=other-...");
+
+    // The result is the same as masking one required finding by itself.
+    assert_eq!(raw.clone().redacted(100), full);
+}
+
+/// When a finding and its required finding are on one line, a scan that
+/// redacts masks every secret of the line in the line of each, by position,
+/// and the required match by position too.
+#[test]
+fn scan_redaction_masks_every_secret_in_the_lines_of_required_findings() {
+    let engine = Engine::new(
+        ConfigLoader::new()
+            .load_toml(
+                r#"
+[[rules]]
+id = "primary"
+regex = '''PRIMARY=([a-z0-9-]{12})'''
+secretGroup = 1
+  [[rules.required]]
+  id = "helper"
+
+[[rules]]
+id = "helper"
+regex = '''AUX=([a-z0-9-]{12})'''
+secretGroup = 1
+skipReport = true
+"#,
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    let input = [
+        b"PRIMARY=".as_slice(),
+        b"first-secret AUX=",
+        b"other-secret",
+    ]
+    .concat();
+    for (percent, line, helper_match) in [
+        (
+            100,
+            b"PRIMARY=REDACTED AUX=REDACTED".as_slice(),
+            b"AUX=REDACTED".as_slice(),
+        ),
+        // Each 12-byte secret keeps 6 bytes at 50.
+        (50, b"PRIMARY=first-... AUX=other-...", b"AUX=other-..."),
+    ] {
+        let options = ScanOptions::builder().redaction_percent(percent).build();
+        let outcome = engine.scan_fragment(&Fragment::new(input.clone()), &options);
+        let finding = &outcome.findings()[0];
+        assert_eq!(finding.line().as_bytes(), line, "percent {percent}");
+        let helper = &finding.required_findings()[0];
+        assert_eq!(helper.line().as_bytes(), line, "percent {percent}");
+        assert_eq!(
+            helper.match_text().as_bytes(),
+            helper_match,
+            "percent {percent}"
+        );
+    }
+}
+
+/// A scan that redacts masks a finding's match by position, so a match that
+/// holds the secret of another finding does not show it.
+#[test]
+fn scan_redaction_masks_other_secrets_inside_a_match() {
+    let engine = Engine::new(
+        ConfigLoader::new()
+            .load_toml(
+                r#"
+[[rules]]
+id = "outer"
+regex = '''pair=([A-Z]{4}):([a-z]{4})'''
+secretGroup = 2
+
+[[rules]]
+id = "inner"
+regex = '''pair=([A-Z]{4})'''
+secretGroup = 1
+"#,
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    let input = [b"pair=".as_slice(), b"QZXW:", b"mnbv"].concat();
+    for (percent, outer, inner) in [
+        (
+            100,
+            b"pair=REDACTED:REDACTED".as_slice(),
+            b"pair=REDACTED".as_slice(),
+        ),
+        // Each 4-byte secret keeps 2 bytes at 50.
+        (50, b"pair=QZ...:mn...", b"pair=QZ..."),
+    ] {
+        let options = ScanOptions::builder().redaction_percent(percent).build();
+        let outcome = engine.scan_fragment(&Fragment::new(input.clone()), &options);
+        let mut matches = outcome
+            .findings()
+            .iter()
+            .map(|finding| {
+                (
+                    finding.rule_id().to_string_lossy().into_owned(),
+                    finding.match_text().as_bytes().to_vec(),
+                )
+            })
+            .collect::<Vec<_>>();
+        matches.sort();
+        assert_eq!(
+            matches,
+            [
+                ("inner".to_owned(), inner.to_vec()),
+                ("outer".to_owned(), outer.to_vec()),
+            ],
+            "percent {percent}"
+        );
+    }
 }

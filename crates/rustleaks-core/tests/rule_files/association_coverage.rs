@@ -234,9 +234,7 @@ fn custom<'a>(mut rules: Vec<toml::Value>, ids: impl IntoIterator<Item = &'a str
     source.insert("rules".into(), toml::Value::Array(rules));
     let text = toml::to_string(&source).unwrap();
     let compiled = compile_rule_files(&[&text]);
-    Engine::builder(compiled.select_rules(ids).unwrap())
-        .build()
-        .unwrap()
+    Engine::new(compiled.select_rules(ids).unwrap()).unwrap()
 }
 /// Builds mutation variants with fewer embedded default-policy compilations.
 ///
@@ -295,11 +293,7 @@ fn custom_batch(variants: Vec<(Vec<toml::Value>, Vec<&str>)>) -> Vec<Engine> {
         let text = toml::to_string(&source).unwrap();
         let compiled = compile_rule_files(&[&text]);
         for (index, ids) in group.members {
-            engines[index] = Some(
-                Engine::builder(compiled.select_rules(ids).unwrap())
-                    .build()
-                    .unwrap(),
-            );
+            engines[index] = Some(Engine::new(compiled.select_rules(ids).unwrap()).unwrap());
         }
     }
     engines.into_iter().map(Option::unwrap).collect()
@@ -329,7 +323,7 @@ fn every_graph_keeps_its_helpers_under_selection_and_accounts_for_support_multip
                 .select_rules(ids.iter().copied().filter(|id| id != omitted))
                 .unwrap();
             assert!(selected.rule(omitted).unwrap().skip_report());
-            let engine = Engine::builder(selected).build().unwrap();
+            let engine = Engine::new(selected).unwrap();
             assert_case(case, &scan(&engine, case));
         }
         let engine = super::native_harness::selected([parent]);
@@ -593,7 +587,7 @@ fn source_filters_are_preserved_and_exercised_without_detector_language_masking(
         let config = ConfigLoader::new()
             .load_toml(&toml::to_string(&source).unwrap())
             .unwrap();
-        let engine = Engine::builder(config).build().unwrap();
+        let engine = Engine::new(config).unwrap();
         let samples: Vec<String> = SOURCE_FILTER_SAMPLES
             .iter()
             .map(|sample| String::from_utf8(text(sample)).unwrap())
@@ -645,7 +639,7 @@ fn source_path_predicates_are_isolated_from_embedded_global_policy() {
         let config = ConfigLoader::new()
             .load_toml(&toml::to_string(&source).unwrap())
             .unwrap();
-        let engine = Engine::builder(config).build().unwrap();
+        let engine = Engine::new(config).unwrap();
         assert_eq!(engine.config().rules().len(), 1);
         let paths = SOURCE_PATHS.iter().map(|path| (*path, 0)).chain([
             ("bun.lock", 0),
@@ -786,18 +780,10 @@ fn batched_mutation_compilation_matches_isolated_compilation() {
 }
 
 #[test]
-fn parent_reports_omit_supports_while_core_redaction_preserves_its_contract() {
+fn core_redaction_preserves_supports_and_removal_clears_them() {
     for case in PRIMARY {
         let findings = scan(&graph_engines()[case.graph], case);
         let finding = &findings[0];
-        let serialized = serde_json::to_value(finding).unwrap();
-        assert!(
-            serialized
-                .as_object()
-                .unwrap()
-                .keys()
-                .all(|key| !key.to_ascii_lowercase().contains("required"))
-        );
         let redacted = finding.clone().redacted(100);
         assert_eq!(redacted.required_findings(), finding.required_findings());
         let removed = finding.clone().without_detected_secrets();
@@ -806,11 +792,7 @@ fn parent_reports_omit_supports_while_core_redaction_preserves_its_contract() {
             .iter()
             .zip(removed.required_findings())
         {
-            let explicit = serde_json::to_value(support).unwrap();
-            assert_eq!(
-                explicit["Secret"].as_str().unwrap().as_bytes(),
-                support.secret().as_bytes()
-            );
+            assert!(!support.secret().is_empty());
             for remaining in [
                 cleaned.secret().as_bytes(),
                 cleaned.match_text().as_bytes(),

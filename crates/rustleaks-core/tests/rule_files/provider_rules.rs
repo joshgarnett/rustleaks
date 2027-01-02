@@ -26,12 +26,11 @@ use super::rule_scan::{byte_entropy, exact as range, pack_rule, scan};
 fn isolated() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        Engine::builder(
+        Engine::new(
             ConfigLoader::new()
                 .compile(scalar_provider_config())
                 .unwrap(),
         )
-        .build()
         .unwrap()
     })
 }
@@ -238,9 +237,7 @@ fn inherited_entropy_thresholds_reject_equal_and_lower_values() {
             rules: vec![rule],
             ..RawConfig::default()
         };
-        let engine = Engine::builder(ConfigLoader::new().compile(config).unwrap())
-            .build()
-            .unwrap();
+        let engine = Engine::new(ConfigLoader::new().compile(config).unwrap()).unwrap();
         assert!(scan(&engine, b"AABBCCDD").is_empty());
         assert!(scan(&engine, equal.as_bytes()).is_empty());
         assert_eq!(scan(&engine, above.as_bytes()).len(), 1);
@@ -289,7 +286,7 @@ fn inherited_allowlists_and_allow_markers_remain_effective() {
     assert_eq!(scan(engine, with_false.as_bytes()).len(), 1);
     let marked = format!("{secret}; # rustleaks:allow");
     assert!(scan(engine, marked.as_bytes()).is_empty());
-    let options = ScanOptions::builder().honor_allow_markers(false).build();
+    let options = ScanOptions::builder().allow_comments(false).build();
     assert_eq!(
         engine
             .scan_fragment(
@@ -319,9 +316,7 @@ fn rule_local_and_targeted_global_allowlists_only_suppress_the_selected_rule() {
                 .allowlists
                 .clone_from(&allowlist.rules[0].allowlists);
         }
-        let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-            .build()
-            .unwrap();
+        let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
         let input = format!("{};\n{};", token("gsk_", 52), token("r8_", 37));
         let fragment = Fragment::builder(input.as_bytes())
             .start_line(0)
@@ -730,9 +725,7 @@ fn companion_allowlists_and_finite_limits_apply_to_each_increment() {
                         .allowlists
                         .clone_from(&allowlist.rules[0].allowlists);
                 }
-                let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-                    .build()
-                    .unwrap();
+                let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
                 let fragment = Fragment::builder(text.as_bytes())
                     .start_line(0)
                     .file_path("synthetic.conf")
@@ -1036,9 +1029,7 @@ fn standalone_provider_entropy_and_keyword_contracts_are_explicit() {
             rules: vec![rule],
             ..RawConfig::default()
         };
-        let engine = Engine::builder(ConfigLoader::new().compile(config).unwrap())
-            .build()
-            .unwrap();
+        let engine = Engine::new(ConfigLoader::new().compile(config).unwrap()).unwrap();
         assert!(scan(&engine, b"AABBCCDD").is_empty());
         assert!(scan(&engine, equal.as_bytes()).is_empty());
         assert_eq!(scan(&engine, above.as_bytes()).len(), 1);
@@ -1072,9 +1063,7 @@ fn standalone_provider_entropy_and_keyword_contracts_are_explicit() {
         rules: vec![minimax],
         ..RawConfig::default()
     };
-    let engine = Engine::builder(ConfigLoader::new().compile(config).unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(ConfigLoader::new().compile(config).unwrap()).unwrap();
     let secret = standalone_secret("sk-api-", 119);
     assert!(scan(&engine, secret.as_bytes()).is_empty());
     assert_eq!(
@@ -1132,9 +1121,7 @@ fn standalone_provider_allowlists_and_long_input_limits_are_preserved() {
                     .allowlists
                     .clone_from(&allowlist.rules[0].allowlists);
             }
-            let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-                .build()
-                .unwrap();
+            let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
             let fragment = Fragment::builder(secret.as_bytes())
                 .start_line(0)
                 .file_path("synthetic.conf")
@@ -1840,7 +1827,7 @@ fn assert_followup_entropy_and_keywords(original: &RawConfig, case: &FollowupCas
         let mut probe = rule.clone();
         probe.regex = "([A-Z]{8,32})".into();
         probe.keywords.clear();
-        let engine = Engine::builder(
+        let engine = Engine::new(
             ConfigLoader::new()
                 .compile(RawConfig {
                     rules: vec![probe],
@@ -1848,7 +1835,6 @@ fn assert_followup_entropy_and_keywords(original: &RawConfig, case: &FollowupCas
                 })
                 .unwrap(),
         )
-        .build()
         .unwrap();
         assert!(scan(&engine, b"ABCDEFGHIIJJKKLL").is_empty());
         assert_eq!(scan(&engine, b"ABCDEFGHIJKLMNOP").len(), 1);
@@ -1892,9 +1878,7 @@ fn assert_followup_allowlists(original: &RawConfig, case: &FollowupCase, text: &
                     .allowlists
                     .clone_from(&allowlist.rules[0].allowlists);
             }
-            let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-                .build()
-                .unwrap();
+            let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
             let fragment = Fragment::builder(text.as_bytes())
                 .start_line(0)
                 .file_path("synthetic.conf")
@@ -2114,7 +2098,7 @@ fn native_selected() -> &'static Engine {
     ENGINE.get_or_init(|| {
         let full = compile_rule_files(&[PROVIDER_RULES_V1]);
         let selected = full.select_rules(NATIVE_BYTE_IDS).unwrap();
-        Engine::builder(selected).build().unwrap()
+        Engine::new(selected).unwrap()
     })
 }
 
@@ -2174,9 +2158,7 @@ fn byte_provider_source_allowlist_scopes_do_not_leak_case_or_expand_whitespace()
             .unwrap()
             .insert("rules".into(), toml::Value::Array(vec![rule]));
         let raw: RawConfig = toml::from_str(&toml::to_string(&pack).unwrap()).unwrap();
-        let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-            .build()
-            .unwrap();
+        let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
         for preserved in [
             "/users/Q7m2Z9v4/file",
             "/USERS/Q7m2Z9v4/file",
@@ -2474,7 +2456,7 @@ fn byte_provider_allowlists_decoding_and_budget_accounting_preserve_native_predi
         let encoded = base64::engine::general_purpose::STANDARD.encode(input.as_bytes());
         let decoded = native_selected().scan_fragment(
             &Fragment::builder(encoded.as_bytes()).start_line(0).build(),
-            &ScanOptions::builder().max_decode_depth(1).build(),
+            &ScanOptions::builder().decode_depth(1).build(),
         );
         assert!(decoded.is_complete());
         assert!(
@@ -2536,9 +2518,7 @@ fn widened() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
         let full = compile_rule_files(&[PROVIDER_RULES_V1, CONNECTION_RULES_V1, EXTRA_RULES_V1]);
-        Engine::builder(full.select_rules(WIDENED_IDS).unwrap())
-            .build()
-            .unwrap()
+        Engine::new(full.select_rules(WIDENED_IDS).unwrap()).unwrap()
     })
 }
 

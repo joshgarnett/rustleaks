@@ -207,7 +207,7 @@ pub(super) fn run(id: &str, iterations: usize) -> Result<Vec<Phase>> {
     compile.outcome_fnv1a64.clone_from(&rule_ids);
     compile.counts = json!({"rules": rules, "loader": "load-default"});
     let start = Instant::now();
-    let engine = black_box(Engine::builder(config).build()?);
+    let engine = black_box(Engine::new(config)?);
     let mut construction = phase(
         "engine-construction",
         1,
@@ -229,7 +229,7 @@ pub(super) fn run(id: &str, iterations: usize) -> Result<Vec<Phase>> {
         );
     }
     let fragment = Fragment::builder(input.bytes.clone()).start_line(1).build();
-    let options = ScanOptions::builder().max_decode_depth(0).build();
+    let options = ScanOptions::builder().decode_depth(0).build();
     let mut phases = vec![compile, construction];
     for (name, count) in [("first-scan", 1), ("steady-scan", iterations)] {
         let mut result = phase(

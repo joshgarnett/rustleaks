@@ -20,9 +20,7 @@ fn engine() -> Engine {
     value.as_table_mut().unwrap().remove("overlaps");
     value.as_table_mut().unwrap().remove("joins");
     let text = toml::to_string(&value).unwrap();
-    Engine::builder(ConfigLoader::new().load_toml(&text).unwrap())
-        .build()
-        .unwrap()
+    Engine::new(ConfigLoader::new().load_toml(&text).unwrap()).unwrap()
 }
 
 fn scan(engine: &Engine, bytes: &[u8]) -> Vec<Finding> {
@@ -138,7 +136,7 @@ fn invalid_bytes_keep_ranges_and_decoded_findings_have_no_ranges() {
         .collect();
     let outcome = engine.scan_fragment(
         &Fragment::new(encoded),
-        &ScanOptions::builder().max_decode_depth(1).build(),
+        &ScanOptions::builder().decode_depth(1).build(),
     );
     assert!(outcome.is_complete());
     assert_eq!(outcome.findings().len(), 1);
@@ -197,9 +195,7 @@ fn explicit_rule_and_global_allowlists_apply_without_default_mutation() {
                         .unwrap()
                         .allowlists = extra.rules[0].allowlists.clone();
                 }
-                let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-                    .build()
-                    .unwrap();
+                let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
                 let fragment = Fragment::builder(text.as_bytes())
                     .file_path("allowed.conf")
                     .commit("synthetic-commit")
@@ -224,9 +220,7 @@ fn targeted_global_allowlist_does_not_suppress_other_native_rules() {
     let mut raw: RawConfig = toml::from_str(PACK).unwrap();
     let extra: RawConfig = toml::from_str("[[allowlists]]\ntargetRules = ['rustleaks.azure-servicebus-key']\npaths = ['^allowed[.]conf$']\n").unwrap();
     raw.allowlists = extra.allowlists;
-    let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
     let fragment = Fragment::builder(input.into_bytes())
         .file_path("allowed.conf")
         .build();
@@ -242,13 +236,12 @@ fn targeted_global_allowlist_does_not_suppress_other_native_rules() {
 #[test]
 fn the_default_rules_alone_miss_what_the_extra_rules_find() {
     let fragment = Fragment::new(b"mongodb://synthetic:m7!@db.example.invalid/".as_slice());
-    let default = Engine::builder(
+    let default = Engine::new(
         ConfigLoader::new()
-            .with_default_config(rustleaks_core::config::DEFAULT_CONFIG)
+            .with_default_config(rustleaks_core::config::GITLEAKS_RULES)
             .load_default()
             .unwrap(),
     )
-    .build()
     .unwrap();
     assert!(
         default
@@ -278,8 +271,7 @@ fn the_default_rules_alone_miss_what_the_extra_rules_find() {
         .select_rules(ids)
         .unwrap();
     assert_eq!(composed.allowlists(), default.config().allowlists());
-    let findings = Engine::builder(composed)
-        .build()
+    let findings = Engine::new(composed)
         .unwrap()
         .scan_fragment_controlled(
             &fragment,
@@ -307,9 +299,9 @@ fn curl_findings(input: &str, depth: usize) -> Vec<(String, FindingRange)> {
         .unwrap()
         .select_rules([CURL_GITLEAKS, CURL_COMMAND])
         .unwrap();
-    let outcome = Engine::builder(config).build().unwrap().scan_fragment(
+    let outcome = Engine::new(config).unwrap().scan_fragment(
         &Fragment::new(input.as_bytes()),
-        &ScanOptions::builder().max_decode_depth(depth).build(),
+        &ScanOptions::builder().decode_depth(depth).build(),
     );
     assert!(outcome.is_complete());
     outcome
@@ -586,8 +578,7 @@ fn curl_rule_ranges(rule: &str, credential: &str) -> (String, Vec<FindingRange>)
         .unwrap()
         .select_rules([rule])
         .unwrap();
-    let outcome = Engine::builder(config)
-        .build()
+    let outcome = Engine::new(config)
         .unwrap()
         .scan_fragment(&Fragment::new(input.as_bytes()), &ScanOptions::default());
     assert!(outcome.is_complete());

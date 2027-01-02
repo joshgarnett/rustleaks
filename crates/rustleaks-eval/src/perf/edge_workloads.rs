@@ -200,7 +200,7 @@ mod tests {
             (Suppressor::LineAllowlist, true),
         ] {
             let mut fixture = build(8 * KIB, 4, suppressor, invalid).unwrap();
-            let detector = Engine::builder(fixture.compile().unwrap()).build().unwrap();
+            let detector = Engine::new(fixture.compile().unwrap()).unwrap();
             let control = ScanControl::unlimited().with_budget(
                 ScanBudget::unlimited()
                     .max_work_units(6)
@@ -239,7 +239,7 @@ mod tests {
     fn nonmatching_stopwords_expose_one_exact_full_span_finding() {
         let bytes = 8 * KIB;
         let fixture = stopword_fixture(bytes, "a");
-        let detector = Engine::builder(fixture.compile().unwrap()).build().unwrap();
+        let detector = Engine::new(fixture.compile().unwrap()).unwrap();
         let fragment = Fragment::builder(fixture.input.clone())
             .start_line(0)
             .build();
@@ -256,9 +256,7 @@ mod tests {
         assert_eq!(suppressed.usage().finding_records(), 0);
 
         let mut nonmatching = stopword_fixture(bytes, "b");
-        let detector = Engine::builder(nonmatching.compile().unwrap())
-            .build()
-            .unwrap();
+        let detector = Engine::new(nonmatching.compile().unwrap()).unwrap();
         let positive =
             detector.scan_fragment_controlled(&fragment, &ScanOptions::default(), &control);
         assert!(nonmatching.validate(&positive).is_err());
@@ -292,7 +290,7 @@ mod tests {
                 .iter()
                 .all(|byte| !matches!(byte, b'\r' | b'\n'))
         );
-        let detector = Engine::builder(fixture.compile().unwrap()).build().unwrap();
+        let detector = Engine::new(fixture.compile().unwrap()).unwrap();
         let outcome = detector.scan_fragment_controlled(
             &Fragment::builder(fixture.input.clone())
                 .start_line(0)
@@ -316,7 +314,7 @@ mod tests {
     #[test]
     fn empty_results_do_not_hide_skipped_work_or_budget_termination() {
         let fixture = build(8 * KIB, 4, Suppressor::Marker, false).unwrap();
-        let detector = Engine::builder(fixture.compile().unwrap()).build().unwrap();
+        let detector = Engine::new(fixture.compile().unwrap()).unwrap();
         let skipped = detector.scan_fragment(
             &Fragment::builder(b"").start_line(0).build(),
             &ScanOptions::default(),

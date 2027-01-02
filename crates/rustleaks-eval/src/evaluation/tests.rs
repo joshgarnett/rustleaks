@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use rustleaks_core::Engine;
 use rustleaks_core::config::{
-    CONNECTION_RULES_V1, ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_SHA256, EXTRA_RULES_V1,
+    CONNECTION_RULES_V1, ConfigLoader, EXTRA_RULES_V1, GITLEAKS_RULES, GITLEAKS_RULES_SHA256,
     PROVIDER_RULES_V1,
 };
 
@@ -135,7 +135,7 @@ fn empty_denominators_are_undefined() {
 fn engine(pattern: &str) -> Engine {
     let text = format!("[[rules]]\nid = 'alpha'\nregex = '''{pattern}'''\n");
     let config = ConfigLoader::new().load_toml(&text).unwrap();
-    Engine::builder(config).build().unwrap()
+    Engine::new(config).unwrap()
 }
 
 #[test]
@@ -247,9 +247,9 @@ fn committed_baseline_names_the_shipped_rule_texts() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/quality-corpus");
     let baseline: serde_json::Value =
         serde_json::from_slice(&std::fs::read(root.join("baseline-v1.json")).unwrap()).unwrap();
-    assert_eq!(baseline["default_config_sha256"], DEFAULT_CONFIG_SHA256);
+    assert_eq!(baseline["default_config_sha256"], GITLEAKS_RULES_SHA256);
     let shipped = [
-        ("gitleaks.toml", DEFAULT_CONFIG),
+        ("gitleaks.toml", GITLEAKS_RULES),
         ("rustleaks-extra-v1.toml", EXTRA_RULES_V1),
         ("rustleaks-providers-v1.toml", PROVIDER_RULES_V1),
         ("rustleaks-connections-v1.toml", CONNECTION_RULES_V1),
@@ -266,17 +266,14 @@ fn committed_baseline_names_the_shipped_rule_texts() {
 fn built_in_rules_keep_gitleaks_coverage_and_reviewed_negative_alerts() {
     let corpus = generator::corpus();
     model::validate(&corpus).unwrap();
-    let gitleaks = Engine::builder(
+    let gitleaks = Engine::new(
         ConfigLoader::new()
-            .with_default_config(DEFAULT_CONFIG)
+            .with_default_config(GITLEAKS_RULES)
             .load_default()
             .unwrap(),
     )
-    .build()
     .unwrap();
-    let default = Engine::builder(ConfigLoader::new().load_default().unwrap())
-        .build()
-        .unwrap();
+    let default = Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap();
     let baseline = assess("gitleaks", &gitleaks, corpus.cases.iter(), None);
     let candidate = assess("default", &default, corpus.cases.iter(), None);
     assert_eq!(baseline.status, "measured");

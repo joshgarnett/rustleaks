@@ -23,9 +23,10 @@
  *   RUSTLEAKS_ERROR_INVALID_ARGUMENT, except a NULL error pointer, which
  *   is allowed. A misaligned error pointer is invalid. The library cannot
  *   detect a freed or wrong handle; passing one is undefined behavior.
- * - Views (rustleaks_bytes, rule, finding and status views) point into the
- *   handle that produced them and are valid until that handle is freed. A
- *   view with a length or count of 0 has a NULL pointer.
+ * - Views (rustleaks_bytes and the rule, finding, required and status
+ *   views) point into the handle that produced them and are valid until
+ *   that handle is freed. A view with a length or count of 0 has a NULL
+ *   pointer.
  * - Free each handle once, with its own free function. Every free function
  *   accepts NULL.
  *
@@ -67,7 +68,7 @@
 extern "C" {
 #endif
 
-#define RUSTLEAKS_ABI_VERSION 4
+#define RUSTLEAKS_ABI_VERSION 5
 
 /* Status and error kinds. */
 #define RUSTLEAKS_OK 0
@@ -214,6 +215,8 @@ typedef struct rustleaks_rule_view {
  * columns follow the report rules; a finding of a rule with only a path
  * pattern has line and column 0. The secret and match ranges are byte
  * offsets into the input, valid only when the matching *_exact field is 1.
+ * required_count is the number of required findings, which
+ * rustleaks_result_required returns.
  */
 typedef struct rustleaks_finding_view {
     rustleaks_bytes rule_id;
@@ -233,9 +236,33 @@ typedef struct rustleaks_finding_view {
     uint64_t match_start;
     uint64_t match_end;
     double entropy;
+    size_t required_count;
     uint8_t secret_range_exact;
     uint8_t match_range_exact;
 } rustleaks_finding_view;
+
+/*
+ * One required finding of a finding: a match of a rule that the finding's
+ * rule needs through [[rules.required]]. Its fields mean what the fields of
+ * the same names in rustleaks_finding_view mean. A redaction must mask its
+ * secret range too, since it can hold a secret.
+ */
+typedef struct rustleaks_required_view {
+    rustleaks_bytes rule_id;
+    rustleaks_bytes secret;
+    rustleaks_bytes match_text;
+    rustleaks_bytes line;
+    uint64_t start_line;
+    uint64_t end_line;
+    uint64_t start_column;
+    uint64_t end_column;
+    uint64_t secret_start;
+    uint64_t secret_end;
+    uint64_t match_start;
+    uint64_t match_end;
+    uint8_t secret_range_exact;
+    uint8_t match_range_exact;
+} rustleaks_required_view;
 
 /*
  * How a scan ended. limit, consumed and requested describe the budget that
@@ -320,6 +347,8 @@ int32_t rustleaks_scan(const rustleaks_engine *engine, const uint8_t *input, siz
 int32_t rustleaks_result_status(const rustleaks_result *result, rustleaks_status_view *out);
 int32_t rustleaks_result_count(const rustleaks_result *result, size_t *out);
 int32_t rustleaks_result_finding(const rustleaks_result *result, size_t index, rustleaks_finding_view *out);
+/* Required finding index of finding finding, below its required_count. */
+int32_t rustleaks_result_required(const rustleaks_result *result, size_t finding, size_t index, rustleaks_required_view *out);
 int32_t rustleaks_result_free(rustleaks_result *result);
 
 /* Errors. */

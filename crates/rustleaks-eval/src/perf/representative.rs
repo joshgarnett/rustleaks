@@ -648,7 +648,7 @@ pub fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Error>> {
     compile.counts["rules"] = json!(fixture.expected_rules);
     compile.counts["selection_included"] = json!(fixture.control_fingerprint.is_some());
     let start = Instant::now();
-    let detector = black_box(Engine::builder(config).build()?);
+    let detector = black_box(Engine::new(config)?);
     let build_ns = elapsed(start)?;
     let mut build = phase(
         "engine-construction",
@@ -663,9 +663,7 @@ pub fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Error>> {
     let fragment = Fragment::builder(fixture.input.clone())
         .start_line(0)
         .build();
-    let options = ScanOptions::builder()
-        .max_decode_depth(fixture.depth)
-        .build();
+    let options = ScanOptions::builder().decode_depth(fixture.depth).build();
     let control = ScanControl::unlimited().with_budget(
         ScanBudget::unlimited()
             .max_work_units(2_000_000)
@@ -902,7 +900,7 @@ mod tests {
     #[test]
     fn skipped_input_and_partial_scan_are_rejected() {
         let fixture = Fixture::new("core-mixed-1-kib").unwrap();
-        let detector = Engine::builder(fixture.compile().unwrap()).build().unwrap();
+        let detector = Engine::new(fixture.compile().unwrap()).unwrap();
         let skipped = detector.scan_fragment(
             &Fragment::builder(&b""[..]).start_line(0).build(),
             &ScanOptions::default(),

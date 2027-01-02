@@ -8,7 +8,7 @@
 use std::error::Error;
 
 use rustleaks_core::config::{
-    CONNECTION_RULES_V1, CompiledConfig, ConfigLoader, DEFAULT_CONFIG, EXTRA_RULES_V1,
+    CONNECTION_RULES_V1, CompiledConfig, ConfigLoader, EXTRA_RULES_V1, GITLEAKS_RULES,
     PROVIDER_RULES_V1,
 };
 
@@ -209,7 +209,7 @@ pub(super) fn rule_file_selection(ids: &[&str]) -> Result<RuleFileSelection> {
 /// `declared_rules` IDs of that list.
 pub(super) fn compile_rule_files(selection: &RuleFileSelection) -> Result<CompiledConfig> {
     let default = ConfigLoader::new()
-        .with_default_config(DEFAULT_CONFIG)
+        .with_default_config(GITLEAKS_RULES)
         .load_default()?;
     if selection.rule_files.is_empty() {
         return Ok(default);

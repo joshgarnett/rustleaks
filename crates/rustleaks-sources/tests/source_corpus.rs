@@ -791,9 +791,7 @@ fn detect(
             .load_default()
             .expect("load the built-in rules")
     });
-    let engine = Engine::builder(detector_config)
-        .build()
-        .expect("build corpus engine");
+    let engine = Engine::new(detector_config).expect("build corpus engine");
     if request.operation == "reader" {
         return fragments
             .iter()
@@ -814,9 +812,8 @@ fn detect(
             _ => None,
         };
         ignore.map_or_else(SessionPolicy::default, |path| {
-            let parsed = IgnoreSet::parse_go_compatible(
-                &fs::read(upstream_fixture(path)).expect("read ignore fixture"),
-            );
+            let parsed =
+                IgnoreSet::parse(&fs::read(upstream_fixture(path)).expect("read ignore fixture"));
             assert!(parsed.issues.is_empty());
             SessionPolicy::builder().ignores(parsed.ignores).build()
         })

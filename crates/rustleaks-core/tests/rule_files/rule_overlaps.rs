@@ -143,9 +143,7 @@ fn an_overlap_never_hides_a_secret_that_the_kept_rule_does_not_report() {
     );
     // A selection without the kept rule reports the dropped rule.
     let config = compile_rule_files(&[&pack(OVERLAP)]);
-    let selected = Engine::builder(config.select_rules([DROP]).unwrap())
-        .build()
-        .unwrap();
+    let selected = Engine::new(config.select_rules([DROP]).unwrap()).unwrap();
     assert_eq!(
         summary(&scan(&selected, "use=tok_AB12CD34")),
         [found(DROP, "tok_AB12CD34", 4)]
@@ -179,14 +177,14 @@ edges = [{{ id = "{KEEP}", relation = "full-match-window", window = "0" }}]
     );
     let config = compile_rule_files(&[&pack(&format!("{OVERLAP}{parent}"))]);
     let input = "pair=1234 use=tok_AB12CD34";
-    let full = Engine::builder(config.clone()).build().unwrap();
+    let full = Engine::new(config.clone()).unwrap();
     assert_eq!(
         summary(&scan(&full, input)),
         [found(KEEP, "tok_AB12CD34", 14), found(PARENT, "1234", 5)]
     );
     let selected = config.select_rules([PARENT, DROP]).unwrap();
     assert!(selected.rule(KEEP).unwrap().skip_report());
-    let selected = Engine::builder(selected).build().unwrap();
+    let selected = Engine::new(selected).unwrap();
     assert_eq!(
         summary(&scan(&selected, input)),
         [found(DROP, "tok_AB12CD34", 14), found(PARENT, "1234", 5)]
@@ -354,7 +352,7 @@ keywords = ["eyjrijoi"]
 "#,
         )
         .unwrap();
-    let engine = Engine::builder(config).build().unwrap();
+    let engine = Engine::new(config).unwrap();
     assert_eq!(
         rules_at(&engine, &input, &secret),
         sorted(&["grafana-api-key", "rustleaks.grafana-api-key-base64"])
@@ -381,11 +379,7 @@ fn a_configuration_file_cannot_declare_overlaps() {
 
 fn builtin() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        Engine::builder(ConfigLoader::new().load_default().unwrap())
-            .build()
-            .unwrap()
-    })
+    ENGINE.get_or_init(|| Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap())
 }
 
 /// The built-in rules with the `[[overlaps]]` of every rule file removed.

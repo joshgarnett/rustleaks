@@ -25,14 +25,12 @@ pub fn shipped_config() -> &'static CompiledConfig {
 /// An engine with the shipped rules.
 pub fn shipped() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| Engine::builder(shipped_config().clone()).build().unwrap())
+    ENGINE.get_or_init(|| Engine::new(shipped_config().clone()).unwrap())
 }
 
 /// An engine with the shipped rules that have the IDs `ids`.
 pub fn selected<'a>(ids: impl IntoIterator<Item = &'a str>) -> Engine {
-    Engine::builder(shipped_config().select_rules(ids).unwrap())
-        .build()
-        .unwrap()
+    Engine::new(shipped_config().select_rules(ids).unwrap()).unwrap()
 }
 
 /// An engine with the shipped rules without the rules in `removed`, in
@@ -53,7 +51,7 @@ pub fn without_rules<'a>(removed: impl IntoIterator<Item = &'a str>) -> Engine {
         )
         .unwrap();
     assert_eq!(kept.rules().len() + removed.len(), config.rules().len());
-    Engine::builder(kept).build().unwrap()
+    Engine::new(kept).unwrap()
 }
 
 /// Scans with default options and requires a complete outcome.
@@ -71,7 +69,7 @@ pub fn scan_with_depth(
     let result = engine.scan_fragment(
         &fragment(bytes, path),
         &ScanOptions::builder()
-            .max_decode_depth(max_decode_depth)
+            .decode_depth(max_decode_depth)
             .build(),
     );
     assert!(result.is_complete(), "{path}");
@@ -140,18 +138,14 @@ pub fn allowlisted_engine(rules: &[toml::Value], allowlist: &toml::Value, ids: &
     let mut file = toml::Table::new();
     file.insert("rules".into(), toml::Value::Array(rules));
     let compiled = compile_rule_files(&[&toml::to_string(&file).unwrap()]);
-    Engine::builder(compiled.select_rules(ids.iter().copied()).unwrap())
-        .build()
-        .unwrap()
+    Engine::new(compiled.select_rules(ids.iter().copied()).unwrap()).unwrap()
 }
 
 /// An engine with only the rules and allowlists of `file`, compiled as an
 /// ordinary configuration without the default rules.
 fn ordinary_engine(file: &toml::Table) -> Engine {
     let raw: RawConfig = toml::from_str(&toml::to_string(file).unwrap()).unwrap();
-    Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-        .build()
-        .unwrap()
+    Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap()
 }
 
 /// Checks global allowlists on an ordinary configuration that holds `rule`,

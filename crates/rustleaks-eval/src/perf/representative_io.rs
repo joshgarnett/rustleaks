@@ -131,7 +131,7 @@ impl Fixture {
             }
             fragments.push(builder.build());
         }
-        let input = fragment_bytes(&fragments)?;
+        let input = fragment_manifest(&fragments);
         Ok(Self {
             scratch,
             fragments,
@@ -158,8 +158,28 @@ impl Fixture {
     }
 }
 
-fn fragment_bytes(fragments: &[Fragment]) -> Result<Vec<u8>> {
-    Ok(serde_json::to_vec(fragments)?)
+/// Encodes the fields of `fragments` that a source sets, each with its
+/// length, so that the bytes identify the fragments for an outcome digest.
+fn fragment_manifest(fragments: &[Fragment]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for fragment in fragments {
+        let metadata = fragment.commit_metadata();
+        for field in [
+            fragment.content().as_bytes(),
+            fragment.file_path().as_bytes(),
+            fragment.symlink_file().as_bytes(),
+            fragment.commit().as_bytes(),
+            fragment.start_line().to_string().as_bytes(),
+            metadata.map_or(&b""[..], |value| value.author_name().as_bytes()),
+            metadata.map_or(&b""[..], |value| value.author_email().as_bytes()),
+            metadata.map_or(&b""[..], |value| value.date().as_bytes()),
+            metadata.map_or(&b""[..], |value| value.message().as_bytes()),
+        ] {
+            bytes.extend_from_slice(&(field.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(field);
+        }
+    }
+    bytes
 }
 
 fn expected_findings(fragments: &[Fragment]) -> Result<Vec<Finding>> {
@@ -202,7 +222,7 @@ fn expected_findings(fragments: &[Fragment]) -> Result<Vec<Finding>> {
 }
 
 fn engine() -> Result<Engine> {
-    let engine = Engine::builder(ConfigLoader::new().load_toml(CONFIG)?).build()?;
+    let engine = Engine::new(ConfigLoader::new().load_toml(CONFIG)?)?;
     let first = engine.scan_fragment(
         &Fragment::builder(b"warm initialization")
             .start_line(0)
@@ -625,7 +645,7 @@ fn git(iterations: usize) -> Result<Vec<Phase>> {
         iterations,
         elapsed,
         &fixture,
-        &fragment_bytes(&fixture.fragments)?,
+        &fragment_manifest(&fixture.fragments),
         0,
         counts.clone(),
     )?];

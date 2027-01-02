@@ -10,7 +10,7 @@ use std::ptr::{self, NonNull};
 use crate::abi::{
     ABI_VERSION, Bytes, ERROR_ABI_MISMATCH, ERROR_CLOSED, ERROR_CONFIG, ERROR_ENGINE,
     ERROR_INPUT_TOO_LARGE, ERROR_INVALID_ARGUMENT, ERROR_PANIC, ERROR_RULE_SELECTION, FindingView,
-    RuleView, STATUS_OK, ScanArgs, StatusView,
+    RequiredView, RuleView, STATUS_OK, ScanArgs, StatusView,
 };
 use crate::cancel::CancelHandle;
 use crate::exports::{
@@ -21,8 +21,8 @@ use crate::exports::{
     rustleaks_error_kind, rustleaks_error_message, rustleaks_options_add_rule_id,
     rustleaks_options_free, rustleaks_options_new, rustleaks_options_set_bool,
     rustleaks_options_set_config, rustleaks_options_set_u64, rustleaks_result_count,
-    rustleaks_result_finding, rustleaks_result_free, rustleaks_result_status, rustleaks_scan,
-    rustleaks_version,
+    rustleaks_result_finding, rustleaks_result_free, rustleaks_result_required,
+    rustleaks_result_status, rustleaks_scan, rustleaks_version,
 };
 use crate::handles::{self, EngineHandle, FfiError, ResultHandle};
 
@@ -339,6 +339,33 @@ pub struct Finding {
     /// Pointer and length of the line view, to check that findings on one
     /// line share it.
     pub line_view: (usize, usize),
+    /// Required findings in order.
+    pub required: Vec<Required>,
+}
+
+/// A required finding, copied out of a result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Required {
+    /// Rule ID.
+    pub rule_id: Vec<u8>,
+    /// Secret.
+    pub secret: Vec<u8>,
+    /// Matched text.
+    pub match_text: Vec<u8>,
+    /// Source line.
+    pub line: Vec<u8>,
+    /// First line.
+    pub start_line: u64,
+    /// Last line.
+    pub end_line: u64,
+    /// First column.
+    pub start_column: u64,
+    /// Last column.
+    pub end_column: u64,
+    /// Exact secret range in the input.
+    pub secret_range: Option<(u64, u64)>,
+    /// Exact match range in the input.
+    pub match_range: Option<(u64, u64)>,
 }
 
 /// A result, copied out of the library.
@@ -546,7 +573,23 @@ unsafe fn take_result(result: *mut ResultHandle) -> Outcome {
                     rustleaks_result_finding(result, index, &raw mut view),
                     STATUS_OK
                 );
-                finding(&view)
+                let mut copied = finding(&view);
+                copied.required = (0..view.required_count)
+                    .map(|required| {
+                        let mut view = empty_required_view();
+                        assert_eq!(
+                            rustleaks_result_required(result, index, required, &raw mut view),
+                            STATUS_OK
+                        );
+                        required_finding(&view)
+                    })
+                    .collect();
+                let mut past = empty_required_view();
+                assert_eq!(
+                    rustleaks_result_required(result, index, view.required_count, &raw mut past),
+                    ERROR_INVALID_ARGUMENT
+                );
+                copied
             }
         })
         .collect();
@@ -576,8 +619,54 @@ pub const fn empty_finding_view() -> FindingView {
         match_start: 0,
         match_end: 0,
         entropy: 0.0,
+        required_count: 0,
         secret_range_exact: 0,
         match_range_exact: 0,
+    }
+}
+
+/// A required finding view with no contents.
+#[must_use]
+pub const fn empty_required_view() -> RequiredView {
+    RequiredView {
+        rule_id: Bytes::EMPTY,
+        secret: Bytes::EMPTY,
+        match_text: Bytes::EMPTY,
+        line: Bytes::EMPTY,
+        start_line: 0,
+        end_line: 0,
+        start_column: 0,
+        end_column: 0,
+        secret_start: 0,
+        secret_end: 0,
+        match_start: 0,
+        match_end: 0,
+        secret_range_exact: 0,
+        match_range_exact: 0,
+    }
+}
+
+/// Copies a required finding view.
+///
+/// # Safety
+///
+/// The view must come from a live result.
+unsafe fn required_finding(view: &RequiredView) -> Required {
+    let range = |exact: u8, start, end| (exact == 1).then_some((start, end));
+    // SAFETY: the views belong to the live result, as the caller guarantees.
+    unsafe {
+        Required {
+            rule_id: copy(view.rule_id),
+            secret: copy(view.secret),
+            match_text: copy(view.match_text),
+            line: copy(view.line),
+            start_line: view.start_line,
+            end_line: view.end_line,
+            start_column: view.start_column,
+            end_column: view.end_column,
+            secret_range: range(view.secret_range_exact, view.secret_start, view.secret_end),
+            match_range: range(view.match_range_exact, view.match_start, view.match_end),
+        }
     }
 }
 
@@ -606,6 +695,7 @@ unsafe fn finding(view: &FindingView) -> Finding {
             match_range: range(view.match_range_exact, view.match_start, view.match_end),
             entropy: view.entropy,
             line_view: (view.line.ptr.addr(), view.line.len),
+            required: Vec::new(),
         }
     }
 }

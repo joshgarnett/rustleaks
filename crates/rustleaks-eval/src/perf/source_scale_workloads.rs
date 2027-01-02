@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustleaks_core::Engine;
-use rustleaks_core::config::{CompiledConfig, ConfigLoader, DEFAULT_CONFIG_BYTES};
+use rustleaks_core::config::{CompiledConfig, ConfigLoader, GITLEAKS_RULES};
 use rustleaks_core::model::{CommitMetadata, Finding, Fragment, ScanOptions};
 use rustleaks_core::session::SessionPolicy;
 use rustleaks_sources::{
@@ -140,11 +140,11 @@ pub fn run(id: &str, iterations: usize) -> Result<Vec<Phase>> {
 pub(super) use crate::Scratch;
 
 fn simple_engine() -> Result<Engine> {
-    Ok(Engine::builder(ConfigLoader::new().load_toml(SIMPLE_CONFIG)?).build()?)
+    Ok(Engine::new(ConfigLoader::new().load_toml(SIMPLE_CONFIG)?)?)
 }
 
 fn default_config() -> Result<CompiledConfig> {
-    Ok(ConfigLoader::new().load_toml(std::str::from_utf8(DEFAULT_CONFIG_BYTES)?)?)
+    Ok(ConfigLoader::new().load_toml(GITLEAKS_RULES)?)
 }
 
 /// One expected finding, keyed by fields the generator computes independently.
@@ -943,8 +943,8 @@ fn directory_workload(
     let (engine, config_bytes): (Engine, &[u8]) = match fixture.config {
         CompiledConfigKind::Simple => (simple_engine()?, SIMPLE_CONFIG.as_bytes()),
         CompiledConfigKind::Default { .. } => {
-            config_text = DEFAULT_CONFIG_BYTES;
-            (Engine::builder(default_config()?).build()?, config_text)
+            config_text = GITLEAKS_RULES.as_bytes();
+            (Engine::new(default_config()?)?, config_text)
         }
     };
     if !engine
@@ -1804,7 +1804,7 @@ fn cli_enable_rule_startup(iterations: usize) -> Result<Vec<Phase>> {
             unit: "processes",
             units: 1,
             input_fingerprint: &input_fingerprint,
-            config: DEFAULT_CONFIG_BYTES,
+            config: GITLEAKS_RULES.as_bytes(),
             outcome: rule_arguments.join(" ").as_bytes(),
             findings: 0,
             counts: json!({"enable_rule": !rule_arguments.is_empty(), "process_state": "fresh-child-per-iteration"}),

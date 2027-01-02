@@ -301,28 +301,22 @@ fn normalize_format(value: &str) -> String {
     value.trim().to_lowercase()
 }
 
-/// Prints each finding for `--verbose`. A `redact` percent above zero also
-/// masks the helper values on `Required:` lines, with
-/// `RequiredFinding::redacted_secret`. `Finding::redacted` masks only the
-/// primary secret of a finding.
-pub(crate) fn verbose(
-    writer: &mut dyn Write,
-    findings: &[Finding],
-    redact: usize,
-) -> io::Result<()> {
+/// Prints each finding for `--verbose`. A scan with `--redact` has already
+/// masked the helper values that `Required:` lines show.
+pub(crate) fn verbose(writer: &mut dyn Write, findings: &[Finding]) -> io::Result<()> {
     for finding in findings {
-        verbose_finding(writer, finding, redact)?;
+        verbose_finding(writer, finding)?;
     }
     Ok(())
 }
 
-fn verbose_finding(writer: &mut dyn Write, finding: &Finding, redact: usize) -> io::Result<()> {
+fn verbose_finding(writer: &mut dyn Write, finding: &Finding) -> io::Result<()> {
     label(writer, "Finding:", trim_bytes(finding.match_text()))?;
     label(writer, "Secret:", trim_bytes(finding.secret()))?;
     label(writer, "RuleID:", finding.rule_id().to_string_lossy())?;
     writeln!(writer, "{:<12} {:.6}", "Entropy:", finding.entropy())?;
     if finding.file().is_empty() {
-        required(writer, finding, redact)?;
+        required(writer, finding)?;
         return writeln!(writer);
     }
     if !finding.tags().is_empty() {
@@ -348,7 +342,7 @@ fn verbose_finding(writer: &mut dyn Write, finding: &Finding, redact: usize) -> 
             "Fingerprint:",
             finding.fingerprint().to_string_lossy(),
         )?;
-        required(writer, finding, redact)?;
+        required(writer, finding)?;
         return writeln!(writer);
     }
     label(writer, "Commit:", finding.commit().to_string_lossy())?;
@@ -363,20 +357,13 @@ fn verbose_finding(writer: &mut dyn Write, finding: &Finding, redact: usize) -> 
     if !finding.link().is_empty() {
         label(writer, "Link:", finding.link().to_string_lossy())?;
     }
-    required(writer, finding, redact)?;
+    required(writer, finding)?;
     writeln!(writer)
 }
 
-fn required(writer: &mut dyn Write, finding: &Finding, redact: usize) -> io::Result<()> {
+fn required(writer: &mut dyn Write, finding: &Finding) -> io::Result<()> {
     for (index, value) in finding.required_findings().iter().enumerate() {
-        let masked;
-        let secret = if redact > 0 {
-            masked = value.redacted_secret(redact);
-            masked.as_bytes()
-        } else {
-            value.secret().as_bytes()
-        };
-        let bytes = trim_raw(secret);
+        let bytes = trim_raw(value.secret().as_bytes());
         let shown = if bytes.len() > 40 {
             [&bytes[..37], b"..."].concat()
         } else {
@@ -710,7 +697,7 @@ mod tests {
             .build()
             .unwrap();
         let mut output = Vec::new();
-        verbose(&mut output, &[finding], 0).unwrap();
+        verbose(&mut output, &[finding]).unwrap();
         assert!(!output.contains(&0x1b));
         assert!(
             output

@@ -73,6 +73,88 @@
   `RangeError`. Python and Node.js default to 100, which hides every
   secret.
 
+### Library and bindings
+
+- Breaking: `Finding`, `RequiredFinding`, `Fragment`, `CommitMetadata` and
+  `ByteText` in `rustleaks-core` no longer implement `serde::Serialize`.
+  The JSON it wrote held the secret, the match and, for a kept fragment,
+  the whole scanned text, while the Go and Node.js JSON forms leave them
+  out. To write findings as JSON, copy the fields you need into your own
+  type.
+- Breaking: `rustleaks-core` names now match the Go, Python and Node.js
+  packages and say what they do. The old names still work in 0.5.0 and
+  are deprecated:
+  - `Engine::new(config)` replaces `Engine::builder(config).build()`, and
+    `EngineError` replaces `ScanError`. The builder had no settings, and
+    the error comes only from building an engine.
+  - `ScanOptionsBuilder::decode_depth` and `allow_comments`, and the
+    `ScanOptions` methods of the same names, replace `max_decode_depth` and
+    `honor_allow_markers`.
+  - `Baseline::from_json` and `Baseline::load` replace `from_go_json` and
+    `load_go_json`, and `IgnoreSet::parse` and `IgnoreSet::extend` replace
+    `parse_go_compatible` and `extend_go_compatible`.
+  - `config::GITLEAKS_RULES` replaces `config::DEFAULT_CONFIG`.
+- `config::DEFAULT_CONFIG_BYTES` and `config::DEFAULT_CONFIG_SHA256` are
+  deprecated; use `GITLEAKS_RULES.as_bytes()`, or `BUILTIN_RULES_SHA256`
+  to notice changed rules. `EXTRA_RULES_V1`, `PROVIDER_RULES_V1` and `CONNECTION_RULES_V1`
+  are no longer part of the documented API, since `ConfigLoader` rejects
+  their text.
+- Breaking: `BaselineParseError::Json` holds a `BaselineJsonError`, with
+  `line()` and `column()`, instead of a `serde_json::Error`, so the
+  `serde_json` version is not part of the API. The line and column methods
+  of `BaselineFinding` return `i64` instead of `i128`.
+- Breaking: the raw configuration types `RawConfig`, `ConfigExtension`,
+  `RuleSpec`, `RequiredRuleSpec`, `AllowlistSpec` and `RawGlobalAllowlist`,
+  the `IgnoreParseOutcome` struct, and the `RegexTarget`,
+  `SuppressionReason` and `AddOutcome` enums are `#[non_exhaustive]`, so
+  later releases can add a configuration key or a variant. Build the
+  structs from `default()` and set their fields, and give a `match` on the
+  enums a `_` arm.
+- The Go, Python and Node.js packages now return the required findings of
+  a finding, for rules with `[[rules.required]]`, as `Finding.Required`,
+  `Finding.required` and `finding.required`. Each has the rule ID, secret,
+  match, line, location and secret and match ranges, like
+  `RequiredFinding` in Rust. Some rules keep a real secret only there, such
+  as the AWS secret access key of `rustleaks.association.aws-session-token`.
+  `RedactText`, `redact_text` and `redactText` now mask those secrets too,
+  as `redact_text` in Rust does, and with the redaction option the secrets
+  of the required findings are masked in the results. Their string, log and
+  JSON forms leave the secrets out, as for findings.
+- A scan with `redaction_percent` above 0 now also masks the required
+  findings of each finding. Their secret is masked as
+  `RequiredFinding::redacted` masks it, and their line and match mask
+  every secret that the scan reports there, by position, as the line of a
+  finding does. Before, they kept
+  the secret in full, so a redacted scan still held the secret of a rule
+  such as `rustleaks.association.aws-session-token` in its required
+  findings. `Finding::redacted`, called on one finding, still leaves them
+  unchanged.
+- Breaking, for code that calls the C library directly: the C ABI of
+  `rustleaks-ffi` is version 5. `rustleaks_finding_view` has a new
+  `required_count` field, and `rustleaks_result_required` returns each
+  required finding. The Node.js result buffer is format 2. The Go, Python
+  and Node.js packages check these numbers, so each package needs the
+  library of its own version, as before.
+- `ScanOutcome::content_skipped()` returns `true` when a content rule did
+  not search a fragment, or a decoded pass of it, because it is longer than
+  `ScanOptions::max_target_bytes`. Such a scan stays complete, as before,
+  so check this flag before you treat its result as clean. The Go, Python
+  and Node.js packages are not affected: they never set this limit, so
+  their content rules search the whole input. Their own input size limit
+  fails a larger input with an input-too-large error before the scan, and
+  with that limit off any size is scanned.
+- With `--redact`, or a redaction percent above 0 in the library and the
+  Go, Python and Node.js packages, the `Match` of a finding now masks every
+  secret that the scan reports inside it. It masks them where they are,
+  not only the finding's own secret. Before, a match that held the secret of another
+  finding, such as a helper of a composite rule, showed that secret. A
+  match without an exact range, as in decoded text, still has only the
+  copies of its own secret replaced.
+- The `Debug` output of a `Finding` and of a `RequiredFinding` now shows
+  the rule ID and, for a finding, the file path as text, as the Go, Python
+  and Node.js forms do. It still shows only the lengths of the secret, the
+  match, the line and the other source text.
+
 ### Default rule changes
 
 - `jwt-base64`: the match ends at the first line break, as the secret does,

@@ -83,8 +83,9 @@ can write to.
 output. `--redact=N` hides N percent of each secret and keeps the start. See
 [`--redact`](cli-reference.md#reports-and-output) for how to write the value.
 
-Redaction replaces the `Secret` field and every copy of the finding's own
-secret inside `Match`. The template `Line` field of each finding masks
+Redaction replaces the `Secret` field. In `Match` it masks every secret
+that the scan reports inside the match, where it is, and every copy of
+the finding's own secret. The template `Line` field of each finding masks
 every secret that the scan reports on that line where it is, including the
 secrets of required findings, so a line with two secrets shows neither in
 the `Line` of either finding. Secrets that overlap or touch are masked as

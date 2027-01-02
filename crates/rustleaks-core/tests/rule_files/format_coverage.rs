@@ -200,7 +200,7 @@ fn native_local_allowlist_targets_stopwords_commits_and_marker_controls_hold() {
         );
         let enabled = selected().scan_fragment(
             &fragment,
-            &ScanOptions::builder().honor_allow_markers(false).build(),
+            &ScanOptions::builder().allow_comments(false).build(),
         );
         assert!(enabled.is_complete());
         assert_found(case, &[case.rule], enabled.findings());
@@ -403,7 +403,7 @@ fn base64_and_nested_base64_preserve_source_projection_and_exact_decoded_secrets
             let fragment = fragment(&encoded, case.path);
             let outcome = selected().scan_fragment(
                 &fragment,
-                &ScanOptions::builder().max_decode_depth(depth).build(),
+                &ScanOptions::builder().decode_depth(depth).build(),
             );
             assert!(outcome.is_complete());
             let findings = for_rule(outcome.findings(), case.rule);
@@ -424,7 +424,7 @@ fn base64_and_nested_base64_preserve_source_projection_and_exact_decoded_secrets
             );
             let shallow = selected().scan_fragment(
                 &fragment,
-                &ScanOptions::builder().max_decode_depth(depth - 1).build(),
+                &ScanOptions::builder().decode_depth(depth - 1).build(),
             );
             assert!(shallow.is_complete());
             assert!(for_rule(shallow.findings(), case.rule).is_empty());

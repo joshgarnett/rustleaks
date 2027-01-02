@@ -11,12 +11,9 @@ use std::ops::Range;
 use std::str::Utf8Error;
 use std::sync::Arc;
 
-use serde::ser::SerializeStruct;
-use serde::{Serialize, Serializer};
-
 mod redact;
 
-pub(crate) use redact::redacted_lines;
+pub(crate) use redact::ScanMasks;
 pub use redact::{RedactError, redact_text};
 
 /// Owned, byte-preserving text.
@@ -212,15 +209,6 @@ impl fmt::Debug for ByteText {
 impl fmt::Display for ByteText {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.to_string_lossy())
-    }
-}
-
-impl Serialize for ByteText {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_str(&crate::go_unicode::utf8_lossy(self.as_bytes()))
     }
 }
 
@@ -517,22 +505,6 @@ impl CommitMetadata {
     }
 }
 
-impl Serialize for CommitMetadata {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut state = serializer.serialize_struct("CommitInfo", 6)?;
-        state.serialize_field("AuthorEmail", &self.author_email)?;
-        state.serialize_field("AuthorName", &self.author_name)?;
-        state.serialize_field("Date", &self.date)?;
-        state.serialize_field("Message", &self.message)?;
-        state.serialize_field("Remote", &Option::<()>::None)?;
-        state.serialize_field("SHA", &self.sha)?;
-        state.end()
-    }
-}
-
 /// Builder for [`CommitMetadata`].
 #[derive(Clone, Debug, Default)]
 pub struct CommitMetadataBuilder {
@@ -728,26 +700,6 @@ impl Fragment {
     }
 }
 
-impl Serialize for Fragment {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut state = serializer.serialize_struct("Fragment", 8)?;
-        state.serialize_field("Raw", &self.content)?;
-        // Rust has one byte-first content representation. Report serialization
-        // presents it through Go's Raw field and retains Go's nil Bytes shape.
-        state.serialize_field("Bytes", &Option::<Vec<u8>>::None)?;
-        state.serialize_field("FilePath", &self.file_path)?;
-        state.serialize_field("SymlinkFile", &self.symlink_file)?;
-        state.serialize_field("CommitSHA", &self.commit)?;
-        state.serialize_field("StartLine", &self.start_line)?;
-        state.serialize_field("CommitInfo", &self.commit_metadata)?;
-        state.serialize_field("InheritedFromFinding", &self.inherited_from_finding)?;
-        state.end()
-    }
-}
-
 /// Builder for [`Fragment`].
 #[derive(Clone, Debug)]
 pub struct FragmentBuilder {
@@ -840,7 +792,7 @@ impl fmt::Debug for RequiredFinding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("RequiredFinding")
-            .field("rule_id_len", &self.rule_id.len())
+            .field("rule_id", &self.rule_id.to_string_lossy())
             .field("location", &self.location)
             .field("match_range", &self.match_range)
             .field("secret_range", &self.secret_range)
@@ -883,6 +835,23 @@ impl RequiredFinding {
             self.match_text.as_bytes(),
             self.secret.as_bytes(),
             &replacement,
+        );
+        self.secret = replacement.into();
+        self
+    }
+
+    /// Masks this required finding for a scan that redacts: the secret as
+    /// [`Self::redacted`] masks it, and the line and the match as
+    /// [`Finding::redacted_in_scan`] masks them.
+    pub(crate) fn redacted_in_scan(mut self, percent: usize, masks: &mut ScanMasks<'_>) -> Self {
+        let replacement = redacted_secret(self.secret.as_bytes(), percent);
+        self.line = masks.line(&self.line, self.location.start_line());
+        self.match_text = masked_match(
+            &self.match_text,
+            self.match_range,
+            self.secret.as_bytes(),
+            &replacement,
+            masks,
         );
         self.secret = replacement.into();
         self
@@ -944,23 +913,6 @@ impl RequiredFinding {
             secret: finding.secret.clone(),
             decoded: has_decoded_tag(&finding.tags),
         }
-    }
-}
-
-impl Serialize for RequiredFinding {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut state = serializer.serialize_struct("RequiredFinding", 7)?;
-        state.serialize_field("RuleID", &self.rule_id)?;
-        state.serialize_field("StartLine", &self.location.start_line)?;
-        state.serialize_field("EndLine", &self.location.end_line)?;
-        state.serialize_field("StartColumn", &self.location.start_column)?;
-        state.serialize_field("EndColumn", &self.location.end_column)?;
-        state.serialize_field("Match", &self.match_text)?;
-        state.serialize_field("Secret", &self.secret)?;
-        state.end()
     }
 }
 
@@ -1110,6 +1062,10 @@ impl PartialEq for RequiredList {
 /// Text and metadata remain byte-preserving. Entropy is stored as `f32` so
 /// callers can compare [`f32::to_bits`] with Go `math.Float32bits` values
 /// in Gitleaks reports.
+///
+/// `Debug` shows the rule ID, the file path, the location and the byte
+/// ranges. Of the secret, the match, the line and the other source text it
+/// shows only the lengths.
 #[derive(Clone, PartialEq)]
 pub struct Finding {
     rule_id: ByteText,
@@ -1139,15 +1095,15 @@ impl fmt::Debug for Finding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Finding")
-            .field("rule_id_len", &self.rule_id.len())
-            .field("description_len", &self.description.len())
+            .field("rule_id", &self.rule_id.to_string_lossy())
+            .field("file", &self.file.to_string_lossy())
             .field("location", &self.location)
             .field("match_range", &self.match_range)
             .field("secret_range", &self.secret_range)
+            .field("description_len", &self.description.len())
             .field("line_len", &self.line.len())
             .field("match_len", &self.match_text.len())
             .field("secret_len", &self.secret.len())
-            .field("file_len", &self.file.len())
             .field("symlink_file_len", &self.symlink_file.len())
             .field("commit_len", &self.commit.len())
             .field("link_len", &self.link.len())
@@ -1326,16 +1282,21 @@ impl Finding {
         self.required_findings = RequiredList::Shared(findings);
     }
 
-    /// [`Self::redacted`] with `line`, which masks the secrets by position,
-    /// in place of the line that it builds.
+    /// Masks this finding for a scan that redacts: the secret as
+    /// [`Self::redacted`] masks it, the line by the position of every secret
+    /// that `masks` holds, and the match by position too when it has an
+    /// exact range. Whole copies of its own secret left in the match are
+    /// replaced as well.
     #[must_use]
-    pub(crate) fn redacted_with_line(mut self, percent: usize, line: ByteText) -> Self {
+    pub(crate) fn redacted_in_scan(mut self, percent: usize, masks: &mut ScanMasks<'_>) -> Self {
         let replacement = redacted_secret(self.secret.as_bytes(), percent);
-        self.line = line;
-        self.match_text = replace_all_bytes(
-            self.match_text.as_bytes(),
+        self.line = masks.line(&self.line, self.location.start_line());
+        self.match_text = masked_match(
+            &self.match_text,
+            self.match_range,
             self.secret.as_bytes(),
             &replacement,
+            masks,
         );
         self.secret = replacement.into();
         self
@@ -1423,6 +1384,63 @@ impl Finding {
 
 /// A shared list of required findings and its copy without lines.
 type SharedCopy = (Arc<[RequiredFinding]>, Arc<[RequiredFinding]>);
+
+/// The match of a finding or required finding in a scan that redacts. A
+/// match with an exact range masks every secret of the scan in it by
+/// position, with the masks of the line. Any whole copy of its own secret
+/// that is left, and every copy in a match without a range, is then replaced
+/// with `replacement`.
+fn masked_match(
+    match_text: &ByteText,
+    range: FindingRange,
+    secret: &[u8],
+    replacement: &[u8],
+    masks: &ScanMasks<'_>,
+) -> ByteText {
+    let positioned = range.exact().and_then(|range| masks.span(range));
+    let text = positioned.as_ref().unwrap_or(match_text);
+    replace_all_bytes(text.as_bytes(), secret, replacement)
+}
+
+/// Masks the required findings of `findings` for a scan that redacts, with
+/// the masks of the scan. A list that several findings share is masked once
+/// and stays shared, so the masked findings use no more memory than the raw
+/// ones.
+pub(crate) fn redact_required_findings(
+    findings: &mut [Finding],
+    percent: usize,
+    masks: &mut ScanMasks<'_>,
+) {
+    // Each raw list, by its address, with its masked copy. Keeping the raw
+    // list keeps its address unique while the loop runs.
+    type RawAndMasked = (Arc<[RequiredFinding]>, Arc<[RequiredFinding]>);
+    let mut masked: std::collections::HashMap<usize, RawAndMasked> =
+        std::collections::HashMap::new();
+    for finding in findings {
+        let list = std::mem::take(&mut finding.required_findings);
+        finding.required_findings = match list {
+            RequiredList::Owned(values) if values.is_empty() => RequiredList::Owned(values),
+            RequiredList::Owned(values) => RequiredList::Owned(
+                values
+                    .into_iter()
+                    .map(|required| required.redacted_in_scan(percent, masks))
+                    .collect(),
+            ),
+            RequiredList::Shared(values) => {
+                let address = Arc::as_ptr(&values).cast::<RequiredFinding>().addr();
+                let (_, shared) = masked.entry(address).or_insert_with(|| {
+                    let shared = values
+                        .iter()
+                        .cloned()
+                        .map(|required| required.redacted_in_scan(percent, masks))
+                        .collect();
+                    (values, shared)
+                });
+                RequiredList::Shared(Arc::clone(shared))
+            }
+        };
+    }
+}
 
 /// Empties the line of each finding and of its required findings, as
 /// [`ScanOptions::keep_lines`] asks.
@@ -1668,42 +1686,6 @@ mod redaction_tests {
         base64::engine::general_purpose::STANDARD
             .decode(encoded)
             .unwrap()
-    }
-}
-
-impl Serialize for Finding {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let field_count =
-            18 + usize::from(!self.link.is_empty()) + usize::from(self.fragment.is_some());
-        let mut state = serializer.serialize_struct("Finding", field_count)?;
-        state.serialize_field("RuleID", &self.rule_id)?;
-        state.serialize_field("Description", &self.description)?;
-        state.serialize_field("StartLine", &self.location.start_line)?;
-        state.serialize_field("EndLine", &self.location.end_line)?;
-        state.serialize_field("StartColumn", &self.location.start_column)?;
-        state.serialize_field("EndColumn", &self.location.end_column)?;
-        state.serialize_field("Match", &self.match_text)?;
-        state.serialize_field("Secret", &self.secret)?;
-        state.serialize_field("File", &self.file)?;
-        state.serialize_field("SymlinkFile", &self.symlink_file)?;
-        state.serialize_field("Commit", &self.commit)?;
-        if !self.link.is_empty() {
-            state.serialize_field("Link", &self.link)?;
-        }
-        state.serialize_field("Entropy", &self.entropy)?;
-        state.serialize_field("Author", &self.author)?;
-        state.serialize_field("Email", &self.email)?;
-        state.serialize_field("Date", &self.date)?;
-        state.serialize_field("Message", &self.message)?;
-        state.serialize_field("Tags", &self.tags)?;
-        state.serialize_field("Fingerprint", &self.fingerprint)?;
-        if let Some(fragment) = &self.fragment {
-            state.serialize_field("Fragment", fragment)?;
-        }
-        state.end()
     }
 }
 
@@ -1970,10 +1952,10 @@ pub enum Base64Mode {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScanOptions {
     base64_mode: Base64Mode,
-    max_decode_depth: usize,
+    decode_depth: usize,
     max_target_bytes: Option<usize>,
     redaction_percent: usize,
-    honor_allow_markers: bool,
+    allow_comments: bool,
     keep_lines: bool,
 }
 
@@ -1996,8 +1978,15 @@ impl ScanOptions {
     /// controlled scan can additionally cap the cumulative successful decoded
     /// pass bytes with [`crate::ScanBudget::max_decoded_bytes`].
     #[must_use]
+    pub const fn decode_depth(self) -> usize {
+        self.decode_depth
+    }
+
+    /// The old name of [`ScanOptions::decode_depth`].
+    #[deprecated(since = "0.5.0", note = "use `decode_depth`")]
+    #[must_use]
     pub const fn max_decode_depth(self) -> usize {
-        self.max_decode_depth
+        self.decode_depth
     }
 
     /// Returns the inclusive, exact per-rule content-regexp input size, or
@@ -2007,7 +1996,9 @@ impl ScanOptions {
     /// the CLI's `--max-target-megabytes`, maps to `(M + 1) * 1_000_000 - 1`,
     /// with checked or saturating arithmetic.
     /// Keyword and path gates run first, and path-only rules bypass this value;
-    /// it is not a fragment allocation or total-work limit.
+    /// it is not a fragment allocation or total-work limit. When a content
+    /// rule skips bytes because of it, [`crate::ScanOutcome::content_skipped`]
+    /// is `true`.
     #[must_use]
     pub const fn max_target_bytes(self) -> Option<usize> {
         self.max_target_bytes
@@ -2019,12 +2010,20 @@ impl ScanOptions {
         self.redaction_percent
     }
 
-    /// Returns whether source lines containing a supported allow marker are honored.
+    /// Returns whether allow comments are honored: a line that holds one
+    /// reports no finding.
     ///
-    /// The markers are `rustleaks:allow` and the legacy `gitleaks:allow`.
+    /// The comments are `rustleaks:allow` and the legacy `gitleaks:allow`.
+    #[must_use]
+    pub const fn allow_comments(self) -> bool {
+        self.allow_comments
+    }
+
+    /// The old name of [`ScanOptions::allow_comments`].
+    #[deprecated(since = "0.5.0", note = "use `allow_comments`")]
     #[must_use]
     pub const fn honor_allow_markers(self) -> bool {
-        self.honor_allow_markers
+        self.allow_comments
     }
 
     /// Returns whether findings keep their source lines.
@@ -2043,10 +2042,10 @@ impl Default for ScanOptions {
         Self {
             base64_mode: Base64Mode::Compatible,
             // The library decodes nothing by default; the CLI sets 5.
-            max_decode_depth: 0,
+            decode_depth: 0,
             max_target_bytes: None,
             redaction_percent: 0,
-            honor_allow_markers: true,
+            allow_comments: true,
             keep_lines: true,
         }
     }
@@ -2066,11 +2065,19 @@ impl ScanOptionsBuilder {
         self
     }
 
-    /// Sets the maximum number of recursive decode passes.
+    /// Sets the maximum number of recursive decode passes. The default is
+    /// 0, no decoding; the CLI uses 5.
     #[must_use]
-    pub const fn max_decode_depth(mut self, value: usize) -> Self {
-        self.options.max_decode_depth = value;
+    pub const fn decode_depth(mut self, value: usize) -> Self {
+        self.options.decode_depth = value;
         self
+    }
+
+    /// The old name of [`ScanOptionsBuilder::decode_depth`].
+    #[deprecated(since = "0.5.0", note = "use `decode_depth`")]
+    #[must_use]
+    pub const fn max_decode_depth(self, value: usize) -> Self {
+        self.decode_depth(value)
     }
 
     /// Sets the inclusive, exact maximum input size in bytes.
@@ -2084,19 +2091,29 @@ impl ScanOptionsBuilder {
     ///
     /// Values at or above 100 are retained here and mean full redaction at the
     /// reporting boundary, as in Gitleaks, which accepts any `uint`.
+    /// A scan masks each finding and its required findings.
     #[must_use]
     pub const fn redaction_percent(mut self, value: usize) -> Self {
         self.options.redaction_percent = value;
         self
     }
 
-    /// Selects whether source lines containing supported allow markers are honored.
+    /// Selects whether allow comments are honored. The default is `true`.
     ///
     /// This controls both `rustleaks:allow` and the legacy `gitleaks:allow`.
+    /// Pass `false` for text that you did not write, so that it cannot hide
+    /// its own secrets.
     #[must_use]
-    pub const fn honor_allow_markers(mut self, value: bool) -> Self {
-        self.options.honor_allow_markers = value;
+    pub const fn allow_comments(mut self, value: bool) -> Self {
+        self.options.allow_comments = value;
         self
+    }
+
+    /// The old name of [`ScanOptionsBuilder::allow_comments`].
+    #[deprecated(since = "0.5.0", note = "use `allow_comments`")]
+    #[must_use]
+    pub const fn honor_allow_markers(self, value: bool) -> Self {
+        self.allow_comments(value)
     }
 
     /// Selects whether findings keep their source lines. The default is
@@ -2177,10 +2194,6 @@ mod shared_text_tests {
             assert_eq!(shared, owned);
             assert_eq!(shared.cmp(&owned), std::cmp::Ordering::Equal);
             assert_eq!(format!("{shared:?}"), format!("{owned:?}"));
-            assert_eq!(
-                serde_json::to_string(&shared).unwrap(),
-                serde_json::to_string(&owned).unwrap()
-            );
             assert_eq!(shared.as_str(), owned.as_str());
             assert_eq!(shared.to_string_lossy(), owned.to_string_lossy());
             let mut hashed = HashSet::new();

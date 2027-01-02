@@ -1,6 +1,22 @@
 //! Line and column locations of findings in scanned bytes.
 #![forbid(unsafe_code)]
 
+/// Builds a configuration struct, which is `#[non_exhaustive]`, from its
+/// default and the named fields.
+macro_rules! with_fields {
+    ($type:ident { $($field:ident $(: $value:expr)?),* $(,)? }) => {{
+        let mut built = $type::default();
+        $(with_fields!(@set built $field $(, $value)?);)*
+        built
+    }};
+    (@set $target:ident $field:ident) => {
+        $target.$field = $field;
+    };
+    (@set $target:ident $field:ident, $value:expr) => {
+        $target.$field = $value;
+    };
+}
+
 use std::ops::Range;
 
 use rustleaks_core::config::{AllowlistSpec, ConfigLoader, RawConfig, RegexTarget, RuleSpec};
@@ -18,8 +34,8 @@ const DECODED_MARKER: &[u8] =
 
 fn engine(pattern: &str, allowline: Option<&str>) -> Engine {
     let config = ConfigLoader::new()
-        .compile(RawConfig {
-            rules: vec![RuleSpec {
+        .compile(with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "lookup".into(),
                 description: "Synthetic location boundary".into(),
                 regex: pattern.into(),
@@ -27,18 +43,15 @@ fn engine(pattern: &str, allowline: Option<&str>) -> Engine {
                 tags: vec!["synthetic".into(), "location".into()],
                 allowlists: allowline
                     .into_iter()
-                    .map(|pattern| AllowlistSpec {
+                    .map(|pattern| with_fields!(AllowlistSpec {
                         regex_target: RegexTarget::Line,
                         regexes: vec![pattern.into()],
-                        ..AllowlistSpec::default()
-                    })
+                    }))
                     .collect(),
-                ..RuleSpec::default()
-            }],
-            ..RawConfig::default()
-        })
+            })],
+        }))
         .unwrap();
-    Engine::builder(config).build().unwrap()
+    Engine::new(config).unwrap()
 }
 
 fn fragment(raw: &[u8]) -> Fragment {
@@ -270,7 +283,7 @@ fn nested_and_overlapping_segments_report_the_original_outer_span() {
         b"key=AAAA",
         &["decoded:percent", "decoded:base64", "decode-depth:2"],
     );
-    let options = ScanOptions::builder().max_decode_depth(2).build();
+    let options = ScanOptions::builder().decode_depth(2).build();
     // Decoded passes contain 24 and 20 bytes. The second transform also visits
     // its one predecessor; the final match is the only admitted finding.
     assert_outcome(
@@ -287,7 +300,7 @@ fn nested_and_overlapping_segments_report_the_original_outer_span() {
         b"key=AAAA|key=AAAA",
         &["decoded:percent", "decoded:base64", "decode-depth:1"],
     );
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     // One match overlaps two distinct candidates. Both candidate-filter visits
     // and both transforms count, while the reported span covers both encodings.
     assert_outcome(
@@ -300,7 +313,7 @@ fn nested_and_overlapping_segments_report_the_original_outer_span() {
 #[test]
 fn allow_markers_use_original_reported_lines_including_the_last_line() {
     let detector = engine(PATTERN, None);
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     // The encoded value is on a last line without a final newline. The allow
     // comment on the line before it does not hide it.
     let raw = [b"gitleaks:allow\n".as_slice(), PERCENT].concat();
@@ -317,8 +330,8 @@ fn allow_markers_use_original_reported_lines_including_the_last_line() {
         [23, 9, 1],
     );
     let ignored = ScanOptions::builder()
-        .max_decode_depth(1)
-        .honor_allow_markers(false)
+        .decode_depth(1)
+        .allow_comments(false)
         .build();
     assert_outcome(
         &detector.scan_fragment(&fragment(&raw), &ignored),
@@ -515,7 +528,7 @@ fn line_allowlists_on_the_last_line_see_only_that_line() {
 
 #[test]
 fn line_allowlists_use_decoded_line_bytes_and_surrounding_context() {
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     let raw = [b"h\n[".as_slice(), BASE64, b"]\nt"].concat();
     let outcome =
         engine(PATTERN, Some(r"^\n\[key=AAAA;end\]$")).scan_fragment(&fragment(&raw), &options);

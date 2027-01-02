@@ -12,13 +12,13 @@ fn default_config() -> CompiledConfig {
 }
 
 fn engine(config: &CompiledConfig) -> Engine {
-    Engine::builder(config.clone()).build().unwrap()
+    Engine::new(config.clone()).unwrap()
 }
 
 fn check(detector: &Engine, rules: &[RuleMeta], scan: &Scan) {
     let outcome = detector.scan_fragment_controlled(
         &scan.fragment,
-        &ScanOptions::builder().max_decode_depth(0).build(),
+        &ScanOptions::builder().decode_depth(0).build(),
         &budget(&scan.expected),
     );
     validate(rules, scan, &outcome).unwrap();
@@ -282,7 +282,7 @@ fn validation_rejects_skipped_budget_terminated_and_altered_outcomes() {
     let detector = engine(&config);
     let mut ctx = Context::new(&config);
     let (scan, _) = groupless_tokens(&mut ctx, 4).unwrap();
-    let options = ScanOptions::builder().max_decode_depth(0).build();
+    let options = ScanOptions::builder().decode_depth(0).build();
     let complete =
         detector.scan_fragment_controlled(&scan.fragment, &options, &budget(&scan.expected));
     validate(&ctx.rules, &scan, &complete).unwrap();

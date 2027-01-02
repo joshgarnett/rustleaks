@@ -43,7 +43,7 @@ fn no_overlap() -> FileOptions {
 }
 
 fn engine() -> Engine {
-    Engine::builder(
+    Engine::new(
         ConfigLoader::new()
             .load_toml(
                 "[[rules]]\nid = 'planted'\nregex = '''PLANTED_[A-Z0-9]{20}'''\n\
@@ -51,7 +51,6 @@ fn engine() -> Engine {
             )
             .unwrap(),
     )
-    .build()
     .unwrap()
 }
 

@@ -218,7 +218,7 @@ fn local_allowlists_preserve_targets_stopwords_commit_neighbors_and_markers() {
             assert!(for_rule(&scan(selected(), &marked, case.path), case.rule).is_empty());
             let result = selected().scan_fragment(
                 &fragment(&marked, case.path),
-                &ScanOptions::builder().honor_allow_markers(false).build(),
+                &ScanOptions::builder().allow_comments(false).build(),
             );
             assert!(result.is_complete());
             assert_expected(
@@ -391,9 +391,7 @@ fn mongodb_whole_tuple_entropy_rejection_is_not_masked_by_source_filters() {
     source.insert("rules".into(), toml::Value::Array(rules));
     let config = compile_rule_files(&[&toml::to_string(&source).unwrap()]);
     assert_eq!(config.rule(helper).unwrap().native_entropy(), None);
-    let engine = Engine::builder(config.select_rules([rule, helper]).unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(config.select_rules([rule, helper]).unwrap()).unwrap();
     let findings = scan(&engine, &input, negative.path);
     assert_eq!(findings.len(), 1);
     let finding = &findings[0];
@@ -432,9 +430,7 @@ fn yaml_source_and_inherited_paths_are_independent_of_its_required_suffix() {
         toml::Value::Array(vec![without_local_paths]),
     );
     let config = compile_rule_files(&[&toml::to_string(&source).unwrap()]);
-    let inherited = Engine::builder(config.select_rules([id]).unwrap())
-        .build()
-        .unwrap();
+    let inherited = Engine::new(config.select_rules([id]).unwrap()).unwrap();
     let case = CASES
         .iter()
         .find(|case| case.name == "kubernetes-path-positive-neighbor")
@@ -517,7 +513,7 @@ fn kubernetes_long_context_location_is_the_whole_match_and_decoding_adds_a_findi
     // Decoding also scans the decoded value, as for the default rules. The
     // decoded finding is reported next to the raw one, and its columns cover
     // the encoded text in the input.
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     let outcome = engine.scan_fragment(&fragment(&terminated, "deploy/secret.yaml"), &options);
     assert!(outcome.is_complete());
     let (raw, decoded): (Vec<&Finding>, Vec<&Finding>) = outcome

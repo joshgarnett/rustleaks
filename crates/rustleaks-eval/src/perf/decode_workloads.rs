@@ -730,7 +730,7 @@ fn run_fixture(fixture: &Fixture, iterations: usize) -> Result<Vec<Phase>, Box<d
     compile.outcome_fnv1a64 = fingerprint(rule_ids.as_bytes());
     compile.counts["rules"] = json!(1);
     let start = Instant::now();
-    let detector = black_box(Engine::builder(config).build()?);
+    let detector = black_box(Engine::new(config)?);
     let mut build = phase(
         "engine-construction",
         1,
@@ -744,9 +744,7 @@ fn run_fixture(fixture: &Fixture, iterations: usize) -> Result<Vec<Phase>, Box<d
     let fragment = Fragment::builder(fixture.input.clone())
         .start_line(0)
         .build();
-    let options = ScanOptions::builder()
-        .max_decode_depth(fixture.depth)
-        .build();
+    let options = ScanOptions::builder().decode_depth(fixture.depth).build();
     let control = fixture.control();
     let mut phases = vec![compile, build];
     for (name, count) in [("first-scan", 1), ("steady-scan", iterations)] {
@@ -805,16 +803,13 @@ mod tests {
     use super::*;
 
     fn scan(fixture: &Fixture, control: &ScanControl<'_>) -> ScanOutcome {
-        Engine::builder(ConfigLoader::new().load_toml(&fixture.config).unwrap())
-            .build()
+        Engine::new(ConfigLoader::new().load_toml(&fixture.config).unwrap())
             .unwrap()
             .scan_fragment_controlled(
                 &Fragment::builder(fixture.input.clone())
                     .start_line(0)
                     .build(),
-                &ScanOptions::builder()
-                    .max_decode_depth(fixture.depth)
-                    .build(),
+                &ScanOptions::builder().decode_depth(fixture.depth).build(),
                 control,
             )
     }

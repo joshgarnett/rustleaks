@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -35,6 +36,7 @@ type nativeProcs struct {
 	engineRuleCount, engineRule                                uintptr
 	cancelNew, cancelSet, cancelFree                           uintptr
 	scan, resultStatus, resultCount, resultFinding, resultFree uintptr
+	resultRequired                                             uintptr
 	errorKind, errorMessage, errorFree                         uintptr
 }
 
@@ -62,6 +64,7 @@ func (p *nativeProcs) symbols() map[string]*uintptr {
 		"rustleaks_result_status":          &p.resultStatus,
 		"rustleaks_result_count":           &p.resultCount,
 		"rustleaks_result_finding":         &p.resultFinding,
+		"rustleaks_result_required":        &p.resultRequired,
 		"rustleaks_result_free":            &p.resultFree,
 		"rustleaks_error_kind":             &p.errorKind,
 		"rustleaks_error_message":          &p.errorMessage,
@@ -135,6 +138,19 @@ func loadDLL(path, want string) (syscall.Handle, nativeProcs, error) {
 		return fail("cannot load the library", callErr)
 	}
 	handle := syscall.Handle(result)
+	// Every ABI number has rustleaks_abi_version. It is read first, so a
+	// library of another version fails with the version error, not with a
+	// missing export.
+	if address, err := syscall.GetProcAddress(handle, "rustleaks_abi_version"); err == nil {
+		var abi uint32
+		status, _, _ := syscall.SyscallN(address, uintptr(unsafe.Pointer(&abi)))
+		if int32(uint32(status)) == statusOK && abi != abiVersion {
+			_ = syscall.FreeLibrary(handle)
+			return 0, loaded, &LibraryError{Kind: LibraryVersion, Op: "check library", Path: path,
+				Message: "the library has ABI number " + strconv.FormatUint(uint64(abi), 10) +
+					", but this package needs " + strconv.Itoa(abiVersion)}
+		}
+	}
 	for symbol, target := range loaded.symbols() {
 		address, err := syscall.GetProcAddress(handle, symbol)
 		if err != nil {
@@ -270,6 +286,10 @@ func callResultCount(result unsafe.Pointer, out *uintptr) int32 {
 
 func callResultFinding(result unsafe.Pointer, index uintptr, out *findingView) int32 {
 	return call(procs.resultFinding, uintptr(result), index, uintptr(unsafe.Pointer(out)))
+}
+
+func callResultRequired(result unsafe.Pointer, finding, index uintptr, out *requiredView) int32 {
+	return call(procs.resultRequired, uintptr(result), finding, index, uintptr(unsafe.Pointer(out)))
 }
 
 func callResultFree(result unsafe.Pointer) int32 {

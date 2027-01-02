@@ -52,6 +52,8 @@ def engine_options(spec: dict[str, Any]) -> dict[str, Any]:
         options["max_input_bytes"] = spec["max_input_bytes"]
     if "max_finding_records" in spec:
         options["budget"] = rustleaks.Budget(finding_records=spec["max_finding_records"])
+    if "redaction" in spec:
+        options["redaction"] = spec["redaction"]
     return options
 
 
@@ -147,6 +149,33 @@ class CorpusTest(unittest.TestCase):
         else:
             self.assertEqual(actual.secret_range, range(*expected_range))
         self.assertEqual(actual.path, path)
+        wanted_required = wanted.get("required", [])
+        self.assertEqual(len(actual.required), len(wanted_required), "required count")
+        for slot, (required, expected) in enumerate(zip(actual.required, wanted_required)):
+            with self.subTest(required=slot):
+                self.check_required(required, expected)
+
+    def check_required(self, actual: rustleaks.RequiredFinding, wanted: dict[str, Any]) -> None:
+        # The messages leave the values out, since they can hold secrets.
+        self.assertEqual(actual.rule_id, wanted["rule_id"])
+        self.assertTrue(actual.secret == segments(wanted["secret"]), "secret differs")
+        self.assertTrue(actual.match == segments(wanted["match"]), "match differs")
+        if "line" in wanted:
+            self.assertTrue(actual.line == segments(wanted["line"]), "line differs")
+        self.assertEqual(
+            (actual.start_line, actual.end_line, actual.start_column, actual.end_column),
+            (
+                wanted["start_line"],
+                wanted["end_line"],
+                wanted["start_column"],
+                wanted["end_column"],
+            ),
+        )
+        expected_range = wanted["secret_range"]
+        if expected_range is None:
+            self.assertIsNone(actual.secret_range)
+        else:
+            self.assertEqual(actual.secret_range, range(*expected_range))
 
 
 if __name__ == "__main__":

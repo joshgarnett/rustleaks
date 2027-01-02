@@ -284,9 +284,7 @@ fn direct_engine(config: Option<&[u8]>) -> Result<rustleaks_core::Engine, (i32, 
         }
     }
     .map_err(|error| (ERROR_CONFIG, Some(error.to_string())))?;
-    rustleaks_core::Engine::builder(compiled)
-        .build()
-        .map_err(|error| (ERROR_ENGINE, Some(error.to_string())))
+    rustleaks_core::Engine::new(compiled).map_err(|error| (ERROR_ENGINE, Some(error.to_string())))
 }
 
 /// The fields that both sides report for one finding.
@@ -465,10 +463,10 @@ fn diff(direct: &[Compared], ffi: &[Compared]) -> String {
 /// findings compared.
 fn compare(pair: &Pair, case: &Case) -> (Vec<String>, usize) {
     let options = ScanOptions::builder()
-        .max_decode_depth(usize::try_from(case.decode_depth).unwrap())
+        .decode_depth(usize::try_from(case.decode_depth).unwrap())
         .base64_mode(Base64Mode::Compatible)
         .redaction_percent(usize::try_from(case.redaction_percent).unwrap())
-        .honor_allow_markers(case.allow_comments)
+        .allow_comments(case.allow_comments)
         .build();
     let control =
         ScanControl::unlimited().with_budget(ScanBudget::unlimited().max_finding_records(

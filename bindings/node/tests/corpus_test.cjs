@@ -64,6 +64,9 @@ function engineOptions(spec) {
   if ("max_finding_records" in spec) {
     options.budget = { findingRecords: spec.max_finding_records };
   }
+  if ("redaction" in spec) {
+    options.redaction = spec.redaction;
+  }
   return options;
 }
 
@@ -140,6 +143,26 @@ for (const testCase of cases) {
       );
       assert.deepEqual(actual.secretRange, wanted.secret_range, `${label} secret range`);
       assert.equal(actual.path, testCase.scan.path, `${label} path`);
+      // Without "required" the finding has none.
+      const required = wanted.required ?? [];
+      assert.equal(actual.required.length, required.length, `${label} required count`);
+      actual.required.forEach((helper, slot) => {
+        const want = required[slot];
+        const name = `${label} required ${slot}`;
+        assert.equal(helper.ruleId, want.rule_id, name);
+        // These messages leave the values out, since they can hold secrets.
+        assert.ok(Buffer.from(helper.secretBytes()).equals(segments(want.secret)), `${name} secret differs`);
+        assert.ok(Buffer.from(helper.matchBytes()).equals(segments(want.match)), `${name} match differs`);
+        if ("line" in want) {
+          assert.ok(Buffer.from(helper.lineBytes()).equals(segments(want.line)), `${name} line differs`);
+        }
+        assert.deepEqual(
+          [helper.startLine, helper.endLine, helper.startColumn, helper.endColumn],
+          [want.start_line, want.end_line, want.start_column, want.end_column],
+          `${name} position`,
+        );
+        assert.deepEqual(helper.secretRange, want.secret_range, `${name} secret range`);
+      });
     });
     const input = segments(testCase.scan.input);
     for (const { percent, text } of testCase.expect.redacted ?? []) {

@@ -59,11 +59,7 @@ struct Positive {
 /// The rules Rustleaks ships, in the order it loads them.
 fn all_rules() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        Engine::builder(ConfigLoader::new().load_default().unwrap())
-            .build()
-            .unwrap()
-    })
+    ENGINE.get_or_init(|| Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap())
 }
 
 fn decode(text: &str) -> Vec<u8> {
@@ -203,7 +199,7 @@ fn scan(positive: &Positive) -> Vec<Finding> {
     let outcome = all_rules().scan_fragment(
         &fragment.build(),
         &ScanOptions::builder()
-            .max_decode_depth(positive.decode_depth)
+            .decode_depth(positive.decode_depth)
             .build(),
     );
     assert!(outcome.is_complete(), "{}", positive.name);
@@ -670,9 +666,7 @@ fn every_positive_case_keeps_its_exact_finding_with_all_rules_active() {
 fn ranges(input: &[u8], decode_depth: usize) -> Vec<(String, FindingRange)> {
     let outcome = all_rules().scan_fragment(
         &Fragment::new(input),
-        &ScanOptions::builder()
-            .max_decode_depth(decode_depth)
-            .build(),
+        &ScanOptions::builder().decode_depth(decode_depth).build(),
     );
     assert!(outcome.is_complete());
     let mut found = outcome
@@ -1238,9 +1232,7 @@ fn a_name_that_holds_the_keyword_does_not_hide_the_value_after_it() {
         .into_iter()
         .filter(|id| config.rule(id).is_some())
         .map(|id| {
-            let engine = Engine::builder(config.select_rules([id]).unwrap())
-                .build()
-                .unwrap();
+            let engine = Engine::new(config.select_rules([id]).unwrap()).unwrap();
             (id, engine)
         })
         .collect::<BTreeMap<_, _>>();

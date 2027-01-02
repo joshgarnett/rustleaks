@@ -887,7 +887,16 @@ impl Task for ScanTask {
         hooks::fire(hooks::SCAN_PACK);
         #[cfg(feature = "node-test-hooks")]
         hooks::hold(hooks::SCAN_PACK);
-        let packed = pack::pack(result.findings(), &result.status(), self.max_result_bytes);
+        // The required findings of each finding, as the C ABI returns them.
+        let required: Vec<_> = (0..result.count())
+            .map(|index| result.required_findings(index).unwrap_or(&[]))
+            .collect();
+        let packed = pack::pack(
+            result.findings(),
+            &required,
+            &result.status(),
+            self.max_result_bytes,
+        );
         // The outcome is freed here, on the pool thread.
         drop(result);
         self.outcome = Some(packed);

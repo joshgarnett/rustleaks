@@ -23,7 +23,7 @@ use benchmark_data::{
     BM_PATH_ALLOWED, BM_PATH_NOT_ALLOWED, BM_REGEX_ALLOWED, BM_REGEX_NOT_ALLOWED,
     PRIVATE_KEY_SAMPLE,
 };
-use rustleaks_core::config::{CompiledConfig, ConfigError, ConfigLoader, DEFAULT_CONFIG_SHA256};
+use rustleaks_core::config::{CompiledConfig, ConfigError, ConfigLoader, GITLEAKS_RULES_SHA256};
 use rustleaks_core::model::{Finding, Fragment, Location, ScanOptions};
 use rustleaks_core::session::SessionPolicy;
 use rustleaks_core::{Engine, ScanBudget, ScanControl};
@@ -336,7 +336,7 @@ fn provenance() -> Result<Provenance, Box<dyn Error>> {
         hash = fnv_extend(hash, &buffer[..read]);
     }
     Ok(Provenance {
-        default_config_sha256: DEFAULT_CONFIG_SHA256,
+        default_config_sha256: GITLEAKS_RULES_SHA256,
         package_version: env!("CARGO_PKG_VERSION"),
         target_os: std::env::consts::OS,
         target_arch: std::env::consts::ARCH,
@@ -360,7 +360,7 @@ fn run_workload(id: &str, iterations: usize) -> Result<(u128, Metric), Box<dyn E
         "gitleaks-compile" => run_compile(
             iterations,
             gitleaks_config,
-            rustleaks_core::config::DEFAULT_CONFIG_BYTES,
+            rustleaks_core::config::GITLEAKS_RULES.as_bytes(),
         ),
         "default-no-keyword-1-kib" => run_default_keyword(iterations, KeywordCase::None, 1_024),
         "default-no-keyword-16-kib" => {
@@ -390,7 +390,7 @@ fn run_workload(id: &str, iterations: usize) -> Result<(u128, Metric), Box<dyn E
             iterations,
             &engine(SIMPLE_CONFIG)?,
             &Fragment::builder(base64_like_input()).start_line(0).build(),
-            &ScanOptions::builder().max_decode_depth(5).build(),
+            &ScanOptions::builder().decode_depth(5).build(),
         ),
         "source-directory-1" => run_source(iterations, 1),
         "source-directory-4" => run_source(iterations, 4),
@@ -409,7 +409,7 @@ fn run_workload(id: &str, iterations: usize) -> Result<(u128, Metric), Box<dyn E
 }
 
 fn engine(config: &str) -> Result<Engine, Box<dyn Error>> {
-    Ok(Engine::builder(ConfigLoader::new().load_toml(config)?).build()?)
+    Ok(Engine::new(ConfigLoader::new().load_toml(config)?)?)
 }
 
 /// Every built-in rule, as a `rustleaks` scan uses by default.
@@ -420,7 +420,7 @@ fn default_config() -> Result<CompiledConfig, ConfigError> {
 /// The rules in `gitleaks.toml` alone.
 fn gitleaks_config() -> Result<CompiledConfig, ConfigError> {
     ConfigLoader::new()
-        .with_default_config(rustleaks_core::config::DEFAULT_CONFIG)
+        .with_default_config(rustleaks_core::config::GITLEAKS_RULES)
         .load_default()
 }
 
@@ -479,7 +479,7 @@ fn declared_rule_ids(text: &str) -> Vec<&str> {
 fn default_rules() -> &'static DeclaredRules {
     static RULES: LazyLock<DeclaredRules> = LazyLock::new(|| {
         DeclaredRules::of(&[
-            rustleaks_core::config::DEFAULT_CONFIG,
+            rustleaks_core::config::GITLEAKS_RULES,
             rustleaks_core::config::EXTRA_RULES_V1,
             rustleaks_core::config::PROVIDER_RULES_V1,
             rustleaks_core::config::CONNECTION_RULES_V1,
@@ -491,7 +491,7 @@ fn default_rules() -> &'static DeclaredRules {
 /// The rules in `gitleaks.toml` alone, without the Rustleaks rule files.
 fn gitleaks_rules() -> &'static DeclaredRules {
     static RULES: LazyLock<DeclaredRules> =
-        LazyLock::new(|| DeclaredRules::of(&[rustleaks_core::config::DEFAULT_CONFIG]));
+        LazyLock::new(|| DeclaredRules::of(&[rustleaks_core::config::GITLEAKS_RULES]));
     &RULES
 }
 
@@ -500,7 +500,7 @@ fn gitleaks_rules() -> &'static DeclaredRules {
 fn default_rule_text() -> &'static [u8] {
     static TEXT: LazyLock<Vec<u8>> = LazyLock::new(|| {
         [
-            rustleaks_core::config::DEFAULT_CONFIG,
+            rustleaks_core::config::GITLEAKS_RULES,
             rustleaks_core::config::EXTRA_RULES_V1,
             rustleaks_core::config::PROVIDER_RULES_V1,
             rustleaks_core::config::CONNECTION_RULES_V1,
@@ -528,7 +528,7 @@ fn run_compile(
             output_bytes: 0,
             fingerprint: rule_fingerprint(&config),
         };
-        let detector = Engine::builder(config).build()?;
+        let detector = Engine::new(config)?;
         black_box(&detector);
         last = Some(metric);
     }
@@ -569,7 +569,7 @@ fn run_default_keyword(
     if matched != required {
         return Err(format!("keyword fixture matched {matched}, expected {required}").into());
     }
-    let detector = Engine::builder(config).build()?;
+    let detector = Engine::new(config)?;
     let fragment = Fragment::builder(input).start_line(0).build();
     if matches!(case, KeywordCase::None) {
         run_controlled_scan(iterations, &detector, &fragment, &ScanOptions::default())
@@ -615,7 +615,7 @@ fn run_default_positive(iterations: usize) -> Result<(u128, Metric), Box<dyn Err
     let config = default_config()?.select_rules(["private-key"])?;
     run_scan(
         iterations,
-        &Engine::builder(config).build()?,
+        &Engine::new(config)?,
         &Fragment::builder(PRIVATE_KEY_SAMPLE.as_bytes())
             .start_line(0)
             .build(),
@@ -650,7 +650,7 @@ fn run_decode_five(iterations: usize) -> Result<(u128, Metric), Box<dyn Error>> 
         iterations,
         &engine(SIMPLE_CONFIG)?,
         &Fragment::builder(input).start_line(0).build(),
-        &ScanOptions::builder().max_decode_depth(5).build(),
+        &ScanOptions::builder().decode_depth(5).build(),
     )
 }
 
@@ -965,7 +965,7 @@ fn run_bm_aggregate_regexes(iterations: usize) -> Result<(u128, Metric), Box<dyn
 
 fn default_allowlist_probe() -> Result<Engine, Box<dyn Error>> {
     let config = ConfigLoader::new()
-        .with_default_config(rustleaks_core::config::DEFAULT_CONFIG)
+        .with_default_config(rustleaks_core::config::GITLEAKS_RULES)
         .load_toml(
             r#"
 [extend]
@@ -977,7 +977,7 @@ description = "perf-probe"
 regex = '''(?s).+'''
 "#,
         )?;
-    Ok(Engine::builder(config.select_rules(["perf-probe"])?).build()?)
+    Ok(Engine::new(config.select_rules(["perf-probe"])?)?)
 }
 
 fn regex_allowed_by_engine(detector: &Engine, candidate: &str) -> bool {

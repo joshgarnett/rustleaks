@@ -78,7 +78,7 @@ use rustleaks_core::model::{Fragment, ScanOptions};
 use rustleaks_core::Engine;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let engine = Engine::builder(ConfigLoader::new().load_default()?).build()?;
+    let engine = Engine::new(ConfigLoader::new().load_default()?)?;
     let outcome = engine.scan_fragment(
         &Fragment::new(b"string AWSToken = \"AKIALALEMEL33243OLIB\";"), // rustleaks:allow
         &ScanOptions::default(),

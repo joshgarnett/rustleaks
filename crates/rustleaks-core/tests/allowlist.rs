@@ -247,8 +247,7 @@ fn assert_validated_method(request: &Request, response: &Response) {
         "regex" | "stopword" => Fragment::new(input),
         method => panic!("{}: unknown method {method}", request.id),
     };
-    let actual_allowed = Engine::builder(config)
-        .build()
+    let actual_allowed = Engine::new(config)
         .unwrap()
         .scan_fragment(&fragment, &ScanOptions::default())
         .findings()
@@ -313,7 +312,7 @@ fn toml_string(value: &str) -> String {
 
 fn assert_detector(request: &Request, response: &Response) {
     let config = load_detector_config(request).unwrap();
-    let engine = Engine::builder(config).build().unwrap();
+    let engine = Engine::new(config).unwrap();
     let source = request.fragment.as_ref().unwrap();
     let author = decode_base64(&source.author_base64);
     let email = decode_base64(&source.email_base64);
@@ -349,7 +348,7 @@ fn assert_detector(request: &Request, response: &Response) {
     });
     let scan_options = ScanOptions::builder()
         .max_target_bytes(maximum)
-        .honor_allow_markers(!options.ignore_allow_marker)
+        .allow_comments(!options.ignore_allow_marker)
         .build();
     let mut actual = engine
         .scan_fragment(&fragment.build(), &scan_options)

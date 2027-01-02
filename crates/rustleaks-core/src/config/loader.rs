@@ -20,7 +20,7 @@ use super::raw::{
     RuleSpec,
 };
 use super::warning::WarningList;
-use super::{ConfigExtension, ConfigWarning, ConfigWarningKind, DEFAULT_CONFIG};
+use super::{ConfigExtension, ConfigWarning, ConfigWarningKind, GITLEAKS_RULES};
 
 const MAX_EXTEND_DEPTH: usize = 2;
 
@@ -829,7 +829,7 @@ impl ConfigLoader {
     /// Creates a no-I/O loader that uses every built-in rule as the default.
     ///
     /// [`Self::load_default`] and `[extend] useDefault = true` give the
-    /// default rules in [`DEFAULT_CONFIG`] plus all rules in the built-in rule
+    /// default rules in [`GITLEAKS_RULES`] plus all rules in the built-in rule
     /// files ([`super::EXTRA_RULES_V1`], [`super::PROVIDER_RULES_V1`] and
     /// [`super::CONNECTION_RULES_V1`]), as the CLI does.
     ///
@@ -840,7 +840,7 @@ impl ConfigLoader {
     pub fn new() -> Self {
         Self {
             resolver: Arc::new(NoIoResolver),
-            default_config: Arc::from(DEFAULT_CONFIG),
+            default_config: Arc::from(GITLEAKS_RULES),
             current_version: None,
             builtin_rules: Some(Arc::new(OnceLock::new())),
         }
@@ -888,7 +888,7 @@ impl ConfigLoader {
     ///
     /// [`Self::load_default`] and `[extend] useDefault = true` then use this
     /// text unchanged, without the built-in rule files. Pass
-    /// [`DEFAULT_CONFIG`] to use the default rules without the Rustleaks
+    /// [`GITLEAKS_RULES`] to use the default rules without the Rustleaks
     /// rule files.
     #[must_use]
     pub fn with_default_config(mut self, contents: impl Into<Arc<str>>) -> Self {
@@ -1028,7 +1028,7 @@ impl ConfigLoader {
     // The embedded default rules are checked in full by a test, so their
     // patterns skip the temporary load-time NFA. Replaced text is checked.
     fn default_check(&self) -> PatternCheck {
-        if *self.default_config == *DEFAULT_CONFIG {
+        if *self.default_config == *GITLEAKS_RULES {
             PatternCheck::BuiltIn
         } else {
             PatternCheck::Full

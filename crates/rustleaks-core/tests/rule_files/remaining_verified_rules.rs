@@ -237,7 +237,7 @@ fn actual_rules_keep_controlled_resource_contracts() {
         let input = case.bytes();
         let fragment = fragment(&input, case.path);
         let engine = &engines()[case.rule];
-        let options = ScanOptions::builder().max_decode_depth(case.depth).build();
+        let options = ScanOptions::builder().decode_depth(case.depth).build();
         let complete =
             engine.scan_fragment_controlled(&fragment, &options, &ScanControl::unlimited());
         assert!(complete.is_complete());

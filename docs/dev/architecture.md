@@ -19,14 +19,15 @@ between them, and where to make common changes. For using the library, see
   and how to schedule scans.
 - `rustleaks-core` does not depend on the other Rustleaks crates, archives,
   Git, reports, the CLI, async or parallel runtimes, or native libraries. It
-  works on bytes. Two conveniences read
-  files: `Baseline::load_go_json(path)` and `config::FileSystemResolver`,
-  which reads configuration files named by `[extend] path`. Callers that
+  works on bytes. Two conveniences read files: `Baseline::load(path)` and
+  `config::FileSystemResolver`, which reads configuration files named by
+  `[extend] path`. Callers that
   read their own input, such as the CLI, pass bytes instead.
-- Regex and TOML types do not appear in the public API of `rustleaks-core`.
-  A configuration parse or decode error holds a `config::TomlError`, which
-  gives the line, column and message of the `toml` error. Baseline parse
-  errors carry the `serde_json` error as their source.
+- Regex, TOML and JSON parser types do not appear in the public API of
+  `rustleaks-core`. A configuration parse or decode error holds a
+  `config::TomlError`, which gives the line, column and message of the
+  `toml` error. A baseline parse error holds a `session::BaselineJsonError`,
+  which gives the line and column of the `serde_json` error.
 - Owned crates forbid unsafe Rust, except `rustleaks-ffi`, which holds the
   C ABI and the Node-API addon. See
   [Dependencies](dependencies.md#unsafe-code-in-rustleaks-ffi).
@@ -134,7 +135,7 @@ and the construction of links to findings (`scm.rs`) also live in
 The core owns the finding model (`model.rs`) and sessions (`session.rs`).
 Sessions apply ignore files, baselines, fingerprints and deduplication across
 fragments. The core parses ignore files and baselines from bytes, and the CLI
-reads those files. For library users, `Baseline::load_go_json(path)` reads a
+reads those files. For library users, `Baseline::load(path)` reads a
 baseline file and parses it. `rustleaks-report` writes findings through the
 `Reporter` trait. It does not change detection state.
 

@@ -17,6 +17,18 @@ func located(startLine, startColumn, endLine, endColumn int) Finding {
 	return Finding{StartLine: startLine, StartColumn: startColumn, EndLine: endLine, EndColumn: endColumn}
 }
 
+// withRequired returns f with the position and range of each of required
+// as a required finding.
+func withRequired(f Finding, required ...Finding) Finding {
+	for _, r := range required {
+		f.Required = append(f.Required, RequiredFinding{
+			StartLine: r.StartLine, EndLine: r.EndLine, StartColumn: r.StartColumn, EndColumn: r.EndColumn,
+			SecretRange: r.SecretRange,
+		})
+	}
+	return f
+}
+
 func TestRedactText(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -53,6 +65,11 @@ func TestRedactText(t *testing.T) {
 		{"a line past the input", "one\n", []Finding{located(3, 1, 3, 2)}, 100, "one\n"},
 		{"an empty line", "one\n\ntwo", []Finding{located(2, 0, 2, 0)}, 100, "one\n\ntwo"},
 		{"a path-only finding", "one\n", []Finding{{}}, 100, "one\n"},
+		{"a required range", "key ABCDEF aux GHIJ end", []Finding{withRequired(exact(4, 10), exact(15, 19))}, 100, "key REDACTED aux REDACTED end"},
+		{"a required range below 100", "key ABCDEF aux GHIJ end", []Finding{withRequired(exact(4, 10), exact(15, 19))}, 50, "key ABC... aux GH... end"},
+		{"a required range inside the finding's range", "key ABCDEF end", []Finding{withRequired(exact(4, 10), exact(6, 8))}, 50, "key AB... end"},
+		{"a required location without a range", "v=ENCODED aux=WXYZ end", []Finding{withRequired(exact(14, 18), located(1, 3, 1, 9))}, 50, "v=REDACTED aux=WX... end"},
+		{"a required path-only finding", "one\n", []Finding{withRequired(Finding{}, Finding{})}, 100, "one\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			input := []byte(tc.input)
