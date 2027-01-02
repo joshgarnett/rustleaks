@@ -7,7 +7,7 @@ use serde::Deserialize;
 use super::super::{ByteSpan, GoRegex, NormalizedHaystack};
 use super::{
     ATTEMPT_COST_FLOOR, ByteSet, LiteralAnchorShape, MAX_CANDIDATES, MAX_ENUMERATION_STEPS,
-    MAX_LITERAL_LEN, MAX_LITERALS, Reach, SpreadWindow, TailBound,
+    MAX_LITERAL_LEN, MAX_LITERALS, Reach, SpreadWindow, TailBound, pair_members,
 };
 
 fn compile(pattern: &str) -> GoRegex {
@@ -960,6 +960,8 @@ fn attempt_reach_matches_a_direct_count() {
     // equal a direct count from its start on every kind of tail bound.
     let mut rng = Xorshift(0x7eac_4001);
     let alphabet = b"ab ;=\t\n";
+    // Spread windows whose run has at most two members count by comparison.
+    let mut by_members = [0_usize; 2];
     for iteration in 0..3_000 {
         let length = rng.below(300);
         let bytes = (0..length)
@@ -970,6 +972,9 @@ fn attempt_reach_matches_a_direct_count() {
             run[usize::from(byte)] = rng.below(3) == 0;
         }
         let spread = rng.below(2) == 0;
+        if spread {
+            by_members[usize::from(pair_members(&run).is_some())] += 1;
+        }
         let outside = rng.below(40);
         let fixed_span = rng.below(20);
         let after_run = rng.below(4);
@@ -981,6 +986,7 @@ fn attempt_reach_matches_a_direct_count() {
             run_end: 0,
             spread: spread.then(|| SpreadWindow {
                 outside,
+                members: pair_members(&run),
                 empty_run: run.iter().all(|member| !member),
                 start: 0,
                 counted: 0,
@@ -1011,6 +1017,10 @@ fn attempt_reach_matches_a_direct_count() {
             start += 1 + rng.below(12);
         }
     }
+    assert!(
+        by_members.iter().all(|count| *count > 300),
+        "{by_members:?}"
+    );
 }
 
 /// A small deterministic generator for the random tests below.

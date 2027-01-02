@@ -517,7 +517,8 @@ impl NativeByteRegex {
                 limit: PATTERN_SIZE_LIMIT,
             });
         }
-        let (backend, captures, required_literals) = if GoRegex::needs_compile_stack(source) {
+        let deep = GoRegex::needs_compile_stack(source);
+        let (backend, captures, required_literals) = if deep {
             // Deeply nested expressions build at once on the large compile
             // stack; a later build could run on a smaller worker stack.
             let build: fn(&str) -> Result<_, GoRegexError> = match check {
@@ -529,7 +530,7 @@ impl NativeByteRegex {
                     |pattern| Self::build(&GoRegex::parse_hir(pattern, false, false)?)
                 }
             };
-            GoRegex::on_compile_stack(source, build)?
+            GoRegex::on_compile_stack(source, deep, build)?
         } else {
             let hir = match check {
                 PatternCheck::Full => {
@@ -679,9 +680,19 @@ impl GoRegex {
         check: PatternCheck,
         literals: Literals,
     ) -> Result<Self, GoRegexError> {
-        let translated = Self::translate(source)?;
-        let (backend, literal_anchor, required) = if Self::needs_compile_stack(&translated.pattern)
-        {
+        Self::with_translation(source, |translated| {
+            Self::compile_translation(source, translated, whole_input, check, literals)
+        })
+    }
+
+    fn compile_translation(
+        source: &str,
+        translated: &Translation,
+        whole_input: bool,
+        check: PatternCheck,
+        literals: Literals,
+    ) -> Result<Self, GoRegexError> {
+        let (backend, literal_anchor, required) = if translated.needs_compile_stack() {
             // Deeply nested expressions build at once on the large compile
             // stack; a later build could run on a smaller worker stack.
             // The compile stack takes a function, not a closure, so each
@@ -700,7 +711,7 @@ impl GoRegex {
                     |pattern| Self::build_backend(pattern, false, Literals::Skip)
                 }
             };
-            let (regex, literal_anchor) = Self::on_compile_stack(&translated.pattern, build)?;
+            let (regex, literal_anchor) = Self::on_compile_stack(&translated.pattern, true, build)?;
             (LazyBackend::built(regex), literal_anchor, None)
         } else {
             let (literal_anchor, required) = match (check, literals) {
@@ -742,7 +753,7 @@ impl GoRegex {
             source: source.into(),
             whole_input,
             backend,
-            capture_names: translated.capture_names,
+            capture_names: translated.capture_names.clone(),
             literal_anchor: literal_anchor.map(Arc::new),
             required_literals: required.map(Arc::from),
         })
@@ -756,12 +767,16 @@ impl GoRegex {
 
     /// Validates a discarded expression and returns its Go capture count.
     pub(crate) fn validate(source: &str) -> Result<usize, GoRegexError> {
-        let translated = Self::translate(source)?;
-        Self::on_compile_stack(&translated.pattern, |pattern| {
-            Self::preflight(pattern, COMPILED_SIZE_LIMIT, true, false).map(drop)
-        })?;
-        // HIR simplification can erase captures, but Go retains their metadata.
-        Ok(translated.capture_names.len() - 1)
+        Self::with_translation(source, |translated| {
+            Self::on_compile_stack(
+                &translated.pattern,
+                translated.needs_compile_stack(),
+                |pattern| Self::preflight(pattern, COMPILED_SIZE_LIMIT, true, false).map(drop),
+            )?;
+            // HIR simplification can erase captures, but Go retains their
+            // metadata.
+            Ok(translated.capture_names.len() - 1)
+        })
     }
 
     /// Whether a valid Go pattern finds a match in every input.
@@ -794,9 +809,14 @@ impl GoRegex {
             Ok(looks.subtract(start).is_empty() || looks.subtract(end).is_empty())
         }
 
-        Self::translate(source)
-            .and_then(|translated| Self::on_compile_stack(&translated.pattern, analyze))
-            .unwrap_or(false)
+        Self::with_translation(source, |translated| {
+            Self::on_compile_stack(
+                &translated.pattern,
+                translated.needs_compile_stack(),
+                analyze,
+            )
+        })
+        .unwrap_or(false)
     }
 
     fn translate(source: &str) -> Result<Translation, GoRegexError> {
@@ -811,17 +831,39 @@ impl GoRegex {
     }
 
     fn needs_compile_stack(pattern: &str) -> bool {
-        let groups = pattern.bytes().filter(|byte| *byte == b'(').count();
+        Self::deep_groups(pattern.bytes().filter(|byte| *byte == b'(').count())
+    }
+
+    fn deep_groups(groups: usize) -> bool {
         #[cfg(test)]
         compile_stack_record::note(groups);
         groups > DEEP_COMPILE_THRESHOLD
     }
 
+    /// Translates `source` and runs `run` on the translation. The group
+    /// around a class of every rune counts toward the parser's nesting
+    /// limit, so when `run` fails, it runs again on the translation without
+    /// those groups, whose result it gives. Both parse to the same
+    /// expression, so only the nesting limit can make them differ.
+    fn with_translation<T>(
+        source: &str,
+        run: impl Fn(&Translation) -> Result<T, GoRegexError>,
+    ) -> Result<T, GoRegexError> {
+        let translated = Self::translate(source)?;
+        match run(&translated) {
+            Err(_) if translated.full_class_groups > 0 => {
+                run(&Translator::without_full_class_groups(source).translate()?)
+            }
+            result => result,
+        }
+    }
+
     fn on_compile_stack<T: Send + 'static>(
         pattern: &str,
+        deep: bool,
         build: fn(&str) -> Result<T, GoRegexError>,
     ) -> Result<T, GoRegexError> {
-        if Self::needs_compile_stack(pattern) {
+        if deep {
             let pattern = pattern.to_owned();
             std::thread::Builder::new()
                 .name("rustleaks-regex-compile".into())
@@ -1488,6 +1530,92 @@ struct Flags {
 struct Translation {
     pattern: String,
     capture_names: Vec<Option<Box<str>>>,
+    /// Groups that the translator added around classes of every rune (see
+    /// `Translator::translate_class`). The source has no such group.
+    full_class_groups: usize,
+}
+
+impl Translation {
+    /// Whether the pattern compiles on the large compile stack. The groups
+    /// around classes of every rune are not counted, so the choice is the
+    /// same as for the pattern without them.
+    fn needs_compile_stack(&self) -> bool {
+        let groups = self.pattern.bytes().filter(|byte| *byte == b'(').count();
+        GoRegex::deep_groups(groups - self.full_class_groups)
+    }
+}
+
+/// What a cheap check needs to know of a class's members, without
+/// allocating.
+#[derive(Default)]
+struct ClassMembers {
+    /// Spans, in the translated class, of its first groups: translated `\d`,
+    /// `\s`, `\w`, their negations, `\p` and `\P` properties and POSIX
+    /// classes.
+    groups: [(usize, usize); 4],
+    group_count: usize,
+    /// The class has more groups than `groups` holds.
+    more_groups: bool,
+    /// A range starts at U+0000.
+    from_zero: bool,
+    /// A range ends at U+10FFFF.
+    to_max: bool,
+}
+
+impl ClassMembers {
+    fn add_group(&mut self, span: (usize, usize)) {
+        if let Some(slot) = self.groups.get_mut(self.group_count) {
+            *slot = span;
+            self.group_count += 1;
+        } else {
+            self.more_groups = true;
+        }
+    }
+
+    fn add_range(&mut self, low: u32, high: u32) {
+        self.from_zero |= low == 0;
+        self.to_max |= high == 0x10_FFFF;
+    }
+
+    /// A cheap check of `translated` before the parse in
+    /// `Translator::matches_every_rune`: the class holds a group and its
+    /// negation, such as `\s` and `\S`, or ranges from U+0000 and to
+    /// U+10FFFF. A class of every rune built some other way, such as
+    /// `[\x{1}-\x{10FFFF}\D]`, is missed, which only gives up the saving.
+    fn may_hold_every_rune(&self, translated: &str) -> bool {
+        if self.more_groups || (self.from_zero && self.to_max) {
+            return true;
+        }
+        let groups = &self.groups[..self.group_count];
+        let text = |(start, end): (usize, usize)| &translated[start..end];
+        groups.iter().any(|&negated| {
+            let negated = text(negated);
+            groups.iter().any(|&positive| {
+                let positive = text(positive);
+                if let Some(inner) = negated.strip_prefix("[^") {
+                    inner.strip_suffix(']') == Some(positive)
+                } else if let Some(inner) = negated.strip_prefix("[:^") {
+                    positive.strip_prefix("[:") == Some(inner)
+                } else if let Some(rest) = negated.strip_prefix(r"\P") {
+                    positive.strip_prefix(r"\p") == Some(rest)
+                } else {
+                    false
+                }
+            })
+        })
+    }
+}
+
+/// Whether `source` may turn case folding on: it has a flag group, such as
+/// `(?i)` or `(?mi:`, that sets `i`. An escaped `\(?i` also counts, which only
+/// costs a check.
+fn sets_case_folding(source: &str) -> bool {
+    source.match_indices("(?").any(|(index, _)| {
+        source[index + 2..]
+            .bytes()
+            .take_while(|byte| matches!(byte, b'i' | b'm' | b's' | b'U'))
+            .any(|byte| byte == b'i')
+    })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1518,9 +1646,21 @@ struct Translator<'a> {
     current_operand_repeat_product: u32,
     group_repeat_products: Vec<u32>,
     repeat_wrap_start: Option<usize>,
+    /// How many classes of every rune were written inside `(?-i:...)`, or
+    /// `None` when they are written as they are. Only a source that turns
+    /// case folding on needs the groups.
+    full_class_groups: Option<usize>,
 }
 
 impl<'a> Translator<'a> {
+    /// A translator that writes a class of every rune as it is.
+    fn without_full_class_groups(source: &'a str) -> Self {
+        Self {
+            full_class_groups: None,
+            ..Self::new(source)
+        }
+    }
+
     fn new(source: &'a str) -> Self {
         Self {
             source,
@@ -1543,6 +1683,7 @@ impl<'a> Translator<'a> {
             current_operand_repeat_product: 0,
             group_repeat_products: Vec::new(),
             repeat_wrap_start: None,
+            full_class_groups: sets_case_folding(source).then_some(0),
         }
     }
 
@@ -1642,6 +1783,7 @@ impl<'a> Translator<'a> {
         Ok(Translation {
             pattern: self.output,
             capture_names: self.capture_names,
+            full_class_groups: self.full_class_groups.unwrap_or(0),
         })
     }
 
@@ -1891,6 +2033,9 @@ impl<'a> Translator<'a> {
             self.offset += 1;
         }
 
+        let negated = translated.len() == 2;
+        // The class members written so far, for the check below.
+        let mut members = ClassMembers::default();
         let mut first = true;
         loop {
             let Some(&byte) = self.bytes.get(self.offset) else {
@@ -1903,7 +2048,9 @@ impl<'a> Translator<'a> {
             }
             first = false;
 
+            let before = translated.len();
             if self.translate_class_group(&mut translated)? {
+                members.add_group((before, translated.len()));
                 continue;
             }
 
@@ -1927,11 +2074,64 @@ impl<'a> Translator<'a> {
                 self.offset = after_high;
                 high = parsed_high;
             }
+            members.add_range(low, high);
             Self::push_class_range(&mut translated, low, high);
         }
 
-        self.output.push_str(&translated);
+        if let Some(groups) = self.full_class_groups.as_mut()
+            && !negated
+            && members.may_hold_every_rune(&translated)
+            && Self::matches_every_rune(&translated)
+        {
+            *groups += 1;
+            // Case folding adds nothing to a class of every rune, but the
+            // parser folds each of its ranges. Turning case folding off for
+            // the class gives the same expression and saves that work, a few
+            // milliseconds for `[\s\S]`.
+            self.output.push_str("(?-i:");
+            self.output.push_str(&translated);
+            self.output.push(')');
+        } else {
+            self.output.push_str(&translated);
+        }
         Ok(())
+    }
+
+    /// Whether a translated class matches every Unicode scalar value. The
+    /// caller checks first that it is not negated and that
+    /// `ClassMembers::may_hold_every_rune` holds.
+    fn matches_every_rune(translated: &str) -> bool {
+        use regex_syntax::hir::{Class, HirKind};
+
+        #[cfg(test)]
+        if tests::KEEP_FULL_CLASSES.get() {
+            return false;
+        }
+        // Without case folding, parsing a class is cheap.
+        let Ok(hir) = syntax::parse_with(
+            translated,
+            &syntax::Config::new()
+                .unicode(true)
+                .utf8(true)
+                .nest_limit(NEST_LIMIT),
+        ) else {
+            return false;
+        };
+        let HirKind::Class(Class::Unicode(class)) = hir.kind() else {
+            return false;
+        };
+        // A range of chars skips the surrogates, but ranges on both sides of
+        // them are not merged.
+        match class.ranges() {
+            [range] => range.start() == '\0' && range.end() == char::MAX,
+            [low, high] => {
+                low.start() == '\0'
+                    && low.end() == '\u{D7FF}'
+                    && high.start() == '\u{E000}'
+                    && high.end() == char::MAX
+            }
+            _ => false,
+        }
     }
 
     fn translate_class_group(&mut self, translated: &mut String) -> Result<bool, GoRegexError> {
@@ -2399,9 +2599,15 @@ mod tests {
         /// Makes the translator write every class member as a hex escape, as
         /// it did before it wrote ASCII letters and digits as themselves.
         pub(super) static HEX_CLASS_MEMBERS: Cell<bool> = const { Cell::new(false) };
+        /// Makes the translator write a class of every rune as it is, without
+        /// turning case folding off for it.
+        pub(super) static KEEP_FULL_CLASSES: Cell<bool> = const { Cell::new(false) };
     }
 
-    use super::{ByteSpan, GoRegex, GoRegexError, NormalizedHaystack, Translator, push_hex_escape};
+    use super::{
+        ByteSpan, GoRegex, GoRegexError, NormalizedHaystack, Translator, push_hex_escape,
+        sets_case_folding,
+    };
 
     fn spans(ranges: &[(usize, usize)]) -> Vec<ByteSpan> {
         ranges
@@ -3149,28 +3355,31 @@ mod tests {
         assert_eq!(regex.find_all("K\u{212A}é".as_bytes()), spans(&[(0, 6)]));
     }
 
+    /// Collects the patterns of a rule file: `regex`, `path`, `regexes` and
+    /// `paths` values.
+    fn collect_patterns(value: &toml::Value, key: Option<&str>, patterns: &mut Vec<String>) {
+        match value {
+            toml::Value::Table(table) => {
+                for (child_key, child) in table {
+                    collect_patterns(child, Some(child_key), patterns);
+                }
+            }
+            toml::Value::Array(values) => {
+                for child in values {
+                    collect_patterns(child, key, patterns);
+                }
+            }
+            toml::Value::String(pattern)
+                if matches!(key, Some("regex" | "path" | "regexes" | "paths")) =>
+            {
+                patterns.push(pattern.clone());
+            }
+            _ => {}
+        }
+    }
+
     #[test]
     fn class_members_as_themselves_parse_like_hex_escapes_in_every_builtin_pattern() {
-        fn collect(value: &toml::Value, key: Option<&str>, patterns: &mut Vec<String>) {
-            match value {
-                toml::Value::Table(table) => {
-                    for (child_key, child) in table {
-                        collect(child, Some(child_key), patterns);
-                    }
-                }
-                toml::Value::Array(values) => {
-                    for child in values {
-                        collect(child, key, patterns);
-                    }
-                }
-                toml::Value::String(pattern)
-                    if matches!(key, Some("regex" | "path" | "regexes" | "paths")) =>
-                {
-                    patterns.push(pattern.clone());
-                }
-                _ => {}
-            }
-        }
         let mut patterns = Vec::new();
         for text in [
             include_str!("../../default/gitleaks.toml"),
@@ -3178,7 +3387,7 @@ mod tests {
             include_str!("../../default/rustleaks-extra-v1.toml"),
             include_str!("../../default/rustleaks-connections-v1.toml"),
         ] {
-            collect(&toml::from_str(text).unwrap(), None, &mut patterns);
+            collect_patterns(&toml::from_str(text).unwrap(), None, &mut patterns);
         }
         let translate = |pattern: &str, hex: bool| {
             HEX_CLASS_MEMBERS.set(hex);
@@ -3205,6 +3414,221 @@ mod tests {
         }
         assert!(compared > 8_000, "{compared}");
         assert!(changed > 1_000, "{changed}");
+    }
+
+    #[test]
+    fn classes_of_every_rune_parse_the_same_without_case_folding() {
+        let translate = |pattern: &str, keep: bool| {
+            KEEP_FULL_CLASSES.set(keep);
+            let translated = Translator::new(pattern).translate();
+            KEEP_FULL_CLASSES.set(false);
+            translated
+        };
+        let items = [
+            r"\s",
+            r"\S",
+            r"\d",
+            r"\D",
+            r"\W",
+            "a-z",
+            r"\x00-\x7f",
+            r"\x{80}-\x{10FFFF}",
+            r"\x{0}-\x{D7FF}",
+            r"\x{E000}-\x{10FFFF}",
+            r"\PL",
+            "[:^alpha:]",
+            "k",
+            r"\x{212A}",
+        ];
+        let mut classes = Vec::new();
+        for first in items {
+            for second in items {
+                classes.push(format!("{first}{second}"));
+            }
+            classes.push(format!("{first}-"));
+        }
+        let mut rewritten = 0;
+        for class in &classes {
+            for pattern in [
+                format!("(?i:[{class}]{{2,}}?)k"),
+                format!("[{class}]x"),
+                // A negated class is never rewritten.
+                format!("(?i)x[^{class}]+y"),
+            ] {
+                let (plain, kept) = match (translate(&pattern, false), translate(&pattern, true)) {
+                    (Ok(plain), Ok(kept)) => (plain, kept),
+                    // Such as a range that ends in `\s`.
+                    (Err(plain), Err(kept)) => {
+                        assert_eq!(plain, kept, "{pattern}");
+                        continue;
+                    }
+                    (plain, kept) => panic!("{pattern}: {plain:?} against {kept:?}"),
+                };
+                assert_eq!(plain.capture_names, kept.capture_names, "{pattern}");
+                if plain.pattern != kept.pattern {
+                    rewritten += 1;
+                    let parse = |text: &str| GoRegex::parse_hir(text, true, false).unwrap();
+                    assert_eq!(parse(&plain.pattern), parse(&kept.pattern), "{pattern}");
+                }
+            }
+        }
+        // The pairs of a group and its negation and the ranges that cover
+        // every rune, in both orders.
+        assert!(rewritten >= 10, "{rewritten}");
+        // The shape of the private key rule: its class keeps its meaning.
+        let pattern = r"(?i)-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY-----[\s\S-]{64,}?KEY-----";
+        assert!(
+            translate(pattern, false)
+                .unwrap()
+                .pattern
+                .contains(r"(?-i:[\t\n\f\r [^\t\n\f\r ]\x{2D}]){64,}?")
+        );
+        let regex = GoRegex::compile(pattern).unwrap();
+        let body = format!(
+            "-----BEGIN RSA PRIVATE KEY-----\n{}\u{212A}\n-----end rsa private key-----",
+            "Ab".repeat(40)
+        );
+        assert_eq!(regex.find_all(body.as_bytes()), spans(&[(0, body.len())]));
+    }
+
+    #[test]
+    fn groups_around_classes_of_every_rune_change_no_acceptance() {
+        // The group counts toward the parser's nesting limit, so a pattern
+        // at the limit falls back to the translation without it. The result
+        // must be the one without the rewrite at every depth.
+        let outcome = |pattern: &str, keep: bool| {
+            KEEP_FULL_CLASSES.set(keep);
+            let compiled = GoRegex::compile(pattern).map(|regex| regex.capture_count());
+            let validated = GoRegex::validate(pattern);
+            let every = GoRegex::matches_every_input(pattern);
+            KEEP_FULL_CLASSES.set(false);
+            (
+                compiled.map_err(|error| error.to_string()),
+                validated.map_err(|error| error.to_string()),
+                every,
+            )
+        };
+        let mut accepted = 0;
+        for depth in [4_091, 4_092, 4_093] {
+            for (class, prefix) in [(r"[\s\S]", ""), (r"[\s\S]+", ""), (r"[\s\S]", "(?i)")] {
+                let pattern = format!(
+                    "{prefix}{}{class}{}",
+                    "(?:".repeat(depth),
+                    ")".repeat(depth)
+                );
+                let (rewritten, plain) = (outcome(&pattern, false), outcome(&pattern, true));
+                assert_eq!(rewritten, plain, "depth {depth} {class} {prefix}");
+                accepted += usize::from(plain.0.is_ok());
+            }
+        }
+        // The limit is crossed within these depths.
+        assert!((1..9).contains(&accepted), "{accepted}");
+        // At this depth only the text with the group exceeds the limit, so
+        // the fallback gives the accepted result above.
+        let pattern = format!("(?i){}[\\s\\S]{}", "(?:".repeat(4_091), ")".repeat(4_091));
+        let translated = GoRegex::translate(&pattern).unwrap();
+        assert_eq!(translated.full_class_groups, 1);
+        assert!(GoRegex::parse_hir(&translated.pattern, true, false).is_err());
+        assert!(GoRegex::validate(&pattern).is_ok());
+    }
+
+    #[test]
+    fn groups_around_classes_of_every_rune_do_not_count_for_the_compile_stack() {
+        // 200 `(` in the source, the most that compiles on the caller's
+        // thread with the literal analyses.
+        let pattern = format!(r"(?i)auth=[\s\S]{}", "(?:a)".repeat(199));
+        assert_eq!(pattern.bytes().filter(|byte| *byte == b'(').count(), 200);
+        let translation = GoRegex::translate(&pattern).unwrap();
+        assert_eq!(translation.full_class_groups, 1);
+        assert!(!translation.needs_compile_stack());
+        let regex = GoRegex::compile(&pattern).unwrap();
+        assert!(regex.required_literals().is_some());
+        KEEP_FULL_CLASSES.set(true);
+        let kept = GoRegex::compile(&pattern).unwrap();
+        KEEP_FULL_CLASSES.set(false);
+        assert_eq!(regex.required_literals(), kept.required_literals());
+    }
+
+    #[test]
+    fn only_likely_classes_of_every_rune_are_parsed_again() {
+        let check = |class: &str| {
+            let translated = Translator::new(&format!("(?i)[{class}]"))
+                .translate()
+                .unwrap();
+            translated.full_class_groups
+        };
+        // A group and its negation, or ranges that cover every rune.
+        for class in [
+            r"\s\S",
+            r"\d\D-",
+            r"\W\w",
+            r"\pL\PL",
+            "[:alpha:][:^alpha:]",
+            r"\x00-\x{D7FF}\x{E000}-\x{10FFFF}",
+            r"\x{80}-\x{10FFFF}\x00-\x7f",
+        ] {
+            assert_eq!(check(class), 1, "{class}");
+        }
+        // Wide classes that are not every rune.
+        for class in [r"\pL\pN_-", r"\PL", r"\S", r"\x{80}-\x{10FFFF}"] {
+            assert_eq!(check(class), 0, "{class}");
+        }
+        // Without case folding the class is written as it is.
+        assert_eq!(
+            Translator::new(r"[\s\S]")
+                .translate()
+                .unwrap()
+                .full_class_groups,
+            0
+        );
+        assert_eq!(
+            Translator::new(r"(?-i)[\s\S]")
+                .translate()
+                .unwrap()
+                .full_class_groups,
+            0
+        );
+        assert!(
+            sets_case_folding("(?mi:x)")
+                && sets_case_folding("a(?i)")
+                && !sets_case_folding("(?m-i)x")
+        );
+    }
+
+    #[test]
+    fn classes_of_every_rune_parse_the_same_in_every_builtin_pattern() {
+        let mut patterns = Vec::new();
+        for text in [
+            include_str!("../../default/gitleaks.toml"),
+            include_str!("../../default/rustleaks-providers-v1.toml"),
+            include_str!("../../default/rustleaks-extra-v1.toml"),
+            include_str!("../../default/rustleaks-connections-v1.toml"),
+        ] {
+            collect_patterns(&toml::from_str(text).unwrap(), None, &mut patterns);
+        }
+        let translate = |pattern: &str, keep: bool| {
+            KEEP_FULL_CLASSES.set(keep);
+            let translated = Translator::new(pattern).translate();
+            KEEP_FULL_CLASSES.set(false);
+            translated
+        };
+        let mut changed = 0;
+        for pattern in &patterns {
+            match (translate(pattern, false), translate(pattern, true)) {
+                (Ok(plain), Ok(kept)) => {
+                    if plain.pattern != kept.pattern {
+                        changed += 1;
+                        let parse = |text: &str| GoRegex::parse_hir(text, true, false);
+                        assert_eq!(parse(&plain.pattern), parse(&kept.pattern), "{pattern}");
+                    }
+                    assert_eq!(plain.capture_names, kept.capture_names, "{pattern}");
+                }
+                (Err(plain), Err(kept)) => assert_eq!(plain, kept, "{pattern}"),
+                (plain, kept) => panic!("{pattern}: {plain:?} against {kept:?}"),
+            }
+        }
+        // `private-key` and its allowlists.
+        assert!(changed >= 1, "{changed}");
     }
 
     #[test]

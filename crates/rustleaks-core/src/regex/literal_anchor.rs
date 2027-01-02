@@ -1336,6 +1336,9 @@ struct Reach<'a> {
 
 struct SpreadWindow {
     outside: usize,
+    /// The members of `run` when it has at most two, which are counted
+    /// without a table lookup per byte.
+    members: Option<[u8; 2]>,
     /// `run` has no member, so every byte counts and the window is always
     /// `outside + 1` bytes long.
     empty_run: bool,
@@ -1412,6 +1415,7 @@ impl<'a> Reach<'a> {
         let spread = match tail {
             TailBound::Spread { outside, run } => Some(SpreadWindow {
                 outside: *outside,
+                members: pair_members(run),
                 empty_run: run.iter().all(|member| !member),
                 start: 0,
                 counted: 0,
@@ -1461,7 +1465,7 @@ impl<'a> Reach<'a> {
                 self.run_end = start;
                 window.counted = 0;
             } else {
-                window.counted -= count_outside(&self.bytes[window.start..start], run);
+                window.counted -= window.count_outside(&self.bytes[window.start..start], run);
             }
             window.start = start;
             while window.counted <= window.outside && self.run_end < len {
@@ -1472,7 +1476,7 @@ impl<'a> Reach<'a> {
                     .min(len - self.run_end)
                     .max(1);
                 window.counted +=
-                    count_outside(&self.bytes[self.run_end..self.run_end + take], run);
+                    window.count_outside(&self.bytes[self.run_end..self.run_end + take], run);
                 self.run_end += take;
             }
             return self.run_end - start;
@@ -1483,6 +1487,32 @@ impl<'a> Reach<'a> {
             .saturating_sub(start)
             .saturating_add(self.after_run)
     }
+}
+
+impl SpreadWindow {
+    /// Counts the bytes of `bytes` that are not members of `run`, the run of
+    /// this window.
+    fn count_outside(&self, bytes: &[u8], run: &ByteSet) -> usize {
+        match self.members {
+            // Comparisons with two bytes run many bytes at a time.
+            Some([first, second]) => {
+                bytes.len()
+                    - bytes
+                        .iter()
+                        .filter(|&&byte| byte == first || byte == second)
+                        .count()
+            }
+            None => count_outside(bytes, run),
+        }
+    }
+}
+
+/// The members of `run`, the only one twice, when it has one or two.
+fn pair_members(run: &ByteSet) -> Option<[u8; 2]> {
+    let mut members = (0..=u8::MAX).filter(|&byte| run[usize::from(byte)]);
+    let first = members.next()?;
+    let second = members.next().unwrap_or(first);
+    members.next().is_none().then_some([first, second])
 }
 
 /// Counts the bytes of `bytes` that are not members of `run`.
