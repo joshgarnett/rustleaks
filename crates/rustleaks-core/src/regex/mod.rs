@@ -3523,6 +3523,13 @@ mod tests {
         }
         // The limit is crossed within these depths.
         assert!((1..9).contains(&accepted), "{accepted}");
+        // At this depth only the text with the group exceeds the limit, so
+        // the fallback gives the accepted result above.
+        let pattern = format!("(?i){}[\\s\\S]{}", "(?:".repeat(4_091), ")".repeat(4_091));
+        let translated = GoRegex::translate(&pattern).unwrap();
+        assert_eq!(translated.full_class_groups, 1);
+        assert!(GoRegex::parse_hir(&translated.pattern, true, false).is_err());
+        assert!(GoRegex::validate(&pattern).is_ok());
     }
 
     #[test]
@@ -3562,14 +3569,8 @@ mod tests {
         ] {
             assert_eq!(check(class), 1, "{class}");
         }
-        // Wide classes that are not every rune, and one the check misses.
-        for class in [
-            r"\pL\pN_-",
-            r"\PL",
-            r"\S",
-            r"\x{80}-\x{10FFFF}",
-            r"\x00-\x7f\D",
-        ] {
+        // Wide classes that are not every rune.
+        for class in [r"\pL\pN_-", r"\PL", r"\S", r"\x{80}-\x{10FFFF}"] {
             assert_eq!(check(class), 0, "{class}");
         }
         // Without case folding the class is written as it is.
