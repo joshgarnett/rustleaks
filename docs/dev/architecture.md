@@ -146,9 +146,9 @@ each input into a `Fragment` and scans it with
 `Engine::scan_fragment_with_scratch`. A `SessionPolicy` gives each finding
 its fingerprint and drops the findings that the engine's ignore files and
 baseline cover. The library returns the outcome as views of pointers and
-lengths, which the wrappers copy before they free the result. It builds each engine on a new thread with an 8 MiB stack. By
-default it also runs scans on threads that the engine owns, with the same
-stack. A caller such as a Go program on musl can call it on a thread with a
+lengths, which the wrappers copy before they free the result. It builds
+each engine on a new thread with an 8 MiB stack. By default it also runs
+scans on threads that the engine owns, with the same stack. A caller such as a Go program on musl can call it on a thread with a
 128 KiB stack, which is too small for some patterns. `crates/rustleaks-ffi/include/rustleaks.h` declares the
 ABI, and a unit test checks it against the exports. The ABI is private: a
 wrapper ships with a library of the same version and checks the exact ABI

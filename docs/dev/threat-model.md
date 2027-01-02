@@ -278,6 +278,10 @@ See [Rule authoring](rule-authoring.md).
 - Starting a thread can fail in a restricted process. Engine creation then
   fails with `RUSTLEAKS_ERROR_ENGINE`.
 - Inputs and findings are copied into wrapper memory and are not erased.
+- Each finding's fingerprint holds its own copy of the path, and the
+  finding payload budget does not count it. A path of 32,768 bytes and
+  100,000 finding records give about 3.3 GB of fingerprints in the library
+  and again in the wrapper; the finding record budget bounds it.
 
 ### Node addon and package
 
@@ -327,6 +331,8 @@ Known limits:
 - Inputs, results and findings live in JavaScript memory and are not
   erased. A finding's secret, match and line stay readable through its
   getters.
+- Fingerprints hold the path and are part of the result buffer, so long
+  paths reach `maxResultBytes` with fewer findings.
 
 ### Dependencies
 

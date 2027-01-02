@@ -19,9 +19,10 @@
 //!
 //! A line that the finding or required finding just before it in that
 //! order has at the same address and length is stored once, and both
-//! records point to it. No path is stored. Every number is an integer below
-//! 2^53, except the entropy, and -1 marks a range that has no exact
-//! offsets. The slot numbers are the `H_*`, `R_*` and `Q_*` constants, and
+//! records point to it. The path is not stored on its own, but each
+//! fingerprint in the string table holds it, once for each distinct
+//! fingerprint. Every number is an integer below 2^53, except the entropy,
+//! and -1 marks a range that has no exact offsets. The slot numbers are the `H_*`, `R_*` and `Q_*` constants, and
 //! `bindings/node/src/result.ts` reads them.
 
 use std::collections::BTreeMap;

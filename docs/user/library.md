@@ -520,7 +520,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   fingerprints without a session.
 - `SessionPolicy::with_redaction_percent` gives a policy with the same
   ignore set and baseline and another redaction percent, and shares them.
-  Use it when scans of one session use different redaction percents.
+  Use it when scans whose findings you collect separately use different
+  redaction percents. `ScanSession::merge` refuses a batch of the other
+  policy with `PolicyMismatch`.
 
 The Go, Python and Node.js packages apply ignore files and a baseline in
 the same way, with the same rules: `WithIgnoreFile` and `WithBaseline` in

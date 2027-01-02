@@ -197,6 +197,13 @@ secret are not compared, as with `--redact`. A report that does not parse
 makes `New` return a `*ConfigError` of kind `ConfigLoad`, whose message
 gives the line and column and quotes nothing of the report.
 
+The package differs from the command in three ways. A report that does
+not parse makes `New` fail, while the command logs an error and scans
+without the baseline. The package has no size limit for a baseline, since
+you hold its bytes already; the command reads at most 256 MiB. And the
+package never scans commits, so an ignore file entry with a commit,
+`commit:file:rule:line`, never matches.
+
 ```go
 report, err := os.ReadFile("rustleaks-baseline.json")
 if errors.Is(err, os.ErrNotExist) {

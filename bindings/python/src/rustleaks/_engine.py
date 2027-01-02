@@ -337,7 +337,9 @@ class Engine:
         ``rustleaks`` command reads them. Every scan leaves out a finding
         whose ``fingerprint`` a line names. The files add up. As in the
         command, a line with other than 3 or 4 fields is kept as it is,
-        and a line of 64 KiB or more ends its file. The package reads no
+        and a line of 64 KiB or more ends its file. The package never
+        scans commits, so an entry with a commit,
+        ``commit:file:rule:line``, never matches. The package reads no
         files, so pass their contents. The default is none.
     ``baseline``
         A JSON report of the ``rustleaks`` command, or of Gitleaks, as

@@ -215,7 +215,8 @@ func WithRules(ids ...string) Option {
 // on each line, as [Finding.Fingerprint] gives it, with # comments. Several
 // WithIgnoreFile options add up. As in the command, a line with other than
 // 3 or 4 fields is kept as it is, and a line of 64 KiB or more ends the
-// file. The package reads no files, so read the file and pass its
+// file. The package never scans commits, so an entry with a commit,
+// commit:file:rule:line, never matches. The package reads no files, so read the file and pass its
 // contents. The bytes are copied.
 func WithIgnoreFile(contents []byte) Option {
 	file := append([]byte(nil), contents...)

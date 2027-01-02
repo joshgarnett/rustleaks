@@ -257,6 +257,13 @@ files, so pass their contents, as strings or bytes:
   `"config"`; its message gives the line and column and quotes nothing of
   the report.
 
+The package differs from the command in three ways. A report that does
+not parse makes `createEngine` reject, while the command logs an error
+and scans without the baseline. The package has no size limit for a
+baseline, since you hold its bytes already; the command reads at most
+256 MiB. And the package never scans commits, so an ignore file entry with
+a commit, `commit:file:rule:line`, never matches.
+
 See [Ignore files](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/configuration.md#ignore-files)
 for the format. The `fingerprint` of each finding is the value to write in
 an ignore file.

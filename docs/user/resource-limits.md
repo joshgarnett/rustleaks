@@ -427,6 +427,14 @@ for [Go](../../bindings/go/README.md#options-and-defaults),
 [Python](../../bindings/python/README.md#options-and-defaults) and
 [Node.js](../../bindings/node/README.md#options-and-defaults).
 
+In the packages, each finding also holds its fingerprint, which has its
+own copy of the path. The finding payload budget does not count it. With
+the path limit of 32,768 bytes and the default of 100,000 finding records,
+the fingerprints of one scan can take about 3.3 GB, in the library and
+again in the package. With long paths, lower the finding record budget. In
+Node.js the fingerprints are part of the result buffer, so a scan with long
+paths reaches `maxResultBytes` with fewer findings.
+
 ### Scan budgets
 
 A scan budget limits one kind of work in one scan. The Rust library and the
