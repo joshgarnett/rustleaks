@@ -76,6 +76,20 @@
   When a rule's literal-anchored search ran past its attempt budget, it
   also counted the matches it had found before the full search found them
   again. A scan with a collected-span limit is unchanged.
+- Rules in the built-in rule files can use the `base64-go-regex-v1`
+  predicate, which decodes a base64 secret and checks the decoded text. A
+  configuration file cannot use it.
+- A reviewed `[[overlaps]]` pair of the built-in rule files now also
+  applies in decoded text. When both rules report the same secret there,
+  with the same tags, on the same start line and at overlapping locations,
+  only the finding of the rule that the pair keeps is reported. Before,
+  both were reported, because a finding in decoded text has no exact secret
+  range. Most such findings are of `rustleaks.grafana-api-key-base64` next
+  to `grafana-api-key`; others are of `rustleaks.curl-auth-user-command`
+  next to `curl-auth-user` and of
+  `rustleaks.alibaba-access-key-id-boundary` next to
+  `alibaba-access-key-id`. The dropped finding's fingerprint no longer
+  appears; the kept finding holds the same secret, so no secret is lost.
 
 ### Library and bindings
 
@@ -300,6 +314,25 @@
   entries for the old findings no longer match them. A JAAS entry over
   several lines is reported on the line of its `LoginModule` class, not on
   the line of the password.
+- New rules report passwords on command lines:
+  `rustleaks.mysql-password-command` for `mysql`, `mysqldump`,
+  `mysqladmin` and the MariaDB clients with `-p<password>` or
+  `--password=`, `rustleaks.database-password-variable` for `PGPASSWORD=`
+  and `MYSQL_PWD=`, `rustleaks.redis-cli-password-command` for
+  `redis-cli -a` and `--pass`, and `rustleaks.sshpass-password-command` for
+  `sshpass -p`. Passwords with symbols or low entropy that
+  `generic-api-key` missed are now reported; where `generic-api-key`
+  reported the same password, its finding is replaced. Baseline and ignore
+  entries for the old findings no longer match them. Shell variables,
+  placeholders, example words and Docker port mappings such as
+  `docker run --name mysql -p3306:3306` are not reported. (#294)
+- New rule `rustleaks.basic-auth-credentials` reports `Basic` followed by
+  base64 text that decodes to `user:password`, outside curl too, such as in
+  code, YAML, Dockerfiles and logs. It also reports a token sent as the
+  user with no password, or with no user as the password, such as an Azure
+  DevOps personal access token. Placeholders, masks and common example
+  pairs such as `root:root` are not reported. Inside a curl header
+  `curl-auth-header` keeps reporting it.
 
 ## [0.4.0] - 2026-12-09
 

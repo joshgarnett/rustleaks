@@ -12,14 +12,18 @@ pub(crate) mod vercel;
 
 pub(crate) const MAX_ENCODED_BYTES: usize = 308;
 pub(crate) const MAX_DECODED_BYTES: usize = 231;
+pub(crate) const MAX_TEXT_ENCODED_BYTES: usize = 344;
+pub(crate) const MAX_TEXT_DECODED_BYTES: usize = 256;
 const SEGMENT_BASE64: GeneralPurpose = GeneralPurpose::new(
     &STANDARD,
     GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true),
 );
+const TEXT_BASE64: GeneralPurpose = GeneralPurpose::new(&STANDARD, GeneralPurposeConfig::new());
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NativePredicate {
     Base64UrlSegment(Base64UrlSegment),
+    Base64Text(Base64Text),
     VercelCl100kRatio,
 }
 
@@ -27,6 +31,7 @@ impl NativePredicate {
     pub(crate) fn algorithm(&self) -> &'static str {
         match self {
             Self::Base64UrlSegment(_) => "base64url-segment-go-regex-v1",
+            Self::Base64Text(_) => "base64-go-regex-v1",
             Self::VercelCl100kRatio => "vercel-cl100k-ratio-v1",
         }
     }
@@ -35,6 +40,9 @@ impl NativePredicate {
         self.algorithm().len()
             + match self {
                 Self::Base64UrlSegment(predicate) => predicate.pattern.len() + 6 * 8 + 1,
+                Self::Base64Text(predicate) => {
+                    predicate.pattern.len() + predicate.reject_pattern.len() + 3 * 8
+                }
                 Self::VercelCl100kRatio => 0,
             }
     }
@@ -96,6 +104,76 @@ impl Base64UrlSegment {
     }
 }
 
+/// Standard base64 text whose decoded bytes must match one whole Go
+/// pattern and must not match another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Base64Text {
+    encoded_min: usize,
+    encoded_max: usize,
+    decoded_max: usize,
+    pattern: String,
+    reject_pattern: String,
+    pub(crate) matcher: GoRegex,
+    pub(crate) reject: GoRegex,
+}
+
+impl Base64Text {
+    /// Decodes the whole secret as canonical standard base64, with or
+    /// without its padding. Malformed candidates, nonzero unused bits,
+    /// invalid UTF-8 and bound violations reject locally.
+    pub(crate) fn decode<'a>(
+        &self,
+        secret: &[u8],
+        output: &'a mut [u8; MAX_TEXT_DECODED_BYTES],
+    ) -> Option<&'a [u8]> {
+        if !(self.encoded_min..=self.encoded_max).contains(&secret.len()) {
+            return None;
+        }
+        let body_len = secret.len()
+            - secret
+                .iter()
+                .rev()
+                .take_while(|byte| **byte == b'=')
+                .count();
+        let padding = secret.len() - body_len;
+        if padding > 2 || (padding > 0 && !secret.len().is_multiple_of(4)) || body_len % 4 == 1 {
+            return None;
+        }
+        let mut padded = [b'='; MAX_TEXT_ENCODED_BYTES];
+        for (&byte, slot) in secret[..body_len].iter().zip(&mut padded) {
+            if !(byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/') {
+                return None;
+            }
+            *slot = byte;
+        }
+        let padded_len = body_len.div_ceil(4) * 4;
+        let length = TEXT_BASE64
+            .decode_slice(&padded[..padded_len], output)
+            .ok()?;
+        let decoded = output
+            .get(..length)
+            .filter(|bytes| bytes.len() <= self.decoded_max)?;
+        std::str::from_utf8(decoded).ok()?;
+        Some(decoded)
+    }
+}
+
+fn compile_predicate_regex(
+    pattern: Option<&toml::Value>,
+) -> Result<(String, GoRegex), RuleFileError> {
+    let pattern = pattern
+        .and_then(|value| value.as_str())
+        .filter(|pattern| !pattern.is_empty())
+        .ok_or(RuleFileError::invalid_predicate())?;
+    // Require a whole decoded payload match, including when callers use
+    // alternation or multiline flags. Existing GoRegex limits still apply.
+    let matcher =
+        GoRegex::compile_whole(pattern).map_err(|error| RuleFileError::InvalidNativePredicate {
+            source: Some(Box::new(error)),
+        })?;
+    Ok((pattern.to_owned(), matcher))
+}
+
 pub(super) fn parse(value: &toml::Value) -> Result<NativePredicate, RuleFileError> {
     if !value.is_table() {
         return Err(RuleFileError::invalid_predicate());
@@ -111,20 +189,47 @@ pub(super) fn parse(value: &toml::Value) -> Result<NativePredicate, RuleFileErro
             "encodedmax",
             "decodedmax",
             "regex",
+            "reject",
         ],
     )?;
+    let integer = |name: &str| -> Result<usize, RuleFileError> {
+        fields
+            .get(name)
+            .and_then(|value| value.as_integer())
+            .and_then(|value| usize::try_from(value).ok())
+            .ok_or(RuleFileError::invalid_predicate())
+    };
     match fields.get("algorithm").and_then(|value| value.as_str()) {
         Some("vercel-cl100k-ratio-v1") if fields.len() == 1 => {
             Ok(NativePredicate::VercelCl100kRatio)
         }
-        Some("base64url-segment-go-regex-v1") if fields.len() == 8 => {
-            let integer = |name: &str| -> Result<usize, RuleFileError> {
-                fields
-                    .get(name)
-                    .and_then(|value| value.as_integer())
-                    .and_then(|value| usize::try_from(value).ok())
-                    .ok_or(RuleFileError::invalid_predicate())
-            };
+        Some("base64-go-regex-v1") if fields.len() == 6 => {
+            let encoded_min = integer("encodedmin")?;
+            let encoded_max = integer("encodedmax")?;
+            let decoded_max = integer("decodedmax")?;
+            if encoded_min == 0
+                || encoded_min > encoded_max
+                || encoded_max > MAX_TEXT_ENCODED_BYTES
+                || decoded_max == 0
+                || decoded_max > MAX_TEXT_DECODED_BYTES
+            {
+                return Err(RuleFileError::invalid_predicate());
+            }
+            let (pattern, matcher) = compile_predicate_regex(fields.get("regex").copied())?;
+            let (reject_pattern, reject) = compile_predicate_regex(fields.get("reject").copied())?;
+            Ok(NativePredicate::Base64Text(Base64Text {
+                encoded_min,
+                encoded_max,
+                decoded_max,
+                pattern,
+                reject_pattern,
+                matcher,
+                reject,
+            }))
+        }
+        Some("base64url-segment-go-regex-v1")
+            if fields.len() == 8 && !fields.contains_key("reject") =>
+        {
             let encoded_min = integer("encodedmin")?;
             let encoded_max = integer("encodedmax")?;
             let decoded_max = integer("decodedmax")?;
@@ -139,23 +244,12 @@ pub(super) fn parse(value: &toml::Value) -> Result<NativePredicate, RuleFileErro
             {
                 return Err(RuleFileError::invalid_predicate());
             }
-            let pattern = fields
-                .get("regex")
-                .and_then(|value| value.as_str())
-                .filter(|pattern| !pattern.is_empty())
-                .ok_or(RuleFileError::invalid_predicate())?;
-            // Require a whole decoded payload match, including when callers use
-            // alternation or multiline flags. Existing GoRegex limits still apply.
-            let matcher = GoRegex::compile_whole(pattern).map_err(|error| {
-                RuleFileError::InvalidNativePredicate {
-                    source: Some(Box::new(error)),
-                }
-            })?;
+            let (pattern, matcher) = compile_predicate_regex(fields.get("regex").copied())?;
             Ok(NativePredicate::Base64UrlSegment(Base64UrlSegment {
                 encoded_min,
                 encoded_max,
                 decoded_max,
-                pattern: pattern.to_owned(),
+                pattern,
                 matcher,
             }))
         }

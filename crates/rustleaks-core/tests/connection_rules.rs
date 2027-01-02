@@ -2369,8 +2369,9 @@ fn password_first_reports_a_password_that_no_host_first_rule_reports() {
         outcomes(all_rules(), &input, &ScanOptions::default()),
         vec![exact(PASSWORD_FIRST, &password, before.len())]
     );
-    // In decoded text the overlap does not apply, so a password between two
-    // host properties gets both findings.
+    // In decoded text the overlap applies to findings of the same password
+    // at overlapping locations, so a password between two host properties
+    // keeps only the host-first finding there too.
     let encoded = String::from_utf8(
         format!("Server=a;Pwd={password};Host=b;")
             .bytes()
@@ -2387,13 +2388,7 @@ fn password_first_reports_a_password_that_no_host_first_rule_reports() {
     .map(|(rule, _, range)| (rule, range))
     .collect::<Vec<_>>();
     rules.sort();
-    assert_eq!(
-        rules,
-        [
-            (PASSWORD_FIRST.to_owned(), None),
-            (format!("{PREFIX}unquoted"), None),
-        ]
-    );
+    assert_eq!(rules, [(format!("{PREFIX}unquoted"), None)]);
 }
 
 #[test]

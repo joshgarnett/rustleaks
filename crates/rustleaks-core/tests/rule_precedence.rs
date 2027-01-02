@@ -359,6 +359,7 @@ const INTENDED_REPLACEMENTS: &[(&str, &str)] = &[
     ),
     // The same curl credential; the default rule keeps its ID.
     ("rustleaks.curl-auth-user-command", "curl-auth-user"),
+    ("rustleaks.basic-auth-credentials", "curl-auth-header"),
     // A password between two host properties belongs to the host-first rule.
     (
         "rustleaks.connection-string.password.password-first",
