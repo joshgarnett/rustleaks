@@ -4099,9 +4099,11 @@ const MAX_ANCHOR_PATTERNS: usize = 256;
 /// Such a search has no other source of occurrences: its literals are often
 /// neither keywords nor required literals, such as `data ` of
 /// `data[\t ]+source`. In a branch of an alternation, a known pattern that
-/// starts a literal also finds it, as `atatt3` finds `atatt3x`. Rules are
-/// taken in order, each with all of its literals, until
-/// [`MAX_ANCHOR_PATTERNS`] would be passed.
+/// starts a literal also finds it, as `atatt3` finds `atatt3x`. An
+/// alternation adds literals only when each of its other branches has a
+/// candidate whose literals are all patterns already, so that the rule can
+/// be planned. Rules are taken in order, each with all of its literals,
+/// until [`MAX_ANCHOR_PATTERNS`] would be passed.
 fn bounded_anchor_patterns(
     config: &CompiledConfig,
     keywords: &[String],
@@ -4126,6 +4128,21 @@ fn bounded_anchor_patterns(
             continue;
         };
         let alternation = shape.branches().len() > 1;
+        // A rule whose other branches cannot be planned is not anchored, so
+        // its bounded literals would only cost the keyword pass. Those
+        // branches take only patterns that exist already.
+        let planned = |branch: &&AnchorBranch| {
+            branch.has_bounded_leading()
+                || branch.candidates().iter().any(|candidate| {
+                    candidate
+                        .literals()
+                        .iter()
+                        .all(|literal| known.contains(literal.as_ref()) || added.contains(literal))
+                })
+        };
+        if !shape.branches().iter().all(|branch| planned(&branch)) {
+            continue;
+        }
         let missing = shape
             .branches()
             .iter()

@@ -680,13 +680,23 @@ impl GoRegex {
         {
             // Deeply nested expressions build at once on the large compile
             // stack; a later build could run on a smaller worker stack.
-            let build: fn(&str) -> Result<_, GoRegexError> = if whole_input {
-                |pattern| Self::build_backend(pattern, true)
-            } else {
-                |pattern| Self::build_backend(pattern, false)
+            // The compile stack takes a function, not a closure, so each
+            // combination of settings has its own.
+            let build: fn(&str) -> Result<_, GoRegexError> = match (whole_input, literals) {
+                (true, Literals::Analyze) => {
+                    |pattern| Self::build_backend(pattern, true, Literals::Analyze)
+                }
+                (true, Literals::Skip) => {
+                    |pattern| Self::build_backend(pattern, true, Literals::Skip)
+                }
+                (false, Literals::Analyze) => {
+                    |pattern| Self::build_backend(pattern, false, Literals::Analyze)
+                }
+                (false, Literals::Skip) => {
+                    |pattern| Self::build_backend(pattern, false, Literals::Skip)
+                }
             };
             let (regex, literal_anchor) = Self::on_compile_stack(&translated.pattern, build)?;
-            let literal_anchor = literal_anchor.filter(|_| literals == Literals::Analyze);
             (LazyBackend::built(regex), literal_anchor, None)
         } else {
             let hir = match check {
@@ -813,11 +823,16 @@ impl GoRegex {
     fn build_backend(
         pattern: &str,
         whole_input: bool,
+        literals: Literals,
     ) -> Result<(Regex, Option<LiteralAnchorShape>), GoRegexError> {
         let hir = Self::preflight(pattern, COMPILED_SIZE_LIMIT, true, whole_input)?;
         let backend = Self::build_meta_backend(&hir, COMPILED_SIZE_LIMIT, true)?;
         // Analysis runs only after every acceptance decision has been made.
-        Ok((backend, LiteralAnchorShape::analyze(&hir)))
+        let literal_anchor = match literals {
+            Literals::Analyze => LiteralAnchorShape::analyze(&hir),
+            Literals::Skip => None,
+        };
+        Ok((backend, literal_anchor))
     }
 
     // Validation without a meta matcher depends on the backend's error paths:
@@ -2845,6 +2860,15 @@ mod tests {
             assert_eq!(plain.find_all(haystack), analyzed.find_all(haystack));
             assert_eq!(plain.find_all(haystack).len(), 2);
         }
+        // Also on the larger compile stack, which builds the matcher at load.
+        let deep = format!(r"(?i)[\w.-]{{0,8}}?(?:auth)={}", "(?:a)".repeat(201));
+        assert!(GoRegex::needs_compile_stack(&deep));
+        let analyzed = GoRegex::compile_checked(&deep, PatternCheck::BuiltIn).unwrap();
+        assert!(analyzed.literal_anchor().is_some());
+        let plain = GoRegex::compile_without_literals(&deep, PatternCheck::BuiltIn).unwrap();
+        assert!(plain.literal_anchor().is_none());
+        let input = format!("my_auth={}", "a".repeat(201));
+        assert_eq!(plain.find_all(input.as_bytes()).len(), 1);
         // Acceptance decisions do not depend on the analysis.
         let over = r"\pL{1000}".repeat(10);
         assert!(matches!(

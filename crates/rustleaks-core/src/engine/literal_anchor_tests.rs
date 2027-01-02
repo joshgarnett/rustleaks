@@ -1564,3 +1564,43 @@ fn atlassian_api_token_anchors_both_of_its_branches() {
         "only {findings} atlassian findings compared"
     );
 }
+
+#[test]
+fn an_alternation_that_cannot_be_planned_adds_no_anchor_literals() {
+    let build = |keywords: &str| {
+        let config = format!(
+            r#"
+[[rules]]
+id = "probe"
+regex = '''(?i)[a-z]{{0,5}}?kkk=(\d)|\b(zqs[a-d]{{2}})'''
+keywords = [{keywords}]
+"#
+        );
+        Engine::builder(ConfigLoader::new().load_toml(&config).unwrap())
+            .build()
+            .unwrap()
+    };
+    let finds_token_literal = |engine: &Engine| {
+        engine
+            .prefilter
+            .as_ref()
+            .unwrap()
+            .find_overlapping_iter(b"zqsab")
+            .next()
+            .is_some()
+    };
+    // `kkk` is no pattern of the automaton, so the template branch cannot be
+    // planned, and the 16 literals `zqsaa` to `zqsdd` of the other branch
+    // would serve no search.
+    let unplanned = build(r#""xyz""#);
+    assert!(unplanned.rule_literal_anchors[0].is_none());
+    assert!(!finds_token_literal(&unplanned));
+    assert!(unplanned.recorded_patterns.is_empty());
+    // With `kkk` as a keyword both branches are planned, and the automaton
+    // finds the token branch's literals.
+    let planned = build(r#""xyz", "kkk""#);
+    let plan = planned.rule_literal_anchors[0].as_ref().unwrap();
+    assert_eq!(plan.branches.len(), 2);
+    assert_eq!(plan.branches[1].pattern_indexes.len(), 16);
+    assert!(finds_token_literal(&planned));
+}

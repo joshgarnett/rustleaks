@@ -30,8 +30,11 @@
 //! An *occurrence* is a start offset `k` where the ASCII-lowercased haystack
 //! has a member of `L`. Every member of `L` is required to be a pattern of the
 //! keyword automaton, and ASCII lowercasing preserves offsets, so the keyword
-//! pass reports every occurrence. A match with literal position `k` makes `k` an occurrence
-//! because each matched literal byte lowercases to the enumerated byte.
+//! pass reports every occurrence. A match with literal position `k` makes `k`
+//! an occurrence because each matched literal byte lowercases to the
+//! enumerated byte. In a bounded branch of an alternation a pattern that
+//! starts a member of `L` may stand for it; see
+//! [Alternations](#alternations).
 //!
 //! Fix a search position `p`. For an occurrence `k >= p` define `w(k)` as the
 //! least `s` in `p..=k` with `H[s..k]` in `C*` and `k - s <= N`; this is what
