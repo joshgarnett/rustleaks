@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// `allowlist`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct RawConfig {
     /// Human-readable configuration title.
     pub title: String,
@@ -29,6 +30,7 @@ pub struct RawConfig {
 /// Raw extension directives.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct ConfigExtension {
     /// Resolver-specific path to a base configuration.
     pub path: String,
@@ -45,6 +47,7 @@ pub struct ConfigExtension {
 /// A constructible rule specification. Pattern values remain source strings.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct RuleSpec {
     /// Stable rule identifier.
     pub id: String,
@@ -78,6 +81,7 @@ pub struct RuleSpec {
 /// A dependency from a composite rule to another rule.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct RequiredRuleSpec {
     /// ID of the required rule.
     pub id: String,
@@ -92,6 +96,7 @@ pub struct RequiredRuleSpec {
 /// A raw allowlist shared by rule-local and global allowlist entries.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct AllowlistSpec {
     /// Human-readable allowlist description.
     pub description: String,
@@ -114,6 +119,7 @@ pub struct AllowlistSpec {
 /// Global raw allowlist, optionally attached to selected rule IDs.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct RawGlobalAllowlist {
     /// Rule IDs that receive this allowlist; empty means globally applied.
     #[serde(alias = "targetrules")]
@@ -182,6 +188,7 @@ impl<'de> Deserialize<'de> for Condition {
 
 /// Which portion of a finding an allowlist content pattern targets.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RegexTarget {
     /// The extracted secret. This is represented by an empty string in Go.
     #[default]

@@ -138,6 +138,14 @@ load](configuration.md#values-that-fail-to-load) lists them. These checks
 apply to the configurations you give the loader and to the `RawConfig`
 values you compile, not to the built-in rules.
 
+To build a configuration in code, start from `RawConfig::default()` and
+set its fields, then pass it to `ConfigLoader::compile`. `RawConfig`,
+`RuleSpec`, `AllowlistSpec` and the other raw configuration types are
+`#[non_exhaustive]`, so a new configuration key is not a breaking change:
+create them with `default()`, not with a struct expression. The same holds
+for matching on `RegexTarget`, `SuppressionReason` and `AddOutcome`, which
+can get new variants.
+
 `minVersion` in a configuration names a Gitleaks version. The loader ignores
 it unless you set a current version. To check it as the CLI does, call
 `ConfigLoader::new().with_current_version("8.30.0")?`: 8.30.0 is the Gitleaks

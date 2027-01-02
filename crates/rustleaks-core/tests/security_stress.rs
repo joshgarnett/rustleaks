@@ -5,6 +5,22 @@
 #[path = "support/fuzz_profile.rs"]
 mod fuzz_profile;
 
+/// Builds a configuration struct, which is `#[non_exhaustive]`, from its
+/// default and the named fields.
+macro_rules! with_fields {
+    ($type:ident { $($field:ident $(: $value:expr)?),* $(,)? }) => {{
+        let mut built = $type::default();
+        $(with_fields!(@set built $field $(, $value)?);)*
+        built
+    }};
+    (@set $target:ident $field:ident) => {
+        $target.$field = $field;
+    };
+    (@set $target:ident $field:ident, $value:expr) => {
+        $target.$field = $value;
+    };
+}
+
 use base64::Engine as _;
 use fuzz_profile::{DEEP_INPUT_BYTES, Profile, TARGETS, deep_seed};
 use rustleaks_core::config::{CompiledConfig, ConfigLoader, RawConfig, RuleSpec};
@@ -16,14 +32,12 @@ use serde_json::json;
 fn engine(regex: &str) -> Engine {
     Engine::new(
         ConfigLoader::new()
-            .compile(RawConfig {
-                rules: vec![RuleSpec {
+            .compile(with_fields!(RawConfig {
+                rules: vec![with_fields!(RuleSpec {
                     id: "structured".into(),
                     regex: regex.into(),
-                    ..RuleSpec::default()
-                }],
-                ..RawConfig::default()
-            })
+                })],
+            }))
             .expect("fixed rule compiles"),
     )
     .expect("fixed engine builds")
@@ -263,14 +277,12 @@ fn many_findings_budget_boundary() {
 fn configuration_selection_boundaries() {
     let loader = ConfigLoader::new();
     let small = loader
-        .compile(RawConfig {
-            rules: vec![RuleSpec {
+        .compile(with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "r".into(),
                 regex: "x".into(),
-                ..RuleSpec::default()
-            }],
-            ..RawConfig::default()
-        })
+            })],
+        }))
         .unwrap();
     let limit = CompiledConfig::MAX_SELECTED_RULES;
     let exact = small.select_rules(std::iter::repeat_n("r", limit)).unwrap();
@@ -283,15 +295,13 @@ fn configuration_selection_boundaries() {
     let bytes = CompiledConfig::MAX_SELECTED_BYTES;
     for extra in [0, 1] {
         let config = loader
-            .compile(RawConfig {
-                rules: vec![RuleSpec {
+            .compile(with_fields!(RawConfig {
+                rules: vec![with_fields!(RuleSpec {
                     id: "r".into(),
                     regex: "x".into(),
                     description: ".".repeat(bytes - 2 + extra),
-                    ..RuleSpec::default()
-                }],
-                ..RawConfig::default()
-            })
+                })],
+            }))
             .unwrap();
         let selected = config.select_rules(["r"]);
         assert_eq!(selected.is_ok(), extra == 0);

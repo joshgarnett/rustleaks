@@ -114,6 +114,7 @@ impl IgnoreSet {
 
 /// Result of parsing an ignore byte stream.
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct IgnoreParseOutcome {
     /// The exact normalized membership set.
     pub ignores: IgnoreSet,
@@ -619,6 +620,7 @@ pub fn qualified_fingerprint(finding: &Finding) -> ByteText {
 
 /// Why an assigned finding was not collected.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum SuppressionReason {
     /// Its global fingerprint appeared in an ignore file.
     GlobalIgnore,
@@ -630,6 +632,7 @@ pub enum SuppressionReason {
 
 /// The result of assigning and filtering one finding.
 #[derive(Clone, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum AddOutcome {
     /// The finding was retained under this assigned fingerprint.
     Accepted {

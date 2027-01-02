@@ -216,6 +216,7 @@ fn reason_code(reason: Option<SuppressionReason>) -> u8 {
         Some(SuppressionReason::GlobalIgnore) => 1,
         Some(SuppressionReason::CommitIgnore) => 2,
         Some(SuppressionReason::Baseline) => 3,
+        Some(_) => 4,
     }
 }
 

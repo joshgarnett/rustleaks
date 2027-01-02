@@ -2,6 +2,22 @@
 //! how each fragment is built.
 #![forbid(unsafe_code)]
 
+/// Builds a configuration struct, which is `#[non_exhaustive]`, from its
+/// default and the named fields.
+macro_rules! with_fields {
+    ($type:ident { $($field:ident $(: $value:expr)?),* $(,)? }) => {{
+        let mut built = $type::default();
+        $(with_fields!(@set built $field $(, $value)?);)*
+        built
+    }};
+    (@set $target:ident $field:ident) => {
+        $target.$field = $field;
+    };
+    (@set $target:ident $field:ident, $value:expr) => {
+        $target.$field = $value;
+    };
+}
+
 use std::fmt::Write as _;
 use std::ops::Range;
 
@@ -17,15 +33,13 @@ const OTHER_VALUE: &[u8] = b"item=TEST-9876543210";
 
 fn engine(pattern: &str) -> Engine {
     let config = ConfigLoader::new()
-        .compile(RawConfig {
-            rules: vec![RuleSpec {
+        .compile(with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "synthetic-location".into(),
                 regex: pattern.into(),
                 secret_group: 1,
-                ..RuleSpec::default()
-            }],
-            ..RawConfig::default()
-        })
+            })],
+        }))
         .unwrap();
     Engine::new(config).unwrap()
 }

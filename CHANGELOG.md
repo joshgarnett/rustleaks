@@ -104,6 +104,13 @@
   `line()` and `column()`, instead of a `serde_json::Error`, so the
   `serde_json` version is not part of the API. The line and column methods
   of `BaselineFinding` return `i64` instead of `i128`.
+- Breaking: the raw configuration types `RawConfig`, `ConfigExtension`,
+  `RuleSpec`, `RequiredRuleSpec`, `AllowlistSpec` and `RawGlobalAllowlist`,
+  the `IgnoreParseOutcome` struct, and the `RegexTarget`,
+  `SuppressionReason` and `AddOutcome` enums are `#[non_exhaustive]`, so
+  later releases can add a configuration key or a variant. Build the
+  structs from `default()` and set their fields, and give a `match` on the
+  enums a `_` arm.
 
 ### Default rule changes
 

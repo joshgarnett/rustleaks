@@ -1,6 +1,22 @@
 //! Line and column locations of findings in scanned bytes.
 #![forbid(unsafe_code)]
 
+/// Builds a configuration struct, which is `#[non_exhaustive]`, from its
+/// default and the named fields.
+macro_rules! with_fields {
+    ($type:ident { $($field:ident $(: $value:expr)?),* $(,)? }) => {{
+        let mut built = $type::default();
+        $(with_fields!(@set built $field $(, $value)?);)*
+        built
+    }};
+    (@set $target:ident $field:ident) => {
+        $target.$field = $field;
+    };
+    (@set $target:ident $field:ident, $value:expr) => {
+        $target.$field = $value;
+    };
+}
+
 use std::ops::Range;
 
 use rustleaks_core::config::{AllowlistSpec, ConfigLoader, RawConfig, RegexTarget, RuleSpec};
@@ -18,8 +34,8 @@ const DECODED_MARKER: &[u8] =
 
 fn engine(pattern: &str, allowline: Option<&str>) -> Engine {
     let config = ConfigLoader::new()
-        .compile(RawConfig {
-            rules: vec![RuleSpec {
+        .compile(with_fields!(RawConfig {
+            rules: vec![with_fields!(RuleSpec {
                 id: "lookup".into(),
                 description: "Synthetic location boundary".into(),
                 regex: pattern.into(),
@@ -27,16 +43,13 @@ fn engine(pattern: &str, allowline: Option<&str>) -> Engine {
                 tags: vec!["synthetic".into(), "location".into()],
                 allowlists: allowline
                     .into_iter()
-                    .map(|pattern| AllowlistSpec {
+                    .map(|pattern| with_fields!(AllowlistSpec {
                         regex_target: RegexTarget::Line,
                         regexes: vec![pattern.into()],
-                        ..AllowlistSpec::default()
-                    })
+                    }))
                     .collect(),
-                ..RuleSpec::default()
-            }],
-            ..RawConfig::default()
-        })
+            })],
+        }))
         .unwrap();
     Engine::new(config).unwrap()
 }

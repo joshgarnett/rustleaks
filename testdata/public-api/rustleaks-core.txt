@@ -97,7 +97,7 @@ pub rustleaks_core::config::ConfigWarningKind::IgnoredRequired
 pub rustleaks_core::config::ConfigWarningKind::IgnoredSkipReport
 pub rustleaks_core::config::ConfigWarningKind::MissingDisabledRuleId
 pub rustleaks_core::config::ConfigWarningKind::MissingTargetRuleId
-pub enum rustleaks_core::config::RegexTarget
+#[non_exhaustive] pub enum rustleaks_core::config::RegexTarget
 pub rustleaks_core::config::RegexTarget::Line
 pub rustleaks_core::config::RegexTarget::Match
 pub rustleaks_core::config::RegexTarget::Secret
@@ -110,7 +110,7 @@ impl serde_core::ser::Serialize for rustleaks_core::config::RegexTarget
 pub fn rustleaks_core::config::RegexTarget::serialize<S>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error> where S: serde_core::ser::Serializer
 impl<'de> serde_core::de::Deserialize<'de> for rustleaks_core::config::RegexTarget
 pub fn rustleaks_core::config::RegexTarget::deserialize<D>(D) -> core::result::Result<Self, <D as serde_core::de::Deserializer>::Error> where D: serde_core::de::Deserializer<'de>
-pub struct rustleaks_core::config::AllowlistSpec
+#[non_exhaustive] pub struct rustleaks_core::config::AllowlistSpec
 pub rustleaks_core::config::AllowlistSpec::commits: alloc::vec::Vec<alloc::string::String>
 pub rustleaks_core::config::AllowlistSpec::condition: rustleaks_core::config::Condition
 pub rustleaks_core::config::AllowlistSpec::description: alloc::string::String
@@ -168,7 +168,7 @@ pub fn rustleaks_core::config::CompiledRule::required_rules(&self) -> &[rustleak
 pub fn rustleaks_core::config::CompiledRule::secret_group(&self) -> i64
 pub fn rustleaks_core::config::CompiledRule::skip_report(&self) -> bool
 pub fn rustleaks_core::config::CompiledRule::tags(&self) -> &[alloc::string::String]
-pub struct rustleaks_core::config::ConfigExtension
+#[non_exhaustive] pub struct rustleaks_core::config::ConfigExtension
 pub rustleaks_core::config::ConfigExtension::disabled_rules: alloc::vec::Vec<alloc::string::String>
 pub rustleaks_core::config::ConfigExtension::path: alloc::string::String
 pub rustleaks_core::config::ConfigExtension::url: alloc::string::String
@@ -206,7 +206,7 @@ pub fn rustleaks_core::config::FileSystemResolver::resolve(&self, core::option::
 pub struct rustleaks_core::config::NoIoResolver
 impl rustleaks_core::config::ConfigResolver for rustleaks_core::config::NoIoResolver
 pub fn rustleaks_core::config::NoIoResolver::resolve(&self, core::option::Option<&rustleaks_core::config::ConfigOrigin>, &str) -> core::result::Result<rustleaks_core::config::ResolvedConfig, rustleaks_core::config::ResolverError>
-pub struct rustleaks_core::config::RawConfig
+#[non_exhaustive] pub struct rustleaks_core::config::RawConfig
 pub rustleaks_core::config::RawConfig::allowlist: core::option::Option<rustleaks_core::config::RawGlobalAllowlist>
 pub rustleaks_core::config::RawConfig::allowlists: alloc::vec::Vec<rustleaks_core::config::RawGlobalAllowlist>
 pub rustleaks_core::config::RawConfig::description: alloc::string::String
@@ -214,10 +214,10 @@ pub rustleaks_core::config::RawConfig::extend: rustleaks_core::config::ConfigExt
 pub rustleaks_core::config::RawConfig::min_version: alloc::string::String
 pub rustleaks_core::config::RawConfig::rules: alloc::vec::Vec<rustleaks_core::config::RuleSpec>
 pub rustleaks_core::config::RawConfig::title: alloc::string::String
-pub struct rustleaks_core::config::RawGlobalAllowlist
+#[non_exhaustive] pub struct rustleaks_core::config::RawGlobalAllowlist
 pub rustleaks_core::config::RawGlobalAllowlist::allowlist: rustleaks_core::config::AllowlistSpec
 pub rustleaks_core::config::RawGlobalAllowlist::target_rules: alloc::vec::Vec<alloc::string::String>
-pub struct rustleaks_core::config::RequiredRuleSpec
+#[non_exhaustive] pub struct rustleaks_core::config::RequiredRuleSpec
 pub rustleaks_core::config::RequiredRuleSpec::id: alloc::string::String
 pub rustleaks_core::config::RequiredRuleSpec::within_columns: core::option::Option<i64>
 pub rustleaks_core::config::RequiredRuleSpec::within_lines: core::option::Option<i64>
@@ -235,7 +235,7 @@ pub const fn rustleaks_core::config::ResolverError::with_io_kind(self, core::io:
 pub struct rustleaks_core::config::RuleSelectionError
 impl rustleaks_core::config::RuleSelectionError
 pub fn rustleaks_core::config::RuleSelectionError::rule_id(&self) -> &str
-pub struct rustleaks_core::config::RuleSpec
+#[non_exhaustive] pub struct rustleaks_core::config::RuleSpec
 pub rustleaks_core::config::RuleSpec::allowlist: core::option::Option<rustleaks_core::config::AllowlistSpec>
 pub rustleaks_core::config::RuleSpec::allowlists: alloc::vec::Vec<rustleaks_core::config::AllowlistSpec>
 pub rustleaks_core::config::RuleSpec::description: alloc::string::String
@@ -525,7 +525,7 @@ pub const fn rustleaks_core::model::ScanOptionsBuilder::max_target_bytes(self, c
 pub const fn rustleaks_core::model::ScanOptionsBuilder::redaction_percent(self, usize) -> Self
 pub fn rustleaks_core::model::redact_text(&[u8], usize, &[rustleaks_core::model::Finding], usize) -> core::result::Result<alloc::vec::Vec<u8>, rustleaks_core::model::RedactError>
 pub mod rustleaks_core::session
-pub enum rustleaks_core::session::AddOutcome
+#[non_exhaustive] pub enum rustleaks_core::session::AddOutcome
 pub rustleaks_core::session::AddOutcome::Accepted
 pub rustleaks_core::session::AddOutcome::Accepted::fingerprint: rustleaks_core::model::ByteText
 pub rustleaks_core::session::AddOutcome::Suppressed
@@ -552,7 +552,7 @@ pub rustleaks_core::session::IgnoreIssue::InvalidFieldCount::entry: rustleaks_co
 pub rustleaks_core::session::IgnoreIssue::InvalidFieldCount::fields: usize
 pub rustleaks_core::session::IgnoreIssue::TokenTooLong
 pub rustleaks_core::session::IgnoreIssue::TokenTooLong::offset: usize
-pub enum rustleaks_core::session::SuppressionReason
+#[non_exhaustive] pub enum rustleaks_core::session::SuppressionReason
 pub rustleaks_core::session::SuppressionReason::Baseline
 pub rustleaks_core::session::SuppressionReason::CommitIgnore
 pub rustleaks_core::session::SuppressionReason::GlobalIgnore
@@ -603,7 +603,7 @@ impl rustleaks_core::session::ClassifiedFinding
 pub const fn rustleaks_core::session::ClassifiedFinding::finding(&self) -> &rustleaks_core::model::Finding
 pub fn rustleaks_core::session::ClassifiedFinding::into_parts(self) -> (rustleaks_core::model::Finding, rustleaks_core::session::AddOutcome)
 pub const fn rustleaks_core::session::ClassifiedFinding::outcome(&self) -> &rustleaks_core::session::AddOutcome
-pub struct rustleaks_core::session::IgnoreParseOutcome
+#[non_exhaustive] pub struct rustleaks_core::session::IgnoreParseOutcome
 pub rustleaks_core::session::IgnoreParseOutcome::ignores: rustleaks_core::session::IgnoreSet
 pub rustleaks_core::session::IgnoreParseOutcome::issues: alloc::vec::Vec<rustleaks_core::session::IgnoreIssue>
 pub struct rustleaks_core::session::IgnoreSet

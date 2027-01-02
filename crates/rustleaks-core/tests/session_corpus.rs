@@ -244,6 +244,7 @@ fn replay(request: &Request, expected: &Outcome) {
             Some(SuppressionReason::GlobalIgnore) => "ignored-global",
             Some(SuppressionReason::CommitIgnore) => "ignored-commit",
             Some(SuppressionReason::Baseline) => "ignored-baseline",
+            Some(other) => panic!("{}: new suppression reason {other:?}", request.id),
         };
         assert_eq!(disposition, decision.disposition, "{}", request.id);
         assert_eq!(
