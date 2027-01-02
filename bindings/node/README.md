@@ -570,8 +570,8 @@ freed. The same is true of your input and of the copies the package makes.
 - Error messages never hold scanned input. A `ConfigError` message can
   quote configuration text.
 - `redaction: 100` replaces each secret with `REDACTED`. `secret` holds
-  `REDACTED`, and `match` holds it in place of each copy of the finding's
-  own secret. `line` holds it in place of every secret that the scan
+  `REDACTED`, and `match` holds it in place of every secret that the scan
+  reports in it and of each copy of the finding's own secret. `line` holds it in place of every secret that the scan
   reports on that line, including the encoded text of a secret found in
   decoded text. `secret` and `line` are then safe to log. `match` can hold
   more of a credential than its secret. A lower percent keeps the start of

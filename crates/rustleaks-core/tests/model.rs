@@ -946,3 +946,59 @@ skipReport = true
         );
     }
 }
+
+/// A scan that redacts masks a finding's match by position, so a match that
+/// holds the secret of another finding does not show it.
+#[test]
+fn scan_redaction_masks_other_secrets_inside_a_match() {
+    let engine = Engine::new(
+        ConfigLoader::new()
+            .load_toml(
+                r#"
+[[rules]]
+id = "outer"
+regex = '''pair=([A-Z]{4}):([a-z]{4})'''
+secretGroup = 2
+
+[[rules]]
+id = "inner"
+regex = '''pair=([A-Z]{4})'''
+secretGroup = 1
+"#,
+            )
+            .unwrap(),
+    )
+    .unwrap();
+    let input = [b"pair=".as_slice(), b"QZXW:", b"mnbv"].concat();
+    for (percent, outer, inner) in [
+        (
+            100,
+            b"pair=REDACTED:REDACTED".as_slice(),
+            b"pair=REDACTED".as_slice(),
+        ),
+        // Each 4-byte secret keeps 2 bytes at 50.
+        (50, b"pair=QZ...:mn...", b"pair=QZ..."),
+    ] {
+        let options = ScanOptions::builder().redaction_percent(percent).build();
+        let outcome = engine.scan_fragment(&Fragment::new(input.clone()), &options);
+        let mut matches = outcome
+            .findings()
+            .iter()
+            .map(|finding| {
+                (
+                    finding.rule_id().to_string_lossy().into_owned(),
+                    finding.match_text().as_bytes().to_vec(),
+                )
+            })
+            .collect::<Vec<_>>();
+        matches.sort();
+        assert_eq!(
+            matches,
+            [
+                ("inner".to_owned(), inner.to_vec()),
+                ("outer".to_owned(), outer.to_vec()),
+            ],
+            "percent {percent}"
+        );
+    }
+}

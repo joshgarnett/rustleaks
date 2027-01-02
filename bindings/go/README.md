@@ -507,10 +507,11 @@ send the secret, match or line, copy them into a type of your own.
 `fmt` cannot call the methods of a `Finding` stored in an unexported field
 of your own struct, and prints its fields, including the secret.
 
-`WithRedaction(100)` masks the findings that a scan returns: `Secret`
-holds `REDACTED`, `Match` holds `REDACTED` in place of each copy of the
-finding's own secret, and `Line` holds `REDACTED` in place of every secret
-that the scan reports on that line. `Secret` and `Line` are then safe to
+`WithRedaction(100)` masks the findings that a scan returns. `Secret`
+holds `REDACTED`. `Match` holds `REDACTED` in place of every secret that
+the scan reports in it and of each copy of the finding's own secret.
+`Line` holds `REDACTED` in place of every secret that the scan reports on
+that line. `Secret` and `Line` are then safe to
 log. `Match` can hold more of a credential than its secret. Below 100 each
 field keeps the start of each secret. `RedactText` masks the secrets in a
 copy of the input; see [Mask secrets in the

@@ -841,23 +841,18 @@ impl RequiredFinding {
     }
 
     /// Masks this required finding for a scan that redacts: the secret as
-    /// [`Self::redacted`] masks it, and the line and the match by the
-    /// position of every secret that `masks` holds. A match without an
-    /// exact range has the copies of its own secret replaced.
+    /// [`Self::redacted`] masks it, and the line and the match as
+    /// [`Finding::redacted_in_scan`] masks them.
     pub(crate) fn redacted_in_scan(mut self, percent: usize, masks: &mut ScanMasks<'_>) -> Self {
         let replacement = redacted_secret(self.secret.as_bytes(), percent);
         self.line = masks.line(&self.line, self.location.start_line());
-        self.match_text = self
-            .match_range
-            .exact()
-            .and_then(|range| masks.span(range))
-            .unwrap_or_else(|| {
-                replace_all_bytes(
-                    self.match_text.as_bytes(),
-                    self.secret.as_bytes(),
-                    &replacement,
-                )
-            });
+        self.match_text = masked_match(
+            &self.match_text,
+            self.match_range,
+            self.secret.as_bytes(),
+            &replacement,
+            masks,
+        );
         self.secret = replacement.into();
         self
     }
@@ -1287,16 +1282,21 @@ impl Finding {
         self.required_findings = RequiredList::Shared(findings);
     }
 
-    /// [`Self::redacted`] with `line`, which masks the secrets by position,
-    /// in place of the line that it builds.
+    /// Masks this finding for a scan that redacts: the secret as
+    /// [`Self::redacted`] masks it, the line by the position of every secret
+    /// that `masks` holds, and the match by position too when it has an
+    /// exact range. Whole copies of its own secret left in the match are
+    /// replaced as well.
     #[must_use]
-    pub(crate) fn redacted_with_line(mut self, percent: usize, line: ByteText) -> Self {
+    pub(crate) fn redacted_in_scan(mut self, percent: usize, masks: &mut ScanMasks<'_>) -> Self {
         let replacement = redacted_secret(self.secret.as_bytes(), percent);
-        self.line = line;
-        self.match_text = replace_all_bytes(
-            self.match_text.as_bytes(),
+        self.line = masks.line(&self.line, self.location.start_line());
+        self.match_text = masked_match(
+            &self.match_text,
+            self.match_range,
             self.secret.as_bytes(),
             &replacement,
+            masks,
         );
         self.secret = replacement.into();
         self
@@ -1384,6 +1384,23 @@ impl Finding {
 
 /// A shared list of required findings and its copy without lines.
 type SharedCopy = (Arc<[RequiredFinding]>, Arc<[RequiredFinding]>);
+
+/// The match of a finding or required finding in a scan that redacts. A
+/// match with an exact range masks every secret of the scan in it by
+/// position, with the masks of the line. Any whole copy of its own secret
+/// that is left, and every copy in a match without a range, is then replaced
+/// with `replacement`.
+fn masked_match(
+    match_text: &ByteText,
+    range: FindingRange,
+    secret: &[u8],
+    replacement: &[u8],
+    masks: &ScanMasks<'_>,
+) -> ByteText {
+    let positioned = range.exact().and_then(|range| masks.span(range));
+    let text = positioned.as_ref().unwrap_or(match_text);
+    replace_all_bytes(text.as_bytes(), secret, replacement)
+}
 
 /// Masks the required findings of `findings` for a scan that redacts, with
 /// the masks of the scan. A list that several findings share is masked once

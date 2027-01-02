@@ -408,9 +408,13 @@ A scan with `redaction_percent` above 0 masks the fields of each finding:
 
 - `secret()`: at 100 or more, `REDACTED`; below 100, the start of the
   secret and `...`.
-- `match_text()`: every copy of the finding's own secret is replaced in the
-  same way. The match can hold more of a credential than its secret, and
-  other text.
+- `match_text()`: for a finding with an exact match range, every secret of
+  the scan's findings and of their required findings that overlaps the
+  match is masked where it is, as in `line()`. Then every copy of the
+  finding's own secret that is left is replaced in the same way as
+  `secret()`; a match without an exact range, such as one in decoded text,
+  has only this. The match can hold more of a credential than its secret,
+  and other text.
 - `line()`: every secret of the scan's findings, and of their required
   findings, that overlaps the line is masked where it is. Ranges are
   widened to whole UTF-8 characters, and ranges that overlap or touch are
@@ -423,9 +427,8 @@ A scan with `redaction_percent` above 0 masks the fields of each finding:
 - `required_findings()`: the secret of each is masked as the finding's
   secret is. Its `line()` masks every secret of the scan's findings and
   their required findings that overlaps the line, as the finding's
-  `line()` does. Its `match_text()` masks, by position, every such secret
-  in the match. A required finding without an exact match range has only
-  the copies of its own secret in its match replaced.
+  `line()` does. Its `match_text()` is masked as the finding's
+  `match_text()` is.
 
 At 100, `secret()` and `line()` hold no part of a reported secret. Below 100
 they keep the start of each secret. Use 100 for text that leaves the

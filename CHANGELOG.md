@@ -143,6 +143,13 @@
   their content rules search the whole input. Their own input size limit
   fails a larger input with an input-too-large error before the scan, and
   with that limit off any size is scanned.
+- With `--redact`, or a redaction percent above 0 in the library and the
+  Go, Python and Node.js packages, the `Match` of a finding now masks every
+  secret that the scan reports inside it. It masks them where they are,
+  not only the finding's own secret. Before, a match that held the secret of another
+  finding, such as a helper of a composite rule, showed that secret. A
+  match without an exact range, as in decoded text, still has only the
+  copies of its own secret replaced.
 - The `Debug` output of a `Finding` and of a `RequiredFinding` now shows
   the rule ID and, for a finding, the file path as text, as the Go, Python
   and Node.js forms do. It still shows only the lengths of the secret, the
