@@ -343,21 +343,21 @@
       "coverage": "selected-release-build-graph",
       "documents": [
         {
-          "archive_path": "licenses/packages/compcol-0.8.1/LICENSE",
+          "archive_path": "licenses/packages/compcol-0.8.3/LICENSE",
           "origin": {
-            "archive_sha256": "84c330b7f7245f93b23e795915fb19a6b8ed7cab7c4ae76eeccd3fd2e0c0ffc7",
+            "archive_sha256": "bbbbf6bd3532a52d89b1247fce23780714c161dbd6adbaca6760517e1d61bafc",
             "kind": "registry-archive"
           },
           "original_path": "LICENSE",
           "sha256": "a7009ce74b33a2afcf9ab38007bf3c8f5020d9b816dc5fc7296bf17e6d7dc796"
         }
       ],
-      "id": "pkg:cargo/compcol@0.8.1",
+      "id": "pkg:cargo/compcol@0.8.3",
       "license_expression": "MIT",
       "license_file": null,
       "name": "compcol",
       "source": {
-        "archive_sha256": "84c330b7f7245f93b23e795915fb19a6b8ed7cab7c4ae76eeccd3fd2e0c0ffc7",
+        "archive_sha256": "bbbbf6bd3532a52d89b1247fce23780714c161dbd6adbaca6760517e1d61bafc",
         "kind": "registry",
         "registry": "registry+https://github.com/rust-lang/crates.io-index"
       },
@@ -371,7 +371,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "0.8.1"
+      "version": "0.8.3"
     },
     {
       "coverage": "selected-release-build-graph",

@@ -349,7 +349,7 @@ graph is pinned exactly.
 - `lzma-rust2 0.27.0` has optimization turned off. `lz4_flex` uses its
   checked, safe encode and decode features.
 - The bzip2, RAR and 7z forks in this repository forbid unsafe code.
-- RAR2 uses `compcol 0.8.1` with only `alloc` and `rar2`. That graph has no
+- RAR2 uses `compcol 0.8.3` with only `alloc` and `rar2`. That graph has no
   normal dependencies, build script, native code or unsafe Rust. It
   streams decoded output from the fixed 1 MiB window instead of building
   the whole member in memory. A synthetic archive regression keeps
@@ -360,7 +360,9 @@ graph is pinned exactly.
   [0.8.0 delta review](../dependency-audits/maintenance-2026-11-20.md#compcol)
   records the streaming change and why the exemption remains, and the
   [0.8.1 review](../dependency-audits/maintenance-2026-12-07.md#compcol)
-  records that the selected files did not change. Turning on other codecs
+  records that the selected files did not change, and the
+  [0.8.3 review](../dependency-audits/maintenance-2027-01-02.md#compcol)
+  that only their documentation comments changed. Turning on other codecs
   or distributing their sources reopens the review.
 - XZ checksums use pinned `sha2`. Its portable and hardware dispatch is the
   main intended unsafe boundary for archives.
