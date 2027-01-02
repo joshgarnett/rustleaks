@@ -1774,7 +1774,6 @@ impl GoRegex {
                 let mut searches = searches(shape, &plans, haystack, haystack.is_ascii())
                     .expect("every branch has a plan");
                 self.enumerate_anchored(haystack, shape, &mut searches, None, None, || {})
-                    .ok()
                     .expect("enumeration without a budget cannot abandon")
             })
             .collect()
