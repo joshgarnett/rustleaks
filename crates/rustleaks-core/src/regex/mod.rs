@@ -1545,53 +1545,64 @@ impl Translation {
     }
 }
 
-/// The members of a class as the translator wrote them.
+/// What a cheap check needs to know of a class's members, without
+/// allocating.
 #[derive(Default)]
 struct ClassMembers {
-    /// Translated `\d`, `\s`, `\w`, their negations, `\p` and `\P`
-    /// properties and POSIX classes, as written.
-    groups: Vec<String>,
-    /// Rune ranges, as parsed.
-    ranges: Vec<(u32, u32)>,
+    /// Spans, in the translated class, of its first groups: translated `\d`,
+    /// `\s`, `\w`, their negations, `\p` and `\P` properties and POSIX
+    /// classes.
+    groups: [(usize, usize); 4],
+    group_count: usize,
+    /// The class has more groups than `groups` holds.
+    more_groups: bool,
+    /// A range starts at U+0000.
+    from_zero: bool,
+    /// A range ends at U+10FFFF.
+    to_max: bool,
 }
 
 impl ClassMembers {
-    /// A cheap check before the parse in `Translator::matches_every_rune`:
-    /// the class holds a group and its negation, such as `\s` and `\S`, or
-    /// its ranges alone cover every scalar value. A class of every rune
-    /// built some other way, such as `[\x00-\x7f\D]`, is missed, which
-    /// only gives up the saving.
-    fn may_hold_every_rune(&self) -> bool {
-        let negation = |group: &str| -> Option<String> {
-            if let Some(inner) = group.strip_prefix("[^") {
-                return Some(inner.strip_suffix(']')?.to_owned());
-            }
-            if let Some(inner) = group.strip_prefix("[:^") {
-                return Some(format!("[:{inner}"));
-            }
-            if let Some(rest) = group.strip_prefix(r"\P") {
-                return Some(format!(r"\p{rest}"));
-            }
-            None
-        };
-        if self
-            .groups
-            .iter()
-            .any(|group| negation(group).is_some_and(|positive| self.groups.contains(&positive)))
-        {
+    fn add_group(&mut self, span: (usize, usize)) {
+        if let Some(slot) = self.groups.get_mut(self.group_count) {
+            *slot = span;
+            self.group_count += 1;
+        } else {
+            self.more_groups = true;
+        }
+    }
+
+    fn add_range(&mut self, low: u32, high: u32) {
+        self.from_zero |= low == 0;
+        self.to_max |= high == 0x10_FFFF;
+    }
+
+    /// A cheap check of `translated` before the parse in
+    /// `Translator::matches_every_rune`: the class holds a group and its
+    /// negation, such as `\s` and `\S`, or ranges from U+0000 and to
+    /// U+10FFFF. A class of every rune built some other way, such as
+    /// `[\x{1}-\x{10FFFF}\D]`, is missed, which only gives up the saving.
+    fn may_hold_every_rune(&self, translated: &str) -> bool {
+        if self.more_groups || (self.from_zero && self.to_max) {
             return true;
         }
-        let mut ranges = self.ranges.clone();
-        ranges.sort_unstable();
-        // Surrogates are not scalar values, so a cover may skip them.
-        let mut next = 0_u32;
-        for (low, high) in ranges {
-            if low > next && !(next >= 0xD800 && low <= 0xE000) {
-                return false;
-            }
-            next = next.max(high.saturating_add(1));
-        }
-        next > 0x10_FFFF
+        let groups = &self.groups[..self.group_count];
+        let text = |(start, end): (usize, usize)| &translated[start..end];
+        groups.iter().any(|&negated| {
+            let negated = text(negated);
+            groups.iter().any(|&positive| {
+                let positive = text(positive);
+                if let Some(inner) = negated.strip_prefix("[^") {
+                    inner.strip_suffix(']') == Some(positive)
+                } else if let Some(inner) = negated.strip_prefix("[:^") {
+                    positive.strip_prefix("[:") == Some(inner)
+                } else if let Some(rest) = negated.strip_prefix(r"\P") {
+                    positive.strip_prefix(r"\p") == Some(rest)
+                } else {
+                    false
+                }
+            })
+        })
     }
 }
 
@@ -2039,7 +2050,7 @@ impl<'a> Translator<'a> {
 
             let before = translated.len();
             if self.translate_class_group(&mut translated)? {
-                members.groups.push(translated[before..].to_owned());
+                members.add_group((before, translated.len()));
                 continue;
             }
 
@@ -2063,13 +2074,13 @@ impl<'a> Translator<'a> {
                 self.offset = after_high;
                 high = parsed_high;
             }
-            members.ranges.push((low, high));
+            members.add_range(low, high);
             Self::push_class_range(&mut translated, low, high);
         }
 
         if let Some(groups) = self.full_class_groups.as_mut()
             && !negated
-            && members.may_hold_every_rune()
+            && members.may_hold_every_rune(&translated)
             && Self::matches_every_rune(&translated)
         {
             *groups += 1;
@@ -2088,7 +2099,7 @@ impl<'a> Translator<'a> {
 
     /// Whether a translated class matches every Unicode scalar value. The
     /// caller checks first that it is not negated and that
-    /// [`ClassMembers::may_hold_every_rune`] holds.
+    /// `ClassMembers::may_hold_every_rune` holds.
     fn matches_every_rune(translated: &str) -> bool {
         use regex_syntax::hir::{Class, HirKind};
 
