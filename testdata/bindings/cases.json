@@ -16,6 +16,7 @@
             "end_line": 0,
             "start_column": 0,
             "end_column": 0,
+            "fingerprint": "certs/site.p12:pkcs12-file:0",
             "secret_range": null
           }
         ],
@@ -54,6 +55,7 @@
             "end_line": 1,
             "start_column": 1,
             "end_column": 20,
+            "fingerprint": ":aws-access-token:1",
             "secret_range": [0, 20]
           }
         ]
@@ -75,6 +77,7 @@
             "end_line": 1,
             "start_column": 3,
             "end_column": 11,
+            "fingerprint": "config/app.env:synthetic-marker:1",
             "secret_range": [7, 11]
           }
         ]
@@ -96,6 +99,7 @@
             "end_line": 2,
             "start_column": 2,
             "end_column": 10,
+            "fingerprint": ":synthetic-marker:2",
             "secret_range": [7, 11]
           },
           {
@@ -107,6 +111,7 @@
             "end_line": 3,
             "start_column": 4,
             "end_column": 12,
+            "fingerprint": ":synthetic-marker:3",
             "secret_range": [19, 23]
           }
         ]
@@ -128,6 +133,7 @@
             "end_line": 2,
             "start_column": 2,
             "end_column": 10,
+            "fingerprint": ":synthetic-marker:2",
             "secret_range": [7, 11]
           }
         ]
@@ -149,6 +155,7 @@
             "end_line": 1,
             "start_column": 1,
             "end_column": 9,
+            "fingerprint": ":synthetic-marker:1",
             "secret_range": [5, 9]
           }
         ]
@@ -170,6 +177,7 @@
             "end_line": 1,
             "start_column": 3,
             "end_column": 11,
+            "fingerprint": ":synthetic-marker:1",
             "secret_range": [7, 11]
           }
         ]
@@ -191,6 +199,7 @@
             "end_line": 2,
             "start_column": 2,
             "end_column": 10,
+            "fingerprint": ":synthetic-marker:2",
             "secret_range": [8, 12]
           }
         ]
@@ -212,6 +221,7 @@
             "end_line": 4,
             "start_column": 2,
             "end_column": 4,
+            "fingerprint": ":synthetic-block:2",
             "secret_range": [2, 16]
           }
         ]
@@ -233,6 +243,9 @@
             "end_line": 1,
             "start_column": 1,
             "end_column": 0,
+            "last_line": 2,
+            "last_column": 4,
+            "fingerprint": ":synthetic-block:1",
             "secret_range": [0, 9]
           }
         ]
@@ -254,6 +267,7 @@
             "end_line": 2,
             "start_column": 2,
             "end_column": 10,
+            "fingerprint": ":synthetic-marker:2",
             "secret_range": [33, 37]
           }
         ]
@@ -275,6 +289,7 @@
             "end_line": 1,
             "start_column": 1,
             "end_column": 9,
+            "fingerprint": ":synthetic-marker:1",
             "secret_range": [5, 9]
           },
           {
@@ -286,6 +301,7 @@
             "end_line": 2,
             "start_column": 2,
             "end_column": 10,
+            "fingerprint": ":synthetic-marker:2",
             "secret_range": [33, 37]
           }
         ]
@@ -307,6 +323,7 @@
             "end_line": 2,
             "start_column": 2,
             "end_column": 10,
+            "fingerprint": ":synthetic-marker:2",
             "secret_range": [32, 36]
           }
         ]
@@ -328,6 +345,7 @@
             "end_line": 1,
             "start_column": 1,
             "end_column": 9,
+            "fingerprint": ":synthetic-marker:1",
             "secret_range": [5, 9]
           },
           {
@@ -339,6 +357,7 @@
             "end_line": 2,
             "start_column": 2,
             "end_column": 10,
+            "fingerprint": ":synthetic-marker:2",
             "secret_range": [32, 36]
           }
         ]
@@ -366,6 +385,7 @@
             "end_line": 1,
             "start_column": 1,
             "end_column": 20,
+            "fingerprint": ":aws-access-token:1",
             "secret_range": [0, 20]
           }
         ]
@@ -387,6 +407,7 @@
             "end_line": 1,
             "start_column": 1,
             "end_column": 9,
+            "fingerprint": ":synthetic-marker:1",
             "secret_range": [5, 9]
           }
         ]
@@ -427,6 +448,7 @@
             "end_line": 1,
             "start_column": 61,
             "end_column": 113,
+            "fingerprint": ":generic-api-key:1",
             "secret_range": [72, 112]
           },
           {
@@ -437,6 +459,7 @@
             "end_line": 1,
             "start_column": 1,
             "end_column": 59,
+            "fingerprint": ":sendbird-access-token:1",
             "secret_range": [18, 58]
           }
         ]
@@ -458,6 +481,7 @@
             "end_line": 1,
             "start_column": 1,
             "end_column": 20,
+            "fingerprint": ":aws-access-token:1",
             "secret_range": [0, 20]
           }
         ]
@@ -485,6 +509,7 @@
             "end_line": 1,
             "start_column": 11,
             "end_column": 18,
+            "fingerprint": ":synthetic-pin:1",
             "secret_range": [10, 18]
           }
         ]
@@ -512,6 +537,7 @@
             "end_line": 1,
             "start_column": 1,
             "end_column": 9,
+            "fingerprint": ":synthetic-marker:1",
             "secret_range": [5, 9]
           }
         ]
@@ -533,6 +559,7 @@
             "end_line": 1,
             "start_column": 1,
             "end_column": 9,
+            "fingerprint": ":synthetic-marker:1",
             "secret_range": [5, 9]
           }
         ]
@@ -560,6 +587,7 @@
             "end_line": 1,
             "start_column": 1,
             "end_column": 9,
+            "fingerprint": ":synthetic-marker:1",
             "secret_range": [5, 9]
           },
           {
@@ -571,6 +599,7 @@
             "end_line": 2,
             "start_column": 2,
             "end_column": 10,
+            "fingerprint": ":synthetic-marker:2",
             "secret_range": [15, 19]
           }
         ]
@@ -604,6 +633,7 @@
             "end_line": 1,
             "start_column": 1,
             "end_column": 24,
+            "fingerprint": ":synthetic-marker:1",
             "secret_range": null
           }
         ]
@@ -616,8 +646,8 @@
       "expect": {
         "error": null,
         "findings": [
-          {"rule_id": "github-pat", "secret": ["ghp_", "Ab3De5Gh7Jk9Ab3De5Gh7Jk9Ab3De5Gh7Jk9"], "match": ["ghp_", "Ab3De5Gh7Jk9Ab3De5Gh7Jk9Ab3De5Gh7Jk9"], "start_line": 1, "end_line": 1, "start_column": 7, "end_column": 46, "secret_range": [6, 46]},
-          {"rule_id": "github-pat", "secret": ["ghp_", "Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3"], "match": ["ghp_", "Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3"], "start_line": 1, "end_line": 1, "start_column": 55, "end_column": 94, "secret_range": [54, 94]}
+          {"rule_id": "github-pat", "secret": ["ghp_", "Ab3De5Gh7Jk9Ab3De5Gh7Jk9Ab3De5Gh7Jk9"], "match": ["ghp_", "Ab3De5Gh7Jk9Ab3De5Gh7Jk9Ab3De5Gh7Jk9"], "start_line": 1, "end_line": 1, "start_column": 7, "end_column": 46, "fingerprint": ":github-pat:1", "secret_range": [6, 46]},
+          {"rule_id": "github-pat", "secret": ["ghp_", "Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3"], "match": ["ghp_", "Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3Zy9Xw7Vu5Ts3"], "start_line": 1, "end_line": 1, "start_column": 55, "end_column": 94, "fingerprint": ":github-pat:1", "secret_range": [54, 94]}
         ],
         "redacted": [
           {"percent": 100, "text": ["first=REDACTED second=REDACTED\n"]},
@@ -632,8 +662,8 @@
       "expect": {
         "error": null,
         "findings": [
-          {"rule_id": "synthetic-back", "secret": ["123456BACK"], "match": ["123456BACK"], "start_line": 1, "end_line": 1, "start_column": 7, "end_column": 16, "secret_range": [6, 16]},
-          {"rule_id": "synthetic-front", "secret": ["FRONT123456"], "match": ["FRONT123456"], "start_line": 1, "end_line": 1, "start_column": 2, "end_column": 12, "secret_range": [1, 12]}
+          {"rule_id": "synthetic-back", "secret": ["123456BACK"], "match": ["123456BACK"], "start_line": 1, "end_line": 1, "start_column": 7, "end_column": 16, "fingerprint": ":synthetic-back:1", "secret_range": [6, 16]},
+          {"rule_id": "synthetic-front", "secret": ["FRONT123456"], "match": ["FRONT123456"], "start_line": 1, "end_line": 1, "start_column": 2, "end_column": 12, "fingerprint": ":synthetic-front:1", "secret_range": [1, 12]}
         ],
         "redacted": [
           {"percent": 100, "text": ["xREDACTEDx\n"]},
@@ -648,7 +678,7 @@
       "expect": {
         "error": null,
         "findings": [
-          {"rule_id": "synthetic-marker", "secret": ["ABCD"], "match": ["MARK-ABCD"], "start_line": 2, "end_line": 2, "start_column": 2, "end_column": 25, "secret_range": null}
+          {"rule_id": "synthetic-marker", "secret": ["ABCD"], "match": ["MARK-ABCD"], "start_line": 2, "end_line": 2, "start_column": 2, "end_column": 25, "fingerprint": ":synthetic-marker:2", "secret_range": null}
         ],
         "redacted": [
           {"percent": 100, "text": ["first line\nREDACTED\nlast\n"]},
@@ -663,9 +693,9 @@
       "expect": {
         "error": null,
         "findings": [
-          {"rule_id": "synthetic-block", "secret": ["KABCDEFGHIJ\nKLMNOP"], "match": ["BEGIN\nKABCDEFGHIJ\nKLMNOP"], "start_line": 1, "end_line": 3, "start_column": 20, "end_column": 7, "secret_range": [25, 43]},
-          {"rule_id": "synthetic-token", "secret": ["tok_", "Ab3De5Gh7Jk9"], "match": ["tok_", "Ab3De5Gh7Jk9"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 18, "secret_range": [2, 18]},
-          {"rule_id": "synthetic-token", "secret": ["tok_", "Zy9Xw7Vu5Ts3"], "match": ["tok_", "Zy9Xw7Vu5Ts3"], "start_line": 3, "end_line": 3, "start_column": 9, "end_column": 24, "secret_range": [44, 60]}
+          {"rule_id": "synthetic-block", "secret": ["KABCDEFGHIJ\nKLMNOP"], "match": ["BEGIN\nKABCDEFGHIJ\nKLMNOP"], "start_line": 1, "end_line": 3, "start_column": 20, "end_column": 7, "fingerprint": ":synthetic-block:1", "secret_range": [25, 43]},
+          {"rule_id": "synthetic-token", "secret": ["tok_", "Ab3De5Gh7Jk9"], "match": ["tok_", "Ab3De5Gh7Jk9"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 18, "fingerprint": ":synthetic-token:1", "secret_range": [2, 18]},
+          {"rule_id": "synthetic-token", "secret": ["tok_", "Zy9Xw7Vu5Ts3"], "match": ["tok_", "Zy9Xw7Vu5Ts3"], "start_line": 3, "end_line": 3, "start_column": 9, "end_column": 24, "fingerprint": ":synthetic-token:3", "secret_range": [44, 60]}
         ],
         "redacted": [
           {"percent": 100, "text": ["a=REDACTED BEGIN\nREDACTED REDACTED\n"]},
@@ -680,8 +710,8 @@
       "expect": {
         "error": null,
         "findings": [
-          {"rule_id": "synthetic-token", "secret": ["tok_", "Ab3De5Gh7Jk9"], "match": ["tok_", "Ab3De5Gh7Jk9"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 18, "secret_range": [2, 18]},
-          {"rule_id": "synthetic-marker", "secret": ["ABCD"], "match": ["MARK-ABCD"], "start_line": 1, "end_line": 1, "start_column": 22, "end_column": 45, "secret_range": null}
+          {"rule_id": "synthetic-token", "secret": ["tok_", "Ab3De5Gh7Jk9"], "match": ["tok_", "Ab3De5Gh7Jk9"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 18, "fingerprint": ":synthetic-token:1", "secret_range": [2, 18]},
+          {"rule_id": "synthetic-marker", "secret": ["ABCD"], "match": ["MARK-ABCD"], "start_line": 1, "end_line": 1, "start_column": 22, "end_column": 45, "fingerprint": ":synthetic-marker:1", "secret_range": null}
         ],
         "redacted": [
           {"percent": 100, "text": ["a=REDACTED b=REDACTED\n"]},
@@ -696,8 +726,8 @@
       "expect": {
         "error": null,
         "findings": [
-          {"rule_id": "synthetic-long", "secret": ["BBBB12345678901234567890123456"], "match": ["BBBB12345678901234567890123456"], "start_line": 1, "end_line": 1, "start_column": 13, "end_column": 42, "secret_range": [12, 42]},
-          {"rule_id": "synthetic-short", "secret": ["AAAA123456"], "match": ["AAAA123456"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 12, "secret_range": [2, 12]}
+          {"rule_id": "synthetic-long", "secret": ["BBBB12345678901234567890123456"], "match": ["BBBB12345678901234567890123456"], "start_line": 1, "end_line": 1, "start_column": 13, "end_column": 42, "fingerprint": ":synthetic-long:1", "secret_range": [12, 42]},
+          {"rule_id": "synthetic-short", "secret": ["AAAA123456"], "match": ["AAAA123456"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 12, "fingerprint": ":synthetic-short:1", "secret_range": [2, 12]}
         ],
         "redacted": [
           {"percent": 100, "text": ["k=REDACTED\n"]},
@@ -712,8 +742,8 @@
       "expect": {
         "error": null,
         "findings": [
-          {"rule_id": "synthetic-token", "secret": ["tok_", "Ab3De5Gh7Jk9"], "match": ["tok_", "Ab3De5Gh7Jk9"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 18, "secret_range": [2, 18]},
-          {"rule_id": "synthetic-marker", "secret": ["ABCD"], "match": ["MARK-ABCD"], "start_line": 2, "end_line": 2, "start_column": 4, "end_column": 27, "secret_range": null}
+          {"rule_id": "synthetic-token", "secret": ["tok_", "Ab3De5Gh7Jk9"], "match": ["tok_", "Ab3De5Gh7Jk9"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 18, "fingerprint": ":synthetic-token:1", "secret_range": [2, 18]},
+          {"rule_id": "synthetic-marker", "secret": ["ABCD"], "match": ["MARK-ABCD"], "start_line": 2, "end_line": 2, "start_column": 4, "end_column": 27, "fingerprint": ":synthetic-marker:2", "secret_range": null}
         ],
         "redacted": [
           {"percent": 100, "text": ["a=REDACTED\r\nb=REDACTED\r\n"]},
@@ -728,7 +758,7 @@
       "expect": {
         "error": null,
         "findings": [
-          {"rule_id": "synthetic-wide", "secret": ["S\u00e9\u00e9\u00e9\u00e9\u00e9"], "match": ["S\u00e9\u00e9\u00e9\u00e9\u00e9"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 13, "secret_range": [2, 13]}
+          {"rule_id": "synthetic-wide", "secret": ["S\u00e9\u00e9\u00e9\u00e9\u00e9"], "match": ["S\u00e9\u00e9\u00e9\u00e9\u00e9"], "start_line": 1, "end_line": 1, "start_column": 3, "end_column": 13, "fingerprint": ":synthetic-wide:1", "secret_range": [2, 13]}
         ],
         "redacted": [
           {"percent": 100, "text": ["v=REDACTEDx\n"]},
@@ -759,6 +789,7 @@
             "end_line": 3,
             "start_column": 2,
             "end_column": 51,
+            "fingerprint": "deploy/aws.env:rustleaks.association.aws-session-token:3",
             "secret_range": [123, 153],
             "required": [
               {
@@ -812,6 +843,7 @@
             "end_line": 1,
             "start_column": 105,
             "end_column": 154,
+            "fingerprint": ":rustleaks.association.aws-session-token:1",
             "secret_range": [123, 153],
             "required": [
               {
@@ -863,6 +895,7 @@
             "end_line": 1,
             "start_column": 105,
             "end_column": 154,
+            "fingerprint": ":rustleaks.association.aws-session-token:1",
             "secret_range": [123, 153],
             "required": [
               {
@@ -891,6 +924,170 @@
           }
         ]
       }
+    },
+    {
+      "name": "fingerprint-of-a-path-with-spaces-and-other-letters",
+      "engine": {"config": "configs/marker.toml", "rules": null},
+      "scan": {"input": ["x\n", "MARK-ABCD\n"], "path": "docs/my ünits/app.env"},
+      "expect": {
+        "error": null,
+        "findings": [
+          {
+            "rule_id": "synthetic-marker",
+            "secret": ["ABCD"],
+            "match": ["MARK-ABCD"],
+            "line": ["\nMARK-ABCD"],
+            "start_line": 2,
+            "end_line": 2,
+            "start_column": 2,
+            "end_column": 10,
+            "fingerprint": "docs/my ünits/app.env:synthetic-marker:2",
+            "secret_range": [7, 11]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ignore-files-drop-findings-by-fingerprint",
+      "engine": {
+        "config": "configs/marker.toml",
+        "rules": null,
+        "ignore_files": [
+          ["# old findings\r\n", "  app/.env:synthetic-marker:1  \r\n", "commit:app/.env:synthetic-marker:2\n"],
+          ["app\\.env:synthetic-marker:3\n", "app/.env:synthetic-marker\n"]
+        ]
+      },
+      "scan": {"input": ["MARK-ABCD\n", "MARK-EFGH\n", "MARK-IJKL\n"], "path": "app/.env"},
+      "expect": {
+        "error": null,
+        "findings": [
+          {
+            "rule_id": "synthetic-marker",
+            "secret": ["EFGH"],
+            "match": ["MARK-EFGH"],
+            "line": ["\nMARK-EFGH"],
+            "start_line": 2,
+            "end_line": 2,
+            "start_column": 2,
+            "end_column": 10,
+            "fingerprint": "app/.env:synthetic-marker:2",
+            "secret_range": [15, 19]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ignore-file-entry-without-a-path",
+      "engine": {
+        "config": "configs/marker.toml",
+        "rules": null,
+        "ignore_files": [[":synthetic-marker:1\n"]]
+      },
+      "scan": {"input": ["MARK-ABCD\n"]},
+      "expect": {"error": null, "findings": []}
+    },
+    {
+      "name": "baseline-drops-an-equal-finding",
+      "engine": {
+        "config": "configs/marker.toml",
+        "rules": null,
+        "baseline": [
+          "[\n",
+          "{\"RuleID\": \"synthetic-marker\", \"Description\": \"A synthetic marker\", \"StartLine\": 1, \"EndLine\": 1, \"StartColumn\": 1, \"EndColumn\": 9, \"Match\": \"MARK-ABCD\", \"Secret\": \"ABCD\", \"File\": \"app/.env\", \"SymlinkFile\": \"\", \"Commit\": \"\", \"Entropy\": 2, \"Author\": \"\", \"Email\": \"\", \"Date\": \"\", \"Message\": \"\", \"Tags\": [\"synthetic\"], \"Fingerprint\": \"app/.env:synthetic-marker:1\"},\n",
+          "{\"RuleID\": \"synthetic-marker\", \"Description\": \"A synthetic marker\", \"StartLine\": 2, \"EndLine\": 2, \"StartColumn\": 2, \"EndColumn\": 10, \"Match\": \"MARK-WXYZ\", \"Secret\": \"WXYZ\", \"File\": \"app/.env\", \"SymlinkFile\": \"\", \"Commit\": \"\", \"Entropy\": 2, \"Author\": \"\", \"Email\": \"\", \"Date\": \"\", \"Message\": \"\", \"Tags\": [\"synthetic\"], \"Fingerprint\": \"app/.env:synthetic-marker:2\"}\n",
+          "]\n"
+        ]
+      },
+      "scan": {"input": ["MARK-ABCD\n", "MARK-EFGH\n", "MARK-IJKL\n"], "path": "app/.env"},
+      "expect": {
+        "error": null,
+        "findings": [
+          {
+            "rule_id": "synthetic-marker",
+            "secret": ["EFGH"],
+            "match": ["MARK-EFGH"],
+            "line": ["\nMARK-EFGH"],
+            "start_line": 2,
+            "end_line": 2,
+            "start_column": 2,
+            "end_column": 10,
+            "fingerprint": "app/.env:synthetic-marker:2",
+            "secret_range": [15, 19]
+          },
+          {
+            "rule_id": "synthetic-marker",
+            "secret": ["IJKL"],
+            "match": ["MARK-IJKL"],
+            "line": ["\nMARK-IJKL"],
+            "start_line": 3,
+            "end_line": 3,
+            "start_column": 2,
+            "end_column": 10,
+            "fingerprint": "app/.env:synthetic-marker:3",
+            "secret_range": [25, 29]
+          }
+        ]
+      }
+    },
+    {
+      "name": "baseline-with-redaction-skips-the-match-and-the-secret",
+      "engine": {
+        "config": "configs/marker.toml",
+        "rules": null,
+        "redaction": 100,
+        "baseline": [
+          "[\n",
+          "{\"RuleID\": \"synthetic-marker\", \"Description\": \"A synthetic marker\", \"StartLine\": 1, \"EndLine\": 1, \"StartColumn\": 1, \"EndColumn\": 9, \"Match\": \"MARK-ABCD\", \"Secret\": \"ABCD\", \"File\": \"app/.env\", \"SymlinkFile\": \"\", \"Commit\": \"\", \"Entropy\": 2, \"Author\": \"\", \"Email\": \"\", \"Date\": \"\", \"Message\": \"\", \"Tags\": [\"synthetic\"], \"Fingerprint\": \"app/.env:synthetic-marker:1\"},\n",
+          "{\"RuleID\": \"synthetic-marker\", \"Description\": \"A synthetic marker\", \"StartLine\": 2, \"EndLine\": 2, \"StartColumn\": 2, \"EndColumn\": 10, \"Match\": \"MARK-WXYZ\", \"Secret\": \"WXYZ\", \"File\": \"app/.env\", \"SymlinkFile\": \"\", \"Commit\": \"\", \"Entropy\": 2, \"Author\": \"\", \"Email\": \"\", \"Date\": \"\", \"Message\": \"\", \"Tags\": [\"synthetic\"], \"Fingerprint\": \"app/.env:synthetic-marker:2\"}\n",
+          "]\n"
+        ]
+      },
+      "scan": {"input": ["MARK-ABCD\n", "MARK-EFGH\n", "MARK-IJKL\n"], "path": "app/.env"},
+      "expect": {
+        "error": null,
+        "findings": [
+          {
+            "rule_id": "synthetic-marker",
+            "secret": ["REDACTED"],
+            "match": ["MARK-REDACTED"],
+            "line": ["\nMARK-REDACTED"],
+            "start_line": 3,
+            "end_line": 3,
+            "start_column": 2,
+            "end_column": 10,
+            "fingerprint": "app/.env:synthetic-marker:3",
+            "secret_range": [25, 29]
+          }
+        ]
+      }
+    },
+    {
+      "name": "baseline-null-report-drops-nothing",
+      "engine": {"config": "configs/marker.toml", "rules": null, "baseline": ["null\n"]},
+      "scan": {"input": ["MARK-ABCD\n"], "path": "app/.env"},
+      "expect": {
+        "error": null,
+        "findings": [
+          {
+            "rule_id": "synthetic-marker",
+            "secret": ["ABCD"],
+            "match": ["MARK-ABCD"],
+            "line": ["MARK-ABCD"],
+            "start_line": 1,
+            "end_line": 1,
+            "start_column": 1,
+            "end_column": 9,
+            "fingerprint": "app/.env:synthetic-marker:1",
+            "secret_range": [5, 9]
+          }
+        ]
+      }
+    },
+    {
+      "name": "baseline-that-is-not-a-report-is-a-config-error",
+      "engine": {"config": "configs/marker.toml", "rules": null, "baseline": ["{\"RuleID\": \"synthetic-marker\"}\n"]},
+      "scan": {"input": ["MARK-ABCD\n"]},
+      "expect": {"error": "config", "findings": []}
     }
   ]
 }

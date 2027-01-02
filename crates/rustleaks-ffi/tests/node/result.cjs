@@ -6,8 +6,8 @@
 // The slot numbers of the layout. src/node/pack.rs owns them: these are
 // its HEADER_SLOTS, RECORD_SLOTS, REQUIRED_SLOTS, H_*, R_* and Q_* constants.
 const HEADER = 20;
-const RECORD = 21;
-const REQUIRED = 15;
+const RECORD = 24;
+const REQUIRED = 17;
 const H_FORMAT = 0;
 const H_TERMINATION = 1;
 const H_BUDGET = 2;
@@ -33,6 +33,8 @@ const R_MATCH_RANGE = 16;
 const R_ENTROPY = 18;
 const R_REQUIRED_START = 19;
 const R_REQUIRED_COUNT = 20;
+const R_FINGERPRINT = 21;
+const R_LAST = 22;
 const Q_RULE_ID = 0;
 const Q_SECRET = 1;
 const Q_MATCH = 3;
@@ -40,6 +42,7 @@ const Q_LINE = 5;
 const Q_LOCATION = 7;
 const Q_SECRET_RANGE = 11;
 const Q_MATCH_RANGE = 13;
+const Q_LAST = 15;
 
 function read(buffer) {
   const header = new Float64Array(buffer, 0, HEADER);
@@ -77,6 +80,8 @@ function read(buffer) {
         endLine: value(Q_LOCATION + 1),
         startColumn: value(Q_LOCATION + 2),
         endColumn: value(Q_LOCATION + 3),
+        lastLine: value(Q_LAST),
+        lastColumn: value(Q_LAST + 1),
         secretRange: pair(Q_SECRET_RANGE),
         matchRange: pair(Q_MATCH_RANGE),
       });
@@ -84,6 +89,7 @@ function read(buffer) {
     list.push({
       ruleId: table[slot(R_RULE_ID)],
       description: table[slot(R_DESCRIPTION)],
+      fingerprint: table[slot(R_FINGERPRINT)],
       tags: Array.from(slots.subarray(tagStart, tagStart + slot(R_TAG_COUNT)), (tag) => table[tag]),
       secret: text(slot(R_SECRET), slot(R_SECRET + 1)),
       match: text(slot(R_MATCH), slot(R_MATCH + 1)),
@@ -93,6 +99,8 @@ function read(buffer) {
       endLine: slot(R_LOCATION + 1),
       startColumn: slot(R_LOCATION + 2),
       endColumn: slot(R_LOCATION + 3),
+      lastLine: slot(R_LAST),
+      lastColumn: slot(R_LAST + 1),
       secretRange: range(R_SECRET_RANGE),
       matchRange: range(R_MATCH_RANGE),
       entropy: slot(R_ENTROPY),

@@ -224,7 +224,7 @@ test("an addon of another version is kind version, with both versions", () => {
   assert.equal(error.kind, "version");
   assert.match(
     error.message,
-    new RegExp(`^@rustleaks/binding-win32-x64-msvc is version 9\\.9\\.9 \\(native ABI 2, result format 2\\), but the rustleaks package is version ${packageVersion.replaceAll(".", "\\.")}`),
+    new RegExp(`^@rustleaks/binding-win32-x64-msvc is version 9\\.9\\.9 \\(native ABI 3, result format 2\\), but the rustleaks package is version ${packageVersion.replaceAll(".", "\\.")}`),
   );
   assert.ok(error.message.endsWith(`Install the same version of both: npm install rustleaks@${packageVersion}`));
   for (const changed of [{ nativeAbi: 1 }, { resultFormat: 1 }]) {

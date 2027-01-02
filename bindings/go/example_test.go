@@ -301,6 +301,57 @@ func ExampleWithRedaction() {
 	// string AWSToken = "REDACTED";
 }
 
+func ExampleWithIgnoreFile() {
+	input := "string AWSToken = \"" + "AKIA" + "LALEMEL33243OLIB" + "\";\n"
+	plain, err := rustleaks.New(rustleaks.WithRules("aws-access-token"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer plain.Close()
+	result, err := plain.ScanString(context.Background(), input, rustleaks.WithPath("src/app.go"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(result.Findings[0].Fingerprint)
+
+	// An ignore file holds one fingerprint on each line.
+	ignores := []byte(result.Findings[0].Fingerprint + "\n")
+	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"), rustleaks.WithIgnoreFile(ignores))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+	result, err = engine.ScanString(context.Background(), input, rustleaks.WithPath("src/app.go"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(result.Findings))
+	// Output:
+	// src/app.go:aws-access-token:1
+	// 0
+}
+
+func ExampleWithBaseline() {
+	report, err := os.ReadFile("rustleaks-baseline.json")
+	if errors.Is(err, os.ErrNotExist) {
+		report = []byte("[]")
+	} else if err != nil {
+		log.Fatal(err)
+	}
+	engine, err := rustleaks.New(rustleaks.WithBaseline(report))
+	var config *rustleaks.ConfigError
+	if errors.As(err, &config) {
+		fmt.Println("the baseline is not a report:", config.Message)
+		return
+	} else if err != nil {
+		log.Fatal(err)
+	}
+	defer engine.Close()
+	fmt.Println(len(engine.Rules()) > 0)
+	// Output:
+	// true
+}
+
 func ExampleRedactText() {
 	engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"))
 	if err != nil {

@@ -331,6 +331,25 @@ class Engine:
         replace the built-in rules; with ``[extend] useDefault = true`` they
         are added to them. ``[extend] path`` raises ``ConfigError``, because
         the package reads no files. The default is the built-in rules.
+    ``ignore_files``
+        A list of ignore files, each as ``str`` or ``bytes`` in the
+        ``.rustleaksignore`` and ``.gitleaksignore`` format, as the
+        ``rustleaks`` command reads them. Every scan leaves out a finding
+        whose ``fingerprint`` a line names. The files add up. As in the
+        command, a line with other than 3 or 4 fields is kept as it is,
+        and a line of 64 KiB or more ends its file. The package never
+        scans commits, so an entry with a commit,
+        ``commit:file:rule:line``, never matches. The package reads no
+        files, so pass their contents. The default is none.
+    ``baseline``
+        A JSON report of the ``rustleaks`` command, or of Gitleaks, as
+        ``str`` or ``bytes``. Every scan leaves out a finding equal to an
+        entry of the report, as ``--baseline-path`` does. With a
+        ``redaction`` above 0, for the engine or the scan, the match and
+        the secret are not compared, as with ``--redact``. A report that
+        does not parse raises ``ConfigError`` with ``kind == "config"``;
+        its message gives the line and column and quotes nothing of the
+        report. The default is none.
     ``workers``
         How many scans run at once, from 1 to 256. The default is one per
         CPU that the process may use, up to 12. Other scans wait for a free
@@ -381,6 +400,8 @@ class Engine:
         *,
         rules: Iterable[str] | None = None,
         config: str | bytes | None = None,
+        ignore_files: Iterable[str | bytes] | None = None,
+        baseline: str | bytes | None = None,
         workers: int | None = None,
         max_input_bytes: int | None = None,
         budget: Budget | None = None,
@@ -394,6 +415,8 @@ class Engine:
         settings = _engine_settings(
             rules=rules,
             config=config,
+            ignore_files=ignore_files,
+            baseline=baseline,
             workers=workers,
             max_input_bytes=max_input_bytes,
             budget=budget,
@@ -795,11 +818,13 @@ def _release(free: Callable[[Any], int], box: ctypes._Pointer[Any]) -> None:
 
 
 class _EngineSettings:
-    __slots__ = ("bools", "config", "rule_ids", "u64")
+    __slots__ = ("baseline", "bools", "config", "ignore_files", "rule_ids", "u64")
 
     def __init__(self) -> None:
         self.config: bytes | None = None
         self.rule_ids: list[bytes] = []
+        self.ignore_files: list[bytes] = []
+        self.baseline: bytes | None = None
         self.u64: list[tuple[int, int]] = []
         self.bools: list[tuple[int, int]] = []
 
@@ -814,16 +839,36 @@ class _EngineSettings:
                 library.rustleaks_options_add_rule_id(options, rule_id, len(rule_id)),
                 "options_add_rule_id",
             )
+        for ignores in self.ignore_files:
+            _check(
+                library.rustleaks_options_add_ignore_file(options, ignores, len(ignores)),
+                "options_add_ignore_file",
+            )
+        if self.baseline is not None:
+            _check(
+                library.rustleaks_options_set_baseline(options, self.baseline, len(self.baseline)),
+                "options_set_baseline",
+            )
         for key, value in self.u64:
             _check(library.rustleaks_options_set_u64(options, key, value), "options_set_u64")
         for key, flag in self.bools:
             _check(library.rustleaks_options_set_bool(options, key, flag), "options_set_bool")
 
 
+def _text_or_bytes(field: str, value: object) -> bytes:
+    if isinstance(value, str):
+        return _encode_text(field, value)
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value)
+    raise TypeError(f"{field} must be a str or bytes, not {type(value).__name__}")
+
+
 def _engine_settings(
     *,
     rules: Iterable[str] | None,
     config: str | bytes | None,
+    ignore_files: Iterable[str | bytes] | None,
+    baseline: str | bytes | None,
     workers: int | None,
     max_input_bytes: int | None,
     budget: Budget | None,
@@ -834,12 +879,14 @@ def _engine_settings(
 ) -> _EngineSettings:
     settings = _EngineSettings()
     if config is not None:
-        if isinstance(config, str):
-            settings.config = _encode_text("config", config)
-        elif isinstance(config, (bytes, bytearray, memoryview)):
-            settings.config = bytes(config)
-        else:
-            raise TypeError(f"config must be a str or bytes, not {type(config).__name__}")
+        settings.config = _text_or_bytes("config", config)
+    if ignore_files is not None:
+        if isinstance(ignore_files, (str, bytes, bytearray, memoryview)):
+            raise TypeError("ignore_files must be a list of ignore files, not one file")
+        for index, ignores in enumerate(ignore_files):
+            settings.ignore_files.append(_text_or_bytes(f"ignore_files[{index}]", ignores))
+    if baseline is not None:
+        settings.baseline = _text_or_bytes("baseline", baseline)
     if rules is not None:
         if isinstance(rules, (str, bytes)):
             raise TypeError("rules must be a list of rule IDs, not one string")
@@ -1046,6 +1093,8 @@ def _read_result(
                 end_line=view.end_line,
                 start_column=view.start_column,
                 end_column=view.end_column,
+                last_line=view.last_line,
+                last_column=view.last_column,
                 secret_range=(
                     range(view.secret_start, view.secret_end) if view.secret_range_exact else None
                 ),
@@ -1054,10 +1103,19 @@ def _read_result(
                 ),
                 entropy=view.entropy,
                 path=path,
+                fingerprint=_fingerprint(view.fingerprint, path),
                 required=tuple(required),
             )
         )
     return ScanResult(findings=tuple(findings), usage=_usage(status))
+
+
+def _fingerprint(field: _native.Bytes, path: str | bytes | None) -> str | bytes:
+    """The fingerprint, as ``bytes`` for a ``bytes`` path and as ``str``
+    otherwise. A ``str`` path was encoded as strict UTF-8, so the
+    fingerprint decodes."""
+    raw = _native.read_bytes(field)
+    return raw if isinstance(path, bytes) else raw.decode("utf-8")
 
 
 def _required_finding(
@@ -1072,6 +1130,8 @@ def _required_finding(
         end_line=view.end_line,
         start_column=view.start_column,
         end_column=view.end_column,
+        last_line=view.last_line,
+        last_column=view.last_column,
         secret_range=(
             range(view.secret_start, view.secret_end) if view.secret_range_exact else None
         ),

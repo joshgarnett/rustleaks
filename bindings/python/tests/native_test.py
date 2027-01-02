@@ -142,8 +142,8 @@ class HeaderTest(unittest.TestCase):
             _native.Bytes: 16,
             _native.ScanArgs: 112,
             _native.RuleView: 64,
-            _native.FindingView: 200,
-            _native.RequiredView: 136,
+            _native.FindingView: 232,
+            _native.RequiredView: 152,
             _native.StatusView: 80,
         }
         for struct, size in expected.items():
@@ -151,10 +151,10 @@ class HeaderTest(unittest.TestCase):
                 self.assertEqual(ctypes.sizeof(struct), size)
                 self.assertEqual(ctypes.alignment(struct), 8)
         self.assertEqual(_native.ScanArgs.allow_comments.offset, 104)
-        self.assertEqual(_native.FindingView.entropy.offset, 176)
-        self.assertEqual(_native.FindingView.required_count.offset, 184)
-        self.assertEqual(_native.FindingView.match_range_exact.offset, 193)
-        self.assertEqual(_native.RequiredView.match_range_exact.offset, 129)
+        self.assertEqual(_native.FindingView.entropy.offset, 208)
+        self.assertEqual(_native.FindingView.required_count.offset, 216)
+        self.assertEqual(_native.FindingView.match_range_exact.offset, 225)
+        self.assertEqual(_native.RequiredView.match_range_exact.offset, 145)
 
     def test_handles_are_declared(self) -> None:
         found = set(re.findall(r"typedef struct (\w+) \1;", self.header))

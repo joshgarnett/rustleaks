@@ -43,10 +43,13 @@ test("a finding has the documented fields and decoded text", () => {
     "description",
     "tags",
     "path",
+    "fingerprint",
     "startLine",
     "endLine",
     "startColumn",
     "endColumn",
+    "lastLine",
+    "lastColumn",
     "secretRange",
     "matchRange",
     "entropy",
@@ -58,6 +61,8 @@ test("a finding has the documented fields and decoded text", () => {
   assert.equal(finding.match, key);
   assert.equal(finding.line, `\naws_access_key_id = ${key}`);
   assert.deepEqual([finding.startLine, finding.startColumn, finding.endColumn], [2, 22, 41]);
+  assert.deepEqual([finding.lastLine, finding.lastColumn], [2, 41]);
+  assert.equal(finding.fingerprint, "config/app.env:aws-access-token:2");
   assert.deepEqual(finding.secretRange, [31, 51]);
   assert.ok(Object.isFrozen(finding) && Object.isFrozen(result) && Object.isFrozen(result.findings));
   assert.equal(Object.prototype.toString.call(finding), "[object Finding]");
@@ -204,7 +209,17 @@ test("required findings carry their values and no output shows them", async () =
     const [finding] = findings;
     assert.equal(finding.required.length, 1);
     const [required] = finding.required;
-    assert.deepEqual(Object.keys(required), ["ruleId", "startLine", "endLine", "startColumn", "endColumn", "secretRange", "matchRange"]);
+    assert.deepEqual(Object.keys(required), [
+      "ruleId",
+      "startLine",
+      "endLine",
+      "startColumn",
+      "endColumn",
+      "lastLine",
+      "lastColumn",
+      "secretRange",
+      "matchRange",
+    ]);
     assert.equal(required.ruleId, "helper");
     // These messages leave the values out, since they hold secrets.
     assert.ok(required.secret === helper, "the helper secret differs");
@@ -234,7 +249,17 @@ test("required findings carry their values and no output shows them", async () =
     }
     assert.match(outputs["console.log required"], /^RequiredFinding \{\n {2}ruleId: 'helper'/);
     assert.deepEqual(JSON.parse(outputs["JSON.stringify finding"]).required, [
-      { ruleId: "helper", startLine: 2, endLine: 2, startColumn: 2, endColumn: 17, secretRange: [25, 37], matchRange: [21, 37] },
+      {
+        ruleId: "helper",
+        startLine: 2,
+        endLine: 2,
+        startColumn: 2,
+        endColumn: 17,
+        lastLine: 2,
+        lastColumn: 17,
+        secretRange: [25, 37],
+        matchRange: [21, 37],
+      },
     ]);
     assert.throws(() => structuredClone(required), { name: "DataCloneError" });
     assert.throws(() => structuredClone(finding.required), { name: "DataCloneError" });

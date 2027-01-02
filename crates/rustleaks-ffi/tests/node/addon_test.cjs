@@ -38,7 +38,7 @@ function throws(call) {
 
 test("the shipped addon exports the version constants and no test hook", () => {
   const shipped = require(shippedPath);
-  assert.equal(shipped.nativeAbi, 2);
+  assert.equal(shipped.nativeAbi, 3);
   assert.equal(shipped.resultFormat, 2);
   assert.equal(shipped.napiVersion, 8);
   assert.equal(typeof shipped.version, "string");
@@ -90,10 +90,47 @@ test("the built-in rules scan text and bytes", async () => {
   assert.equal(finding.secret, key);
   assert.equal(finding.line, keyLine.trimEnd());
   assert.deepEqual([finding.startLine, finding.startColumn], [1, 21]);
+  assert.deepEqual([finding.lastLine, finding.lastColumn], [1, 40]);
+  assert.equal(finding.fingerprint, "config/app.env:aws-access-token:1");
   assert.deepEqual(finding.secretRange, [20, 40]);
   const bytes = read(await addon.scan(engine, addon.inputNew(Buffer.from(keyLine)), new TextEncoder().encode("a\\b")));
-  assert.deepEqual(bytes.findings, text.findings);
+  // The fingerprint holds the path, whose length moves the byte offsets.
+  const withoutPath = ({ fingerprint, lineOffset, ...rest }) => rest;
+  assert.deepEqual(bytes.findings.map(withoutPath), text.findings.map(withoutPath));
+  // On Windows the fingerprint has / for each \ of the path, as in the command.
+  const bytePath = process.platform === "win32" ? "a/b" : "a\\b";
+  assert.deepEqual(
+    bytes.findings.map((each) => each.fingerprint),
+    text.findings.map((each) => `${bytePath}:${each.ruleId}:${each.startLine}`),
+  );
   await addon.engineClose(engine);
+});
+
+test("ignore files and a baseline leave out findings", async () => {
+  const input = "TOK1\nTOK2\nTOK3\n";
+  const lines = async (...filters) => {
+    const engine = await addon.engineNew(tokenConfig, undefined, engineSlots(), ...filters);
+    const result = read(await addon.scan(engine, input, "app.env"));
+    await addon.engineClose(engine);
+    return result.findings.map((each) => each.startLine);
+  };
+  assert.deepEqual(await lines(["app.env:token:1\n", new TextEncoder().encode("app.env:token:3")]), [2]);
+  const report = JSON.stringify([
+    {
+      RuleID: "token",
+      Description: "A synthetic token",
+      StartLine: 2,
+      EndLine: 2,
+      StartColumn: 2,
+      EndColumn: 5,
+      Match: "TOK2",
+      Secret: "TOK2",
+      File: "app.env",
+      Entropy: 2,
+    },
+  ]);
+  assert.deepEqual(await lines(undefined, report), [1, 3]);
+  assert.deepEqual(await lines([], new TextEncoder().encode(report)), [1, 3]);
 });
 
 test("findings on one line share it and carry their tags", async () => {
@@ -142,6 +179,12 @@ test("failures are plain objects with a status", async () => {
   assert.match(tooManyError.message, /4096/);
   assert.equal((await rejects(addon.engineNew(undefined, [], engineSlots()))).status, 1);
   assert.equal((await rejects(addon.engineNew(undefined, undefined, engineSlots({ 10: 0 })))).status, 1);
+  assert.equal((await rejects(addon.engineNew(tokenConfig, undefined, engineSlots(), "a:b:1"))).status, 1);
+  assert.equal((await rejects(addon.engineNew(tokenConfig, undefined, engineSlots(), [1]))).status, 1);
+  assert.equal((await rejects(addon.engineNew(tokenConfig, undefined, engineSlots(), undefined, 1))).status, 1);
+  const baseline = await rejects(addon.engineNew(tokenConfig, undefined, engineSlots(), undefined, '[{"Secret": "TOK9'));
+  assert.equal(baseline.status, 3);
+  assert.doesNotMatch(baseline.message, /TOK9/);
   const engine = await addon.engineNew(tokenConfig, undefined, engineSlots({ 11: 8 }));
   const forged = throws(() => addon.engineInfo({}));
   assert.equal(forged.status, 1);

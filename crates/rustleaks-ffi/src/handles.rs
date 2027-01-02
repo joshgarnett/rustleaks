@@ -7,6 +7,7 @@ use rustleaks_core::config::{CompiledConfig, ConfigLoader};
 use rustleaks_core::model::{
     Base64Mode, ByteText, Finding, Fragment, RequiredFinding, ScanOptions,
 };
+use rustleaks_core::session::{Baseline, BaselineParseError, IgnoreSet, SessionPolicy};
 use rustleaks_core::{
     Engine, ScanBudget, ScanBudgetKind, ScanControl, ScanOutcome, ScanScratch, ScanTermination,
 };
@@ -152,11 +153,28 @@ impl Detection {
     }
 }
 
+/// The bytes of a baseline report, parsed when the engine is built. A
+/// report holds the secrets of its findings, so `Debug` shows only the
+/// length.
+#[derive(Clone, PartialEq, Eq)]
+struct BaselineBytes(Vec<u8>);
+
+impl std::fmt::Debug for BaselineBytes {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("BaselineBytes")
+            .field("len", &self.0.len())
+            .finish()
+    }
+}
+
 /// The settings behind a `rustleaks_options` handle.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Options {
     config: Option<Vec<u8>>,
     rule_ids: Option<Vec<String>>,
+    ignores: IgnoreSet,
+    baseline: Option<BaselineBytes>,
     detection: Detection,
     max_input_bytes: u64,
     workers: u64,
@@ -168,6 +186,8 @@ impl Default for Options {
         Self {
             config: None,
             rule_ids: None,
+            ignores: IgnoreSet::default(),
+            baseline: None,
             detection: Detection {
                 decode_depth: 0,
                 base64_mode: Base64Mode::Compatible,
@@ -213,6 +233,21 @@ impl Options {
             ids.push(id.to_owned());
         }
         Ok(())
+    }
+
+    /// Adds the entries of one ignore file, in the `.rustleaksignore` and
+    /// `.gitleaksignore` format, as the `rustleaks` command reads it. Calls
+    /// add up, and the command's rules apply: a line with other than 3 or 4
+    /// fields is kept as it is, and a line of 64 KiB or more ends the file.
+    pub fn add_ignore_file(&mut self, bytes: &[u8]) {
+        // The issues do not fail the command either; it only warns.
+        let _issues = self.ignores.extend(bytes);
+    }
+
+    /// Sets the baseline report, a Rustleaks or Gitleaks JSON report. The
+    /// engine build parses it.
+    pub fn set_baseline(&mut self, bytes: &[u8]) {
+        self.baseline = Some(BaselineBytes(bytes.to_vec()));
     }
 
     /// Sets a numeric option.
@@ -485,10 +520,68 @@ fn default_workers() -> usize {
     std::thread::available_parallelism().map_or(1, |cpus| cpus.get().min(MAX_DEFAULT_WORKERS))
 }
 
+/// The ignore files and the baseline of an engine, as two session
+/// policies that share them: one that compares the match and the secret with
+/// baseline entries, for a scan without redaction, and one that skips them,
+/// for a scan with redaction, as `rustleaks --redact` does.
+#[derive(Debug)]
+struct Policies {
+    plain: SessionPolicy,
+    redacted: SessionPolicy,
+}
+
+impl Policies {
+    /// Parses the baseline of the options.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ERROR_CONFIG` for a baseline that does not parse. The
+    /// message gives the line and column and quotes nothing of the report,
+    /// which can hold secrets.
+    fn build(options: &Options) -> Result<Self, FfiError> {
+        let mut builder = SessionPolicy::builder().ignores(options.ignores.clone());
+        if let Some(BaselineBytes(bytes)) = &options.baseline {
+            let baseline = Baseline::from_json(bytes).map_err(|error| {
+                let message = match error {
+                    BaselineParseError::Json(json) => format!(
+                        "the baseline is not a JSON report: the error is at line {} column {}",
+                        json.line(),
+                        json.column()
+                    ),
+                    _ => "the baseline is not a JSON report".to_owned(),
+                };
+                FfiError::new(ERROR_CONFIG, message)
+            })?;
+            builder = builder.baseline(baseline);
+        }
+        let plain = builder.build();
+        let redacted = plain.with_redaction_percent(100);
+        Ok(Self { plain, redacted })
+    }
+
+    /// Gives each finding its fingerprint and keeps those that no ignore
+    /// file entry or baseline entry covers, in order.
+    fn apply(&self, findings: Vec<Finding>, redaction_percent: u64) -> Vec<Finding> {
+        let policy = if redaction_percent > 0 {
+            &self.redacted
+        } else {
+            &self.plain
+        };
+        findings
+            .into_iter()
+            .filter_map(|finding| {
+                let (finding, outcome) = policy.classify(finding).into_parts();
+                outcome.is_accepted().then_some(finding)
+            })
+            .collect()
+    }
+}
+
 /// The engine and its settings, shared with the scan threads.
 #[derive(Debug)]
 pub(crate) struct EngineInner {
     engine: Engine,
+    policies: Policies,
     detection: Detection,
     max_input_bytes: u64,
     workers: usize,
@@ -560,6 +653,7 @@ impl EngineInner {
                 rule.keywords(),
             ));
         }
+        let policies = Policies::build(options)?;
         let engine =
             Engine::new(config).map_err(|error| FfiError::new(ERROR_ENGINE, error.to_string()))?;
         let workers = match options.workers {
@@ -568,6 +662,7 @@ impl EngineInner {
         };
         Ok(Self {
             engine,
+            policies,
             detection: options.detection,
             max_input_bytes: options.max_input_bytes,
             workers,
@@ -634,7 +729,11 @@ impl EngineInner {
             Some(ScanTermination::BudgetExceeded { .. }) => TERMINATION_BUDGET,
             Some(_) => TERMINATION_OTHER,
         };
-        ResultHandle::new(outcome, job.path, termination)
+        let status = outcome_status(&outcome, termination);
+        let findings = self
+            .policies
+            .apply(outcome.into_findings(), job.detection.redaction_percent);
+        ResultHandle::new(status, findings, job.path)
     }
 }
 
@@ -928,10 +1027,11 @@ impl PreparedScan {
 /// The outcome behind a `rustleaks_result` handle.
 #[derive(Debug)]
 pub struct ResultHandle {
-    /// The scan outcome, or `None` for a scan that stopped before it started.
-    outcome: Option<ScanOutcome>,
+    status: StatusView,
+    /// The findings that the ignore files and the baseline kept, each with
+    /// its fingerprint.
+    findings: Vec<Finding>,
     path: Arc<Vec<u8>>,
-    termination: i32,
     /// Tag views of every finding, built at the first `finding` call. A C
     /// caller only reaches a result through the pointer of its box, so by
     /// then the result has its final address and never moves again, and the
@@ -940,11 +1040,11 @@ pub struct ResultHandle {
 }
 
 impl ResultHandle {
-    fn new(outcome: ScanOutcome, path: Arc<Vec<u8>>, termination: i32) -> Self {
+    fn new(status: StatusView, findings: Vec<Finding>, path: Arc<Vec<u8>>) -> Self {
         Self {
-            outcome: Some(outcome),
+            status,
+            findings,
             path,
-            termination,
             tags: OnceLock::new(),
         }
     }
@@ -952,51 +1052,25 @@ impl ResultHandle {
     /// The result of a scan that stopped before it started: no findings
     /// and zero usage.
     fn stopped(path: Arc<Vec<u8>>, termination: i32) -> Self {
-        Self {
-            outcome: None,
-            path,
+        let status = StatusView {
             termination,
-            tags: OnceLock::new(),
-        }
+            budget: BUDGET_NONE,
+            ..StatusView::default()
+        };
+        Self::new(status, Vec::new(), path)
     }
 
     /// How the scan ended and what it used.
     #[must_use]
     pub fn status(&self) -> StatusView {
-        let mut status = StatusView {
-            termination: self.termination,
-            budget: BUDGET_NONE,
-            ..StatusView::default()
-        };
-        let Some(outcome) = &self.outcome else {
-            return status;
-        };
-        let usage = outcome.usage();
-        status.decoded_bytes = as_u64(usage.decoded_bytes());
-        status.work_units = as_u64(usage.work_units());
-        status.finding_records = as_u64(usage.finding_records());
-        status.finding_payload_bytes = as_u64(usage.finding_payload_bytes());
-        status.collected_spans = as_u64(usage.collected_spans());
-        status.normalization_bytes = as_u64(usage.normalization_bytes());
-        if let Some(ScanTermination::BudgetExceeded {
-            kind,
-            limit,
-            consumed,
-            requested,
-        }) = outcome.termination()
-        {
-            status.budget = budget_code(*kind);
-            status.limit = as_u64(*limit);
-            status.consumed = as_u64(*consumed);
-            status.requested = as_u64(*requested);
-        }
-        status
+        self.status
     }
 
-    /// The findings, in report order. An incomplete scan can have some.
+    /// The findings that the ignore files and the baseline kept, in report
+    /// order, each with its fingerprint. An incomplete scan can have some.
     #[must_use]
     pub fn findings(&self) -> &[Finding] {
-        self.outcome.as_ref().map_or(&[], ScanOutcome::findings)
+        &self.findings
     }
 
     /// The number of findings.
@@ -1049,6 +1123,8 @@ impl ResultHandle {
             end_line: as_u64(location.end_line()),
             start_column: as_u64(location.start_column()),
             end_column: as_u64(location.end_column()),
+            last_line: as_u64(location.last_line()),
+            last_column: as_u64(location.last_column()),
             secret_start: secret.map_or(0, |range| as_u64(range.start())),
             secret_end: secret.map_or(0, |range| as_u64(range.end())),
             match_start: matched.map_or(0, |range| as_u64(range.start())),
@@ -1057,6 +1133,35 @@ impl ResultHandle {
             match_range_exact: u8::from(matched.is_some()),
         })
     }
+}
+
+/// How a scan ended and what it used.
+fn outcome_status(outcome: &ScanOutcome, termination: i32) -> StatusView {
+    let mut status = StatusView {
+        termination,
+        budget: BUDGET_NONE,
+        ..StatusView::default()
+    };
+    let usage = outcome.usage();
+    status.decoded_bytes = as_u64(usage.decoded_bytes());
+    status.work_units = as_u64(usage.work_units());
+    status.finding_records = as_u64(usage.finding_records());
+    status.finding_payload_bytes = as_u64(usage.finding_payload_bytes());
+    status.collected_spans = as_u64(usage.collected_spans());
+    status.normalization_bytes = as_u64(usage.normalization_bytes());
+    if let Some(ScanTermination::BudgetExceeded {
+        kind,
+        limit,
+        consumed,
+        requested,
+    }) = outcome.termination()
+    {
+        status.budget = budget_code(*kind);
+        status.limit = as_u64(*limit);
+        status.consumed = as_u64(*consumed);
+        status.requested = as_u64(*requested);
+    }
+    status
 }
 
 fn finding_view(finding: &Finding, tags: &ViewList, path: &[u8]) -> FindingView {
@@ -1072,10 +1177,13 @@ fn finding_view(finding: &Finding, tags: &ViewList, path: &[u8]) -> FindingView 
         match_text: Bytes::of(finding.match_text().as_bytes()),
         line: Bytes::of(finding.line().as_bytes()),
         path: Bytes::of(path),
+        fingerprint: Bytes::of(finding.fingerprint().as_bytes()),
         start_line: as_u64(location.start_line()),
         end_line: as_u64(location.end_line()),
         start_column: as_u64(location.start_column()),
         end_column: as_u64(location.end_column()),
+        last_line: as_u64(location.last_line()),
+        last_column: as_u64(location.last_column()),
         secret_start: secret.map_or(0, |range| as_u64(range.start())),
         secret_end: secret.map_or(0, |range| as_u64(range.end())),
         match_start: matched.map_or(0, |range| as_u64(range.start())),

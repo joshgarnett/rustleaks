@@ -240,6 +240,63 @@ recorded in the
 `builtinRulesSha256()` loads the addon, as `createEngine()` does, and
 throws a `LibraryError` when it cannot.
 
+## Ignore files and baselines
+
+An engine can leave out the findings that an ignore file or a baseline
+covers, with the rules of the `rustleaks` command. The package reads no
+files, so pass their contents, as strings or bytes:
+
+- `ignoreFiles` takes the contents of ignore files in the
+  `.rustleaksignore` and `.gitleaksignore` format. A scan leaves out a
+  finding whose `fingerprint` a line names. Several files add up.
+- `baseline` takes a JSON report of the `rustleaks` command, or of
+  Gitleaks, as `--baseline-path` does. A scan leaves out a finding equal to
+  an entry of the report. With a `redaction` above 0, for the engine or the
+  scan, the match and the secret are not compared, as with `--redact`. A
+  report that does not parse rejects with `ConfigError` with `kind`
+  `"config"`; its message gives the line and column and quotes nothing of
+  the report.
+
+The package differs from the command in three ways. A report that does
+not parse makes `createEngine` reject, while the command logs an error
+and scans without the baseline. The package has no size limit for a
+baseline, since you hold its bytes already; the command reads at most
+256 MiB. And the package never scans commits, so an ignore file entry with
+a commit, `commit:file:rule:line`, never matches.
+
+See [Ignore files](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/configuration.md#ignore-files)
+for the format. The `fingerprint` of each finding is the value to write in
+an ignore file.
+
+```js
+import assert from "node:assert/strict";
+
+import { createEngine } from "rustleaks";
+
+const config = `
+[[rules]]
+id = "example-marker"
+regex = '''MARK-([A-Z]{4})'''
+secretGroup = 1
+keywords = ["mark-"]
+`;
+const text = "MARK-ABCD\nMARK-EFGH\n";
+
+await using plain = await createEngine({ config });
+const { findings } = await plain.scanText(text, { path: "app/.env" });
+assert.deepEqual(
+  findings.map((finding) => finding.fingerprint),
+  ["app/.env:example-marker:1", "app/.env:example-marker:2"],
+);
+
+await using engine = await createEngine({ config, ignoreFiles: [`${findings[0].fingerprint}\n`] });
+const kept = await engine.scanText(text, { path: "app/.env" });
+assert.deepEqual(
+  kept.findings.map((finding) => finding.startLine),
+  [2],
+);
+```
+
 ## Options and defaults
 
 Every engine option is a key of the object given to `createEngine`. An
@@ -253,6 +310,8 @@ and Proxies work.
 | --- | --- | --- |
 | `config` | The built-in rules | A TOML configuration; see [Choosing rules](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#choosing-rules). |
 | `rules` | Every rule | The rule IDs to use, 1 to 4,096 of them. |
+| `ignoreFiles` | None | The contents of ignore files, as strings or `Uint8Array`s; see [Ignore files and baselines](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#ignore-files-and-baselines). |
+| `baseline` | None | A JSON report, as a string or a `Uint8Array`, whose findings scans leave out. |
 | `workers` | One per CPU, up to the thread pool size and at most 12 | How many scans of the engine run at once, from 1 to the smaller of 256 and Node's thread pool size. See [Threads and the thread pool](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#threads-and-the-thread-pool). |
 | `maxInputBytes` | 10,000,000 | The largest input, in bytes, inclusive. A longer input rejects with `InputTooLargeError`; it is never skipped. `Infinity` turns the limit off. |
 | `maxResultBytes` | 67,108,864 (64 MiB) | The largest result buffer, at least 160 bytes. The findings of a scan cross from the addon in one buffer, and the limit covers the whole buffer with its 160-byte header; a larger one rejects with `ResultTooLargeError`. A value below 160 rejects with `RangeError`. |
@@ -374,6 +433,8 @@ given and with `/` separators.
 | `secret`, `match`, `line` | Strings: the secret, the text that the rule matched, and the line that holds the match, decoded from UTF-8 with invalid bytes replaced by U+FFFD. |
 | `secretBytes()`, `matchBytes()`, `lineBytes()` | The exact bytes of the same three, in a new `Uint8Array` on each call. |
 | `startLine`, `endLine`, `startColumn`, `endColumn` | The same values as the report fields of the command. See [Line and column numbers](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/reports.md#line-and-column-numbers). |
+| `lastLine`, `lastColumn` | The line and column of the last byte of the match. They equal `endLine` and `endColumn`, except for a match that crosses the last line break of the input: the reports give it the start line as its end line and 0 as its end column. |
+| `fingerprint` | The fingerprint that the command reports and that ignore files name: the path, the rule ID and the start line joined with `:`, such as `app/.env:aws-access-token:3`, or `:aws-access-token:3` without a path. On Windows each `\` of the path is `/`. A string, or a `Uint8Array` for a `Uint8Array` path. It holds no secret. |
 | `secretRange`, `matchRange` | `[start, end]` byte offsets into the input, from `start` up to but not including `end`, so `subarray(start, end)` gives the bytes; or `null` when no exact range exists, as for decoded text. |
 | `entropy` | The Shannon entropy of the secret. |
 | `path` | The `path` given to the scan, or `undefined`. |
@@ -393,7 +454,7 @@ findings on one large line do not copy it many times.
 A rule with `[[rules.required]]` reports a finding only when the rules it
 needs also match nearby. Each of those matches is a `RequiredFinding` in
 `finding.required`, with `ruleId`, `secret`, `match`, `line`, the byte
-methods, the four positions, `secretRange` and `matchRange`, which mean
+methods, the four positions, `lastLine`, `lastColumn`, `secretRange` and `matchRange`, which mean
 what they mean for a finding. A required finding can hold a real secret:
 `rustleaks.association.aws-session-token`, for example, reports the session
 token and keeps the AWS access key and secret access key that it needs as
@@ -409,12 +470,12 @@ Every other error of the package is a subclass of `RustleaksError`. Its
 
 | Error | `code` | When |
 | --- | --- | --- |
-| `ConfigError` | `ERR_RUSTLEAKS_CONFIG` | The configuration does not load (`kind` `"config"`), or a selected rule does not exist or there are more than 4,096 rule IDs (`kind` `"ruleSelection"`). The message can quote configuration text. |
+| `ConfigError` | `ERR_RUSTLEAKS_CONFIG` | The configuration or the `baseline` does not load (`kind` `"config"`), or a selected rule does not exist or there are more than 4,096 rule IDs (`kind` `"ruleSelection"`). The message can quote configuration text, but never the baseline. |
 | `InputTooLargeError` | `ERR_RUSTLEAKS_INPUT_TOO_LARGE` | The input is longer than `maxInputBytes`. It has `size` and `limit`. |
 | `ResultTooLargeError` | `ERR_RUSTLEAKS_RESULT_TOO_LARGE` | The findings need a result larger than `maxResultBytes`. It has `limit` and `usage`. |
 | `BusyError` | `ERR_RUSTLEAKS_BUSY` | Every worker is busy, and the waiting byte scans would hold more than `maxQueuedBytes`. |
 | `ClosedError` | `ERR_RUSTLEAKS_CLOSED` | The engine is closed. |
-| `TextEncodingError` | `ERR_RUSTLEAKS_TEXT_ENCODING` | A string with a lone surrogate. It has `field` (`"input"`, `"path"`, `"config"`, `"rules[N]"` or `"text"` for `redactText`) and `index`. |
+| `TextEncodingError` | `ERR_RUSTLEAKS_TEXT_ENCODING` | A string with a lone surrogate. It has `field` (`"input"`, `"path"`, `"config"`, `"rules[N]"`, `"ignoreFiles[N]"`, `"baseline"` or `"text"` for `redactText`) and `index`. |
 | `LibraryError` | `ERR_RUSTLEAKS_LIBRARY` | The addon cannot be used, or failed inside. `kind` is `"packageMissing"`, `"unsupportedPlatform"`, `"load"` or `"version"` (see [Troubleshooting](https://github.com/joshgarnett/rustleaks/blob/main/bindings/node/README.md#troubleshooting)), `"engine"` (a failure outside the configuration, such as an allocation) or `"panic"` (the addon caught an internal error; the engine stays usable). |
 | `IncompleteScanError` | `ERR_RUSTLEAKS_INCOMPLETE` | The scan stopped early. Its subclasses are `ScanCancelledError`, `ScanTimeoutError` and `BudgetExceededError`. |
 | `ScanCancelledError` | `ERR_RUSTLEAKS_CANCELLED` | The scan's `signal` was aborted. Its `name` is `"AbortError"` and its `cause` is `signal.reason`. |
@@ -744,7 +805,7 @@ again. Each message starts as below.
 | `@rustleaks/binding-win32-x64-msvc cannot run on this Node, which does not export the Node-API function napi_create_external that the addon needs.` (with the function's name) | On Windows, a Node that is not an official Node.js build can lack a Node-API function that the addon needs. Use an official Node.js build. |
 | `@rustleaks/binding-win32-x64-msvc has no exports:` | On Windows, this Node lacks a Node-API function and the addon could not name it, or a bundler replaced the addon with a stub. Use an official Node.js build, and mark `rustleaks` as external in a bundler. |
 | `@rustleaks/binding-linux-x64-gnu is installed but its addon cannot load:` | Node could not load the addon file. The rest of the message is Node's error, also in `error.cause`. |
-| `@rustleaks/binding-linux-x64-gnu is version 0.3.0-alpha.1 (native ABI 1, result format 1), but the rustleaks package is version 0.4.0 (native ABI 2, result format 2).` | The two packages come from different versions, as after a partial upgrade or with a lockfile that pins one of them. Install the same version of both: `npm install rustleaks@0.4.0`. |
+| `@rustleaks/binding-linux-x64-gnu is version 0.3.0-alpha.1 (native ABI 1, result format 1), but the rustleaks package is version 0.4.0 (native ABI 3, result format 2).` | The two packages come from different versions, as after a partial upgrade or with a lockfile that pins one of them. Install the same version of both: `npm install rustleaks@0.4.0`. |
 
 ## License
 

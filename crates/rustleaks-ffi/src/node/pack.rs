@@ -19,9 +19,10 @@
 //!
 //! A line that the finding or required finding just before it in that
 //! order has at the same address and length is stored once, and both
-//! records point to it. No path is stored. Every number is an integer below
-//! 2^53, except the entropy, and -1 marks a range that has no exact
-//! offsets. The slot numbers are the `H_*`, `R_*` and `Q_*` constants, and
+//! records point to it. The path is not stored on its own, but each
+//! fingerprint in the string table holds it, once for each distinct
+//! fingerprint. Every number is an integer below 2^53, except the entropy,
+//! and -1 marks a range that has no exact offsets. The slot numbers are the `H_*`, `R_*` and `Q_*` constants, and
 //! `bindings/node/src/result.ts` reads them.
 
 use std::collections::BTreeMap;
@@ -43,9 +44,9 @@ pub const TERMINATION_RESULT_TOO_LARGE: i32 = 5;
 /// Slots in the header.
 pub const HEADER_SLOTS: usize = 20;
 /// Slots in each record.
-pub const RECORD_SLOTS: usize = 21;
+pub const RECORD_SLOTS: usize = 24;
 /// Slots in each required record.
-pub const REQUIRED_SLOTS: usize = 15;
+pub const REQUIRED_SLOTS: usize = 17;
 /// Bytes in one slot.
 const SLOT_BYTES: usize = 8;
 
@@ -107,6 +108,10 @@ pub const R_ENTROPY: usize = 18;
 pub const R_REQUIRED_START: usize = 19;
 /// Record slot: number of required records of the finding.
 pub const R_REQUIRED_COUNT: usize = 20;
+/// Record slot: string index of the fingerprint.
+pub const R_FINGERPRINT: usize = 21;
+/// Record slot: the line and column of the last byte of the match.
+pub const R_LAST: usize = 22;
 
 /// Required record slot: string index of the rule ID.
 pub const Q_RULE_ID: usize = 0;
@@ -122,6 +127,9 @@ pub const Q_LOCATION: usize = 7;
 pub const Q_SECRET_RANGE: usize = 11;
 /// Required record slot: match start and end in the input, or -1 and -1.
 pub const Q_MATCH_RANGE: usize = 13;
+/// Required record slot: the line and column of the last byte of the
+/// match.
+pub const Q_LAST: usize = 15;
 
 /// A count or offset as a slot value. Every value that a scan produces is
 /// far below 2^53, where doubles stop holding every integer.
@@ -196,6 +204,7 @@ impl<'a> Layout<'a> {
             let required = required_of(required, index);
             layout.intern(finding.rule_id().as_bytes())?;
             layout.intern(finding.description().as_bytes())?;
+            layout.intern(finding.fingerprint().as_bytes())?;
             for tag in finding.tags() {
                 layout.intern(tag.as_bytes())?;
             }
@@ -266,10 +275,11 @@ fn place_texts<'a>(
     }
 }
 
-/// Sets four location slots and two pairs of range slots.
+/// Sets four location slots, the two slots of the last line and column, and
+/// two pairs of range slots.
 fn place_position(
     record: &mut [f64],
-    location_slot: usize,
+    [location_slot, last_slot]: [usize; 2],
     location: Location,
     ranges: [(usize, FindingRange); 2],
 ) {
@@ -277,6 +287,8 @@ fn place_position(
     record[location_slot + 1] = size(location.end_line());
     record[location_slot + 2] = size(location.start_column());
     record[location_slot + 3] = size(location.end_column());
+    record[last_slot] = size(location.last_line());
+    record[last_slot + 1] = size(location.last_column());
     for (slot, range) in ranges {
         let (start, end) = range.exact().map_or((-1.0, -1.0), |range| {
             (size(range.start()), size(range.end()))
@@ -426,6 +438,7 @@ pub fn pack(
         let mut record = [0.0; RECORD_SLOTS];
         record[R_RULE_ID] = string_index(finding.rule_id().as_bytes());
         record[R_DESCRIPTION] = string_index(finding.description().as_bytes());
+        record[R_FINGERPRINT] = string_index(finding.fingerprint().as_bytes());
         record[R_TAG_START] = size(tag_start);
         record[R_TAG_COUNT] = size(finding.tags().len());
         tag_start += finding.tags().len();
@@ -443,7 +456,7 @@ pub fn pack(
         }
         place_position(
             &mut record,
-            R_LOCATION,
+            [R_LOCATION, R_LAST],
             finding.location(),
             [
                 (R_SECRET_RANGE, finding.secret_range()),
@@ -466,7 +479,7 @@ pub fn pack(
             );
             place_position(
                 &mut slots,
-                Q_LOCATION,
+                [Q_LOCATION, Q_LAST],
                 required.location(),
                 [
                     (Q_SECRET_RANGE, required.secret_range()),
@@ -562,6 +575,7 @@ mod tests {
         Finding::builder()
             .rule_id(rule)
             .description(format!("{rule} description"))
+            .fingerprint(format!("app.env:{rule}:{line_number}"))
             .tags(tags.iter().copied())
             .secret(secret)
             .match_text(format!("key={secret}"))
@@ -615,12 +629,16 @@ mod tests {
         ];
         let buffer = pack(&findings, &own_required(&findings), &complete(), UNLIMITED).unwrap();
         let (header, read) = read_back(&buffer);
-        // Strings: two rule IDs, two descriptions and two tags, each once.
-        assert_eq!(header[H_STRINGS], 6.0);
+        // Strings: two rule IDs, two descriptions, two fingerprints and two
+        // tags, each once.
+        assert_eq!(header[H_STRINGS], 8.0);
         assert_eq!(header[H_TAGS], 3.0);
         assert_eq!(read.len(), 3);
         assert_eq!(read[0].rule_id, b"first");
         assert_eq!(read[0].description, b"first description");
+        assert_eq!(read[0].fingerprint, b"app.env:first:1");
+        assert_eq!(read[1].fingerprint, b"app.env:first:1");
+        assert_eq!(read[2].fingerprint, b"app.env:second:2");
         assert_eq!(read[0].tags, [b"a".to_vec(), b"b".to_vec()]);
         assert_eq!(read[1].tags, [b"b".to_vec()]);
         assert!(read[2].tags.is_empty());
@@ -628,6 +646,7 @@ mod tests {
         assert_eq!(read[0].matched, b"key=s1");
         assert_eq!(read[0].line, *shared);
         assert_eq!(read[0].location, [1.0, 1.0, 3.0, 9.0]);
+        assert_eq!(read[0].last, [1.0, 9.0]);
         assert_eq!(read[0].secret_range, [14.0, 20.0]);
         assert_eq!(read[0].match_range, [14.0, 20.0]);
         assert_eq!(read[1].secret_range, [-1.0, -1.0]);
@@ -638,7 +657,9 @@ mod tests {
         // The shared line is stored once; the second record points to it.
         assert_eq!(read[1].line, *shared);
         assert_eq!(read[1].offsets[2], read[0].offsets[2]);
-        let strings = b"firstfirst descriptionabsecondsecond description".len();
+        let strings =
+            b"firstfirst descriptionapp.env:first:1absecondsecond descriptionapp.env:second:2"
+                .len();
         let finding_bytes = (2 + 6 + shared.len()) + (2 + 6) + (2 + 6 + 10);
         assert_eq!(index(header[H_BYTES_LENGTH]), strings + finding_bytes);
     }
@@ -693,6 +714,7 @@ mod tests {
         assert_eq!(one.secret, b"h1");
         assert_eq!(one.matched, b"aux=h1");
         assert_eq!(one.location, [1.0, 1.0, 8.0, 13.0]);
+        assert_eq!(one.last, [1.0, 13.0]);
         assert_eq!(one.secret_range, [11.0, 13.0]);
         assert_eq!(two.secret_range, [-1.0, -1.0]);
         assert_eq!(two.line, b"other");

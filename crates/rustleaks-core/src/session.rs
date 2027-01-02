@@ -694,25 +694,29 @@ impl AddOutcome {
 
 #[derive(Clone, Default)]
 struct PolicyData {
+    // Shared, so that `SessionPolicy::with_redaction_percent` copies no
+    // entries.
+    filters: Arc<Filters>,
+    redaction_percent: usize,
+}
+
+#[derive(Clone, Default)]
+struct Filters {
     ignores: IgnoreSet,
     baseline: Option<Baseline>,
-    redaction_percent: usize,
     // Positions in the baseline's entries ordered by `BaselineKey`. It lives
     // here because it is derived from `baseline`, and a field on the public
     // type would force hand-written impls into the public API.
     baseline_index: Vec<usize>,
 }
 
-#[expect(
-    clippy::missing_fields_in_debug,
-    reason = "the derived index is not part of the observable Debug output"
-)]
+// The derived index is not part of the observable Debug output.
 impl fmt::Debug for PolicyData {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("PolicyData")
-            .field("ignores", &self.ignores)
-            .field("baseline", &self.baseline)
+            .field("ignores", &self.filters.ignores)
+            .field("baseline", &self.filters.baseline)
             .field("redaction_percent", &self.redaction_percent)
             .finish()
     }
@@ -720,16 +724,17 @@ impl fmt::Debug for PolicyData {
 
 impl PolicyData {
     fn baseline_contains(&self, finding: &Finding) -> bool {
-        let Some(baseline) = &self.baseline else {
+        let filters = &*self.filters;
+        let Some(baseline) = &filters.baseline else {
             return false;
         };
         // `baseline_equal` requires every key field to match, so an entry
         // outside the finding's bucket cannot equal it.
         let key = finding_key(finding);
-        let bucket = self
+        let bucket = filters
             .baseline_index
             .partition_point(|&position| entry_key(&baseline.entries[position]) < key);
-        self.baseline_index[bucket..]
+        filters.baseline_index[bucket..]
             .iter()
             .map(|&position| &baseline.entries[position])
             .take_while(|entry| entry_key(entry) == key)
@@ -760,9 +765,10 @@ impl SessionPolicy {
         let global = global_fingerprint(&finding);
         let qualified = qualified_fingerprint(&finding);
         finding.assign_fingerprint(qualified.clone());
-        let reason = if self.0.ignores.contains(global.as_bytes()) {
+        let ignores = &self.0.filters.ignores;
+        let reason = if ignores.contains(global.as_bytes()) {
             Some(SuppressionReason::GlobalIgnore)
-        } else if !finding.commit().is_empty() && self.0.ignores.contains(qualified.as_bytes()) {
+        } else if !finding.commit().is_empty() && ignores.contains(qualified.as_bytes()) {
             Some(SuppressionReason::CommitIgnore)
         } else if self.0.baseline_contains(&finding) {
             Some(SuppressionReason::Baseline)
@@ -779,6 +785,20 @@ impl SessionPolicy {
             },
         };
         ClassifiedFinding { finding, outcome }
+    }
+
+    /// Returns a policy with the same ignore set and baseline and another
+    /// comparison redaction mode, as
+    /// [`SessionPolicyBuilder::redaction_percent`] sets it. The two
+    /// policies share the ignore set and the baseline, so this copies no
+    /// entries. The new policy is a different identity for
+    /// [`ScanSession::merge`].
+    #[must_use]
+    pub fn with_redaction_percent(&self, percent: usize) -> Self {
+        Self(Arc::new(PolicyData {
+            filters: Arc::clone(&self.0.filters),
+            redaction_percent: percent,
+        }))
     }
 
     /// Creates an empty owned batch using this exact policy identity.
@@ -801,14 +821,15 @@ impl SessionPolicyBuilder {
     /// Installs an immutable ignore set.
     #[must_use]
     pub fn ignores(mut self, ignores: IgnoreSet) -> Self {
-        self.data.ignores = ignores;
+        Arc::make_mut(&mut self.data.filters).ignores = ignores;
         self
     }
     /// Installs a baseline. An empty baseline remains configured.
     #[must_use]
     pub fn baseline(mut self, baseline: Baseline) -> Self {
-        self.data.baseline_index = baseline_index(&baseline);
-        self.data.baseline = Some(baseline);
+        let filters = Arc::make_mut(&mut self.data.filters);
+        filters.baseline_index = baseline_index(&baseline);
+        filters.baseline = Some(baseline);
         self
     }
     /// Sets the comparison redaction mode; any nonzero value omits match/secret.
@@ -1978,6 +1999,37 @@ mod tests {
             .unwrap();
         let nan_baseline = Baseline::from_findings(std::slice::from_ref(&nan));
         assert!(nan_baseline.is_new(&nan, 100));
+    }
+
+    #[test]
+    fn a_policy_with_another_redaction_percent_shares_its_filters() {
+        let unredacted = finding();
+        let redacted = base_finding().secret("REDACTED").build().unwrap();
+        let baseline = Baseline::from_findings(std::slice::from_ref(&unredacted));
+        let ignores = IgnoreSet::parse(b"src/other.txt:rule:7").ignores;
+        let plain = SessionPolicy::builder()
+            .ignores(ignores)
+            .baseline(baseline)
+            .build();
+        let masked = plain.with_redaction_percent(100);
+        assert!(Arc::ptr_eq(&plain.0.filters, &masked.0.filters));
+        assert!(!Arc::ptr_eq(&plain.0, &masked.0));
+        assert_eq!(masked.0.redaction_percent, 100);
+        assert_eq!(plain.0.redaction_percent, 0);
+
+        // Only the policy that skips the secret finds the redacted finding
+        // in the baseline.
+        assert!(plain.classify(redacted.clone()).outcome().is_accepted());
+        assert_eq!(
+            masked.classify(redacted).outcome().suppression_reason(),
+            Some(SuppressionReason::Baseline)
+        );
+        assert_eq!(
+            plain.classify(unredacted).outcome().suppression_reason(),
+            Some(SuppressionReason::Baseline)
+        );
+        let mut session = ScanSession::new(plain);
+        assert_eq!(session.merge(masked.new_batch()), Err(PolicyMismatch));
     }
 
     #[test]

@@ -9,9 +9,9 @@ import type { BudgetName, Usage } from "./types";
 const BRAND = Symbol.for("rustleaks.error");
 
 /**
- * The kind of a {@link ConfigError}: `"config"` for a configuration that
- * does not load, `"ruleSelection"` for a rule ID that the configuration
- * does not have or more than 4,096 rule IDs.
+ * The kind of a {@link ConfigError}: `"config"` for a configuration or a
+ * `baseline` that does not load, `"ruleSelection"` for a rule ID that the
+ * configuration does not have or more than 4,096 rule IDs.
  */
 export type ConfigErrorKind = "config" | "ruleSelection";
 
@@ -93,9 +93,10 @@ export interface ConfigErrorDetails {
 }
 
 /**
- * The configuration does not load, or the rule selection is not valid. The
- * message is the full message of the engine and can quote configuration
- * text.
+ * The configuration or the baseline does not load, or the rule selection is
+ * not valid. The message is the full message of the engine and can quote
+ * configuration text. For a baseline it gives the line and column of the
+ * error and quotes nothing of the report.
  */
 export class ConfigError extends RustleaksError {
   override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_CONFIG";
@@ -189,8 +190,9 @@ export class ClosedError extends RustleaksError {
 export interface TextEncodingErrorDetails {
   /**
    * The argument or option that holds the text: `"input"`, `"path"`,
-   * `"config"`, `"rules[N]"` for the rule ID at index N, or `"text"` for
-   * the text of `redactText`.
+   * `"config"`, `"rules[N]"` for the rule ID at index N,
+   * `"ignoreFiles[N]"` for the ignore file at index N, `"baseline"`, or
+   * `"text"` for the text of `redactText`.
    */
   readonly field: string;
   /** The index of the first lone surrogate, in UTF-16 code units. */
@@ -199,8 +201,8 @@ export interface TextEncodingErrorDetails {
 
 /**
  * Text that UTF-8 cannot encode: a string with a lone surrogate given as
- * the input of `scanText`, a `path`, a `config`, a rule ID or the text of
- * `redactText`. Node would replace a lone surrogate with U+FFFD, which
+ * the input of `scanText`, a `path`, a `config`, a rule ID, an ignore file,
+ * a `baseline` or the text of `redactText`. Node would replace a lone surrogate with U+FFFD, which
  * would change offsets and could hide a match, so the package rejects it.
  * The error holds the field and the index, never the text.
  */
@@ -208,8 +210,9 @@ export class TextEncodingError extends RustleaksError {
   override readonly code: RustleaksErrorCode = "ERR_RUSTLEAKS_TEXT_ENCODING";
   /**
    * The argument or option that holds the text: `"input"`, `"path"`,
-   * `"config"`, `"rules[N]"` for the rule ID at index N, or `"text"` for
-   * the text of `redactText`.
+   * `"config"`, `"rules[N]"` for the rule ID at index N,
+   * `"ignoreFiles[N]"` for the ignore file at index N, `"baseline"`, or
+   * `"text"` for the text of `redactText`.
    */
   readonly field: string;
   /** The index of the first lone surrogate, in UTF-16 code units. */

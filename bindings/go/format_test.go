@@ -130,7 +130,7 @@ func TestCollectionsLeaveOutTheSecret(t *testing.T) {
 			t.Errorf("JSON has %s", field)
 		}
 	}
-	for _, field := range []string{"RuleID", "Description", "Tags", "StartLine", "EndLine", "StartColumn", "EndColumn", "SecretRange", "MatchRange", "Entropy", "Path"} {
+	for _, field := range []string{"RuleID", "Description", "Tags", "StartLine", "EndLine", "StartColumn", "EndColumn", "LastLine", "LastColumn", "SecretRange", "MatchRange", "Entropy", "Path", "Fingerprint"} {
 		if _, ok := decoded[0][field]; !ok {
 			t.Errorf("JSON has no %s: %s", field, encoded)
 		}

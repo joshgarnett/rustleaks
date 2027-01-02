@@ -386,6 +386,55 @@ pub unsafe extern "C" fn rustleaks_options_add_rule_id(
     })
 }
 
+/// Adds the entries of one ignore file, in the `.rustleaksignore` and
+/// `.gitleaksignore` format. The bytes are copied. Calls add up. A scan
+/// drops each finding whose fingerprint an entry names, as the `rustleaks`
+/// command does. As in the command, a line with other than 3 or 4 fields is
+/// kept as it is, and a line of 64 KiB or more ends that file.
+///
+/// # Safety
+///
+/// `options` must be null or a live options handle that no other thread
+/// uses during the call. `ignores` follows the byte pointer rule.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rustleaks_options_add_ignore_file(
+    options: *mut Options,
+    ignores: *const u8,
+    ignores_len: usize,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: forwarded from the caller.
+        let (options, ignores) =
+            unsafe { (borrow_mut(options)?, borrow_bytes(ignores, ignores_len)?) };
+        options.add_ignore_file(ignores);
+        Ok(())
+    })
+}
+
+/// Sets the baseline, a Rustleaks or Gitleaks JSON report, and replaces an
+/// earlier one. The bytes are copied. `rustleaks_engine_new` parses it and
+/// fails with `ERROR_CONFIG` for a report it cannot read. A scan drops each
+/// finding equal to an entry, as the `rustleaks` command does.
+///
+/// # Safety
+///
+/// `options` must be null or a live options handle that no other thread
+/// uses during the call. `baseline` follows the byte pointer rule.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rustleaks_options_set_baseline(
+    options: *mut Options,
+    baseline: *const u8,
+    baseline_len: usize,
+) -> i32 {
+    guarded(|| {
+        // SAFETY: forwarded from the caller.
+        let (options, baseline) =
+            unsafe { (borrow_mut(options)?, borrow_bytes(baseline, baseline_len)?) };
+        options.set_baseline(baseline);
+        Ok(())
+    })
+}
+
 /// Sets the numeric option `key` (`OPTION_*`).
 ///
 /// # Safety

@@ -18,10 +18,10 @@ use super::options::{
 use super::pack::{
     FORMAT_VERSION, H_BUDGET, H_BYTES_LENGTH, H_BYTES_OFFSET, H_CONSUMED, H_FINDINGS, H_FORMAT,
     H_LIMIT, H_REQUESTED, H_REQUIRED, H_REQUIRED_FINDINGS, H_STRINGS, H_TAGS, H_TERMINATION,
-    H_USAGE, HEADER_SLOTS, Q_LINE, Q_LOCATION, Q_MATCH, Q_MATCH_RANGE, Q_RULE_ID, Q_SECRET,
-    Q_SECRET_RANGE, R_DESCRIPTION, R_ENTROPY, R_LINE, R_LOCATION, R_MATCH, R_MATCH_RANGE,
-    R_REQUIRED_COUNT, R_REQUIRED_START, R_RULE_ID, R_SECRET, R_SECRET_RANGE, R_TAG_COUNT,
-    R_TAG_START, RECORD_SLOTS, REQUIRED_SLOTS, TERMINATION_RESULT_TOO_LARGE,
+    H_USAGE, HEADER_SLOTS, Q_LAST, Q_LINE, Q_LOCATION, Q_MATCH, Q_MATCH_RANGE, Q_RULE_ID, Q_SECRET,
+    Q_SECRET_RANGE, R_DESCRIPTION, R_ENTROPY, R_FINGERPRINT, R_LAST, R_LINE, R_LOCATION, R_MATCH,
+    R_MATCH_RANGE, R_REQUIRED_COUNT, R_REQUIRED_START, R_RULE_ID, R_SECRET, R_SECRET_RANGE,
+    R_TAG_COUNT, R_TAG_START, RECORD_SLOTS, REQUIRED_SLOTS, TERMINATION_RESULT_TOO_LARGE,
 };
 use crate::abi::MAX_PATH_BYTES;
 use crate::abi::{
@@ -117,6 +117,8 @@ pub struct UnpackedFinding {
     pub rule_id: Vec<u8>,
     /// The rule description.
     pub description: Vec<u8>,
+    /// The fingerprint.
+    pub fingerprint: Vec<u8>,
     /// The tags, in order.
     pub tags: Vec<Vec<u8>>,
     /// The secret bytes.
@@ -129,6 +131,8 @@ pub struct UnpackedFinding {
     pub offsets: [usize; 3],
     /// Start line, end line, start column and end column.
     pub location: [f64; 4],
+    /// The line and column of the last byte.
+    pub last: [f64; 2],
     /// Secret start and end in the input, or -1 and -1.
     pub secret_range: [f64; 2],
     /// Match start and end in the input, or -1 and -1.
@@ -154,6 +158,8 @@ pub struct UnpackedRequired {
     pub offsets: [usize; 3],
     /// Start line, end line, start column and end column.
     pub location: [f64; 4],
+    /// The line and column of the last byte.
+    pub last: [f64; 2],
     /// Secret start and end in the input, or -1 and -1.
     pub secret_range: [f64; 2],
     /// Match start and end in the input, or -1 and -1.
@@ -324,6 +330,7 @@ pub fn unpack(buffer: &[u8]) -> Unpacked {
                     line,
                     offsets,
                     location: read_location(&slots[Q_LOCATION..Q_LOCATION + 4]),
+                    last: read_last(&slots[Q_LAST..Q_LAST + 2]),
                     secret_range: range(&slots[Q_SECRET_RANGE..]),
                     match_range: range(&slots[Q_MATCH_RANGE..]),
                 }
@@ -333,12 +340,14 @@ pub fn unpack(buffer: &[u8]) -> Unpacked {
         unpacked.push(UnpackedFinding {
             rule_id: string(record[R_RULE_ID]),
             description: string(record[R_DESCRIPTION]),
+            fingerprint: string(record[R_FINGERPRINT]),
             tags: finding_tags,
             secret,
             matched,
             line,
             offsets,
             location,
+            last: read_last(&record[R_LAST..R_LAST + 2]),
             secret_range: range(&record[R_SECRET_RANGE..]),
             match_range: range(&record[R_MATCH_RANGE..]),
             entropy: record[R_ENTROPY],
@@ -387,6 +396,15 @@ fn read_texts(
         [secret, matched, line],
         [secret_offset, match_offset, line_offset],
     )
+}
+
+/// The last line and column slots: whole numbers.
+fn read_last(slots: &[f64]) -> [f64; 2] {
+    let last = [slots[0], slots[1]];
+    for value in last {
+        let _ = index(value);
+    }
+    last
 }
 
 /// Four location slots: whole numbers, the start line not after the end.
@@ -715,11 +733,16 @@ fn same_address(previous: Option<&[u8]>, line: &[u8]) -> bool {
     })
 }
 
-/// Each rule ID, description and tag once, in the order they first appear.
+/// Each rule ID, description, fingerprint and tag once, in the order they
+/// first appear.
 fn distinct_strings(findings: &[Finding]) -> Vec<&[u8]> {
     let mut strings: Vec<&[u8]> = Vec::new();
     for finding in findings {
-        let own = [finding.rule_id(), finding.description()];
+        let own = [
+            finding.rule_id(),
+            finding.description(),
+            finding.fingerprint(),
+        ];
         let required = finding
             .required_findings()
             .iter()
@@ -800,6 +823,10 @@ fn location_slots(location: Location) -> [f64; 4] {
     .map(exact_usize)
 }
 
+fn last_slots(location: Location) -> [f64; 2] {
+    [location.last_line(), location.last_column()].map(exact_usize)
+}
+
 fn range_slots(range: FindingRange) -> [f64; 2] {
     range.exact().map_or([-1.0, -1.0], |range| {
         [exact_usize(range.start()), exact_usize(range.end())]
@@ -856,6 +883,7 @@ fn check_pack(findings: &[Finding], status: &StatusView, max_bytes: u64) {
     for (read, finding) in unpacked.findings.iter().zip(findings) {
         assert_eq!(read.rule_id, finding.rule_id().as_bytes());
         assert_eq!(read.description, finding.description().as_bytes());
+        assert_eq!(read.fingerprint, finding.fingerprint().as_bytes());
         let tags: Vec<&[u8]> = finding.tags().iter().map(ByteText::as_bytes).collect();
         assert_eq!(read.tags, tags);
         assert_eq!(read.secret, finding.secret().as_bytes());
@@ -865,6 +893,7 @@ fn check_pack(findings: &[Finding], status: &StatusView, max_bytes: u64) {
         // A line at the address of the line just before it is stored once.
         check_line(&mut previous, line, read.offsets, read.matched.len());
         assert_eq!(read.location, location_slots(finding.location()));
+        assert_eq!(read.last, last_slots(finding.location()));
         assert_eq!(read.secret_range, range_slots(finding.secret_range()));
         assert_eq!(read.match_range, range_slots(finding.match_range()));
         assert_eq!(
@@ -880,6 +909,7 @@ fn check_pack(findings: &[Finding], status: &StatusView, max_bytes: u64) {
             assert_eq!(read.line, line);
             check_line(&mut previous, line, read.offsets, read.matched.len());
             assert_eq!(read.location, location_slots(required.location()));
+            assert_eq!(read.last, last_slots(required.location()));
             assert_eq!(read.secret_range, range_slots(required.secret_range()));
             assert_eq!(read.match_range, range_slots(required.match_range()));
         }
@@ -916,6 +946,7 @@ fn finding(reader: &mut Reader<'_>, strings: &[Vec<u8>], shared: &[Arc<Vec<u8>>;
         |reader: &mut Reader<'_>| strings[usize::from(reader.byte()) % strings.len()].clone();
     let rule_id = pick(reader);
     let description = pick(reader);
+    let fingerprint = pick(reader);
     let tags: Vec<Vec<u8>> = (0..reader.byte() % 4).map(|_| pick(reader)).collect();
     let secret = sized(reader);
     let matched = sized(reader);
@@ -975,6 +1006,7 @@ fn finding(reader: &mut Reader<'_>, strings: &[Vec<u8>], shared: &[Arc<Vec<u8>>;
     Finding::builder()
         .rule_id(rule_id)
         .description(description)
+        .fingerprint(fingerprint)
         .tags(tags)
         .secret(secret)
         .match_text(matched)

@@ -253,14 +253,23 @@ pub struct FindingView {
     pub line: Bytes,
     /// The path passed to the scan, unchanged.
     pub path: Bytes,
+    /// The fingerprint that the `rustleaks` command reports and that ignore
+    /// files and baselines use: `path:rule_id:start_line`, with `/` for
+    /// each `\` of the path on Windows.
+    pub fingerprint: Bytes,
     /// First line of the match.
     pub start_line: u64,
-    /// Last line of the match.
+    /// Last line of the match, as the report gives it.
     pub end_line: u64,
     /// Column of the first byte of the match.
     pub start_column: u64,
-    /// Column of the last byte of the match.
+    /// Column of the last byte of the match, as the report gives it.
     pub end_column: u64,
+    /// The line of the last byte of the match. It differs from `end_line`
+    /// only for a match that crosses the last line break of the input.
+    pub last_line: u64,
+    /// The column of the last byte of the match, counted as `end_column`.
+    pub last_column: u64,
     /// Start of the secret in the input, when `secret_range_exact` is 1.
     pub secret_start: u64,
     /// End of the secret in the input, when `secret_range_exact` is 1.
@@ -295,12 +304,16 @@ pub struct RequiredView {
     pub line: Bytes,
     /// First line of the match.
     pub start_line: u64,
-    /// Last line of the match.
+    /// Last line of the match, as the report gives it.
     pub end_line: u64,
     /// Column of the first byte of the match.
     pub start_column: u64,
-    /// Column of the last byte of the match.
+    /// Column of the last byte of the match, as the report gives it.
     pub end_column: u64,
+    /// The line of the last byte of the match.
+    pub last_line: u64,
+    /// The column of the last byte of the match.
+    pub last_column: u64,
     /// Start of the secret in the input, when `secret_range_exact` is 1.
     pub secret_start: u64,
     /// End of the secret in the input, when `secret_range_exact` is 1.

@@ -12,7 +12,7 @@ import { LibraryError, type LibraryErrorKind } from "./errors";
 import { RESULT_FORMAT } from "./result";
 
 /** The version of the addon interface that this code calls. @internal */
-export const NATIVE_ABI = 2;
+export const NATIVE_ABI = 3;
 
 /**
  * The version of this package, such as `"0.3.0-alpha.1"`. The native addon
@@ -53,7 +53,13 @@ export interface Addon {
   readonly nativeAbi: number;
   readonly resultFormat: number;
   readonly builtinRulesSha256: string;
-  engineNew(config: string | Uint8Array | undefined, rules: string[] | undefined, options: Float64Array): Promise<EngineHandle>;
+  engineNew(
+    config: string | Uint8Array | undefined,
+    rules: string[] | undefined,
+    options: Float64Array,
+    ignoreFiles: (string | Uint8Array)[] | undefined,
+    baseline: string | Uint8Array | undefined,
+  ): Promise<EngineHandle>;
   engineInfo(engine: EngineHandle): { workers: number; maxInputBytes: number; maxResultBytes: number; rules: NativeRule[] };
   engineClose(engine: EngineHandle): Promise<undefined>;
   inputNew(bytes: Uint8Array): InputHandle;

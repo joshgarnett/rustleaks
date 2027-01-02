@@ -74,6 +74,13 @@ type Finding struct {
 	EndLine     int
 	StartColumn int
 	EndColumn   int
+	// LastLine and LastColumn give the line and column of the last byte of
+	// the match, counted as EndLine and EndColumn. They equal EndLine and
+	// EndColumn, except for a match that crosses the last line break of the
+	// input: the reports give it the start line as EndLine and 0 as
+	// EndColumn.
+	LastLine   int
+	LastColumn int
 	// SecretRange and MatchRange are the byte offsets of the secret and
 	// the match in the input. Use them, not lines and columns, to change
 	// the scanned bytes, and only when their OK field is true.
@@ -83,6 +90,12 @@ type Finding struct {
 	Entropy float64
 	// Path is the path given with [WithPath].
 	Path string
+	// Fingerprint is the fingerprint that the rustleaks command reports and
+	// that [WithIgnoreFile] files name: the path, the rule ID and the start
+	// line joined with ":", such as "app/.env:aws-access-token:3", or
+	// ":aws-access-token:3" without a path. On Windows each \ of the path
+	// is /. It holds no secret.
+	Fingerprint string
 	// Required holds the required findings of a rule with
 	// [[rules.required]], in order: the matches of the rules that the rule
 	// needs, which report no findings of their own. They can hold a real
@@ -108,12 +121,14 @@ type RequiredFinding struct {
 	Match string
 	// Line is the source line that holds the match, as in [Finding.Line].
 	Line string
-	// StartLine, EndLine, StartColumn and EndColumn give the position of
-	// the match, counted as for [Finding].
+	// StartLine, EndLine, StartColumn, EndColumn, LastLine and LastColumn
+	// give the position of the match, counted as for [Finding].
 	StartLine   int
 	EndLine     int
 	StartColumn int
 	EndColumn   int
+	LastLine    int
+	LastColumn  int
 	// SecretRange and MatchRange are the byte offsets of the secret and
 	// the match in the input, as for [Finding].
 	SecretRange Range
@@ -205,10 +220,13 @@ type findingJSON struct {
 	EndLine     int
 	StartColumn int
 	EndColumn   int
+	LastLine    int
+	LastColumn  int
 	SecretRange Range
 	MatchRange  Range
 	Entropy     float64
 	Path        string
+	Fingerprint string
 	Required    []RequiredFinding `json:",omitempty"`
 }
 
@@ -224,10 +242,13 @@ func (f Finding) MarshalJSON() ([]byte, error) {
 		EndLine:     f.EndLine,
 		StartColumn: f.StartColumn,
 		EndColumn:   f.EndColumn,
+		LastLine:    f.LastLine,
+		LastColumn:  f.LastColumn,
 		SecretRange: f.SecretRange,
 		MatchRange:  f.MatchRange,
 		Entropy:     f.Entropy,
 		Path:        f.Path,
+		Fingerprint: f.Fingerprint,
 		Required:    f.Required,
 	})
 }
@@ -289,6 +310,8 @@ type requiredJSON struct {
 	EndLine     int
 	StartColumn int
 	EndColumn   int
+	LastLine    int
+	LastColumn  int
 	SecretRange Range
 	MatchRange  Range
 }
@@ -302,6 +325,8 @@ func (r RequiredFinding) MarshalJSON() ([]byte, error) {
 		EndLine:     r.EndLine,
 		StartColumn: r.StartColumn,
 		EndColumn:   r.EndColumn,
+		LastLine:    r.LastLine,
+		LastColumn:  r.LastColumn,
 		SecretRange: r.SecretRange,
 		MatchRange:  r.MatchRange,
 	})

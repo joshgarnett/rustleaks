@@ -67,6 +67,12 @@ function engineOptions(spec) {
   if ("redaction" in spec) {
     options.redaction = spec.redaction;
   }
+  if ("ignore_files" in spec) {
+    options.ignoreFiles = spec.ignore_files.map(segments);
+  }
+  if ("baseline" in spec) {
+    options.baseline = segments(spec.baseline);
+  }
   return options;
 }
 
@@ -141,6 +147,12 @@ for (const testCase of cases) {
         [wanted.start_line, wanted.end_line, wanted.start_column, wanted.end_column],
         `${label} position`,
       );
+      assert.deepEqual(
+        [actual.lastLine, actual.lastColumn],
+        [wanted.last_line ?? wanted.end_line, wanted.last_column ?? wanted.end_column],
+        `${label} last line and column`,
+      );
+      assert.equal(actual.fingerprint, wanted.fingerprint, `${label} fingerprint`);
       assert.deepEqual(actual.secretRange, wanted.secret_range, `${label} secret range`);
       assert.equal(actual.path, testCase.scan.path, `${label} path`);
       // Without "required" the finding has none.
@@ -160,6 +172,11 @@ for (const testCase of cases) {
           [helper.startLine, helper.endLine, helper.startColumn, helper.endColumn],
           [want.start_line, want.end_line, want.start_column, want.end_column],
           `${name} position`,
+        );
+        assert.deepEqual(
+          [helper.lastLine, helper.lastColumn],
+          [want.last_line ?? want.end_line, want.last_column ?? want.end_column],
+          `${name} last line and column`,
         );
         assert.deepEqual(helper.secretRange, want.secret_range, `${name} secret range`);
       });

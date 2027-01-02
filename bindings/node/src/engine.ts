@@ -495,7 +495,7 @@ export async function createEngine(options?: EngineOptions): Promise<Engine> {
   const addon = loadAddon();
   let handle: EngineHandle;
   try {
-    handle = await addon.engineNew(request.config, request.rules, request.slots);
+    handle = await addon.engineNew(request.config, request.rules, request.slots, request.ignoreFiles, request.baseline);
   } catch (failure) {
     throw nativeError(failure);
   }

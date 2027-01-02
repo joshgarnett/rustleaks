@@ -175,6 +175,45 @@ engine, err := rustleaks.New(rustleaks.WithConfig(config))
 engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"))
 ```
 
+### Leave out findings with an ignore file or a baseline
+
+`WithIgnoreFile` and `WithBaseline` leave out the findings that an ignore
+file or a baseline covers, with the rules of the `rustleaks` command. The
+package reads no files, so pass their contents. An ignore file holds one
+fingerprint on each line, as `Finding.Fingerprint` gives it; see
+[Ignore files](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/configuration.md#ignore-files).
+Several `WithIgnoreFile` options add up.
+
+```go
+// An ignore file holds one fingerprint on each line.
+ignores := []byte(result.Findings[0].Fingerprint + "\n")
+engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"), rustleaks.WithIgnoreFile(ignores))
+```
+
+A baseline is a JSON report of the command, as `--baseline-path` takes
+it. A finding equal to an entry of the report is left out. With a
+redaction percent above 0, for the engine or the scan, the match and the
+secret are not compared, as with `--redact`. A report that does not parse
+makes `New` return a `*ConfigError` of kind `ConfigLoad`, whose message
+gives the line and column and quotes nothing of the report.
+
+The package differs from the command in three ways. A report that does
+not parse makes `New` fail, while the command logs an error and scans
+without the baseline. The package has no size limit for a baseline, since
+you hold its bytes already; the command reads at most 256 MiB. And the
+package never scans commits, so an ignore file entry with a commit,
+`commit:file:rule:line`, never matches.
+
+```go
+report, err := os.ReadFile("rustleaks-baseline.json")
+if errors.Is(err, os.ErrNotExist) {
+	report = []byte("[]")
+} else if err != nil {
+	log.Fatal(err)
+}
+engine, err := rustleaks.New(rustleaks.WithBaseline(report))
+```
+
 ### Log findings without the secret
 
 A `Finding` holds the secret, but its `String`, `GoString`, `Format`,
@@ -338,6 +377,8 @@ default, and on a scan they change that scan only.
 | --- | --- | --- | --- |
 | `WithWorkers(n)` | `New` | One per CPU the process can use, up to 12 | How many scans run at once. At most 256. |
 | `WithMaxInputBytes(n)` | `New` | 10,000,000 | The largest input, inclusive. `rustleaks.Unlimited` turns it off. `Engine.MaxInputBytes()` returns it. |
+| `WithIgnoreFile(contents)` | `New` | None | Leaves out the findings whose fingerprints an ignore file names. Several add up. See [Leave out findings with an ignore file or a baseline](#leave-out-findings-with-an-ignore-file-or-a-baseline). |
+| `WithBaseline(report)` | `New` | None | Leaves out the findings that a JSON report holds. |
 | `WithPath(path)` | Scan | None | The path of the content, any bytes up to 32,768. Findings report it, and rule path patterns test it. An empty path means no path. On Windows, rule path patterns test a path with `\` separators both as given and with `/` separators. |
 | `WithDecodeDepth(n)` | Both | 0, no decoding | How many levels of base64, hex, percent-encoded and Unicode-escaped text to decode. |
 | `WithBase64Mode(mode)` | Both | `Base64Compatible` | `Base64Extended` also decodes padded URL-safe and unpadded standard base64. See [Decoding](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/configuration.md#decoding). |
@@ -400,7 +441,7 @@ for what each budget counts and how budgets behave in the engine.
 
 | Error | When |
 | --- | --- |
-| `*ConfigError` | `New` could not load the configuration (`ConfigLoad`), or a rule ID does not exist or `WithRules` names more than 4,096 IDs (`ConfigRuleSelection`). `Kind` is a `ConfigErrorKind`. `Message` is the full message from the engine and can quote configuration text. |
+| `*ConfigError` | `New` could not load the configuration or the `WithBaseline` report (`ConfigLoad`), or a rule ID does not exist or `WithRules` names more than 4,096 IDs (`ConfigRuleSelection`). `Kind` is a `ConfigErrorKind`. `Message` is the full message from the engine and can quote configuration text, but never the baseline. |
 | `*IncompleteError` | A scan stopped early. `Termination` says why: `TerminationCancelled`, `TerminationDeadline`, `TerminationBudget` or `TerminationOther`. For a budget, `Budget`, `Limit`, `Consumed` and `Requested` say which budget ran out, its limit, what the scan used and what the next step asked for. `Usage` is what the scan used. |
 | `*InputTooLargeError` | The input is longer than the input limit. `Size` is the input length and `Limit` the limit, both in bytes. It wraps `ErrInputTooLarge`, so `errors.Is(err, rustleaks.ErrInputTooLarge)` is true. |
 | `ErrClosed` | The engine is closed, or the process is a child that a fork made from a process with engines. |
@@ -460,6 +501,8 @@ never stops a scan.
 | `Secret`, `Match` | The secret, and the full text the rule matched. |
 | `Line` | The source line that holds the match. See the exception below. |
 | `StartLine`, `EndLine`, `StartColumn`, `EndColumn` | The position of the match, with the same values as the `rustleaks` report fields. |
+| `LastLine`, `LastColumn` | The line and column of the last byte of the match. They equal `EndLine` and `EndColumn`, except for a match that crosses the last line break of the input: the reports give it the start line as `EndLine` and 0 as `EndColumn`. |
+| `Fingerprint` | The fingerprint that the command reports and that ignore files name: the path, the rule ID and the start line joined with `:`, such as `src/app.go:aws-access-token:1`, or `:aws-access-token:1` without a path. On Windows each `\` of the path is `/`. It holds no secret. |
 | `SecretRange`, `MatchRange` | Byte offsets into the input, from `Start` up to `End`. `OK` is false when no exact range exists, for example for decoded text. |
 | `Entropy` | Shannon entropy of the secret. |
 | `Path` | The path given with `WithPath`. |
@@ -482,7 +525,7 @@ so many findings on one long line do not copy it many times.
 
 A rule with `[[rules.required]]` reports a finding only when the rules it
 needs match nearby. Their matches are in `Required`, as `RequiredFinding`
-values with `RuleID`, `Secret`, `Match`, `Line`, the four position fields,
+values with `RuleID`, `Secret`, `Match`, `Line`, the six position fields,
 `SecretRange` and `MatchRange`, which mean what they mean in a `Finding`.
 These required rules report no findings of their own, but their secrets
 can be real secrets. For example, a `rustleaks.association.aws-session-token`

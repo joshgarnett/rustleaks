@@ -211,12 +211,17 @@ typedef struct rustleaks_rule_view {
 } rustleaks_rule_view;
 
 /*
- * One finding. path is the path given to the scan, unchanged. Lines and
- * columns follow the report rules; a finding of a rule with only a path
- * pattern has line and column 0. The secret and match ranges are byte
- * offsets into the input, valid only when the matching *_exact field is 1.
- * required_count is the number of required findings, which
- * rustleaks_result_required returns.
+ * One finding. path is the path given to the scan, unchanged. fingerprint
+ * is the fingerprint of the rustleaks command, which ignore files and
+ * baselines use: path, rule ID and start line joined with ':', with '/' for
+ * each '\' of the path on Windows. Lines and columns follow the report
+ * rules; a finding of a rule with only a path pattern has line and column
+ * 0. last_line and last_column give the last byte of the match: they equal
+ * end_line and end_column except for a match that crosses the last line
+ * break of the input, whose end line is its start line and whose end column
+ * is 0 in the report. The secret and match ranges are byte offsets into the
+ * input, valid only when the matching *_exact field is 1. required_count is
+ * the number of required findings, which rustleaks_result_required returns.
  */
 typedef struct rustleaks_finding_view {
     rustleaks_bytes rule_id;
@@ -227,10 +232,13 @@ typedef struct rustleaks_finding_view {
     rustleaks_bytes match_text;
     rustleaks_bytes line;
     rustleaks_bytes path;
+    rustleaks_bytes fingerprint;
     uint64_t start_line;
     uint64_t end_line;
     uint64_t start_column;
     uint64_t end_column;
+    uint64_t last_line;
+    uint64_t last_column;
     uint64_t secret_start;
     uint64_t secret_end;
     uint64_t match_start;
@@ -256,6 +264,8 @@ typedef struct rustleaks_required_view {
     uint64_t end_line;
     uint64_t start_column;
     uint64_t end_column;
+    uint64_t last_line;
+    uint64_t last_column;
     uint64_t secret_start;
     uint64_t secret_end;
     uint64_t match_start;
@@ -304,10 +314,24 @@ int32_t rustleaks_builtin_rules_sha256(const uint8_t **out_ptr, size_t *out_len)
  * configuration with no rules, including an empty one, is valid: it builds
  * an engine that reports nothing. Options are copied by
  * rustleaks_engine_new and can be freed after it.
+ *
+ * Ignore files and the baseline: every scan of the engine drops the
+ * findings that they cover, with the rules of the rustleaks command.
+ * rustleaks_options_add_ignore_file adds the entries of one file in the
+ * .rustleaksignore and .gitleaksignore format, and calls add up. As in the
+ * command, an entry with other than 3 or 4 fields is kept as it is, and a
+ * line of 64 KiB or more ends that file. rustleaks_options_set_baseline sets
+ * a Rustleaks or Gitleaks JSON report. rustleaks_engine_new parses it, and
+ * fails with RUSTLEAKS_ERROR_CONFIG when it cannot; the message gives a line
+ * and column and quotes nothing of the report. A finding equal to a
+ * baseline entry is dropped; a scan with a redaction percent above 0 does
+ * not compare the match and the secret, as with rustleaks --redact.
  */
 int32_t rustleaks_options_new(uint32_t abi_version, rustleaks_options **out);
 int32_t rustleaks_options_set_config(rustleaks_options *options, const uint8_t *config, size_t config_len);
 int32_t rustleaks_options_add_rule_id(rustleaks_options *options, const uint8_t *id, size_t id_len);
+int32_t rustleaks_options_add_ignore_file(rustleaks_options *options, const uint8_t *ignores, size_t ignores_len);
+int32_t rustleaks_options_set_baseline(rustleaks_options *options, const uint8_t *baseline, size_t baseline_len);
 int32_t rustleaks_options_set_u64(rustleaks_options *options, uint32_t key, uint64_t value);
 int32_t rustleaks_options_set_bool(rustleaks_options *options, uint32_t key, uint8_t value);
 int32_t rustleaks_options_free(rustleaks_options *options);

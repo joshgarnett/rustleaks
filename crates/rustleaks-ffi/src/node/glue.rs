@@ -52,7 +52,7 @@ const NAPI_VERSION: i32 = 8;
 /// The version of this native contract: the functions and their arguments.
 /// The result buffer has its own version, [`pack::FORMAT_VERSION`]. The
 /// TypeScript code refuses an addon with another value of either.
-const NATIVE_ABI: u32 = 2;
+const NATIVE_ABI: u32 = 3;
 
 /// The library version, the same as the `rustleaks-core` version.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -998,38 +998,72 @@ enum Start<T> {
     Resolve,
 }
 
-/// `engineNew(config, ruleIds, options)`: builds an engine on the pool.
+/// `engineNew(config, ruleIds, options, ignoreFiles, baseline)`: builds an
+/// engine on the pool. `ignoreFiles` is `undefined` or an array of strings
+/// and `Uint8Array`s, and `baseline` is `undefined`, a string or a
+/// `Uint8Array`.
 unsafe extern "C" fn engine_new(env: napi_env, info: napi_callback_info) -> napi_value {
-    promise_entry::<3, BuildTask>(env, info, |env, [config, rule_ids, slots]| {
-        let slots = env.slots(slots, "options", ENGINE_SLOTS)?;
-        let settings = options::engine_settings(&slots)?;
-        let mut options = settings.options;
-        match env.type_of(config)? {
-            NAPI_UNDEFINED => {}
-            NAPI_STRING => options.set_config(&env.string(config, "config")?),
-            NAPI_OBJECT => options.set_config(&env.bytes(config, "config")?),
-            _ => return Err(Failure::invalid("config must be a string or a Uint8Array")),
-        }
-        if !env.is_undefined(rule_ids)? {
-            let ids = env.array(rule_ids, "ruleIds")?;
-            if ids.is_empty() {
-                return Err(Failure::invalid("ruleIds must name at least one rule"));
+    promise_entry::<5, BuildTask>(
+        env,
+        info,
+        |env, [config, rule_ids, slots, ignore_files, baseline]| {
+            let slots = env.slots(slots, "options", ENGINE_SLOTS)?;
+            let settings = options::engine_settings(&slots)?;
+            let mut options = settings.options;
+            match env.type_of(config)? {
+                NAPI_UNDEFINED => {}
+                NAPI_STRING => options.set_config(&env.string(config, "config")?),
+                NAPI_OBJECT => options.set_config(&env.bytes(config, "config")?),
+                _ => return Err(Failure::invalid("config must be a string or a Uint8Array")),
             }
-            for id in ids {
-                let id = env.string(id, "each rule ID")?;
-                // Node-API writes a string as UTF-8, so the UTF-8 check of
-                // `add_rule_id` does not fail here.
-                options
-                    .add_rule_id(&id)
-                    .map_err(|status| Failure::new(status, "a rule ID is not UTF-8"))?;
+            if !env.is_undefined(rule_ids)? {
+                let ids = env.array(rule_ids, "ruleIds")?;
+                if ids.is_empty() {
+                    return Err(Failure::invalid("ruleIds must name at least one rule"));
+                }
+                for id in ids {
+                    let id = env.string(id, "each rule ID")?;
+                    // Node-API writes a string as UTF-8, so the UTF-8 check of
+                    // `add_rule_id` does not fail here.
+                    options
+                        .add_rule_id(&id)
+                        .map_err(|status| Failure::new(status, "a rule ID is not UTF-8"))?;
+                }
             }
-        }
-        Ok(Start::Queue(BuildTask {
-            options,
-            max_result_bytes: settings.max_result_bytes,
-            outcome: None,
-        }))
-    })
+            if !env.is_undefined(ignore_files)? {
+                for file in env.array(ignore_files, "ignoreFiles")? {
+                    let bytes = match env.type_of(file)? {
+                        NAPI_STRING => env.string(file, "an ignore file")?,
+                        NAPI_OBJECT => env.bytes(file, "an ignore file")?,
+                        _ => {
+                            return Err(Failure::invalid(
+                                "each ignore file must be a string or a Uint8Array",
+                            ));
+                        }
+                    };
+                    options.add_ignore_file(&bytes);
+                }
+            }
+            let baseline = match env.type_of(baseline)? {
+                NAPI_UNDEFINED => None,
+                NAPI_STRING => Some(env.string(baseline, "baseline")?),
+                NAPI_OBJECT => Some(env.bytes(baseline, "baseline")?),
+                _ => {
+                    return Err(Failure::invalid(
+                        "baseline must be a string or a Uint8Array",
+                    ));
+                }
+            };
+            if let Some(bytes) = baseline {
+                options.set_baseline(&bytes);
+            }
+            Ok(Start::Queue(BuildTask {
+                options,
+                max_result_bytes: settings.max_result_bytes,
+                outcome: None,
+            }))
+        },
+    )
 }
 
 /// `engineInfo(engine)`: workers, limits and rules.

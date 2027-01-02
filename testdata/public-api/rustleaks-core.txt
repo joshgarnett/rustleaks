@@ -639,6 +639,7 @@ impl rustleaks_core::session::SessionPolicy
 pub fn rustleaks_core::session::SessionPolicy::builder() -> rustleaks_core::session::SessionPolicyBuilder
 pub fn rustleaks_core::session::SessionPolicy::classify(&self, rustleaks_core::model::Finding) -> rustleaks_core::session::ClassifiedFinding
 pub fn rustleaks_core::session::SessionPolicy::new_batch(&self) -> rustleaks_core::session::SessionBatch
+pub fn rustleaks_core::session::SessionPolicy::with_redaction_percent(&self, usize) -> Self
 pub struct rustleaks_core::session::SessionPolicyBuilder
 impl rustleaks_core::session::SessionPolicyBuilder
 pub fn rustleaks_core::session::SessionPolicyBuilder::baseline(self, rustleaks_core::session::Baseline) -> Self

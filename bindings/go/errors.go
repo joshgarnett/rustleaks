@@ -60,7 +60,7 @@ type ConfigErrorKind int
 const (
 	// ConfigLoad means the configuration could not be loaded, for example
 	// because it is not valid TOML, a pattern does not compile, or it uses
-	// [extend] path.
+	// [extend] path, or the report given to [WithBaseline] does not parse.
 	ConfigLoad ConfigErrorKind = iota + 1
 	// ConfigRuleSelection means a rule ID given to [WithRules] does not
 	// exist, or the selection is over a limit.
@@ -79,13 +79,15 @@ func (k ConfigErrorKind) String() string {
 	}
 }
 
-// ConfigError is returned by [New] when the configuration or the rule
-// selection fails. Test for it with [errors.As].
+// ConfigError is returned by [New] when the configuration, the baseline or
+// the rule selection fails. Test for it with [errors.As].
 type ConfigError struct {
 	// Kind says whether the configuration or the rule selection failed.
 	Kind ConfigErrorKind
 	// Message is the full message from rustleaks-core. It can quote text
 	// from the configuration, so treat it as you would the configuration.
+	// For a baseline it gives the line and column of the error and quotes
+	// nothing of the report.
 	Message string
 }
 

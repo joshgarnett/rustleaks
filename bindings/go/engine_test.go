@@ -164,6 +164,125 @@ func TestFindingFields(t *testing.T) {
 	}
 }
 
+// blockConfig has a rule whose match can span lines.
+const blockConfig = `
+[[rules]]
+id = "block"
+regex = '''(?s)BEGIN.*?END'''
+keywords = ["begin"]
+`
+
+func TestFingerprintAndLastPosition(t *testing.T) {
+	e := markerEngine(t)
+	findings, err := findingsOf(e.ScanString(context.Background(), "x\nMARK-ABCD", WithPath("dir/app.env")))
+	if err != nil || len(findings) != 1 {
+		t.Fatalf("got %v, %v", findings, err)
+	}
+	f := findings[0]
+	if f.Fingerprint != "dir/app.env:synthetic-marker:2" {
+		t.Errorf("fingerprint %q", f.Fingerprint)
+	}
+	if f.LastLine != 2 || f.LastColumn != 10 {
+		t.Errorf("last line and column %d:%d, want 2:10", f.LastLine, f.LastColumn)
+	}
+	findings, err = findingsOf(e.ScanString(context.Background(), "MARK-ABCD"))
+	if err != nil || len(findings) != 1 || findings[0].Fingerprint != ":synthetic-marker:1" {
+		t.Errorf("without a path: %v, %v", findings, err)
+	}
+
+	// A match over the last line break keeps the start line and end
+	// column 0 in the report fields, and the last fields give its end.
+	block := newEngine(t, WithConfig([]byte(blockConfig)))
+	findings, err = findingsOf(block.ScanString(context.Background(), "BEGIN\nEND"))
+	if err != nil || len(findings) != 1 {
+		t.Fatalf("block: %v, %v", findings, err)
+	}
+	got := [4]int{findings[0].EndLine, findings[0].EndColumn, findings[0].LastLine, findings[0].LastColumn}
+	if got != [4]int{1, 0, 2, 4} {
+		t.Errorf("end and last %v, want [1 0 2 4]", got)
+	}
+}
+
+// baselineEntry is a report entry for the markerConfig finding of
+// filterInput on line.
+func baselineEntry(line int, secret string) string {
+	column := 2
+	if line == 1 {
+		column = 1
+	}
+	return fmt.Sprintf(`{"RuleID":"synthetic-marker","Description":"A synthetic marker","StartLine":%d,"EndLine":%d,`+
+		`"StartColumn":%d,"EndColumn":%d,"Match":"MARK-%s","Secret":"%s","File":"app/.env","Commit":"","Entropy":2,`+
+		`"Author":"","Email":"","Date":"","Message":""}`, line, line, column, column+8, secret, secret)
+}
+
+// filterInput has three markerConfig findings, on lines 1, 2 and 3.
+const filterInput = "MARK-ABCD\nMARK-EFGH\nMARK-IJKL\n"
+
+// keptLines returns the start lines of the findings that a scan of
+// filterInput keeps.
+func keptLines(t *testing.T, e *Engine, opts ...ScanOption) []int {
+	t.Helper()
+	findings, err := findingsOf(e.ScanString(context.Background(), filterInput, append([]ScanOption{WithPath("app/.env")}, opts...)...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []int
+	for _, f := range findings {
+		lines = append(lines, f.StartLine)
+	}
+	return lines
+}
+
+func TestIgnoreFilesAndBaseline(t *testing.T) {
+	ignored := markerEngine(t,
+		WithIgnoreFile([]byte("# old\napp/.env:synthetic-marker:1\n")),
+		WithIgnoreFile([]byte("app/.env:synthetic-marker:3")))
+	if got := keptLines(t, ignored); !slices.Equal(got, []int{2}) {
+		t.Errorf("ignore files kept lines %v, want [2]", got)
+	}
+	// The bytes are copied when the option is made.
+	contents := []byte("app/.env:synthetic-marker:2")
+	option := WithIgnoreFile(contents)
+	copy(contents, "xxx")
+	if got := keptLines(t, markerEngine(t, option)); !slices.Equal(got, []int{1, 3}) {
+		t.Errorf("copied ignore file kept lines %v, want [1 3]", got)
+	}
+
+	report := []byte("[" + baselineEntry(1, "ABCD") + "," + baselineEntry(2, "WXYZ") + "]")
+	baseline := markerEngine(t, WithBaseline(report))
+	if got := keptLines(t, baseline); !slices.Equal(got, []int{2, 3}) {
+		t.Errorf("baseline kept lines %v, want [2 3]", got)
+	}
+	// With redaction the match and the secret are not compared.
+	if got := keptLines(t, baseline, WithRedaction(50)); !slices.Equal(got, []int{3}) {
+		t.Errorf("redacted scan kept lines %v, want [3]", got)
+	}
+	redacted := markerEngine(t, WithBaseline(report), WithRedaction(100))
+	if got := keptLines(t, redacted); !slices.Equal(got, []int{3}) {
+		t.Errorf("redacted engine kept lines %v, want [3]", got)
+	}
+	if got := keptLines(t, redacted, WithRedaction(0)); !slices.Equal(got, []int{2, 3}) {
+		t.Errorf("unredacted scan kept lines %v, want [2 3]", got)
+	}
+	// A later baseline replaces an earlier one.
+	replaced := markerEngine(t, WithBaseline(report), WithBaseline([]byte("null")))
+	if got := keptLines(t, replaced); !slices.Equal(got, []int{1, 2, 3}) {
+		t.Errorf("replaced baseline kept lines %v, want [1 2 3]", got)
+	}
+
+	_, err := New(WithConfig([]byte(markerConfig)), WithBaseline([]byte(`[{"Secret": "SYNTHETICVALUE"`)))
+	var config *ConfigError
+	if !errors.As(err, &config) || config.Kind != ConfigLoad {
+		t.Fatalf("a bad baseline gives %v, want a ConfigError of kind ConfigLoad", err)
+	}
+	if !strings.HasPrefix(config.Message, "the baseline is not a JSON report: the error is at line 1 column ") {
+		t.Errorf("message %q", config.Message)
+	}
+	if strings.Contains(err.Error(), "SYNTHETIC") {
+		t.Error("the error quotes the baseline")
+	}
+}
+
 func TestEmptyAndNilInput(t *testing.T) {
 	e := markerEngine(t)
 	for _, input := range [][]byte{nil, {}} {

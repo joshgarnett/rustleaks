@@ -141,6 +141,30 @@ export interface EngineOptions extends DetectionOptions {
    */
   readonly rules?: readonly string[] | undefined;
   /**
+   * Ignore files, each a string or bytes in the `.rustleaksignore` and
+   * `.gitleaksignore` format, as the `rustleaks` command reads them. Every
+   * scan of the engine leaves out a finding whose `fingerprint` a line
+   * names. The files add up. As in the command, a line with other than 3 or
+   * 4 fields is kept as it is, and a line of 64 KiB or more ends its file.
+   * The package never scans commits, so an entry with a commit,
+   * `commit:file:rule:line`, never matches.
+   * The package reads no files: pass their contents. A string with a lone
+   * surrogate rejects with {@link TextEncodingError}. Bytes are copied when
+   * `createEngine` is called. Default: none.
+   */
+  readonly ignoreFiles?: readonly (string | Uint8Array)[] | undefined;
+  /**
+   * A baseline: a JSON report of the `rustleaks` command, or of Gitleaks,
+   * as a string or bytes. Every scan of the engine leaves out a finding
+   * equal to an entry of the report, as `--baseline-path` does. With a
+   * `redaction` above 0, the match and the secret are not compared, as
+   * with `--redact`. A report that does not parse rejects with
+   * {@link ConfigError} of kind `"config"`; the message gives the line
+   * and column and quotes nothing of the report. Bytes are copied when
+   * `createEngine` is called. Default: none.
+   */
+  readonly baseline?: string | Uint8Array | undefined;
+  /**
    * How many scans of this engine run at once, from 1 to the size of
    * Node's thread pool. Other scans wait in order. A value above the pool
    * size rejects with `RangeError`. Default: one per CPU that the process
@@ -318,17 +342,44 @@ export interface FindingJSON {
    * byte, so convert a byte path before you write JSON.
    */
   readonly path: string | Uint8Array | undefined;
+  /**
+   * The fingerprint that the `rustleaks` command reports, and that ignore
+   * files name: the path, the rule ID and the start line joined with `:`,
+   * such as `config/app.env:aws-access-token:3`. Without a path it starts
+   * with `:`. On Windows each `\` of the path is `/`. It is a string,
+   * or a `Uint8Array` for a `Uint8Array` path. It holds no secret.
+   */
+  readonly fingerprint: string | Uint8Array;
   /** The line of the start of the match, from 1. 0 for a rule with only a path pattern. */
   readonly startLine: number;
-  /** The line of the end of the match, from 1. 0 for a rule with only a path pattern. */
+  /**
+   * The line of the end of the match, from 1, as in the reports of the
+   * command. 0 for a rule with only a path pattern.
+   */
   readonly endLine: number;
   /**
    * The column of the start of the match, in bytes from 1 on the first
    * line and from 2 on later lines, as in the reports of the command.
    */
   readonly startColumn: number;
-  /** The column of the end of the match, counted as `startColumn` is. */
+  /**
+   * The column of the end of the match, counted as `startColumn` is. For a
+   * match that crosses the last line break of the input, the reports give
+   * the start line as the end line and 0 as the end column; `lastLine` and
+   * `lastColumn` give where it ends.
+   */
   readonly endColumn: number;
+  /**
+   * The line of the last byte of the match. It is `endLine`, except for a
+   * match that crosses the last line break of the input.
+   */
+  readonly lastLine: number;
+  /**
+   * The column of the last byte of the match, counted as `startColumn` is.
+   * It is `endColumn`, except for a match that crosses the last line break
+   * of the input.
+   */
+  readonly lastColumn: number;
   /**
    * The byte offsets `[start, end)` of the secret in the input, or `null`
    * when no exact range exists, as for decoded text and path-only rules.
@@ -361,6 +412,10 @@ export interface RequiredFindingJSON {
   readonly startColumn: number;
   /** The column of the end of the match, counted as `startColumn` is. */
   readonly endColumn: number;
+  /** The line of the last byte of the match. */
+  readonly lastLine: number;
+  /** The column of the last byte of the match. */
+  readonly lastColumn: number;
   /**
    * The byte offsets `[start, end)` of the secret in the input, or `null`
    * when no exact range exists, as for decoded text.

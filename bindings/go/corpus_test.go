@@ -39,13 +39,15 @@ type corpusCase struct {
 }
 
 type corpusEngine struct {
-	Config            *string   `json:"config"`
-	Rules             *[]string `json:"rules"`
-	AllowComments     *bool     `json:"allow_comments"`
-	DecodeDepth       *int      `json:"decode_depth"`
-	MaxInputBytes     *uint64   `json:"max_input_bytes"`
-	MaxFindingRecords *uint64   `json:"max_finding_records"`
-	Redaction         *int      `json:"redaction"`
+	Config            *string    `json:"config"`
+	Rules             *[]string  `json:"rules"`
+	AllowComments     *bool      `json:"allow_comments"`
+	DecodeDepth       *int       `json:"decode_depth"`
+	MaxInputBytes     *uint64    `json:"max_input_bytes"`
+	MaxFindingRecords *uint64    `json:"max_finding_records"`
+	Redaction         *int       `json:"redaction"`
+	IgnoreFiles       []segments `json:"ignore_files"`
+	Baseline          *segments  `json:"baseline"`
 }
 
 type expectedFinding struct {
@@ -57,6 +59,9 @@ type expectedFinding struct {
 	EndLine     int       `json:"end_line"`
 	StartColumn int       `json:"start_column"`
 	EndColumn   int       `json:"end_column"`
+	LastLine    *int      `json:"last_line"`
+	LastColumn  *int      `json:"last_column"`
+	Fingerprint string    `json:"fingerprint"`
 	SecretRange *[2]int   `json:"secret_range"`
 	// Required is absent for a finding without required findings.
 	Required []expectedRequired `json:"required"`
@@ -71,7 +76,22 @@ type expectedRequired struct {
 	EndLine     int       `json:"end_line"`
 	StartColumn int       `json:"start_column"`
 	EndColumn   int       `json:"end_column"`
+	LastLine    *int      `json:"last_line"`
+	LastColumn  *int      `json:"last_column"`
 	SecretRange *[2]int   `json:"secret_range"`
+}
+
+// expectedLast returns the expected last line and column: the case's
+// values, or the end line and column when the case leaves them out.
+func expectedLast(lastLine, lastColumn *int, endLine, endColumn int) [2]int {
+	last := [2]int{endLine, endColumn}
+	if lastLine != nil {
+		last[0] = *lastLine
+	}
+	if lastColumn != nil {
+		last[1] = *lastColumn
+	}
+	return last
 }
 
 // segments is a list of JSON strings and {"hex": "..."} objects, joined.
@@ -149,6 +169,12 @@ func (c corpusEngine) options(t *testing.T, dir string) []Option {
 	}
 	if c.MaxFindingRecords != nil {
 		opts = append(opts, WithBudget(BudgetFindingRecords, *c.MaxFindingRecords))
+	}
+	for _, file := range c.IgnoreFiles {
+		opts = append(opts, WithIgnoreFile(file))
+	}
+	if c.Baseline != nil {
+		opts = append(opts, WithBaseline(*c.Baseline))
 	}
 	return opts
 }
@@ -294,6 +320,8 @@ func checkCorpusFindings(t *testing.T, method string, got []Finding, want []expe
 		check("EndLine", g.EndLine, w.EndLine)
 		check("StartColumn", g.StartColumn, w.StartColumn)
 		check("EndColumn", g.EndColumn, w.EndColumn)
+		check("LastLine and LastColumn", [2]int{g.LastLine, g.LastColumn}, expectedLast(w.LastLine, w.LastColumn, w.EndLine, w.EndColumn))
+		check("Fingerprint", g.Fingerprint, w.Fingerprint)
 		if w.SecretRange == nil {
 			check("SecretRange", g.SecretRange, Range{})
 		} else {
@@ -329,6 +357,10 @@ func checkCorpusRequired(t *testing.T, context string, got []RequiredFinding, wa
 		wantPosition := [4]int{w.StartLine, w.EndLine, w.StartColumn, w.EndColumn}
 		if gotPosition != wantPosition {
 			t.Errorf("%s: required %d position %v, want %v", context, i, gotPosition, wantPosition)
+		}
+		gotLast := [2]int{g.LastLine, g.LastColumn}
+		if wantLast := expectedLast(w.LastLine, w.LastColumn, w.EndLine, w.EndColumn); gotLast != wantLast {
+			t.Errorf("%s: required %d last line and column %v, want %v", context, i, gotLast, wantLast)
 		}
 		wantRange := Range{}
 		if w.SecretRange != nil {

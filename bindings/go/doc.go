@@ -33,8 +33,10 @@
 // # Options and defaults
 //
 // [New] takes engine options: [WithConfig] and [WithRules] choose the rules,
-// [WithWorkers] sets how many scans run at once, and [WithMaxInputBytes]
-// sets the largest input. A scan takes [WithPath]. The detection options
+// [WithIgnoreFile] and [WithBaseline] leave out the findings that ignore
+// files and a baseline cover, [WithWorkers] sets how many scans run at
+// once, and [WithMaxInputBytes] sets the largest input. A scan takes
+// [WithPath]. The detection options
 // [WithDecodeDepth], [WithBase64Mode], [WithAllowComments], [WithRedaction]
 // and [WithBudget] work in both places: on New they set the engine default,
 // and on a scan they change that scan only. A bad option value makes New or
