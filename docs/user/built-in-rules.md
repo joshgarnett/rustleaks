@@ -162,12 +162,12 @@ gets a finding at its own place:
   empty quoted value, such as a UUID after `HEROKU_API_KEY=""`.
 - `generic-api-key` also reads a value after a string type annotation, as
   in `const API_KEY: &str = "..."`, `const apiKey: string = "..."`,
-  `val apiKey: String = "..."` and `api_key: Optional[str] = "..."`. The
-  annotation is `str` or `string`, `&str` or `&'static str`, optionally
-  followed by `?` or by `| None`, `| null` or `| undefined`, or inside
-  `Optional[...]`, `Final[...]` or `ClassVar[...]`, or `Final` alone. These
-  names match in any case, so `String` and `STR` are read too. Other types,
-  and a call after `=`, as in `String::from("...")`, are not read.
+  `val apiKey: String = "..."` and `api_key: str = "..."`. The annotation
+  is `str`, `&str` or `string` in any case, with at most one space or tab
+  between `:` and the type and between the type and `=`. Longer
+  annotations, such as `&'static str`, `String?`, `Optional[str]`,
+  `Final` and `str | None`, other types, and a call after `=`, as in
+  `String::from("...")`, are not read.
 - `generic-api-key` also reads a value after a subscript whose key holds
   a keyword. After a quoted key, as in `config["api_secret"] = ...` or
   `ENV['API_TOKEN'] ||= ...`, any value is read. After a bare or symbol

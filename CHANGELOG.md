@@ -79,7 +79,9 @@
 - `generic-api-key` now also reads a value after a string type
   annotation, such as `const API_KEY: &str = "<value>"`,
   `const apiKey: string = "<value>"`, `val apiKey: String = "<value>"` and
-  `api_key: Optional[str] = "<value>"`, with the type names in any case.
+  `api_key: str = "<value>"`: the type `str`, `&str` or `string` in any
+  case, with at most one space or tab on each side. Longer annotations,
+  such as `&'static str`, `String?` or `Optional[str]`, are not read.
   It also reads a value after a subscript whose key holds a keyword:
   any value after a quoted key, as in `config["api_secret"] = <value>` or
   `ENV['API_TOKEN'] ||= <value>`. After a bare or symbol key, the operator

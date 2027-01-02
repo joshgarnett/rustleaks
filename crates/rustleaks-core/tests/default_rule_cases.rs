@@ -1626,8 +1626,9 @@ fn no_rule_reads_the_next_assignment_after_an_empty_value() {
     }
 }
 
-// `generic-api-key` accepts a string type annotation between the name and
-// `=`, and a closing `]` after the name, as in a subscript assignment.
+// `generic-api-key` accepts a `str`, `&str` or `string` type annotation
+// between the name and `=`, and a closing `]` after the name, as in a
+// subscript assignment.
 #[test]
 fn generic_api_key_reads_typed_and_subscript_assignments() {
     let value = body("Tq8vLm2Rk4pXw9Zb7Nc3", 20);
@@ -1635,16 +1636,9 @@ fn generic_api_key_reads_typed_and_subscript_assignments() {
         "const apiKey: string = \"",
         "export const API_TOKEN : string = '",
         "const API_KEY: &str = \"",
-        "pub static API_TOKEN: &'static str = \"",
         "val apiKey: String = \"",
-        "private val apiKey: String? = \"",
         "let apiKey: String = \"",
         "api_key: str = \"",
-        "api_key: Optional[str] = \"",
-        "api_key: typing.Final[str] = \"",
-        "API_KEY: Final = \"",
-        "api_key: str | None = \"",
-        "apiKey: string|undefined = \"",
         "config[\"api_secret\"] = \"",
         "os.environ[\"API_TOKEN\"] = \"",
         "ENV['API_TOKEN'] ||= '",
@@ -1654,7 +1648,6 @@ fn generic_api_key_reads_typed_and_subscript_assignments() {
         "params[:api_token] ||= \"",
         "headers[\"X-Api-Key\"]=\"",
         "API_KEY: STRING = \"",
-        "api_key: OPTIONAL[STR] = \"",
     ]
     .into_iter()
     .enumerate()
@@ -1664,6 +1657,29 @@ fn generic_api_key_reads_typed_and_subscript_assignments() {
             lines("generic-api-key", &input),
             [(value.clone(), before.len(), 0, 0)],
             "case {case}"
+        );
+    }
+    // Only `str`, `&str` and `string` are read as a type, with at most one
+    // space or tab on each side. Longer annotations are not read.
+    for (case, before) in [
+        "pub static API_TOKEN: &'static str = \"",
+        "private val apiKey: String? = \"",
+        "api_key: Optional[str] = \"",
+        "api_key: typing.Final[str] = \"",
+        "API_KEY: Final = \"",
+        "api_key: str | None = \"",
+        "apiKey: string|undefined = \"",
+        "api_key: OPTIONAL[STR] = \"",
+        "const API_KEY:  &str = \"",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{before}{value}\";\n");
+        assert_same!(
+            lines("generic-api-key", &input),
+            [],
+            "longer annotation, case {case}"
         );
     }
     // After a quoted subscript key, an unquoted value is read too.

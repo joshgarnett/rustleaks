@@ -22,8 +22,8 @@
 # - Between the name and the operator, up to three spaces or quotes.
 #   generic-api-key alone also reads a quote and `]` that close a quoted
 #   subscript key, as in `config["api_key"] =`, or a string type
-#   annotation before `=`, such as `: &str`, `: string`, `: Optional[str]`
-#   or `: str | None`, in any case. After a `]` right after the name, which
+#   annotation before `=`: `: str`, `: &str` or `: string`, in any case,
+#   with at most one space or tab on each side of the type. After a `]` right after the name, which
 #   closes a bare or symbol subscript key, as in `config[:api_key] =`, it
 #   reads only `=`, `||=` or `??=` and a quote that opens the value. The
 #   other rules leave these forms out, because their longer pattern text
@@ -693,7 +693,7 @@ regexes = [
 [[rules]]
 id = "generic-api-key"
 description = "Detected a Generic API Key, potentially exposing access to various services and sensitive operations."
-regex = '''(?i)[\w.-]{0,50}?(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)(?:[ \t\w.-]{0,20})(?:[\s'"]{0,3}|['"]\][ \t]?)(?:=|>|:{1,3}=|\|\||:|=>|\?=|,|:[ \t]{0,2}(?:&(?:'[a-z_]{1,10}[ \t]{1,2})?str|(?:(?:typing\.)?(?:Optional|Final|ClassVar)\[)?[Ss]tr(?:ing)?\]?\??(?:[ \t]{0,2}\|[ \t]{0,2}(?:None|null|undefined))?|Final)[ \t]{0,2}=|\][ \t]?(?:=|\|\|=|\?\?=)[ \t]?[\x60'"])(?:[\x60'"\t\x0c\x20=]{0,5}([\w.=-]{10,150}|[a-z0-9][a-z0-9+/]{11,}={0,3})|(?:[\s=]{0,5}|[\x60'"][\s=]{0,4}|[\s=][\x60'"][\s=]{0,3}|[\s=]{2}[\x60'"][\s=]{0,2}|[\s=]{3}[\x60'"][\s=]?|[\s=]{4}[\x60'"])([\w.-]{10,150}|[a-z0-9][a-z0-9+/]{11,}={0,3}))(?:[\x60'"\s;]|\\[nr]|$)'''
+regex = '''(?i)[\w.-]{0,50}?(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)(?:[ \t\w.-]{0,20})(?:[\s'"]{0,3}|['"]\][ \t]?)(?:=|>|:{1,3}=|\|\||:|=>|\?=|,|:[ \t]?(?:&str|str(?:ing)?)[ \t]?=|\][ \t]?(?:=|\|\|=|\?\?=)[ \t]?[\x60'"])(?:[\x60'"\t\x0c\x20=]{0,5}([\w.=-]{10,150}|[a-z0-9][a-z0-9+/]{11,}={0,3})|(?:[\s=]{0,5}|[\x60'"][\s=]{0,4}|[\s=][\x60'"][\s=]{0,3}|[\s=]{2}[\x60'"][\s=]{0,2}|[\s=]{3}[\x60'"][\s=]?|[\s=]{4}[\x60'"])([\w.-]{10,150}|[a-z0-9][a-z0-9+/]{11,}={0,3}))(?:[\x60'"\s;]|\\[nr]|$)'''
 entropy = 3.5
 keywords = [
     "access",
