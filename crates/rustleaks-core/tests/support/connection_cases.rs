@@ -94,6 +94,68 @@ pub const ADDED_FORMS: [(&str, &str, &str, &str); 5] = [
     ),
 ];
 
+/// (rule ID, file path, text before the secret, secret, text after it) for
+/// the input `{before}{secret}{after}`. One case for each rule for client
+/// logins, SQL statements and credential files.
+pub const FILE_AND_STATEMENT_FORMS: [(&str, &str, &str, &str, &str); 8] = [
+    (
+        "rustleaks.connection-string.password.go-mysql-dsn",
+        "",
+        "app:",
+        "Q7vx9Lm2Rk4p",
+        "@tcp(db.corp.internal:3306)/app",
+    ),
+    (
+        "rustleaks.connection-string.password.oracle-ezconnect",
+        "",
+        "sqlplus app/",
+        "Q7vx9Lm2Rk4p",
+        "@//db.corp.internal:1521/sales",
+    ),
+    (
+        "rustleaks.jaas-password",
+        "",
+        "org.apache.kafka.common.security.plain.PlainLoginModule required username=\"app\" password=\"",
+        "Q7vx9Lm2Rk4p",
+        "\";",
+    ),
+    (
+        "rustleaks.sql-statement-password",
+        "",
+        "CREATE USER app WITH PASSWORD '",
+        "Q7vx9Lm2Rk4p",
+        "';",
+    ),
+    (
+        "rustleaks.sql-grant-password",
+        "",
+        "GRANT ALL ON app.* TO 'app'@'%' IDENTIFIED BY '",
+        "Q7vx9Lm2Rk4p",
+        "';",
+    ),
+    (
+        "rustleaks.sql-set-password",
+        "",
+        "SET PASSWORD FOR 'app'@'%' = '",
+        "Q7vx9Lm2Rk4p",
+        "';",
+    ),
+    (
+        "rustleaks.netrc-password",
+        "home/.netrc",
+        "machine git.corp.internal login ci password ",
+        "Q7vx9Lm2Rk4p",
+        "\n",
+    ),
+    (
+        "rustleaks.pgpass-password",
+        "home/.pgpass",
+        "db.corp.internal:5432:app:app_rw:",
+        "Q7vx9Lm2Rk4p",
+        "\n",
+    ),
+];
+
 /// One positive case: name, owning rule, input, file path, secret, and the
 /// byte offset of the secret in the input.
 pub type Positive = (String, String, String, &'static str, String, usize);
@@ -133,6 +195,16 @@ pub fn positives() -> Vec<Positive> {
             "",
             secret.to_owned(),
             offset,
+        ));
+    }
+    for (rule, path, before, secret, after) in FILE_AND_STATEMENT_FORMS {
+        positives.push((
+            format!("{rule}/file-or-statement-form"),
+            rule.to_owned(),
+            format!("{before}{secret}{after}"),
+            path,
+            secret.to_owned(),
+            before.len(),
         ));
     }
     for (rule, before, secret, after) in ADDED_FORMS {
