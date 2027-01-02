@@ -5,7 +5,6 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use semver::{BuildMetadata, Version};
 use thiserror::Error;
 
@@ -14,7 +13,7 @@ use crate::native::{NativeKeyword, compile_builtin_rules};
 use crate::regex::{GoRegex, NativeByteRegex, PatternCheck};
 
 use super::checks::{self, MergeNotes};
-use super::compiled::{CompiledAllowlist, CompiledConfig, CompiledRule};
+use super::compiled::{CompiledAllowlist, CompiledConfig, CompiledRule, StopwordMatcher};
 use super::raw::{
     AllowlistSpec, Condition, RawConfig, RawGlobalAllowlist, RegexTarget, RequiredRuleSpec,
     RuleSpec,
@@ -1219,7 +1218,7 @@ impl ConfigLoader {
 struct AllowlistCache {
     validated: BTreeSet<String>,
     joined: BTreeMap<String, GoRegex>,
-    stop_words: BTreeMap<Vec<String>, AhoCorasick>,
+    stop_words: BTreeMap<Vec<String>, StopwordMatcher>,
 }
 
 fn compile_rule(
@@ -1389,14 +1388,14 @@ fn compile_allowlist(
         if let Some(matcher) = cache.stop_words.get(&key) {
             Some(matcher.clone())
         } else {
-            // `contains_stop_word` relies on ASCII case being ignored.
-            let matcher = AhoCorasickBuilder::new()
-                .match_kind(MatchKind::Standard)
-                .ascii_case_insensitive(true)
-                .build(nonempty_stop_words)
-                .map_err(|error| {
+            let matcher = match check {
+                // `builtin_rules_pass_full_pattern_checks` builds every
+                // built-in matcher with the full check.
+                PatternCheck::BuiltIn => StopwordMatcher::deferred(key.clone()),
+                PatternCheck::Full => StopwordMatcher::build(key.clone()).map_err(|error| {
                     invalid_pattern(scope, "stopword", "<normalized stopwords>", error)
-                })?;
+                })?,
+            };
             cache.stop_words.insert(key, matcher.clone());
             Some(matcher)
         }

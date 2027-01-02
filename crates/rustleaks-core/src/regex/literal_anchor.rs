@@ -171,8 +171,10 @@
 //! these repetitions consume. The attempt cannot read past the next byte that
 //! would exceed that number. Enumeration abandons the anchored path when the
 //! charges exceed [`ATTEMPT_ALLOWANCE`] times the haystack length. Occurrences
-//! dropped by (6) are not charged. Falling back affects only cost; both paths
-//! return the same matches.
+//! dropped by (6) are not charged. The matches found until then are the first
+//! matches of the unanchored search, and none is empty, so the unanchored
+//! search continues from the end of the last of them. Falling back affects
+//! only cost; both paths return the same matches.
 //!
 //! Analysis itself runs for every rule expression; allowlist, path and
 //! native predicate expressions skip it. It keeps at most
@@ -216,9 +218,14 @@ const MAX_CANDIDATES: usize = 32;
 /// 64 bytes, spends about 8,400.
 const MAX_ENUMERATION_STEPS: usize = 1 << 14;
 /// Anchored attempts may scan this many haystack lengths in total. An
-/// unanchored search reads the haystack forward and its matches in reverse,
-/// so this keeps the anchored path at about the cost of one such search.
-const ATTEMPT_ALLOWANCE: usize = 2;
+/// unanchored search reads the haystack forward and its matches in reverse.
+/// The charges are upper bounds, and most attempts stop long before theirs,
+/// so this keeps the anchored path within a small multiple of one such
+/// search. When the budget runs out, the unanchored search continues from the
+/// last match, so matches already found are not searched again. At worst the
+/// anchored attempts read four haystack lengths before the unanchored search
+/// takes over.
+const ATTEMPT_ALLOWANCE: usize = 4;
 /// Membership by byte value. Entries for non-ASCII bytes are always false.
 type ByteSet = [bool; 256];
 
@@ -1329,6 +1336,9 @@ struct Reach<'a> {
 
 struct SpreadWindow {
     outside: usize,
+    /// `run` has no member, so every byte counts and the window is always
+    /// `outside + 1` bytes long.
+    empty_run: bool,
     start: usize,
     counted: usize,
 }
@@ -1400,8 +1410,9 @@ impl<'a> Reach<'a> {
             TailBound::Spread { run, .. } => (0, Some(run.as_ref()), 0),
         };
         let spread = match tail {
-            TailBound::Spread { outside, .. } => Some(SpreadWindow {
+            TailBound::Spread { outside, run } => Some(SpreadWindow {
                 outside: *outside,
+                empty_run: run.iter().all(|member| !member),
                 start: 0,
                 counted: 0,
             }),
@@ -1432,7 +1443,16 @@ impl<'a> Reach<'a> {
         let Some(run) = self.run else {
             return self.fixed_span;
         };
+        let len = self.bytes.len();
         if let Some(window) = &mut self.spread {
+            if window.empty_run {
+                // Every byte is outside `run`, so the window below always
+                // ends `outside + 1` bytes after its start.
+                return window
+                    .outside
+                    .saturating_add(1)
+                    .min(len.saturating_sub(start));
+            }
             // Move the window to `start`, then grow it until it holds one
             // byte more outside `run` than a match can have. A match from
             // `start` ends before that byte, so the attempt reads at most to
@@ -1441,32 +1461,61 @@ impl<'a> Reach<'a> {
                 self.run_end = start;
                 window.counted = 0;
             } else {
-                window.counted -= self.bytes[window.start..start]
-                    .iter()
-                    .filter(|byte| !run[usize::from(**byte)])
-                    .count();
+                window.counted -= count_outside(&self.bytes[window.start..start], run);
             }
             window.start = start;
-            while window.counted <= window.outside && self.run_end < self.bytes.len() {
-                if !run[usize::from(self.bytes[self.run_end])] {
-                    window.counted += 1;
-                }
-                self.run_end += 1;
+            while window.counted <= window.outside && self.run_end < len {
+                // Each byte adds at most one to the count, so the window takes
+                // every byte that the count can still absorb, and then one
+                // byte at a time.
+                let take = (window.outside - window.counted)
+                    .min(len - self.run_end)
+                    .max(1);
+                window.counted +=
+                    count_outside(&self.bytes[self.run_end..self.run_end + take], run);
+                self.run_end += take;
             }
             return self.run_end - start;
         }
         self.run_end = self.run_end.max(start.saturating_add(self.fixed_span));
-        while self
-            .bytes
-            .get(self.run_end)
-            .is_some_and(|byte| run[usize::from(*byte)])
-        {
-            self.run_end += 1;
-        }
+        self.run_end = end_of_run(self.bytes, self.run_end, run);
         self.run_end
             .saturating_sub(start)
             .saturating_add(self.after_run)
     }
+}
+
+/// Counts the bytes of `bytes` that are not members of `run`.
+fn count_outside(bytes: &[u8], run: &ByteSet) -> usize {
+    bytes
+        .iter()
+        .map(|byte| usize::from(!run[usize::from(*byte)]))
+        .sum()
+}
+
+/// Returns the first offset at or after `from` whose byte is not a member of
+/// `run`, or the length of `bytes`.
+fn end_of_run(bytes: &[u8], from: usize, run: &ByteSet) -> usize {
+    const CHUNK: usize = 16;
+    let Some(rest) = bytes.get(from..) else {
+        return from;
+    };
+    let mut offset = 0;
+    // Whole chunks of members are skipped without a branch per byte.
+    for chunk in rest.chunks_exact(CHUNK) {
+        if !chunk
+            .iter()
+            .fold(true, |all, byte| all & run[usize::from(*byte)])
+        {
+            break;
+        }
+        offset += CHUNK;
+    }
+    from + offset
+        + rest[offset..]
+            .iter()
+            .position(|byte| !run[usize::from(*byte)])
+            .unwrap_or(rest.len() - offset)
 }
 
 /// The search state of one branch: its literal choice, the occurrences of
@@ -1586,6 +1635,7 @@ impl GoRegex {
     /// haystack must be pure ASCII, or valid UTF-8 without U+017F and U+212A.
     /// `None` means the shape or the budget rejected this haystack; call
     /// [`Self::find_all_normalized`].
+    #[cfg(test)]
     pub(crate) fn find_all_literal_anchored_counted(
         &self,
         normalized: &NormalizedHaystack<'_>,
@@ -1605,6 +1655,61 @@ impl GoRegex {
             self.enumerate_anchored(bytes, shape, &mut searches, Some(budget), caches, || {
                 collected += 1;
             })
+            .ok()
+        })();
+        (result, collected)
+    }
+
+    /// Returns every whole match using anchored searches, and counts the spans
+    /// collected. Occurrences and the haystack follow the same rules as for
+    /// the budgeted test enumeration. When the budget abandons the anchored
+    /// attempts, the matches found so far are kept and an unanchored search
+    /// finds the rest, from the end of the last of them.
+    ///
+    /// `None` means the shape rejected this haystack, or the attempts would
+    /// cost more than a full search from the start; call
+    /// [`Self::find_all_normalized`].
+    pub(crate) fn find_all_literal_anchored_resumed(
+        &self,
+        normalized: &NormalizedHaystack<'_>,
+        plans: &[(usize, &[usize])],
+        mut caches: Caches<'_>,
+    ) -> (Option<Vec<ByteSpan>>, usize) {
+        let mut collected = 0;
+        let result = (|| {
+            let shape = self.literal_anchor.as_deref()?;
+            let bytes = normalized.bytes();
+            let ascii = bytes.is_ascii();
+            if !shape.non_ascii_haystacks && !ascii {
+                return None;
+            }
+            let mut searches = searches(shape, plans, bytes, ascii)?;
+            let budget = AttemptBudget::new(searches.as_mut_slice(), bytes.len())?;
+            let found = self.enumerate_anchored(
+                bytes,
+                shape,
+                &mut searches,
+                Some(budget),
+                caches.as_deref_mut(),
+                || collected += 1,
+            );
+            Some(match found {
+                Ok(spans) => spans,
+                // Every match holds a non-empty literal, and the anchored
+                // path serves only haystacks that normalization leaves as
+                // they are, so the unanchored enumeration continues exactly
+                // where it would be after these matches.
+                Err(partial) => {
+                    let rest = self.find_rest_normalized(normalized, partial, caches, || {
+                        collected += 1;
+                        Ok::<(), std::convert::Infallible>(())
+                    });
+                    match rest {
+                        Ok(spans) => spans,
+                        Err(never) => match never {},
+                    }
+                }
+            })
         })();
         (result, collected)
     }
@@ -1623,6 +1728,7 @@ impl GoRegex {
         let bytes = normalized.bytes();
         let mut searches = searches(shape, plans, bytes, bytes.is_ascii())?;
         self.enumerate_anchored(bytes, shape, &mut searches, None, None, || {})
+            .ok()
     }
 
     /// Enumerates each candidate with naive occurrence discovery and no budget.
@@ -1678,6 +1784,10 @@ impl GoRegex {
 
     /// Tries the starts of every branch in ascending order, each once, with
     /// an anchored search, and continues from the end of each match.
+    ///
+    /// When the budget refuses an attempt, returns the matches found so far
+    /// as the error. They are the first matches of the unanchored
+    /// enumeration, and the next one starts at or after the end of the last.
     fn enumerate_anchored(
         &self,
         bytes: &[u8],
@@ -1686,7 +1796,7 @@ impl GoRegex {
         mut budget: Option<AttemptBudget>,
         mut caches: Caches<'_>,
         mut collect_span: impl FnMut(),
-    ) -> Option<Vec<ByteSpan>> {
+    ) -> Result<Vec<ByteSpan>, Vec<ByteSpan>> {
         let branches = searches.as_mut_slice();
         debug_assert!(bytes.is_ascii() || shape.non_ascii_haystacks);
         debug_assert!(
@@ -1708,7 +1818,7 @@ impl GoRegex {
             if let Some(budget) = &mut budget
                 && !budget.admit(branches, start)
             {
-                return None;
+                return Err(results);
             }
             let input = Input::new(bytes).span(start..end).anchored(Anchored::Yes);
             let Some(found) = self.backend.search(caches.as_deref_mut(), &input) else {
@@ -1728,7 +1838,7 @@ impl GoRegex {
                 branch.restart(position);
             }
         }
-        Some(results)
+        Ok(results)
     }
 }
 

@@ -335,12 +335,14 @@ impl Error for GoRegexError {}
 
 /// A meta matcher that is built on first use.
 ///
-/// The expression has already passed preflight, which parses it and builds
-/// the same forward NFA under the same limits, so every acceptance decision is
-/// made at compile time. Building the meta matcher later only moves its cost
-/// to the first search, so rules whose keywords never match never pay it.
-/// Until then only the translated pattern text is kept, not its parsed form,
-/// and the first search parses it again. Clones share one build.
+/// A configured expression has already passed preflight, which parses it and
+/// builds the same forward NFA under the same limits, so every acceptance
+/// decision is made at compile time. A built-in allowlist or path expression
+/// skips preflight; the test `builtin_rules_pass_full_pattern_checks` runs it
+/// on every built-in file instead. Building the meta matcher later only moves
+/// its cost to the first search, so rules whose keywords never match never
+/// pay it. Until then only the translated pattern text is kept, not its
+/// parsed form, and the first search parses it. Clones share one build.
 #[derive(Clone)]
 struct LazyBackend(Arc<LazyBackendState>);
 
@@ -412,9 +414,9 @@ impl LazyBackend {
                 .as_ref()
                 .expect("a deferred matcher keeps its pattern until it is built");
             let hir = GoRegex::parse_hir(&pending.pattern, pending.utf8, pending.whole_input)
-                .expect("an expression that passed preflight parses again");
+                .expect("a built-in or preflighted expression parses");
             GoRegex::build_meta_backend(&hir, COMPILED_SIZE_LIMIT, pending.utf8)
-                .expect("an expression that passed preflight builds its meta matcher")
+                .expect("a built-in or preflighted expression builds its meta matcher")
         })
     }
 }
@@ -468,8 +470,10 @@ pub(crate) enum PatternCheck {
     /// Build a temporary NFA so that size and working-set limits fail at load.
     Full,
     /// Text compiled into Rustleaks: the default rules and the built-in packs.
-    /// The temporary NFA is skipped. `builtin_rules_pass_full_pattern_checks`
-    /// in the native tests runs the full check on every such pattern.
+    /// The temporary NFA is skipped, and a pattern without the literal
+    /// analyses, such as an allowlist or path pattern, is parsed only when
+    /// its matcher is built. `builtin_rules_pass_full_pattern_checks` in the
+    /// native tests runs the full check on every such pattern.
     BuiltIn,
 }
 
@@ -699,18 +703,33 @@ impl GoRegex {
             let (regex, literal_anchor) = Self::on_compile_stack(&translated.pattern, build)?;
             (LazyBackend::built(regex), literal_anchor, None)
         } else {
-            let hir = match check {
-                PatternCheck::Full => {
-                    Self::preflight(&translated.pattern, COMPILED_SIZE_LIMIT, true, whole_input)?
+            let (literal_anchor, required) = match (check, literals) {
+                // A built-in pattern without the analyses is parsed only when
+                // its matcher is built. `builtin_rules_pass_full_pattern_checks`
+                // runs the full check on every such pattern.
+                (PatternCheck::BuiltIn, Literals::Skip) => (None, None),
+                (PatternCheck::BuiltIn, Literals::Analyze) => {
+                    let hir = Self::parse_hir(&translated.pattern, true, whole_input)?;
+                    (
+                        LiteralAnchorShape::analyze(&hir),
+                        required_literals::required_literals(&hir),
+                    )
                 }
-                PatternCheck::BuiltIn => Self::parse_hir(&translated.pattern, true, whole_input)?,
-            };
-            let (literal_anchor, required) = match literals {
-                Literals::Analyze => (
-                    LiteralAnchorShape::analyze(&hir),
-                    required_literals::required_literals(&hir),
-                ),
-                Literals::Skip => (None, None),
+                (PatternCheck::Full, literals) => {
+                    let hir = Self::preflight(
+                        &translated.pattern,
+                        COMPILED_SIZE_LIMIT,
+                        true,
+                        whole_input,
+                    )?;
+                    match literals {
+                        Literals::Analyze => (
+                            LiteralAnchorShape::analyze(&hir),
+                            required_literals::required_literals(&hir),
+                        ),
+                        Literals::Skip => (None, None),
+                    }
+                }
             };
             (
                 LazyBackend::deferred(&translated.pattern, whole_input, true),
@@ -1033,14 +1052,30 @@ impl GoRegex {
     pub(crate) fn find_all_normalized_controlled<E>(
         &self,
         normalized: &NormalizedHaystack<'_>,
+        caches: Caches<'_>,
+        admit_span: impl FnMut() -> Result<(), E>,
+    ) -> Result<Vec<ByteSpan>, E> {
+        self.find_rest_normalized(normalized, Vec::new(), caches, admit_span)
+    }
+
+    /// Continues [`Self::find_all_normalized_controlled`] after `found`, the
+    /// first whole matches of that enumeration, which must be non-empty and
+    /// in a haystack whose normalized offsets are its original offsets. The
+    /// search resumes where the enumeration would after the last of them.
+    pub(crate) fn find_rest_normalized<E>(
+        &self,
+        normalized: &NormalizedHaystack<'_>,
+        found: Vec<ByteSpan>,
         mut caches: Caches<'_>,
         mut admit_span: impl FnMut() -> Result<(), E>,
     ) -> Result<Vec<ByteSpan>, E> {
         let bytes = normalized.bytes();
         let end = bytes.len();
-        let mut position = 0;
-        let mut previous_match_end = None;
-        let mut results = Vec::new();
+        debug_assert!(found.is_empty() || normalized.replacement_starts.is_empty());
+        debug_assert!(found.iter().all(|span| span.end > span.start));
+        let mut previous_match_end = found.last().map(|span| span.end);
+        let mut position = previous_match_end.unwrap_or(0);
+        let mut results = found;
         let mut original_cursor = 0;
         while position <= end {
             let Some(whole) = self.backend.search(
@@ -2875,7 +2910,12 @@ mod tests {
             GoRegex::compile_without_literals(&over, PatternCheck::Full),
             Err(GoRegexError::WorkingSetTooLarge { .. })
         ));
-        assert!(GoRegex::compile_without_literals("(", PatternCheck::BuiltIn).is_err());
+        assert!(GoRegex::compile_without_literals("(", PatternCheck::Full).is_err());
+        // A built-in pattern without the analyses is parsed only when its
+        // matcher is built; the native tests check every built-in pattern.
+        let deferred = GoRegex::compile_without_literals("ab(c+)", PatternCheck::BuiltIn).unwrap();
+        assert_eq!(deferred.capture_count(), 1);
+        assert!(deferred.is_match(b"xabccc"));
     }
 
     #[test]

@@ -6,8 +6,8 @@ use serde::Deserialize;
 
 use super::super::{ByteSpan, GoRegex, NormalizedHaystack};
 use super::{
-    ATTEMPT_COST_FLOOR, LiteralAnchorShape, MAX_CANDIDATES, MAX_ENUMERATION_STEPS, MAX_LITERAL_LEN,
-    MAX_LITERALS, TailBound,
+    ATTEMPT_COST_FLOOR, ByteSet, LiteralAnchorShape, MAX_CANDIDATES, MAX_ENUMERATION_STEPS,
+    MAX_LITERAL_LEN, MAX_LITERALS, Reach, SpreadWindow, TailBound,
 };
 
 fn compile(pattern: &str) -> GoRegex {
@@ -646,6 +646,9 @@ fn budget_abandons_attempts_that_stay_alive_through_an_unbounded_tail() {
             .find_all_literal_anchored(&normalized, candidate, &occurrences)
             .is_none()
     );
+    // The resumed search keeps the matches found before the budget ran out
+    // and finds the rest with the unanchored search.
+    assert_resumed_matches(&regex, &normalized, &[(candidate, &occurrences)]);
     // Stops at the first byte the tail cannot consume, so the same occurrences
     // become affordable when runs are short.
     for offset in (32..length).step_by(64) {
@@ -860,11 +863,11 @@ fn exhaustive_non_ascii_pieces_match_bounded_leading_parts() {
 #[test]
 fn bounded_budget_abandons_attempts_through_long_runs() {
     // Each attempt can run through the spaces, so its charge covers them, and
-    // dense occurrences before long runs exceed the allowance.
+    // dense occurrences before runs exceed the allowance.
     let regex = compile(r"(?:^|;)(?:abc)[ ]*=[ ]*x");
     let shape = regex.literal_anchor().unwrap();
     assert!(shape.has_bounded_leading());
-    let unit = [b";abc".as_slice(), &[b' '; 300]].concat();
+    let unit = [b";abc".as_slice(), &[b' '; 50]].concat();
     let haystack = unit.repeat(64);
     let occurrences = (0..64)
         .map(|index| index * unit.len() + 1)
@@ -875,6 +878,7 @@ fn bounded_budget_abandons_attempts_through_long_runs() {
             .find_all_literal_anchored(&normalized, 0, &occurrences)
             .is_none()
     );
+    assert_resumed_matches(&regex, &normalized, &[(0, &occurrences)]);
     // Short runs keep the charges small, and the matches are the same.
     let unit = [b";abc = x".as_slice(), &[b'.'; 300]].concat();
     let haystack = unit.repeat(64);
@@ -889,10 +893,123 @@ fn bounded_budget_abandons_attempts_through_long_runs() {
     assert_eq!(found, regex.find_all(&haystack));
     // The unbudgeted path agrees on both inputs.
     for haystack in [
-        [b";abc".as_slice(), &[b' '; 300]].concat().repeat(64),
+        [b";abc".as_slice(), &[b' '; 50]].concat().repeat(64),
         haystack,
     ] {
         assert_every_candidate_matches(&regex, &haystack, "bounded budget");
+    }
+}
+
+/// Asserts that the resumed anchored search finds what the full search does,
+/// and counts each of those spans once.
+#[track_caller]
+fn assert_resumed_matches(
+    regex: &GoRegex,
+    normalized: &NormalizedHaystack<'_>,
+    plans: &[(usize, &[usize])],
+) {
+    let (found, collected) = regex.find_all_literal_anchored_resumed(normalized, plans, None);
+    let found = found.expect("the attempts are affordable at the start");
+    assert_eq!(found, regex.find_all_normalized(normalized, None));
+    assert_eq!(collected, found.len());
+}
+
+#[test]
+fn resumed_search_keeps_the_matches_before_the_budget_runs_out() {
+    // Cheap attempts at the start find matches; later ones run through long
+    // runs of the tail and exhaust the budget. The resumed search must find
+    // the same matches as the full search, in order, each once.
+    let regex = compile(r"(?i)[a-z]{0,8}?(?:key)[a-z=]*;");
+    let shape = regex.literal_anchor().unwrap();
+    let candidate = shape.candidates().len() - 1;
+    let mut haystack = Vec::new();
+    let mut occurrences = Vec::new();
+    for _ in 0..40 {
+        occurrences.push(haystack.len());
+        haystack.extend_from_slice(b"key=a;");
+        haystack.extend_from_slice(&[b'.'; 44]);
+    }
+    // Each of these attempts can run through the letters to the dot that
+    // ends its segment and then fails. The smallest charges fit the
+    // allowance, the actual ones do not.
+    for _ in 0..5 {
+        for _ in 0..50 {
+            occurrences.push(haystack.len());
+            haystack.extend_from_slice(b"key");
+            haystack.extend_from_slice(&[b'a'; 27]);
+        }
+        haystack.push(b'.');
+    }
+    haystack.extend_from_slice(b";xkey=b;");
+    occurrences.push(haystack.len() - 6);
+    let normalized = NormalizedHaystack::new(&haystack);
+    assert!(
+        regex
+            .find_all_literal_anchored(&normalized, candidate, &occurrences)
+            .is_none(),
+        "the budget must run out"
+    );
+    let full = regex.find_all(&haystack);
+    assert_eq!(full.len(), 41);
+    assert_resumed_matches(&regex, &normalized, &[(candidate, &occurrences)]);
+}
+
+#[test]
+fn attempt_reach_matches_a_direct_count() {
+    // The reach of an attempt, computed with amortized chunked scans, must
+    // equal a direct count from its start on every kind of tail bound.
+    let mut rng = Xorshift(0x7eac_4001);
+    let alphabet = b"ab ;=\t\n";
+    for iteration in 0..3_000 {
+        let length = rng.below(300);
+        let bytes = (0..length)
+            .map(|_| alphabet[rng.below(alphabet.len())])
+            .collect::<Vec<_>>();
+        let mut run: ByteSet = [false; 256];
+        for &byte in alphabet {
+            run[usize::from(byte)] = rng.below(3) == 0;
+        }
+        let spread = rng.below(2) == 0;
+        let outside = rng.below(40);
+        let fixed_span = rng.below(20);
+        let after_run = rng.below(4);
+        let mut reach = Reach {
+            bytes: &bytes,
+            run: Some(&run),
+            after_run: if spread { 0 } else { after_run },
+            fixed_span: if spread { 0 } else { fixed_span },
+            run_end: 0,
+            spread: spread.then(|| SpreadWindow {
+                outside,
+                empty_run: run.iter().all(|member| !member),
+                start: 0,
+                counted: 0,
+            }),
+        };
+        let mut start = 0;
+        while start < length {
+            let expected = if spread {
+                let mut end = start;
+                let mut counted = 0;
+                while counted <= outside && end < length {
+                    counted += usize::from(!run[usize::from(bytes[end])]);
+                    end += 1;
+                }
+                end - start
+            } else {
+                let mut end = start + fixed_span;
+                while end < length && run[usize::from(bytes[end])] {
+                    end += 1;
+                }
+                end - start + after_run
+            };
+            assert_eq!(
+                reach.bytes_from(start),
+                expected,
+                "iteration {iteration}, start {start}"
+            );
+            start += 1 + rng.below(12);
+        }
     }
 }
 
@@ -1053,6 +1170,17 @@ fn assert_budgeted_path_matches(regex: &GoRegex, haystack: &[u8], label: &str) -
             .iter()
             .map(|(candidate, found)| (*candidate, found.as_slice()))
             .collect::<Vec<_>>();
+        if let (Some(resumed), _) =
+            regex.find_all_literal_anchored_resumed(&normalized, &plans, None)
+        {
+            assert_eq!(
+                resumed,
+                regex.find_all(haystack),
+                "{label}: resumed path for {:?} on {:?}",
+                regex.source(),
+                String::from_utf8_lossy(haystack)
+            );
+        }
         if let Some(found) = regex
             .find_all_literal_anchored_counted(&normalized, &plans, None)
             .0
