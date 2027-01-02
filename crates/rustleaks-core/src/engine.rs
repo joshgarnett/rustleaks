@@ -1634,6 +1634,31 @@ fn next_match_after(
     )
 }
 
+/// The first match that starts at or after `resume_at`, the end of a joined
+/// match, and before `next_start`.
+fn match_after_join(
+    regex: &GoRegex,
+    rule_pass: RulePass<'_>,
+    resume_at: usize,
+    next_start: usize,
+    context: &mut ScanContext<'_>,
+) -> Result<Option<ByteSpan>, ScanTermination> {
+    context.work()?;
+    let Some(normalized) = rule_pass.normalized.get() else {
+        return Ok(None);
+    };
+    let found = regex.find_in_normalized(
+        normalized,
+        resume_at,
+        next_start,
+        context.regex_caches.as_deref_mut(),
+    );
+    if found.is_some() {
+        context.collected_spans(1)?;
+    }
+    Ok(found)
+}
+
 /// Whether `window` holds one of the lowercase `keywords`, ignoring case.
 /// A keyword outside ASCII is compared with the window's Unicode lowercase
 /// form, as keywords are lowercased.
@@ -2044,59 +2069,40 @@ impl Engine {
             return Ok(Vec::new());
         }
 
-        let pass = DetectionPass {
-            current_raw: rule_pass.current_raw,
-            encoded_segments: rule_pass.encoded_segments,
-            original: rule_pass.original,
-        };
         let mut findings = Vec::new();
         let mut line_allowlists = LineAllowlistMemo::default();
         // One rule pass searches only this rule's expression.
         let mut capture_scratch = None;
         let spans = Self::content_match_spans(regex, rule_pass, context)?;
-        for (index, span) in spans.iter().enumerate() {
-            // A match can end with the start of another, as in `auth", "token",
-            // "<value>"`, so search again from each secret (next_match_after).
-            let next_start = spans.get(index + 1).map_or(usize::MAX, |next| next.start);
-            let mut current = *span;
-            let mut reported_end = 0;
-            for _ in 0..=MAX_RESTARTS {
-                context.work()?;
-                let mut secret = None;
-                if let Some(finding) = self.content_finding(
-                    fragment,
-                    options,
-                    rule,
-                    pass,
-                    current,
-                    &mut line_allowlists,
-                    &mut capture_scratch,
-                    None,
-                    // Required matches stay; a composite primary is decided
-                    // once they are attached.
-                    !rule_pass.inherited_from_finding && rule.required.is_empty(),
-                    &mut secret,
-                    context,
-                )? {
-                    // A later match never reports a value inside one that an
-                    // earlier match of the same place reported.
-                    if secret.is_none_or(|secret| secret.start >= reported_end) {
-                        reported_end = secret.map_or(reported_end, |secret| secret.end);
-                        findings.push(finding);
-                    }
+        // A joined match ends at `resume_at`, and the search goes on after it.
+        let mut resume_at = 0;
+        let mut index = 0;
+        let mut resumed = None;
+        while let Some(span) = resumed.take().or_else(|| {
+            index += 1;
+            spans.get(index - 1).copied()
+        }) {
+            let next_start = spans.get(index).map_or(usize::MAX, |next| next.start);
+            if span.start < resume_at {
+                // A match that starts in the lines of a joined match is not
+                // reported; one that starts after them may start where it
+                // ends.
+                if span.end > resume_at {
+                    resumed = match_after_join(regex, rule_pass, resume_at, next_start, context)?;
                 }
-                let Some(secret) = secret
-                    .filter(|secret| current.start < secret.start && secret.start < current.end)
-                else {
-                    break;
-                };
-                let Some(next) =
-                    next_match_after(regex, rule, rule_pass, current, secret, next_start, context)
-                else {
-                    break;
-                };
-                context.collected_spans(1)?;
-                current = next;
+                continue;
+            }
+            if let Some(end) = self.report_match(
+                fragment,
+                options,
+                rule,
+                rule_pass,
+                (span, next_start),
+                (&mut line_allowlists, &mut capture_scratch),
+                &mut findings,
+                context,
+            )? {
+                resume_at = end;
             }
         }
         if rule_pass.inherited_from_finding || rule.required.is_empty() || findings.is_empty() {
@@ -2107,6 +2113,173 @@ impl Engine {
             self.project_required_findings(fragment, options, rule, rule_pass, findings, context)?;
         keep_composites_across_the_repeat(fragment, &mut findings);
         Ok(findings)
+    }
+
+    /// The entropy, predicate and allowlist checks of a candidate with the
+    /// match, secret and line in `texts`. Returns `None` when a check rejects
+    /// it.
+    fn admitted_entropy<'a>(
+        &'a self,
+        fragment: &Fragment,
+        rule: &'a CompiledRule,
+        (matched, secret, line): (&[u8], &[u8], &'a [u8]),
+        line_allowlists: &mut LineAllowlistMemo<'a>,
+        context: &mut ScanContext<'_>,
+    ) -> Result<Option<Admitted>, ScanTermination> {
+        // Native predicates remain on the compiled rule through projections.
+        // A scalar `entropy` of zero defers the calculation until finding
+        // construction.
+        let threshold_entropy = rule.native_entropy.map_or_else(
+            || (rule.entropy != 0.0).then(|| shannon_entropy(secret)),
+            |policy| Some(policy.calculate(secret)),
+        );
+        if threshold_entropy.is_some_and(|entropy| match rule.native_entropy {
+            Some(policy) => policy.rejects(entropy),
+            None => entropy <= rule.entropy,
+        }) {
+            return Ok(None);
+        }
+        if let Some(predicate) = &rule.native_predicate {
+            use crate::native::predicate::{MAX_DECODED_BYTES, NativePredicate, vercel};
+            let accepted = match predicate {
+                NativePredicate::Base64UrlSegment(predicate) => {
+                    context.work()?;
+                    let mut output = [0_u8; MAX_DECODED_BYTES];
+                    if let Some(decoded) = predicate.decode(secret, &mut output) {
+                        context.work()?;
+                        context.is_match(&predicate.matcher, decoded)?
+                    } else {
+                        false
+                    }
+                }
+                NativePredicate::VercelCl100kRatio => {
+                    vercel::accepts(secret, &mut || context.work())?
+                }
+            };
+            if !accepted {
+                return Ok(None);
+            }
+        }
+        if finding_allowed_controlled(
+            fragment,
+            matched,
+            secret,
+            line,
+            &self.config.allowlists,
+            &mut line_allowlists.global,
+            context,
+        )? || finding_allowed_controlled(
+            fragment,
+            matched,
+            secret,
+            line,
+            &rule.allowlists,
+            &mut line_allowlists.rule,
+            context,
+        )? {
+            return Ok(None);
+        }
+        Ok(Some(Admitted { threshold_entropy }))
+    }
+
+    /// Reports the finding of the match `span` of `rule`, and of each match
+    /// that the search from its secret finds before `next_start` (see
+    /// [`next_match_after`]). Returns the end of the match when a join
+    /// extended it.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the caller keeps the memos and the findings across matches"
+    )]
+    fn report_match<'a>(
+        &'a self,
+        fragment: &'a Fragment,
+        options: &ScanOptions,
+        rule: &'a CompiledRule,
+        rule_pass: RulePass<'a>,
+        (span, next_start): (ByteSpan, usize),
+        (line_allowlists, capture_scratch): (
+            &mut LineAllowlistMemo<'a>,
+            &mut Option<CaptureScratch>,
+        ),
+        findings: &mut Vec<Finding>,
+        context: &mut ScanContext<'_>,
+    ) -> Result<Option<usize>, ScanTermination> {
+        let pass = DetectionPass {
+            current_raw: rule_pass.current_raw,
+            encoded_segments: rule_pass.encoded_segments,
+            original: rule_pass.original,
+        };
+        let Some(regex) = &rule.regex_matcher else {
+            return Ok(None);
+        };
+        // A match can end with the start of another, as in `auth", "token",
+        // "<value>"`, so search again from each secret (next_match_after).
+        let mut current = span;
+        let mut reported_end = 0;
+        for _ in 0..=MAX_RESTARTS {
+            context.work()?;
+            let joined_end = match rule.native_join {
+                Some(join) if rule_pass.encoded_segments.is_empty() => join.joined_end(
+                    rule_pass.current_raw,
+                    current.start,
+                    current.end,
+                    // The next fragment repeats the end of a continued one,
+                    // so its end is not the end of the input.
+                    fragment.continued_bytes() == 0,
+                    &mut || context.work(),
+                )?,
+                _ => None,
+            };
+            let mut secret = None;
+            if let Some(finding) = self.content_finding(
+                fragment,
+                options,
+                rule,
+                pass,
+                current,
+                line_allowlists,
+                capture_scratch,
+                None,
+                // Required matches stay; a composite primary is decided once
+                // they are attached.
+                !rule_pass.inherited_from_finding && rule.required.is_empty(),
+                joined_end,
+                &mut secret,
+                context,
+            )? {
+                // A later match never reports a value inside one that an
+                // earlier match of the same place reported.
+                if secret.is_none_or(|secret| secret.start >= reported_end) {
+                    reported_end = secret.map_or(reported_end, |secret| secret.end);
+                    // Only a reported joined finding hides the matches that
+                    // start in its lines. When the first line was reported
+                    // alone, or nothing was, they are searched as usual.
+                    if let Some(end) = joined_end
+                        && finding
+                            .match_range()
+                            .exact()
+                            .is_some_and(|range| range.end() == end)
+                    {
+                        findings.push(finding);
+                        return Ok(Some(end));
+                    }
+                    findings.push(finding);
+                }
+            }
+            let Some(secret) =
+                secret.filter(|secret| current.start < secret.start && secret.start < current.end)
+            else {
+                break;
+            };
+            let Some(next) =
+                next_match_after(regex, rule, rule_pass, current, secret, next_start, context)
+            else {
+                break;
+            };
+            context.collected_spans(1)?;
+            current = next;
+        }
+        Ok(None)
     }
 
     /// Returns the ordinal and the rule with this ID.
@@ -2484,6 +2657,7 @@ impl Engine {
                     span: Some(absolute_secret),
                 }),
                 !helper && !pass.inherited_from_finding && rule.native_required.is_none(),
+                None,
                 &mut None,
                 context,
             )? {
@@ -2644,6 +2818,7 @@ impl Engine {
         capture_scratch: &mut Option<CaptureScratch>,
         native_secret: Option<ExtractedSecret<'a>>,
         drop_tail: bool,
+        joined_end: Option<usize>,
         secret_span: &mut Option<ByteSpan>,
         context: &mut ScanContext<'_>,
     ) -> Result<Option<Finding>, ScanTermination> {
@@ -2658,10 +2833,10 @@ impl Engine {
         }
         let original_raw = fragment.content().as_bytes();
         let matched = candidate!(pass.current_raw.get(whole.start..whole.end));
-        let (trimmed_offset, trimmed) = trim_newlines(matched);
+        let (trimmed_offset, mut trimmed) = trim_newlines(matched);
         let direct_match_start = candidate!(whole.start.checked_add(trimmed_offset));
-        let direct_match_end = candidate!(direct_match_start.checked_add(trimmed.len()));
-        let (adjusted_start, adjusted_end, decoded_line, meta_segments) =
+        let mut direct_match_end = candidate!(direct_match_start.checked_add(trimmed.len()));
+        let (adjusted_start, mut adjusted_end, decoded_line, meta_segments) =
             if pass.encoded_segments.is_empty() {
                 (
                     whole.start,
@@ -2712,14 +2887,14 @@ impl Engine {
             .original
             .newlines
             .get_or_init(|| newline_indices(original_raw));
-        let source = source_location(
+        let mut source = source_location(
             newlines,
             original_raw,
             adjusted_start,
             adjusted_end,
             &pass.original.tail,
         );
-        let line = candidate!(original_raw.get(source.start_line_index..source.end_line_index));
+        let mut line = candidate!(original_raw.get(source.start_line_index..source.end_line_index));
         if options.honor_allow_markers()
             && pass
                 .original
@@ -2734,7 +2909,7 @@ impl Engine {
         } else {
             direct_match_start
         };
-        let extracted_secret = if let Some(secret) = native_secret {
+        let mut extracted_secret = if let Some(secret) = native_secret {
             secret
         } else {
             let Some(secret) = extract_secret_controlled(
@@ -2760,61 +2935,70 @@ impl Engine {
             // match, whether or not the candidate becomes a finding.
             *secret_span = Some(ByteSpan { start, end });
         }
-        let secret = extracted_secret.bytes;
-        // Native predicates remain on the compiled rule through projections.
-        // A scalar `entropy` of zero defers the calculation until finding
-        // construction.
-        let threshold_entropy = rule.native_entropy.map_or_else(
-            || (rule.entropy != 0.0).then(|| shannon_entropy(secret)),
-            |policy| Some(policy.calculate(secret)),
-        );
-        if threshold_entropy.is_some_and(|entropy| match rule.native_entropy {
-            Some(policy) => policy.rejects(entropy),
-            None => entropy <= rule.entropy,
-        }) {
+        let allowlist_line = decoded_line.filter(|line| !line.is_empty()).unwrap_or(line);
+        let Some(Admitted {
+            mut threshold_entropy,
+        }) = self.admitted_entropy(
+            fragment,
+            rule,
+            (trimmed, extracted_secret.bytes, allowlist_line),
+            line_allowlists,
+            context,
+        )?
+        else {
             return Ok(None);
-        }
-        if let Some(predicate) = &rule.native_predicate {
-            use crate::native::predicate::{MAX_DECODED_BYTES, NativePredicate, vercel};
-            let accepted = match predicate {
-                NativePredicate::Base64UrlSegment(predicate) => {
-                    context.work()?;
-                    let mut output = [0_u8; MAX_DECODED_BYTES];
-                    if let Some(decoded) = predicate.decode(secret, &mut output) {
-                        context.work()?;
-                        context.is_match(&predicate.matcher, decoded)?
-                    } else {
-                        false
-                    }
-                }
-                NativePredicate::VercelCl100kRatio => {
-                    vercel::accepts(secret, &mut || context.work())?
-                }
-            };
-            if !accepted {
-                return Ok(None);
+        };
+        // A join (see `Engine::report_match`) extends the match over the
+        // lines that continue it, and a secret that ends with the first line
+        // ends with the last joined line. The first-line candidate passed its
+        // checks; when the joined one does not, the first-line one is
+        // reported, so a join never hides a finding.
+        if let Some(end) = joined_end
+            && pass.encoded_segments.is_empty()
+            && let Some(span) = extracted_secret.span
+            && span.end == trimmed.len()
+            && let Some(joined) = pass.current_raw.get(direct_match_start..end)
+            && let Some(joined_secret) = joined.get(span.start..)
+        {
+            let joined_source = source_location(
+                newlines,
+                original_raw,
+                adjusted_start,
+                end,
+                &pass.original.tail,
+            );
+            if let Some(joined_line) =
+                original_raw.get(joined_source.start_line_index..joined_source.end_line_index)
+                && !(options.honor_allow_markers()
+                    && pass.original.has_allow_marker(
+                        joined_line,
+                        joined_source.start_line_index,
+                        joined_source.end_line_index,
+                    ))
+                && let Some(joined_admitted) = self.admitted_entropy(
+                    fragment,
+                    rule,
+                    (joined, joined_secret, joined_line),
+                    line_allowlists,
+                    context,
+                )?
+            {
+                trimmed = joined;
+                direct_match_end = end;
+                adjusted_end = end;
+                source = joined_source;
+                line = joined_line;
+                extracted_secret = ExtractedSecret {
+                    bytes: joined_secret,
+                    span: Some(ByteSpan {
+                        start: span.start,
+                        end: joined.len(),
+                    }),
+                };
+                threshold_entropy = joined_admitted.threshold_entropy;
             }
         }
-        let allowlist_line = decoded_line.filter(|line| !line.is_empty()).unwrap_or(line);
-        if finding_allowed_controlled(
-            fragment,
-            trimmed,
-            secret,
-            allowlist_line,
-            &self.config.allowlists,
-            &mut line_allowlists.global,
-            context,
-        )? || finding_allowed_controlled(
-            fragment,
-            trimmed,
-            secret,
-            allowlist_line,
-            &rule.allowlists,
-            &mut line_allowlists.rule,
-            context,
-        )? {
-            return Ok(None);
-        }
+        let secret = extracted_secret.bytes;
 
         let (last_line, last_column) = last_position(newlines, &source, adjusted_end);
         let location = Location::from_parts_unchecked(
@@ -4426,6 +4610,12 @@ fn trim_newlines(mut bytes: &[u8]) -> (usize, &[u8]) {
         bytes = &bytes[..bytes.len() - 1];
     }
     (start, bytes)
+}
+
+/// A candidate that passed the entropy, predicate and allowlist checks.
+struct Admitted {
+    /// The entropy that the rule's threshold read, if it has one.
+    threshold_entropy: Option<f64>,
 }
 
 struct ExtractedSecret<'a> {

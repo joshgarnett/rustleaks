@@ -366,9 +366,10 @@ A rule's matches are found left to right, each search starting at the end
 of the match before, as in Gitleaks. A match can end with the start of
 another: in `["auth", "access_token", "<value>"]` the keyword rule matches
 `auth` with `access_token` as its secret, which entropy rejects, and the
-search goes on after it. So `detect_rule` searches once more after each
-match, from the start of its secret (`content_finding` reports where the
-secret is, also for a candidate that it rejects). A match found there is
+search goes on after it. So `report_match`, which `detect_rule` calls for
+each match, searches once more after it, from the start of its secret
+(`content_finding` reports where the secret is, also for a candidate that
+it rejects). A match found there is
 kept only when it ends before the next match of the first search, on the
 line where the match it follows ends, and at most `RESTART_WINDOW`, 4,096
 bytes, after that match. A search runs only when one of the rule's keywords
@@ -377,6 +378,24 @@ occurs in that window, and at most
 match whose secret starts inside a secret that an earlier match of the
 same place reported is dropped. `GoRegex::find_in_normalized` does the
 bounded search; look-around assertions still see the bytes around it.
+
+## Joined matches
+
+A rule with a `[[joins]]` entry (see [Rule
+authoring](rule-authoring.md#matches-over-wrapped-lines)) has each match in
+the text as written passed to its join algorithm before `content_finding`.
+Decoded passes are not joined. When the algorithm takes lines,
+`content_finding` gets the end of the last one. It checks the first-line
+candidate as usual, and then, in `admitted_entropy`, the joined one, whose
+match, location and line end there and whose secret ends there when the
+first-line secret ended with the first line. The joined candidate is
+reported when it passes, and the first-line one otherwise. No search from
+the secret follows a joined match. When `report_match` reported the joined
+candidate, a later match of the first search that starts before the joined
+end is dropped. When such a match runs past the end, `match_after_join`
+searches once from the joined end, up to the start of the next match. `base64-jwt-lines-v1` reads at most 64 lines of at most 78
+bytes each (76 and a CRLF) and charges one work unit for the match and one
+for each line.
 
 ## Normalization
 
