@@ -49,11 +49,10 @@ fn secret_of(rule: &str) -> String {
 
 /// Asserts that `rule` alone reports `secret` once in `input`.
 fn assert_reports(rule: &str, input: &str, secret: &str, label: &str) {
-    assert_eq!(
-        summary(&scan(&selected([rule]), input)),
-        [(rule.to_owned(), secret.to_owned())],
-        "{rule}: {label}"
-    );
+    // The messages name the case, never the secret.
+    let reported =
+        summary(&scan(&selected([rule]), input)) == [(rule.to_owned(), secret.to_owned())];
+    assert!(reported, "{rule}: {label}");
 }
 
 /// Asserts that `rule` alone reports nothing in `input`.
@@ -109,13 +108,11 @@ fn with_every_rule_each_positive_has_only_its_own_finding() {
 
 #[test]
 fn a_token_under_a_secret_name_has_the_provider_finding_not_the_generic_one() {
-    for (rule, secret) in secrets() {
+    for rule in RULES {
+        let secret = secret_of(rule);
         let input = format!("client_secret = \"{secret}\"\n");
-        assert_eq!(
-            summary(&scan(shipped(), &input)),
-            [(rule.to_owned(), secret.clone())],
-            "{rule}"
-        );
+        let reported = summary(&scan(shipped(), &input)) == [(rule.to_owned(), secret.clone())];
+        assert!(reported, "{rule}");
     }
     // Before these rules, the generic rule reported the same Google secret.
     let secret = secret_of(GOOGLE);
@@ -128,7 +125,8 @@ fn a_token_under_a_secret_name_has_the_provider_finding_not_the_generic_one() {
 
 #[test]
 fn tokens_end_at_a_byte_that_cannot_continue_them() {
-    for (rule, secret) in secrets() {
+    for rule in RULES {
+        let secret = secret_of(rule);
         for ending in ["'", "`", " ", "\t", ";", ",", ")", "\\n", "\\\"", "!"] {
             assert_reports(
                 rule,
@@ -313,7 +311,8 @@ fn repeated_bodies_fall_below_the_entropy_floor() {
 
 #[test]
 fn each_entropy_floor_rejects_below_its_threshold_only() {
-    for (rule, secret) in secrets() {
+    for rule in RULES {
+        let secret = secret_of(rule);
         let table = rule_tables(&[rule]).remove(0);
         if rule == DISCORD {
             assert!(table.get("entropy").is_none());
@@ -347,7 +346,8 @@ fn each_entropy_floor_rejects_below_its_threshold_only() {
 
 #[test]
 fn each_rule_runs_only_with_one_of_its_keywords() {
-    for (rule, secret) in secrets() {
+    for rule in RULES {
+        let secret = secret_of(rule);
         let input = format!("k {secret} ");
         let mut changed = rule_tables(&[rule]).remove(0);
         changed["keywords"] = toml::Value::Array(vec![toml::Value::String(
