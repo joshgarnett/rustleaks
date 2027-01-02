@@ -4,7 +4,7 @@ This guide is for people who want to know which rules a Rustleaks scan uses.
 
 ## What a scan uses
 
-Rustleaks has 570 built-in rules. The default configuration loads all of
+Rustleaks has 575 built-in rules. The default configuration loads all of
 them; a custom configuration or `--enable-rule` can change the selection.
 See [Configuration](configuration.md). The count includes helper rules
 that other rules depend on. Helpers do not report findings by themselves.
@@ -19,7 +19,7 @@ The built-in rules are:
 | Rules | What they find |
 | --- | --- |
 | Gitleaks-based rules | API keys, tokens and private keys for many services, and generic secrets such as `api_key = "..."` |
-| Rustleaks extra rules | Azure Service Bus and Event Hubs keys, Azure App Configuration secrets, MongoDB URI passwords, the credentials of each curl command, and generic secrets in one-line XML elements and XML key and value attributes |
+| Rustleaks extra rules | Azure Service Bus and Event Hubs keys, Azure App Configuration secrets, MongoDB URI passwords, the credentials of each curl command, passwords on `mysql`, `redis-cli` and `sshpass` command lines and in `PGPASSWORD` and `MYSQL_PWD`, base64 `user:password` text after `Basic`, and generic secrets in one-line XML elements and XML key and value attributes |
 | Rustleaks provider rules | API keys and tokens for many more service providers, such as Groq, NVIDIA, Figma, Slack session tokens, Mapbox and Vercel, Discord webhook URLs, and Telegram bot tokens without a Telegram name nearby |
 | Rustleaks connection rules | Passwords in database connection strings, JDBC and ODBC URLs, libpq keyword strings, Go MySQL DSNs, Oracle logins, Kafka JAAS entries, SQL user statements, `.netrc` and `.pgpass` files, service URIs and Git URLs with credentials |
 
@@ -226,6 +226,21 @@ commands. The [rule file
 notes](../../crates/rustleaks-core/default/rustleaks-extra-v1.md) say what
 continues a command and what the rule leaves to `curl-auth-user`.
 
+The extra rules also report passwords given on a command line:
+`mysql`, `mysqldump`, `mysqladmin` and the MariaDB clients with
+`-p<password>` or `--password=<password>`, `redis-cli` with `-a` or
+`--pass`, `sshpass` with `-p`, and a `PGPASSWORD=` or `MYSQL_PWD=`
+assignment. A `-p` followed by a space is not read, because the tool then
+asks for the password. Shell variables, substitutions, placeholders in
+brackets, masks and example words such as `password`, `changeme` or
+`my-secret-pw` are not reported, and neither is a Docker port mapping such
+as the `-p3306:3306` of `docker run --name mysql`.
+
+`rustleaks.basic-auth-credentials` reports `Basic` followed by base64 text
+that decodes to `user:password`, in any file, such as a header in code, YAML
+or a log. Base64 that decodes to other text, placeholder credentials such as
+`username:password` and the examples of RFC 7617 are not reported.
+
 Two Rustleaks rules report generic secrets in XML forms that
 `generic-api-key` does not read, because no assignment operator joins the
 name and the value, or because `<` follows the value:
@@ -375,7 +390,10 @@ Rustleaks rule IDs do not contain `generic`, so a Rustleaks rule can replace a
 
 The second filter covers reviewed pairs of built-in rules. When both rules of
 a pair report the same secret at the same bytes of the same file and commit,
-only one finding is reported:
+only one finding is reported. In decoded text, where a finding has no byte
+range, the same holds when both findings have the same tags, start on the
+same line and have overlapping locations, as findings from the same encoded
+value have:
 
 | Reported | Not reported | Why |
 | --- | --- | --- |
@@ -394,6 +412,7 @@ only one finding is reported:
 | `rustleaks.monday-api-token` | `jwt` | A Monday token is a JWT |
 | `rustleaks.connection-string.password.double-quoted`, `single-quoted`, `odbc-braced` or `unquoted` | `rustleaks.connection-string.password.password-first` | A password between two host properties belongs to the connection before it |
 | `curl-auth-user` | `rustleaks.curl-auth-user-command` | Same curl credential |
+| `curl-auth-header` | `rustleaks.basic-auth-credentials` | Same Basic credentials in a curl header |
 | `github-pat`, `github-fine-grained-pat`, `github-oauth`, `github-app-token`, `github-refresh-token`, `gitlab-pat`, `gitlab-ptt`, `heroku-api-key-v2` or `npm-access-token` | `rustleaks.netrc-password` | A GitHub, GitLab, Heroku or npm token as the password of a `.netrc` file |
 | `telegram-bot-api-token`, `rustleaks.telegram-bot-api-token-delimiter` or `rustleaks.telegram-bot-api-token-context-vt` | `rustleaks.telegram-bot-token` | Same Telegram bot token; the rule that reads the Telegram name keeps its ID |
 

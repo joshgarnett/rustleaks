@@ -542,6 +542,11 @@ line, and redaction can create separate lines.
   encoded and 231 decoded bytes, and uses 539 bytes of fixed buffers. It
   charges one work unit before decoding and one before matching. These checks
   do not use the decoded-byte budget or change the decode depth.
+- The base64 text predicate rejects secrets outside its encoded bounds, at
+  most 344 bytes, accepts at most 256 decoded bytes, and uses 600 bytes of
+  fixed buffers. It charges one work unit before decoding and one before
+  its two whole-text matches. These checks do not use the decoded-byte
+  budget or change the decode depth.
 - The Vercel predicate checks exactly 60 bytes and borrows a 470,103-byte
   generated table. Its scratch is 61 byte offsets and 60 u32 ranks, 301 bytes
   in total. It allocates nothing and has no global setup. It makes at most 121

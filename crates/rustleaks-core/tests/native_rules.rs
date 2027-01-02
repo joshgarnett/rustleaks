@@ -9,18 +9,32 @@ use rustleaks_core::{Engine, ScanControl};
 #[allow(dead_code, reason = "`positives` serves the all-rules precedence test")]
 #[path = "support/extra_rule_cases.rs"]
 mod extra_rule_cases;
-use extra_rule_cases::{KEY, MONGODB_URIS, azure_fields, curl_commands};
+use extra_rule_cases::{
+    KEY, MONGODB_URIS, azure_fields, basic_credentials, command_password, curl_commands,
+};
 
 const PACK: &str = rustleaks_core::config::EXTRA_RULES_V1;
 
-fn engine() -> Engine {
-    // The ordinary loader rejects the rule file fields `overlaps` and
-    // `joins` as unknown keys, so the test leaves them out.
+/// The rule file as an ordinary configuration. The ordinary loader rejects
+/// the rule file fields `overlaps` and `joins` as unknown keys, and the
+/// byte regex and predicate of the Basic rule, so these are left out.
+fn ordinary_pack() -> String {
     let mut value: toml::Value = toml::from_str(PACK).unwrap();
-    value.as_table_mut().unwrap().remove("overlaps");
-    value.as_table_mut().unwrap().remove("joins");
-    let text = toml::to_string(&value).unwrap();
-    Engine::new(ConfigLoader::new().load_toml(&text).unwrap()).unwrap()
+    let table = value.as_table_mut().unwrap();
+    table.remove("overlaps");
+    table.remove("joins");
+    table["rules"].as_array_mut().unwrap().retain(|rule| {
+        let rule = rule.as_table().unwrap();
+        rule["regex"].is_str()
+            && !["required", "predicate", "skipReport"]
+                .iter()
+                .any(|key| rule.contains_key(*key))
+    });
+    toml::to_string(&value).unwrap()
+}
+
+fn engine() -> Engine {
+    Engine::new(ConfigLoader::new().load_toml(&ordinary_pack()).unwrap()).unwrap()
 }
 
 fn scan(engine: &Engine, bytes: &[u8]) -> Vec<Finding> {
@@ -179,7 +193,7 @@ fn explicit_rule_and_global_allowlists_apply_without_default_mutation() {
                 ("paths", "paths = ['^allowed[.]conf$']".into()),
                 ("commits", "commits = ['synthetic-commit']".into()),
             ] {
-                let mut raw: RawConfig = toml::from_str(PACK).unwrap();
+                let mut raw: RawConfig = toml::from_str(&ordinary_pack()).unwrap();
                 if global {
                     let entry = format!("[[allowlists]]\nregexTarget = 'secret'\n{condition}\n");
                     let extra: RawConfig = toml::from_str(&entry).unwrap();
@@ -217,7 +231,7 @@ fn targeted_global_allowlist_does_not_suppress_other_native_rules() {
     let input = format!(
         "Endpoint=sb://synthetic.servicebus.windows.net/;SharedAccessKeyName=synthetic;SharedAccessKey={KEY}\nmongodb://synthetic:m7!@db.example.invalid/"
     );
-    let mut raw: RawConfig = toml::from_str(PACK).unwrap();
+    let mut raw: RawConfig = toml::from_str(&ordinary_pack()).unwrap();
     let extra: RawConfig = toml::from_str("[[allowlists]]\ntargetRules = ['rustleaks.azure-servicebus-key']\npaths = ['^allowed[.]conf$']\n").unwrap();
     raw.allowlists = extra.allowlists;
     let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
@@ -366,16 +380,14 @@ fn curl_command_rule_reports_each_command_once() {
             (CURL_COMMAND.to_owned(), place(&word, &inner)),
         ]
     );
-    // In decoded text no finding has an exact range, so the overlap does not
-    // apply and both rules report the credential.
+    // In decoded text no finding has an exact range. Both findings hold the
+    // same credential at overlapping locations, so the overlap drops the
+    // command rule's finding there too.
     let encoded = base64::engine::general_purpose::STANDARD
         .encode(format!("curl -u {first} https://a.invalid"));
     assert_eq!(
         curl_findings(&encoded, 1),
-        [
-            (CURL_GITLEAKS.to_owned(), FindingRange::Unavailable),
-            (CURL_COMMAND.to_owned(), FindingRange::Unavailable),
-        ]
+        [(CURL_GITLEAKS.to_owned(), FindingRange::Unavailable)]
     );
     // Near miss: `-u` without a curl command.
     assert!(curl_findings(&format!("wget -u {first} https://a.invalid\n"), 0).is_empty());
@@ -846,5 +858,361 @@ fn xml_attribute_rule_reports_the_value_of_a_key_or_name_with_a_keyword() {
     .enumerate()
     {
         assert_same!(xml_findings(&input), [], "case {case}");
+    }
+}
+
+/// The findings of all built-in rules, as rule ID and exact secret range.
+fn builtin_findings(input: &str) -> Vec<(String, FindingRange)> {
+    static ENGINE: std::sync::OnceLock<Engine> = std::sync::OnceLock::new();
+    let engine =
+        ENGINE.get_or_init(|| Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap());
+    let outcome = engine.scan_fragment(&Fragment::new(input.as_bytes()), &ScanOptions::default());
+    assert!(outcome.is_complete());
+    outcome
+        .findings()
+        .iter()
+        .map(|finding| {
+            (
+                String::from_utf8(finding.rule_id().as_bytes().to_vec()).unwrap(),
+                finding.secret_range(),
+            )
+        })
+        .collect()
+}
+
+const MYSQL: &str = "rustleaks.mysql-password-command";
+const VARIABLE: &str = "rustleaks.database-password-variable";
+const REDIS: &str = "rustleaks.redis-cli-password-command";
+const SSHPASS: &str = "rustleaks.sshpass-password-command";
+
+/// Each password of the table in #294 is reported once, by its command
+/// rule, with the password alone as the secret. `generic-api-key` also
+/// accepts some of these values; its finding is dropped for the same
+/// secret.
+#[test]
+fn command_line_passwords_are_reported_once() {
+    let host = "db1.corp.internal";
+    for password in [
+        command_password(),
+        // Entropy 3.42, below the floor of `generic-api-key`.
+        ["Winter", "2026", "Db"].concat(),
+        // A symbol that `generic-api-key` does not accept.
+        ["Tq8vLm2", "Rk4p!Xw9"].concat(),
+    ] {
+        let p = &password;
+        for (case, (rule, input)) in [
+            (MYSQL, format!("mysql -u root -p{p} -h {host} app")),
+            (
+                MYSQL,
+                format!("mysql --user=root --password={p} --host={host} app"),
+            ),
+            (
+                MYSQL,
+                format!("mysqldump -uroot --password={p} app > dump.sql"),
+            ),
+            (
+                VARIABLE,
+                format!("PGPASSWORD={p} psql -h {host} -U app app"),
+            ),
+            (VARIABLE, format!("export PGPASSWORD={p}")),
+            (REDIS, format!("redis-cli -h {host} -a {p} ping")),
+            (REDIS, format!("redis-cli -h {host} --pass {p} ping")),
+            (SSHPASS, format!("sshpass -p {p} ssh app@{host}")),
+            (SSHPASS, format!("sshpass -p '{p}' ssh app@{host}")),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let input = format!("{input}\n");
+            assert_eq!(
+                builtin_findings(&input),
+                [(rule.to_owned(), place(&input, p))],
+                "case {case}"
+            );
+        }
+    }
+    // Other spellings: quotes, MYSQL_PWD, MariaDB and Windows names,
+    // `sshpass` options before `-p`, and a continued line.
+    let p = &command_password();
+    for (case, (rule, input)) in [
+        (MYSQL, format!("mysql -uroot -p'{p}' app")),
+        (MYSQL, format!("mysql -uroot -p\"{p}\" app")),
+        (MYSQL, format!("mariadb-dump --password=\"{p}\" app")),
+        (MYSQL, format!("mysqladmin.exe -uroot -p{p} status")),
+        (MYSQL, format!("mysql -u root \\\n  -p{p} \\\n  app")),
+        (MYSQL, format!("mysql -e \"select 1\" -p{p}")),
+        (VARIABLE, format!("MYSQL_PWD='{p}' mysql -uroot app")),
+        (VARIABLE, format!("export MYSQL_PWD=\"{p}\"")),
+        (VARIABLE, format!("ENV PGPASSWORD={p}")),
+        (VARIABLE, format!("  - \"PGPASSWORD={p}\"")),
+        (REDIS, format!("redis-cli --pass \"{p}\" -n 2 ping")),
+        (
+            SSHPASS,
+            format!("sshpass -v -P assphrase -p{p} ssh app@{host}"),
+        ),
+        (SSHPASS, format!("sshpass -p \"{p}\" scp a app@{host}:b")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{input}\n");
+        assert_eq!(
+            builtin_findings(&input),
+            [(rule.to_owned(), place(&input, p))],
+            "case {case}"
+        );
+    }
+    // A password of digits, and a value with a colon that is not a port
+    // mapping, are still reported.
+    let digits = ["123", "456"].concat();
+    let colon = format!("{p}:3306");
+    for (case, (input, secret)) in [
+        (format!("mysql -uroot -p{digits} app\n"), &digits),
+        (format!("mysql -uroot -p{colon} app\n"), &colon),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            builtin_findings(&input),
+            [(MYSQL.to_owned(), place(&input, secret))],
+            "case {case}"
+        );
+    }
+    // The match starts at the command and ends after the password.
+    let input = format!("echo x; mysql -u root -p{p} app\n");
+    let config = ConfigLoader::new()
+        .load_default()
+        .unwrap()
+        .select_rules([MYSQL])
+        .unwrap();
+    let outcome = Engine::new(config)
+        .unwrap()
+        .scan_fragment(&Fragment::new(input.as_bytes()), &ScanOptions::default());
+    let finding = &outcome.findings()[0];
+    assert_same!(
+        finding.match_text().as_bytes(),
+        format!("mysql -u root -p{p} ").as_bytes(),
+        "the command through the password"
+    );
+    assert_eq!(finding.location(), Location::new(1, 1, 9, 39).unwrap());
+}
+
+/// Near misses of the command line rules: a `-p` that prompts, variables,
+/// substitutions, placeholders, options of other commands and text after
+/// the end of a command.
+#[test]
+fn command_line_password_near_misses_are_not_reported() {
+    let p = &command_password();
+    let rules = [MYSQL, VARIABLE, REDIS, SSHPASS];
+    for (case, input) in [
+        // `-p` with a space prompts; the next word is a database.
+        format!("mysql -u root -p {p}"),
+        "mysql -u root -p app".to_owned(),
+        // `--password` without `=` prompts too.
+        format!("mysql --password {p}"),
+        // Shell variables and substitutions.
+        "mysql -uroot -p$MYSQL_PASSWORD app".to_owned(),
+        "mysql -uroot -p\"$MYSQL_PASSWORD\" app".to_owned(),
+        "mysql -uroot -p${MYSQL_PASSWORD} app".to_owned(),
+        "mysql -uroot -p$(cat /run/secrets/db) app".to_owned(),
+        "mysql -uroot -p\"`cat /run/secrets/db`\" app".to_owned(),
+        "PGPASSWORD=$DB_PASS psql".to_owned(),
+        "PGPASSWORD=\"${DB_PASS}\" psql".to_owned(),
+        "export PGPASSWORD=$(vault read -field=password secret/db)".to_owned(),
+        "redis-cli -a $REDIS_PASSWORD ping".to_owned(),
+        "redis-cli -a \"$REDIS_PASSWORD\" ping".to_owned(),
+        "sshpass -p \"$SSHPASS\" ssh app@host".to_owned(),
+        // Placeholders, masks and example words.
+        "mysql -uroot -p<password> app".to_owned(),
+        "mysql -uroot -p[password] app".to_owned(),
+        "mysql -uroot -pYOUR_PASSWORD app".to_owned(),
+        "mysql -uroot -p******** app".to_owned(),
+        "docker exec db mysql -uroot -pmy-secret-pw".to_owned(),
+        "PGPASSWORD=postgres psql -h localhost -U postgres".to_owned(),
+        "PGPASSWORD={{ db_password }} psql".to_owned(),
+        // Interpolation in Ruby, Python and templates.
+        "cmd = \"PGPASSWORD=#{password} psql -h #{host}\"".to_owned(),
+        "cmd = 'mysql -uroot -p%(password)s app' % args".to_owned(),
+        "cmd = `redis-cli -a pre${suffix} ping`".to_owned(),
+        "mysql -uroot -p%{password} app".to_owned(),
+        // Letters that end in a password word.
+        "mysql -uroot -pharborpassword app".to_owned(),
+        "sshpass -p Root_Pass ssh app@host".to_owned(),
+        "redis-cli -a <password> ping".to_owned(),
+        "sshpass -p 'your_password' ssh app@host".to_owned(),
+        // Values at or below the entropy floor of 2.
+        "mysql -uroot -proot app".to_owned(),
+        "sshpass -p 1234 ssh app@host".to_owned(),
+        // `-p` and `-a` of other commands, also after a command ends.
+        format!("mkdir -p {p}"),
+        format!("ssh -p 2222 app@host; tar -a {p}"),
+        "sshpass -f pwfile ssh -p 2222 app@host".to_owned(),
+        format!("mysql -u root app; grep -p{p} x"),
+        format!("mysql -u root app | nc -p{p}"),
+        format!("mysql -u root app\nfoo -p{p}"),
+        format!("redis-cli -h host ping && nc -a {p}"),
+        format!("mysql-client -p{p}"),
+        // A name that only ends in PGPASSWORD, and other operators.
+        format!("MY_PGPASSWORD={p}"),
+        format!("PGPASSWORD: {p}"),
+        // Docker port mappings after a container named mysql or mariadb.
+        "docker run --name mysql -p127.0.0.1:3306:3306 -d mysql:8".to_owned(),
+        "docker run --name mysql -p3307:3306 -d mysql:8".to_owned(),
+        "docker run --name mariadb -p13306:3306 mariadb".to_owned(),
+        "docker run --name some-mysql -p0.0.0.0:3306:3306/tcp mysql".to_owned(),
+        "docker run --name mysql -p3306-3310:3306-3310 mysql".to_owned(),
+        "docker run --name mysql -p[::1]:3306:3306 mysql".to_owned(),
+        // More placeholders: the redis.conf example, double underscores,
+        // REPLACE_ME and CHANGE_ME, example words and bind variables.
+        "redis-cli -a foobared ping".to_owned(),
+        "PGPASSWORD=__PASSWORD__ psql".to_owned(),
+        "MYSQL_PWD=REPLACE_ME mysql".to_owned(),
+        "sshpass -p CHANGE_ME ssh app@host".to_owned(),
+        "mysql -uroot -pexample_pw app".to_owned(),
+        "mysql -uroot -p:password app".to_owned(),
+        "redis-cli -a @password ping".to_owned(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{input}\n");
+        let found = builtin_findings(&input)
+            .into_iter()
+            .filter(|(rule, _)| rules.contains(&rule.as_str()))
+            .collect::<Vec<_>>();
+        assert!(found.is_empty(), "case {case}");
+    }
+}
+
+const BASIC: &str = "rustleaks.basic-auth-credentials";
+
+/// `Basic` and base64 text that decodes to `user:password` is reported
+/// outside curl, in code, configuration and logs.
+#[test]
+fn basic_credentials_are_reported_outside_curl() {
+    let password = command_password();
+    let encoded = basic_credentials("svc-deploy", &password);
+    for (case, input) in [
+        format!("auth_header: \"Basic {encoded}\""),
+        format!("req.Header.Set(\"Authorization\", \"Basic {encoded}\")"),
+        format!("ENV AUTHORIZATION Basic {encoded}"),
+        format!("2026-04-11T06:24:48Z DEBUG http.client > Authorization: Basic {encoded}"),
+        format!("const AUTHORIZATION: &str = \"BASIC {encoded}\";"),
+        format!("authorization: basic\t{encoded}"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{input}\n");
+        assert_eq!(
+            builtin_findings(&input),
+            [(BASIC.to_owned(), place(&input, &encoded))],
+            "case {case}"
+        );
+    }
+    // Without padding, with a password that holds `:` and symbols, with
+    // a non-ASCII password, and with a token user and no password.
+    for (case, (user, secret)) in [
+        ("deploy", ["Q7m2Z9v4", "L1c8R5"].concat()),
+        ("deploy", ["Q7m2:Z9v4", "!L1c8R5@"].concat()),
+        ("deploy", ["Q7m2Z9v4", "L1c8R5\u{e9}"].concat()),
+        (
+            ["sk_", "Q7m2Z9v4L1c8R5s0H3k8"].concat().as_str(),
+            String::new(),
+        ),
+        // No user and a token as the password, as an Azure DevOps personal
+        // access token is sent.
+        ("", ["q7m2z9v4l1c8r5s0h3k8", "b6n1x4w7t2"].concat()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let encoded = basic_credentials(user, &secret);
+        for value in [encoded.as_str(), encoded.trim_end_matches('=')] {
+            let input = format!("Authorization: Basic {value}\n");
+            assert_eq!(
+                builtin_findings(&input),
+                [(BASIC.to_owned(), place(&input, value))],
+                "case {case}"
+            );
+        }
+    }
+}
+
+/// Base64 that is not `user:password` text, placeholders and the examples
+/// of RFC 7617 are not reported.
+#[test]
+fn basic_near_misses_are_not_reported() {
+    use base64::engine::general_purpose::STANDARD;
+    let password = command_password();
+    let digest: Vec<u8> = (0_u8..32)
+        .map(|byte| byte.wrapping_mul(37) ^ 0xa5)
+        .collect();
+    let mut inputs = vec![
+        // A digest, and text without `:`.
+        STANDARD.encode(&digest),
+        STANDARD.encode(format!("svc-deploy{password}")),
+        // An empty user or password, and a short user with no password.
+        STANDARD.encode(format!(":{password}")),
+        STANDARD.encode("svc-deploy:"),
+        // Control characters.
+        STANDARD.encode(format!("svc\n:{password}")),
+        // Placeholders.
+        STANDARD.encode("username:password"),
+        STANDARD.encode("svc-deploy:password"),
+        STANDARD.encode("svc-deploy:<password>"),
+        STANDARD.encode("${USER}:${PASS}"),
+        STANDARD.encode("admin:admin"),
+        STANDARD.encode("foo:bar"),
+        STANDARD.encode("harborusername:harborpassword"),
+        STANDARD.encode("testuser:testpass"),
+        STANDARD.encode("oauth2:token"),
+        STANDARD.encode("my_account:my_password"),
+        // A JSON object, such as the header of a JWT.
+        STANDARD.encode("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"),
+        // RFC 7617, also in another spelling.
+        STANDARD.encode("Aladdin:open sesame"),
+        STANDARD.encode("aladdin:opensesame"),
+        STANDARD.encode("test:123\u{a3}"),
+        // Common example pairs, a placeholder password with digits, printf
+        // placeholders and masks.
+        STANDARD.encode("root:root"),
+        STANDARD.encode("guest:guest"),
+        STANDARD.encode("api:key"),
+        STANDARD.encode("username:password1"),
+        STANDARD.encode("user:123456"),
+        STANDARD.encode("%s:%s"),
+        STANDARD.encode(format!("{}:", "x".repeat(24))),
+        STANDARD.encode(format!(":{}", "x".repeat(24))),
+        // No user and a password that is too short for a token.
+        STANDARD.encode(":q7m2z9v4l1c8"),
+    ];
+    // Base64 of `user:password` with nonzero unused bits: 20 bytes leave 2
+    // unused bits in the last character.
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut bits = basic_credentials("svc-a", &password);
+    assert!(bits.ends_with('=') && !bits.ends_with("=="));
+    bits.truncate(bits.len() - 1);
+    let index = alphabet.find(bits.pop().unwrap()).unwrap();
+    assert_eq!(index & 3, 0);
+    bits.push(char::from(alphabet.as_bytes()[index | 1]));
+    inputs.push(bits);
+    for (case, value) in inputs.into_iter().enumerate() {
+        let input = format!("Authorization: Basic {value}\n");
+        let found = builtin_findings(&input)
+            .into_iter()
+            .any(|(rule, _)| rule == BASIC);
+        assert!(!found, "case {case}");
+    }
+    for (case, input) in [
+        "Basic authentication is used for the API",
+        "WWW-Authenticate: Basic realm=\"api\"",
+        "a basic dXNlcjpwYXNz_more text",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(builtin_findings(input).is_empty(), "case {case}");
     }
 }
