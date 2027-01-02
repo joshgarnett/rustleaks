@@ -1891,6 +1891,9 @@ impl<'a> Translator<'a> {
             self.offset += 1;
         }
 
+        let negated = translated.len() == 2;
+        // Whether a member can be non-ASCII.
+        let mut wide = false;
         let mut first = true;
         loop {
             let Some(&byte) = self.bytes.get(self.offset) else {
@@ -1903,7 +1906,13 @@ impl<'a> Translator<'a> {
             }
             first = false;
 
+            let before = translated.len();
             if self.translate_class_group(&mut translated)? {
+                let group = &translated[before..];
+                wide |= group.starts_with("[^")
+                    || group.starts_with("[:^")
+                    || group.starts_with(r"\p")
+                    || group.starts_with(r"\P");
                 continue;
             }
 
@@ -1927,11 +1936,49 @@ impl<'a> Translator<'a> {
                 self.offset = after_high;
                 high = parsed_high;
             }
+            wide |= high > 0x7f;
             Self::push_class_range(&mut translated, low, high);
         }
 
-        self.output.push_str(&translated);
+        if !negated && wide && Self::matches_every_rune(&translated) {
+            // Case folding adds nothing to a class of every rune, but the
+            // parser folds each of its ranges. Turning case folding off for
+            // the class gives the same expression and saves that work, a few
+            // milliseconds for `[\s\S]`.
+            self.output.push_str("(?-i:");
+            self.output.push_str(&translated);
+            self.output.push(')');
+        } else {
+            self.output.push_str(&translated);
+        }
         Ok(())
+    }
+
+    /// Whether a translated class matches every Unicode scalar value. The
+    /// caller checks first that it is not negated and can have a non-ASCII
+    /// member, such as the `[^\t\n\f\r ]` of `\S`.
+    fn matches_every_rune(translated: &str) -> bool {
+        use regex_syntax::hir::{Class, HirKind};
+
+        #[cfg(test)]
+        if tests::KEEP_FULL_CLASSES.get() {
+            return false;
+        }
+        // Without case folding, parsing a class is cheap.
+        let Ok(hir) = syntax::parse_with(
+            translated,
+            &syntax::Config::new()
+                .unicode(true)
+                .utf8(true)
+                .nest_limit(NEST_LIMIT),
+        ) else {
+            return false;
+        };
+        let HirKind::Class(Class::Unicode(class)) = hir.kind() else {
+            return false;
+        };
+        // A range of chars skips the surrogates.
+        matches!(class.ranges(), [range] if range.start() == '\0' && range.end() == char::MAX)
     }
 
     fn translate_class_group(&mut self, translated: &mut String) -> Result<bool, GoRegexError> {
@@ -2399,6 +2446,9 @@ mod tests {
         /// Makes the translator write every class member as a hex escape, as
         /// it did before it wrote ASCII letters and digits as themselves.
         pub(super) static HEX_CLASS_MEMBERS: Cell<bool> = const { Cell::new(false) };
+        /// Makes the translator write a class of every rune as it is, without
+        /// turning case folding off for it.
+        pub(super) static KEEP_FULL_CLASSES: Cell<bool> = const { Cell::new(false) };
     }
 
     use super::{ByteSpan, GoRegex, GoRegexError, NormalizedHaystack, Translator, push_hex_escape};
@@ -3149,28 +3199,31 @@ mod tests {
         assert_eq!(regex.find_all("K\u{212A}é".as_bytes()), spans(&[(0, 6)]));
     }
 
+    /// Collects the patterns of a rule file: `regex`, `path`, `regexes` and
+    /// `paths` values.
+    fn collect_patterns(value: &toml::Value, key: Option<&str>, patterns: &mut Vec<String>) {
+        match value {
+            toml::Value::Table(table) => {
+                for (child_key, child) in table {
+                    collect_patterns(child, Some(child_key), patterns);
+                }
+            }
+            toml::Value::Array(values) => {
+                for child in values {
+                    collect_patterns(child, key, patterns);
+                }
+            }
+            toml::Value::String(pattern)
+                if matches!(key, Some("regex" | "path" | "regexes" | "paths")) =>
+            {
+                patterns.push(pattern.clone());
+            }
+            _ => {}
+        }
+    }
+
     #[test]
     fn class_members_as_themselves_parse_like_hex_escapes_in_every_builtin_pattern() {
-        fn collect(value: &toml::Value, key: Option<&str>, patterns: &mut Vec<String>) {
-            match value {
-                toml::Value::Table(table) => {
-                    for (child_key, child) in table {
-                        collect(child, Some(child_key), patterns);
-                    }
-                }
-                toml::Value::Array(values) => {
-                    for child in values {
-                        collect(child, key, patterns);
-                    }
-                }
-                toml::Value::String(pattern)
-                    if matches!(key, Some("regex" | "path" | "regexes" | "paths")) =>
-                {
-                    patterns.push(pattern.clone());
-                }
-                _ => {}
-            }
-        }
         let mut patterns = Vec::new();
         for text in [
             include_str!("../../default/gitleaks.toml"),
@@ -3178,7 +3231,7 @@ mod tests {
             include_str!("../../default/rustleaks-extra-v1.toml"),
             include_str!("../../default/rustleaks-connections-v1.toml"),
         ] {
-            collect(&toml::from_str(text).unwrap(), None, &mut patterns);
+            collect_patterns(&toml::from_str(text).unwrap(), None, &mut patterns);
         }
         let translate = |pattern: &str, hex: bool| {
             HEX_CLASS_MEMBERS.set(hex);
@@ -3205,6 +3258,115 @@ mod tests {
         }
         assert!(compared > 8_000, "{compared}");
         assert!(changed > 1_000, "{changed}");
+    }
+
+    #[test]
+    fn classes_of_every_rune_parse_the_same_without_case_folding() {
+        let translate = |pattern: &str, keep: bool| {
+            KEEP_FULL_CLASSES.set(keep);
+            let translated = Translator::new(pattern).translate();
+            KEEP_FULL_CLASSES.set(false);
+            translated
+        };
+        let items = [
+            r"\s",
+            r"\S",
+            r"\d",
+            r"\D",
+            r"\W",
+            "a-z",
+            r"\x00-\x7f",
+            r"\x{80}-\x{10FFFF}",
+            r"\x{0}-\x{D7FF}",
+            r"\x{E000}-\x{10FFFF}",
+            r"\PL",
+            "[:^alpha:]",
+            "k",
+            r"\x{212A}",
+        ];
+        let mut classes = Vec::new();
+        for first in items {
+            for second in items {
+                classes.push(format!("{first}{second}"));
+            }
+            classes.push(format!("{first}-"));
+        }
+        let mut rewritten = 0;
+        for class in &classes {
+            for pattern in [
+                format!("(?i:[{class}]{{2,}}?)k"),
+                format!("[{class}]x"),
+                // A negated class is never rewritten.
+                format!("(?i)x[^{class}]+y"),
+            ] {
+                let (plain, kept) = match (translate(&pattern, false), translate(&pattern, true)) {
+                    (Ok(plain), Ok(kept)) => (plain, kept),
+                    // Such as a range that ends in `\s`.
+                    (Err(plain), Err(kept)) => {
+                        assert_eq!(plain, kept, "{pattern}");
+                        continue;
+                    }
+                    (plain, kept) => panic!("{pattern}: {plain:?} against {kept:?}"),
+                };
+                assert_eq!(plain.capture_names, kept.capture_names, "{pattern}");
+                if plain.pattern != kept.pattern {
+                    rewritten += 1;
+                    let parse = |text: &str| GoRegex::parse_hir(text, true, false).unwrap();
+                    assert_eq!(parse(&plain.pattern), parse(&kept.pattern), "{pattern}");
+                }
+            }
+        }
+        assert!(rewritten > 30, "{rewritten}");
+        // The shape of the private key rule: its class keeps its meaning.
+        let pattern = r"(?i)-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY-----[\s\S-]{64,}?KEY-----";
+        assert!(
+            translate(pattern, false)
+                .unwrap()
+                .pattern
+                .contains(r"(?-i:[\t\n\f\r [^\t\n\f\r ]\x{2D}]){64,}?")
+        );
+        let regex = GoRegex::compile(pattern).unwrap();
+        let body = format!(
+            "-----BEGIN RSA PRIVATE KEY-----\n{}\u{212A}\n-----end rsa private key-----",
+            "Ab".repeat(40)
+        );
+        assert_eq!(regex.find_all(body.as_bytes()), spans(&[(0, body.len())]));
+    }
+
+    #[test]
+    fn classes_of_every_rune_parse_the_same_in_every_builtin_pattern() {
+        let mut patterns = Vec::new();
+        for text in [
+            include_str!("../../default/gitleaks.toml"),
+            include_str!("../../default/rustleaks-providers-v1.toml"),
+            include_str!("../../default/rustleaks-extra-v1.toml"),
+            include_str!("../../default/rustleaks-connections-v1.toml"),
+        ] {
+            collect_patterns(&toml::from_str(text).unwrap(), None, &mut patterns);
+        }
+        let translate = |pattern: &str, keep: bool| {
+            KEEP_FULL_CLASSES.set(keep);
+            let translated = Translator::new(pattern).translate();
+            KEEP_FULL_CLASSES.set(false);
+            translated
+        };
+        let mut changed = 0;
+        for pattern in &patterns {
+            match (translate(pattern, false), translate(pattern, true)) {
+                (Ok(plain), Ok(kept)) => {
+                    if plain.pattern != kept.pattern {
+                        changed += 1;
+                        let parse = |text: &str| GoRegex::parse_hir(text, true, false);
+                        assert_eq!(parse(&plain.pattern), parse(&kept.pattern), "{pattern}");
+                    }
+                    assert_eq!(plain.capture_names, kept.capture_names, "{pattern}");
+                }
+                (Err(plain), Err(kept)) => assert_eq!(plain, kept, "{pattern}"),
+                (plain, kept) => panic!("{pattern}: {plain:?} against {kept:?}"),
+            }
+        }
+        // `private-key` and its allowlists.
+        assert!(changed >= 1, "{changed}");
     }
 
     #[test]
