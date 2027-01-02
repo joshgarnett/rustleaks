@@ -1635,17 +1635,17 @@ struct Translator<'a> {
     current_operand_repeat_product: u32,
     group_repeat_products: Vec<u32>,
     repeat_wrap_start: Option<usize>,
-    /// Whether a class of every rune is written inside `(?-i:...)`. Only a
-    /// source that turns case folding on needs it.
-    wrap_full_classes: bool,
-    full_class_groups: usize,
+    /// How many classes of every rune were written inside `(?-i:...)`, or
+    /// `None` when they are written as they are. Only a source that turns
+    /// case folding on needs the groups.
+    full_class_groups: Option<usize>,
 }
 
 impl<'a> Translator<'a> {
     /// A translator that writes a class of every rune as it is.
     fn without_full_class_groups(source: &'a str) -> Self {
         Self {
-            wrap_full_classes: false,
+            full_class_groups: None,
             ..Self::new(source)
         }
     }
@@ -1672,8 +1672,7 @@ impl<'a> Translator<'a> {
             current_operand_repeat_product: 0,
             group_repeat_products: Vec::new(),
             repeat_wrap_start: None,
-            wrap_full_classes: sets_case_folding(source),
-            full_class_groups: 0,
+            full_class_groups: sets_case_folding(source).then_some(0),
         }
     }
 
@@ -1773,7 +1772,7 @@ impl<'a> Translator<'a> {
         Ok(Translation {
             pattern: self.output,
             capture_names: self.capture_names,
-            full_class_groups: self.full_class_groups,
+            full_class_groups: self.full_class_groups.unwrap_or(0),
         })
     }
 
@@ -2068,12 +2067,12 @@ impl<'a> Translator<'a> {
             Self::push_class_range(&mut translated, low, high);
         }
 
-        if self.wrap_full_classes
+        if let Some(groups) = self.full_class_groups.as_mut()
             && !negated
             && members.may_hold_every_rune()
             && Self::matches_every_rune(&translated)
         {
-            self.full_class_groups += 1;
+            *groups += 1;
             // Case folding adds nothing to a class of every rune, but the
             // parser folds each of its ranges. Turning case folding off for
             // the class gives the same expression and saves that work, a few
