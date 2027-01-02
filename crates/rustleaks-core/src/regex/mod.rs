@@ -468,8 +468,10 @@ pub(crate) enum PatternCheck {
     /// Build a temporary NFA so that size and working-set limits fail at load.
     Full,
     /// Text compiled into Rustleaks: the default rules and the built-in packs.
-    /// The temporary NFA is skipped. `builtin_rules_pass_full_pattern_checks`
-    /// in the native tests runs the full check on every such pattern.
+    /// The temporary NFA is skipped, and a pattern without the literal
+    /// analyses, such as an allowlist or path pattern, is parsed only when
+    /// its matcher is built. `builtin_rules_pass_full_pattern_checks` in the
+    /// native tests runs the full check on every such pattern.
     BuiltIn,
 }
 
@@ -699,18 +701,33 @@ impl GoRegex {
             let (regex, literal_anchor) = Self::on_compile_stack(&translated.pattern, build)?;
             (LazyBackend::built(regex), literal_anchor, None)
         } else {
-            let hir = match check {
-                PatternCheck::Full => {
-                    Self::preflight(&translated.pattern, COMPILED_SIZE_LIMIT, true, whole_input)?
+            let (literal_anchor, required) = match (check, literals) {
+                // A built-in pattern without the analyses is parsed only when
+                // its matcher is built. `builtin_rules_pass_full_pattern_checks`
+                // runs the full check on every such pattern.
+                (PatternCheck::BuiltIn, Literals::Skip) => (None, None),
+                (PatternCheck::BuiltIn, Literals::Analyze) => {
+                    let hir = Self::parse_hir(&translated.pattern, true, whole_input)?;
+                    (
+                        LiteralAnchorShape::analyze(&hir),
+                        required_literals::required_literals(&hir),
+                    )
                 }
-                PatternCheck::BuiltIn => Self::parse_hir(&translated.pattern, true, whole_input)?,
-            };
-            let (literal_anchor, required) = match literals {
-                Literals::Analyze => (
-                    LiteralAnchorShape::analyze(&hir),
-                    required_literals::required_literals(&hir),
-                ),
-                Literals::Skip => (None, None),
+                (PatternCheck::Full, literals) => {
+                    let hir = Self::preflight(
+                        &translated.pattern,
+                        COMPILED_SIZE_LIMIT,
+                        true,
+                        whole_input,
+                    )?;
+                    match literals {
+                        Literals::Analyze => (
+                            LiteralAnchorShape::analyze(&hir),
+                            required_literals::required_literals(&hir),
+                        ),
+                        Literals::Skip => (None, None),
+                    }
+                }
             };
             (
                 LazyBackend::deferred(&translated.pattern, whole_input, true),
@@ -2891,7 +2908,12 @@ mod tests {
             GoRegex::compile_without_literals(&over, PatternCheck::Full),
             Err(GoRegexError::WorkingSetTooLarge { .. })
         ));
-        assert!(GoRegex::compile_without_literals("(", PatternCheck::BuiltIn).is_err());
+        assert!(GoRegex::compile_without_literals("(", PatternCheck::Full).is_err());
+        // A built-in pattern without the analyses is parsed only when its
+        // matcher is built; the native tests check every built-in pattern.
+        let deferred = GoRegex::compile_without_literals("ab(c+)", PatternCheck::BuiltIn).unwrap();
+        assert_eq!(deferred.capture_count(), 1);
+        assert!(deferred.is_match(b"xabccc"));
     }
 
     #[test]

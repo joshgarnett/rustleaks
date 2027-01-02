@@ -769,7 +769,8 @@ rules of the Rustleaks rule files and their allowlists. The memory goes to:
   allowlist entries. The CLI keeps two copies, one in the engine and one for
   path filtering and reports, about 2 MiB each.
 - Work while loading: parsing `rustleaks-providers-v1.toml` (about 590 KB)
-  and every expression. This memory is freed, but the allocator
+  and every rule expression. A built-in allowlist or path expression is
+  parsed only when its matcher is built. This memory is freed, but the allocator
   keeps most of it, so peak RSS stays near the highest point of loading.
 
 ## Git history processes
