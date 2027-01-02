@@ -41,6 +41,7 @@ delta chain stays in it while the chain ends at a locked version.
 | `compcol` | 0.6.10 to 0.7.8 | [compcol-0.7.8.md](compcol-0.7.8.md) | Delta, for the cargo-vet exemption |
 | `compcol` | 0.7.8 to 0.8.0 | [maintenance-2026-11-20.md](maintenance-2026-11-20.md) | Delta, for the cargo-vet exemption |
 | `compcol` | 0.8.0 to 0.8.1 | [maintenance-2026-12-07.md](maintenance-2026-12-07.md) | Delta, for the cargo-vet exemption |
+| `compcol` | 0.8.1 to 0.8.3 | [maintenance-2027-01-02.md](maintenance-2027-01-02.md) | Delta, for the cargo-vet exemption |
 | `const-oid` | 0.10.2 | [runtime-const-oid-batch-27.md](runtime-const-oid-batch-27.md) | Full |
 | `crc32fast` | 1.5.1 | [runtime-crc32fast-batch-25.md](runtime-crc32fast-batch-25.md) | Full |
 | `crc32fast` | 1.5.1 to 1.5.4 | [maintenance-2026-11.md](maintenance-2026-11.md) | Delta |
