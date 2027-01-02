@@ -32,7 +32,7 @@ func TestRedactText(t *testing.T) {
 		{"2.5 rounds to 2", "ABCDE", []Finding{exact(0, 5)}, 50, "AB..."},
 		{"3.5 rounds to 4", "ABCDEFG", []Finding{exact(0, 7)}, 50, "ABCD..."},
 		{"touching ranges merge", "aaBBCCdd", []Finding{exact(4, 6), exact(2, 4)}, 100, "aaREDACTEDdd"},
-		{"a short secret before a long one", "k=AAAA123456BBBB12345678901234567890123456\n", []Finding{exact(12, 42), exact(2, 12)}, 50, "k=AAAA1...\n"},
+		{"a short secret before a long one", "k=AAAA123456" + "BBBB12345678901234567890123456\n", []Finding{exact(12, 42), exact(2, 12)}, 50, "k=AAAA1...\n"},
 		{"partly overlapping secrets", "xFRONT123456BACKx", []Finding{exact(1, 12), exact(6, 16)}, 50, "xFRONT...x"},
 		{"secrets with the same start", "aaBBCCdd", []Finding{exact(2, 6), exact(2, 4)}, 50, "aa...dd"},
 		{"apart ranges stay apart", "aBcDe", []Finding{exact(1, 2), exact(3, 4)}, 100, "aREDACTEDcREDACTEDe"},
