@@ -12,6 +12,7 @@
 //! normalized, so a literal found in a normalized haystack is also found in
 //! the raw bytes, and the raw bytes can be checked instead.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use regex_syntax::hir::{Class, Hir, HirKind};
@@ -31,16 +32,22 @@ type Set = BTreeSet<Vec<u8>>;
 struct Info {
     /// Every string the node can match, folded to ASCII lowercase.
     exact: Option<Set>,
-    /// Strings of which every match contains at least one, folded.
+    /// Strings of which every match contains at least one, folded. `None`
+    /// with an exact set means the exact set itself, which is not copied.
     necessary: Option<Set>,
 }
 
 impl Info {
-    fn exact(set: Set) -> Self {
+    const fn exact(set: Set) -> Self {
         Self {
-            necessary: Some(set.clone()),
             exact: Some(set),
+            necessary: None,
         }
+    }
+
+    /// Returns the necessary set, which may be the exact set.
+    fn into_necessary(self) -> Option<Set> {
+        self.necessary.or(self.exact)
     }
 }
 
@@ -65,12 +72,12 @@ pub(crate) fn required_literals(hir: &Hir) -> Option<Box<[LiteralSet]>> {
     let mut candidates = Vec::new();
     if let HirKind::Concat(children) = top.kind() {
         concat_into(children, &mut candidates);
-    } else if let Some(set) = analyze(top).necessary {
+    } else if let Some(set) = analyze(top).into_necessary() {
         candidates.push(set);
     }
     let mut sets: Vec<Set> = Vec::new();
     for set in candidates {
-        let set = minimize(&set);
+        let set = minimize(&set).into_owned();
         if set.is_empty()
             || set.len() > SET_LIMIT
             || set.iter().any(|literal| literal.len() < MIN_LITERAL_LEN)
@@ -119,7 +126,7 @@ fn analyze(hir: &Hir) -> Info {
             } else {
                 Info {
                     exact: None,
-                    necessary: sub.necessary,
+                    necessary: sub.into_necessary(),
                 }
             }
         }
@@ -185,20 +192,27 @@ fn product(left: &Set, right: &Set) -> Option<Set> {
 ///
 /// A match that contains the longer string also contains the shorter one,
 /// so the condition stays the same. No shortest member contains a shorter
-/// one, so the shortest length does not change.
-fn minimize(set: &Set) -> Set {
-    set.iter()
-        .filter(|candidate| {
-            !set.iter().any(|other| {
-                other.len() < candidate.len()
-                    && (other.is_empty()
-                        || candidate
-                            .windows(other.len())
-                            .any(|window| window == other.as_slice()))
-            })
+/// one, so the shortest length does not change. A set with nothing to drop
+/// is returned as it is.
+fn minimize(set: &Set) -> Cow<'_, Set> {
+    let shortest = shortest(set);
+    // Only a strictly shorter member can be contained in another.
+    if set.iter().all(|candidate| candidate.len() == shortest) {
+        return Cow::Borrowed(set);
+    }
+    let keep = |candidate: &&Vec<u8>| {
+        !set.iter().any(|other| {
+            other.len() < candidate.len()
+                && (other.is_empty()
+                    || candidate
+                        .windows(other.len())
+                        .any(|window| window == other.as_slice()))
         })
-        .cloned()
-        .collect()
+    };
+    if set.iter().all(|candidate| keep(&candidate)) {
+        return Cow::Borrowed(set);
+    }
+    Cow::Owned(set.iter().filter(keep).cloned().collect())
 }
 
 fn shortest(set: &Set) -> usize {
@@ -227,7 +241,7 @@ fn concat(children: &[Hir]) -> Info {
         }
         let set = minimize(set);
         if better(&set, best.as_ref()) {
-            best = Some(set);
+            best = Some(set.into_owned());
         }
     };
     let exact = concat_offers(children, &mut offer);
@@ -250,22 +264,24 @@ fn concat_offers(children: &[Hir], offer: &mut dyn FnMut(&Set)) -> Option<Set> {
     let mut run = BTreeSet::from([Vec::new()]);
     let mut all_exact = true;
     for child in children {
-        let info = analyze(child);
-        if let Some(exact) = info.exact {
+        let Info { exact, necessary } = analyze(child);
+        if let Some(exact) = exact {
             if let Some(joined) = product(&run, &exact) {
                 run = joined;
+                offer(necessary.as_ref().unwrap_or(&exact));
             } else {
                 offer(&run);
                 run = exact;
                 all_exact = false;
+                offer(necessary.as_ref().unwrap_or(&run));
             }
         } else {
             offer(&run);
             run = BTreeSet::from([Vec::new()]);
             all_exact = false;
-        }
-        if let Some(necessary) = &info.necessary {
-            offer(necessary);
+            if let Some(necessary) = &necessary {
+                offer(necessary);
+            }
         }
     }
     offer(&run);
@@ -277,6 +293,11 @@ fn alternation(children: &[Hir]) -> Info {
     let mut necessary = Some(BTreeSet::new());
     for child in children {
         let info = analyze(child);
+        let child_necessary = match info.necessary {
+            Some(set) => Some(set),
+            None if necessary.is_some() => info.exact.clone(),
+            None => None,
+        };
         exact = match (exact, info.exact) {
             (Some(mut all), Some(set)) if all.len() + set.len() <= SET_LIMIT => {
                 all.extend(set);
@@ -284,7 +305,7 @@ fn alternation(children: &[Hir]) -> Info {
             }
             _ => None,
         };
-        necessary = match (necessary, info.necessary) {
+        necessary = match (necessary, child_necessary) {
             (Some(mut all), Some(set)) if all.len() + set.len() <= SET_LIMIT => {
                 all.extend(set);
                 Some(all)
