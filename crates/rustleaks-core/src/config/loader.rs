@@ -1296,6 +1296,7 @@ fn compile_rule(
         required: rule.required,
         skip_report: rule.skip_report,
         native_replaced_by: Vec::new(),
+        native_join: None,
     })
 }
 
@@ -1813,6 +1814,8 @@ fn merge_extension(
                 // and makes a `buffer-v1` rule a plain rule: its helpers match
                 // the built-in regex, and its keywords are the merged ones.
                 base_rule.native_byte_matcher = None;
+                // A join reads the lines after a match of the built-in regex.
+                base_rule.native_join = None;
                 if base_rule.native_required.take().is_some() {
                     base_rule.required.clear();
                 }
