@@ -10,7 +10,7 @@
     },
     {
       "name": "rustleaks-extra-v1.toml",
-      "fnv1a64": "fa64e355d52c0558"
+      "fnv1a64": "a745bcdb671d95d1"
     },
     {
       "name": "rustleaks-providers-v1.toml",
@@ -18,7 +18,7 @@
     },
     {
       "name": "rustleaks-connections-v1.toml",
-      "fnv1a64": "8552f514b5ab3478"
+      "fnv1a64": "8787b937a96fb9a3"
     }
   ],
   "corpus_fnv1a64": "1908df56197ca344",
