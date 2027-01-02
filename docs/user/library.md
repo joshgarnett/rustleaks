@@ -200,8 +200,11 @@ fn main() {
 
 Set `decode_depth(5)` to decode encoded text the way the CLI does.
 `max_target_bytes` skips content-rule matching for a fragment larger than
-the limit; path-only rules remain eligible.
-It is not a budget, and the outcome is still reported as complete.
+the limit; path-only rules remain eligible. It is not a budget, and the
+outcome is still complete. `ScanOutcome::content_skipped()` returns `true`
+when a content rule skipped the fragment, or a decoded pass of it, this
+way. It is `false` when no content rule reached the size check, for
+example because the content holds none of their keywords.
 
 `keep_lines(false)` leaves `Finding::line` and the line of each required
 finding empty. Use it when nothing reads the line. A finding on a long line,
@@ -264,7 +267,8 @@ finished. `ScanOutcome::usage()` reports what the scan used.
 What your program must do:
 
 - Check `is_complete()` before you treat a result as clean. Partial findings
-  are not a full result.
+  are not a full result. With `max_target_bytes`, also check
+  `content_skipped()`.
 - Budgets apply to one fragment. If you split one file or request into many
   fragments, add your own limits for the total bytes, findings, work and time.
 - Cancellation is not immediate. The engine checks your cancellation flag

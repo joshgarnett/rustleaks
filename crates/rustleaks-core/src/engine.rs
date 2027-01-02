@@ -1145,6 +1145,8 @@ struct ScanContext<'a> {
     native_keyword_pass: usize,
     /// The caller's search caches, or `None` for each expression's pool.
     regex_caches: Caches<'a>,
+    /// Whether a content rule skipped bytes longer than `max_target_bytes`.
+    content_skipped: bool,
     /// Makes every pass visit every rule, so tests can compare the
     /// [`RuleIndex`] path with it.
     #[cfg(test)]
@@ -1192,6 +1194,7 @@ impl<'a> ScanContext<'a> {
             native_keyword_hits: Vec::new(),
             native_keyword_pass: 0,
             regex_caches: None,
+            content_skipped: false,
             #[cfg(test)]
             visit_every_rule: false,
             #[cfg(test)]
@@ -1781,7 +1784,8 @@ impl Engine {
         }
 
         let mut findings = Vec::new();
-        match self.scan_passes(fragment, options, context, buffers, &mut findings) {
+        let mut outcome = match self.scan_passes(fragment, options, context, buffers, &mut findings)
+        {
             Ok(()) => finish_complete(findings, fragment, &self.replaced_by, options, context),
             Err(termination) => finish_partial(
                 findings,
@@ -1791,7 +1795,9 @@ impl Engine {
                 context.usage,
                 termination,
             ),
-        }
+        };
+        outcome.content_skipped = context.content_skipped;
+        outcome
     }
 
     /// Scans the fragment and then each decoded pass, adding findings in rule
@@ -2326,6 +2332,7 @@ impl Engine {
             .max_target_bytes()
             .is_some_and(|maximum| bytes.len() > maximum)
         {
+            context.content_skipped = true;
             return Ok(false);
         }
         if !self.required_literals_present(pass.rule_ordinal, key, bytes, context)? {
@@ -4417,6 +4424,7 @@ pub struct ScanOutcome {
     findings: Vec<Finding>,
     usage: ScanUsage,
     termination: Option<ScanTermination>,
+    content_skipped: bool,
 }
 
 impl fmt::Debug for ScanOutcome {
@@ -4426,6 +4434,7 @@ impl fmt::Debug for ScanOutcome {
             .field("finding_count", &self.findings.len())
             .field("usage", &self.usage)
             .field("termination", &self.termination)
+            .field("content_skipped", &self.content_skipped)
             .finish()
     }
 }
@@ -4436,6 +4445,7 @@ impl ScanOutcome {
             findings,
             usage,
             termination: None,
+            content_skipped: false,
         }
     }
 
@@ -4444,6 +4454,7 @@ impl ScanOutcome {
             findings,
             usage,
             termination: Some(termination),
+            content_skipped: false,
         }
     }
 
@@ -4466,9 +4477,27 @@ impl ScanOutcome {
     }
 
     /// Returns whether the complete fragment and final filtering were scanned.
+    ///
+    /// A scan that skipped content because of
+    /// [`ScanOptions::max_target_bytes`] is complete; check
+    /// [`ScanOutcome::content_skipped`] as well.
     #[must_use]
     pub const fn is_complete(&self) -> bool {
         self.termination.is_none()
+    }
+
+    /// Returns whether a content rule did not search the fragment, or a
+    /// decoded pass of it, because its bytes are longer than
+    /// [`ScanOptions::max_target_bytes`].
+    ///
+    /// The scan still counts as complete, and rules that match only a path
+    /// still report findings. When this is `true`, the findings do not
+    /// cover the content, so do not treat it as clean. It is `false` when
+    /// no rule reached that check, for example because the content holds
+    /// no keyword of a rule, so no content rule could have matched.
+    #[must_use]
+    pub const fn content_skipped(&self) -> bool {
+        self.content_skipped
     }
 
     /// Consumes the outcome and returns its findings.

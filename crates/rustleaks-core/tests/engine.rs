@@ -136,11 +136,22 @@ keywords = ["key"]
     let below = ScanOptions::builder()
         .max_target_bytes(Some(raw.content().len() - 1))
         .build();
-    assert!(engine.scan_fragment(&raw, &below).findings().is_empty());
+    let skipped = engine.scan_fragment(&raw, &below);
+    assert!(skipped.findings().is_empty());
+    // The skip is visible, and the scan is still complete.
+    assert!(skipped.content_skipped());
+    assert!(skipped.is_complete());
     let exact = ScanOptions::builder()
         .max_target_bytes(Some(raw.content().len()))
         .build();
-    assert_eq!(engine.scan_fragment(&raw, &exact).findings().len(), 1);
+    let scanned = engine.scan_fragment(&raw, &exact);
+    assert_eq!(scanned.findings().len(), 1);
+    assert!(!scanned.content_skipped());
+    // Without a rule keyword no content rule reaches the size check, so no
+    // finding was lost and nothing is reported as skipped.
+    let no_keyword = engine.scan_fragment(&Fragment::new(b"value=AB12"), &below);
+    assert!(no_keyword.findings().is_empty());
+    assert!(!no_keyword.content_skipped());
 
     let unmatched = build_engine(
         r#"

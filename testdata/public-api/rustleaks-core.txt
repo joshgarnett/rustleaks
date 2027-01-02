@@ -704,6 +704,7 @@ impl core::fmt::Debug for rustleaks_core::ScanControl<'_>
 pub fn rustleaks_core::ScanControl<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub struct rustleaks_core::ScanOutcome
 impl rustleaks_core::ScanOutcome
+pub const fn rustleaks_core::ScanOutcome::content_skipped(&self) -> bool
 pub fn rustleaks_core::ScanOutcome::findings(&self) -> &[rustleaks_core::model::Finding]
 pub fn rustleaks_core::ScanOutcome::into_findings(self) -> alloc::vec::Vec<rustleaks_core::model::Finding>
 pub const fn rustleaks_core::ScanOutcome::is_complete(&self) -> bool

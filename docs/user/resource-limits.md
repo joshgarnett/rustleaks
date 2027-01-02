@@ -410,8 +410,17 @@ them with the [scan budgets](#scan-budgets) below. See [Budgets and
 cancellation](library.md#budgets-and-cancellation) for the Rust API and for
 what your program must do.
 
+The Rust option `ScanOptions::max_target_bytes` is a size limit, not a
+budget. A content rule does not search a fragment, or a decoded pass of it,
+that is longer than the limit. Rules that match only a path still run. The
+outcome is still complete, and `ScanOutcome::content_skipped()` returns
+`true` when a content rule skipped bytes this way. Check it, as well as
+`is_complete()`, before you treat a result as clean.
+
 The Go, Python and Node.js packages set an input size limit, a finding
-record limit and a path length limit by default. See Options and defaults
+record limit and a path length limit by default. An input over the size
+limit is not scanned: the scan fails with an input-too-large error, so
+their results never skip content. See Options and defaults
 for [Go](../../bindings/go/README.md#options-and-defaults),
 [Python](../../bindings/python/README.md#options-and-defaults) and
 [Node.js](../../bindings/node/README.md#options-and-defaults).

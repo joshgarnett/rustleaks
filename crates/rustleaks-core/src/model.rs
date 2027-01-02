@@ -1917,7 +1917,9 @@ impl ScanOptions {
     /// the CLI's `--max-target-megabytes`, maps to `(M + 1) * 1_000_000 - 1`,
     /// with checked or saturating arithmetic.
     /// Keyword and path gates run first, and path-only rules bypass this value;
-    /// it is not a fragment allocation or total-work limit.
+    /// it is not a fragment allocation or total-work limit. When a content
+    /// rule skips bytes because of it, [`crate::ScanOutcome::content_skipped`]
+    /// is `true`.
     #[must_use]
     pub const fn max_target_bytes(self) -> Option<usize> {
         self.max_target_bytes

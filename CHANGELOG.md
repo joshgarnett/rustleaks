@@ -111,6 +111,12 @@
   later releases can add a configuration key or a variant. Build the
   structs from `default()` and set their fields, and give a `match` on the
   enums a `_` arm.
+- `ScanOutcome::content_skipped()` returns `true` when a content rule did
+  not search a fragment, or a decoded pass of it, because it is longer than
+  `ScanOptions::max_target_bytes`. Such a scan stays complete, as before,
+  so check this flag before you treat its result as clean. The Go, Python
+  and Node.js packages are not affected: they fail with an input-too-large
+  error instead of skipping content.
 - The `Debug` output of a `Finding` and of a `RequiredFinding` now shows
   the rule ID and, for a finding, the file path as text, as the Go, Python
   and Node.js forms do. It still shows only the lengths of the secret, the
