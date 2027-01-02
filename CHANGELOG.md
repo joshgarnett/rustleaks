@@ -56,17 +56,18 @@
   the rules that read a value after a keyword and an assignment operator,
   such as `fastly-api-token`, `discord-client-secret` and `heroku-api-key`:
   they no longer take the next line's assignment as the value. After an
-  empty quoted value such as `TOKEN=""` they do not read the next line, as
-  `generic-api-key` already did. After an operator at the end of a line,
-  such as `TOKEN=`, `token:` or the `>` of `<YOUR_TOKEN_HERE>`, they read
-  the next line only as a value by itself. `generic-api-key` reads no `=`
-  inside it. The rules whose value can hold `=` read one there only on an
-  indented line. So `token:` followed by `APIKEY=false` gives no finding.
-  `TOKEN=` followed by `API_KEY=<value>` gives one finding on the second
-  line with only `<value>` as its secret. Before, the whole second line was
-  the secret of a finding that started on the first line. A value alone
-  on the next line after an empty quoted value, such as a UUID after
-  `HEROKU_API_KEY=""`, is no longer reported. (#287, #288)
+  operator at the end of a line, such as `TOKEN=`, `token:` or the `>` of
+  `<YOUR_TOKEN_HERE>`, they read the next line only as a value by itself.
+  The rules other than `generic-api-key` do the same after an empty quoted
+  value at the end of a line, such as `TOKEN=""`, so a UUID alone on the
+  line after `HEROKU_API_KEY=""` is still reported. `generic-api-key` still
+  does not read the next line after an empty quoted value, and reads no `=`
+  inside a value on the next line. The other rules whose value can hold `=`
+  read one there only on an indented line. So `token:` followed by
+  `APIKEY=false` gives no finding. `TOKEN=` or `TOKEN=""` followed by
+  `API_KEY=<value>` gives one finding on the second line with only
+  `<value>` as its secret. Before, the whole second line was the secret of
+  a finding that started on the first line. (#287, #288)
 - The same 101 rules now also read a value after a string type annotation
   or a subscript, such as `const API_KEY: &str = "<value>"`,
   `const apiKey: string = "<value>"`, `val apiKey: String = "<value>"`,

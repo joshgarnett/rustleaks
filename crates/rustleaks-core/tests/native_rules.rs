@@ -703,6 +703,15 @@ fn curl_placeholder_allowlists_hide_only_whole_placeholders() {
     }
 }
 
+/// Checks that two values are equal without printing them, since they can
+/// hold synthetic secrets. The message names only the case.
+macro_rules! assert_same {
+    ($left:expr, $right:expr, $($message:tt)+) => {{
+        let same = $left == $right;
+        assert!(same, $($message)+);
+    }};
+}
+
 const XML_ELEMENT: &str = "rustleaks.generic-xml-element";
 const XML_ATTRIBUTE: &str = "rustleaks.generic-xml-attribute";
 
@@ -735,7 +744,7 @@ fn xml_element_rule_reports_one_line_elements_named_with_a_keyword() {
     let value = xml_value();
     // (text before the element, opening tag, closing tag). The match runs
     // from the `<` of the opening tag to the `>` of the closing tag.
-    for (before, open, close) in [
+    for (case, (before, open, close)) in [
         ("<config>\n  ", "<apiKey>", "</apiKey>"),
         ("", "<password>", "</password>"),
         ("", "<client_secret>", "</client_secret>"),
@@ -749,12 +758,15 @@ fn xml_element_rule_reports_one_line_elements_named_with_a_keyword() {
             "<setting name=\"AuthToken\" serializeAs=\"String\">",
             "</setting>",
         ),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let input = format!("{before}{open}{value}{close}\n");
         let start = before.len();
         let secret_start = start + open.len();
         let end = secret_start + value.len() + close.len();
-        assert_eq!(
+        assert_same!(
             xml_findings(&input),
             [(
                 XML_ELEMENT.to_owned(),
@@ -762,11 +774,11 @@ fn xml_element_rule_reports_one_line_elements_named_with_a_keyword() {
                 range(secret_start, secret_start + value.len()),
                 range(start, end),
             )],
-            "{input:?}"
+            "case {case}"
         );
     }
     let digits = "4711";
-    for input in [
+    for (case, input) in [
         // Placeholders: letters only, a stopword, low entropy.
         "<apiKey>YOUR_API_KEY</apiKey>".to_owned(),
         format!("<apiKey>your-api-key-{digits}</apiKey>"),
@@ -787,15 +799,18 @@ fn xml_element_rule_reports_one_line_elements_named_with_a_keyword() {
         format!("<apiKey>\n  {value}\n</apiKey>"),
         // No closing tag after the value.
         format!("<apiKey>{value}<br/>"),
-    ] {
-        assert_eq!(xml_findings(&input), [], "{input:?}");
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_same!(xml_findings(&input), [], "case {case}");
     }
 }
 
 #[test]
 fn xml_attribute_rule_reports_the_value_of_a_key_or_name_with_a_keyword() {
     let value = xml_value();
-    for (before, after) in [
+    for (case, (before, after)) in [
         ("<add key=\"ApiKey\" value=\"", "\" />"),
         ("  <add key='ApiToken' value='", "'/>"),
         ("<property name=\"apiSecret\" value=\"", "\"/>"),
@@ -804,12 +819,15 @@ fn xml_attribute_rule_reports_the_value_of_a_key_or_name_with_a_keyword() {
             "\" />",
         ),
         ("<param name=\"db.password\"  value=\"", "\">"),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let input = format!("{before}{value}{after}\n");
         let start = before.find('<').unwrap();
         let secret_start = before.len();
         let secret_end = secret_start + value.len();
-        assert_eq!(
+        assert_same!(
             xml_findings(&input),
             [(
                 XML_ATTRIBUTE.to_owned(),
@@ -817,10 +835,10 @@ fn xml_attribute_rule_reports_the_value_of_a_key_or_name_with_a_keyword() {
                 range(secret_start, secret_end),
                 range(start, secret_end + 1),
             )],
-            "{input:?}"
+            "case {case}"
         );
     }
-    for input in [
+    for (case, input) in [
         format!("<add key=\"Title\" value=\"{value}\" />"),
         format!("<add key=\"KeyVaultName\" value=\"{value}\" />"),
         format!("<add key=\"OauthClientId\" value=\"{value}\" />"),
@@ -831,7 +849,10 @@ fn xml_attribute_rule_reports_the_value_of_a_key_or_name_with_a_keyword() {
         // The value attribute on another line, and before the key.
         format!("<add key=\"ApiKey\"\n     value=\"{value}\" />"),
         format!("<add value=\"{value}\" key=\"ApiKey\" />"),
-    ] {
-        assert_eq!(xml_findings(&input), [], "{input:?}");
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_same!(xml_findings(&input), [], "case {case}");
     }
 }

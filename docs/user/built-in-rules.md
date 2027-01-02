@@ -137,21 +137,23 @@ gets a finding at its own place:
   quote or a space.
 - `generic-api-key` and the other rules that find a value after a keyword
   and an assignment operator, such as `fastly-api-token`, do not take the
-  next line's assignment as the value. After the operator, a line break may
-  follow at most one quote, so after an empty quoted value such as
-  `TOKEN=""` or `TOKEN=''` the next line is not read. After an operator at
-  the end of a line, such as `TOKEN=`, `token:`, `token =>` or the `>` of a
-  placeholder such as `<YOUR_TOKEN_HERE>`, the next line is read only as a
-  value by itself. `generic-api-key` does not read an `=` inside a value on
-  the next line. The other rules whose value can hold `=` read one there
-  only on an indented line, as in an XML element over three lines.
-  So an assignment on the next line, such as `API_KEY=...`, is reported by
-  itself on its own line, with only its value as the secret. In Gitleaks
-  these rules report the whole next line as the value, so `APIKEY=false`
-  after `token:` is a secret. A value alone on the line after a name, such
-  as `api_key:` and then the value, is still reported, also with `=`
-  padding. A value alone on the line after an empty quoted value, such as a
-  UUID after `HEROKU_API_KEY=""`, is not reported.
+  next line's assignment as the value. After an operator at the end of a
+  line, such as `TOKEN=`, `token:`, `token =>` or the `>` of a placeholder
+  such as `<YOUR_TOKEN_HERE>`, the next line is read only as a value by
+  itself. The rules other than `generic-api-key` do the same after an empty
+  quoted value at the end of a line, such as `TOKEN=""` or `TOKEN=''`. The
+  quotes, the line break and the indentation of the value may take at most
+  five bytes. `generic-api-key` does not read the next line after an empty
+  quoted value, and does not read an `=` inside a value on the next line.
+  The other rules whose value can hold `=` read one there only on an
+  indented line, as in an XML element over three lines. So an assignment on
+  the next line, such as `API_KEY=...`, is reported by itself on its own
+  line, with only its value as the secret. In Gitleaks these rules report
+  the whole next line as the value, so `APIKEY=false` after `token:` is a
+  secret. A value alone on the line after a name, such as `api_key:` and
+  then the value, is still reported, also with `=` padding. For the rules
+  other than `generic-api-key`, so is a value alone on the line after an
+  empty quoted value, such as a UUID after `HEROKU_API_KEY=""`.
 - The same rules read a value after a string type annotation or a
   subscript, as in `const API_KEY: &str = "..."`,
   `const apiKey: string = "..."`, `val apiKey: String = "..."`,
