@@ -760,11 +760,8 @@ fn generic_findings_at_other_places_on_the_line_are_reported() {
     );
 }
 
-/// The start of the assignment operator group of the rules that find a value
-/// after a keyword. The Gitleaks-based keyword rules add a type annotation
-/// before `=` as a last alternative of the group, so the group's end is left
-/// out.
-const ASSIGNMENT_OPERATORS: &str = r"(?:=|>|:{1,3}=|\|\||:|=>|\?=|,";
+/// The assignment operators of the rules that find a value after a keyword.
+const ASSIGNMENT_OPERATORS: &str = r"(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)";
 
 /// The text between NAME and VALUE in a probe. Each starts with an
 /// assignment operator or a period. The periods are followed by what can

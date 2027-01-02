@@ -1626,10 +1626,10 @@ fn no_rule_reads_the_next_assignment_after_an_empty_value() {
     }
 }
 
-// The keyword rules accept a string type annotation between the name and
+// `generic-api-key` accepts a string type annotation between the name and
 // `=`, and a closing `]` after the name, as in a subscript assignment.
 #[test]
-fn keyword_rules_read_typed_and_subscript_assignments() {
+fn generic_api_key_reads_typed_and_subscript_assignments() {
     let value = body("Tq8vLm2Rk4pXw9Zb7Nc3", 20);
     for (case, before) in [
         "const apiKey: string = \"",
@@ -1711,21 +1711,43 @@ fn keyword_rules_read_typed_and_subscript_assignments() {
     {
         assert_same!(lines("generic-api-key", &input), [], "case {case}");
     }
-    // A provider keyword rule reads the same forms.
+}
+
+// The other keyword rules do not read typed and subscript assignments, so
+// that their patterns stay short. With all rules, `generic-api-key` reports
+// the token, and the provider rule still reads a plain assignment.
+#[test]
+fn keyword_rules_leave_typed_and_subscript_assignments_to_generic_api_key() {
+    let engine = Engine::builder(default_config().clone()).build().unwrap();
     let token = body("q7m2z9v4l1c8r5s0n6b3x", 32);
     for (case, before) in [
         "const FASTLY_API_TOKEN: &str = \"",
         "fastlyApiToken: string = \"",
         "ENV[\"FASTLY_API_TOKEN\"] ||= \"",
+        "config[:fastly_api_token] = \"",
     ]
     .into_iter()
     .enumerate()
     {
         let input = format!("{before}{token}\"\n");
+        assert_same!(lines("fastly-api-token", &input), [], "case {case}");
+        let rules = scan(&engine, input.as_bytes(), 0)
+            .iter()
+            .map(|finding| {
+                let secret = finding.secret().as_bytes() == token.as_bytes();
+                (finding.rule_id().as_bytes().to_vec(), secret)
+            })
+            .collect::<Vec<_>>();
         assert_same!(
-            lines("fastly-api-token", &input),
-            [(token.clone(), before.len(), 0, 0)],
-            "case {case}"
+            rules,
+            [(b"generic-api-key".to_vec(), true)],
+            "all rules, case {case}"
         );
     }
+    let input = format!("FASTLY_API_TOKEN = \"{token}\"\n");
+    assert_same!(
+        lines("fastly-api-token", &input),
+        [(token.clone(), 20, 0, 0)],
+        "plain assignment"
+    );
 }

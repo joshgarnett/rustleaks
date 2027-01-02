@@ -76,17 +76,19 @@
   `API_KEY=<value>` gives one finding on the second line with only
   `<value>` as its secret. Before, the whole second line was the secret of
   a finding that started on the first line. (#287, #288)
-- The same 101 rules now also read a value after a string type annotation,
-  such as `const API_KEY: &str = "<value>"`,
+- `generic-api-key` now also reads a value after a string type
+  annotation, such as `const API_KEY: &str = "<value>"`,
   `const apiKey: string = "<value>"`, `val apiKey: String = "<value>"` and
   `api_key: Optional[str] = "<value>"`, with the type names in any case.
-  They also read a value after a subscript whose key holds the keyword:
+  It also reads a value after a subscript whose key holds a keyword:
   any value after a quoted key, as in `config["api_secret"] = <value>` or
   `ENV['API_TOKEN'] ||= <value>`. After a bare or symbol key, the operator
   must be `=`, `||=` or `??=` and a quote must follow it, as in
   `config[:api_key] = "<value>"`, so `cache[cache_key] = value` is not
   read. Expect new findings in Rust, TypeScript, Kotlin, Swift, Python,
-  PHP and Ruby code.
+  PHP and Ruby code. The other 100 keyword rules do not read these forms,
+  so a provider value in them is reported by `generic-api-key` when its
+  name holds one of its keywords.
 - `generic-api-key` allowlists for hex digests under hash-like names, Git
   object IDs under commit or revision names, and UUIDs under identifier
   names: they also hide these values after a type annotation, a subscript
