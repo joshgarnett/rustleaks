@@ -7,7 +7,9 @@
 //! search only at positions that a recorded keyword occurrence can reach.
 //! Other expressions have a literal a few bytes from the start of every match,
 //! after look-around or a short alternation. [Bounded leading
-//! parts](#bounded-leading-parts) covers them.
+//! parts](#bounded-leading-parts) covers them, and
+//! [Alternations](#alternations) covers an expression whose branches have
+//! different shapes.
 //!
 //! # Exactness
 //!
@@ -28,8 +30,11 @@
 //! An *occurrence* is a start offset `k` where the ASCII-lowercased haystack
 //! has a member of `L`. Every member of `L` is required to be a pattern of the
 //! keyword automaton, and ASCII lowercasing preserves offsets, so the keyword
-//! pass reports every occurrence. A match with literal position `k` makes `k` an occurrence
-//! because each matched literal byte lowercases to the enumerated byte.
+//! pass reports every occurrence. A match with literal position `k` makes `k`
+//! an occurrence because each matched literal byte lowercases to the
+//! enumerated byte. In a bounded branch of an alternation a pattern that
+//! starts a member of `L` may stand for it; see
+//! [Alternations](#alternations).
 //!
 //! Fix a search position `p`. For an occurrence `k >= p` define `w(k)` as the
 //! least `s` in `p..=k` with `H[s..k]` in `C*` and `k - s <= N`; this is what
@@ -107,6 +112,37 @@
 //! of `aab` at 1 matches with `abz` at 2. As in (5), the next position is the
 //! match end.
 //!
+//! # Alternations
+//!
+//! An expression that is an alternation `B1 | ... | Bn`, with `n` at most
+//! [`MAX_BRANCHES`], is anchored when each branch `Bi` has a shape of its own:
+//! `P L T`, or a bounded leading part. Here a bounded leading part may also
+//! be empty, so that every match of the branch starts with its literal, as in
+//! the `\b(ATATT3...)` branch of `atlassian-api-token`; at least one branch
+//! must have a non-empty leading part. `A (B1 | ... | Bn) T`, where `A` is
+//! look-around only, is treated as `A B1 T | ... | A Bn T`: `A` has one path,
+//! so both forms match the same strings with the same priority.
+//!
+//! The whole expression matches at `s` exactly when some branch matches at
+//! `s`. Each branch offers candidate starts from the occurrences of its own
+//! literals: the walk-back start `w(k)` of (3) for `P L T`, computed from the
+//! current position `p`, and the set `C` above for a bounded leading part.
+//! Let `m` be the least match start at or after `p`, and let `Bi` be a branch
+//! that matches at `m`. If `Bi` is `P L T`, (1) gives a match of `Bi` at
+//! `w(k*) <= m`, which is at or after `p`, so `w(k*) = m`. Otherwise `m` is in
+//! the `C` of `Bi`. Either way `m` is a candidate. Enumeration tries the
+//! union of the branches' candidates at or after `p` in ascending order, each
+//! once, with an anchored search of the whole expression. Every candidate
+//! below `m` fails, and the search at `m` returns the highest-priority match
+//! that starts there, as the unanchored search does by (4). Every branch
+//! match holds a non-empty literal, so, as in (5), the next position is the
+//! match end, and each branch's candidates are taken again from there. Extra
+//! occurrences only add attempts that fail or find the same match, so a
+//! pattern that starts a literal may stand for it.
+//!
+//! An attempt follows every branch at once, so the budget charges the
+//! farthest reach of any branch.
+//!
 //! # Other haystacks
 //!
 //! The argument holds unchanged on a valid UTF-8 haystack without U+017F and
@@ -115,11 +151,12 @@
 //! ASCII letter, so every match of `P L` is then ASCII and every byte the
 //! walk-back and occurrence search read means what it does in ASCII. The
 //! shape records whether `P` and `L` qualify. A bounded leading part and the
-//! nodes that give its literals must qualify in the same way. The caller
-//! then promises the rest; the keyword pass checks it
-//! (`LoweredFlags::same_offsets`). Priority only selects a path within one
-//! start, and the same expression makes that choice. Greedy, lazy and mixed
-//! leading repetitions are therefore all exact.
+//! nodes that give its literals must qualify in the same way, and so must
+//! every branch of an alternation. The caller then promises the rest; the
+//! keyword pass checks it (`LoweredFlags::same_offsets`). Priority only
+//! selects a path within one start, and the same expression makes that
+//! choice. Greedy, lazy and mixed leading repetitions are therefore all
+//! exact.
 //!
 //! # Cost
 //!
@@ -137,13 +174,16 @@
 //! dropped by (6) are not charged. Falling back affects only cost; both paths
 //! return the same matches.
 //!
-//! Analysis itself runs for every compiled expression, including allowlist
-//! and path expressions. It keeps at most [`MAX_CANDIDATES`] choices, spends
-//! at most [`MAX_ENUMERATION_STEPS`] on literal languages, and walks the
-//! remainder after the literal node once for all choices. Stopping early only
+//! Analysis itself runs for every rule expression; allowlist, path and
+//! native predicate expressions skip it. It keeps at most
+//! [`MAX_CANDIDATES`] choices, spends at most [`MAX_ENUMERATION_STEPS`] on
+//! literal languages, and walks the remainder after the literal node once
+//! for all choices. Stopping early only
 //! drops longer choices; every retained choice remains exact. The analysis of
 //! a bounded leading part is skipped when every match starts with a literal,
 //! which most expressions do, and has its own enumeration budget.
+
+use std::borrow::Cow;
 
 use regex_automata::{Anchored, Input};
 use regex_syntax::hir::{Class, Hir, HirKind};
@@ -163,7 +203,7 @@ const MAX_LEADING_CHARS: usize = 4_096;
 const MAX_BOUNDED_LEADING: usize = 4;
 /// Shortest literal of a bounded leading part. Shorter ones would occur too
 /// often to pay for their attempts.
-const MIN_BOUNDED_LITERAL_LEN: usize = 3;
+pub(crate) const MIN_BOUNDED_LITERAL_LEN: usize = 3;
 /// Maximum literal-node choices retained for one expression.
 ///
 /// Each choice retains at most [`MAX_LITERALS`] literals of at most
@@ -183,17 +223,26 @@ const ATTEMPT_ALLOWANCE: usize = 2;
 type ByteSet = [bool; 256];
 
 /// Compile-time evidence that an expression begins `P L T`, or has a literal
-/// after a bounded leading part.
+/// after a bounded leading part, or is an alternation whose every branch has
+/// one of these shapes.
 #[derive(Debug)]
 pub(crate) struct LiteralAnchorShape {
+    /// One branch, or one for each branch of an [alternation](#alternations).
+    branches: Vec<AnchorBranch>,
+    /// Every leading part and the longest `L` of every branch match no
+    /// non-ASCII character except U+017F and U+212A, so the shape also serves
+    /// the haystacks described above.
+    non_ascii_haystacks: bool,
+}
+
+/// The evidence for one branch: every match that follows the branch starts
+/// where this leading part and one of its literal choices allow.
+#[derive(Debug)]
+pub(crate) struct AnchorBranch {
     leading: Leading,
     /// `N`: the most bytes before the literal.
     max_leading: usize,
     candidates: Vec<LiteralCandidate>,
-    /// The leading part and the longest `L` match no non-ASCII character
-    /// except U+017F and U+212A, so the shape also serves the haystacks
-    /// described above.
-    non_ascii_haystacks: bool,
 }
 
 /// What a match can have before its literal.
@@ -251,11 +300,91 @@ enum TailBound {
 impl LiteralAnchorShape {
     /// Returns the shape of `hir`, or `None` if it is not eligible.
     pub(crate) fn analyze(hir: &Hir) -> Option<Self> {
-        Self::analyze_class(hir).or_else(|| Self::analyze_bounded(hir))
+        let single = AnchorBranch::class(hir).or_else(|| {
+            if starts_with_a_literal(hir, 0) {
+                // Every match starts with its literal, which the regex engine
+                // finds itself. This skips the enumeration for most
+                // expressions.
+                return None;
+            }
+            AnchorBranch::bounded(hir, false)
+        });
+        if let Some((branch, non_ascii_haystacks)) = single {
+            return Some(Self {
+                branches: vec![branch],
+                non_ascii_haystacks,
+            });
+        }
+        Self::analyze_alternation(hir)
     }
 
-    /// Returns the `P L T` shape of `hir`.
-    fn analyze_class(hir: &Hir) -> Option<Self> {
+    /// Returns the shape of an expression that is an alternation, possibly
+    /// after look-around, whose every branch has a shape of its own.
+    fn analyze_alternation(hir: &Hir) -> Option<Self> {
+        let branches = alternation_branches(hir)?;
+        let mut shape = Self {
+            branches: Vec::with_capacity(branches.len()),
+            non_ascii_haystacks: true,
+        };
+        for branch in &branches {
+            let (branch, non_ascii_haystacks) =
+                AnchorBranch::class(branch).or_else(|| AnchorBranch::bounded(branch, true))?;
+            shape.branches.push(branch);
+            shape.non_ascii_haystacks &= non_ascii_haystacks;
+        }
+        // When every match starts with its literal, the regex engine finds
+        // the literals itself.
+        shape
+            .branches
+            .iter()
+            .any(|branch| branch.max_leading > 0)
+            .then_some(shape)
+    }
+
+    /// Returns the branches, in the order of the alternation.
+    pub(crate) fn branches(&self) -> &[AnchorBranch] {
+        &self.branches
+    }
+
+    /// Returns the only branch of a shape that is not an alternation.
+    #[cfg(test)]
+    fn single(&self) -> &AnchorBranch {
+        assert_eq!(self.branches.len(), 1, "the shape is an alternation");
+        &self.branches[0]
+    }
+
+    /// Returns whether the shape is one branch with a bounded leading part
+    /// rather than `P`.
+    #[cfg(test)]
+    pub(crate) fn has_bounded_leading(&self) -> bool {
+        self.branches.len() == 1 && self.branches[0].has_bounded_leading()
+    }
+
+    /// Returns the literal-node choices of a shape that is not an
+    /// alternation, in ascending length.
+    #[cfg(test)]
+    pub(crate) fn candidates(&self) -> &[LiteralCandidate] {
+        &self.single().candidates
+    }
+
+    /// Returns `N` of a shape that is not an alternation.
+    #[cfg(test)]
+    pub(crate) fn max_leading(&self) -> usize {
+        self.single().max_leading()
+    }
+
+    /// Returns [`AnchorBranch::leading_contains`] of a shape that is not an
+    /// alternation.
+    #[cfg(test)]
+    pub(crate) fn leading_contains(&self, byte: u8) -> bool {
+        self.single().leading_contains(byte)
+    }
+}
+
+impl AnchorBranch {
+    /// Returns the `P L T` shape of `hir`, and whether it serves the
+    /// non-ASCII haystacks described above.
+    fn class(hir: &Hir) -> Option<(Self, bool)> {
         let HirKind::Concat(children) = hir.kind() else {
             return None;
         };
@@ -340,26 +469,26 @@ impl LiteralAnchorShape {
         let non_ascii_haystacks = children[..=leading + last]
             .iter()
             .all(|child| matches_only_ascii_or_folds(child, 0));
-        Some(Self {
-            leading: Leading::Class(class),
-            max_leading,
-            candidates,
+        Some((
+            Self {
+                leading: Leading::Class(class),
+                max_leading,
+                candidates,
+            },
             non_ascii_haystacks,
-        })
+        ))
     }
 
-    /// Returns the shape of `hir` with a bounded leading part.
-    fn analyze_bounded(hir: &Hir) -> Option<Self> {
-        if starts_with_a_literal(hir, 0) {
-            // Every match starts with its literal, which the regex engine
-            // finds itself. This skips the enumeration for most expressions.
-            return None;
-        }
+    /// Returns the shape of `hir` with a bounded leading part, and whether it
+    /// serves the non-ASCII haystacks described above. A leading part of no
+    /// bytes, where every match starts with its literal, is kept only for a
+    /// branch of an alternation.
+    fn bounded(hir: &Hir, branch: bool) -> Option<(Self, bool)> {
         let mut steps = MAX_ENUMERATION_STEPS;
         let anchor = BoundedAnchor::of(hir, 0, &mut steps)?;
-        // When every match starts with its literal, the regex engine finds
-        // the literal itself.
-        if anchor.max == 0
+        // When every match of the expression starts with its literal, the
+        // regex engine finds the literal itself.
+        if (anchor.max == 0 && !branch)
             || anchor.max > MAX_BOUNDED_LEADING
             || anchor
                 .literals
@@ -370,19 +499,21 @@ impl LiteralAnchorShape {
         }
         let tail = TailBound::spread(hir, Haystack::Ascii)?;
         let tail_any = TailBound::spread(hir, Haystack::Any)?;
-        Some(Self {
-            leading: Leading::Bounded(anchor.first),
-            max_leading: anchor.max,
-            candidates: vec![LiteralCandidate::new(
-                &anchor.literals,
-                [tail, tail_any],
-                None,
-            )],
-            non_ascii_haystacks: anchor.ascii,
-        })
+        Some((
+            Self {
+                leading: Leading::Bounded(anchor.first),
+                max_leading: anchor.max,
+                candidates: vec![LiteralCandidate::new(
+                    &anchor.literals,
+                    [tail, tail_any],
+                    None,
+                )],
+            },
+            anchor.ascii,
+        ))
     }
 
-    /// Returns whether the shape has a bounded leading part rather than `P`.
+    /// Returns whether the branch has a bounded leading part rather than `P`.
     pub(crate) const fn has_bounded_leading(&self) -> bool {
         matches!(self.leading, Leading::Bounded(_))
     }
@@ -392,7 +523,7 @@ impl LiteralAnchorShape {
         &self.candidates
     }
 
-    /// Returns `N`, the most characters the leading repetitions can consume.
+    /// Returns `N`, the most bytes before the literal.
     #[cfg(test)]
     pub(crate) fn max_leading(&self) -> usize {
         self.max_leading
@@ -407,6 +538,64 @@ impl LiteralAnchorShape {
             Leading::Bounded(first) => first[usize::from(byte)],
         }
     }
+}
+
+/// Most branches of an alternation that the analysis takes.
+const MAX_BRANCHES: usize = 8;
+
+/// Returns the branches of `hir` when it is an alternation, or a
+/// concatenation of look-around, an alternation and a remainder.
+///
+/// `A (X | Y) T`, where `A` is look-around only, matches what `A X T | A Y T`
+/// matches, with the same priority: `A` has one path, so both prefer every
+/// path through `X` to every path through `Y`, and order the paths through
+/// one branch by `T` alike. A capture around the alternation changes no
+/// match. Branches are built only when some alternative does not start with
+/// a literal, because otherwise every branch would start with its literal.
+fn alternation_branches(hir: &Hir) -> Option<Vec<Cow<'_, Hir>>> {
+    let (looks, alternatives, rest) = match hir.kind() {
+        HirKind::Alternation(children) => (&[][..], children, &[][..]),
+        HirKind::Concat(children) => {
+            let looks = children
+                .iter()
+                .take_while(|child| matches!(child.kind(), HirKind::Look(_)))
+                .count();
+            let mut group = children.get(looks)?;
+            while let HirKind::Capture(capture) = group.kind() {
+                group = &capture.sub;
+            }
+            let HirKind::Alternation(alternatives) = group.kind() else {
+                return None;
+            };
+            (&children[..looks], alternatives, &children[looks + 1..])
+        }
+        _ => return None,
+    };
+    if alternatives.len() > MAX_BRANCHES
+        || alternatives
+            .iter()
+            .all(|alternative| starts_with_a_literal(alternative, 0))
+    {
+        return None;
+    }
+    Some(
+        alternatives
+            .iter()
+            .map(|alternative| {
+                if looks.is_empty() && rest.is_empty() {
+                    return Cow::Borrowed(alternative);
+                }
+                Cow::Owned(Hir::concat(
+                    looks
+                        .iter()
+                        .chain([alternative])
+                        .chain(rest)
+                        .cloned()
+                        .collect(),
+                ))
+            })
+            .collect(),
+    )
 }
 
 impl LiteralCandidate {
@@ -1111,13 +1300,24 @@ fn collect_consumed_bytes(hir: &Hir, set: &mut ByteSet, depth: u32) {
 }
 
 /// Charges upper bounds on anchored-attempt work against the haystack length.
-struct AttemptBudget<'a> {
+///
+/// An attempt follows every branch of the expression at once, so it reads no
+/// farther than the farthest [`Reach`] of a branch.
+struct AttemptBudget {
+    remaining: usize,
+    /// Every branch has a finite tail, whose constant bound the constructor
+    /// already checked.
+    finite: bool,
+}
+
+/// How far an attempt that follows one branch can read.
+struct Reach<'a> {
     bytes: &'a [u8],
     run: Option<&'a ByteSet>,
     /// Most bytes consumed after the unbounded node stops.
     after_run: usize,
     /// Distance from an attempt start to where the unbounded node may begin.
-    reach_floor: usize,
+    fixed_span: usize,
     /// First byte at or after the latest floor that stops the unbounded node.
     /// For a [`TailBound::Spread`], the end of the window.
     run_end: usize,
@@ -1125,7 +1325,6 @@ struct AttemptBudget<'a> {
     /// window that starts at the latest attempt and the count of such bytes
     /// in it.
     spread: Option<SpreadWindow>,
-    remaining: usize,
 }
 
 struct SpreadWindow {
@@ -1134,17 +1333,57 @@ struct SpreadWindow {
     counted: usize,
 }
 
-impl<'a> AttemptBudget<'a> {
+impl AttemptBudget {
     /// Returns `None` when the attempts cost more than a full search.
+    fn new(branches: &[BranchSearch<'_>], haystack_len: usize) -> Option<Self> {
+        let attempts = branches
+            .iter()
+            .map(|branch| branch.occurrences.len())
+            .sum::<usize>();
+        let fixed_span = branches
+            .iter()
+            .map(|branch| branch.reach.fixed_span)
+            .max()
+            .unwrap_or(0);
+        let attempt_floor = ATTEMPT_COST_FLOOR.saturating_add(fixed_span);
+        let allowance = haystack_len.saturating_mul(ATTEMPT_ALLOWANCE);
+        if attempts.saturating_mul(attempt_floor) > allowance {
+            return None;
+        }
+        Some(Self {
+            remaining: allowance,
+            finite: branches.iter().all(|branch| branch.reach.run.is_none()),
+        })
+    }
+
+    /// Charges an attempt at `start`, which must not decrease between calls.
+    fn admit(&mut self, branches: &mut [BranchSearch<'_>], start: usize) -> bool {
+        if self.finite {
+            return true;
+        }
+        let reach = branches
+            .iter_mut()
+            .map(|branch| branch.reach.bytes_from(start))
+            .max()
+            .unwrap_or(0);
+        let charge = ATTEMPT_COST_FLOOR.saturating_add(reach);
+        let Some(remaining) = self.remaining.checked_sub(charge) else {
+            return false;
+        };
+        self.remaining = remaining;
+        true
+    }
+}
+
+impl<'a> Reach<'a> {
     fn new(
-        shape: &LiteralAnchorShape,
+        branch: &AnchorBranch,
         candidate: &'a LiteralCandidate,
         bytes: &'a [u8],
         ascii: bool,
-        attempts: usize,
-    ) -> Option<Self> {
+    ) -> Self {
         // `P` and `L` match only ASCII on every haystack the shape serves.
-        let leading = shape.max_leading + candidate.max_literal_len;
+        let leading = branch.max_leading + candidate.max_literal_len;
         let tail = if ascii {
             &candidate.tail
         } else {
@@ -1168,36 +1407,30 @@ impl<'a> AttemptBudget<'a> {
             }),
             _ => None,
         };
-        let reach_floor = if spread.is_some() {
+        let fixed_span = if spread.is_some() {
             0
         } else {
             leading.saturating_add(minimum_tail)
         };
-        let attempt_floor = ATTEMPT_COST_FLOOR.saturating_add(reach_floor);
-        let allowance = bytes.len().saturating_mul(ATTEMPT_ALLOWANCE);
-        if attempts.saturating_mul(attempt_floor) > allowance {
-            return None;
-        }
-        Some(Self {
+        Self {
             bytes,
             run,
             after_run,
-            reach_floor,
+            fixed_span,
             run_end: 0,
             spread,
-            remaining: allowance,
-        })
+        }
     }
 
-    /// Charges an attempt at `start`, which must not decrease between calls.
+    /// Returns how many bytes after `start`, which must not decrease between
+    /// calls, an attempt that follows this branch can read.
     ///
     /// Run scanning is amortized: the cursor never moves backward. Every byte
     /// between one floor and `run_end` is a run byte, so a later floor at or
     /// below `run_end` stops exactly there.
-    fn admit(&mut self, start: usize) -> bool {
+    fn bytes_from(&mut self, start: usize) -> usize {
         let Some(run) = self.run else {
-            // A finite tail has a constant bound the constructor already checked.
-            return true;
+            return self.fixed_span;
         };
         if let Some(window) = &mut self.spread {
             // Move the window to `start`, then grow it until it holds one
@@ -1220,14 +1453,9 @@ impl<'a> AttemptBudget<'a> {
                 }
                 self.run_end += 1;
             }
-            let charge = ATTEMPT_COST_FLOOR.saturating_add(self.run_end - start);
-            let Some(remaining) = self.remaining.checked_sub(charge) else {
-                return false;
-            };
-            self.remaining = remaining;
-            return true;
+            return self.run_end - start;
         }
-        self.run_end = self.run_end.max(start.saturating_add(self.reach_floor));
+        self.run_end = self.run_end.max(start.saturating_add(self.fixed_span));
         while self
             .bytes
             .get(self.run_end)
@@ -1235,14 +1463,96 @@ impl<'a> AttemptBudget<'a> {
         {
             self.run_end += 1;
         }
-        let charge = ATTEMPT_COST_FLOOR
-            .saturating_add(self.run_end.saturating_sub(start))
-            .saturating_add(self.after_run);
-        let Some(remaining) = self.remaining.checked_sub(charge) else {
-            return false;
-        };
-        self.remaining = remaining;
-        true
+        self.run_end
+            .saturating_sub(start)
+            .saturating_add(self.after_run)
+    }
+}
+
+/// The search state of one branch: its literal choice, the occurrences of
+/// those literals where a match can have its literal, and the starts it
+/// offers in ascending order.
+struct BranchSearch<'a> {
+    branch: &'a AnchorBranch,
+    occurrences: Vec<usize>,
+    /// The first occurrence that can still give a start.
+    next: usize,
+    /// The start that `next` gives from the current position, not tried yet.
+    pending: Option<usize>,
+    reach: Reach<'a>,
+}
+
+impl BranchSearch<'_> {
+    /// Returns the least start of this branch that is at or after `floor`,
+    /// for matches at or after `position`. Every start of this branch from
+    /// `position` up to `floor` has been tried and failed, and `floor` never
+    /// decreases while `position` stays.
+    fn least(&mut self, bytes: &[u8], position: usize, floor: usize) -> Option<usize> {
+        if let Some(start) = self.pending {
+            if start >= floor {
+                return Some(start);
+            }
+            self.pending = None;
+        }
+        while let Some(&occurrence) = self.occurrences.get(self.next) {
+            if occurrence < floor {
+                // Every start it gives is at or before it.
+                self.next += 1;
+                continue;
+            }
+            let lowest = occurrence.saturating_sub(self.branch.max_leading);
+            let start = match &self.branch.leading {
+                Leading::Class(class) => {
+                    let floor_of_walk = position.max(lowest);
+                    let mut start = occurrence;
+                    while start > floor_of_walk && class[usize::from(bytes[start - 1])] {
+                        start -= 1;
+                    }
+                    if start < floor {
+                        // The walk-back is the same start that already
+                        // failed. A later position can give this occurrence
+                        // another start; `restart` returns to it then.
+                        self.next += 1;
+                        continue;
+                    }
+                    start
+                }
+                // A start before an occurrence that is not itself an
+                // occurrence needs a first byte of the leading part. A later
+                // occurrence's window holds no start below this one that
+                // this window lacks.
+                Leading::Bounded(first) => (floor.max(lowest)..occurrence)
+                    .find(|&start| first[usize::from(bytes[start])])
+                    .unwrap_or(occurrence),
+            };
+            self.pending = Some(start);
+            return Some(start);
+        }
+        None
+    }
+
+    /// Continues after a match that ends at `position`.
+    fn restart(&mut self, position: usize) {
+        self.pending = None;
+        self.next = self
+            .occurrences
+            .partition_point(|&occurrence| occurrence < position);
+    }
+}
+
+/// The branch searches of one enumeration. One branch, the common case,
+/// needs no list.
+enum Searches<'a> {
+    One(BranchSearch<'a>),
+    Many(Vec<BranchSearch<'a>>),
+}
+
+impl<'a> Searches<'a> {
+    fn as_mut_slice(&mut self) -> &mut [BranchSearch<'a>] {
+        match self {
+            Self::One(search) => std::slice::from_mut(search),
+            Self::Many(searches) => searches,
+        }
     }
 }
 
@@ -1252,12 +1562,9 @@ impl GoRegex {
         self.literal_anchor.as_deref()
     }
 
-    /// Returns every whole match using anchored searches at `occurrences`.
-    ///
-    /// `occurrences` must be sorted, deduplicated and complete for the chosen
-    /// candidate's literals. The haystack must be pure ASCII, or valid UTF-8
-    /// without U+017F and U+212A. `None` means the shape or the budget rejected
-    /// this haystack; call [`Self::find_all_normalized`].
+    /// Returns every whole match of a shape that is not an alternation, using
+    /// anchored searches at `occurrences`. See
+    /// [`Self::find_all_literal_anchored_counted`].
     #[cfg(test)]
     pub(crate) fn find_all_literal_anchored(
         &self,
@@ -1265,16 +1572,24 @@ impl GoRegex {
         candidate: usize,
         occurrences: &[usize],
     ) -> Option<Vec<ByteSpan>> {
-        self.find_all_literal_anchored_counted(normalized, candidate, occurrences, None)
+        self.find_all_literal_anchored_counted(normalized, &[(candidate, occurrences)], None)
             .0
     }
 
-    /// Includes spans materialized by an optimization attempt that abandons.
+    /// Returns every whole match using anchored searches, and counts the
+    /// spans materialized, including those of an attempt that abandons.
+    ///
+    /// `plans` holds, for each branch of the shape in order, the index of the
+    /// literal-node candidate to use and the occurrences of its literals.
+    /// Occurrences must be sorted, deduplicated and complete for those
+    /// literals; extra ones cost attempts but never change the result. The
+    /// haystack must be pure ASCII, or valid UTF-8 without U+017F and U+212A.
+    /// `None` means the shape or the budget rejected this haystack; call
+    /// [`Self::find_all_normalized`].
     pub(crate) fn find_all_literal_anchored_counted(
         &self,
         normalized: &NormalizedHaystack<'_>,
-        candidate: usize,
-        occurrences: &[usize],
+        plans: &[(usize, &[usize])],
         caches: Caches<'_>,
     ) -> (Option<Vec<ByteSpan>>, usize) {
         let mut collected = 0;
@@ -1285,10 +1600,9 @@ impl GoRegex {
             if !shape.non_ascii_haystacks && !ascii {
                 return None;
             }
-            let candidate = shape.candidates.get(candidate)?;
-            let placed = placeable(candidate, bytes, ascii, occurrences);
-            let budget = AttemptBudget::new(shape, candidate, bytes, ascii, placed.len())?;
-            self.enumerate_anchored(bytes, shape, &placed, Some(budget), caches, || {
+            let mut searches = searches(shape, plans, bytes, ascii)?;
+            let budget = AttemptBudget::new(searches.as_mut_slice(), bytes.len())?;
+            self.enumerate_anchored(bytes, shape, &mut searches, Some(budget), caches, || {
                 collected += 1;
             })
         })();
@@ -1297,30 +1611,26 @@ impl GoRegex {
 
     /// Runs the enumeration with no budget, for differential tests.
     ///
-    /// The result is `None` only for an expression without a shape.
+    /// The result is `None` only for an expression without a shape, or plans
+    /// that do not fit it.
     #[cfg(test)]
     pub(crate) fn find_all_literal_anchored_unbudgeted(
         &self,
         normalized: &NormalizedHaystack<'_>,
-        candidate: usize,
-        occurrences: &[usize],
+        plans: &[(usize, &[usize])],
     ) -> Option<Vec<ByteSpan>> {
         let shape = self.literal_anchor.as_deref()?;
         let bytes = normalized.bytes();
-        let placed = placeable(
-            shape.candidates.get(candidate)?,
-            bytes,
-            bytes.is_ascii(),
-            occurrences,
-        );
-        self.enumerate_anchored(normalized.bytes(), shape, &placed, None, None, || {})
+        let mut searches = searches(shape, plans, bytes, bytes.is_ascii())?;
+        self.enumerate_anchored(bytes, shape, &mut searches, None, None, || {})
     }
 
     /// Enumerates each candidate with naive occurrence discovery and no budget.
     ///
-    /// Returns nothing for ineligible expressions and for haystacks the shape
-    /// cannot serve. Tests and the `go_regex` fuzz target compare it with
-    /// [`GoRegex::find_all`].
+    /// For an alternation, the `i`-th result uses the `i`-th candidate of
+    /// each branch, or its last one. Returns nothing for ineligible
+    /// expressions and for haystacks the shape cannot serve. Tests and the
+    /// `go_regex` fuzz target compare it with [`GoRegex::find_all`].
     #[cfg_attr(
         not(test),
         allow(dead_code, reason = "used by tests and the go_regex fuzz target")
@@ -1337,42 +1647,73 @@ impl GoRegex {
             return Vec::new();
         }
         let lowered = haystack.to_ascii_lowercase();
-        shape
-            .candidates
+        let choices = shape
+            .branches
             .iter()
-            .map(|candidate| {
-                let occurrences = naive_occurrences(&lowered, candidate.literals());
-                let placed = placeable(candidate, haystack, haystack.is_ascii(), &occurrences);
-                self.enumerate_anchored(haystack, shape, &placed, None, None, || {})
+            .map(|branch| branch.candidates.len())
+            .max()
+            .unwrap_or(0);
+        (0..choices)
+            .map(|choice| {
+                let occurrences = shape
+                    .branches
+                    .iter()
+                    .map(|branch| {
+                        let candidate = choice.min(branch.candidates.len() - 1);
+                        let literals = branch.candidates[candidate].literals();
+                        (candidate, naive_occurrences(&lowered, literals))
+                    })
+                    .collect::<Vec<_>>();
+                let plans = occurrences
+                    .iter()
+                    .map(|(candidate, found)| (*candidate, found.as_slice()))
+                    .collect::<Vec<_>>();
+                let mut searches = searches(shape, &plans, haystack, haystack.is_ascii())
+                    .expect("every branch has a plan");
+                self.enumerate_anchored(haystack, shape, &mut searches, None, None, || {})
                     .expect("enumeration without a budget cannot abandon")
             })
             .collect()
     }
 
+    /// Tries the starts of every branch in ascending order, each once, with
+    /// an anchored search, and continues from the end of each match.
     fn enumerate_anchored(
         &self,
         bytes: &[u8],
         shape: &LiteralAnchorShape,
-        occurrences: &[usize],
-        mut budget: Option<AttemptBudget<'_>>,
+        searches: &mut Searches<'_>,
+        mut budget: Option<AttemptBudget>,
         mut caches: Caches<'_>,
         mut collect_span: impl FnMut(),
     ) -> Option<Vec<ByteSpan>> {
+        let branches = searches.as_mut_slice();
         debug_assert!(bytes.is_ascii() || shape.non_ascii_haystacks);
-        debug_assert!(occurrences.windows(2).all(|pair| pair[0] < pair[1]));
+        debug_assert!(
+            branches
+                .iter()
+                .all(|branch| { branch.occurrences.windows(2).all(|pair| pair[0] < pair[1]) })
+        );
         let end = bytes.len();
-        let mut position = 0;
         let mut results = Vec::new();
-        // Tries one start; returns `None` when the budget declines it.
-        let mut attempt = |start: usize, position: &mut usize| -> Option<bool> {
+        // Matches are searched from `position`. Every start from `position`
+        // up to `floor` that a branch offers has been tried and failed.
+        let mut position = 0;
+        let mut floor = 0;
+        while let Some(start) = branches
+            .iter_mut()
+            .filter_map(|branch| branch.least(bytes, position, floor))
+            .min()
+        {
             if let Some(budget) = &mut budget
-                && !budget.admit(start)
+                && !budget.admit(branches, start)
             {
                 return None;
             }
             let input = Input::new(bytes).span(start..end).anchored(Anchored::Yes);
             let Some(found) = self.backend.search(caches.as_deref_mut(), &input) else {
-                return Some(false);
+                floor = start + 1;
+                continue;
             };
             debug_assert_eq!(found.start(), start);
             debug_assert!(found.end() > found.start());
@@ -1381,61 +1722,46 @@ impl GoRegex {
                 start: found.start(),
                 end: found.end(),
             });
-            *position = found.end();
-            Some(true)
-        };
-        match &shape.leading {
-            Leading::Class(class) => {
-                let mut previous_start = None;
-                for &occurrence in occurrences {
-                    if occurrence < position {
-                        continue;
-                    }
-                    let floor = position.max(occurrence.saturating_sub(shape.max_leading));
-                    let mut start = occurrence;
-                    while start > floor && class[usize::from(bytes[start - 1])] {
-                        start -= 1;
-                    }
-                    if previous_start == Some(start) {
-                        continue;
-                    }
-                    previous_start = Some(start);
-                    attempt(start, &mut position)?;
-                }
-            }
-            Leading::Bounded(first) => {
-                // The least start not tried yet. Each start is tried once, in
-                // ascending order. A start before an occurrence that is not
-                // itself an occurrence needs a first byte of the leading
-                // part; an earlier occurrence was tried in its own turn.
-                let mut untried = 0;
-                for &occurrence in occurrences {
-                    if occurrence < position {
-                        continue;
-                    }
-                    let mut start = position
-                        .max(untried)
-                        .max(occurrence.saturating_sub(shape.max_leading));
-                    while start <= occurrence {
-                        let candidate = start;
-                        start += 1;
-                        if candidate < occurrence && !first[usize::from(bytes[candidate])] {
-                            continue;
-                        }
-                        if attempt(candidate, &mut position)? {
-                            // The match's literal is at this occurrence or a
-                            // later one: a literal before it would be an
-                            // earlier occurrence, whose window already tried
-                            // this start. So the match ends after every start
-                            // left in this window.
-                            break;
-                        }
-                    }
-                    untried = start;
-                }
+            position = found.end();
+            floor = position;
+            for branch in branches.iter_mut() {
+                branch.restart(position);
             }
         }
         Some(results)
+    }
+}
+
+/// Builds the search of each branch with its planned candidate and the
+/// occurrences where a match can have its literal. Returns `None` when the
+/// plans do not fit the shape.
+fn searches<'a>(
+    shape: &'a LiteralAnchorShape,
+    plans: &[(usize, &[usize])],
+    bytes: &'a [u8],
+    ascii: bool,
+) -> Option<Searches<'a>> {
+    if plans.len() != shape.branches.len() {
+        return None;
+    }
+    let search = |branch: &'a AnchorBranch, &(candidate, occurrences): &(usize, &[usize])| {
+        let candidate = branch.candidates.get(candidate)?;
+        Some(BranchSearch {
+            branch,
+            occurrences: placeable(candidate, bytes, ascii, occurrences),
+            next: 0,
+            pending: None,
+            reach: Reach::new(branch, candidate, bytes, ascii),
+        })
+    };
+    match (&*shape.branches, plans) {
+        ([branch], [plan]) => search(branch, plan).map(Searches::One),
+        (branches, plans) => branches
+            .iter()
+            .zip(plans)
+            .map(|(branch, plan)| search(branch, plan))
+            .collect::<Option<_>>()
+            .map(Searches::Many),
     }
 }
 

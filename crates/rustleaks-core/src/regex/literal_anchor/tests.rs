@@ -1033,9 +1033,30 @@ fn assert_budgeted_path_matches(regex: &GoRegex, haystack: &[u8], label: &str) -
     let lowered = haystack.to_ascii_lowercase();
     let normalized = NormalizedHaystack::new(haystack);
     let mut admitted = false;
-    for (index, candidate) in shape.candidates().iter().enumerate() {
-        let occurrences = super::naive_occurrences(&lowered, candidate.literals());
-        if let Some(found) = regex.find_all_literal_anchored(&normalized, index, &occurrences) {
+    let choices = shape
+        .branches()
+        .iter()
+        .map(|branch| branch.candidates().len())
+        .max()
+        .unwrap();
+    for choice in 0..choices {
+        let occurrences = shape
+            .branches()
+            .iter()
+            .map(|branch| {
+                let candidate = choice.min(branch.candidates().len() - 1);
+                let literals = branch.candidates()[candidate].literals();
+                (candidate, super::naive_occurrences(&lowered, literals))
+            })
+            .collect::<Vec<_>>();
+        let plans = occurrences
+            .iter()
+            .map(|(candidate, found)| (*candidate, found.as_slice()))
+            .collect::<Vec<_>>();
+        if let Some(found) = regex
+            .find_all_literal_anchored_counted(&normalized, &plans, None)
+            .0
+        {
             admitted = true;
             assert_eq!(
                 found,
@@ -1116,6 +1137,282 @@ fn random_bounded_expressions_match_on_long_haystacks() {
                 regex,
                 haystack.as_bytes(),
                 "random long",
+            ));
+        }
+    }
+    assert!(admitted > 10_000, "only {admitted} budgeted runs completed");
+}
+
+/// Describes each branch of a shape: whether its leading part is bounded,
+/// `N`, and the literals of its longest choice.
+fn branch_summary(regex: &GoRegex) -> Vec<(bool, usize, Vec<Vec<u8>>)> {
+    regex
+        .literal_anchor()
+        .map(|shape| {
+            shape
+                .branches()
+                .iter()
+                .map(|branch| {
+                    let literals = branch.candidates().last().unwrap().literals();
+                    (
+                        branch.has_bounded_leading(),
+                        branch.max_leading(),
+                        literals.iter().map(|literal| literal.to_vec()).collect(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn owned(literals: &[&str]) -> Vec<Vec<u8>> {
+    literals
+        .iter()
+        .map(|literal| literal.as_bytes().to_vec())
+        .collect()
+}
+
+#[test]
+fn alternations_anchor_each_branch() {
+    // The shape of `atlassian-api-token`: a keyword template, or a token
+    // after a word boundary.
+    assert_eq!(
+        branch_summary(&compile(
+            r"(?i)[\w.-]{0,5}?(?:key|tok)=([a-z]{2})|\b(abc[a-z]{3})"
+        )),
+        [
+            (false, 5, owned(&["key=", "tok="])),
+            // The literals run on into the class after `abc`.
+            (
+                true,
+                0,
+                (b'a'..=b'z')
+                    .map(|byte| vec![b'a', b'b', b'c', byte])
+                    .collect()
+            ),
+        ]
+    );
+    // A group alternation after look-around: each branch keeps `\b`. Together
+    // the branches have 65 literals, one more than a single bounded leading
+    // part may hold.
+    assert_eq!(
+        branch_summary(&compile(r"\b(?:;?[ab]{6}|;?ccc)d")),
+        [
+            (true, 1, {
+                let mut all = Vec::new();
+                for bits in 0_u8..64 {
+                    all.push(
+                        (0..6)
+                            .map(|bit| {
+                                if bits >> (5 - bit) & 1 == 0 {
+                                    b'a'
+                                } else {
+                                    b'b'
+                                }
+                            })
+                            .chain(*b"d")
+                            .collect(),
+                    );
+                }
+                all
+            }),
+            // `;?` has a finite language, so it joins the literals.
+            (true, 0, owned(&[";cccd", "cccd"])),
+        ]
+    );
+    // A group alternation at the start, with the remainder after it. The
+    // optional `[ab]` joins the literals of the longest choices.
+    assert_eq!(
+        branch_summary(&compile(r"(?:[ab]{0,2}?ba|(?:^|;)aab)[ab]?")),
+        [
+            (false, 2, owned(&["ba", "baa", "bab"])),
+            (true, 1, owned(&["aab", "aaba", "aabb"]))
+        ]
+    );
+    // A capture around the alternation.
+    assert_eq!(
+        branch_summary(&compile(r"([ab]{0,2}?ba|(?:^|;)aab)[ab]?")),
+        [
+            (false, 2, owned(&["ba", "baa", "bab"])),
+            (true, 1, owned(&["aab", "aaba", "aabb"]))
+        ]
+    );
+    // When one bounded leading part covers every branch, the shape is not
+    // an alternation.
+    assert_eq!(
+        branch_summary(&compile(r"\b((?:^|;)host=|server=)x")),
+        [(true, 1, owned(&["host=", "server="]))]
+    );
+}
+
+#[test]
+fn alternations_reject_ineligible_branches() {
+    for pattern in [
+        // Every branch starts with its literal: the regex engine finds it.
+        r"\b(?:abc|def)x",
+        r"abc[a-z]|\bdef[a-z]",
+        // A branch without a literal.
+        r"(?i)[\w.-]{0,5}?(?:key)=x|[a-z]+",
+        // A branch literal shorter than three bytes.
+        r"(?i)[\w.-]{0,5}?(?:key)=x|\bab\b",
+        // A branch with look-around before its leading class.
+        r"(?i)[\w.-]{0,5}?(?:key)=x|\b[a-z]{0,5}?(?:tok)=x",
+        // Something other than look-around before the group.
+        r"x(?:[a-z]{0,5}?key|abc)",
+        // More than eight branches.
+        r"[a-z]{0,5}?key|\babc|\babd|\babe|\babf|\babg|\babh|\babi|\babj",
+    ] {
+        assert!(
+            compile(pattern).literal_anchor().is_none(),
+            "expected rejection of {pattern}"
+        );
+    }
+}
+
+#[test]
+fn exhaustive_alternations_match_the_unanchored_path() {
+    for (pattern, alphabet, maximum_length) in [
+        // A template branch and a token branch that share bytes.
+        (
+            r"(?i)[ab]{0,2}?(?:ab)=([ab]{1,2})|\b(?:bab)[ab]?",
+            &b"ab= "[..],
+            8,
+        ),
+        // Both branches match at one start with different ends; the first
+        // one has priority.
+        (r"[ab]{0,1}?(?:ab)a|(?:aba)b?", b"ab", 9),
+        // A template branch and a bounded branch before a shared remainder.
+        (r"(?:[ab]{0,2}?ba|(?:^|;)aab)[ab]?", b"ab;", 8),
+        // A lazy remainder after the alternation.
+        (r"(?:[ab]{0,1}(?:aa)|(?:\b|;)bab)[ab]??;", b"ab;", 8),
+        // Matches that can be adjacent.
+        (r"[ab]{0,1}?(?:ab)|(?:;)?bba", b"ab;", 10),
+        // A word boundary before each branch, whose literals together are
+        // too many for one bounded leading part.
+        (r"\b(?:;?[ab]{6}|;?ccc)d", b"abc;d", 7),
+    ] {
+        let regex = compile(pattern);
+        assert!(
+            regex
+                .literal_anchor()
+                .is_some_and(|shape| shape.branches().len() > 1),
+            "{pattern} must be an anchored alternation"
+        );
+        let mut haystack = Vec::new();
+        for_each_string(alphabet, maximum_length, &mut haystack, &mut |input| {
+            assert_every_candidate_matches(&regex, input, "exhaustive alternation");
+        });
+    }
+}
+
+/// Random alternations whose branches are keyword templates or bounded
+/// leading parts. Only eligible alternations are returned.
+fn random_alternations(rng: &mut Xorshift, draws: usize) -> Vec<GoRegex> {
+    let templates = [
+        r"[ab]{0,2}?(?:ab)",
+        r"[ab]{0,3}(?:aba|ab)",
+        r"(?i:[ab]{0,2}?(?:bab))",
+        r"[ab ]{0,1}?(?:ba)",
+        r"[a-z]{0,4}?(?:aab|ask)",
+    ];
+    let bounded = [
+        r"(?:^|;)aba",
+        r"\bbab",
+        r"(?:\b|[ab]{1,2})aab",
+        r"(?:;|=)?(?:abb|bba)",
+        r"(?i:(?:^|[ks])kas)",
+        r"(?:\B|;)bab",
+    ];
+    let tails = [
+        "",
+        r"[ab]{0,2}",
+        r"=?[ab]*;",
+        r"(?:;|$)",
+        r"\b",
+        r"[ ]*=([ab]{1,2})",
+        r"[ab]??",
+        r"(?:a|ab)",
+        r"[^;]*",
+        r"[ab]+",
+    ];
+    let flags = ["", "", "(?i)", "(?m)", "(?U)"];
+    let mut expressions = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..draws {
+        let branch = |rng: &mut Xorshift| {
+            let lead = if rng.below(2) == 0 {
+                rng.pick(&templates)
+            } else {
+                rng.pick(&bounded)
+            };
+            format!("{lead}{}", rng.pick(&tails))
+        };
+        let body = match rng.below(4) {
+            0 => format!("{}|{}|{}", branch(rng), branch(rng), branch(rng)),
+            1 => format!("\\b(?:{}|{}){}", branch(rng), branch(rng), rng.pick(&tails)),
+            2 => format!("(?:{}|{}){}", branch(rng), branch(rng), rng.pick(&tails)),
+            _ => format!("{}|{}", branch(rng), branch(rng)),
+        };
+        let pattern = format!("{}{body}", rng.pick(&flags));
+        if !seen.insert(pattern.clone()) {
+            continue;
+        }
+        let Ok(regex) = GoRegex::compile(&pattern) else {
+            continue;
+        };
+        if regex
+            .literal_anchor()
+            .is_some_and(|shape| shape.branches().len() > 1)
+        {
+            expressions.push(regex);
+        }
+    }
+    expressions
+}
+
+#[test]
+fn random_alternations_match_the_unanchored_path() {
+    let mut rng = Xorshift(0x0a17_e2a7_5eed_0003);
+    let expressions = random_alternations(&mut rng, 3_000);
+    assert!(
+        expressions.len() > 800,
+        "only {} eligible alternations",
+        expressions.len()
+    );
+    let alphabet = [
+        "a", "b", "a", "b", ";", "=", " ", "\n", "A", "B", "k", "s", "\u{e9}", "\u{212a}",
+    ];
+    let pieces = [
+        "aba", "bab", "aab", "ab=", "kas", "ask", "bba", ";", "=", " ", "\n", "\u{e9}",
+    ];
+    let mut admitted = 0_usize;
+    for regex in &expressions {
+        for _ in 0..40 {
+            let length = rng.below(24);
+            let haystack = (0..length)
+                .map(|_| rng.pick(&alphabet))
+                .collect::<String>()
+                .into_bytes();
+            assert_every_candidate_matches(regex, &haystack, "random alternation");
+            admitted += usize::from(assert_budgeted_path_matches(
+                regex,
+                &haystack,
+                "random alternation",
+            ));
+        }
+        for _ in 0..8 {
+            let mut haystack = String::new();
+            for _ in 0..rng.below(6) {
+                haystack.push_str(&".".repeat(rng.below(120)));
+                for _ in 0..=rng.below(4) {
+                    haystack.push_str(rng.pick(&pieces));
+                }
+            }
+            assert_every_candidate_matches(regex, haystack.as_bytes(), "random long alternation");
+            admitted += usize::from(assert_budgeted_path_matches(
+                regex,
+                haystack.as_bytes(),
+                "random long alternation",
             ));
         }
     }
