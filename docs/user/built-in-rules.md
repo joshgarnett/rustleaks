@@ -389,7 +389,10 @@ Rustleaks rule IDs do not contain `generic`, so a Rustleaks rule can replace a
 
 The second filter covers reviewed pairs of built-in rules. When both rules of
 a pair report the same secret at the same bytes of the same file and commit,
-only one finding is reported:
+only one finding is reported. In decoded text, where a finding has no byte
+range, the same holds when both findings have the same tags, start on the
+same line and have overlapping locations, as findings from the same encoded
+value have:
 
 | Reported | Not reported | Why |
 | --- | --- | --- |

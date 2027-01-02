@@ -648,11 +648,14 @@ impl ReplacedBy {
 
     /// For each finding whose rule lists the rule of another finding with
     /// the same file, commit, secret and exact secret range, returns the
-    /// lowest index of such a keeper finding. A finding without an exact
-    /// secret range is never replaced. Only findings of keeper rules are
-    /// indexed. Calls `cancelled` before each finding of a keeper rule is
-    /// indexed and before each finding is checked, and returns `None` as soon
-    /// as it reports cancellation.
+    /// lowest index of such a keeper finding. A finding in decoded text,
+    /// which has no exact secret range, is replaced by a keeper finding in
+    /// decoded text with the same file, commit, start line, secret and tags
+    /// whose location overlaps its own. Any other finding without an exact secret
+    /// range is never replaced. Only findings of keeper rules are indexed.
+    /// Calls `cancelled` before each finding of a keeper rule is indexed and
+    /// before each finding is checked, and returns `None` as soon as it
+    /// reports cancellation.
     fn replaced(
         &self,
         findings: &[Finding],
@@ -667,6 +670,7 @@ impl ReplacedBy {
             return Some(replaced);
         }
         let mut by_occurrence = BTreeMap::<_, Vec<usize>>::new();
+        let mut by_decoded = BTreeMap::<_, Vec<usize>>::new();
         for (index, finding) in findings.iter().enumerate() {
             if !self.kept.contains(finding.rule_id().as_bytes()) {
                 continue;
@@ -676,25 +680,36 @@ impl ReplacedBy {
             }
             if let Some(key) = occurrence(finding) {
                 by_occurrence.entry(key).or_default().push(index);
+            } else if let Some(key) = decoded_occurrence(finding) {
+                by_decoded.entry(key).or_default().push(index);
             }
         }
         for (index, finding) in findings.iter().enumerate() {
             if cancelled() {
                 return None;
             }
-            let (Some(keepers), Some(key)) = (
-                self.keepers(finding.rule_id().as_bytes()),
-                occurrence(finding),
-            ) else {
+            let Some(keepers) = self.keepers(finding.rule_id().as_bytes()) else {
                 continue;
             };
-            replaced[index] = by_occurrence.get(&key).and_then(|candidates| {
-                candidates.iter().copied().find(|&other| {
-                    keepers
-                        .iter()
-                        .any(|keeper| keeper.as_ref() == findings[other].rule_id().as_bytes())
+            let is_keeper = |other: usize| {
+                keepers
+                    .iter()
+                    .any(|keeper| keeper.as_ref() == findings[other].rule_id().as_bytes())
+            };
+            replaced[index] = if let Some(key) = occurrence(finding) {
+                by_occurrence.get(&key).and_then(|candidates| {
+                    candidates.iter().copied().find(|&other| is_keeper(other))
                 })
-            });
+            } else if let Some(key) = decoded_occurrence(finding) {
+                by_decoded.get(&key).and_then(|candidates| {
+                    candidates.iter().copied().find(|&other| {
+                        is_keeper(other)
+                            && locations_overlap(finding.location(), findings[other].location())
+                    })
+                })
+            } else {
+                None
+            };
         }
         Some(replaced)
     }
@@ -710,6 +725,23 @@ fn occurrence(finding: &Finding) -> Option<Occurrence<'_>> {
         range.end(),
         finding.secret().as_bytes(),
     ))
+}
+
+/// File, commit, start line, secret and tags of a finding in decoded text.
+type DecodedOccurrence<'a> = (&'a [u8], &'a [u8], usize, &'a [u8], &'a [ByteText]);
+
+/// The occurrence of a finding in decoded text, which has no exact secret
+/// range. Its location covers the encoded text that holds it.
+fn decoded_occurrence(finding: &Finding) -> Option<DecodedOccurrence<'_>> {
+    (!finding.secret_range().is_exact() && has_decoded_tag(finding.tags())).then(|| {
+        (
+            finding.file().as_bytes(),
+            finding.commit().as_bytes(),
+            finding.location().start_line(),
+            finding.secret().as_bytes(),
+            finding.tags(),
+        )
+    })
 }
 
 /// Where one rule's literal-anchored search takes its occurrences from.

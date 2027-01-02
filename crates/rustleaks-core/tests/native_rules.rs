@@ -380,16 +380,14 @@ fn curl_command_rule_reports_each_command_once() {
             (CURL_COMMAND.to_owned(), place(&word, &inner)),
         ]
     );
-    // In decoded text no finding has an exact range, so the overlap does not
-    // apply and both rules report the credential.
+    // In decoded text no finding has an exact range. Both findings hold the
+    // same credential at overlapping locations, so the overlap drops the
+    // command rule's finding there too.
     let encoded = base64::engine::general_purpose::STANDARD
         .encode(format!("curl -u {first} https://a.invalid"));
     assert_eq!(
         curl_findings(&encoded, 1),
-        [
-            (CURL_GITLEAKS.to_owned(), FindingRange::Unavailable),
-            (CURL_COMMAND.to_owned(), FindingRange::Unavailable),
-        ]
+        [(CURL_GITLEAKS.to_owned(), FindingRange::Unavailable)]
     );
     // Near miss: `-u` without a curl command.
     assert!(curl_findings(&format!("wget -u {first} https://a.invalid\n"), 0).is_empty());

@@ -79,6 +79,15 @@
 - Rules in the built-in rule files can use the `base64-go-regex-v1`
   predicate, which decodes a base64 secret and checks the decoded text. A
   configuration file cannot use it.
+- A reviewed `[[overlaps]]` pair of the built-in rule files now also
+  applies in decoded text. When both rules report the same secret there,
+  with the same tags, on the same start line and at overlapping locations,
+  only the finding of the rule that the pair keeps is reported. Before,
+  both were reported, because a finding in decoded text has no exact secret
+  range. This drops, for
+  example, the `rustleaks.curl-auth-user-command` finding next to a
+  `curl-auth-user` finding of the same credential in base64 text. No secret
+  is lost: the kept finding holds it.
 
 ### Library and bindings
 

@@ -133,6 +133,80 @@ fn an_overlap_keeps_one_finding_for_the_same_secret_at_the_same_place() {
     );
 }
 
+/// Rule ID, secret and start line and column of each finding in decoded
+/// text at decode depth 1, in report order.
+fn decoded_summary(engine: &Engine, input: &str) -> Vec<(String, String, usize, usize)> {
+    let outcome = engine.scan_fragment(
+        &Fragment::new(input.as_bytes()),
+        &ScanOptions::builder().decode_depth(1).build(),
+    );
+    assert!(outcome.is_complete());
+    outcome
+        .findings()
+        .iter()
+        .inspect(|finding| assert!(!finding.secret_range().is_exact()))
+        .map(|finding| {
+            (
+                String::from_utf8(finding.rule_id().as_bytes().to_vec()).unwrap(),
+                String::from_utf8(finding.secret().as_bytes().to_vec()).unwrap(),
+                finding.location().start_line(),
+                finding.location().start_column(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_overlap_applies_in_decoded_text_at_overlapping_locations() {
+    use base64::Engine as _;
+    let encode = |text: &str| base64::engine::general_purpose::STANDARD.encode(text);
+    let with = engine(&pack(OVERLAP));
+    let without = engine(&pack(""));
+    // Both rules report the token in one encoded value: the findings have
+    // no exact range, but the same secret, tags and location.
+    let one = encode("use=tok_AB12CD34 end");
+    assert_eq!(
+        decoded_summary(&without, &one),
+        [
+            (DROP.to_owned(), "tok_AB12CD34".to_owned(), 1, 1),
+            (KEEP.to_owned(), "tok_AB12CD34".to_owned(), 1, 1)
+        ]
+    );
+    assert_eq!(
+        decoded_summary(&with, &one),
+        [(KEEP.to_owned(), "tok_AB12CD34".to_owned(), 1, 1)]
+    );
+    // The same token in another encoded value on the line is another
+    // place, so its finding stays.
+    let other = encode("tok_AB12CD34 end");
+    let two = format!("{one} {other}");
+    assert_eq!(
+        decoded_summary(&with, &two),
+        [
+            (DROP.to_owned(), "tok_AB12CD34".to_owned(), 1, one.len() + 2),
+            (KEEP.to_owned(), "tok_AB12CD34".to_owned(), 1, 1)
+        ]
+    );
+    // A finding in decoded text does not drop one in the input as written,
+    // or the other way round.
+    let mixed = format!("tok_AB12CD34 {one}");
+    let findings = with.scan_fragment(
+        &Fragment::new(mixed.as_bytes()),
+        &ScanOptions::builder().decode_depth(1).build(),
+    );
+    let rules = findings
+        .findings()
+        .iter()
+        .map(|finding| {
+            (
+                String::from_utf8(finding.rule_id().as_bytes().to_vec()).unwrap(),
+                finding.secret_range().is_exact(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(rules, [(DROP.to_owned(), true), (KEEP.to_owned(), false)]);
+}
+
 #[test]
 fn an_overlap_never_hides_a_secret_that_the_kept_rule_does_not_report() {
     let engine = engine(&pack(OVERLAP));
@@ -700,6 +774,20 @@ fn the_gitleaks_curl_header_rule_keeps_the_same_basic_credentials() {
     // Outside curl only the Basic rule reports the value.
     let code = format!("req.Header.Set(\"Authorization\", \"Basic {encoded}\")\n");
     assert_alone(&code, &encoded, "rustleaks.basic-auth-credentials");
+    // In decoded text the curl header rule keeps the finding too.
+    let wrapped = base64::engine::general_purpose::STANDARD.encode(&header);
+    let outcome = builtin().scan_fragment(
+        &Fragment::new(wrapped.as_bytes()),
+        &ScanOptions::builder().decode_depth(1).build(),
+    );
+    assert!(outcome.is_complete());
+    let rules = outcome
+        .findings()
+        .iter()
+        .filter(|finding| finding.secret().as_bytes() == encoded.as_bytes())
+        .map(|finding| String::from_utf8(finding.rule_id().as_bytes().to_vec()).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(rules, ["curl-auth-header"]);
 }
 
 /// The sorted rule IDs that report `secret` at its first place in `input`,

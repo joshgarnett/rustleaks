@@ -255,8 +255,12 @@ drop = "stripe-access-token"
 When both rules report the same file, commit, secret and exact secret range,
 the `drop` finding is removed and the `keep` finding is reported. The filter
 runs on the findings of one scanned fragment, after allowlists and before
-redaction, with the generic filter. A finding without an exact secret range,
-such as one from decoded text, is never removed.
+redaction, with the generic filter. A finding in decoded text has no exact
+secret range. It is removed when a `keep` finding in decoded text has the
+same file, commit, start line, secret and tags and a location that
+overlaps its own; the location of such a finding covers the encoded text
+that holds it. Any
+other finding without an exact secret range is never removed.
 
 - `keep` and `drop` are rule IDs, and `description` is optional. Other fields
   are rejected. A rule with `generic` in its ID (ASCII case-insensitive)

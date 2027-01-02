@@ -128,8 +128,8 @@ curl notes:
   user and group of a `docker run` command after `&&`.
 - An `[[overlaps]]` entry drops this rule's finding when `curl-auth-user`
   reports the same credential at the same bytes, so a credential is
-  reported once. An overlap needs exact ranges: in decoded text both rules
-  can report the same credential.
+  reported once. In decoded text the overlap drops the finding when both
+  rules report the same credential at overlapping locations.
 - `curl` inside a longer word, such as `libcurl`, does not end a command.
 - The 6 placeholder exclusions are those of `curl-auth-user`. They read the
   whole credential with its quotes. Three of them hide a credential only
