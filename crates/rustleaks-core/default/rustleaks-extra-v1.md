@@ -16,9 +16,15 @@ filtering and decoding behavior.
 ## Loading the rule file
 
 - The rule file uses no native-only rule fields. Its one `[[overlaps]]`
-  entry works only in the built-in rules. The normal configuration loader
-  (`ConfigLoader`, `--config`, inline configuration or joined TOML files)
-  rejects the file, because `overlaps` is an unknown key there.
+  entry and its one `[[joins]]` entry work only in the built-in rules. The
+  normal configuration loader (`ConfigLoader`, `--config`, inline
+  configuration or joined TOML files) rejects the file, because `overlaps`
+  and `joins` are unknown keys there.
+- The `[[joins]]` entry applies `base64-jwt-lines-v1` to the Gitleaks-based
+  rule `jwt-base64`. Its regex stops at the first line break, and the join
+  extends the match and the secret over the later lines of a token that a
+  Base64 encoder wrapped at 60, 64 or 76 bytes. See [Matches over wrapped
+  lines](https://github.com/joshgarnett/rustleaks/blob/main/docs/dev/rule-authoring.md#matches-over-wrapped-lines).
 - `ConfigLoader::load_default` adds its rules after the rules of
   `gitleaks.toml`. Its text is `rustleaks_core::config::EXTRA_RULES_V1`.
 

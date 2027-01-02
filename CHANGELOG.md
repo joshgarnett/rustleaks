@@ -50,8 +50,16 @@
 ### Default rule changes
 
 - `jwt-base64`: the match ends at the first line break, as the secret does,
-  so a report that hides the secret shows no line of a wrapped token. The
-  later lines of a wrapped token are not part of the finding. (#260)
+  so a report that hides the secret shows no line of a wrapped token. A
+  token that a Base64 encoder wraps at 60, 64 or 76 bytes is one finding
+  again: its match and secret run to the last line of the token, so
+  redacting the secret or match range hides the whole token. The later
+  lines of a token wrapped at another width are not part of the finding. A
+  new `[[joins]]` entry in `rustleaks-extra-v1` declares this. A payload
+  line that was its own finding before is now part of the joined finding
+  that starts on the line above. An ignore-file or baseline entry for the
+  first line now also covers it, and an entry for the payload line no
+  longer matches. (#260)
 - `generic-api-key` and the 100 other keyword rules of `gitleaks.toml`,
   the rules that read a value after a keyword and an assignment operator,
   such as `fastly-api-token`, `discord-client-secret` and `heroku-api-key`:

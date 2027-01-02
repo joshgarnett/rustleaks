@@ -102,3 +102,11 @@ stopwords = ["example", "sample", "placeholder", "changeme", "change_me", "chang
 description = "The same credential; the Gitleaks-based rule keeps its ID"
 keep = "curl-auth-user"
 drop = "rustleaks.curl-auth-user-command"
+
+# A Base64 encoder wraps its output at 60, 64 or 76 bytes. The regex of
+# `jwt-base64` stops at the first line break, and this join extends its match
+# and secret over the later lines of the token; see rustleaks-extra-v1.md.
+[[joins]]
+description = "A Base64-encoded JWT that a Base64 encoder wrapped over lines"
+rule = "jwt-base64"
+algorithm = "base64-jwt-lines-v1"

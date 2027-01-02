@@ -98,4 +98,4 @@ pub const CONNECTION_RULES_V1: &str = include_str!("../../default/rustleaks-conn
 /// change in a new version. It does not change when only the engine
 /// changes; the changelog lists those changes.
 pub const BUILTIN_RULES_SHA256: &str =
-    "455af0ab4d4283e12804714f08480ffe1556d20ffd4201640aef30d33fae079e";
+    "1132c3fa42b7762a73716101facae7d51f4f82ec534d3aa665bff0c4d9aaa857";

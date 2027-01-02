@@ -305,3 +305,89 @@ fn ordinary_cli_config_rejects_native_tables_instead_of_discarding_them() {
     assert!(stderr.contains("decode error"));
     assert!(!stderr.contains("byte-shannon-f64-v1"));
 }
+
+/// `bytes` in standard Base64 with padding, or in URL-safe Base64 without.
+fn base64(bytes: &[u8], url_safe: bool) -> String {
+    let mut alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".to_vec();
+    if url_safe {
+        alphabet[62..].copy_from_slice(b"-_");
+    }
+    let mut encoded = String::new();
+    for chunk in bytes.chunks(3) {
+        let group = chunk
+            .iter()
+            .zip([16, 8, 0])
+            .fold(0_u32, |group, (byte, shift)| {
+                group | u32::from(*byte) << shift
+            });
+        for index in 0..=chunk.len() {
+            let sextet = usize::try_from((group >> (18 - 6 * index)) & 63).unwrap();
+            encoded.push(char::from(alphabet[sextet]));
+        }
+        if !url_safe {
+            encoded.extend(std::iter::repeat_n('=', 3 - chunk.len()));
+        }
+    }
+    encoded
+}
+
+#[test]
+fn redaction_hides_every_line_of_a_wrapped_base64_jwt() {
+    let subject = "q7m2z9v4l1c8".repeat(8);
+    let jwt = [
+        base64(br#"{"alg":"HS256","typ":"JWT"}"#, true),
+        base64(format!(r#"{{"sub":"{subject}"}}"#).as_bytes(), true),
+        base64(
+            &(0_u8..32).map(|byte| byte * 7 + 3).collect::<Vec<_>>(),
+            true,
+        ),
+    ]
+    .join(".");
+    let token = base64(jwt.as_bytes(), false);
+    assert!(token.ends_with('='));
+    let fixture = Fixture::new();
+    for width in [60, 64, 76] {
+        for newline in ["\n", "\r\n"] {
+            let lines = token
+                .as_bytes()
+                .chunks(width)
+                .map(|line| std::str::from_utf8(line).unwrap())
+                .collect::<Vec<_>>();
+            assert!(lines.iter().all(|line| line.len() >= 16));
+            let input = lines.join(newline) + newline;
+            let scan = |extra: &[&str]| {
+                let mut arguments = vec![
+                    "stdin",
+                    "--no-banner",
+                    "--report-path",
+                    "-",
+                    "--report-format",
+                    "json",
+                ];
+                arguments.extend_from_slice(extra);
+                output_with_stdin(command(&fixture.0).args(arguments), input.as_bytes())
+            };
+            // One finding: its secret is the token with the line breaks in
+            // it, from the first line to the last.
+            let found = scan(&[]);
+            assert_eq!(found.status.code(), Some(1), "{width} {newline:?}");
+            let report = rustleaks_core::session::Baseline::from_go_json(&found.stdout).unwrap();
+            let rows = report.entries();
+            assert_eq!(rows.len(), 1, "{width} {newline:?}");
+            assert_eq!(rows[0].rule_id().as_bytes(), b"jwt-base64");
+            assert_eq!(rows[0].secret().as_bytes(), lines.join(newline).as_bytes());
+            assert_eq!(
+                (rows[0].start_line(), rows[0].end_line()),
+                (1, i128::try_from(lines.len()).unwrap())
+            );
+            // A redacted report shows no line of the token.
+            let redacted = scan(&["--redact"]);
+            assert_eq!(redacted.status.code(), Some(1));
+            let shown = String::from_utf8_lossy(&redacted.stdout);
+            assert!(shown.contains("REDACTED"));
+            for line in &lines {
+                assert!(!shown.contains(line), "{width} {newline:?} {line}");
+            }
+        }
+    }
+}
