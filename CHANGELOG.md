@@ -86,6 +86,53 @@
   that starts on the line above. An ignore-file or baseline entry for the
   first line now also covers it, and an entry for the payload line no
   longer matches. (#260)
+- `generic-api-key` and the 100 other keyword rules of `gitleaks.toml`,
+  the rules that read a value after a keyword and an assignment operator,
+  such as `fastly-api-token`, `discord-client-secret` and `heroku-api-key`:
+  they no longer take the next line's assignment as the value. After an
+  operator at the end of a line, such as `TOKEN=`, `token:` or the `>` of
+  `<YOUR_TOKEN_HERE>`, they read the next line only as a value by itself.
+  The rules other than `generic-api-key` do the same after an empty quoted
+  value at the end of a line, such as `TOKEN=""`, so a UUID alone on the
+  line after `HEROKU_API_KEY=""` is still reported. `generic-api-key` still
+  does not read the next line after an empty quoted value, and reads no `=`
+  inside a value on the next line. The other rules whose value can hold `=`
+  read one there only on an indented line. So `token:` followed by
+  `APIKEY=false` gives no finding. `TOKEN=` or `TOKEN=""` followed by
+  `API_KEY=<value>` gives one finding on the second line with only
+  `<value>` as its secret. Before, the whole second line was the secret of
+  a finding that started on the first line. (#287, #288)
+- `generic-api-key` now also reads a value after a string type
+  annotation, such as `const API_KEY: &str = "<value>"`,
+  `const apiKey: string = "<value>"`, `val apiKey: String = "<value>"` and
+  `api_key: str = "<value>"`: the type `str`, `&str` or `string` in any
+  case, with at most one space or tab on each side. Longer annotations,
+  such as `&'static str`, `String?` or `Optional[str]`, are not read.
+  It also reads a value after a subscript whose key holds a keyword:
+  any value after a quoted key, as in `config["api_secret"] = <value>` or
+  `ENV['API_TOKEN'] ||= <value>`. After a bare or symbol key, the operator
+  must be `=`, `||=` or `??=` and a quote must follow it, as in
+  `config[:api_key] = "<value>"`, so `cache[cache_key] = value` is not
+  read. Expect new findings in Rust, TypeScript, Kotlin, Swift, Python,
+  PHP and Ruby code. The other 100 keyword rules do not read these forms,
+  so a provider value in them is reported by `generic-api-key` when its
+  name holds one of its keywords.
+- `generic-api-key` allowlists for hex digests under hash-like names, Git
+  object IDs under commit or revision names, and UUIDs under identifier
+  names: they also hide these values after a type annotation, a subscript
+  or `||=`, as in `const TOKEN_MD5: &str = "<digest>"`.
+- `sonar-api-token`: the keyword part no longer captures, and the rule has
+  no `secretGroup`; the secret is the first capture that takes part, as for
+  the other keyword rules. Its findings do not change.
+- New rules `rustleaks.generic-xml-element` and
+  `rustleaks.generic-xml-attribute` in `rustleaks-extra-v1`: they report a
+  generic secret in a one-line XML element, such as
+  `<apiKey><value></apiKey>` or `<string name="api_key"><value></string>`,
+  and in the `value` attribute after a `key` or `name` attribute, such as
+  `<add key="ApiKey" value="<value>" />` in .NET configuration files. The
+  name must hold a keyword of `generic-api-key`; values of only letters,
+  placeholders, the property list `<key>` element and names such as
+  `keyId`, `apiVersion` or `authenticity_token` are not reported. (#295)
 - New provider rules report credentials by their own form, without a name
   nearby. Where `generic-api-key` reported such a value under a name, the
   new rule's finding replaces it. The rules are:

@@ -1224,10 +1224,10 @@ fn default_config_is_exact_and_effective() {
     assert_eq!(default.keywords().len(), 249);
     assert_eq!(default.min_version(), "v8.25.0");
 
-    // The library default adds the 4 extra, 315 provider and 27 connection
+    // The library default adds the 6 extra, 315 provider and 27 connection
     // rules from the built-in rule files.
     let builtin = ConfigLoader::new().load_default().unwrap();
-    assert_eq!(builtin.rules().len(), 222 + 4 + 315 + 27);
+    assert_eq!(builtin.rules().len(), 222 + 6 + 315 + 27);
     assert_eq!(builtin.min_version(), "v8.25.0");
 }
 
