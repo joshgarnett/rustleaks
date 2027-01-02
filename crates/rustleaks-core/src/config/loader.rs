@@ -1440,7 +1440,7 @@ fn compile_joined_allowlist_patterns(
     if let Some(regex) = cache.joined.get(&joined) {
         return Ok(Some(regex.clone()));
     }
-    let regex = GoRegex::compile_checked(&joined, check)
+    let regex = GoRegex::compile_without_literals(&joined, check)
         .map_err(|error| invalid_pattern(scope, field, &joined, error))?;
     cache.joined.insert(joined, regex.clone());
     Ok(Some(regex))
@@ -1455,7 +1455,7 @@ fn nonempty_pattern(
     if pattern.is_empty() {
         return Ok((None, None));
     }
-    let compiled = GoRegex::compile_checked(&pattern, check)
+    let compiled = GoRegex::compile_without_literals(&pattern, check)
         .map_err(|error| invalid_pattern(scope, field, &pattern, error))?;
     Ok((Some(pattern), Some(compiled)))
 }

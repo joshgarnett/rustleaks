@@ -14,11 +14,10 @@ const TEMPLATE_PREFIX: &str = r"(?i)[\w.-]{0,50}?";
 const DOUBLE_PREFIX: &str = r"[\w.-]{0,50}?(?i:[\w.-]{0,50}?";
 /// Template-shaped default rules that must stay on the full search.
 ///
-/// `atlassian-api-token` has a top-level alternation. The literal
-/// `new-york-times,` of `nytimes-access-token` is not a keyword, and it is
-/// no required literal either: the case folds of `k` and `s` stop that
-/// analysis.
-const TEMPLATES_ON_THE_FULL_SEARCH: [&str; 2] = ["atlassian-api-token", "nytimes-access-token"];
+/// The literal `new-york-times,` of `nytimes-access-token` is not a keyword,
+/// and it is no required literal either: the case folds of `k` and `s` stop
+/// that analysis.
+const TEMPLATES_ON_THE_FULL_SEARCH: [&str; 1] = ["nytimes-access-token"];
 /// Template-shaped default rules whose regex literal is absent from the
 /// rule's keywords, for example `lob` against `test_`/`live_`. Each literal
 /// is a required literal of its rule, so the keyword automaton also finds it.
@@ -88,6 +87,55 @@ fn automaton_occurrences(engine: &Engine, indexes: &[usize], lowered: &[u8]) -> 
     starts
 }
 
+/// The occurrences of each branch's patterns, from the production keyword
+/// automaton without any limit.
+fn branch_occurrences(
+    engine: &Engine,
+    anchor: &RuleLiteralAnchor,
+    input: &[u8],
+) -> Vec<Vec<usize>> {
+    let lowered = input.to_ascii_lowercase();
+    anchor
+        .branches
+        .iter()
+        .map(|branch| automaton_occurrences(engine, &branch.pattern_indexes, &lowered))
+        .collect()
+}
+
+/// Pairs each branch's planned candidate with its occurrences.
+fn plans<'a>(anchor: &RuleLiteralAnchor, starts: &'a [Vec<usize>]) -> Vec<(usize, &'a [usize])> {
+    anchor
+        .branches
+        .iter()
+        .zip(starts)
+        .map(|(branch, starts)| (branch.candidate, starts.as_slice()))
+        .collect()
+}
+
+/// Runs the budgeted anchored search with the plan of `rule`.
+fn budgeted(engine: &Engine, rule: &AnchoredRule<'_>, input: &[u8]) -> Option<Vec<ByteSpan>> {
+    let starts = branch_occurrences(engine, rule.anchor, input);
+    rule.regex
+        .find_all_literal_anchored_counted(
+            &NormalizedHaystack::new(input),
+            &plans(rule.anchor, &starts),
+            None,
+        )
+        .0
+}
+
+/// Every pattern index that the plan of a rule reads.
+fn plan_patterns(anchor: &RuleLiteralAnchor) -> Vec<usize> {
+    let mut patterns = anchor
+        .branches
+        .iter()
+        .flat_map(|branch| branch.pattern_indexes.iter().copied())
+        .collect::<Vec<_>>();
+    patterns.sort_unstable();
+    patterns.dedup();
+    patterns
+}
+
 /// Compares both enumeration paths and returns the number of matches.
 fn assert_paths_agree(
     engine: &Engine,
@@ -100,14 +148,10 @@ fn assert_paths_agree(
     }
     let normalized = NormalizedHaystack::new(input);
     let expected = rule.regex.find_all_normalized(&normalized, None);
-    let starts = automaton_occurrences(
-        engine,
-        &rule.anchor.pattern_indexes,
-        &input.to_ascii_lowercase(),
-    );
+    let starts = branch_occurrences(engine, rule.anchor, input);
     assert_eq!(
         rule.regex
-            .find_all_literal_anchored_unbudgeted(&normalized, rule.anchor.candidate, &starts)
+            .find_all_literal_anchored_unbudgeted(&normalized, &plans(rule.anchor, &starts))
             .unwrap(),
         expected,
         "{label}: anchored enumeration differs for {} on {:?}",
@@ -115,10 +159,7 @@ fn assert_paths_agree(
         String::from_utf8_lossy(input)
     );
     // A budgeted run may decline, but must never disagree when it completes.
-    if let Some(budgeted) =
-        rule.regex
-            .find_all_literal_anchored(&normalized, rule.anchor.candidate, &starts)
-    {
+    if let Some(budgeted) = budgeted(engine, rule, input) {
         assert_eq!(budgeted, expected, "{label}: budgeted result");
     }
     assert_eq!(
@@ -151,7 +192,7 @@ fn default_config_eligibility_is_exactly_the_keyword_templates() {
     // Derived from the rule source text and the reviewed list below, not from
     // the analysis under test.
     assert_eq!(eligible, expected);
-    assert_eq!(eligible.len(), 99);
+    assert_eq!(eligible.len(), 100);
     for id in [
         "cisco-meraki-api-key",
         "cohere-api-token",
@@ -173,7 +214,7 @@ fn default_config_eligibility_is_exactly_the_keyword_templates() {
         // when the literal is not among them.
         let own = &engine.rule_keyword_indexes[ordinal];
         assert_eq!(
-            plan.pattern_indexes
+            plan_patterns(plan)
                 .iter()
                 .any(|pattern| !own.contains(pattern)),
             TEMPLATES_WITHOUT_KEYWORD_LITERALS.contains(&id.as_str()),
@@ -194,8 +235,13 @@ fn default_config_eligibility_is_exactly_the_keyword_templates() {
     // Every recorded pattern is consumed by a plan and no other is recorded.
     let mut consumed = vec![false; engine.prefilter_native.len()];
     for rule in &anchored {
-        assert!(!rule.anchor.pattern_indexes.is_empty());
-        for &pattern in &rule.anchor.pattern_indexes {
+        assert!(
+            rule.anchor
+                .branches
+                .iter()
+                .all(|branch| !branch.pattern_indexes.is_empty())
+        );
+        for pattern in plan_patterns(rule.anchor) {
             consumed[pattern] = true;
         }
     }
@@ -230,17 +276,14 @@ keywords = [{keywords}]
     let required = build("apple|pear", r#""apple""#);
     let plan = required.rule_literal_anchors[0].as_ref().unwrap();
     assert_eq!(required.keyword_count, 1);
-    assert_eq!(&*plan.pattern_indexes, &[0, 1]);
+    assert_eq!(plan_patterns(plan), [0, 1]);
     assert_eq!(required.recorded_patterns, [true, true]);
     // A keywordless rule reads its required literal in the same way.
     let keywordless = build("apple", "");
     assert_eq!(keywordless.keyword_count, 0);
     assert_eq!(
-        &*keywordless.rule_literal_anchors[0]
-            .as_ref()
-            .unwrap()
-            .pattern_indexes,
-        &[0]
+        plan_patterns(keywordless.rule_literal_anchors[0].as_ref().unwrap()),
+        [0]
     );
 }
 
@@ -569,46 +612,48 @@ fn every_eligible_default_rule_agrees_on_seeded_adversarial_inputs() {
     let mut matched = 0_usize;
     for rule in &rules {
         let shape = rule.regex.literal_anchor().unwrap();
-        let candidate = &shape.candidates()[rule.anchor.candidate];
-        let max_leading = shape.max_leading();
-        let filler = (b'a'..=b'z')
-            .find(|byte| shape.leading_contains(*byte))
-            .unwrap_or(b'-');
-        let stop = (0_u8..0x80)
-            .find(|byte| !shape.leading_contains(*byte) && *byte != b'\n')
-            .unwrap_or(b' ');
         let seeds = seeds_by_rule
             .get(rule.rule.id.as_str())
             .cloned()
             .unwrap_or_default();
         let mut inputs = Vec::new();
-        for literal in candidate.literals() {
-            inputs.extend(long_tail_variants(literal, filler));
-            let lowered = literal.to_ascii_lowercase();
-            for seed in &seeds {
-                let lowered_seed = seed.to_ascii_lowercase();
-                let literal_at = lowered_seed
-                    .windows(lowered.len())
-                    .position(|window| window == lowered)
-                    .unwrap_or(0);
-                let found_seed;
-                let (seed_bytes, literal_at) = if lowered_seed
-                    .windows(lowered.len())
-                    .any(|window| window == lowered)
-                {
-                    (seed.as_slice(), literal_at)
-                } else {
-                    found_seed = [lowered.as_slice(), b"=", seed.as_slice()].concat();
-                    (found_seed.as_slice(), 0)
-                };
-                inputs.extend(boundary_variants(
-                    seed_bytes,
-                    literal_at,
-                    &lowered,
-                    max_leading,
-                    filler,
-                    stop,
-                ));
+        for (branch, plan) in shape.branches().iter().zip(&rule.anchor.branches) {
+            let candidate = &branch.candidates()[plan.candidate];
+            let max_leading = branch.max_leading();
+            let filler = (b'a'..=b'z')
+                .find(|byte| branch.leading_contains(*byte))
+                .unwrap_or(b'-');
+            let stop = (0_u8..0x80)
+                .find(|byte| !branch.leading_contains(*byte) && *byte != b'\n')
+                .unwrap_or(b' ');
+            for literal in candidate.literals() {
+                inputs.extend(long_tail_variants(literal, filler));
+                let lowered = literal.to_ascii_lowercase();
+                for seed in &seeds {
+                    let lowered_seed = seed.to_ascii_lowercase();
+                    let literal_at = lowered_seed
+                        .windows(lowered.len())
+                        .position(|window| window == lowered)
+                        .unwrap_or(0);
+                    let found_seed;
+                    let (seed_bytes, literal_at) = if lowered_seed
+                        .windows(lowered.len())
+                        .any(|window| window == lowered)
+                    {
+                        (seed.as_slice(), literal_at)
+                    } else {
+                        found_seed = [lowered.as_slice(), b"=", seed.as_slice()].concat();
+                        (found_seed.as_slice(), 0)
+                    };
+                    inputs.extend(boundary_variants(
+                        seed_bytes,
+                        literal_at,
+                        &lowered,
+                        max_leading,
+                        filler,
+                        stop,
+                    ));
+                }
             }
         }
         let mutation_alphabet: &[u8] = b"keytoK=:\"' .-_\n\r\t;,`azAZ09+/";
@@ -964,17 +1009,7 @@ fn builtin_bounded_leading_rules_agree_with_the_full_search() {
     let mut completed = 0_usize;
     for rule in &rules {
         for input in &padded {
-            let normalized = NormalizedHaystack::new(input);
-            let starts = automaton_occurrences(
-                &engine,
-                &rule.anchor.pattern_indexes,
-                &input.to_ascii_lowercase(),
-            );
-            completed += usize::from(
-                rule.regex
-                    .find_all_literal_anchored(&normalized, rule.anchor.candidate, &starts)
-                    .is_some(),
-            );
+            completed += usize::from(budgeted(&engine, rule, input).is_some());
         }
     }
     assert!(
@@ -1139,7 +1174,7 @@ fn provider_lob_rules_agree_with_the_full_search() {
             .unwrap()
             .pattern()
             .as_usize();
-        assert_eq!(&*rule.anchor.pattern_indexes, &[lob]);
+        assert_eq!(plan_patterns(rule.anchor), [lob]);
         assert!(lob >= engine.keyword_count);
         for (index, input) in inputs.iter().enumerate() {
             matched += assert_paths_agree(&engine, rule, input, &format!("input {index}"));
@@ -1392,4 +1427,167 @@ fn literals_past_the_anchor_pattern_cap_leave_their_rule_on_the_full_search() {
         findings += left.findings().len();
     }
     assert_eq!(findings, 5);
+}
+
+/// The pattern index of the keyword automaton for exactly `literal`.
+fn pattern_index(engine: &Engine, literal: &[u8]) -> usize {
+    engine
+        .prefilter
+        .as_ref()
+        .unwrap()
+        .find_overlapping_iter(literal)
+        .find(|found| found.start() == 0 && found.end() == literal.len())
+        .unwrap()
+        .pattern()
+        .as_usize()
+}
+
+/// Inputs around both forms of `atlassian-api-token`. The token bodies are
+/// computed here, so the source holds no token.
+fn atlassian_inputs(rng: &mut Rng, count: usize) -> Vec<Vec<u8>> {
+    let mut draw = |alphabet: &[u8], length: usize| {
+        (0..length)
+            .map(|_| char::from(alphabet[rng.below(alphabet.len())]))
+            .collect::<String>()
+    };
+    let alnum = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let token = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-=";
+    let short = draw(alnum, 20) + &draw(b"0123456789abcdef", 4);
+    let long =
+        [draw(token, 186), draw(token, 186), draw(token, 186)].map(|body| format!("ATATT3{body}"));
+    let pieces = [
+        format!("jira_token = \"{short}\""),
+        format!("confluence:{short};"),
+        format!("CONFLUENCE_key => {short}\n"),
+        format!("Atlassian.{short}"),
+        long[0].clone(),
+        format!("{}\n", long[1]),
+        format!("x{}", long[2]),
+        format!("jira={}", long[0]),
+        format!("{} ", long[1].to_ascii_lowercase()),
+        format!("ATATT3{}", "atatt3".repeat(31)),
+        "jira ".to_owned(),
+        "atatt3".to_owned(),
+        "ATATT3".to_owned(),
+        "-".repeat(40),
+        " ".repeat(30),
+        "\n".to_owned(),
+        "\"".to_owned(),
+        "=".to_owned(),
+    ];
+    (0..count)
+        .map(|_| {
+            let mut input = String::new();
+            for _ in 0..=rng.below(6) {
+                input.push_str(&pieces[rng.below(pieces.len())]);
+            }
+            input.into_bytes()
+        })
+        .collect()
+}
+
+#[test]
+fn atlassian_api_token_anchors_both_of_its_branches() {
+    let engine = default_engine();
+    let (ordinal, rule) = engine.rule_by_id("atlassian-api-token").unwrap();
+    let plan = engine.rule_literal_anchors[ordinal].as_ref().unwrap();
+    // The keyword template searches from the keywords of its first branch.
+    // The token branch's literals run on past `atatt3` into the token, so
+    // the keyword `atatt3`, which starts each of them, finds them.
+    let mut template = ["atlassian", "confluence", "jira"]
+        .map(|keyword| pattern_index(&engine, keyword.as_bytes()));
+    template.sort_unstable();
+    let patterns = plan
+        .branches
+        .iter()
+        .map(|branch| branch.pattern_indexes.to_vec())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        patterns,
+        [template.to_vec(), vec![pattern_index(&engine, b"atatt3")]]
+    );
+    let anchored = AnchoredRule {
+        rule,
+        regex: rule.regex_matcher.as_ref().unwrap(),
+        anchor: plan,
+    };
+    let mut rng = Rng(0xa71a_5517_a0ce_7e57);
+    let inputs = atlassian_inputs(&mut rng, 3_000);
+    let padding = vec![b'.'; 800];
+    let mut matched = 0_usize;
+    let mut completed = 0_usize;
+    for (index, input) in inputs.iter().enumerate() {
+        matched += assert_paths_agree(&engine, &anchored, input, &format!("input {index}"));
+        let padded = [padding.as_slice(), input, padding.as_slice()].concat();
+        matched += assert_paths_agree(&engine, &anchored, &padded, &format!("padded {index}"));
+        completed += usize::from(budgeted(&engine, &anchored, &padded).is_some());
+    }
+    assert!(matched > 2_000, "only {matched} matches compared");
+    // Some inputs hold `atatt3` many times inside one token, which is too
+    // dense for the budget; those take the full search.
+    assert!(
+        completed > inputs.len() * 3 / 4,
+        "only {completed} budgeted runs completed"
+    );
+    // Whole scans report the same findings either way.
+    let disabled = without_anchors(&engine);
+    let options = ScanOptions::default();
+    let control = ScanControl::unlimited();
+    let mut findings = 0_usize;
+    for input in inputs.iter().step_by(5) {
+        let padded = [padding.as_slice(), input, padding.as_slice()].concat();
+        let fragment = Fragment::builder(ByteText::new(padded)).build();
+        let left = engine.scan_fragment_controlled(&fragment, &options, &control);
+        let right = disabled.scan_fragment_controlled(&fragment, &options, &control);
+        assert_eq!(left.findings(), right.findings());
+        findings += left
+            .findings()
+            .iter()
+            .filter(|finding| finding.rule_id().as_bytes() == b"atlassian-api-token")
+            .count();
+    }
+    assert!(
+        findings > 100,
+        "only {findings} atlassian findings compared"
+    );
+}
+
+#[test]
+fn an_alternation_that_cannot_be_planned_adds_no_anchor_literals() {
+    let build = |keywords: &str| {
+        let config = format!(
+            r#"
+[[rules]]
+id = "probe"
+regex = '''(?i)[a-z]{{0,5}}?kkk=(\d)|\b(zqs[a-d]{{2}})'''
+keywords = [{keywords}]
+"#
+        );
+        Engine::builder(ConfigLoader::new().load_toml(&config).unwrap())
+            .build()
+            .unwrap()
+    };
+    let finds_token_literal = |engine: &Engine| {
+        engine
+            .prefilter
+            .as_ref()
+            .unwrap()
+            .find_overlapping_iter(b"zqsab")
+            .next()
+            .is_some()
+    };
+    // `kkk` is no pattern of the automaton, so the template branch cannot be
+    // planned, and the 16 literals `zqsaa` to `zqsdd` of the other branch
+    // would serve no search.
+    let unplanned = build(r#""xyz""#);
+    assert!(unplanned.rule_literal_anchors[0].is_none());
+    assert!(!finds_token_literal(&unplanned));
+    assert!(unplanned.recorded_patterns.is_empty());
+    // With `kkk` as a keyword both branches are planned, and the automaton
+    // finds the token branch's literals.
+    let planned = build(r#""xyz", "kkk""#);
+    let plan = planned.rule_literal_anchors[0].as_ref().unwrap();
+    assert_eq!(plan.branches.len(), 2);
+    assert_eq!(plan.branches[1].pattern_indexes.len(), 16);
+    assert!(finds_token_literal(&planned));
 }
