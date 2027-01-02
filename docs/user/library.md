@@ -40,7 +40,7 @@ runtime. It can start and join a helper thread with a 32 MiB stack to compile a
 complex regular expression. Other patterns compile on the
 thread that loads the configuration or runs the first search, so do not
 scan on a thread with a very small stack. Only two helpers read files, and
-only when you call them: `Baseline::load_go_json` and `FileSystemResolver`.
+only when you call them: `Baseline::load` and `FileSystemResolver`.
 An `Engine` can be shared between threads (`Send + Sync`). Build it once and
 reuse it: construction prepares rule matchers and indexes, and some
 matchers finish compiling on their first search.
@@ -59,7 +59,7 @@ use rustleaks_core::{Engine, ScanBudget, ScanControl};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = ConfigLoader::new().load_default()?;
-    let engine = Engine::builder(config).build()?;
+    let engine = Engine::new(config)?;
     let input = b"string AWSToken = \"AKIALALEMEL33243OLIB\";"; // rustleaks:allow
     // Set this flag from another thread to stop the scan.
     let cancelled = AtomicBool::new(false);
@@ -82,8 +82,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Building an engine
 
-`ConfigLoader` turns TOML into a `CompiledConfig`. `Engine::builder(config)`
-then builds the engine.
+`ConfigLoader` turns TOML into a `CompiledConfig`. `Engine::new(config)`
+then builds the engine. It fails with `EngineError` only when the keyword
+prefilter cannot be built.
 
 | Call | Result |
 | --- | --- |
@@ -103,7 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let loader = ConfigLoader::new()
         .with_resolver(FileSystemResolver::with_base_directory("config"));
     let config = loader.load_toml("[extend]\npath = \"base.toml\"\n")?;
-    let engine = rustleaks_core::Engine::builder(config).build()?;
+    let engine = rustleaks_core::Engine::new(config)?;
     Ok(())
 }
 ```
@@ -165,7 +166,7 @@ fn main() {
     let fragment = Fragment::builder(b"token = \"value\"\n")
         .file_path("config/app.env")
         .build();
-    let options = ScanOptions::builder().max_decode_depth(5).build();
+    let options = ScanOptions::builder().decode_depth(5).build();
     let _ = (fragment, options);
 }
 ```
@@ -182,14 +183,14 @@ fn main() {
 
 | Option | Default in the library | Default in the CLI |
 | --- | --- | --- |
-| `max_decode_depth` | 0, no decoding | 5 |
+| `decode_depth` | 0, no decoding | 5 |
 | `base64_mode` | `Base64Mode::Compatible` | `compatible` |
 | `max_target_bytes` | `None`, no limit | No limit |
 | `redaction_percent` | 0 | 0, 100 with `--redact`, or N with `--redact=N` |
-| `honor_allow_markers` | `true` | `true` |
+| `allow_comments` | `true` | `true` |
 | `keep_lines` | `true` | `true` only for a `template` report |
 
-Set `max_decode_depth(5)` to decode encoded text the way the CLI does.
+Set `decode_depth(5)` to decode encoded text the way the CLI does.
 `max_target_bytes` skips content-rule matching for a fragment larger than
 the limit; path-only rules remain eligible.
 It is not a budget, and the outcome is still reported as complete.
@@ -226,7 +227,7 @@ use rustleaks_core::model::{Fragment, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl, ScanTermination};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let engine = Engine::builder(ConfigLoader::new().load_default()?).build()?;
+    let engine = Engine::new(ConfigLoader::new().load_default()?)?;
     let control = ScanControl::unlimited()
         .with_budget(ScanBudget::unlimited().max_work_units(0));
     let outcome = engine.scan_fragment_controlled(
@@ -282,7 +283,7 @@ use rustleaks_core::model::{Fragment, ScanOptions};
 use rustleaks_core::{Engine, ScanControl, ScanScratch};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let engine = Engine::builder(ConfigLoader::new().load_default()?).build()?;
+    let engine = Engine::new(ConfigLoader::new().load_default()?)?;
     let inputs: [&[u8]; 4] = [b"first", b"second", b"third", b"fourth"];
     std::thread::scope(|scope| {
         for pair in inputs.chunks(2) {
@@ -339,11 +340,10 @@ scanned bytes. Do not guess a range that is `Unavailable`.
 If your program removes secrets from text before it stores or sends the text,
 check these points:
 
-- Allow comments are honored by default (`honor_allow_markers` is `true`). A
+- Allow comments are honored by default (`allow_comments` is `true`). A
   line with `rustleaks:allow` or `gitleaks:allow` gives no finding, so text
   that you did not write can hide its own secrets. Build the options with
-  `ScanOptions::builder().honor_allow_markers(false)` to ignore the
-  comments.
+  `ScanOptions::builder().allow_comments(false)` to ignore the comments.
 - Some built-in rules need a file path as well as a match, such as
   `kubernetes-secret-yaml` (`.yaml` and `.yml` files) and
   `hashicorp-tf-password` (`.tf` and `.hcl` files). They find nothing in a
@@ -366,7 +366,7 @@ check these points:
   secret, runs on over the next lines, tokens included. Redact the match
   range of any rule whose match can hold more of the credential than its
   secret.
-- A finding in decoded text, with `max_decode_depth` above 0, has no exact
+- A finding in decoded text, with `decode_depth` above 0, has no exact
   range: its `secret_range()` is `FindingRange::Unavailable`, because the
   secret is not in the input as written. Its `location()` gives the line and
   columns of the encoded text. A rule that matches only a path has no range
@@ -448,8 +448,8 @@ use rustleaks_core::session::{IgnoreSet, ScanSession, SessionPolicy};
 use rustleaks_core::Engine;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let engine = Engine::builder(ConfigLoader::new().load_default()?).build()?;
-    let parsed = IgnoreSet::parse_go_compatible(b"config/old.env:aws-access-token:1\n");
+    let engine = Engine::new(ConfigLoader::new().load_default()?)?;
+    let parsed = IgnoreSet::parse(b"config/old.env:aws-access-token:1\n");
     assert!(parsed.issues.is_empty());
     let policy = SessionPolicy::builder().ignores(parsed.ignores).build();
     let mut session = ScanSession::new(policy);
@@ -472,12 +472,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-- `IgnoreSet::parse_go_compatible` reads `.rustleaksignore` and
-  `.gitleaksignore` content, in the Gitleaks ignore file format.
-  `IgnoreSet::extend_go_compatible` adds more files to the same set. See
-  [Ignore files](configuration.md#ignore-files) for the format.
-- `Baseline::load_go_json(path)` or `Baseline::from_go_json(bytes)` reads a
-  JSON report. Add it with `SessionPolicyBuilder::baseline`.
+- `IgnoreSet::parse` reads `.rustleaksignore` and `.gitleaksignore`
+  content, in the Gitleaks ignore file format. `IgnoreSet::extend` adds
+  more files to the same set. See [Ignore files](configuration.md#ignore-files)
+  for the format.
+- `Baseline::load(path)` or `Baseline::from_json(bytes)` reads a JSON
+  report. Add it with `SessionPolicyBuilder::baseline`. A report that does
+  not parse gives `BaselineParseError::Json`, which holds a
+  `BaselineJsonError` with the `line()` and `column()` of the error. Its
+  `Display` text can quote a value of the report. The line and column
+  numbers of each entry are `i64`, as in the report.
 - If you scan with redaction, also call
   `SessionPolicyBuilder::redaction_percent` with the same value. Baselines then
   skip the match and secret when they compare findings.
@@ -500,7 +504,7 @@ Reuse the loader or the `CompiledConfig` instead of creating a new loader for
 each scan.
 
 To use only the [Gitleaks-based rules](built-in-rules.md#gitleaks-based-rules)
-in `gitleaks.toml`, pass `config::DEFAULT_CONFIG` to `with_default_config`.
+in `gitleaks.toml`, pass `config::GITLEAKS_RULES` to `with_default_config`.
 Any text passed to `with_default_config` replaces all built-in rules, so the
 Rustleaks rules are not added:
 
@@ -512,7 +516,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(all.rule("rustleaks.groq-api-key").is_some());
 
     let gitleaks_based = ConfigLoader::new()
-        .with_default_config(config::DEFAULT_CONFIG)
+        .with_default_config(config::GITLEAKS_RULES)
         .load_default()?;
     assert!(gitleaks_based.rule("aws-access-token").is_some());
     assert!(gitleaks_based.rule("rustleaks.groq-api-key").is_none());
@@ -531,14 +535,12 @@ Most programs do not need this section. `load_default` already gives every
 built-in rule.
 
 The built-in rules are kept in four files: `gitleaks.toml`
-(`config::DEFAULT_CONFIG`) and three Rustleaks rule files
-(`config::EXTRA_RULES_V1`, `config::PROVIDER_RULES_V1` and
-`config::CONNECTION_RULES_V1`). The three Rustleaks rule files use fields
-that only built-in rule files can use, such as `[[overlaps]]`, so
-`ConfigLoader` rejects their text (for `EXTRA_RULES_V1`, as an unknown key
-`overlaps`), and a configuration of your own cannot use those fields. To scan
-with some of the built-in rules, load the default and keep the rules you want
-with `select_rules`:
+(`config::GITLEAKS_RULES`) and three Rustleaks rule files. The Rustleaks
+rule files use fields that only built-in rule files can use, such as
+`[[overlaps]]`, so `ConfigLoader` rejects their text, and a configuration
+of your own cannot use those fields. The library does not export their
+text. To scan with some of the built-in rules, load the default and keep
+the rules you want with `select_rules`:
 
 ```rust
 use rustleaks_core::Engine;
@@ -548,7 +550,7 @@ use rustleaks_core::model::{Fragment, ScanOptions};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let all = ConfigLoader::new().load_default()?;
     let selected = all.select_rules(["aws-access-token", "rustleaks.groq-api-key"])?;
-    let engine = Engine::builder(selected).build()?;
+    let engine = Engine::new(selected)?;
     let result = engine.scan_fragment(&Fragment::new(b"no secrets here"), &ScanOptions::default());
     assert!(result.is_complete());
     assert_eq!(engine.config().rules().len(), 2);

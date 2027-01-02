@@ -1056,7 +1056,7 @@ struct NativeInput<'a> {
 /// use rustleaks_core::{Engine, ScanControl, ScanScratch};
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let engine = Engine::builder(ConfigLoader::new().load_default()?).build()?;
+/// let engine = Engine::new(ConfigLoader::new().load_default()?)?;
 /// let mut scratch = ScanScratch::new();
 /// for input in [&b"first"[..], &b"second"[..]] {
 ///     let outcome = engine.scan_fragment_with_scratch(
@@ -1681,6 +1681,8 @@ const RESTART_WINDOW: usize = 4096;
 
 impl Engine {
     /// Starts an engine builder from a validated configuration.
+    #[deprecated(since = "0.5.0", note = "use `Engine::new`")]
+    #[expect(deprecated, reason = "the deprecated builder names its type")]
     #[must_use]
     pub fn builder(config: CompiledConfig) -> EngineBuilder {
         EngineBuilder { config }
@@ -1990,7 +1992,7 @@ impl Engine {
                 }
             } // Drop the normalized pass before replacing decoded content.
             decode_depth += 1;
-            if decode_depth > options.max_decode_depth() {
+            if decode_depth > options.decode_depth() {
                 break;
             }
             context.work()?;
@@ -2896,7 +2898,7 @@ impl Engine {
             &pass.original.tail,
         );
         let mut line = candidate!(original_raw.get(source.start_line_index..source.end_line_index));
-        if options.honor_allow_markers()
+        if options.allow_comments()
             && pass
                 .original
                 .has_allow_marker(line, source.start_line_index, source.end_line_index)
@@ -2970,7 +2972,7 @@ impl Engine {
             );
             if let Some(joined_line) =
                 original_raw.get(joined_source.start_line_index..joined_source.end_line_index)
-                && !(options.honor_allow_markers()
+                && !(options.allow_comments()
                     && pass.original.has_allow_marker(
                         joined_line,
                         joined_source.start_line_index,
@@ -3951,21 +3953,17 @@ fn filter_findings(replaced_by: &ReplacedBy, findings: Vec<Finding>) -> Vec<Find
     apply_finding_filter(findings, include)
 }
 
-/// Builder for [`Engine`].
-#[derive(Clone, Debug)]
-pub struct EngineBuilder {
-    config: CompiledConfig,
-}
-
-impl EngineBuilder {
-    /// Compiles the global keyword prefilter.
+impl Engine {
+    /// Builds an engine from a validated configuration.
+    ///
+    /// Construction prepares the keyword prefilter, the rule matchers and
+    /// their indexes. Build an engine once and reuse it.
     ///
     /// # Errors
     ///
-    /// Returns [`ScanError`] when the keyword automaton cannot be built.
-    pub fn build(self) -> Result<Engine, ScanError> {
-        let keywords = self
-            .config
+    /// Returns [`EngineError`] when the keyword automaton cannot be built.
+    pub fn new(config: CompiledConfig) -> Result<Self, EngineError> {
+        let keywords = config
             .keywords
             .iter()
             .filter(|keyword| !keyword.is_empty())
@@ -3977,8 +3975,7 @@ impl EngineBuilder {
             .map(|(index, keyword)| (keyword.as_str(), index))
             .collect::<BTreeMap<_, _>>();
         let keyword_count = keyword_ids.len();
-        let rule_keyword_indexes = self
-            .config
+        let rule_keyword_indexes = config
             .rules
             .values()
             .map(|rule| {
@@ -3993,12 +3990,12 @@ impl EngineBuilder {
             patterns: native_patterns,
             keywords: native_keyword_patterns,
             required: native_required_patterns,
-        } = build_native_keyword_matcher(&self.config)?;
+        } = build_native_keyword_matcher(&config)?;
         let native_pattern_count = native_patterns.len();
         let native_from_prefilter = native_keyword_matcher.is_some()
             && native_patterns.iter().all(|pattern| pattern.is_ascii());
         let anchor_patterns = bounded_anchor_patterns(
-            &self.config,
+            &config,
             &keywords,
             native_from_prefilter.then_some(native_patterns.as_slice()),
         );
@@ -4008,8 +4005,7 @@ impl EngineBuilder {
             native_from_prefilter.then_some(native_patterns),
             anchor_patterns,
         )?;
-        let rule_literal_anchors = self
-            .config
+        let rule_literal_anchors = config
             .rules
             .values()
             .map(|rule| plan_literal_anchor(rule, &pattern_ids))
@@ -4025,23 +4021,18 @@ impl EngineBuilder {
                 recorded_patterns[*pattern] = true;
             }
         }
-        let native_fast_gates = native_fast_gates(&self.config, &native_keyword_patterns);
+        let native_fast_gates = native_fast_gates(&config, &native_keyword_patterns);
         let rule_index = RuleIndex::new(
-            &self.config,
+            &config,
             &rule_keyword_indexes,
             keyword_count,
             &native_fast_gates,
             native_pattern_count,
         );
-        let rule_ids = self
-            .config
-            .rules
-            .keys()
-            .map(|id| id.as_str().into())
-            .collect();
-        let replaced_by = ReplacedBy::new(&self.config);
+        let rule_ids = config.rules.keys().map(|id| id.as_str().into()).collect();
+        let replaced_by = ReplacedBy::new(&config);
         Ok(Engine {
-            config: self.config,
+            config,
             prefilter,
             keyword_count,
             prefilter_native: prefilter_native.into_boxed_slice(),
@@ -4057,6 +4048,26 @@ impl EngineBuilder {
             rule_ids,
             replaced_by,
         })
+    }
+}
+
+/// Builder for [`Engine`]. It has no settings.
+#[deprecated(since = "0.5.0", note = "use `Engine::new`")]
+#[derive(Clone, Debug)]
+pub struct EngineBuilder {
+    config: CompiledConfig,
+}
+
+#[expect(deprecated, reason = "the deprecated builder calls `Engine::new`")]
+impl EngineBuilder {
+    /// Builds the engine, as [`Engine::new`] does.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError`] when the keyword automaton cannot be built.
+    #[deprecated(since = "0.5.0", note = "use `Engine::new`")]
+    pub fn build(self) -> Result<Engine, EngineError> {
+        Engine::new(self.config)
     }
 }
 
@@ -4132,7 +4143,7 @@ fn build_prefilter(
     keyword_ids: &BTreeMap<&str, usize>,
     native_patterns: Option<Vec<Vec<u8>>>,
     anchor_patterns: Vec<Vec<u8>>,
-) -> Result<PrefilterParts, ScanError> {
+) -> Result<PrefilterParts, EngineError> {
     let mut prefilter_patterns = keywords
         .iter()
         .map(|keyword| keyword.as_bytes().to_vec())
@@ -4169,7 +4180,7 @@ fn build_prefilter(
     }
     let prefilter = builder
         .build(&prefilter_patterns)
-        .map_err(|error| ScanError::Prefilter {
+        .map_err(|error| EngineError::Prefilter {
             message: error.to_string(),
         })?;
     Ok((Some(prefilter), prefilter_native, pattern_ids))
@@ -4232,14 +4243,16 @@ struct NativeKeywordIndex {
 /// replaces; other bytes compare exactly. Each rule also adds the literals
 /// of which every match of its expression contains one, so a buffer without
 /// any of them can skip that expression after its keyword gate passes.
-fn build_native_keyword_matcher(config: &CompiledConfig) -> Result<NativeKeywordIndex, ScanError> {
+fn build_native_keyword_matcher(
+    config: &CompiledConfig,
+) -> Result<NativeKeywordIndex, EngineError> {
     let mut patterns: Vec<Vec<u8>> = Vec::new();
     let mut ids: BTreeMap<Vec<u8>, u32> = BTreeMap::new();
-    let mut intern = |folded: Vec<u8>| -> Result<u32, ScanError> {
+    let mut intern = |folded: Vec<u8>| -> Result<u32, EngineError> {
         if let Some(id) = ids.get(&folded) {
             return Ok(*id);
         }
-        let id = u32::try_from(patterns.len()).map_err(|_| ScanError::Prefilter {
+        let id = u32::try_from(patterns.len()).map_err(|_| EngineError::Prefilter {
             message: "too many native keywords".to_owned(),
         })?;
         ids.insert(folded.clone(), id);
@@ -4289,7 +4302,7 @@ fn build_native_keyword_matcher(config: &CompiledConfig) -> Result<NativeKeyword
         .ascii_case_insensitive(true)
         .match_kind(MatchKind::Standard);
     if patterns.iter().all(|pattern| pattern.is_ascii()) {
-        // The prefilter then answers whole passes (see `EngineBuilder::build`),
+        // The prefilter then answers whole passes (see `Engine::new`),
         // so this automaton searches only decoded segments and the rare pass
         // where a non-ASCII rune lowercases to ASCII. A contiguous NFA is
         // several times smaller than a DFA and reports the same hits.
@@ -4299,7 +4312,7 @@ fn build_native_keyword_matcher(config: &CompiledConfig) -> Result<NativeKeyword
     }
     let matcher = builder
         .build(&patterns)
-        .map_err(|error| ScanError::Prefilter {
+        .map_err(|error| EngineError::Prefilter {
             message: error.to_string(),
         })?;
     Ok(NativeKeywordIndex {
@@ -4469,10 +4482,10 @@ impl ScanOutcome {
     }
 }
 
-/// Error while constructing or running detector state.
+/// Error while building an [`Engine`].
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 #[non_exhaustive]
-pub enum ScanError {
+pub enum EngineError {
     /// The global keyword prefilter could not be constructed.
     #[error("keyword prefilter error: {message}")]
     Prefilter {
@@ -4480,6 +4493,10 @@ pub enum ScanError {
         message: String,
     },
 }
+
+/// The old name of [`EngineError`].
+#[deprecated(since = "0.5.0", note = "use `EngineError`")]
+pub type ScanError = EngineError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct SourceLocation {

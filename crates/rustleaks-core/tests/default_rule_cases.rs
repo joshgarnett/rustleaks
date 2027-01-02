@@ -25,15 +25,13 @@ fn default_config() -> &'static CompiledConfig {
 }
 
 fn single_rule(rule: &str) -> Engine {
-    Engine::builder(default_config().select_rules([rule]).unwrap())
-        .build()
-        .unwrap()
+    Engine::new(default_config().select_rules([rule]).unwrap()).unwrap()
 }
 
 fn scan(engine: &Engine, input: &[u8], depth: usize) -> Vec<Finding> {
     let outcome = engine.scan_fragment(
         &Fragment::builder(input).start_line(0).build(),
-        &ScanOptions::builder().max_decode_depth(depth).build(),
+        &ScanOptions::builder().decode_depth(depth).build(),
     );
     assert!(outcome.is_complete());
     outcome.findings().to_vec()
@@ -772,9 +770,7 @@ fn jwt_base64_does_not_read_the_lines_after_the_token() {
              [[rules.allowlists]]\nstopwords = ['test']\n",
         )
         .unwrap();
-    let extended = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
-        .build()
-        .unwrap();
+    let extended = Engine::new(config.select_rules(["jwt-base64"]).unwrap()).unwrap();
     let flag = format!("SESSION={token}\nTEST_MODE=false\n");
     let found = scan(&extended, flag.as_bytes(), 0);
     assert_eq!(found.len(), 1);
@@ -1058,9 +1054,7 @@ fn jwt_base64_join_never_changes_whether_a_token_is_reported() {
                  [[rules.allowlists]]\n{allowlist}\n"
             ))
             .unwrap();
-        let engine = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
-            .build()
-            .unwrap();
+        let engine = Engine::new(config.select_rules(["jwt-base64"]).unwrap()).unwrap();
         scan(&engine, input.as_bytes(), 0)
             .iter()
             .map(Finding::secret_range)
@@ -1119,9 +1113,7 @@ fn jwt_base64_join_that_is_not_reported_hides_no_later_match() {
              [[rules.allowlists]]\nregexTarget = 'line'\nregexes = ['{third}']\n"
         ))
         .unwrap();
-    let engine = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(config.select_rules(["jwt-base64"]).unwrap()).unwrap();
     let ranges = scan(&engine, wrapped.as_bytes(), 0)
         .iter()
         .map(Finding::secret_range)
@@ -1198,9 +1190,7 @@ fn jwt_base64_join_is_dropped_when_a_configuration_replaces_the_regex() {
                 "[extend]\nuseDefault = true\n[[rules]]\nid = 'jwt-base64'\n{rule}\n"
             ))
             .unwrap();
-        let engine = Engine::builder(config.select_rules(["jwt-base64"]).unwrap())
-            .build()
-            .unwrap();
+        let engine = Engine::new(config.select_rules(["jwt-base64"]).unwrap()).unwrap();
         scan(&engine, input.as_bytes(), 0)
             .iter()
             .map(Finding::secret_range)

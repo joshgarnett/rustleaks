@@ -23,7 +23,7 @@ use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use rustleaks_core::config::{
-    CompiledConfig, ConfigLoader, DEFAULT_CONFIG, EXTRA_RULES_V1, RawConfig,
+    CompiledConfig, ConfigLoader, EXTRA_RULES_V1, GITLEAKS_RULES, RawConfig,
 };
 use rustleaks_core::model::{ByteRange, FindingRange, Fragment, Location, ScanOptions};
 use rustleaks_core::{Engine, ScanControl};
@@ -69,7 +69,7 @@ impl Values {
 }
 
 fn engine(config: CompiledConfig) -> Engine {
-    Engine::builder(config).build().unwrap()
+    Engine::new(config).unwrap()
 }
 
 /// Descriptions of the allowlists that Rustleaks adds to `generic-api-key`.
@@ -103,7 +103,7 @@ const EXAMPLE_RULES: [&str; 7] = [
 /// The default rules as written, parsed.
 fn shipped() -> RawConfig {
     ConfigLoader::new()
-        .parse_toml(DEFAULT_CONFIG, None)
+        .parse_toml(GITLEAKS_RULES, None)
         .unwrap()
 }
 
@@ -189,7 +189,7 @@ fn default_rules() -> &'static Engine {
     ENGINE.get_or_init(|| {
         engine(
             ConfigLoader::new()
-                .with_default_config(DEFAULT_CONFIG)
+                .with_default_config(GITLEAKS_RULES)
                 .load_default()
                 .unwrap(),
         )
@@ -197,7 +197,7 @@ fn default_rules() -> &'static Engine {
 }
 
 fn options() -> ScanOptions {
-    ScanOptions::builder().max_decode_depth(5).build()
+    ScanOptions::builder().decode_depth(5).build()
 }
 
 fn findings(engine: &Engine, line: &str) -> BTreeSet<(String, String)> {
@@ -1391,7 +1391,7 @@ fn rule_files_on_the_default_use_the_allowlists() {
     // The default rules and the rules of the extra rule file, as the
     // built-in rules compose them.
     let default = ConfigLoader::new()
-        .with_default_config(DEFAULT_CONFIG)
+        .with_default_config(GITLEAKS_RULES)
         .load_default()
         .unwrap();
     let extra: toml::Value = toml::from_str(EXTRA_RULES_V1).unwrap();

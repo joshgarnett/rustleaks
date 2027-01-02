@@ -66,10 +66,10 @@ fn fragments(source: &mut dyn Source) -> Result<Vec<Fragment>, SourceError> {
     Ok(fragments)
 }
 
+/// An engine with the rules of `config`.
 fn detector(config: &str) -> Engine {
-    Engine::builder(ConfigLoader::new().load_toml(config).unwrap())
-        .build()
-        .unwrap()
+    let config = ConfigLoader::new().load_toml(config).unwrap();
+    Engine::new(config).unwrap()
 }
 
 fn token_detector() -> Engine {
@@ -276,7 +276,7 @@ fn plain_and_padded_base64_tokens_survive_normal_cut_positions() {
         let outcome = run(
             &mut source,
             &engine,
-            ScanOptions::builder().max_decode_depth(1).build(),
+            ScanOptions::builder().decode_depth(1).build(),
         );
         assert_eq!(outcome.termination(), &SourceTermination::Completed);
         assert_eq!(outcome.findings().len(), 1, "encoded cut {index}");
@@ -419,7 +419,7 @@ fn check_reader_schedule_case(
     };
     let mut source = FileSource::with_options(reader, id, FileOptions::complete(cap).unwrap());
     let options = ScanOptions::builder()
-        .max_decode_depth(usize::from(encoded))
+        .decode_depth(usize::from(encoded))
         .build();
     let outcome = run(&mut source, engine, options);
     assert_eq!(*reads.lock().unwrap(), expected_reads, "{id}");
@@ -1124,9 +1124,7 @@ mod zip_prefix_targets {
             true,
             false,
         );
-        let engine = Engine::builder(ConfigLoader::new().load_default().unwrap())
-            .build()
-            .unwrap();
+        let engine = Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap();
         for (bytes, name, prefix_path, member_path) in [
             (
                 zip.clone(),
@@ -1349,9 +1347,7 @@ mod zip_prefix_targets {
         assert!(!zip[prefix.len()..member_start].contains(&b'\n'));
         let secret_start = member_start + b"member\n".len();
         let outer = archive_seeds::stored_zip(&[(b"prefixed.zip", &zip, false)]);
-        let engine = Engine::builder(ConfigLoader::new().load_default().unwrap())
-            .build()
-            .unwrap();
+        let engine = Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap();
         let options = |file_options, excluded: &[&str]| {
             ArchiveSource::with_options(
                 Cursor::new(outer.clone()),

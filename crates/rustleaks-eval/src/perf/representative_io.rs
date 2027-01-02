@@ -222,7 +222,7 @@ fn expected_findings(fragments: &[Fragment]) -> Result<Vec<Finding>> {
 }
 
 fn engine() -> Result<Engine> {
-    let engine = Engine::builder(ConfigLoader::new().load_toml(CONFIG)?).build()?;
+    let engine = Engine::new(ConfigLoader::new().load_toml(CONFIG)?)?;
     let first = engine.scan_fragment(
         &Fragment::builder(b"warm initialization")
             .start_line(0)

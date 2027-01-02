@@ -81,6 +81,29 @@
   the whole scanned text, while the Go and Node.js JSON forms leave them
   out. To write findings as JSON, copy the fields you need into your own
   type.
+- Breaking: `rustleaks-core` names now match the Go, Python and Node.js
+  packages and say what they do. The old names still work in 0.5.0 and
+  are deprecated:
+  - `Engine::new(config)` replaces `Engine::builder(config).build()`, and
+    `EngineError` replaces `ScanError`. The builder had no settings, and
+    the error comes only from building an engine.
+  - `ScanOptionsBuilder::decode_depth` and `allow_comments`, and the
+    `ScanOptions` methods of the same names, replace `max_decode_depth` and
+    `honor_allow_markers`.
+  - `Baseline::from_json` and `Baseline::load` replace `from_go_json` and
+    `load_go_json`, and `IgnoreSet::parse` and `IgnoreSet::extend` replace
+    `parse_go_compatible` and `extend_go_compatible`.
+  - `config::GITLEAKS_RULES` replaces `config::DEFAULT_CONFIG`.
+- Breaking: `config::DEFAULT_CONFIG_BYTES` and
+  `config::DEFAULT_CONFIG_SHA256` are removed; use
+  `GITLEAKS_RULES.as_bytes()`, or `BUILTIN_RULES_SHA256` to notice changed
+  rules. `EXTRA_RULES_V1`, `PROVIDER_RULES_V1` and `CONNECTION_RULES_V1`
+  are no longer part of the documented API, since `ConfigLoader` rejects
+  their text.
+- Breaking: `BaselineParseError::Json` holds a `BaselineJsonError`, with
+  `line()` and `column()`, instead of a `serde_json::Error`, so the
+  `serde_json` version is not part of the API. The line and column methods
+  of `BaselineFinding` return `i64` instead of `i128`.
 
 ### Default rule changes
 

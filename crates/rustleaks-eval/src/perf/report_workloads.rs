@@ -170,7 +170,7 @@ fn session_fixture(count: usize) -> Result<SessionFixture, Box<dyn Error>> {
             )?;
         }
     }
-    let parsed = IgnoreSet::parse_go_compatible(ignore_text.as_bytes());
+    let parsed = IgnoreSet::parse(ignore_text.as_bytes());
     if !parsed.issues.is_empty() || parsed.ignores.len() != count {
         return Err("session ignore set must parse to one entry per finding".into());
     }
@@ -534,7 +534,7 @@ mod tests {
 
         let fixture = session_fixture(40).unwrap();
         let no_baseline = SessionPolicy::builder()
-            .ignores(IgnoreSet::parse_go_compatible(fixture.ignore_text.as_bytes()).ignores)
+            .ignores(IgnoreSet::parse(fixture.ignore_text.as_bytes()).ignores)
             .build();
         let outcome = no_baseline
             .classify(fixture.findings[0].clone())

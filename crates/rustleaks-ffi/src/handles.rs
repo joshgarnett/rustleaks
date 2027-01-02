@@ -142,10 +142,10 @@ struct Detection {
 impl Detection {
     fn scan_options(self) -> ScanOptions {
         ScanOptions::builder()
-            .max_decode_depth(to_usize(self.decode_depth))
+            .decode_depth(to_usize(self.decode_depth))
             .base64_mode(self.base64_mode)
             .redaction_percent(to_usize(self.redaction_percent))
-            .honor_allow_markers(self.allow_comments)
+            .allow_comments(self.allow_comments)
             .build()
     }
 }
@@ -558,9 +558,8 @@ impl EngineInner {
                 rule.keywords(),
             ));
         }
-        let engine = Engine::builder(config)
-            .build()
-            .map_err(|error| FfiError::new(ERROR_ENGINE, error.to_string()))?;
+        let engine =
+            Engine::new(config).map_err(|error| FfiError::new(ERROR_ENGINE, error.to_string()))?;
         let workers = match options.workers {
             0 => default_workers(),
             value => to_usize(value),

@@ -9,7 +9,7 @@ Gitleaks](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/moving-fr
 
 The engine is synchronous. It does not read files, run Git, read environment
 variables, write logs or need an async runtime. It starts a thread only to
-compile a complex regular expression, then waits for it. Only `Baseline::load_go_json`
+compile a complex regular expression, then waits for it. Only `Baseline::load`
 and `FileSystemResolver` read files, when you call them. An `Engine` can be
 shared between threads.
 
@@ -28,7 +28,7 @@ use rustleaks_core::{Engine, ScanBudget, ScanControl};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = ConfigLoader::new().load_default()?;
-    let engine = Engine::builder(config).build()?;
+    let engine = Engine::new(config)?;
     let input = b"string AWSToken = \"AKIALALEMEL33243OLIB\";"; // rustleaks:allow
     let control = ScanControl::unlimited().with_budget(
         ScanBudget::unlimited()

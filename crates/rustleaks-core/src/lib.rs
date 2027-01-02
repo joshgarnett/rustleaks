@@ -17,9 +17,11 @@ mod regex;
 pub mod session;
 
 pub use engine::{
-    Engine, EngineBuilder, ScanBudget, ScanBudgetKind, ScanCancellation, ScanControl, ScanError,
-    ScanOutcome, ScanScratch, ScanTermination, ScanUsage,
+    Engine, EngineError, ScanBudget, ScanBudgetKind, ScanCancellation, ScanControl, ScanOutcome,
+    ScanScratch, ScanTermination, ScanUsage,
 };
+#[expect(deprecated, reason = "the old names stay for one release")]
+pub use engine::{EngineBuilder, ScanError};
 
 // The rule file tests compile rule file text, which only this crate can do.
 // They name the crate `rustleaks_core`, as the integration tests do.

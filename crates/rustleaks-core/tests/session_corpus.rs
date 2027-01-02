@@ -109,7 +109,7 @@ fn replay(request: &Request, expected: &Outcome) {
             }
             "baseline-format" => {
                 let bytes = decode(&request.baseline_file.as_ref().unwrap().content_base64);
-                assert!(Baseline::from_go_json(&bytes).is_err(), "{}", request.id);
+                assert!(Baseline::from_json(&bytes).is_err(), "{}", request.id);
             }
             class => panic!("unhandled oracle error class {class} for {}", request.id),
         }
@@ -121,7 +121,7 @@ fn replay(request: &Request, expected: &Outcome) {
         .as_ref()
         .map_or_else(IgnoreSet::default, |file| {
             assert!(!file.missing);
-            IgnoreSet::parse_go_compatible(&decode(&file.content_base64)).ignores
+            IgnoreSet::parse(&decode(&file.content_base64)).ignores
         });
     let actual_ignore = ignores
         .iter()
@@ -135,7 +135,7 @@ fn replay(request: &Request, expected: &Outcome) {
 
     let baseline = request.baseline_file.as_ref().map(|file| {
         assert!(!file.missing);
-        Baseline::from_go_json(&decode(&file.content_base64)).unwrap()
+        Baseline::from_json(&decode(&file.content_base64)).unwrap()
     });
     assert_eq!(
         baseline.as_ref().map_or(0, Baseline::len),
@@ -163,30 +163,15 @@ fn replay(request: &Request, expected: &Outcome) {
                 "{}",
                 request.id
             );
-            assert_eq!(
-                actual.start_line(),
-                i128::from(expected.start_line),
-                "{}",
-                request.id
-            );
-            assert_eq!(
-                actual.end_line(),
-                i128::from(expected.end_line),
-                "{}",
-                request.id
-            );
+            assert_eq!(actual.start_line(), expected.start_line, "{}", request.id);
+            assert_eq!(actual.end_line(), expected.end_line, "{}", request.id);
             assert_eq!(
                 actual.start_column(),
-                i128::from(expected.start_column),
+                expected.start_column,
                 "{}",
                 request.id
             );
-            assert_eq!(
-                actual.end_column(),
-                i128::from(expected.end_column),
-                "{}",
-                request.id
-            );
+            assert_eq!(actual.end_column(), expected.end_column, "{}", request.id);
             assert_eq!(
                 actual.entropy().to_bits(),
                 expected.entropy_bits,

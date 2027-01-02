@@ -38,13 +38,12 @@ struct AnchoredRule<'a> {
 }
 
 fn default_engine() -> Engine {
-    Engine::builder(
+    Engine::new(
         ConfigLoader::new()
-            .with_default_config(crate::config::DEFAULT_CONFIG)
+            .with_default_config(crate::config::GITLEAKS_RULES)
             .load_default()
             .unwrap(),
     )
-    .build()
     .unwrap()
 }
 
@@ -214,9 +213,7 @@ regex = '''(?i)[\w.-]{{0,10}}?(?:{literals})\s*=([a-z]{{4}})'''
 keywords = [{keywords}]
 "#
         );
-        Engine::builder(ConfigLoader::new().load_toml(&config).unwrap())
-            .build()
-            .unwrap()
+        Engine::new(ConfigLoader::new().load_toml(&config).unwrap()).unwrap()
     };
     // Literals shorter than three bytes are never required literals, and
     // `\s*` ends the literal, so only keywords can cover them.
@@ -325,9 +322,7 @@ fn long_keywords_keep_the_automatic_automaton_within_the_byte_limit() {
         .collect::<Vec<_>>();
     let keywords = format!("\"{}\", {}", "a".repeat(15_000), short.join(", "));
     let config = format!("[[rules]]\nid = \"probe\"\nregex = '''x'''\nkeywords = [{keywords}]\n");
-    let engine = Engine::builder(ConfigLoader::new().load_toml(&config).unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(ConfigLoader::new().load_toml(&config).unwrap()).unwrap();
     let keywords = configured_keywords(&engine);
     let total = keywords.iter().map(String::len).sum::<usize>();
     assert_eq!(total, 15_480);
@@ -381,9 +376,7 @@ fn oversized_keyword_sets_keep_the_automatic_automaton() {
         .collect::<Vec<_>>()
         .join(", ");
     let config = format!("[[rules]]\nid = \"probe\"\nregex = '''x'''\nkeywords = [{keywords}]\n");
-    let engine = Engine::builder(ConfigLoader::new().load_toml(&config).unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(ConfigLoader::new().load_toml(&config).unwrap()).unwrap();
     assert!(
         engine
             .config
@@ -842,9 +835,7 @@ fn scan_semantics_are_identical_with_and_without_anchoring() {
 }
 
 fn builtin_engine() -> Engine {
-    Engine::builder(ConfigLoader::new().load_default().unwrap())
-        .build()
-        .unwrap()
+    Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap()
 }
 
 /// Built-in rules whose literal follows a bounded leading part. Each regex
@@ -1301,9 +1292,7 @@ fn bounded_probe_inputs(rng: &mut Rng, count: usize) -> Vec<Vec<u8>> {
 
 #[test]
 fn random_bounded_rules_scan_the_same_with_and_without_anchoring() {
-    let engine = Engine::builder(ConfigLoader::new().load_toml(BOUNDED_PROBE_RULES).unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(ConfigLoader::new().load_toml(BOUNDED_PROBE_RULES).unwrap()).unwrap();
     for (ordinal, rule) in engine.config.rules.values().enumerate() {
         assert!(
             engine.rule_literal_anchors[ordinal].is_some(),
@@ -1320,7 +1309,7 @@ fn random_bounded_rules_scan_the_same_with_and_without_anchoring() {
         );
     }
     let disabled = without_anchors(&engine);
-    let options = ScanOptions::builder().max_decode_depth(2).build();
+    let options = ScanOptions::builder().decode_depth(2).build();
     let control = ScanControl::unlimited();
     let mut rng = Rng(0x5eed_b0de_d000_0001);
     let mut findings = 0_usize;
@@ -1371,9 +1360,7 @@ fn literals_past_the_anchor_pattern_cap_leave_their_rule_on_the_full_search() {
         )
         .unwrap();
     }
-    let engine = Engine::builder(ConfigLoader::new().load_toml(&rules).unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(ConfigLoader::new().load_toml(&rules).unwrap()).unwrap();
     let planned = engine
         .rule_literal_anchors
         .iter()

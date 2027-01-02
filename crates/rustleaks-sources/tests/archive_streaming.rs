@@ -85,12 +85,11 @@ fn sizes() -> [usize; 7] {
 }
 
 fn engine() -> Engine {
-    Engine::builder(
+    Engine::new(
         ConfigLoader::new()
             .load_toml("[[rules]]\nid='token'\nregex='token=([A-Z0-9]{4})'\nkeywords=['token']\n")
             .unwrap(),
     )
-    .build()
     .unwrap()
 }
 

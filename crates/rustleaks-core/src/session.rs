@@ -31,10 +31,23 @@ impl IgnoreSet {
     ///
     /// A `.gitleaksignore` file uses the same format.
     #[must_use]
-    pub fn parse_go_compatible(bytes: &[u8]) -> IgnoreParseOutcome {
+    pub fn parse(bytes: &[u8]) -> IgnoreParseOutcome {
         let mut ignores = Self::default();
-        let issues = ignores.extend_go_compatible(bytes);
+        let issues = ignores.extend(bytes);
         IgnoreParseOutcome { ignores, issues }
+    }
+
+    /// The old name of [`IgnoreSet::parse`].
+    #[deprecated(since = "0.5.0", note = "use `IgnoreSet::parse`")]
+    #[must_use]
+    pub fn parse_go_compatible(bytes: &[u8]) -> IgnoreParseOutcome {
+        Self::parse(bytes)
+    }
+
+    /// The old name of [`IgnoreSet::extend`].
+    #[deprecated(since = "0.5.0", note = "use `IgnoreSet::extend`")]
+    pub fn extend_go_compatible(&mut self, bytes: &[u8]) -> Vec<IgnoreIssue> {
+        self.extend(bytes)
     }
 
     /// Adds entries from another complete ignore-file byte stream.
@@ -42,7 +55,7 @@ impl IgnoreSet {
     /// Existing entries remain installed and duplicates collapse. As in
     /// Gitleaks, an overlong token stops this input after keeping the entries
     /// parsed before it.
-    pub fn extend_go_compatible(&mut self, bytes: &[u8]) -> Vec<IgnoreIssue> {
+    pub fn extend(&mut self, bytes: &[u8]) -> Vec<IgnoreIssue> {
         let mut issues = Vec::new();
         let mut offset = 0;
         while offset < bytes.len() {
@@ -263,23 +276,23 @@ impl BaselineFinding {
     }
     /// Returns the signed baseline start line.
     #[must_use]
-    pub const fn start_line(&self) -> i128 {
-        self.start_line
+    pub fn start_line(&self) -> i64 {
+        saturating_i64(self.start_line)
     }
     /// Returns the signed baseline end line.
     #[must_use]
-    pub const fn end_line(&self) -> i128 {
-        self.end_line
+    pub fn end_line(&self) -> i64 {
+        saturating_i64(self.end_line)
     }
     /// Returns the signed baseline start column.
     #[must_use]
-    pub const fn start_column(&self) -> i128 {
-        self.start_column
+    pub fn start_column(&self) -> i64 {
+        saturating_i64(self.start_column)
     }
     /// Returns the signed baseline end column.
     #[must_use]
-    pub const fn end_column(&self) -> i128 {
-        self.end_column
+    pub fn end_column(&self) -> i64 {
+        saturating_i64(self.end_column)
     }
     /// Returns the baseline match bytes.
     #[must_use]
@@ -372,10 +385,10 @@ impl Baseline {
     /// Returns [`BaselineParseError`] for malformed JSON, a non-array root, a
     /// wrong known field type, or a number outside the Go type of its field
     /// (`int` or `float32`).
-    pub fn from_go_json(bytes: &[u8]) -> Result<Self, BaselineParseError> {
+    pub fn from_json(bytes: &[u8]) -> Result<Self, BaselineParseError> {
         let normalized = normalize_go_json(bytes);
         let decoded = serde_json::from_str::<Option<Vec<BaselineFindingWire>>>(&normalized)
-            .map_err(BaselineParseError::Json)?;
+            .map_err(|source| BaselineParseError::Json(BaselineJsonError(Box::new(source))))?;
         Ok(match decoded {
             Some(entries) => Self {
                 entries: entries.into_iter().map(Into::into).collect(),
@@ -391,24 +404,44 @@ impl Baseline {
     /// Reads and parses a named baseline report.
     ///
     /// This is a convenience wrapper that reads the whole file and calls
-    /// [`Baseline::from_go_json`]. It is one of two core functions that read
+    /// [`Baseline::from_json`]. It is one of two core functions that read
     /// files. Programs that read their own input, such as the Rustleaks CLI,
-    /// call [`Baseline::from_go_json`] with the bytes instead.
+    /// call [`Baseline::from_json`] with the bytes instead.
     ///
     /// # Errors
     ///
     /// Returns a structured I/O or JSON error without platform-dependent
     /// presentation text.
-    pub fn load_go_json(path: impl AsRef<Path>) -> Result<Self, BaselineLoadError> {
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, BaselineLoadError> {
         let path = path.as_ref();
         let bytes = fs::read(path).map_err(|source| BaselineLoadError::Io {
             path: path.to_path_buf(),
             source,
         })?;
-        Self::from_go_json(&bytes).map_err(|source| BaselineLoadError::Parse {
+        Self::from_json(&bytes).map_err(|source| BaselineLoadError::Parse {
             path: path.to_path_buf(),
             source,
         })
+    }
+
+    /// The old name of [`Baseline::from_json`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Baseline::from_json`].
+    #[deprecated(since = "0.5.0", note = "use `Baseline::from_json`")]
+    pub fn from_go_json(bytes: &[u8]) -> Result<Self, BaselineParseError> {
+        Self::from_json(bytes)
+    }
+
+    /// The old name of [`Baseline::load`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Baseline::load`].
+    #[deprecated(since = "0.5.0", note = "use `Baseline::load`")]
+    pub fn load_go_json(path: impl AsRef<Path>) -> Result<Self, BaselineLoadError> {
+        Self::load(path)
     }
 
     /// Returns retained baseline entries in file order, including duplicates.
@@ -468,8 +501,38 @@ fn finding_key(finding: &Finding) -> BaselineKey<'_> {
 pub enum BaselineParseError {
     /// The input did not decode as a JSON report.
     #[error("unsupported baseline JSON: {0}")]
-    Json(#[source] serde_json::Error),
+    Json(#[source] BaselineJsonError),
 }
+
+/// Why a baseline did not decode as a JSON report.
+///
+/// `Display` gives the error of the JSON parser with its place. It can
+/// quote a value from the input.
+#[derive(Debug)]
+pub struct BaselineJsonError(Box<serde_json::Error>);
+
+impl BaselineJsonError {
+    /// Returns the 1-based line of the error in the input.
+    #[must_use]
+    pub fn line(&self) -> usize {
+        self.0.line()
+    }
+
+    /// Returns the 1-based column of the error in its line, counted in
+    /// bytes.
+    #[must_use]
+    pub fn column(&self) -> usize {
+        self.0.column()
+    }
+}
+
+impl fmt::Display for BaselineJsonError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl std::error::Error for BaselineJsonError {}
 
 /// A structured baseline file load failure.
 #[derive(Debug, Error)]
@@ -520,6 +583,12 @@ fn baseline_equal(entry: &BaselineFinding, finding: &Finding, redact: usize) -> 
 
 fn usize_to_i128(value: usize) -> i128 {
     i128::try_from(value).unwrap_or(i128::MAX)
+}
+
+// Entries read from JSON hold `i64` values. Only an entry built from a
+// finding with a larger number saturates.
+fn saturating_i64(value: i128) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
 }
 
 /// Builds the global `file:rule:start-line` fingerprint.
@@ -1361,10 +1430,11 @@ mod tests {
         same_match
             && entry.rule_id().as_bytes() == candidate.rule_id().as_bytes()
             && entry.description().as_bytes() == candidate.description().as_bytes()
-            && entry.start_line() == i128::try_from(location.start_line()).unwrap()
-            && entry.end_line() == i128::try_from(location.end_line()).unwrap()
-            && entry.start_column() == i128::try_from(location.start_column()).unwrap()
-            && entry.end_column() == i128::try_from(location.end_column()).unwrap()
+            && usize::try_from(entry.start_line()).is_ok_and(|value| value == location.start_line())
+            && usize::try_from(entry.end_line()).is_ok_and(|value| value == location.end_line())
+            && usize::try_from(entry.start_column())
+                .is_ok_and(|value| value == location.start_column())
+            && usize::try_from(entry.end_column()).is_ok_and(|value| value == location.end_column())
             && entry.file().as_bytes() == candidate.file().as_bytes()
             && entry.commit().as_bytes() == candidate.commit().as_bytes()
             && entry.author().as_bytes() == candidate.author().as_bytes()
@@ -1578,7 +1648,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let probe = BaselineProbe::new(
-            Baseline::from_go_json(format!("[{}]", entries.join(",")).as_bytes()).unwrap(),
+            Baseline::from_json(format!("[{}]", entries.join(",")).as_bytes()).unwrap(),
         );
         let cases = [
             (0, false),
@@ -1667,8 +1737,8 @@ mod tests {
         for empty in [
             Baseline::default(),
             Baseline::from_findings(&[]),
-            Baseline::from_go_json(b"[]").unwrap(),
-            Baseline::from_go_json(b"null").unwrap(),
+            Baseline::from_json(b"[]").unwrap(),
+            Baseline::from_json(b"null").unwrap(),
         ] {
             let probe = BaselineProbe::new(empty);
             assert!(probe.is_new(&finding(), 0));
@@ -1732,7 +1802,7 @@ mod tests {
         );
 
         let with_null_baseline = SessionPolicy::builder()
-            .baseline(Baseline::from_go_json(b"null").unwrap())
+            .baseline(Baseline::from_json(b"null").unwrap())
             .build();
         assert_eq!(
             format!("{with_null_baseline:?}"),
@@ -1741,7 +1811,7 @@ mod tests {
         );
 
         let with_entry = SessionPolicy::builder()
-            .ignores(IgnoreSet::parse_go_compatible(b"a:b:1").ignores)
+            .ignores(IgnoreSet::parse(b"a:b:1").ignores)
             .baseline(Baseline::from_findings(&[finding()]))
             .redaction_percent(100)
             .build();
@@ -1764,7 +1834,7 @@ mod tests {
             "Baseline { entries: [], was_null: false }"
         );
         assert_eq!(
-            format!("{:?}", Baseline::from_go_json(b"null").unwrap()),
+            format!("{:?}", Baseline::from_json(b"null").unwrap()),
             "Baseline { entries: [], was_null: true }"
         );
         let first = finding();
@@ -1780,11 +1850,11 @@ mod tests {
         assert_eq!(forward, forward.clone());
         assert_ne!(forward, Baseline::from_findings(&[second, first]));
         assert_eq!(
-            Baseline::from_go_json(b"[]").unwrap(),
+            Baseline::from_json(b"[]").unwrap(),
             Baseline::from_findings(&[])
         );
         assert_ne!(
-            Baseline::from_go_json(b"null").unwrap(),
+            Baseline::from_json(b"null").unwrap(),
             Baseline::from_findings(&[])
         );
 
@@ -1795,7 +1865,7 @@ mod tests {
 
     #[test]
     fn ignore_parser_preserves_opaque_go_behavior() {
-        let parsed = IgnoreSet::parse_go_compatible(
+        let parsed = IgnoreSet::parse(
             "\u{3000}# comment\u{3000}\r\n C:\\dir\\file.txt:rule:7 \n a:b:c:d:5 \n".as_bytes(),
         );
         let entries = parsed
@@ -1816,7 +1886,7 @@ mod tests {
         let mut input = before.to_vec();
         input.extend(std::iter::repeat_n(b'x', 65_536));
         input.extend_from_slice(b"\nafter:r:2\n");
-        let parsed = IgnoreSet::parse_go_compatible(&input);
+        let parsed = IgnoreSet::parse(&input);
         assert!(parsed.ignores.contains(b"before:r:1"));
         assert!(!parsed.ignores.contains(b"after:r:2"));
         assert!(matches!(
@@ -1824,7 +1894,7 @@ mod tests {
             [IgnoreIssue::TokenTooLong { .. }]
         ));
 
-        let accepted = IgnoreSet::parse_go_compatible(&vec![b'x'; 65_535]);
+        let accepted = IgnoreSet::parse(&vec![b'x'; 65_535]);
         assert_eq!(accepted.ignores.len(), 1);
         assert!(
             !accepted
@@ -1837,23 +1907,23 @@ mod tests {
     #[test]
     fn baseline_parser_matches_go_scalar_and_unicode_edges() {
         let input = b"[{\"ruleid\":\"first\",\"RULEID\":null,\"RuleID\":\"third\",\"StartLine\":-1,\"Entropy\":-0.0},{\"RuleID\":\"\xff\"},{\"RuleID\":\"\\uD800\"}]";
-        let baseline = Baseline::from_go_json(input).unwrap();
+        let baseline = Baseline::from_json(input).unwrap();
         assert_eq!(baseline.len(), 3);
         assert_eq!(baseline.entries()[0].rule_id().as_bytes(), b"third");
         assert_eq!(baseline.entries()[0].start_line(), -1);
         assert_eq!(baseline.entries()[0].entropy().to_bits(), 0x8000_0000);
         assert_eq!(baseline.entries()[1].rule_id().as_bytes(), "�".as_bytes());
         assert_eq!(baseline.entries()[2].rule_id().as_bytes(), "�".as_bytes());
-        assert!(Baseline::from_go_json(b"null").unwrap().was_null());
-        assert_eq!(Baseline::from_go_json(b"[null]").unwrap().len(), 1);
-        assert!(Baseline::from_go_json(b"{\"RuleID\":\"wrong root\"}").is_err());
-        assert!(Baseline::from_go_json(b"[{\"StartLine\":\"wrong\"}]").is_err());
-        assert!(Baseline::from_go_json(b"[{\"Entropy\":3.4028236e38}]").is_err());
+        assert!(Baseline::from_json(b"null").unwrap().was_null());
+        assert_eq!(Baseline::from_json(b"[null]").unwrap().len(), 1);
+        assert!(Baseline::from_json(b"{\"RuleID\":\"wrong root\"}").is_err());
+        assert!(Baseline::from_json(b"[{\"StartLine\":\"wrong\"}]").is_err());
+        assert!(Baseline::from_json(b"[{\"Entropy\":3.4028236e38}]").is_err());
 
         let long_s = char::from_u32(0x017f).unwrap();
         let kelvin = char::from_u32(0x212a).unwrap();
         let folded_json = format!(r#"[{{"De{long_s}cription":"folded","Lin{kelvin}":"kelvin"}}]"#);
-        let folded = Baseline::from_go_json(folded_json.as_bytes()).unwrap();
+        let folded = Baseline::from_json(folded_json.as_bytes()).unwrap();
         assert_eq!(folded.entries()[0].description().as_bytes(), b"folded");
         assert_eq!(folded.entries()[0].link().as_bytes(), b"kelvin");
     }
@@ -1861,7 +1931,7 @@ mod tests {
     #[test]
     fn malformed_baseline_element_names_the_expected_report_shape() {
         for input in [&b"[1]"[..], b"[\"finding\"]", b"[[]]", b"[true]"] {
-            let error = Baseline::from_go_json(input).unwrap_err();
+            let error = Baseline::from_json(input).unwrap_err();
             let BaselineParseError::Json(json) = &error;
             let source = std::error::Error::source(&error).expect("the JSON error is the source");
             assert_eq!(source.to_string(), json.to_string());
@@ -1911,7 +1981,7 @@ mod tests {
     fn session_filters_in_upstream_order_and_preserves_duplicates() {
         let candidate = finding();
         let baseline = Baseline::from_findings(std::slice::from_ref(&candidate));
-        let ignores = IgnoreSet::parse_go_compatible(b"src/secret.txt:rule:7").ignores;
+        let ignores = IgnoreSet::parse(b"src/secret.txt:rule:7").ignores;
         let policy = SessionPolicy::builder()
             .ignores(ignores)
             .baseline(baseline)

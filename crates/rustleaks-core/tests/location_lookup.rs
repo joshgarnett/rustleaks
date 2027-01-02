@@ -38,7 +38,7 @@ fn engine(pattern: &str, allowline: Option<&str>) -> Engine {
             ..RawConfig::default()
         })
         .unwrap();
-    Engine::builder(config).build().unwrap()
+    Engine::new(config).unwrap()
 }
 
 fn fragment(raw: &[u8]) -> Fragment {
@@ -270,7 +270,7 @@ fn nested_and_overlapping_segments_report_the_original_outer_span() {
         b"key=AAAA",
         &["decoded:percent", "decoded:base64", "decode-depth:2"],
     );
-    let options = ScanOptions::builder().max_decode_depth(2).build();
+    let options = ScanOptions::builder().decode_depth(2).build();
     // Decoded passes contain 24 and 20 bytes. The second transform also visits
     // its one predecessor; the final match is the only admitted finding.
     assert_outcome(
@@ -287,7 +287,7 @@ fn nested_and_overlapping_segments_report_the_original_outer_span() {
         b"key=AAAA|key=AAAA",
         &["decoded:percent", "decoded:base64", "decode-depth:1"],
     );
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     // One match overlaps two distinct candidates. Both candidate-filter visits
     // and both transforms count, while the reported span covers both encodings.
     assert_outcome(
@@ -300,7 +300,7 @@ fn nested_and_overlapping_segments_report_the_original_outer_span() {
 #[test]
 fn allow_markers_use_original_reported_lines_including_the_last_line() {
     let detector = engine(PATTERN, None);
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     // The encoded value is on a last line without a final newline. The allow
     // comment on the line before it does not hide it.
     let raw = [b"gitleaks:allow\n".as_slice(), PERCENT].concat();
@@ -317,8 +317,8 @@ fn allow_markers_use_original_reported_lines_including_the_last_line() {
         [23, 9, 1],
     );
     let ignored = ScanOptions::builder()
-        .max_decode_depth(1)
-        .honor_allow_markers(false)
+        .decode_depth(1)
+        .allow_comments(false)
         .build();
     assert_outcome(
         &detector.scan_fragment(&fragment(&raw), &ignored),
@@ -515,7 +515,7 @@ fn line_allowlists_on_the_last_line_see_only_that_line() {
 
 #[test]
 fn line_allowlists_use_decoded_line_bytes_and_surrounding_context() {
-    let options = ScanOptions::builder().max_decode_depth(1).build();
+    let options = ScanOptions::builder().decode_depth(1).build();
     let raw = [b"h\n[".as_slice(), BASE64, b"]\nt"].concat();
     let outcome =
         engine(PATTERN, Some(r"^\n\[key=AAAA;end\]$")).scan_fragment(&fragment(&raw), &options);

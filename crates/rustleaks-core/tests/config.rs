@@ -27,9 +27,9 @@ use rustleaks_core::Engine;
 use rustleaks_core::config::{
     AllowlistSpec, BUILTIN_RULES_SHA256, CONNECTION_RULES_V1, CompiledAllowlist, CompiledConfig,
     Condition, ConfigError, ConfigExtension, ConfigLoader, ConfigOrigin, ConfigWarningKind,
-    DEFAULT_CONFIG, DEFAULT_CONFIG_BYTES, DEFAULT_CONFIG_SHA256, EXTRA_RULES_V1,
-    FileSystemResolver, PROVIDER_RULES_V1, RawConfig, RawGlobalAllowlist, RegexTarget,
-    RequiredRuleSpec, ResolverError, RuleSpec, VirtualResolver,
+    EXTRA_RULES_V1, FileSystemResolver, GITLEAKS_RULES, GITLEAKS_RULES_SHA256, PROVIDER_RULES_V1,
+    RawConfig, RawGlobalAllowlist, RegexTarget, RequiredRuleSpec, ResolverError, RuleSpec,
+    VirtualResolver,
 };
 use rustleaks_core::model::{Fragment, ScanOptions};
 
@@ -523,7 +523,7 @@ fn non_finite_entropy_fails_to_load_at_every_level() {
     // off, so a secret with one repeated byte (entropy zero) is reported.
     let findings = |entropy: &str, input: &str| {
         let config = loader.load_toml(&rule(entropy)).unwrap();
-        let engine = Engine::builder(config).build().unwrap();
+        let engine = Engine::new(config).unwrap();
         let outcome =
             engine.scan_fragment(&Fragment::new(input.as_bytes()), &ScanOptions::default());
         assert!(outcome.is_complete());
@@ -1192,7 +1192,7 @@ fn the_corpus_default_is_the_unchanged_gitleaks_file() {
 fn builtin_rules_digest_covers_every_rule_file() {
     let mut input = Vec::new();
     for text in [
-        DEFAULT_CONFIG,
+        GITLEAKS_RULES,
         EXTRA_RULES_V1,
         PROVIDER_RULES_V1,
         CONNECTION_RULES_V1,
@@ -1202,7 +1202,7 @@ fn builtin_rules_digest_covers_every_rule_file() {
         input.push(0);
     }
     assert_eq!(sha256_hex(&input), BUILTIN_RULES_SHA256);
-    assert_ne!(BUILTIN_RULES_SHA256, DEFAULT_CONFIG_SHA256);
+    assert_ne!(BUILTIN_RULES_SHA256, GITLEAKS_RULES_SHA256);
     assert_eq!(BUILTIN_RULES_SHA256.len(), 64);
     assert!(
         BUILTIN_RULES_SHA256
@@ -1213,10 +1213,9 @@ fn builtin_rules_digest_covers_every_rule_file() {
 
 #[test]
 fn default_config_is_exact_and_effective() {
-    assert_eq!(DEFAULT_CONFIG.as_bytes(), DEFAULT_CONFIG_BYTES);
-    assert_eq!(sha256_hex(DEFAULT_CONFIG_BYTES), DEFAULT_CONFIG_SHA256);
+    assert_eq!(sha256_hex(GITLEAKS_RULES.as_bytes()), GITLEAKS_RULES_SHA256);
     let default = ConfigLoader::new()
-        .with_default_config(DEFAULT_CONFIG)
+        .with_default_config(GITLEAKS_RULES)
         .load_default()
         .unwrap();
     assert_eq!(default.rules().len(), 222);
@@ -1241,7 +1240,7 @@ fn the_builtin_default_checks_min_version_against_the_current_version() {
             newer,
             "{current}"
         );
-        let alone = loader.clone().with_default_config(DEFAULT_CONFIG);
+        let alone = loader.clone().with_default_config(GITLEAKS_RULES);
         assert_eq!(
             alone.load_default().unwrap().requires_newer_version(),
             newer,
@@ -2250,7 +2249,7 @@ fn allowlist_patterns_that_can_fail_still_load() {
         .load_toml("[extend]\nuseDefault = true\n")
         .unwrap();
     ConfigLoader::new()
-        .with_default_config(DEFAULT_CONFIG)
+        .with_default_config(GITLEAKS_RULES)
         .load_default()
         .unwrap();
 }
@@ -2959,7 +2958,7 @@ fn allowlists_that_are_not_in_effect_or_hide_nothing_load() {
 
 /// The IDs of the rules that report `content` in a file at `path`.
 fn reported_rules(config: CompiledConfig, path: &str, content: &str) -> Vec<String> {
-    let engine = Engine::builder(config).build().unwrap();
+    let engine = Engine::new(config).unwrap();
     let fragment = Fragment::builder(content).file_path(path).build();
     let outcome = engine.scan_fragment(&fragment, &ScanOptions::default());
     assert!(outcome.is_complete());

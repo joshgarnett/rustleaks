@@ -144,7 +144,7 @@ fn public_debug_and_detected_secret_removal_do_not_disclose_finding_bytes() {
     session.add_finding(finding.clone());
     assert_debug_omits_all(&session, SENSITIVE);
 
-    let engine = Engine::builder(
+    let engine = Engine::new(
         ConfigLoader::new()
             .load_toml(
                 r#"
@@ -164,7 +164,6 @@ skipReport = true
             )
             .unwrap(),
     )
-    .build()
     .unwrap();
     let complete = engine.scan_fragment(&Fragment::new(COMPOSITE), &ScanOptions::default());
     assert_eq!(complete.findings()[0].required_findings().len(), 1);
@@ -679,23 +678,23 @@ fn finding_redaction_uses_go_bytes_round_to_even_and_keeps_auxiliaries() {
 #[test]
 fn scan_options_keep_their_values_and_models_are_send_sync() {
     let defaults = ScanOptions::default();
-    assert_eq!(defaults.max_decode_depth(), 0);
+    assert_eq!(defaults.decode_depth(), 0);
     assert_eq!(defaults.max_target_bytes(), None);
     assert_eq!(defaults.redaction_percent(), 0);
-    assert!(defaults.honor_allow_markers());
+    assert!(defaults.allow_comments());
     assert!(defaults.keep_lines());
 
     let options = ScanOptions::builder()
-        .max_decode_depth(5)
+        .decode_depth(5)
         .max_target_bytes(Some(1_000_000))
         .redaction_percent(75)
-        .honor_allow_markers(false)
+        .allow_comments(false)
         .keep_lines(false)
         .build();
-    assert_eq!(options.max_decode_depth(), 5);
+    assert_eq!(options.decode_depth(), 5);
     assert_eq!(options.max_target_bytes(), Some(1_000_000));
     assert_eq!(options.redaction_percent(), 75);
-    assert!(!options.honor_allow_markers());
+    assert!(!options.allow_comments());
     assert!(!options.keep_lines());
     let oversized = ScanOptions::builder().redaction_percent(1_000).build();
     assert_eq!(oversized.redaction_percent(), 1_000);
@@ -779,14 +778,14 @@ skipReport = true
 "#,
         )
         .unwrap();
-    let engine = Engine::builder(config).build().unwrap();
+    let engine = Engine::new(config).unwrap();
     let helper = ["helper", "client", "42"].concat();
     let decoded = format!("client={helper} password={}", "Primary9Z");
     let encoded = base64::engine::general_purpose::STANDARD.encode(&decoded);
     let line = format!("value: {encoded}");
     let outcome = engine.scan_fragment(
         &Fragment::new(line.as_bytes()),
-        &ScanOptions::builder().max_decode_depth(1).build(),
+        &ScanOptions::builder().decode_depth(1).build(),
     );
     assert!(outcome.is_complete());
     assert_eq!(outcome.findings().len(), 1);

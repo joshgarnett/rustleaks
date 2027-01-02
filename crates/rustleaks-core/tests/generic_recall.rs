@@ -21,7 +21,7 @@
 
 use regex_automata::meta::Regex;
 use rustleaks_core::Engine;
-use rustleaks_core::config::{ConfigLoader, DEFAULT_CONFIG};
+use rustleaks_core::config::{ConfigLoader, GITLEAKS_RULES};
 use rustleaks_core::model::{ByteRange, FindingRange, Fragment, ScanOptions};
 
 #[allow(dead_code, reason = "each test uses part of the shared module")]
@@ -36,7 +36,7 @@ struct Filters {
 }
 
 fn default_config() -> toml::Value {
-    toml::from_str(DEFAULT_CONFIG).unwrap()
+    toml::from_str(GITLEAKS_RULES).unwrap()
 }
 
 fn filters(config: &toml::Value) -> Filters {
@@ -123,14 +123,13 @@ fn generic_rule_reports_exactly_the_probes_its_filters_allow() {
     let config = default_config();
     let filters = filters(&config);
     assert!(filters.rule_stopwords.len() > 1_000);
-    let engine = Engine::builder(
+    let engine = Engine::new(
         ConfigLoader::new()
             .load_default()
             .unwrap()
             .select_rules(["generic-api-key"])
             .unwrap(),
     )
-    .build()
     .unwrap();
     let mut seed = 0_u64;
     let (mut total, mut kept) = (0_usize, 0_usize);

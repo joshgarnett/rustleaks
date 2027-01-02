@@ -240,7 +240,7 @@ fn sarif_ends_a_match_past_the_last_line_break_where_the_match_ends() {
             ",
         )
         .unwrap();
-    let engine = Engine::builder(config).build().unwrap();
+    let engine = Engine::new(config).unwrap();
     let scan = |text: &str, redact: usize| {
         let fragment = Fragment::builder(text.as_bytes())
             .file_path("input.txt")

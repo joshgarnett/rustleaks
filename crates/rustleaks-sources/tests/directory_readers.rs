@@ -207,7 +207,7 @@ fn visit(
 }
 
 fn engine() -> Engine {
-    Engine::builder(config()).build().unwrap()
+    Engine::new(config()).unwrap()
 }
 
 struct Scan {

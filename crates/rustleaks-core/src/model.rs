@@ -1869,10 +1869,10 @@ pub enum Base64Mode {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ScanOptions {
     base64_mode: Base64Mode,
-    max_decode_depth: usize,
+    decode_depth: usize,
     max_target_bytes: Option<usize>,
     redaction_percent: usize,
-    honor_allow_markers: bool,
+    allow_comments: bool,
     keep_lines: bool,
 }
 
@@ -1895,8 +1895,15 @@ impl ScanOptions {
     /// controlled scan can additionally cap the cumulative successful decoded
     /// pass bytes with [`crate::ScanBudget::max_decoded_bytes`].
     #[must_use]
+    pub const fn decode_depth(self) -> usize {
+        self.decode_depth
+    }
+
+    /// The old name of [`ScanOptions::decode_depth`].
+    #[deprecated(since = "0.5.0", note = "use `decode_depth`")]
+    #[must_use]
     pub const fn max_decode_depth(self) -> usize {
-        self.max_decode_depth
+        self.decode_depth
     }
 
     /// Returns the inclusive, exact per-rule content-regexp input size, or
@@ -1918,12 +1925,20 @@ impl ScanOptions {
         self.redaction_percent
     }
 
-    /// Returns whether source lines containing a supported allow marker are honored.
+    /// Returns whether allow comments are honored: a line that holds one
+    /// reports no finding.
     ///
-    /// The markers are `rustleaks:allow` and the legacy `gitleaks:allow`.
+    /// The comments are `rustleaks:allow` and the legacy `gitleaks:allow`.
+    #[must_use]
+    pub const fn allow_comments(self) -> bool {
+        self.allow_comments
+    }
+
+    /// The old name of [`ScanOptions::allow_comments`].
+    #[deprecated(since = "0.5.0", note = "use `allow_comments`")]
     #[must_use]
     pub const fn honor_allow_markers(self) -> bool {
-        self.honor_allow_markers
+        self.allow_comments
     }
 
     /// Returns whether findings keep their source lines.
@@ -1942,10 +1957,10 @@ impl Default for ScanOptions {
         Self {
             base64_mode: Base64Mode::Compatible,
             // The library decodes nothing by default; the CLI sets 5.
-            max_decode_depth: 0,
+            decode_depth: 0,
             max_target_bytes: None,
             redaction_percent: 0,
-            honor_allow_markers: true,
+            allow_comments: true,
             keep_lines: true,
         }
     }
@@ -1965,11 +1980,19 @@ impl ScanOptionsBuilder {
         self
     }
 
-    /// Sets the maximum number of recursive decode passes.
+    /// Sets the maximum number of recursive decode passes. The default is
+    /// 0, no decoding; the CLI uses 5.
     #[must_use]
-    pub const fn max_decode_depth(mut self, value: usize) -> Self {
-        self.options.max_decode_depth = value;
+    pub const fn decode_depth(mut self, value: usize) -> Self {
+        self.options.decode_depth = value;
         self
+    }
+
+    /// The old name of [`ScanOptionsBuilder::decode_depth`].
+    #[deprecated(since = "0.5.0", note = "use `decode_depth`")]
+    #[must_use]
+    pub const fn max_decode_depth(self, value: usize) -> Self {
+        self.decode_depth(value)
     }
 
     /// Sets the inclusive, exact maximum input size in bytes.
@@ -1989,13 +2012,22 @@ impl ScanOptionsBuilder {
         self
     }
 
-    /// Selects whether source lines containing supported allow markers are honored.
+    /// Selects whether allow comments are honored. The default is `true`.
     ///
     /// This controls both `rustleaks:allow` and the legacy `gitleaks:allow`.
+    /// Pass `false` for text that you did not write, so that it cannot hide
+    /// its own secrets.
     #[must_use]
-    pub const fn honor_allow_markers(mut self, value: bool) -> Self {
-        self.options.honor_allow_markers = value;
+    pub const fn allow_comments(mut self, value: bool) -> Self {
+        self.options.allow_comments = value;
         self
+    }
+
+    /// The old name of [`ScanOptionsBuilder::allow_comments`].
+    #[deprecated(since = "0.5.0", note = "use `allow_comments`")]
+    #[must_use]
+    pub const fn honor_allow_markers(self, value: bool) -> Self {
+        self.allow_comments(value)
     }
 
     /// Selects whether findings keep their source lines. The default is

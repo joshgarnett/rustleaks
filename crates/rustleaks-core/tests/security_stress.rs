@@ -14,7 +14,7 @@ use rustleaks_core::{Engine, ScanBudget, ScanBudgetKind, ScanControl, ScanTermin
 use serde_json::json;
 
 fn engine(regex: &str) -> Engine {
-    Engine::builder(
+    Engine::new(
         ConfigLoader::new()
             .compile(RawConfig {
                 rules: vec![RuleSpec {
@@ -26,7 +26,6 @@ fn engine(regex: &str) -> Engine {
             })
             .expect("fixed rule compiles"),
     )
-    .build()
     .expect("fixed engine builds")
 }
 
@@ -108,7 +107,7 @@ fn regex_tail_is_scanned() {
 fn session_retains_large_metadata() {
     let input = deep_seed("session").unwrap();
     let (baseline, ignore, body) = fuzz_profile::session_parts(&input, Profile::Deep);
-    assert!(Baseline::from_go_json(baseline).is_ok());
+    assert!(Baseline::from_json(baseline).is_ok());
     assert!(ignore.is_empty());
     let body = &body[1..];
     let candidate = Finding::builder()
@@ -174,7 +173,7 @@ fn nested_decode_budget_boundary() {
     assert!(content.len() <= DEEP_INPUT_BYTES);
     let engine = engine("marker=(VALUE)");
     let fragment = Fragment::new(content);
-    let options = ScanOptions::builder().max_decode_depth(3).build();
+    let options = ScanOptions::builder().decode_depth(3).build();
     let control = ScanControl::unlimited().with_budget(
         ScanBudget::unlimited()
             .max_decoded_bytes(1024 * 1024)

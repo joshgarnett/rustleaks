@@ -1,6 +1,6 @@
 //! The compiler of the Rustleaks rule files.
 //!
-//! The built-in rules are the rules in [`DEFAULT_CONFIG`] followed by the
+//! The built-in rules are the rules in [`GITLEAKS_RULES`] followed by the
 //! rules of [`EXTRA_RULES_V1`], [`PROVIDER_RULES_V1`] and
 //! [`CONNECTION_RULES_V1`], in that order. A rule file uses the
 //! configuration format plus fields that only rule files can use: typed byte
@@ -9,7 +9,7 @@
 //! rejects those
 //! fields. `docs/dev/rule-authoring.md` describes them.
 //!
-//! A rule file cannot replace a rule of [`DEFAULT_CONFIG`] or of another
+//! A rule file cannot replace a rule of [`GITLEAKS_RULES`] or of another
 //! rule file, and cannot set `[extend]`, global allowlists or `minVersion`.
 //! Its rule IDs start with `rustleaks.`. Unknown fields and field names that
 //! differ only in ASCII case are rejected before the [`ConfigLoader`] parser
@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::config::{
     CONNECTION_RULES_V1, CompiledConfig, ConfigError, ConfigExtension, ConfigLoader,
-    DEFAULT_CONFIG, EXTRA_RULES_V1, PROVIDER_RULES_V1, RawConfig, TomlError,
+    EXTRA_RULES_V1, GITLEAKS_RULES, PROVIDER_RULES_V1, RawConfig, TomlError,
 };
 use crate::regex::PatternCheck;
 
@@ -30,7 +30,7 @@ pub(crate) mod predicate;
 /// the default rules.
 const BUILTIN_RULE_FILES: [&str; 3] = [EXTRA_RULES_V1, PROVIDER_RULES_V1, CONNECTION_RULES_V1];
 
-/// Compiles the built-in rules: [`DEFAULT_CONFIG`] and every built-in rule
+/// Compiles the built-in rules: [`GITLEAKS_RULES`] and every built-in rule
 /// file.
 ///
 /// The built-in rule text is fixed at compile time, and
@@ -43,7 +43,7 @@ pub(crate) fn compile_builtin_rules() -> CompiledConfig {
     compile_with(&BUILTIN_RULE_FILES, PatternCheck::BuiltIn).expect("built-in rules compile")
 }
 
-/// Compiles [`DEFAULT_CONFIG`] followed by `files`, each the text of a rule
+/// Compiles [`GITLEAKS_RULES`] followed by `files`, each the text of a rule
 /// file, in order.
 ///
 /// Built-in rule text skips the temporary load-time NFA, as in
@@ -60,7 +60,7 @@ pub(crate) fn compile_rule_files(files: &[&str]) -> Result<CompiledConfig, RuleF
 
 fn compile_with(files: &[&str], check: PatternCheck) -> Result<CompiledConfig, RuleFileError> {
     let loader = ConfigLoader::new();
-    let mut raw = loader.parse_toml(DEFAULT_CONFIG, None)?;
+    let mut raw = loader.parse_toml(GITLEAKS_RULES, None)?;
     let mut ids = raw
         .rules
         .iter()
@@ -1001,7 +1001,7 @@ edges=[{id='github-pat',relation='full-match-window',window='0'}, {id='rustleaks
                 .native_keywords
                 .is_none()
         );
-        let engine = Engine::builder(selected.clone()).build().unwrap();
+        let engine = Engine::new(selected.clone()).unwrap();
         assert_eq!(engine.config(), &selected);
         assert!(
             engine
@@ -1078,10 +1078,10 @@ mod builtin_pattern_checks {
     #[test]
     fn builtin_rules_pass_full_pattern_checks() {
         let full_default = ConfigLoader::new()
-            .load_toml(DEFAULT_CONFIG)
+            .load_toml(GITLEAKS_RULES)
             .expect("default rules pass the full pattern check");
         let default = ConfigLoader::new()
-            .with_default_config(DEFAULT_CONFIG)
+            .with_default_config(GITLEAKS_RULES)
             .load_default()
             .unwrap();
         assert_eq!(full_default.rules, default.rules);
@@ -1111,7 +1111,7 @@ mod builtin_pattern_checks {
         }
         // The joined global path allowlist is counted. Translation only adds
         // groups, so its source count is a lower bound.
-        let default: toml::Value = toml::from_str(DEFAULT_CONFIG).unwrap();
+        let default: toml::Value = toml::from_str(GITLEAKS_RULES).unwrap();
         let paths = default["allowlists"][0]["paths"]
             .as_array()
             .unwrap()
@@ -1171,7 +1171,7 @@ mod builtin_pattern_checks {
         let rule = &config.rules["rustleaks.bytes-sample"];
         assert!(rule.native_byte_matcher.is_none());
         assert!(rule.regex_matcher.is_some());
-        let engine = crate::Engine::builder(config).build().unwrap();
+        let engine = crate::Engine::new(config).unwrap();
         let found = |input: &[u8]| {
             engine
                 .scan_fragment(&Fragment::new(input), &ScanOptions::default())

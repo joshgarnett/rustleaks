@@ -158,8 +158,7 @@ fn composite_and_redaction_corpus_matches_expected_outcomes() {
                     .unwrap_or_else(|error| panic!("{}: Rust config error: {error}", request.id));
                 let fragment = build_fragment(&request.fragment);
                 let options = build_options(&request.options);
-                let mut actual = Engine::builder(config)
-                    .build()
+                let mut actual = Engine::new(config)
                     .unwrap()
                     .scan_fragment(&fragment, &options)
                     .findings()
@@ -314,8 +313,7 @@ fn assert_detect_resource_case(
     assert_eq!(request.operation, "detect", "{id}");
     assert!(response.error.is_none(), "{id}: recorded error");
     let config = load_config(&request).unwrap_or_else(|error| panic!("{id}: {error}"));
-    let actual = Engine::builder(config)
-        .build()
+    let actual = Engine::new(config)
         .unwrap()
         .scan_fragment(
             &build_fragment(&request.fragment),
@@ -440,10 +438,10 @@ fn build_options(input: &RequestOptions) -> ScanOptions {
             .saturating_sub(1)
     });
     ScanOptions::builder()
-        .max_decode_depth(usize::try_from(input.max_decode_depth).unwrap_or(0))
+        .decode_depth(usize::try_from(input.max_decode_depth).unwrap_or(0))
         .max_target_bytes(maximum)
         .redaction_percent(input.redact_percent)
-        .honor_allow_markers(!input.ignore_allow_marker)
+        .allow_comments(!input.ignore_allow_marker)
         .build()
 }
 

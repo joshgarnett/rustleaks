@@ -27,7 +27,7 @@ fn engine(pattern: &str) -> Engine {
             ..RawConfig::default()
         })
         .unwrap();
-    Engine::builder(config).build().unwrap()
+    Engine::new(config).unwrap()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -141,7 +141,7 @@ fn every_three_level_encoding_chain_maps_to_its_outer_candidate() {
                 let line_end = raw.len();
                 raw.extend_from_slice(b"\ntrailer");
                 let fragment = Fragment::builder(raw.clone()).start_line(37).build();
-                let options = ScanOptions::builder().max_decode_depth(chain.len()).build();
+                let options = ScanOptions::builder().decode_depth(chain.len()).build();
                 let outcome = engine.scan_fragment(&fragment, &options);
                 assert!(outcome.is_complete());
                 assert_eq!(outcome.findings().len(), 1, "chain: {chain:?}");
@@ -158,9 +158,7 @@ fn every_three_level_encoding_chain_maps_to_its_outer_candidate() {
                     &raw[line_origin..line_end],
                     &chain,
                 );
-                let shallow = ScanOptions::builder()
-                    .max_decode_depth(chain.len() - 1)
-                    .build();
+                let shallow = ScanOptions::builder().decode_depth(chain.len() - 1).build();
                 assert!(
                     engine
                         .scan_fragment(&fragment, &shallow)
@@ -194,7 +192,7 @@ fn nested_siblings_keep_separate_original_locations_after_shrinking() {
             let last_newline = raw.len();
             raw.push(b'\n');
             let fragment = Fragment::builder(raw.clone()).start_line(5).build();
-            let options = ScanOptions::builder().max_decode_depth(3).build();
+            let options = ScanOptions::builder().decode_depth(3).build();
             let outcome = engine.scan_fragment(&fragment, &options);
             assert!(outcome.is_complete());
             assert_eq!(outcome.findings().len(), 2, "{first:?}, {second:?}");
@@ -337,7 +335,7 @@ fn target_and_decoded_byte_limits_count_pass_bytes_before_utf8_normalization() {
         (encoded, 1, 4, 5, None, 8, 5, None),
     ] {
         let options = ScanOptions::builder()
-            .max_decode_depth(depth)
+            .decode_depth(depth)
             .max_target_bytes(Some(target))
             .build();
         let control = ScanControl::unlimited().with_budget(
@@ -421,7 +419,7 @@ fn decoded_match_overlap_geometries_keep_original_envelopes_under_budgets() {
                 };
                 let engine = engine(pattern);
                 let fragment = Fragment::builder(raw.clone()).start_line(1).build();
-                let options = ScanOptions::builder().max_decode_depth(depth).build();
+                let options = ScanOptions::builder().decode_depth(depth).build();
                 let complete = engine.scan_fragment(&fragment, &options);
                 assert!(complete.is_complete());
                 assert_eq!(
@@ -561,16 +559,14 @@ fn pat_engine() -> &'static Engine {
     ENGINE.get_or_init(|| {
         let source = "[[rules]]\nid = 'github-pat'\nregex = '''ghp_[0-9a-zA-Z]{36}'''\n\
                       entropy = 3\nkeywords = ['ghp_']\n";
-        Engine::builder(ConfigLoader::new().load_toml(source).unwrap())
-            .build()
-            .unwrap()
+        Engine::new(ConfigLoader::new().load_toml(source).unwrap()).unwrap()
     })
 }
 
 fn carrier_options(mode: Base64Mode, depth: usize) -> ScanOptions {
     ScanOptions::builder()
         .base64_mode(mode)
-        .max_decode_depth(depth)
+        .decode_depth(depth)
         .build()
 }
 
@@ -666,13 +662,12 @@ fn multi_record_carriers_need_extended_mode_and_every_layer() {
     // The packaged rules find the same 16 tokens. Deeper passes also decode
     // each 40-byte token as URL-safe Base64, which yields no further finding.
     let raw = carrier_line(&carrier_records(16, false, carrier_token), 2);
-    let default_rules = Engine::builder(
+    let default_rules = Engine::new(
         ConfigLoader::new()
-            .with_default_config(rustleaks_core::config::DEFAULT_CONFIG)
+            .with_default_config(rustleaks_core::config::GITLEAKS_RULES)
             .load_default()
             .unwrap(),
     )
-    .build()
     .unwrap();
     let findings = carrier_findings(
         &default_rules,

@@ -299,11 +299,9 @@ fn detect_findings(
     if !request.detect {
         return Vec::new();
     }
-    let engine = Engine::builder(config.expect("detector config"))
-        .build()
-        .expect("build Git corpus engine");
+    let engine = Engine::new(config.expect("detector config")).expect("build Git corpus engine");
     let policy = if request.load_ignore {
-        let parsed = IgnoreSet::parse_go_compatible(
+        let parsed = IgnoreSet::parse(
             &fs::read(repository.join(".gitleaksignore")).expect("read repository ignore file"),
         );
         assert!(parsed.issues.is_empty());

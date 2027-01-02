@@ -146,16 +146,16 @@ pub(crate) fn git_stdout(cwd: &Path, arguments: &[&str]) -> String {
 }
 
 /// JSON report rows as (rule, file, start line, secret, commit).
-pub(crate) fn report_rows(result: &Output) -> Vec<(String, String, i128, String, String)> {
+pub(crate) fn report_rows(result: &Output) -> Vec<(String, String, i64, String, String)> {
     json_report_rows(&result.stdout)
 }
 
 /// Rows of a JSON report as (rule, file, start line, secret, commit).
-pub(crate) fn json_report_rows(report: &[u8]) -> Vec<(String, String, i128, String, String)> {
+pub(crate) fn json_report_rows(report: &[u8]) -> Vec<(String, String, i64, String, String)> {
     let text = |value: &rustleaks_core::model::ByteText| {
         String::from_utf8_lossy(value.as_bytes()).into_owned()
     };
-    rustleaks_core::session::Baseline::from_go_json(report)
+    rustleaks_core::session::Baseline::from_json(report)
         .unwrap()
         .entries()
         .iter()

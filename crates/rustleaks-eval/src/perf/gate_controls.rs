@@ -152,16 +152,13 @@ mod tests {
     use super::*;
 
     fn scan(fixture: &Fixture, budget: ScanBudget) -> rustleaks_core::ScanOutcome {
-        Engine::builder(fixture.compile().unwrap())
-            .build()
+        Engine::new(fixture.compile().unwrap())
             .unwrap()
             .scan_fragment_controlled(
                 &Fragment::builder(fixture.input.clone())
                     .start_line(0)
                     .build(),
-                &ScanOptions::builder()
-                    .max_decode_depth(fixture.depth)
-                    .build(),
+                &ScanOptions::builder().decode_depth(fixture.depth).build(),
                 &ScanControl::unlimited().with_budget(budget),
             )
     }

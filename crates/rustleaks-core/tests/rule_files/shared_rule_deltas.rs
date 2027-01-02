@@ -20,9 +20,7 @@ fn selected() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
         let config = compile_rule_files(&[PROVIDER_RULES_V1]);
-        Engine::builder(config.select_rules(IDS).unwrap())
-            .build()
-            .unwrap()
+        Engine::new(config.select_rules(IDS).unwrap()).unwrap()
     })
 }
 
@@ -365,9 +363,7 @@ fn independently_scoped_source_predicates_preserve_case_and_go_whitespace() {
             .unwrap()
             .insert("rules".into(), toml::Value::Array(vec![rule]));
         let raw: RawConfig = toml::from_str(&toml::to_string(&pack).unwrap()).unwrap();
-        let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-            .build()
-            .unwrap();
+        let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
         for rejected in [
             "/Users/synthetic/project",
             "/bin/synthetic",

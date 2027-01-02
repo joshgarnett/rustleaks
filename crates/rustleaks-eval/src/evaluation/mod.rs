@@ -14,7 +14,7 @@ mod tests;
 use std::collections::BTreeMap;
 
 use rustleaks_core::config::{
-    CONNECTION_RULES_V1, ConfigLoader, DEFAULT_CONFIG, DEFAULT_CONFIG_SHA256, EXTRA_RULES_V1,
+    CONNECTION_RULES_V1, ConfigLoader, EXTRA_RULES_V1, GITLEAKS_RULES, GITLEAKS_RULES_SHA256,
     PROVIDER_RULES_V1,
 };
 use rustleaks_core::model::{Fragment, ScanOptions};
@@ -112,8 +112,7 @@ pub fn evaluate_corpus(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let config = ConfigLoader::new().load_default().map_err(|error| {
         format!("cannot compile default quality-evaluation configuration: {error}")
     })?;
-    let engine = Engine::builder(config.clone())
-        .build()
+    let engine = Engine::new(config.clone())
         .map_err(|error| format!("cannot build default quality-evaluation engine: {error}"))?;
     let mut assessments = vec![assess(
         "all-default-rules",
@@ -122,12 +121,12 @@ pub fn evaluate_corpus(bytes: &[u8]) -> Result<Vec<u8>, String> {
         None,
     )];
     let gitleaks = ConfigLoader::new()
-        .with_default_config(DEFAULT_CONFIG)
+        .with_default_config(GITLEAKS_RULES)
         .load_default()
         .map_err(|error| {
             format!("cannot compile gitleaks.toml quality-evaluation configuration: {error}")
         })?;
-    let gitleaks = Engine::builder(gitleaks).build().map_err(|error| {
+    let gitleaks = Engine::new(gitleaks).map_err(|error| {
         format!("cannot build gitleaks.toml quality-evaluation engine: {error}")
     })?;
     assessments.push(assess(
@@ -146,7 +145,7 @@ pub fn evaluate_corpus(bytes: &[u8]) -> Result<Vec<u8>, String> {
         let selected = config
             .select_rules([rule])
             .map_err(|_| format!("quality corpus selects an unknown rule {rule:?}"))?;
-        let engine = Engine::builder(selected).build().map_err(|error| {
+        let engine = Engine::new(selected).map_err(|error| {
             format!("cannot build quality-evaluation engine for rule {rule:?}: {error}")
         })?;
         assessments.push(assess(rule, &engine, cases.into_iter(), Some(rule)));
@@ -155,9 +154,9 @@ pub fn evaluate_corpus(bytes: &[u8]) -> Result<Vec<u8>, String> {
         schema_version: 3,
         scope: "Synthetic intent labels; no deployment accuracy or live validity claim. Exact-span and case-distinct-value recall are separate metrics.",
         profile: PROFILE,
-        default_config_sha256: DEFAULT_CONFIG_SHA256,
+        default_config_sha256: GITLEAKS_RULES_SHA256,
         rule_files: [
-            ("gitleaks.toml", DEFAULT_CONFIG),
+            ("gitleaks.toml", GITLEAKS_RULES),
             ("rustleaks-extra-v1.toml", EXTRA_RULES_V1),
             ("rustleaks-providers-v1.toml", PROVIDER_RULES_V1),
             ("rustleaks-connections-v1.toml", CONNECTION_RULES_V1),
@@ -186,7 +185,7 @@ fn observe(engine: &Engine, case: &Case) -> (Vec<Observation>, Option<String>) {
         .file_path(case.path.clone())
         .build();
     let options = ScanOptions::builder()
-        .max_decode_depth(case.decode_depth)
+        .decode_depth(case.decode_depth)
         .build();
     let control = ScanControl::unlimited().with_budget(
         ScanBudget::unlimited()

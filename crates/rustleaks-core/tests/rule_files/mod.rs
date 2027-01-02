@@ -43,7 +43,7 @@ mod rule_overlaps;
 mod shared_rule_deltas;
 mod special_coverage;
 
-/// The rules in `DEFAULT_CONFIG` followed by the rules of `files`, each the
+/// The rules in `GITLEAKS_RULES` followed by the rules of `files`, each the
 /// text of a rule file, in order.
 fn compile_rule_files(files: &[&str]) -> CompiledConfig {
     rustleaks_core::native::compile_rule_files(files).unwrap()
@@ -51,7 +51,7 @@ fn compile_rule_files(files: &[&str]) -> CompiledConfig {
 
 /// An engine with the rules of [`compile_rule_files`].
 fn rule_file_engine(files: &[&str]) -> Engine {
-    Engine::builder(compile_rule_files(files)).build().unwrap()
+    Engine::new(compile_rule_files(files)).unwrap()
 }
 
 /// An engine with only `rule`. The rule is compiled as the one rule of a rule
@@ -62,7 +62,5 @@ fn one_rule_engine(rule: toml::Value) -> Engine {
     let mut file = toml::Table::new();
     file.insert("rules".into(), toml::Value::Array(vec![rule]));
     let config = compile_rule_files(&[&toml::to_string(&file).unwrap()]);
-    Engine::builder(config.select_rules([id.as_str()]).unwrap())
-        .build()
-        .unwrap()
+    Engine::new(config.select_rules([id.as_str()]).unwrap()).unwrap()
 }

@@ -5,7 +5,7 @@ use std::error::Error;
 use std::hint::black_box;
 use std::time::Instant;
 
-use rustleaks_core::config::{CompiledConfig, DEFAULT_CONFIG_BYTES};
+use rustleaks_core::config::{CompiledConfig, GITLEAKS_RULES};
 use rustleaks_core::model::{ByteRange, Finding, FindingRange, Fragment, Location, ScanOptions};
 use rustleaks_core::{Engine, ScanBudget, ScanControl, ScanOutcome};
 use serde_json::json;
@@ -261,26 +261,26 @@ pub fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Error>> {
         "config-parse-and-compile",
         1,
         compile_ns,
-        DEFAULT_CONFIG_BYTES.len() as u64,
+        GITLEAKS_RULES.len() as u64,
         "config-bytes",
-        DEFAULT_CONFIG_BYTES,
-        DEFAULT_CONFIG_BYTES,
+        GITLEAKS_RULES.as_bytes(),
+        GITLEAKS_RULES.as_bytes(),
     );
     compile.outcome_fnv1a64 = fingerprint(rule_ids.as_bytes());
     compile.counts["rules"] = json!(crate::gitleaks_rules().rules);
     let start = Instant::now();
-    let detector = Engine::builder(config).build()?;
+    let detector = Engine::new(config)?;
     let mut build = phase(
         "engine-construction",
         1,
         elapsed(start)?,
         crate::gitleaks_rules().rules as u64,
         "compiled-rules",
-        DEFAULT_CONFIG_BYTES,
-        DEFAULT_CONFIG_BYTES,
+        GITLEAKS_RULES.as_bytes(),
+        GITLEAKS_RULES.as_bytes(),
     );
     build.outcome_fnv1a64.clone_from(&compile.outcome_fnv1a64);
-    let options = ScanOptions::builder().max_decode_depth(0).build();
+    let options = ScanOptions::builder().decode_depth(0).build();
     let control = ScanControl::unlimited().with_budget(
         ScanBudget::unlimited()
             .max_work_units(fixture.work_per_fragment)
@@ -296,7 +296,7 @@ pub fn run(id: &str, iterations: usize) -> Result<Vec<Phase>, Box<dyn Error>> {
             fixture.input.len() as u64,
             "input-bytes",
             &fixture.input,
-            DEFAULT_CONFIG_BYTES,
+            GITLEAKS_RULES.as_bytes(),
         );
         result.counts = json!({
             "workers":1, "retained_outcomes":1, "decode_depth":0,
@@ -362,7 +362,7 @@ mod tests {
     fn fragment_invariants_reject_skipped_and_budget_terminated_scans() {
         let config = crate::gitleaks_config().unwrap();
         let fixture = Fixture::new("core-fragments-json-16-kib", &config).unwrap();
-        let detector = Engine::builder(config).build().unwrap();
+        let detector = Engine::new(config).unwrap();
         let options = ScanOptions::default();
         let complete = detector.scan_fragment(&fixture.fragments[0], &options);
         fixture.validate(&complete).unwrap();

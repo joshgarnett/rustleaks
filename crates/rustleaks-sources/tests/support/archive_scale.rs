@@ -992,7 +992,7 @@ fn git_archive_blobs(iterations: usize, scale: Scale) -> Result<Vec<Value>> {
             .archives(archive_options(scale.limits))
             .command_environment(git_environment(&scratch.0)))
     };
-    let engine = Engine::builder(ConfigLoader::new().load_toml(SIMPLE_CONFIG)?).build()?;
+    let engine = Engine::new(ConfigLoader::new().load_toml(SIMPLE_CONFIG)?)?;
     let runner = SourceRunner::new(1, 8)?;
     let policy = SessionPolicy::default();
     let cancellation = CancellationToken::new();

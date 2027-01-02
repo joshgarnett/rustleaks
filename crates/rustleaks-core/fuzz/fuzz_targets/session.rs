@@ -47,11 +47,11 @@ fuzz_target!(|data: &[u8]| {
         fuzz_profile::session_parts(data, Profile::current());
     let candidate = finding(finding_bytes);
 
-    let arbitrary_baseline = Baseline::from_go_json(baseline_bytes);
+    let arbitrary_baseline = Baseline::from_json(baseline_bytes);
     if let Ok(baseline) = &arbitrary_baseline {
         black_box(baseline.is_new(&candidate, usize::from(data.first().copied().unwrap_or(0))));
     }
-    let arbitrary_ignores = IgnoreSet::parse_go_compatible(ignore_bytes);
+    let arbitrary_ignores = IgnoreSet::parse(ignore_bytes);
     black_box(arbitrary_ignores.issues.len());
     black_box(arbitrary_ignores.ignores.iter().count());
 
@@ -74,7 +74,7 @@ fuzz_target!(|data: &[u8]| {
     );
 
     let fingerprint = global_fingerprint(&candidate);
-    let exact_ignores = IgnoreSet::parse_go_compatible(fingerprint.as_bytes());
+    let exact_ignores = IgnoreSet::parse(fingerprint.as_bytes());
     let policy = SessionPolicy::builder()
         .ignores(exact_ignores.ignores)
         .build();

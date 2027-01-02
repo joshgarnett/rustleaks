@@ -15,11 +15,7 @@ use rustleaks_core::model::{Finding, Fragment, Location, ScanOptions};
 
 fn engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        Engine::builder(ConfigLoader::new().load_default().unwrap())
-            .build()
-            .unwrap()
-    })
+    ENGINE.get_or_init(|| Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap())
 }
 
 fn cycle(alphabet: &str, length: usize) -> String {
@@ -256,10 +252,8 @@ fn count_lf(bytes: &[u8]) -> usize {
 
 fn scan(path: &str, text: &str) -> Vec<Finding> {
     let fragment = Fragment::builder(text.as_bytes()).file_path(path).build();
-    let outcome = engine().scan_fragment(
-        &fragment,
-        &ScanOptions::builder().max_decode_depth(5).build(),
-    );
+    let outcome =
+        engine().scan_fragment(&fragment, &ScanOptions::builder().decode_depth(5).build());
     assert!(outcome.is_complete());
     outcome.findings().to_vec()
 }

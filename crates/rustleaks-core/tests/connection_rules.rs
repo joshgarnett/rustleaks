@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 use rustleaks_core::config::{
-    CONNECTION_RULES_V1, CompiledConfig, ConfigLoader, DEFAULT_CONFIG, EXTRA_RULES_V1,
+    CONNECTION_RULES_V1, CompiledConfig, ConfigLoader, EXTRA_RULES_V1, GITLEAKS_RULES,
     PROVIDER_RULES_V1, RawConfig,
 };
 use rustleaks_core::model::{Finding, FindingRange, Fragment, Location, ScanOptions};
@@ -28,7 +28,7 @@ use rule_scan::{exact as range, scan};
 /// default rules alone.
 fn builtin_rules(files: &[&str]) -> CompiledConfig {
     let default = ConfigLoader::new()
-        .with_default_config(DEFAULT_CONFIG)
+        .with_default_config(GITLEAKS_RULES)
         .load_default()
         .unwrap();
     if files.is_empty() {
@@ -54,7 +54,7 @@ fn builtin_rules(files: &[&str]) -> CompiledConfig {
 
 /// An engine with the rules of [`builtin_rules`].
 fn builtin_engine(files: &[&str]) -> Engine {
-    Engine::builder(builtin_rules(files)).build().unwrap()
+    Engine::new(builtin_rules(files)).unwrap()
 }
 
 const FORMS: [(&str, &str, &str); 4] = [
@@ -101,12 +101,11 @@ fn basic_connection_toml() -> &'static str {
 fn isolated() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        Engine::builder(
+        Engine::new(
             ConfigLoader::new()
                 .load_toml(basic_connection_toml())
                 .unwrap(),
         )
-        .build()
         .unwrap()
     })
 }
@@ -662,9 +661,7 @@ fn custom_global_rule_and_targeted_allowlists_suppress_connection_findings() {
                     .allowlists
                     .extend(extra.rules[0].allowlists.clone());
             }
-            let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-                .build()
-                .unwrap();
+            let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
             let fragment = Fragment::builder(b"Host=d;Pwd=R7!q;".as_slice())
                 .start_line(0)
                 .file_path("allowed.conf")
@@ -681,9 +678,7 @@ fn custom_global_rule_and_targeted_allowlists_suppress_connection_findings() {
     ))
     .unwrap();
     raw.allowlists = extra.allowlists;
-    let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-        .build()
-        .unwrap();
+    let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
     assert_eq!(
         scan(&engine, b"Host=d;Pwd=R7!q; Host=d;Pwd=\"R7!q\";").len(),
         1
@@ -770,7 +765,7 @@ fn existing_decoding_keeps_raw_spelling_and_marks_ranges_unavailable() {
     assert!(scan(isolated(), encoded.as_bytes()).is_empty());
     let result = isolated().scan_fragment(
         &Fragment::builder(encoded.as_bytes()).start_line(0).build(),
-        &ScanOptions::builder().max_decode_depth(1).build(),
+        &ScanOptions::builder().decode_depth(1).build(),
     );
     assert!(result.is_complete());
     assert_eq!(result.findings().len(), 1);
@@ -1124,9 +1119,7 @@ fn database_uri_allowlists_and_decoding_retain_native_contracts() {
         let mut raw: RawConfig = toml::from_str(basic_connection_toml()).unwrap();
         let extra: RawConfig = toml::from_str(&format!("[[allowlists]]\ntargetRules = ['{PREFIX}database-uri']\nregexTarget = '{target}'\nregexes = ['R7!q']\n")).unwrap();
         raw.allowlists = extra.allowlists;
-        let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-            .build()
-            .unwrap();
+        let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
         assert!(scan(&engine, b"postgres://app:R7!q@db.invalid/").is_empty());
         assert_eq!(scan(&engine, b"Host=d;Pwd=R7!q;").len(), 1);
     }
@@ -1151,9 +1144,7 @@ fn database_uri_allowlists_and_decoding_retain_native_contracts() {
                     .allowlists
                     .extend(extra.allowlists.into_iter().map(|entry| entry.allowlist));
             }
-            let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-                .build()
-                .unwrap();
+            let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
             let fragment = Fragment::builder(b"postgres://app:R7!q@db.invalid/".as_slice())
                 .start_line(0)
                 .file_path("allowed.conf")
@@ -1176,7 +1167,7 @@ fn database_uri_allowlists_and_decoding_retain_native_contracts() {
     assert!(scan(isolated(), encoded.as_bytes()).is_empty());
     let result = isolated().scan_fragment(
         &Fragment::builder(encoded.as_bytes()).start_line(0).build(),
-        &ScanOptions::builder().max_decode_depth(1).build(),
+        &ScanOptions::builder().decode_depth(1).build(),
     );
     assert!(result.is_complete());
     assert_eq!(result.findings().len(), 1);
@@ -1330,7 +1321,7 @@ fn libpq_engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
         let config = builtin_rules(&[CONNECTION_RULES_V1]);
-        Engine::builder(
+        Engine::new(
             config
                 .select_rules([
                     "rustleaks.connection-string.password.libpq-quoted",
@@ -1338,7 +1329,6 @@ fn libpq_engine() -> &'static Engine {
                 ])
                 .unwrap(),
         )
-        .build()
         .unwrap()
     })
 }
@@ -1556,9 +1546,7 @@ fn libpq_explicit_allowlists_keep_targets_and_fragment_context() {
         ))
         .unwrap();
         raw.allowlists = targeted.allowlists;
-        let engine = Engine::builder(ConfigLoader::new().compile(raw).unwrap())
-            .build()
-            .unwrap();
+        let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
         let fragment = Fragment::builder(
             b"host=db.invalid password='Q7v9R2'\nhost=db.invalid password=T8w0S3".to_vec(),
         )
@@ -1822,7 +1810,7 @@ fn connection_matrix_has_independent_outcomes_under_all_and_default_rules() {
     let password = ["Q7v9R2m8", "K4p6T1w3", "Z5s0N2h4"].concat();
     // Its first byte 'Q' (0x51) spelled as one percent escape: 26 bytes.
     let escaped = format!("%51{}", &password[1..]);
-    let depth_5 = ScanOptions::builder().max_decode_depth(5).build();
+    let depth_5 = ScanOptions::builder().decode_depth(5).build();
     let depth_0 = ScanOptions::default();
     let mut cases = 0;
     let (mut all_total_0, mut all_total_5) = (0, 0);
@@ -1912,7 +1900,7 @@ fn global_allowlist_hides_only_the_whole_values_true_false_and_null() {
     // A rule without entropy or keywords that extends the built-in rules
     // gets the global allowlist: only the whole words are hidden, in any
     // ASCII case.
-    let extended = Engine::builder(
+    let extended = Engine::new(
         ConfigLoader::new()
             .load_toml(
                 "[extend]\nuseDefault = true\n\
@@ -1920,7 +1908,6 @@ fn global_allowlist_hides_only_the_whole_values_true_false_and_null() {
             )
             .unwrap(),
     )
-    .build()
     .unwrap();
     for (value, reported) in [
         ("true", false),
@@ -1963,9 +1950,7 @@ fn other_form_engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
         let config = builtin_rules(&[CONNECTION_RULES_V1]);
-        Engine::builder(config.select_rules(OTHER_FORM_IDS).unwrap())
-            .build()
-            .unwrap()
+        Engine::new(config.select_rules(OTHER_FORM_IDS).unwrap()).unwrap()
     })
 }
 
@@ -1984,9 +1969,7 @@ fn all_rules_without_other_forms() -> &'static Engine {
             kept.len() + OTHER_FORM_IDS.len(),
             all.ordered_rule_ids().len()
         );
-        Engine::builder(all.select_rules(kept).unwrap())
-            .build()
-            .unwrap()
+        Engine::new(all.select_rules(kept).unwrap()).unwrap()
     })
 }
 
@@ -2398,7 +2381,7 @@ fn password_first_reports_a_password_that_no_host_first_rule_reports() {
     let mut rules = outcomes(
         all_rules(),
         &encoded,
-        &ScanOptions::builder().max_decode_depth(1).build(),
+        &ScanOptions::builder().decode_depth(1).build(),
     )
     .into_iter()
     .map(|(rule, _, range)| (rule, range))
@@ -2789,12 +2772,11 @@ fn service_uri_engine() -> &'static Engine {
     static ENGINE: OnceLock<Engine> = OnceLock::new();
     ENGINE.get_or_init(|| {
         let config = builtin_rules(&[CONNECTION_RULES_V1]);
-        Engine::builder(
+        Engine::new(
             config
                 .select_rules(["rustleaks.service-uri-password", OTHER_SERVICE_URI])
                 .unwrap(),
         )
-        .build()
         .unwrap()
     })
 }
