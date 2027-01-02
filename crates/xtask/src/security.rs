@@ -15,9 +15,9 @@ pub(crate) const CARGO_DENY_VERSION: &str = "cargo-deny 0.22.3";
 pub(crate) const CARGO_AUDIT_VERSION: &str = "cargo-audit-audit 0.23.0";
 pub(crate) const CARGO_GEIGER_VERSION: &str = "cargo-geiger 0.14.0";
 pub(crate) const CARGO_VET_VERSION: &str = "cargo-vet 0.10.5";
-const COMPCOL_EXEMPTION_VERSION: &str = "0.8.1";
+const COMPCOL_EXEMPTION_VERSION: &str = "0.8.3";
 const COMPCOL_EXEMPTION_SHA256: &str =
-    "84c330b7f7245f93b23e795915fb19a6b8ed7cab7c4ae76eeccd3fd2e0c0ffc7";
+    "bbbbf6bd3532a52d89b1247fce23780714c161dbd6adbaca6760517e1d61bafc";
 /// Targets the compcol exemption was reviewed for. This is a separate list from
 /// [`REQUIRED_TARGETS`] so that a target change requires a new review.
 const COMPCOL_EXEMPTION_TARGETS: &[&str] = &[
@@ -1914,7 +1914,7 @@ mod tests {
     #[test]
     fn standing_vet_exemption_accepts_only_the_approved_package_and_criterion() {
         let entry: toml::Value = toml::from_str(
-            r#"version = "0.8.1"
+            r#"version = "0.8.3"
 criteria = "safe-to-deploy"
 notes = "owner=maintainers; scope=reviewed graph; rationale=unselected concern; resolution=fixed audited release; review-on=boundary-change"
 "#,
@@ -1969,12 +1969,12 @@ notes = "owner=maintainers; scope=reviewed graph; rationale=unselected concern; 
     fn standing_compcol_scope_rejects_resolved_graph_expansion() {
         let core = BTreeSet::from(["rustleaks-core".to_owned()]);
         let metadata = serde_json::json!({
-            "packages": [{"name":"compcol", "version":"0.8.1", "id":"compcol-id",
+            "packages": [{"name":"compcol", "version":"0.8.3", "id":"compcol-id",
                 "source":"registry+https://github.com/rust-lang/crates.io-index"}],
             "resolve":{"nodes":[{"id":"compcol-id", "features":["alloc","rar2"]}]},
         });
         let bazel = serde_json::json!({
-            "crates":{"compcol 0.8.1":{
+            "crates":{"compcol 0.8.3":{
                 "repository":{"Http":{"sha256":COMPCOL_EXEMPTION_SHA256}},
                 "common_attrs":{"crate_features":["alloc","rar2"]},
             }},
@@ -1985,7 +1985,7 @@ notes = "owner=maintainers; scope=reviewed graph; rationale=unselected concern; 
             .collect::<BTreeSet<_>>();
         validate_compcol_exemption_scope(&core, &metadata, &bazel, &targets).unwrap();
         let mut selected = bazel.clone();
-        selected["crates"]["compcol 0.8.1"]["common_attrs"]["crate_features"] =
+        selected["crates"]["compcol 0.8.3"]["common_attrs"]["crate_features"] =
             serde_json::json!({"common":["alloc","rar2"],"selects":{}});
         validate_compcol_exemption_scope(&core, &metadata, &selected, &targets).unwrap();
         let mut coupled = core.clone();
@@ -2016,15 +2016,15 @@ notes = "owner=maintainers; scope=reviewed graph; rationale=unselected concern; 
         }
         for (path, value) in [
             (
-                "/crates/compcol 0.8.1/repository/Http/sha256",
+                "/crates/compcol 0.8.3/repository/Http/sha256",
                 serde_json::json!("changed"),
             ),
             (
-                "/crates/compcol 0.8.1/common_attrs/crate_features",
+                "/crates/compcol 0.8.3/common_attrs/crate_features",
                 serde_json::json!(["alloc", "rar2", "default"]),
             ),
             (
-                "/crates/compcol 0.8.1/common_attrs/crate_features",
+                "/crates/compcol 0.8.3/common_attrs/crate_features",
                 serde_json::json!({"common":["alloc","rar2"],"selects":{"cfg(unix)":["std"]}}),
             ),
         ] {
@@ -2039,7 +2039,7 @@ notes = "owner=maintainers; scope=reviewed graph; rationale=unselected concern; 
         let entry = renamed["crates"]
             .as_object_mut()
             .unwrap()
-            .remove("compcol 0.8.1")
+            .remove("compcol 0.8.3")
             .unwrap();
         renamed["crates"]["compcol 0.8.0"] = entry;
         assert!(validate_compcol_exemption_scope(&core, &metadata, &renamed, &targets).is_err());

@@ -17,7 +17,7 @@
         "archive_sha256": "f4cf37f12e0c3a81485ea8743dc41dbcec31ae326b22d6265e724c7ee753529e",
         "archive_prefix": "glibc-92d25389c255b0da9b56bc05694f0702cd22921a",
         "provider_module": "llvm",
-        "provider_version": "0.8.27"
+        "provider_version": "0.8.28"
       },
       "coverage": {
         "text": "Static startup and nonshared support supplied by the pinned hermetic GNU link configuration. COPYING.LIB and LICENSES retain the upstream terms. Exact source comments preserve file-specific exceptions where present; no exception is asserted for files that do not contain one. Dynamic system libc and related shared libraries are imports, not archive members.",
@@ -212,9 +212,9 @@
       "status": "complete"
     },
     {
-      "id": "hermetic-glibc-support-0.8.27",
+      "id": "hermetic-glibc-support-0.8.28",
       "name": "GNU C Library support retained in the hermetic LLVM module",
-      "version": "0.8.27",
+      "version": "0.8.28",
       "license_expression": null,
       "targets": [
         "aarch64-unknown-linux-gnu",
@@ -222,12 +222,12 @@
       ],
       "source": {
         "kind": "source-archive",
-        "url": "https://github.com/hermeticbuild/hermetic-llvm/releases/download/v0.8.27/hermetic-llvm-v0.8.27.tar.gz",
-        "revision": "v0.8.27",
-        "archive_sha256": "54f3c47b5a8aef7bf8922fc2333d6d221fb6101102a447c95035da0f549f1460",
-        "archive_prefix": "hermetic-llvm-0.8.27",
-        "registry_source_url": "https://bcr.bazel.build/modules/llvm/0.8.27/source.json",
-        "registry_source_sha256": "9172db076ba2be8df939e98adbe9624a46f4b6dc31171e87e4d1e3ef6a8d3e9f"
+        "url": "https://github.com/hermeticbuild/hermetic-llvm/releases/download/v0.8.28/hermetic-llvm-v0.8.28.tar.gz",
+        "revision": "v0.8.28",
+        "archive_sha256": "882ba54650e4ed87d26fb607615999ba5565b3dde8baa65fd48c3acfe7bb0baa",
+        "archive_prefix": "hermetic-llvm-0.8.28",
+        "registry_source_url": "https://bcr.bazel.build/modules/llvm/0.8.28/source.json",
+        "registry_source_sha256": "28a170467cc43fcbe5546f8369344879656390621f8b0b6ada344eee2a639335"
       },
       "coverage": {
         "text": "Exact glibc source notice comments for startup and nonshared support retained by the selected LLVM module. The corresponding complete LGPL text is supplied by the glibc-2.28 component. These notices preserve the individual linking exceptions without assigning one blanket exception to every glibc object.",
@@ -239,7 +239,7 @@
       "documents": [
         {
           "original_path": "3rd_party/libc/glibc/csu/abi-note-2.31.S",
-          "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/csu/abi-note-2.31.S.notice",
+          "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/csu/abi-note-2.31.S.notice",
           "sha256": "d7be7ddffa81b7e952fe6e6e9c2b690ba333be9b5156c29e386ea7a71fb399db",
           "original_file_sha256": "9abb7d71812ff5009197a67c57e3f8ae3138dd5be57c1a8e534e859c6e689ffc",
           "source_byte_range": {
@@ -251,7 +251,7 @@
         },
         {
           "original_path": "3rd_party/libc/glibc/csu/elf-init-2.31.c",
-          "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/csu/elf-init-2.31.c.notice",
+          "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/csu/elf-init-2.31.c.notice",
           "sha256": "d9643283950e81f005007b472c8f50a28eb43ffea2ea81756ebd840bd4b6e597",
           "original_file_sha256": "2d9b3d9b6af5d2ad6bf8a881e3c34f0bd7478f9709b62dfe9d48a749a5768519",
           "source_byte_range": {
@@ -263,7 +263,7 @@
         },
         {
           "original_path": "3rd_party/libc/glibc/nptl/pthread_atfork.c",
-          "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/nptl/pthread_atfork.c.notice",
+          "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/nptl/pthread_atfork.c.notice",
           "sha256": "247599f053b9266806c7f12832d313bb8e73e1e3e2d4b97079ee2d92664beda8",
           "original_file_sha256": "8717275bee70990f7f0defee218d4e43d8d9699a3948f337c09cb578df6fab21",
           "source_byte_range": {
@@ -275,7 +275,7 @@
         },
         {
           "original_path": "3rd_party/libc/glibc/stdlib/at_quick_exit.c",
-          "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/stdlib/at_quick_exit.c.notice",
+          "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/stdlib/at_quick_exit.c.notice",
           "sha256": "bfc2e15bad7d0aecb02e01168cab54b5451877a3a37d37a831b390ab905efbac",
           "original_file_sha256": "17ac10bc7d05b9e737e7ec96acc09f989278b09e8aab425eb32611f7b5e45652",
           "source_byte_range": {
@@ -287,7 +287,7 @@
         },
         {
           "original_path": "3rd_party/libc/glibc/stdlib/atexit.c",
-          "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/stdlib/atexit.c.notice",
+          "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/stdlib/atexit.c.notice",
           "sha256": "bfc2e15bad7d0aecb02e01168cab54b5451877a3a37d37a831b390ab905efbac",
           "original_file_sha256": "17874dda5fa44a2f737473c25fa34ed674728d00e5c48235463f3101ac3506ae",
           "source_byte_range": {
@@ -302,9 +302,9 @@
       "status": "complete"
     },
     {
-      "id": "hermetic-llvm-compiler-rt-23.1.2",
+      "id": "hermetic-llvm-compiler-rt-23.1.8",
       "name": "Hermetic LLVM compiler-rt",
-      "version": "23.1.2",
+      "version": "23.1.8",
       "license_expression": "Apache-2.0 WITH LLVM-exception",
       "targets": [
         "aarch64-apple-darwin",
@@ -316,12 +316,12 @@
       ],
       "source": {
         "kind": "source-archive",
-        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.2-r1/llvm-project-23.1.2.src.tar.zst",
-        "revision": "llvmorg-23.1.2-r1",
-        "archive_sha256": "271da53a2feb0cb221a9276a14268a3b76ad802c7fc8fb1098291a43b06e4c56",
-        "archive_prefix": "llvm-project-23.1.2.src",
+        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.8-r1/llvm-project-23.1.8.src.tar.zst",
+        "revision": "llvmorg-23.1.8-r1",
+        "archive_sha256": "f9e10ffc4fa8ef620094085a6d9e6c63749726ce5e6b7e343d4819b3ad3df04c",
+        "archive_prefix": "llvm-project-23.1.8.src",
         "provider_module": "llvm",
-        "provider_version": "0.8.27"
+        "provider_version": "0.8.28"
       },
       "coverage": {
         "text": "Selected hermetic compiler runtime and CRT source notices.",
@@ -333,7 +333,7 @@
       "documents": [
         {
           "original_path": "compiler-rt/LICENSE.TXT",
-          "input_path": "release/notice-inputs/runtime/hermetic-llvm-compiler-rt-23.1.2/compiler-rt/LICENSE.TXT",
+          "input_path": "release/notice-inputs/runtime/hermetic-llvm-compiler-rt-23.1.8/compiler-rt/LICENSE.TXT",
           "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
         }
       ],
@@ -341,9 +341,9 @@
       "status": "complete"
     },
     {
-      "id": "hermetic-llvm-libcxx-23.1.2",
+      "id": "hermetic-llvm-libcxx-23.1.8",
       "name": "Hermetic LLVM libcxx",
-      "version": "23.1.2",
+      "version": "23.1.8",
       "license_expression": "Apache-2.0 WITH LLVM-exception",
       "targets": [
         "aarch64-unknown-linux-gnu",
@@ -353,12 +353,12 @@
       ],
       "source": {
         "kind": "source-archive",
-        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.2-r1/llvm-project-23.1.2.src.tar.zst",
-        "revision": "llvmorg-23.1.2-r1",
-        "archive_sha256": "271da53a2feb0cb221a9276a14268a3b76ad802c7fc8fb1098291a43b06e4c56",
-        "archive_prefix": "llvm-project-23.1.2.src",
+        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.8-r1/llvm-project-23.1.8.src.tar.zst",
+        "revision": "llvmorg-23.1.8-r1",
+        "archive_sha256": "f9e10ffc4fa8ef620094085a6d9e6c63749726ce5e6b7e343d4819b3ad3df04c",
+        "archive_prefix": "llvm-project-23.1.8.src",
         "provider_module": "llvm",
-        "provider_version": "0.8.27"
+        "provider_version": "0.8.28"
       },
       "coverage": {
         "text": "Conservative notices for static runtime libraries supplied by the selected Linux C++ toolchain. Supplied linker inputs are broader than incorporated code; this record does not claim that every object from the archive is embedded.",
@@ -369,7 +369,7 @@
       "documents": [
         {
           "original_path": "libcxx/LICENSE.TXT",
-          "input_path": "release/notice-inputs/runtime/hermetic-llvm-libcxx-23.1.2/libcxx/LICENSE.TXT",
+          "input_path": "release/notice-inputs/runtime/hermetic-llvm-libcxx-23.1.8/libcxx/LICENSE.TXT",
           "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
         }
       ],
@@ -377,9 +377,9 @@
       "status": "complete"
     },
     {
-      "id": "hermetic-llvm-libcxxabi-23.1.2",
+      "id": "hermetic-llvm-libcxxabi-23.1.8",
       "name": "Hermetic LLVM libcxxabi",
-      "version": "23.1.2",
+      "version": "23.1.8",
       "license_expression": "Apache-2.0 WITH LLVM-exception",
       "targets": [
         "aarch64-unknown-linux-gnu",
@@ -389,12 +389,12 @@
       ],
       "source": {
         "kind": "source-archive",
-        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.2-r1/llvm-project-23.1.2.src.tar.zst",
-        "revision": "llvmorg-23.1.2-r1",
-        "archive_sha256": "271da53a2feb0cb221a9276a14268a3b76ad802c7fc8fb1098291a43b06e4c56",
-        "archive_prefix": "llvm-project-23.1.2.src",
+        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.8-r1/llvm-project-23.1.8.src.tar.zst",
+        "revision": "llvmorg-23.1.8-r1",
+        "archive_sha256": "f9e10ffc4fa8ef620094085a6d9e6c63749726ce5e6b7e343d4819b3ad3df04c",
+        "archive_prefix": "llvm-project-23.1.8.src",
         "provider_module": "llvm",
-        "provider_version": "0.8.27"
+        "provider_version": "0.8.28"
       },
       "coverage": {
         "text": "Conservative notices for static runtime libraries supplied by the selected Linux C++ toolchain. Supplied linker inputs are broader than incorporated code; this record does not claim that every object from the archive is embedded.",
@@ -405,7 +405,7 @@
       "documents": [
         {
           "original_path": "libcxxabi/LICENSE.TXT",
-          "input_path": "release/notice-inputs/runtime/hermetic-llvm-libcxxabi-23.1.2/libcxxabi/LICENSE.TXT",
+          "input_path": "release/notice-inputs/runtime/hermetic-llvm-libcxxabi-23.1.8/libcxxabi/LICENSE.TXT",
           "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c"
         }
       ],
@@ -413,9 +413,9 @@
       "status": "complete"
     },
     {
-      "id": "hermetic-llvm-libunwind-23.1.2",
+      "id": "hermetic-llvm-libunwind-23.1.8",
       "name": "Hermetic LLVM libunwind",
-      "version": "23.1.2",
+      "version": "23.1.8",
       "license_expression": "Apache-2.0 WITH LLVM-exception",
       "targets": [
         "aarch64-unknown-linux-gnu",
@@ -425,15 +425,15 @@
       ],
       "source": {
         "kind": "source-archive",
-        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.2-r1/llvm-project-23.1.2.src.tar.zst",
-        "revision": "llvmorg-23.1.2-r1",
-        "archive_sha256": "271da53a2feb0cb221a9276a14268a3b76ad802c7fc8fb1098291a43b06e4c56",
-        "archive_prefix": "llvm-project-23.1.2.src",
+        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.8-r1/llvm-project-23.1.8.src.tar.zst",
+        "revision": "llvmorg-23.1.8-r1",
+        "archive_sha256": "f9e10ffc4fa8ef620094085a6d9e6c63749726ce5e6b7e343d4819b3ad3df04c",
+        "archive_prefix": "llvm-project-23.1.8.src",
         "provider_module": "llvm",
-        "provider_version": "0.8.27"
+        "provider_version": "0.8.28"
       },
       "coverage": {
-        "text": "Static LLVM unwind implementation in the selected GNU Linux binaries. GNU linker maps at candidate d5f62ac2fbeb9e91dc46e99bf509a7d1d93b11f5 take the CLI's unwind members from this provider's libunwind.a, and those of the binding shared library from libunwind.static. On musl the unwind members come from Rust's self-contained libunwind.a instead; the musl targets keep this notice conservatively for the supplied toolchain input. This record does not claim that every archive member is incorporated.",
+        "text": "Static LLVM unwind implementation in the selected GNU Linux binaries. GNU linker maps at candidate 5ed234238661c6bbc58870bb7f470748622e7018 take the CLI's unwind members from this provider's libunwind.a, and those of the binding shared library from libunwind.static. On musl the unwind members come from Rust's self-contained libunwind.a instead; the musl targets keep this notice conservatively for the supplied toolchain input. This record does not claim that every archive member is incorporated.",
         "inputs": [
           "libunwind.static"
         ]
@@ -441,7 +441,7 @@
       "documents": [
         {
           "original_path": "libunwind/LICENSE.TXT",
-          "input_path": "release/notice-inputs/runtime/hermetic-llvm-libunwind-23.1.2/libunwind/LICENSE.TXT",
+          "input_path": "release/notice-inputs/runtime/hermetic-llvm-libunwind-23.1.8/libunwind/LICENSE.TXT",
           "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d"
         }
       ],
@@ -1167,7 +1167,7 @@
         ]
       },
       "coverage": {
-        "text": "Rust self-contained musl libc and CRT source group, not the unused hermetic LLVM musl 1.2.6 provider. COPYRIGHT gives the whole-library MIT terms, file-specific terms and limited public-header/CRT attribution exception. Exact legal source comments conservatively cover generic, aarch64 and x86_64 implementation notices; inclusion of a notice does not claim its entire source file is embedded. The Rust patches retain these notice bytes.",
+        "text": "Rust self-contained musl libc and CRT source group, not the hermetic LLVM musl 1.2.6 provider. The musl binding shared libraries link against that provider's shared libc.so only as an import: they record DT_NEEDED libc.so, which the musl loader resolves to the C library of the process, and hold none of its code. COPYRIGHT gives the whole-library MIT terms, file-specific terms and limited public-header/CRT attribution exception. Exact legal source comments conservatively cover generic, aarch64 and x86_64 implementation notices; inclusion of a notice does not claim its entire source file is embedded. The Rust patches retain these notice bytes.",
         "inputs": [
           "Rust self-contained libc.a",
           "Rust self-contained musl CRT objects"
@@ -2683,7 +2683,7 @@
         "parent_path": "src/llvm-project"
       },
       "coverage": {
-        "text": "Rust self-contained musl CRT begin objects and libunwind.a come from the LLVM revision pinned by Rust 1.97.1. The musl linker maps of the release configuration at candidate 970e85ef5cc8419f153123f5bc93ccb6aeb03a97 take the five unwind members UnwindLevel1, UnwindLevel1-gcc-ext, UnwindRegistersSave, UnwindRegistersRestore and libunwind from that libunwind.a. Both source license files retain the LLVM exception and historical terms.",
+        "text": "Rust self-contained musl CRT begin objects and libunwind.a come from the LLVM revision pinned by Rust 1.97.1. The musl linker maps of the release configuration at candidate 5ed234238661c6bbc58870bb7f470748622e7018 take the five unwind members UnwindLevel1, UnwindLevel1-gcc-ext, UnwindRegistersSave, UnwindRegistersRestore and libunwind from that libunwind.a. Both source license files retain the LLVM exception and historical terms.",
         "inputs": [
           "Rust target self-contained crtbegin/crtend objects",
           "Rust target self-contained libunwind.a"
@@ -2852,10 +2852,10 @@
       "status": "complete",
       "evidence": {
         "scope": "Finite selected runtime input coverage. This is not native release qualification or a blanket license-compliance determination.",
-        "reference_candidate": "970e85ef5cc8419f153123f5bc93ccb6aeb03a97",
-        "reference_binary_sha256": "14175f08266706fc33bc99948b914f6966c588e45c1acb51f12b15426947cfdb",
-        "observed": "Mach-O load commands import /usr/lib/libiconv.2.dylib, /usr/lib/libSystem.B.dylib, /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation and /usr/lib/libc++.1.dylib. The optimized Rustc action of the release configuration passes the hermetic LLVM 23.1.2 libclang_rt.builtins.static.a as a link argument. Rust distribution and compiler-builtins notices cover the Rust runtime. Import observations do not imply absence of static runtime code.",
-        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.97.1: a release-configuration build and an aquery of its Rustc action on a macOS arm64 host."
+        "reference_candidate": "5ed234238661c6bbc58870bb7f470748622e7018",
+        "reference_binary_sha256": "ffd1055d3a41fa7dfe487b23f23d8308d1e78d1f119b94a3aace2e241ef4d8cd",
+        "observed": "Mach-O load commands import /usr/lib/libiconv.2.dylib, /usr/lib/libSystem.B.dylib, /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation and /usr/lib/libc++.1.dylib. The optimized Rustc action of the release configuration passes the hermetic LLVM 23.1.8 libclang_rt.builtins.static.a as a link argument. Rust distribution and compiler-builtins notices cover the Rust runtime. Import observations do not imply absence of static runtime code.",
+        "reference_collection": "Collected at the candidate with llvm module 0.8.28 (LLVM 23.1.8) and Rust 1.97.1: a release-configuration build and an aquery of its Rustc action on a macOS arm64 host."
       }
     },
     {
@@ -2882,11 +2882,11 @@
       "status": "complete",
       "evidence": {
         "scope": "Finite selected runtime input coverage. This is not native release qualification or a blanket license-compliance determination.",
-        "reference_candidate": "970e85ef5cc8419f153123f5bc93ccb6aeb03a97",
-        "reference_binary_sha256": "cc3b0dbc9a8e1c7b4e7e1728881112850f6fd4fad07defc8ae4efb1e207b8ecb",
-        "observed": "The linker map identifies the glibc startup object Scrt1.o, the LLVM compiler runtime object crtbeginS.o, the libc_nonshared.a members elf-init-2.31, stat64, fstat64 and lstat64, and unwind members of the hermetic LLVM 23.1.2 libunwind.a. The dynamic dependencies are libpthread.so.0, libm.so.6, libdl.so.2 and libc.so.6.",
-        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.97.1: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
-        "reference_link_map_sha256": "42abe6780a51316fe834884661c80923a94bb83f4204dd1e7b1b8fb5bca88dc6",
+        "reference_candidate": "5ed234238661c6bbc58870bb7f470748622e7018",
+        "reference_binary_sha256": "396e7b1c48bbe6f0bf59b5ee7bc50ae8484b6ef61700f24da539bb9205143c00",
+        "observed": "The linker map identifies the glibc startup object Scrt1.o, the LLVM compiler runtime object crtbeginS.o, the libc_nonshared.a members elf-init-2.31, stat64, fstat64 and lstat64, and unwind members of the hermetic LLVM 23.1.8 libunwind.a. The dynamic dependencies are libpthread.so.0, libm.so.6, libdl.so.2 and libc.so.6.",
+        "reference_collection": "Collected at the candidate with llvm module 0.8.28 (LLVM 23.1.8) and Rust 1.97.1: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
+        "reference_link_map_sha256": "311a5d917be2bb3e689a468b1c3c180166e5bca55f59d0283159958ccf5d4601",
         "source_terms": "Individual GNU source linking exceptions are retained only where present. The aarch64 startup source and csu/init.c do not contain the x86_64 startup exception."
       }
     },
@@ -2895,11 +2895,11 @@
       "status": "complete",
       "evidence": {
         "scope": "Finite selected runtime input coverage. This is not native release qualification or a blanket license-compliance determination.",
-        "reference_candidate": "970e85ef5cc8419f153123f5bc93ccb6aeb03a97",
-        "reference_binary_sha256": "a06f5b75637bc9418d9abf566e662798a11b0026a8d6c995fca80b8019506f10",
+        "reference_candidate": "5ed234238661c6bbc58870bb7f470748622e7018",
+        "reference_binary_sha256": "3ec17d6ab9fc964a98ed06a4090966fac9e80875ec68fad3c6ceb78ca4d54f4f",
         "observed": "The linker map identifies Rust target self-contained libc.a and crt1.o, crti.o, crtbegin.o and crtn.o, and the five unwind members UnwindLevel1, UnwindLevel1-gcc-ext, UnwindRegistersSave, UnwindRegistersRestore and libunwind from Rust's self-contained libunwind.a. No member of a hermetic LLVM runtime archive is linked. Rust bootstrap/source identifies musl 1.2.5 and Rust LLVM 22.1.6 for these objects. The binary is a static executable with no PT_INTERP and no DT_NEEDED.",
-        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.97.1: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
-        "reference_link_map_sha256": "4d98009814f28400a8bee8c3b8b7c2a59104d05661760b96c85ff7ee7999583f",
+        "reference_collection": "Collected at the candidate with llvm module 0.8.28 (LLVM 23.1.8) and Rust 1.97.1: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
+        "reference_link_map_sha256": "c3c1b1b1a2870bd9ea9aaebfc0a4d95c48c32c6c875e4c6743afb4ee163e9f97",
         "runtime_input_sha256": {
           "Rust self-contained/crt1.o": "2c8595cff75b182ad59c0278d5f81bed2cf1e51b5bf9324db52142c89dd6479f",
           "Rust self-contained/crtbegin.o": "522c4ac7628b80df407f1873be18b6b9b398db5be7f9f5586835cdfd189f6a9e",
@@ -2915,10 +2915,10 @@
       "status": "complete",
       "evidence": {
         "scope": "Finite selected runtime input coverage. This is not native release qualification or a blanket license-compliance determination.",
-        "reference_candidate": "970e85ef5cc8419f153123f5bc93ccb6aeb03a97",
-        "reference_binary_sha256": "88ba2bd4d5c4242f7b6265103aad84e9579dc1755b953d8089a708fef3adc895",
-        "observed": "Mach-O load commands import /usr/lib/libSystem.B.dylib, /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation and /usr/lib/libc++.1.dylib. The optimized Rustc action of the release configuration passes the hermetic LLVM 23.1.2 libclang_rt.builtins.static.a as a link argument. Rust distribution and compiler-builtins notices cover the Rust runtime. Import observations do not imply absence of static runtime code.",
-        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.97.1: a release-configuration build and an aquery of its Rustc action on a macOS arm64 host."
+        "reference_candidate": "5ed234238661c6bbc58870bb7f470748622e7018",
+        "reference_binary_sha256": "5dbc36795a154e8270b198d8e1400e4609c67f3f32e53294c579d08f153c7936",
+        "observed": "Mach-O load commands import /usr/lib/libSystem.B.dylib, /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation and /usr/lib/libc++.1.dylib. The optimized Rustc action of the release configuration passes the hermetic LLVM 23.1.8 libclang_rt.builtins.static.a as a link argument. Rust distribution and compiler-builtins notices cover the Rust runtime. Import observations do not imply absence of static runtime code.",
+        "reference_collection": "Collected at the candidate with llvm module 0.8.28 (LLVM 23.1.8) and Rust 1.97.1: a release-configuration build and an aquery of its Rustc action on a macOS arm64 host."
       }
     },
     {
@@ -2945,11 +2945,11 @@
       "status": "complete",
       "evidence": {
         "scope": "Finite selected runtime input coverage. This is not native release qualification or a blanket license-compliance determination.",
-        "reference_candidate": "970e85ef5cc8419f153123f5bc93ccb6aeb03a97",
-        "reference_binary_sha256": "1929917efa203627ac07973069183611082a46a5520d84abf6e1669e8446577e",
-        "observed": "The linker map identifies the glibc startup object Scrt1.o, the LLVM compiler runtime object crtbeginS.o, the libc_nonshared.a members elf-init-2.31, stat64, fstat64 and lstat64, and unwind members of the hermetic LLVM 23.1.2 libunwind.a. The dynamic dependencies are librt.so.1, libpthread.so.0, libm.so.6, libdl.so.2 and libc.so.6.",
-        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.97.1: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
-        "reference_link_map_sha256": "df462f8add82a06bbb60ffb27aa3f23e1a9acb0a1731be38750e965af784d83d",
+        "reference_candidate": "5ed234238661c6bbc58870bb7f470748622e7018",
+        "reference_binary_sha256": "8cdbae8bfa02c9e41e2efc148f10e5133f87c5766fcb9ddc605431ef5387515d",
+        "observed": "The linker map identifies the glibc startup object Scrt1.o, the LLVM compiler runtime object crtbeginS.o, the libc_nonshared.a members elf-init-2.31, stat64, fstat64 and lstat64, and unwind members of the hermetic LLVM 23.1.8 libunwind.a. The dynamic dependencies are librt.so.1, libpthread.so.0, libm.so.6, libdl.so.2 and libc.so.6.",
+        "reference_collection": "Collected at the candidate with llvm module 0.8.28 (LLVM 23.1.8) and Rust 1.97.1: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
+        "reference_link_map_sha256": "48bbe47af5150896c97f6d3fe994f13a29f0a702e3658e8efbf13f1b39718852",
         "source_terms": "Individual GNU source linking exceptions are retained only where present. The aarch64 startup source and csu/init.c do not contain the x86_64 startup exception."
       }
     },
@@ -2958,11 +2958,11 @@
       "status": "complete",
       "evidence": {
         "scope": "Finite selected runtime input coverage. This is not native release qualification or a blanket license-compliance determination.",
-        "reference_candidate": "970e85ef5cc8419f153123f5bc93ccb6aeb03a97",
-        "reference_binary_sha256": "baa2289ff4d91a4fb9de520d54a1df1cce415271dec20a7ca0d4cdcecbec9e20",
+        "reference_candidate": "5ed234238661c6bbc58870bb7f470748622e7018",
+        "reference_binary_sha256": "45189de4c131bcb475adb7aba65fc724c5443348c8ef9c6c3fd7ccea86f3f266",
         "observed": "The linker map identifies Rust target self-contained libc.a and rcrt1.o, crti.o, crtbeginS.o and crtn.o, and the five unwind members UnwindLevel1, UnwindLevel1-gcc-ext, UnwindRegistersSave, UnwindRegistersRestore and libunwind from Rust's self-contained libunwind.a. No member of a hermetic LLVM runtime archive is linked. Rust bootstrap/source identifies musl 1.2.5 and Rust LLVM 22.1.6 for these objects. The binary is a static PIE with no PT_INTERP and no DT_NEEDED.",
-        "reference_collection": "Collected at the candidate with llvm module 0.8.27 (LLVM 23.1.2) and Rust 1.97.1: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
-        "reference_link_map_sha256": "1d5850ab4afe186a5a4f2a7117e0940cec883329d21acd2979ea271688ee00bc",
+        "reference_collection": "Collected at the candidate with llvm module 0.8.28 (LLVM 23.1.8) and Rust 1.97.1: a release-configuration build cross-linked on a macOS arm64 host, with a -Map linker argument for the CLI crate only. The binary matches the release-configuration build without that argument.",
+        "reference_link_map_sha256": "5a1a5ddd7e7fdb89552e8b40be510267f8490a9138e73f41f34aa75b1bb9fdcb",
         "runtime_input_sha256": {
           "Rust self-contained/crtbeginS.o": "297960e338581a38bbfcbee45169a847bcdc5527ccaf68abe95b72b3b0856bed",
           "Rust self-contained/crti.o": "5343749d306ea3578a4ae5c796be362100273f3314cec283be621bbe4a8ec720",

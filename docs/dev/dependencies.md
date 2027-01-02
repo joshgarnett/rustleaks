@@ -99,10 +99,26 @@ and interpreter override in `MODULE.bazel` to download from a host that a
 family in `crates/xtask/src/pins.rs` covers. A new download source therefore
 also needs a change to the inventory.
 
-`pins check` does not read the downloads that a Bazel module makes itself,
-such as the glibc sources, the glibc headers and the macOS SDK of the `llvm`
-module. CI keeps no repository cache, so every CI run fetches them again,
-including the weekly run of the CI workflow, and a dead URL there fails CI.
+`pins check` does not read the downloads that a Bazel module makes itself.
+The `llvm` module 0.8.28 pins these by hash in its own files, and the
+Rustleaks build fetches them:
+
+| Download | Hosts | Used by |
+| --- | --- | --- |
+| Prebuilt LLVM 23.1.8 toolchains, Clang resource folder, `llvm-project` source | `github.com/hermeticbuild` | Every build |
+| glibc 2.28 source | `github.com/bminor/glibc` | GNU Linux targets. The module extracts only the files that the glibc build uses, with `http_bsdtar_archive` |
+| `bsdtar` of `tar.bzl` | `github.com/hermeticbuild/bsdtar-prebuilt` | `http_bsdtar_archive`, for the glibc source and the macOS SDK |
+| glibc 2.28 headers | `github.com/cerisier/glibc-headers` | GNU Linux targets |
+| Linux kernel headers | `github.com/cerisier/kernel-headers` | GNU and musl Linux targets |
+| macOS SDK | `swcdn.apple.com`, then `web.archive.org` | macOS targets |
+| musl 1.2.6 source | `musl.libc.org`, then `mirror.bazel.build` and `deb.debian.org` | The shared musl `libc.so` that the musl binding shared libraries link against as an import, `DT_NEEDED libc.so`. It is not shipped. The module applies three musl CVE patches |
+| `with_cfg.bzl` 1.2.0 | `github.com/fmeum/with_cfg.bzl` | The module's runtime build rules |
+
+The maintainer approved the musl fallback hosts `mirror.bazel.build` and
+`deb.debian.org` on 2027-01-02. A module update that adds a host to this
+table needs the same approval as any new download host. CI keeps no
+repository cache, so every CI run fetches these again, including the weekly
+run of the CI workflow, and a dead URL there fails CI.
 
 Updates come in two tiers, as [Approval
 boundaries](../../AGENTS.md#approval-boundaries) says:
@@ -334,7 +350,7 @@ graph is pinned exactly.
 - `lzma-rust2 0.27.0` has optimization turned off. `lz4_flex` uses its
   checked, safe encode and decode features.
 - The bzip2, RAR and 7z forks in this repository forbid unsafe code.
-- RAR2 uses `compcol 0.8.1` with only `alloc` and `rar2`. That graph has no
+- RAR2 uses `compcol 0.8.3` with only `alloc` and `rar2`. That graph has no
   normal dependencies, build script, native code or unsafe Rust. It
   streams decoded output from the fixed 1 MiB window instead of building
   the whole member in memory. A synthetic archive regression keeps
@@ -345,7 +361,9 @@ graph is pinned exactly.
   [0.8.0 delta review](../dependency-audits/maintenance-2026-11-20.md#compcol)
   records the streaming change and why the exemption remains, and the
   [0.8.1 review](../dependency-audits/maintenance-2026-12-07.md#compcol)
-  records that the selected files did not change. Turning on other codecs
+  records that the selected files did not change, and the
+  [0.8.3 review](../dependency-audits/maintenance-2027-01-02.md#compcol)
+  that only their documentation comments changed. Turning on other codecs
   or distributing their sources reopens the review.
 - XZ checksums use pinned `sha2`. Its portable and hardware dispatch is the
   main intended unsafe boundary for archives.

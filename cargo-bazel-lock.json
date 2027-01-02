@@ -1,5 +1,5 @@
 {
-  "checksum": "07c56dba6d09f7cc2b6205769e9c7d8c2e641223b2b92a1b0f7d41bb0246070e",
+  "checksum": "00e06973aad5b0b92886ff8fd8884fc9ee54a8141e86db4dced32113ed5b9ec7",
   "crates": {
     "adler2 2.0.1": {
       "common_attrs": {"edition": "2021"},
@@ -174,7 +174,7 @@
         }
       ]
     },
-    "compcol 0.8.1": {
+    "compcol 0.8.3": {
       "common_attrs": {
         "crate_features": ["alloc", "rar2"],
         "edition": "2024"
@@ -182,8 +182,8 @@
       "license": "MIT",
       "repository": {
         "Http": {
-          "sha256": "84c330b7f7245f93b23e795915fb19a6b8ed7cab7c4ae76eeccd3fd2e0c0ffc7",
-          "url": "https://static.crates.io/crates/compcol/0.8.1/download"
+          "sha256": "bbbbf6bd3532a52d89b1247fce23780714c161dbd6adbaca6760517e1d61bafc",
+          "url": "https://static.crates.io/crates/compcol/0.8.3/download"
         }
       },
       "targets": [
@@ -955,7 +955,7 @@
         "crate_features": ["archives", "default"],
         "deps": [
           {"id": "brotli-decompressor 6.4.2", "target": "brotli_decompressor"},
-          {"id": "compcol 0.8.1", "target": "compcol"},
+          {"id": "compcol 0.8.3", "target": "compcol"},
           {"id": "lz4_flex 0.14.2", "target": "lz4_flex"},
           {"id": "lzma-rust2 0.27.0", "target": "lzma_rust2"},
           {"id": "memchr 2.8.4", "target": "memchr"},
@@ -1608,7 +1608,7 @@
     "aho-corasick 1.1.5",
     "base64 0.23.1",
     "brotli-decompressor 6.4.2",
-    "compcol 0.8.1",
+    "compcol 0.8.3",
     "flate2 1.2.0",
     "lz4_flex 0.14.2",
     "lzma-rust2 0.27.0",
@@ -1631,10 +1631,10 @@
   "inputs": {
     "cargo_bazel_version": "0.18.0",
     "cargo_config": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-    "cargo_lock": "sha256:ce0798352a7b6b41fe61bf75228b93a7e65da71efd47bc86ef7e4bc31feec7c4",
+    "cargo_lock": "sha256:38379d2de06381dd945814c399b0342f8310fa6db197bd13fb536cede8479e69",
     "direct_packages": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
     "manifests": "sha256:2e3ee30aead943dc945d07534bcc5fba57b9a8921b341b6bfa20d85fb7c6ea29",
-    "resolution": "sha256:34355fa9216f89498133825038727af4364b65ac86a14310e776134475ab7469",
+    "resolution": "sha256:1deb5d6d75bf2a3555e6bf0bd36ea47e7e789c281acd553202f149209b360ab4",
     "resolver_version": "2",
     "rustc_cfgs": "sha256:5fde6cbabb997c3280664362065fc910c711c732e8af53ec536a96b29da8f060",
     "rustc_release": "1.97.1",
