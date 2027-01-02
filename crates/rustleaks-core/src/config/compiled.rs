@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::{Arc, OnceLock};
 
-use aho_corasick::AhoCorasick;
+use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 
 use crate::go_unicode::lowercase_bytes as go_lowercase_bytes;
 use crate::native::join::NativeJoin;
@@ -26,7 +27,58 @@ pub struct CompiledAllowlist {
     pub(crate) stop_words: BTreeSet<String>,
     pub(crate) path_matcher: Option<GoRegex>,
     pub(crate) regex_matcher: Option<GoRegex>,
-    pub(crate) stopword_matcher: Option<AhoCorasick>,
+    pub(crate) stopword_matcher: Option<StopwordMatcher>,
+}
+
+/// A matcher for the nonempty lowercased stop words of an allowlist, shared
+/// by the allowlists that have the same words.
+///
+/// Built-in allowlists build it on first use, because most scans never check
+/// a stop word. Others build it when they load, so that an error is a load
+/// error.
+#[derive(Clone)]
+pub(crate) struct StopwordMatcher(Arc<StopwordState>);
+
+struct StopwordState {
+    words: Box<[String]>,
+    built: OnceLock<AhoCorasick>,
+}
+
+impl StopwordMatcher {
+    /// Builds the matcher now.
+    pub(crate) fn build(words: Vec<String>) -> Result<Self, aho_corasick::BuildError> {
+        let matcher = Self::builder().build(&words)?;
+        Ok(Self(Arc::new(StopwordState {
+            words: words.into_boxed_slice(),
+            built: OnceLock::from(matcher),
+        })))
+    }
+
+    /// Defers the build to the first search. The words must be ones that
+    /// [`Self::build`] accepts.
+    pub(crate) fn deferred(words: Vec<String>) -> Self {
+        Self(Arc::new(StopwordState {
+            words: words.into_boxed_slice(),
+            built: OnceLock::new(),
+        }))
+    }
+
+    fn builder() -> AhoCorasickBuilder {
+        let mut builder = AhoCorasickBuilder::new();
+        // `contains_stop_word` relies on ASCII case being ignored.
+        builder
+            .match_kind(MatchKind::Standard)
+            .ascii_case_insensitive(true);
+        builder
+    }
+
+    fn get(&self) -> &AhoCorasick {
+        self.0.built.get_or_init(|| {
+            Self::builder()
+                .build(&self.0.words)
+                .expect("built-in stop words build their matcher")
+        })
+    }
 }
 
 impl CompiledAllowlist {
@@ -128,7 +180,7 @@ impl CompiledAllowlist {
         if secret.is_empty() {
             return false;
         }
-        let Some(matcher) = self.stopword_matcher.as_ref() else {
+        let Some(matcher) = self.stopword_matcher.as_ref().map(StopwordMatcher::get) else {
             return false;
         };
         // The stop words are lowercased, so they hold no ASCII capital, and
