@@ -108,7 +108,7 @@ fn engine() -> Engine {
     .unwrap()
 }
 
-const SECRET: &str = "PLANTED_Q7M2Z9V4L1C8R5S0N6B3";
+const SECRET: &str = concat!("PLANTED_", "Q7M2Z9V4L1C8R5S0N6B3");
 
 fn run(source: &mut dyn Source) -> (Vec<Finding>, Vec<SourceIssueKind>) {
     let outcome = SourceRunner::new(1, 1).unwrap().run(

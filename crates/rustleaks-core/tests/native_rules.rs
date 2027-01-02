@@ -694,3 +694,157 @@ fn curl_placeholder_allowlists_hide_only_whole_placeholders() {
         }
     }
 }
+
+/// Checks that two values are equal without printing them, since they can
+/// hold synthetic secrets. The message names only the case.
+macro_rules! assert_same {
+    ($left:expr, $right:expr, $($message:tt)+) => {{
+        let same = $left == $right;
+        assert!(same, $($message)+);
+    }};
+}
+
+const XML_ELEMENT: &str = "rustleaks.generic-xml-element";
+const XML_ATTRIBUTE: &str = "rustleaks.generic-xml-attribute";
+
+/// A synthetic value with Shannon entropy above 3.5 and no stopword.
+fn xml_value() -> String {
+    ["Tq8v", "Lm2R", "k4pX", "w9Zb", "7Nc3"].concat()
+}
+
+/// The rule, secret, secret range and match range of each finding.
+fn xml_findings(input: &str) -> Vec<(String, String, FindingRange, FindingRange)> {
+    scan(&engine(), input.as_bytes())
+        .iter()
+        .map(|finding| {
+            (
+                String::from_utf8(finding.rule_id().as_bytes().to_vec()).unwrap(),
+                String::from_utf8(finding.secret().as_bytes().to_vec()).unwrap(),
+                finding.secret_range(),
+                finding.match_range(),
+            )
+        })
+        .collect()
+}
+
+fn range(start: usize, end: usize) -> FindingRange {
+    FindingRange::Exact(ByteRange::new(start, end).unwrap())
+}
+
+#[test]
+fn xml_element_rule_reports_one_line_elements_named_with_a_keyword() {
+    let value = xml_value();
+    // (text before the element, opening tag, closing tag). The match runs
+    // from the `<` of the opening tag to the `>` of the closing tag.
+    for (case, (before, open, close)) in [
+        ("<config>\n  ", "<apiKey>", "</apiKey>"),
+        ("", "<password>", "</password>"),
+        ("", "<client_secret>", "</client_secret>"),
+        ("", "<ns:clientSecret>", "</ns:clientSecret>"),
+        ("  ", "<secret encrypted=\"false\">", "</secret>"),
+        ("", "<apiKey> ", "</apiKey>"),
+        ("", "<string name=\"google_api_key\">", "</string>"),
+        ("", "<entry key='password'>", "</entry>"),
+        (
+            "",
+            "<setting name=\"AuthToken\" serializeAs=\"String\">",
+            "</setting>",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{before}{open}{value}{close}\n");
+        let start = before.len();
+        let secret_start = start + open.len();
+        let end = secret_start + value.len() + close.len();
+        assert_same!(
+            xml_findings(&input),
+            [(
+                XML_ELEMENT.to_owned(),
+                value.clone(),
+                range(secret_start, secret_start + value.len()),
+                range(start, end),
+            )],
+            "case {case}"
+        );
+    }
+    let digits = "4711";
+    for (case, input) in [
+        // Placeholders: letters only, a stopword, low entropy.
+        "<apiKey>YOUR_API_KEY</apiKey>".to_owned(),
+        format!("<apiKey>your-api-key-{digits}</apiKey>"),
+        format!("<apiKey>example{value}</apiKey>"),
+        "<password>changeme123</password>".to_owned(),
+        // The plist key element, and names that are not secret names.
+        format!("<key>{value}</key>"),
+        format!("<keyId>{value}</keyId>"),
+        format!("<apiVersion>{value}</apiVersion>"),
+        format!("<string name=\"api_key_name\">{value}</string>"),
+        format!("<string name=\"oauth_client_id\">{value}</string>"),
+        // No keyword in the name or in a name or key attribute.
+        format!("<title>{value}</title>"),
+        format!("<span class=\"token\">{value}</span>"),
+        // A space before the closing tag, where `generic-api-key` reads the
+        // value, and an element over three lines.
+        format!("<apiKey>{value} </apiKey>"),
+        format!("<apiKey>\n  {value}\n</apiKey>"),
+        // No closing tag after the value.
+        format!("<apiKey>{value}<br/>"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_same!(xml_findings(&input), [], "case {case}");
+    }
+}
+
+#[test]
+fn xml_attribute_rule_reports_the_value_of_a_key_or_name_with_a_keyword() {
+    let value = xml_value();
+    for (case, (before, after)) in [
+        ("<add key=\"ApiKey\" value=\"", "\" />"),
+        ("  <add key='ApiToken' value='", "'/>"),
+        ("<property name=\"apiSecret\" value=\"", "\"/>"),
+        (
+            "<add key=\"Stripe:SecretKey\" serializeAs=\"String\" value=\"",
+            "\" />",
+        ),
+        ("<param name=\"db.password\"  value=\"", "\">"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{before}{value}{after}\n");
+        let start = before.find('<').unwrap();
+        let secret_start = before.len();
+        let secret_end = secret_start + value.len();
+        assert_same!(
+            xml_findings(&input),
+            [(
+                XML_ATTRIBUTE.to_owned(),
+                value.clone(),
+                range(secret_start, secret_end),
+                range(start, secret_end + 1),
+            )],
+            "case {case}"
+        );
+    }
+    for (case, input) in [
+        format!("<add key=\"Title\" value=\"{value}\" />"),
+        format!("<add key=\"KeyVaultName\" value=\"{value}\" />"),
+        format!("<add key=\"OauthClientId\" value=\"{value}\" />"),
+        format!("<input name=\"authenticity_token\" type=\"hidden\" value=\"{value}\"/>"),
+        format!("<input type=\"hidden\" name=\"_token\" value=\"{value}\">"),
+        "<add key=\"ApiKey\" value=\"${API_KEY}\" />".to_owned(),
+        "<add key=\"ApiKey\" value=\"YOUR_API_KEY\" />".to_owned(),
+        // The value attribute on another line, and before the key.
+        format!("<add key=\"ApiKey\"\n     value=\"{value}\" />"),
+        format!("<add value=\"{value}\" key=\"ApiKey\" />"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_same!(xml_findings(&input), [], "case {case}");
+    }
+}

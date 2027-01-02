@@ -355,7 +355,7 @@ are raw offsets and the start of every match is ASCII.
   across passes and released when the fragment finishes, unless a
   `ScanScratch` keeps it. These are length limits, not heap limits.
 - On an ASCII pass, a pattern hit is skipped when the bytes a match must have
-  soon after it are missing, such as one of `= > : | ? ,` within 23 bytes
+  soon after it are missing, such as one of `= > : | ? , ]` within 23 bytes
   after the keyword for `generic-api-key`. No match can use such a hit.
 - Anchored search charges an upper bound on the bytes each attempt can scan.
   On an ASCII pass the bound counts one byte per character. On other passes

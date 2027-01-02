@@ -1264,6 +1264,15 @@ fn sidekiq_sensitive_url_ends_at_any_byte_outside_a_host_name() {
     }
 }
 
+/// Checks that two values are equal without printing them, since they can
+/// hold synthetic secrets. The message names only the case.
+macro_rules! assert_same {
+    ($left:expr, $right:expr, $($message:tt)+) => {{
+        let same = $left == $right;
+        assert!(same, $($message)+);
+    }};
+}
+
 /// One `generic-api-key` finding with `secret` at `start` of `input`.
 fn assert_generic(input: &str, secret: &str, start: usize) {
     let findings = scan(&single_rule("generic-api-key"), input.as_bytes(), 0);
@@ -1305,6 +1314,13 @@ fn generic_api_key_does_not_read_past_an_empty_quoted_value() {
         0,
     );
     assert!(findings.is_empty());
+    // A value alone on the next line is not read either. The other keyword
+    // rules read it; see
+    // `keyword_rules_read_only_a_lone_value_after_an_empty_value`.
+    for between in ["\n", "\n  ", "\r\n\""] {
+        let input = format!("TOKEN=\"\"{between}{value}\n");
+        assert_same!(lines("generic-api-key", &input), [], "case {between:?}");
+    }
 }
 
 #[test]
@@ -1320,6 +1336,426 @@ fn generic_api_key_still_reads_a_value_on_the_next_line() {
         let input = format!("{before}{value}{after}");
         assert_generic(&input, &value, before.len());
     }
+}
+
+/// Each finding of `rule` in `input`: the secret, where it starts, and the
+/// first and last line of the match, counted from 0.
+fn lines(rule: &str, input: &str) -> Vec<(String, usize, usize, usize)> {
+    scan(&single_rule(rule), input.as_bytes(), 0)
+        .iter()
+        .map(|finding| {
+            let secret = finding.secret_range().exact().unwrap();
+            let in_place = finding.secret().as_bytes() == &input.as_bytes()[secret.as_range()];
+            assert!(in_place, "the secret is the text at its range");
+            (
+                String::from_utf8(finding.secret().as_bytes().to_vec()).unwrap(),
+                secret.start(),
+                finding.location().start_line(),
+                finding.location().end_line(),
+            )
+        })
+        .collect()
+}
+
+// After an operator at the end of a line, a value on the next line may hold
+// `=` only as trailing padding. So the next line's own assignment is not
+// read as the value (#287). The inputs are the reproduction of the issue.
+#[test]
+fn generic_api_key_does_not_read_an_assignment_after_an_operator_at_a_line_end() {
+    for (case, input) in [
+        "token = <YOUR_TOKEN_HERE>\nAPIKEY=false\n",
+        "token = <YOUR_TOKEN_HERE>\r\nAPIKEY=false\r\n",
+        "token = <YOUR_TOKEN_HERE>\n  APIKEY=false\n",
+        "token = <YOUR_TOKEN_HERE>\nAPI_KEY=false\n",
+        "export GITHUB_TOKEN=<YOUR_TOKEN_HERE>\nAPIKEY=false\n",
+        "api_key: <YOUR_API_KEY>\nAPIKEY=false\n",
+        "TOKEN=\nAPIKEY=false\n",
+        "token:\nAPIKEY=false\n",
+        "token =>\nAPIKEY=false\n",
+        "token,\nAPIKEY=false\n",
+        "<token>\nAPIKEY=false\n",
+        "TOKEN=\"\"\nAPIKEY=false\n",
+        "token = <YOUR_TOKEN_HERE>\nTOKEN=false\n",
+        // An empty assignment on the next line is not a value either.
+        "TOKEN=\nDEPLOY_REGION_NAME_2=\n",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_same!(lines("generic-api-key", input), [], "case {case}");
+    }
+    // The next line's assignment is reported on its own line, with only its
+    // value as the secret, after an unquoted or a quoted empty value.
+    let value = body("Tq8vLm2Rk4pXw9", 21);
+    for first in [
+        "SERVICE_TOKEN=",
+        "SERVICE_TOKEN=\"\"",
+        "token:",
+        "token = <YOUR_TOKEN_HERE>",
+    ] {
+        for newline in ["\n", "\r\n"] {
+            let input = format!("{first}{newline}API_KEY={value}{newline}");
+            let start = input.len() - newline.len() - value.len();
+            assert_same!(
+                lines("generic-api-key", &input),
+                [(value.clone(), start, 1, 1)],
+                "case {first:?} {newline:?}"
+            );
+        }
+    }
+}
+
+// A value alone on the next line is still read, also a padded Base64 value
+// and the value of an XML element over three lines.
+#[test]
+fn generic_api_key_still_reads_a_padded_value_alone_on_the_next_line() {
+    let padded = format!("{}==", body("QWxh9ZGRp7bjpv", 26));
+    let value = body("Q7vx9Lm2Rk4pW3nZ", 24);
+    for (case, (before, secret, after)) in [
+        ("api_key:\n  ", &padded, "\n"),
+        ("token =\n\"", &padded, "\"\n"),
+        ("<apiKey>\n  ", &value, "\n</apiKey>\n"),
+        ("secret:\r\n  ", &value, "\r\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{before}{secret}{after}");
+        assert_same!(
+            lines("generic-api-key", &input),
+            [(secret.clone(), before.len(), 0, 1)],
+            "case {case}"
+        );
+    }
+}
+
+// The Gitleaks-based keyword rules other than `generic-api-key` read the
+// next line after an operator at the end of a line, such as `NAME=` or
+// `name:`, or after an empty quoted value at the end of a line, such as
+// `NAME=""`, only as a value by itself. After a line break, a value class
+// that holds `=` takes it only as trailing padding, or inside the value on
+// an indented line. So the next line's own assignment is never the secret
+// of a finding that starts on the first line (#288).
+#[test]
+fn keyword_rules_read_only_a_lone_value_after_an_empty_value() {
+    // (rule, name). `fastly-api-token` reads 32 of `[a-z0-9=_-]`;
+    // `adafruit-api-key` reads 32 of `[a-z0-9_-]`, without `=`.
+    let token = body("q7m2z9v4l1c8r5s0n6b3x", 32);
+    for (rule, name) in [
+        ("fastly-api-token", "FASTLY_API_TOKEN"),
+        ("adafruit-api-key", "ADAFRUIT_KEY"),
+    ] {
+        let lower = name.to_ascii_lowercase();
+        // The next line is an assignment, or a bare value, cut to the length
+        // that the rule reads.
+        let assignment = "DEPLOY_REGION=eu-central-qwertzu";
+        let bare = "eu-central-qwertzuiop-asdfghjkl";
+        assert_eq!(assignment.len(), 32);
+        assert_eq!(bare.len(), 31);
+        let bare = format!("{bare}x");
+        for (form, first) in [
+            ("double quotes", format!("{name}=\"\"")),
+            ("single quotes", format!("{name}=''")),
+            ("no value", format!("{name}=")),
+            ("a colon", format!("{lower}:")),
+        ] {
+            // The assignment is not read; the bare value is.
+            let input = format!("{first}\n{assignment}\n");
+            assert_same!(lines(rule, &input), [], "{rule}: assignment after {form}");
+            let input = format!("{first}\n{bare}\n");
+            assert_same!(
+                lines(rule, &input),
+                [(bare.clone(), first.len() + 1, 0, 1)],
+                "{rule}: bare value after {form}"
+            );
+            // A token in the next line's assignment has a finding on its own
+            // line, with only the token as the secret.
+            let input = format!("{first}\n{name}={token}\n");
+            let start = input.len() - 1 - token.len();
+            assert_same!(
+                lines(rule, &input),
+                [(token.clone(), start, 1, 1)],
+                "{rule}: assignment of a token after {form}"
+            );
+        }
+        // A token alone on the next line, and after one quote.
+        for (case, before, after) in [
+            ("colon, indented", format!("{lower}:\n  "), "\n"),
+            ("operator, indented", format!("{lower} =\n    "), "\n"),
+            ("operator, quoted", format!("{lower} =\n  \""), "\"\n"),
+            ("one quote", format!("{name}=\"\n"), "\"\n"),
+            ("empty value", format!("{name}=\"\"\n"), "\n"),
+            ("empty value, CRLF", format!("{name}=\"\"\r\n"), "\r\n"),
+            ("empty value, indented", format!("{name}=''\n  "), "\n"),
+            ("empty value, quoted", format!("{name}=\"\"\n\""), "\"\n"),
+            ("space, empty value", format!("{name} = \"\"\n"), "\n"),
+        ] {
+            let input = format!("{before}{token}{after}");
+            assert_same!(
+                lines(rule, &input),
+                [(token.clone(), before.len(), 0, 1)],
+                "{rule}: {case}"
+            );
+        }
+        // The separator holds at most five bytes, so a token indented further
+        // after an empty quoted value is not read, as before.
+        let input = format!("{name} = \"\"\n    {token}\n");
+        assert_same!(lines(rule, &input), [], "{rule}: indented too far");
+        // Tokens on the same line keep their findings.
+        for (case, before) in [
+            ("bare", format!("{name}=")),
+            ("double quote", format!("{name} = \"")),
+            ("single quote", format!("{lower}: '")),
+            ("JSON", format!("\"{lower}\": \"")),
+        ] {
+            let input = format!("{before}{token}\"\n");
+            assert_same!(
+                lines(rule, &input),
+                [(token.clone(), before.len(), 0, 0)],
+                "{rule}: same line, {case}"
+            );
+        }
+    }
+    // A padded token on the next line is still read by a rule whose value
+    // class holds `=`.
+    let padded = format!("{}==", body("q7m2z9v4l1c8r5s0n6b3x", 30));
+    let input = format!("fastly_api_token:\n  {padded}\n");
+    assert_same!(
+        lines("fastly-api-token", &input),
+        [(padded.clone(), 20, 0, 1)],
+        "padded token on the next line"
+    );
+    // Such a rule reads an `=` inside the value on the same line and on an
+    // indented next line, as in an XML element over three lines, but not
+    // on a next line without indentation, where an assignment starts.
+    let inner = format!("{}={}", body("q7m2z9v4l1c8r5", 15), body("s0n6b3xk4h", 16));
+    for (case, (before, after, expected)) in [
+        ("fastly_api_token: ", "\n", Some((0, 0))),
+        ("<fastlyToken>\n    ", "\n</fastlyToken>\n", Some((0, 1))),
+        ("fastly_api_token:\r\n\t", "\r\n", Some((0, 1))),
+        ("FASTLY_API_TOKEN=\"\"\n  ", "\n", Some((0, 1))),
+        ("fastly_api_token:\n", "\n", None),
+        ("FASTLY_API_TOKEN=\n", "\n", None),
+        ("FASTLY_API_TOKEN=\"\"\n", "\n", None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{before}{inner}{after}");
+        let expected = expected
+            .map(|(start, end)| (inner.clone(), before.len(), start, end))
+            .into_iter()
+            .collect::<Vec<_>>();
+        assert_same!(lines("fastly-api-token", &input), expected, "case {case}");
+    }
+    // `generic-api-key` never reads an `=` inside a value on the next line.
+    let input = format!("<apiKey>\n    {inner}\n</apiKey>\n");
+    assert_same!(
+        lines("generic-api-key", &input),
+        [],
+        "XML element over three lines"
+    );
+}
+
+// A UUID alone on the line after `HEROKU_API_KEY=""` is a Heroku API key, as
+// after `HEROKU_API_KEY=`. A UUID in the next line's assignment has a finding
+// on its own line.
+#[test]
+fn heroku_api_key_reads_a_lone_uuid_after_an_empty_value() {
+    let uuid = format!(
+        "{}-{}-{}-{}-{}",
+        body("3f9a1c7e", 8),
+        body("b2d4", 4),
+        body("4e6a", 4),
+        body("8c0f", 4),
+        body("5d7b9e1a3c2f", 12),
+    );
+    for (case, first) in [
+        ("double quotes", "HEROKU_API_KEY=\"\""),
+        ("single quotes", "HEROKU_API_KEY=''"),
+        ("no value", "HEROKU_API_KEY="),
+        ("a colon", "heroku_api_key:"),
+    ] {
+        for newline in ["\n", "\r\n"] {
+            let input = format!("{first}{newline}{uuid}{newline}");
+            assert_same!(
+                lines("heroku-api-key", &input),
+                [(uuid.clone(), first.len() + newline.len(), 0, 1)],
+                "lone UUID after {case}"
+            );
+            let input = format!("{first}{newline}HEROKU_API_KEY={uuid}{newline}");
+            let start = input.len() - newline.len() - uuid.len();
+            assert_same!(
+                lines("heroku-api-key", &input),
+                [(uuid.clone(), start, 1, 1)],
+                "assignment after {case}"
+            );
+        }
+    }
+}
+
+// With all built-in rules, an assignment on the line after an empty value is
+// never the secret of a finding that starts on the first line (#288).
+#[test]
+fn no_rule_reads_the_next_assignment_after_an_empty_value() {
+    let engine = Engine::new(default_config().clone()).unwrap();
+    let value = body("Tq8vLm2Rk4pXw9", 21);
+    for (case, first) in [
+        ("double quotes", "TOKEN=\"\""),
+        ("single quotes", "TOKEN=''"),
+        ("no value", "TOKEN="),
+        ("a colon", "token:"),
+    ] {
+        let input = format!("{first}\nAPI_KEY={value}\n");
+        let findings = scan(&engine, input.as_bytes(), 0);
+        assert!(!findings.is_empty(), "{case}");
+        for finding in &findings {
+            assert_eq!(finding.location().start_line(), 1, "{case}");
+            assert!(finding.secret().as_bytes() == value.as_bytes(), "{case}");
+        }
+    }
+}
+
+// `generic-api-key` accepts a `str`, `&str` or `string` type annotation
+// between the name and `=`, and a closing `]` after the name, as in a
+// subscript assignment.
+#[test]
+fn generic_api_key_reads_typed_and_subscript_assignments() {
+    let value = body("Tq8vLm2Rk4pXw9Zb7Nc3", 20);
+    for (case, before) in [
+        "const apiKey: string = \"",
+        "export const API_TOKEN : string = '",
+        "const API_KEY: &str = \"",
+        "val apiKey: String = \"",
+        "let apiKey: String = \"",
+        "api_key: str = \"",
+        "config[\"api_secret\"] = \"",
+        "os.environ[\"API_TOKEN\"] = \"",
+        "ENV['API_TOKEN'] ||= '",
+        "$config['api_key'] = '",
+        "config[:api_key] = \"",
+        "config[api_key] = '",
+        "params[:api_token] ||= \"",
+        "headers[\"X-Api-Key\"]=\"",
+        "API_KEY: STRING = \"",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{before}{value}\";\n");
+        assert_same!(
+            lines("generic-api-key", &input),
+            [(value.clone(), before.len(), 0, 0)],
+            "case {case}"
+        );
+    }
+    // Only `str`, `&str` and `string` are read as a type, with at most one
+    // space or tab on each side. Longer annotations are not read.
+    for (case, before) in [
+        "pub static API_TOKEN: &'static str = \"",
+        "private val apiKey: String? = \"",
+        "api_key: Optional[str] = \"",
+        "api_key: typing.Final[str] = \"",
+        "API_KEY: Final = \"",
+        "api_key: str | None = \"",
+        "apiKey: string|undefined = \"",
+        "api_key: OPTIONAL[STR] = \"",
+        "const API_KEY:  &str = \"",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{before}{value}\";\n");
+        assert_same!(
+            lines("generic-api-key", &input),
+            [],
+            "longer annotation, case {case}"
+        );
+    }
+    // After a quoted subscript key, an unquoted value is read too.
+    for (case, before) in ["settings[\"api_key\"] = ", "$config['api_token']="]
+        .into_iter()
+        .enumerate()
+    {
+        let input = format!("{before}{value};\n");
+        assert_same!(
+            lines("generic-api-key", &input),
+            [(value.clone(), before.len(), 0, 0)],
+            "quoted key, case {case}"
+        );
+    }
+    // After a bare or symbol subscript key, only a quoted value is read. No
+    // built-in rule reports these lines; the first is from the Linux kernel.
+    let engine = Engine::new(default_config().clone()).unwrap();
+    for (case, input) in [
+        "\t\tpRFCalibrateInfo->TxIQC_8723B[PATH_S1][IDX_0xC94][KEY] = rOFDM0_XCTxAFE;\n".to_owned(),
+        format!("self._cache[cache_key] = {value}\n"),
+        format!("config[:api_key] = {value}\n"),
+        format!("config[api_key] ||= {value}\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let reported = !scan(&engine, input.as_bytes(), 0).is_empty();
+        assert!(!reported, "bare key, case {case}");
+    }
+    // Near misses: a declaration without a value, a type that is not a
+    // string type, a call after the operator, and a hash-like name, which
+    // the digest allowlist hides as in a plain assignment.
+    let digest = body("0123456789abcdef", 32);
+    for (case, input) in [
+        "const apiKey: string;\n".to_owned(),
+        "api_key: str\n".to_owned(),
+        format!("token: Widget = {value}\n"),
+        format!("let api_token: String = String::from(\"{value}\");\n"),
+        format!("const TOKEN_MD5: &str = \"{digest}\";\n"),
+        format!("ENV[\"TOKEN_SHA256\"] ||= \"{digest}\"\n"),
+        format!("TOKEN_MD5 = \"{digest}\"\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_same!(lines("generic-api-key", &input), [], "case {case}");
+    }
+}
+
+// The other keyword rules do not read typed and subscript assignments, so
+// that their patterns stay short. With all rules, `generic-api-key` reports
+// the token, and the provider rule still reads a plain assignment.
+#[test]
+fn keyword_rules_leave_typed_and_subscript_assignments_to_generic_api_key() {
+    let engine = Engine::new(default_config().clone()).unwrap();
+    let token = body("q7m2z9v4l1c8r5s0n6b3x", 32);
+    for (case, before) in [
+        "const FASTLY_API_TOKEN: &str = \"",
+        "fastlyApiToken: string = \"",
+        "ENV[\"FASTLY_API_TOKEN\"] ||= \"",
+        "config[:fastly_api_token] = \"",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{before}{token}\"\n");
+        assert_same!(lines("fastly-api-token", &input), [], "case {case}");
+        let rules = scan(&engine, input.as_bytes(), 0)
+            .iter()
+            .map(|finding| {
+                let secret = finding.secret().as_bytes() == token.as_bytes();
+                (finding.rule_id().as_bytes().to_vec(), secret)
+            })
+            .collect::<Vec<_>>();
+        assert_same!(
+            rules,
+            [(b"generic-api-key".to_vec(), true)],
+            "all rules, case {case}"
+        );
+    }
+    let input = format!("FASTLY_API_TOKEN = \"{token}\"\n");
+    assert_same!(
+        lines("fastly-api-token", &input),
+        [(token.clone(), 20, 0, 0)],
+        "plain assignment"
+    );
 }
 
 // `doppler-api-token` (from the default rule text): `dp.`, then `pt.` and 43

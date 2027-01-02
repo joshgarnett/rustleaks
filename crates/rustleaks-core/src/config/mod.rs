@@ -85,7 +85,7 @@ pub const DEFAULT_CONFIG_SHA256: &str = GITLEAKS_RULES_SHA256;
 /// SHA-256 of [`GITLEAKS_RULES`], in lowercase hex.
 #[doc(hidden)]
 pub const GITLEAKS_RULES_SHA256: &str =
-    "a885b0e1fae7f393992b20dbda9b1a002a3642d14f3003c9821b69893c144c3d";
+    "bddd39eb98e249056b1700f71a30022904abfe62a40325fbf9b08776ef6b199b";
 
 /// The `rustleaks-extra-v1` rule file. [`ConfigLoader`] adds its rules to
 /// the default.
@@ -117,4 +117,4 @@ pub const CONNECTION_RULES_V1: &str = include_str!("../../default/rustleaks-conn
 /// change in a new version. It does not change when only the engine
 /// changes; the changelog lists those changes.
 pub const BUILTIN_RULES_SHA256: &str =
-    "e93a66f8176ae9efbc515cb688d03bdda41bb6aebeb2ff596c16e15b7c109648";
+    "415fd54802690bd767cf88c7a14244b3e851dc5b22906e6f0eacde32d607e951";
