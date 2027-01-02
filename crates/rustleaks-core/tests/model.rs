@@ -187,9 +187,35 @@ skipReport = true
             .iter()
             .all(|finding| finding.secret().is_empty())
     );
-    let serialized = serde_json::to_vec(&sanitized).unwrap();
-    assert!(!contains_bytes(&serialized, SECRET));
-    assert!(!contains_bytes(&serialized, REQUIRED_SECRET));
+    let mut texts = vec![
+        sanitized.rule_id(),
+        sanitized.description(),
+        sanitized.line(),
+        sanitized.match_text(),
+        sanitized.secret(),
+        sanitized.file(),
+        sanitized.symlink_file(),
+        sanitized.commit(),
+        sanitized.link(),
+        sanitized.author(),
+        sanitized.email(),
+        sanitized.date(),
+        sanitized.message(),
+        sanitized.fingerprint(),
+    ];
+    texts.extend(sanitized.tags());
+    for required in sanitized.required_findings() {
+        texts.extend([
+            required.rule_id(),
+            required.line(),
+            required.match_text(),
+            required.secret(),
+        ]);
+    }
+    for text in texts {
+        assert!(!contains_bytes(text.as_bytes(), SECRET));
+        assert!(!contains_bytes(text.as_bytes(), REQUIRED_SECRET));
+    }
     assert_debug_omits_all(&sanitized, SENSITIVE);
 }
 
@@ -684,53 +710,6 @@ fn scan_options_keep_their_values_and_models_are_send_sync() {
     assert_send_sync::<RequiredFinding>();
     assert_send_sync::<ScanOptions>();
     assert_send_sync::<ModelError>();
-}
-
-#[test]
-fn finding_serde_uses_go_field_names_and_utf8_replacement() {
-    let finding = Finding::builder()
-        .rule_id("test-rule")
-        .description("")
-        .location(Location::new(1, 2, 1, 2).expect("valid location"))
-        .line("not serialized")
-        .match_text([b'm', 0xff, 0x80])
-        .secret("a secret")
-        .file("auth.py")
-        .commit("0000000000000000")
-        .author("John Doe")
-        .email("johndoe@gmail.com")
-        .date("10-19-2003")
-        .message("opps")
-        .build()
-        .expect("complete finding");
-
-    let value = serde_json::to_value(&finding).expect("serialize finding");
-    assert_eq!(
-        value,
-        serde_json::json!({
-            "RuleID": "test-rule",
-            "Description": "",
-            "StartLine": 1,
-            "EndLine": 2,
-            "StartColumn": 1,
-            "EndColumn": 2,
-            "Match": "m��",
-            "Secret": "a secret",
-            "File": "auth.py",
-            "SymlinkFile": "",
-            "Commit": "0000000000000000",
-            "Entropy": 0.0,
-            "Author": "John Doe",
-            "Email": "johndoe@gmail.com",
-            "Date": "10-19-2003",
-            "Message": "opps",
-            "Tags": [],
-            "Fingerprint": ""
-        })
-    );
-    assert!(value.get("Line").is_none());
-    assert!(value.get("Link").is_none());
-    assert!(value.get("Fragment").is_none());
 }
 
 /// A required finding masks its secret as `Finding::redacted` masks the

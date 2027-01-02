@@ -385,10 +385,9 @@ removes has the same range as the finding that is kept. So the exact ranges
 of the reported findings also cover the removed findings.
 
 Findings keep secret bytes in memory and are not cleared when dropped. Their
-`Debug` output leaves the contents out. `Finding` also implements
-`serde::Serialize` with the JSON report field names. That output includes the
-secret. Before you log findings or send them elsewhere, mask them as this
-section says, or copy only the fields you need.
+`Debug` output leaves the contents out. Findings and fragments do not
+implement `serde::Serialize`. Before you log findings or send them
+elsewhere, mask them as this section says, or copy only the fields you need.
 
 A scan with `redaction_percent` above 0 masks the fields of each finding:
 

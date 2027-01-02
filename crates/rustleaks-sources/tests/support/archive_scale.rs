@@ -974,7 +974,7 @@ fn git_archive_blobs(iterations: usize, scale: Scale) -> Result<Vec<Value>> {
     }
     expected.sort();
     sort_git_archive_fragments(&mut expected_fragments);
-    let fragment_manifest = serde_json::to_vec(&expected_fragments)?;
+    let fragment_manifest = fragment_manifest(&expected_fragments);
     let source = || -> Result<GitSource> {
         Ok(GitSource::new(&repository)
             .executable(git.clone().into_os_string())
@@ -1069,6 +1069,30 @@ fn git_archive_blobs(iterations: usize, scale: Scale) -> Result<Vec<Value>> {
             counts,
         })?,
     ])
+}
+
+/// Encodes the fields of `fragments` that a source sets, each with its
+/// length, so that the bytes identify the fragments for an outcome digest.
+pub(crate) fn fragment_manifest(fragments: &[Fragment]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for fragment in fragments {
+        let metadata = fragment.commit_metadata();
+        for field in [
+            fragment.content().as_bytes(),
+            fragment.file_path().as_bytes(),
+            fragment.symlink_file().as_bytes(),
+            fragment.commit().as_bytes(),
+            fragment.start_line().to_string().as_bytes(),
+            metadata.map_or(&b""[..], |value| value.author_name().as_bytes()),
+            metadata.map_or(&b""[..], |value| value.author_email().as_bytes()),
+            metadata.map_or(&b""[..], |value| value.date().as_bytes()),
+            metadata.map_or(&b""[..], |value| value.message().as_bytes()),
+        ] {
+            bytes.extend_from_slice(&(field.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(field);
+        }
+    }
+    bytes
 }
 
 #[cfg(test)]

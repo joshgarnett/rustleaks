@@ -73,6 +73,15 @@
   `RangeError`. Python and Node.js default to 100, which hides every
   secret.
 
+### Library and bindings
+
+- Breaking: `Finding`, `RequiredFinding`, `Fragment`, `CommitMetadata` and
+  `ByteText` in `rustleaks-core` no longer implement `serde::Serialize`.
+  The JSON it wrote held the secret, the match and, for a kept fragment,
+  the whole scanned text, while the Go and Node.js JSON forms leave them
+  out. To write findings as JSON, copy the fields you need into your own
+  type.
+
 ### Default rule changes
 
 - `jwt-base64`: the match ends at the first line break, as the secret does,

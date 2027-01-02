@@ -361,8 +361,6 @@ impl core::fmt::Display for rustleaks_core::model::ByteText
 pub fn rustleaks_core::model::ByteText::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for rustleaks_core::model::ByteText
 pub fn rustleaks_core::model::ByteText::hash<H: core::hash::Hasher>(&self, &mut H)
-impl serde_core::ser::Serialize for rustleaks_core::model::ByteText
-pub fn rustleaks_core::model::ByteText::serialize<S>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error> where S: serde_core::ser::Serializer
 impl<const N: usize> core::convert::From<&[u8; N]> for rustleaks_core::model::ByteText
 pub fn rustleaks_core::model::ByteText::from(&[u8; N]) -> Self
 impl<const N: usize> core::convert::From<[u8; N]> for rustleaks_core::model::ByteText
@@ -377,8 +375,6 @@ pub const fn rustleaks_core::model::CommitMetadata::message(&self) -> &rustleaks
 pub const fn rustleaks_core::model::CommitMetadata::sha(&self) -> &rustleaks_core::model::ByteText
 impl core::fmt::Debug for rustleaks_core::model::CommitMetadata
 pub fn rustleaks_core::model::CommitMetadata::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl serde_core::ser::Serialize for rustleaks_core::model::CommitMetadata
-pub fn rustleaks_core::model::CommitMetadata::serialize<S>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error> where S: serde_core::ser::Serializer
 pub struct rustleaks_core::model::CommitMetadataBuilder
 impl rustleaks_core::model::CommitMetadataBuilder
 pub fn rustleaks_core::model::CommitMetadataBuilder::author_email(self, impl core::convert::Into<rustleaks_core::model::ByteText>) -> Self
@@ -417,8 +413,6 @@ pub fn rustleaks_core::model::Finding::with_link(self, impl core::convert::Into<
 pub fn rustleaks_core::model::Finding::without_detected_secrets(self) -> Self
 impl core::fmt::Debug for rustleaks_core::model::Finding
 pub fn rustleaks_core::model::Finding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl serde_core::ser::Serialize for rustleaks_core::model::Finding
-pub fn rustleaks_core::model::Finding::serialize<S>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error> where S: serde_core::ser::Serializer
 pub struct rustleaks_core::model::FindingBuilder
 impl rustleaks_core::model::FindingBuilder
 pub fn rustleaks_core::model::FindingBuilder::author(self, impl core::convert::Into<rustleaks_core::model::ByteText>) -> Self
@@ -463,8 +457,6 @@ impl core::default::Default for rustleaks_core::model::Fragment
 pub fn rustleaks_core::model::Fragment::default() -> Self
 impl core::fmt::Debug for rustleaks_core::model::Fragment
 pub fn rustleaks_core::model::Fragment::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl serde_core::ser::Serialize for rustleaks_core::model::Fragment
-pub fn rustleaks_core::model::Fragment::serialize<S>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error> where S: serde_core::ser::Serializer
 pub struct rustleaks_core::model::FragmentBuilder
 impl rustleaks_core::model::FragmentBuilder
 pub fn rustleaks_core::model::FragmentBuilder::build(self) -> rustleaks_core::model::Fragment
@@ -499,8 +491,6 @@ pub const fn rustleaks_core::model::RequiredFinding::secret(&self) -> &rustleaks
 pub const fn rustleaks_core::model::RequiredFinding::secret_range(&self) -> rustleaks_core::model::FindingRange
 impl core::fmt::Debug for rustleaks_core::model::RequiredFinding
 pub fn rustleaks_core::model::RequiredFinding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl serde_core::ser::Serialize for rustleaks_core::model::RequiredFinding
-pub fn rustleaks_core::model::RequiredFinding::serialize<S>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error> where S: serde_core::ser::Serializer
 pub struct rustleaks_core::model::RequiredFindingBuilder
 impl rustleaks_core::model::RequiredFindingBuilder
 pub fn rustleaks_core::model::RequiredFindingBuilder::build(self) -> core::result::Result<rustleaks_core::model::RequiredFinding, rustleaks_core::model::ModelError>

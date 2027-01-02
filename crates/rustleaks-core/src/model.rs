@@ -11,9 +11,6 @@ use std::ops::Range;
 use std::str::Utf8Error;
 use std::sync::Arc;
 
-use serde::ser::SerializeStruct;
-use serde::{Serialize, Serializer};
-
 mod redact;
 
 pub(crate) use redact::redacted_lines;
@@ -212,15 +209,6 @@ impl fmt::Debug for ByteText {
 impl fmt::Display for ByteText {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.to_string_lossy())
-    }
-}
-
-impl Serialize for ByteText {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_str(&crate::go_unicode::utf8_lossy(self.as_bytes()))
     }
 }
 
@@ -517,22 +505,6 @@ impl CommitMetadata {
     }
 }
 
-impl Serialize for CommitMetadata {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut state = serializer.serialize_struct("CommitInfo", 6)?;
-        state.serialize_field("AuthorEmail", &self.author_email)?;
-        state.serialize_field("AuthorName", &self.author_name)?;
-        state.serialize_field("Date", &self.date)?;
-        state.serialize_field("Message", &self.message)?;
-        state.serialize_field("Remote", &Option::<()>::None)?;
-        state.serialize_field("SHA", &self.sha)?;
-        state.end()
-    }
-}
-
 /// Builder for [`CommitMetadata`].
 #[derive(Clone, Debug, Default)]
 pub struct CommitMetadataBuilder {
@@ -725,26 +697,6 @@ impl Fragment {
     #[must_use]
     pub const fn inherited_from_finding(&self) -> bool {
         self.inherited_from_finding
-    }
-}
-
-impl Serialize for Fragment {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut state = serializer.serialize_struct("Fragment", 8)?;
-        state.serialize_field("Raw", &self.content)?;
-        // Rust has one byte-first content representation. Report serialization
-        // presents it through Go's Raw field and retains Go's nil Bytes shape.
-        state.serialize_field("Bytes", &Option::<Vec<u8>>::None)?;
-        state.serialize_field("FilePath", &self.file_path)?;
-        state.serialize_field("SymlinkFile", &self.symlink_file)?;
-        state.serialize_field("CommitSHA", &self.commit)?;
-        state.serialize_field("StartLine", &self.start_line)?;
-        state.serialize_field("CommitInfo", &self.commit_metadata)?;
-        state.serialize_field("InheritedFromFinding", &self.inherited_from_finding)?;
-        state.end()
     }
 }
 
@@ -944,23 +896,6 @@ impl RequiredFinding {
             secret: finding.secret.clone(),
             decoded: has_decoded_tag(&finding.tags),
         }
-    }
-}
-
-impl Serialize for RequiredFinding {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let mut state = serializer.serialize_struct("RequiredFinding", 7)?;
-        state.serialize_field("RuleID", &self.rule_id)?;
-        state.serialize_field("StartLine", &self.location.start_line)?;
-        state.serialize_field("EndLine", &self.location.end_line)?;
-        state.serialize_field("StartColumn", &self.location.start_column)?;
-        state.serialize_field("EndColumn", &self.location.end_column)?;
-        state.serialize_field("Match", &self.match_text)?;
-        state.serialize_field("Secret", &self.secret)?;
-        state.end()
     }
 }
 
@@ -1671,42 +1606,6 @@ mod redaction_tests {
     }
 }
 
-impl Serialize for Finding {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let field_count =
-            18 + usize::from(!self.link.is_empty()) + usize::from(self.fragment.is_some());
-        let mut state = serializer.serialize_struct("Finding", field_count)?;
-        state.serialize_field("RuleID", &self.rule_id)?;
-        state.serialize_field("Description", &self.description)?;
-        state.serialize_field("StartLine", &self.location.start_line)?;
-        state.serialize_field("EndLine", &self.location.end_line)?;
-        state.serialize_field("StartColumn", &self.location.start_column)?;
-        state.serialize_field("EndColumn", &self.location.end_column)?;
-        state.serialize_field("Match", &self.match_text)?;
-        state.serialize_field("Secret", &self.secret)?;
-        state.serialize_field("File", &self.file)?;
-        state.serialize_field("SymlinkFile", &self.symlink_file)?;
-        state.serialize_field("Commit", &self.commit)?;
-        if !self.link.is_empty() {
-            state.serialize_field("Link", &self.link)?;
-        }
-        state.serialize_field("Entropy", &self.entropy)?;
-        state.serialize_field("Author", &self.author)?;
-        state.serialize_field("Email", &self.email)?;
-        state.serialize_field("Date", &self.date)?;
-        state.serialize_field("Message", &self.message)?;
-        state.serialize_field("Tags", &self.tags)?;
-        state.serialize_field("Fingerprint", &self.fingerprint)?;
-        if let Some(fragment) = &self.fragment {
-            state.serialize_field("Fragment", fragment)?;
-        }
-        state.end()
-    }
-}
-
 /// Builder for [`Finding`].
 #[derive(Clone, Default)]
 pub struct FindingBuilder {
@@ -2177,10 +2076,6 @@ mod shared_text_tests {
             assert_eq!(shared, owned);
             assert_eq!(shared.cmp(&owned), std::cmp::Ordering::Equal);
             assert_eq!(format!("{shared:?}"), format!("{owned:?}"));
-            assert_eq!(
-                serde_json::to_string(&shared).unwrap(),
-                serde_json::to_string(&owned).unwrap()
-            );
             assert_eq!(shared.as_str(), owned.as_str());
             assert_eq!(shared.to_string_lossy(), owned.to_string_lossy());
             let mut hashed = HashSet::new();

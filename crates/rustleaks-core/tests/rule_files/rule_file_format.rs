@@ -54,10 +54,6 @@ fn composition_is_explicit_and_base_outcomes_remain_equal() {
         assert_eq!(left.findings(), right.findings());
         assert_eq!(left.usage(), right.usage());
         assert_eq!(left.termination(), right.termination());
-        assert_eq!(
-            serde_json::to_value(left.findings()).unwrap(),
-            serde_json::to_value(right.findings()).unwrap()
-        );
     }
     let composed = rule_file_engine(&[PACK]);
     assert!(plain.config().rule("rustleaks.sample").is_none());
@@ -726,8 +722,25 @@ skipReport = true
             b"GOOD"
         );
         let removed = raw[0].clone().without_detected_secrets();
-        assert!(!serde_json::to_string(&removed).unwrap().contains("ABCD"));
-        assert!(!serde_json::to_string(&removed).unwrap().contains("GOOD"));
+        let mut kept = vec![
+            removed.secret().as_bytes(),
+            removed.match_text().as_bytes(),
+            removed.line().as_bytes(),
+        ];
+        for required in removed.required_findings() {
+            kept.extend([
+                required.secret().as_bytes(),
+                required.match_text().as_bytes(),
+                required.line().as_bytes(),
+            ]);
+        }
+        for value in kept {
+            assert!(
+                !value
+                    .windows(4)
+                    .any(|part| part == b"ABCD" || part == b"GOOD")
+            );
+        }
     }
 
     #[test]
