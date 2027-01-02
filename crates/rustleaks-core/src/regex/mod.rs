@@ -335,12 +335,14 @@ impl Error for GoRegexError {}
 
 /// A meta matcher that is built on first use.
 ///
-/// The expression has already passed preflight, which parses it and builds
-/// the same forward NFA under the same limits, so every acceptance decision is
-/// made at compile time. Building the meta matcher later only moves its cost
-/// to the first search, so rules whose keywords never match never pay it.
-/// Until then only the translated pattern text is kept, not its parsed form,
-/// and the first search parses it again. Clones share one build.
+/// A configured expression has already passed preflight, which parses it and
+/// builds the same forward NFA under the same limits, so every acceptance
+/// decision is made at compile time. A built-in allowlist or path expression
+/// skips preflight; the test `builtin_rules_pass_full_pattern_checks` runs it
+/// on every built-in file instead. Building the meta matcher later only moves
+/// its cost to the first search, so rules whose keywords never match never
+/// pay it. Until then only the translated pattern text is kept, not its
+/// parsed form, and the first search parses it. Clones share one build.
 #[derive(Clone)]
 struct LazyBackend(Arc<LazyBackendState>);
 
@@ -412,9 +414,9 @@ impl LazyBackend {
                 .as_ref()
                 .expect("a deferred matcher keeps its pattern until it is built");
             let hir = GoRegex::parse_hir(&pending.pattern, pending.utf8, pending.whole_input)
-                .expect("an expression that passed preflight parses again");
+                .expect("a built-in or preflighted expression parses");
             GoRegex::build_meta_backend(&hir, COMPILED_SIZE_LIMIT, pending.utf8)
-                .expect("an expression that passed preflight builds its meta matcher")
+                .expect("a built-in or preflighted expression builds its meta matcher")
         })
     }
 }

@@ -124,6 +124,19 @@ fn budgeted(engine: &Engine, rule: &AnchoredRule<'_>, input: &[u8]) -> Option<Ve
         .0
 }
 
+/// Runs the production anchored search, which resumes unanchored when the
+/// budget runs out, with the plan of `rule`.
+fn resumed(engine: &Engine, rule: &AnchoredRule<'_>, input: &[u8]) -> Option<Vec<ByteSpan>> {
+    let starts = branch_occurrences(engine, rule.anchor, input);
+    rule.regex
+        .find_all_literal_anchored_resumed(
+            &NormalizedHaystack::new(input),
+            &plans(rule.anchor, &starts),
+            None,
+        )
+        .0
+}
+
 /// Every pattern index that the plan of a rule reads.
 fn plan_patterns(anchor: &RuleLiteralAnchor) -> Vec<usize> {
     let mut patterns = anchor
@@ -161,6 +174,11 @@ fn assert_paths_agree(
     // A budgeted run may decline, but must never disagree when it completes.
     if let Some(budgeted) = budgeted(engine, rule, input) {
         assert_eq!(budgeted, expected, "{label}: budgeted result");
+    }
+    // The production path keeps the matches found before the budget runs
+    // out and finds the rest unanchored; it must agree whenever it runs.
+    if let Some(resumed) = resumed(engine, rule, input) {
+        assert_eq!(resumed, expected, "{label}: resumed result");
     }
     assert_eq!(
         rule.regex.find_all(input),
@@ -1516,11 +1534,15 @@ fn atlassian_api_token_anchors_both_of_its_branches() {
     let padding = vec![b'.'; 800];
     let mut matched = 0_usize;
     let mut completed = 0_usize;
+    let mut resumed_after_budget = 0_usize;
     for (index, input) in inputs.iter().enumerate() {
         matched += assert_paths_agree(&engine, &anchored, input, &format!("input {index}"));
         let padded = [padding.as_slice(), input, padding.as_slice()].concat();
         matched += assert_paths_agree(&engine, &anchored, &padded, &format!("padded {index}"));
-        completed += usize::from(budgeted(&engine, &anchored, &padded).is_some());
+        let budget_ran_out = budgeted(&engine, &anchored, &padded).is_none();
+        completed += usize::from(!budget_ran_out);
+        resumed_after_budget +=
+            usize::from(budget_ran_out && resumed(&engine, &anchored, &padded).is_some());
     }
     assert!(matched > 2_000, "only {matched} matches compared");
     // Some inputs hold `atatt3` many times inside one token, which is too
@@ -1528,6 +1550,12 @@ fn atlassian_api_token_anchors_both_of_its_branches() {
     assert!(
         completed > inputs.len() * 3 / 4,
         "only {completed} budgeted runs completed"
+    );
+    // Some of those keep their first matches and resume unanchored, which
+    // `assert_paths_agree` compared against the full search.
+    assert!(
+        resumed_after_budget > 0,
+        "no run resumed after the budget ran out"
     );
     // Whole scans report the same findings either way.
     let disabled = without_anchors(&engine);

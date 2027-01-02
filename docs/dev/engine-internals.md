@@ -764,7 +764,9 @@ rules of the Rustleaks rule files and their allowlists. The memory goes to:
   analysis until its first search, which builds its matcher. Expressions
   selected for the larger compiler stack build at load.
 - The keyword automaton, about 2.3 MiB (see [Keyword
-  automaton](#keyword-automaton)).
+  automaton](#keyword-automaton)). Each rule with ASCII keywords also keeps
+  a small automaton of its own keywords, built at its first search after a
+  match and kept for the engine's lifetime.
 - The compiled configuration: IDs, descriptions, patterns, keywords and
   allowlist entries. The CLI keeps two copies, one in the engine and one for
   path filtering and reports, about 2 MiB each.

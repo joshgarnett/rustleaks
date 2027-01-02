@@ -222,7 +222,9 @@ const MAX_ENUMERATION_STEPS: usize = 1 << 14;
 /// The charges are upper bounds, and most attempts stop long before theirs,
 /// so this keeps the anchored path within a small multiple of one such
 /// search. When the budget runs out, the unanchored search continues from the
-/// last match, so a larger allowance wastes no completed work.
+/// last match, so matches already found are not searched again. At worst the
+/// anchored attempts read four haystack lengths before the unanchored search
+/// takes over.
 const ATTEMPT_ALLOWANCE: usize = 4;
 /// Membership by byte value. Entries for non-ASCII bytes are always false.
 type ByteSet = [bool; 256];
@@ -1658,8 +1660,9 @@ impl GoRegex {
         (result, collected)
     }
 
-    /// Returns every whole match like [`Self::find_all_literal_anchored_counted`],
-    /// and counts the spans collected. When the budget abandons the anchored
+    /// Returns every whole match using anchored searches, and counts the spans
+    /// collected. Occurrences and the haystack follow the same rules as for
+    /// the budgeted test enumeration. When the budget abandons the anchored
     /// attempts, the matches found so far are kept and an unanchored search
     /// finds the rest, from the end of the last of them.
     ///
