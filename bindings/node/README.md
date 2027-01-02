@@ -583,8 +583,9 @@ freed. The same is true of your input and of the copies the package makes.
 To log or store the scanned text itself, mask its secrets first with
 `redactText(text, findings, percent)`. It returns a copy of the text with
 the secret of each finding and of each of its required findings replaced
-where it is, as the `redaction` option masks `line`: `REDACTED` at 100,
-the default, and the start of the secret and `...` below 100.
+where it is. It masks them as the `redaction` option masks `line`:
+`REDACTED` at 100, the default, and the start of the secret and `...`
+below 100.
 
 ```js
 import assert from "node:assert/strict";

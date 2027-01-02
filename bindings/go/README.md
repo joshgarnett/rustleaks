@@ -212,8 +212,8 @@ engine, err := rustleaks.New(rustleaks.WithRules("aws-access-token"), rustleaks.
 
 `RedactText(input, findings, percent)` returns a copy of the scanned input
 with the secret of each finding and of each of its `Required` findings
-masked where it is, as `WithRedaction` masks `Line`: 100 gives `REDACTED`,
-and lower values keep the start of each secret.
+masked where it is. It masks them as `WithRedaction` masks `Line`: 100
+gives `REDACTED`, and lower values keep the start of each secret.
 
 ```go
 masked, err := rustleaks.RedactText(input, result.Findings, percent)
