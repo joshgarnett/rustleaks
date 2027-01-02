@@ -1774,7 +1774,7 @@ mod tests {
             validate_linking_exception(id, &document(field), text.as_bytes())
         };
         check("glibc-2.28", json!(true), grant).unwrap();
-        check("hermetic-glibc-support-0.8.27", json!(false), plain).unwrap();
+        check("hermetic-glibc-support-0.8.28", json!(false), plain).unwrap();
         check("musl-1.2.5", Value::Null, grant).unwrap();
         assert!(
             check("glibc-2.28", json!(true), plain)

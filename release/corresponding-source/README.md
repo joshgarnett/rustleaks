@@ -49,9 +49,15 @@ license files, copyright notices, file modes and symbolic links.
 | Material | Identity and use |
 | --- | --- |
 | glibc source | 2.28, commit `92d25389c255b0da9b56bc05694f0702cd22921a`, including startup and nonshared support source and `COPYING.LIB` |
-| Hermetic LLVM Bazel module | 0.8.27, complete module source with glibc build definitions, helper rules, compiler defines, copied support source and notices |
-| BCR module patch | Exact `module_dot_bazel_version.patch` applied to LLVM 0.8.27 by the Bazel Central Registry |
+| Hermetic LLVM Bazel module | 0.8.28, complete module source with glibc build definitions, helper rules, compiler defines, copied support source and notices |
 | Generated glibc headers | Exact x86_64 and AArch64 GNU 2.28 header archives selected by the module's header index |
+
+The `MODULE.bazel` of the LLVM module archive says `version = "0.0.0"`.
+Bazel replaces that file with the Bazel Central Registry's `MODULE.bazel` of
+the module, which says `version = "0.8.28"` and is otherwise the same. The
+application's `MODULE.bazel.lock` records the SHA-256 digest of the
+registry file, and `manifest.json` records it too. The steps below make the
+same change.
 
 The glibc patches are part of the supplied LLVM module. Apply them in order,
 with one leading path component stripped:
@@ -84,17 +90,20 @@ is not an offline copy of every dependency or operating system component.
 
 The example below assumes that you extracted the verified source archive to
 `/tmp/rustleaks-corresponding-source` and that `/tmp/rustleaks-relink` does
-not exist yet. These commands extract the application and library sources
-and apply the release patches:
+not exist yet. These commands extract the application and library sources,
+set the registry version in the module file, check that file against
+`llvm.registryModuleFile.sha256` in `manifest.json`, and apply the glibc
+patches:
 
 ```sh
 mkdir -p /tmp/rustleaks-relink/application
 tar -xf /tmp/rustleaks-corresponding-source/application.tar -C /tmp/rustleaks-relink/application
 tar -xzf /tmp/rustleaks-corresponding-source/inputs/92d25389c255b0da9b56bc05694f0702cd22921a.tar.gz -C /tmp/rustleaks-relink
-tar -xzf /tmp/rustleaks-corresponding-source/inputs/hermetic-llvm-v0.8.27.tar.gz -C /tmp/rustleaks-relink
-git -C /tmp/rustleaks-relink/hermetic-llvm-0.8.27 apply --no-index -p1 /tmp/rustleaks-corresponding-source/inputs/module_dot_bazel_version.patch
-git -C /tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a apply --no-index -p1 /tmp/rustleaks-relink/hermetic-llvm-0.8.27/3rd_party/libc/glibc/0001-Add-empty-config.h.patch /tmp/rustleaks-relink/hermetic-llvm-0.8.27/3rd_party/libc/glibc/0002-Add-abi-tag.h.patch /tmp/rustleaks-relink/hermetic-llvm-0.8.27/3rd_party/libc/glibc/0003-Adding-libc-modules.h.patch
-cp /tmp/rustleaks-relink/hermetic-llvm-0.8.27/3rd_party/libc/glibc/glibc.BUILD.bazel /tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a/BUILD.bazel
+tar -xzf /tmp/rustleaks-corresponding-source/inputs/hermetic-llvm-v0.8.28.tar.gz -C /tmp/rustleaks-relink
+sed -i 's/^    version = "0.0.0",$/    version = "0.8.28",/' /tmp/rustleaks-relink/hermetic-llvm-0.8.28/MODULE.bazel
+echo "7fb2b5d9948e852c00804f8eb4d062694749d9fc240937287e011ebbbe242702  /tmp/rustleaks-relink/hermetic-llvm-0.8.28/MODULE.bazel" | sha256sum -c -
+git -C /tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a apply --no-index -p1 /tmp/rustleaks-relink/hermetic-llvm-0.8.28/3rd_party/libc/glibc/0001-Add-empty-config.h.patch /tmp/rustleaks-relink/hermetic-llvm-0.8.28/3rd_party/libc/glibc/0002-Add-abi-tag.h.patch /tmp/rustleaks-relink/hermetic-llvm-0.8.28/3rd_party/libc/glibc/0003-Adding-libc-modules.h.patch
+cp /tmp/rustleaks-relink/hermetic-llvm-0.8.28/3rd_party/libc/glibc/glibc.BUILD.bazel /tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a/BUILD.bazel
 touch /tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a/REPO.bazel
 ```
 
@@ -108,7 +117,7 @@ Build and relink with the supplied module and the changed library source:
 
 ```sh
 cd /tmp/rustleaks-relink/application
-bazelisk --output_user_root=/tmp/rustleaks-relink/bazel build --config=release-linux-x86_64-gnu --host_platform=//platforms:linux_x86_64_gnu --distdir=/tmp/rustleaks-corresponding-source/inputs --override_repository=llvm+=/tmp/rustleaks-relink/hermetic-llvm-0.8.27 --override_repository=llvm++glibc+glibc_2.28=/tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a //crates/rustleaks-cli:rustleaks
+bazelisk --output_user_root=/tmp/rustleaks-relink/bazel build --config=release-linux-x86_64-gnu --host_platform=//platforms:linux_x86_64_gnu --distdir=/tmp/rustleaks-corresponding-source/inputs --override_repository=llvm+=/tmp/rustleaks-relink/hermetic-llvm-0.8.28 --override_repository=llvm++glibc+glibc_2.28=/tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a //crates/rustleaks-cli:rustleaks
 /tmp/rustleaks-relink/application/bazel-bin/crates/rustleaks-cli/rustleaks --help
 /tmp/rustleaks-relink/application/bazel-bin/crates/rustleaks-cli/rustleaks --version
 ```
@@ -118,7 +127,7 @@ the native AArch64 build command:
 
 ```sh
 cd /tmp/rustleaks-relink/application
-bazelisk --output_user_root=/tmp/rustleaks-relink/bazel build --config=release-linux-aarch64-gnu --host_platform=//platforms:linux_aarch64_gnu --distdir=/tmp/rustleaks-corresponding-source/inputs --override_repository=llvm+=/tmp/rustleaks-relink/hermetic-llvm-0.8.27 --override_repository=llvm++glibc+glibc_2.28=/tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a //crates/rustleaks-cli:rustleaks
+bazelisk --output_user_root=/tmp/rustleaks-relink/bazel build --config=release-linux-aarch64-gnu --host_platform=//platforms:linux_aarch64_gnu --distdir=/tmp/rustleaks-corresponding-source/inputs --override_repository=llvm+=/tmp/rustleaks-relink/hermetic-llvm-0.8.28 --override_repository=llvm++glibc+glibc_2.28=/tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a //crates/rustleaks-cli:rustleaks
 /tmp/rustleaks-relink/application/bazel-bin/crates/rustleaks-cli/rustleaks --help
 /tmp/rustleaks-relink/application/bazel-bin/crates/rustleaks-cli/rustleaks --version
 ```
@@ -206,7 +215,7 @@ on a native host of the wheel's architecture:
 
 ```sh
 cd /tmp/rustleaks-relink/application
-bazelisk --output_user_root=/tmp/rustleaks-relink/bazel build --config=release-bindings-linux-x86_64-gnu --host_platform=//platforms:linux_x86_64_gnu --distdir=/tmp/rustleaks-corresponding-source/inputs --override_repository=llvm+=/tmp/rustleaks-relink/hermetic-llvm-0.8.27 --override_repository=llvm++glibc+glibc_2.28=/tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a //crates/rustleaks-ffi:rustleaks_ffi_shared
+bazelisk --output_user_root=/tmp/rustleaks-relink/bazel build --config=release-bindings-linux-x86_64-gnu --host_platform=//platforms:linux_x86_64_gnu --distdir=/tmp/rustleaks-corresponding-source/inputs --override_repository=llvm+=/tmp/rustleaks-relink/hermetic-llvm-0.8.28 --override_repository=llvm++glibc+glibc_2.28=/tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a //crates/rustleaks-ffi:rustleaks_ffi_shared
 ```
 
 For AArch64, use `release-bindings-linux-aarch64-gnu` and
@@ -228,7 +237,7 @@ on a native host of the package's architecture:
 
 ```sh
 cd /tmp/rustleaks-relink/application
-bazelisk --output_user_root=/tmp/rustleaks-relink/bazel build --config=release-bindings-linux-x86_64-gnu --host_platform=//platforms:linux_x86_64_gnu --distdir=/tmp/rustleaks-corresponding-source/inputs --override_repository=llvm+=/tmp/rustleaks-relink/hermetic-llvm-0.8.27 --override_repository=llvm++glibc+glibc_2.28=/tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a //release/node:addon
+bazelisk --output_user_root=/tmp/rustleaks-relink/bazel build --config=release-bindings-linux-x86_64-gnu --host_platform=//platforms:linux_x86_64_gnu --distdir=/tmp/rustleaks-corresponding-source/inputs --override_repository=llvm+=/tmp/rustleaks-relink/hermetic-llvm-0.8.28 --override_repository=llvm++glibc+glibc_2.28=/tmp/rustleaks-relink/glibc-92d25389c255b0da9b56bc05694f0702cd22921a //release/node:addon
 ```
 
 For AArch64, use `release-bindings-linux-aarch64-gnu` and
@@ -246,7 +255,7 @@ C library of the system that builds it, so no relink step applies.
 ## Maintainer generation and proof
 
 `cargo xtask release-artifact fetch-source REPOSITORY_CACHE` downloads the
-five fixed inputs and checks their SHA-256 digests. They are the materials in
+four fixed inputs and checks their SHA-256 digests. They are the materials in
 the table above, with the generated headers as two archives, one for x86_64
 and one for AArch64.
 `prepare-source REPOSITORY_CACHE COMMIT OUTPUT` reads only those cached

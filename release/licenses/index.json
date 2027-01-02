@@ -2592,7 +2592,7 @@
         "archive_sha256": "f4cf37f12e0c3a81485ea8743dc41dbcec31ae326b22d6265e724c7ee753529e",
         "kind": "source-archive",
         "provider_module": "llvm",
-        "provider_version": "0.8.27",
+        "provider_version": "0.8.28",
         "revision": "92d25389c255b0da9b56bc05694f0702cd22921a",
         "url": "https://github.com/bminor/glibc/archive/92d25389c255b0da9b56bc05694f0702cd22921a.tar.gz"
       },
@@ -2614,10 +2614,10 @@
       "disposition": "embedded-runtime",
       "documents": [
         {
-          "archive_path": "licenses/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/csu/abi-note-2.31.S.notice",
+          "archive_path": "licenses/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/csu/abi-note-2.31.S.notice",
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
-            "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/csu/abi-note-2.31.S.notice",
+            "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/csu/abi-note-2.31.S.notice",
             "linking_exception": true,
             "original_file_sha256": "9abb7d71812ff5009197a67c57e3f8ae3138dd5be57c1a8e534e859c6e689ffc",
             "original_path": "3rd_party/libc/glibc/csu/abi-note-2.31.S",
@@ -2631,10 +2631,10 @@
           "sha256": "d7be7ddffa81b7e952fe6e6e9c2b690ba333be9b5156c29e386ea7a71fb399db"
         },
         {
-          "archive_path": "licenses/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/csu/elf-init-2.31.c.notice",
+          "archive_path": "licenses/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/csu/elf-init-2.31.c.notice",
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
-            "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/csu/elf-init-2.31.c.notice",
+            "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/csu/elf-init-2.31.c.notice",
             "linking_exception": true,
             "original_file_sha256": "2d9b3d9b6af5d2ad6bf8a881e3c34f0bd7478f9709b62dfe9d48a749a5768519",
             "original_path": "3rd_party/libc/glibc/csu/elf-init-2.31.c",
@@ -2648,10 +2648,10 @@
           "sha256": "d9643283950e81f005007b472c8f50a28eb43ffea2ea81756ebd840bd4b6e597"
         },
         {
-          "archive_path": "licenses/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/nptl/pthread_atfork.c.notice",
+          "archive_path": "licenses/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/nptl/pthread_atfork.c.notice",
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
-            "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/nptl/pthread_atfork.c.notice",
+            "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/nptl/pthread_atfork.c.notice",
             "linking_exception": true,
             "original_file_sha256": "8717275bee70990f7f0defee218d4e43d8d9699a3948f337c09cb578df6fab21",
             "original_path": "3rd_party/libc/glibc/nptl/pthread_atfork.c",
@@ -2665,10 +2665,10 @@
           "sha256": "247599f053b9266806c7f12832d313bb8e73e1e3e2d4b97079ee2d92664beda8"
         },
         {
-          "archive_path": "licenses/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/stdlib/at_quick_exit.c.notice",
+          "archive_path": "licenses/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/stdlib/at_quick_exit.c.notice",
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
-            "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/stdlib/at_quick_exit.c.notice",
+            "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/stdlib/at_quick_exit.c.notice",
             "linking_exception": true,
             "original_file_sha256": "17ac10bc7d05b9e737e7ec96acc09f989278b09e8aab425eb32611f7b5e45652",
             "original_path": "3rd_party/libc/glibc/stdlib/at_quick_exit.c",
@@ -2682,10 +2682,10 @@
           "sha256": "bfc2e15bad7d0aecb02e01168cab54b5451877a3a37d37a831b390ab905efbac"
         },
         {
-          "archive_path": "licenses/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/stdlib/atexit.c.notice",
+          "archive_path": "licenses/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/stdlib/atexit.c.notice",
           "origin": {
             "extraction": "Exact contiguous source comment bytes; end offset is exclusive.",
-            "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.27/3rd_party/libc/glibc/stdlib/atexit.c.notice",
+            "input_path": "release/notice-inputs/runtime/hermetic-glibc-support-0.8.28/3rd_party/libc/glibc/stdlib/atexit.c.notice",
             "linking_exception": true,
             "original_file_sha256": "17874dda5fa44a2f737473c25fa34ed674728d00e5c48235463f3101ac3506ae",
             "original_path": "3rd_party/libc/glibc/stdlib/atexit.c",
@@ -2699,24 +2699,24 @@
           "sha256": "bfc2e15bad7d0aecb02e01168cab54b5451877a3a37d37a831b390ab905efbac"
         }
       ],
-      "id": "runtime:hermetic-glibc-support-0.8.27",
+      "id": "runtime:hermetic-glibc-support-0.8.28",
       "license_expression": null,
       "name": "GNU C Library support retained in the hermetic LLVM module",
       "source": {
-        "archive_prefix": "hermetic-llvm-0.8.27",
-        "archive_sha256": "54f3c47b5a8aef7bf8922fc2333d6d221fb6101102a447c95035da0f549f1460",
+        "archive_prefix": "hermetic-llvm-0.8.28",
+        "archive_sha256": "882ba54650e4ed87d26fb607615999ba5565b3dde8baa65fd48c3acfe7bb0baa",
         "kind": "source-archive",
-        "registry_source_sha256": "9172db076ba2be8df939e98adbe9624a46f4b6dc31171e87e4d1e3ef6a8d3e9f",
-        "registry_source_url": "https://bcr.bazel.build/modules/llvm/0.8.27/source.json",
-        "revision": "v0.8.27",
-        "url": "https://github.com/hermeticbuild/hermetic-llvm/releases/download/v0.8.27/hermetic-llvm-v0.8.27.tar.gz"
+        "registry_source_sha256": "28a170467cc43fcbe5546f8369344879656390621f8b0b6ada344eee2a639335",
+        "registry_source_url": "https://bcr.bazel.build/modules/llvm/0.8.28/source.json",
+        "revision": "v0.8.28",
+        "url": "https://github.com/hermeticbuild/hermetic-llvm/releases/download/v0.8.28/hermetic-llvm-v0.8.28.tar.gz"
       },
       "status": "complete",
       "targets": [
         "aarch64-unknown-linux-gnu",
         "x86_64-unknown-linux-gnu"
       ],
-      "version": "0.8.27"
+      "version": "0.8.28"
     },
     {
       "coverage": {
@@ -2729,9 +2729,9 @@
       "disposition": "supplied-runtime-input-notices",
       "documents": [
         {
-          "archive_path": "licenses/runtime/hermetic-llvm-compiler-rt-23.1.2/compiler-rt/LICENSE.TXT",
+          "archive_path": "licenses/runtime/hermetic-llvm-compiler-rt-23.1.8/compiler-rt/LICENSE.TXT",
           "origin": {
-            "input_path": "release/notice-inputs/runtime/hermetic-llvm-compiler-rt-23.1.2/compiler-rt/LICENSE.TXT",
+            "input_path": "release/notice-inputs/runtime/hermetic-llvm-compiler-rt-23.1.8/compiler-rt/LICENSE.TXT",
             "original_path": "compiler-rt/LICENSE.TXT",
             "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
           },
@@ -2739,17 +2739,17 @@
           "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
         }
       ],
-      "id": "runtime:hermetic-llvm-compiler-rt-23.1.2",
+      "id": "runtime:hermetic-llvm-compiler-rt-23.1.8",
       "license_expression": "Apache-2.0 WITH LLVM-exception",
       "name": "Hermetic LLVM compiler-rt",
       "source": {
-        "archive_prefix": "llvm-project-23.1.2.src",
-        "archive_sha256": "271da53a2feb0cb221a9276a14268a3b76ad802c7fc8fb1098291a43b06e4c56",
+        "archive_prefix": "llvm-project-23.1.8.src",
+        "archive_sha256": "f9e10ffc4fa8ef620094085a6d9e6c63749726ce5e6b7e343d4819b3ad3df04c",
         "kind": "source-archive",
         "provider_module": "llvm",
-        "provider_version": "0.8.27",
-        "revision": "llvmorg-23.1.2-r1",
-        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.2-r1/llvm-project-23.1.2.src.tar.zst"
+        "provider_version": "0.8.28",
+        "revision": "llvmorg-23.1.8-r1",
+        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.8-r1/llvm-project-23.1.8.src.tar.zst"
       },
       "status": "complete",
       "targets": [
@@ -2760,7 +2760,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "23.1.2"
+      "version": "23.1.8"
     },
     {
       "coverage": {
@@ -2772,9 +2772,9 @@
       "disposition": "supplied-runtime-input-notices",
       "documents": [
         {
-          "archive_path": "licenses/runtime/hermetic-llvm-libcxx-23.1.2/libcxx/LICENSE.TXT",
+          "archive_path": "licenses/runtime/hermetic-llvm-libcxx-23.1.8/libcxx/LICENSE.TXT",
           "origin": {
-            "input_path": "release/notice-inputs/runtime/hermetic-llvm-libcxx-23.1.2/libcxx/LICENSE.TXT",
+            "input_path": "release/notice-inputs/runtime/hermetic-llvm-libcxx-23.1.8/libcxx/LICENSE.TXT",
             "original_path": "libcxx/LICENSE.TXT",
             "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
           },
@@ -2782,17 +2782,17 @@
           "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
         }
       ],
-      "id": "runtime:hermetic-llvm-libcxx-23.1.2",
+      "id": "runtime:hermetic-llvm-libcxx-23.1.8",
       "license_expression": "Apache-2.0 WITH LLVM-exception",
       "name": "Hermetic LLVM libcxx",
       "source": {
-        "archive_prefix": "llvm-project-23.1.2.src",
-        "archive_sha256": "271da53a2feb0cb221a9276a14268a3b76ad802c7fc8fb1098291a43b06e4c56",
+        "archive_prefix": "llvm-project-23.1.8.src",
+        "archive_sha256": "f9e10ffc4fa8ef620094085a6d9e6c63749726ce5e6b7e343d4819b3ad3df04c",
         "kind": "source-archive",
         "provider_module": "llvm",
-        "provider_version": "0.8.27",
-        "revision": "llvmorg-23.1.2-r1",
-        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.2-r1/llvm-project-23.1.2.src.tar.zst"
+        "provider_version": "0.8.28",
+        "revision": "llvmorg-23.1.8-r1",
+        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.8-r1/llvm-project-23.1.8.src.tar.zst"
       },
       "status": "complete",
       "targets": [
@@ -2801,7 +2801,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "23.1.2"
+      "version": "23.1.8"
     },
     {
       "coverage": {
@@ -2813,9 +2813,9 @@
       "disposition": "supplied-runtime-input-notices",
       "documents": [
         {
-          "archive_path": "licenses/runtime/hermetic-llvm-libcxxabi-23.1.2/libcxxabi/LICENSE.TXT",
+          "archive_path": "licenses/runtime/hermetic-llvm-libcxxabi-23.1.8/libcxxabi/LICENSE.TXT",
           "origin": {
-            "input_path": "release/notice-inputs/runtime/hermetic-llvm-libcxxabi-23.1.2/libcxxabi/LICENSE.TXT",
+            "input_path": "release/notice-inputs/runtime/hermetic-llvm-libcxxabi-23.1.8/libcxxabi/LICENSE.TXT",
             "original_path": "libcxxabi/LICENSE.TXT",
             "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c"
           },
@@ -2823,17 +2823,17 @@
           "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c"
         }
       ],
-      "id": "runtime:hermetic-llvm-libcxxabi-23.1.2",
+      "id": "runtime:hermetic-llvm-libcxxabi-23.1.8",
       "license_expression": "Apache-2.0 WITH LLVM-exception",
       "name": "Hermetic LLVM libcxxabi",
       "source": {
-        "archive_prefix": "llvm-project-23.1.2.src",
-        "archive_sha256": "271da53a2feb0cb221a9276a14268a3b76ad802c7fc8fb1098291a43b06e4c56",
+        "archive_prefix": "llvm-project-23.1.8.src",
+        "archive_sha256": "f9e10ffc4fa8ef620094085a6d9e6c63749726ce5e6b7e343d4819b3ad3df04c",
         "kind": "source-archive",
         "provider_module": "llvm",
-        "provider_version": "0.8.27",
-        "revision": "llvmorg-23.1.2-r1",
-        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.2-r1/llvm-project-23.1.2.src.tar.zst"
+        "provider_version": "0.8.28",
+        "revision": "llvmorg-23.1.8-r1",
+        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.8-r1/llvm-project-23.1.8.src.tar.zst"
       },
       "status": "complete",
       "targets": [
@@ -2842,7 +2842,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "23.1.2"
+      "version": "23.1.8"
     },
     {
       "coverage": {
@@ -2854,9 +2854,9 @@
       "disposition": "embedded-runtime",
       "documents": [
         {
-          "archive_path": "licenses/runtime/hermetic-llvm-libunwind-23.1.2/libunwind/LICENSE.TXT",
+          "archive_path": "licenses/runtime/hermetic-llvm-libunwind-23.1.8/libunwind/LICENSE.TXT",
           "origin": {
-            "input_path": "release/notice-inputs/runtime/hermetic-llvm-libunwind-23.1.2/libunwind/LICENSE.TXT",
+            "input_path": "release/notice-inputs/runtime/hermetic-llvm-libunwind-23.1.8/libunwind/LICENSE.TXT",
             "original_path": "libunwind/LICENSE.TXT",
             "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d"
           },
@@ -2864,17 +2864,17 @@
           "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d"
         }
       ],
-      "id": "runtime:hermetic-llvm-libunwind-23.1.2",
+      "id": "runtime:hermetic-llvm-libunwind-23.1.8",
       "license_expression": "Apache-2.0 WITH LLVM-exception",
       "name": "Hermetic LLVM libunwind",
       "source": {
-        "archive_prefix": "llvm-project-23.1.2.src",
-        "archive_sha256": "271da53a2feb0cb221a9276a14268a3b76ad802c7fc8fb1098291a43b06e4c56",
+        "archive_prefix": "llvm-project-23.1.8.src",
+        "archive_sha256": "f9e10ffc4fa8ef620094085a6d9e6c63749726ce5e6b7e343d4819b3ad3df04c",
         "kind": "source-archive",
         "provider_module": "llvm",
-        "provider_version": "0.8.27",
-        "revision": "llvmorg-23.1.2-r1",
-        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.2-r1/llvm-project-23.1.2.src.tar.zst"
+        "provider_version": "0.8.28",
+        "revision": "llvmorg-23.1.8-r1",
+        "url": "https://github.com/hermeticbuild/llvm-redist/releases/download/llvmorg-23.1.8-r1/llvm-project-23.1.8.src.tar.zst"
       },
       "status": "complete",
       "targets": [
@@ -2883,7 +2883,7 @@
         "x86_64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl"
       ],
-      "version": "23.1.2"
+      "version": "23.1.8"
     },
     {
       "coverage": {
@@ -3616,7 +3616,7 @@
           "Rust self-contained libc.a",
           "Rust self-contained musl CRT objects"
         ],
-        "text": "Rust self-contained musl libc and CRT source group, not the unused hermetic LLVM musl 1.2.6 provider. COPYRIGHT gives the whole-library MIT terms, file-specific terms and limited public-header/CRT attribution exception. Exact legal source comments conservatively cover generic, aarch64 and x86_64 implementation notices; inclusion of a notice does not claim its entire source file is embedded. The Rust patches retain these notice bytes."
+        "text": "Rust self-contained musl libc and CRT source group, not the hermetic LLVM musl 1.2.6 provider. The musl binding shared libraries link against that provider's shared libc.so only as an import: they record DT_NEEDED libc.so, which the musl loader resolves to the C library of the process, and hold none of its code. COPYRIGHT gives the whole-library MIT terms, file-specific terms and limited public-header/CRT attribution exception. Exact legal source comments conservatively cover generic, aarch64 and x86_64 implementation notices; inclusion of a notice does not claim its entire source file is embedded. The Rust patches retain these notice bytes."
       },
       "disposition": "embedded-runtime",
       "documents": [

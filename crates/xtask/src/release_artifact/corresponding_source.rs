@@ -18,18 +18,28 @@ use super::{
 
 const README: &str = "release/corresponding-source/README.md";
 const GLIBC_COMMIT: &str = "92d25389c255b0da9b56bc05694f0702cd22921a";
-const LLVM_PREFIX: &str = "hermetic-llvm-0.8.27/";
-const LLVM_MODULE_PIN: &str = "bazel_dep(name = \"llvm\", version = \"0.8.27\")";
-/// SHA-256 of the BCR `modules/llvm/0.8.27/source.json` that the lockfile
+const LLVM_VERSION: &str = "0.8.28";
+const LLVM_DIRECTORY: &str = "hermetic-llvm-0.8.28";
+const LLVM_PREFIX: &str = "hermetic-llvm-0.8.28/";
+const LLVM_ARCHIVE: &str = "inputs/hermetic-llvm-v0.8.28.tar.gz";
+const LLVM_MODULE_PIN: &str = "bazel_dep(name = \"llvm\", version = \"0.8.28\")";
+/// SHA-256 of the BCR `modules/llvm/0.8.28/source.json` that the lockfile
 /// records.
 const LLVM_REGISTRY_SOURCE_SHA256: &str =
-    "9172db076ba2be8df939e98adbe9624a46f4b6dc31171e87e4d1e3ef6a8d3e9f";
+    "28a170467cc43fcbe5546f8369344879656390621f8b0b6ada344eee2a639335";
+/// SHA-256 of the BCR `modules/llvm/0.8.28/MODULE.bazel` that the lockfile
+/// records. Bazel writes this registry file over the `MODULE.bazel` of the
+/// fetched module. It differs from the archive's file only in the version.
+const LLVM_REGISTRY_MODULE_SHA256: &str =
+    "7fb2b5d9948e852c00804f8eb4d062694749d9fc240937287e011ebbbe242702";
+const LLVM_ARCHIVE_MODULE_VERSION: &str = "    version = \"0.0.0\",\n";
+const LLVM_REGISTRY_MODULE_VERSION: &str = "    version = \"0.8.28\",\n";
 const MAX_BUNDLE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
-const SOURCE_MEMBER_COUNT: usize = 8;
+const SOURCE_MEMBER_COUNT: usize = 7;
 const MAX_SOURCE_PATH_BYTES: usize = 100;
-// Eight headers, at most eight partial blocks, and the two-block end marker.
-const MAX_TAR_STREAM_BYTES: u64 = MAX_BUNDLE_BYTES + 8 * 1024 + 1024;
+// Seven headers, at most seven partial blocks, and the two-block end marker.
+const MAX_TAR_STREAM_BYTES: u64 = MAX_BUNDLE_BYTES + 7 * 1024 + 1024;
 const MAX_COMPRESSED_BYTES: u64 = MAX_TAR_STREAM_BYTES + 1024 * 1024;
 
 struct Input {
@@ -39,7 +49,7 @@ struct Input {
     url: &'static str,
 }
 
-// These identities come from the locked LLVM 0.8.27 module and its BCR source
+// These identities come from the locked LLVM 0.8.28 module and its BCR source
 // record. Changing them is a reviewed build-input change, never discovery.
 const INPUTS: &[Input] = &[
     Input {
@@ -49,16 +59,10 @@ const INPUTS: &[Input] = &[
         url: "https://github.com/bminor/glibc/archive/92d25389c255b0da9b56bc05694f0702cd22921a.tar.gz",
     },
     Input {
-        file: "hermetic-llvm-v0.8.27.tar.gz",
-        size: 723_779,
-        sha256: "54f3c47b5a8aef7bf8922fc2333d6d221fb6101102a447c95035da0f549f1460",
-        url: "https://github.com/hermeticbuild/hermetic-llvm/releases/download/v0.8.27/hermetic-llvm-v0.8.27.tar.gz",
-    },
-    Input {
-        file: "module_dot_bazel_version.patch",
-        size: 295,
-        sha256: "4851b5b27458b6d772a5d061e6cc273f45c957473b9dc6bf62022b16ce034f14",
-        url: "https://bcr.bazel.build/modules/llvm/0.8.27/patches/module_dot_bazel_version.patch",
+        file: "hermetic-llvm-v0.8.28.tar.gz",
+        size: 795_287,
+        sha256: "882ba54650e4ed87d26fb607615999ba5565b3dde8baa65fd48c3acfe7bb0baa",
+        url: "https://github.com/hermeticbuild/hermetic-llvm/releases/download/v0.8.28/hermetic-llvm-v0.8.28.tar.gz",
     },
     Input {
         file: "x86_64-linux-gnu.2.28.tar.zst",
@@ -104,11 +108,13 @@ const RECIPES: &[&str] = &[
     "3rd_party/libc/glibc/helpers.bzl",
     "3rd_party/libc/glibc/csu/abi-note-2.31.S",
     "3rd_party/libc/glibc/csu/elf-init-2.31.c",
+    "http_bsdtar_archive.bzl",
     "runtimes/glibc/extension/glibc.bzl",
     "runtimes/glibc/extension/glibc_headers_index.json",
     "runtimes/glibc/extension/trampoline.BUILD.bazel",
     "runtimes/glibc/extension/make_select_glibc_repository_target.bzl",
     "runtimes/glibc/BUILD.bazel",
+    "runtimes/glibc/glibc_compat.bzl",
     "runtimes/BUILD.bazel",
     "toolchain/runtimes/cc_stage0_object.bzl",
     "toolchain/runtimes/cc_runtime_library.bzl",
@@ -233,7 +239,15 @@ fn validate_candidate(root: &Path, commit: &str) -> Result<(), String> {
 }
 
 fn validate_llvm_pins(module: &str, lock: &str) -> Result<(), String> {
-    if !module.contains(LLVM_MODULE_PIN) || !lock.contains(LLVM_REGISTRY_SOURCE_SHA256) {
+    let registry = |file: &str, sha256: &str| {
+        lock.contains(&format!(
+            "\"https://bcr.bazel.build/modules/llvm/{LLVM_VERSION}/{file}\": \"{sha256}\""
+        ))
+    };
+    if !module.contains(LLVM_MODULE_PIN)
+        || !registry("source.json", LLVM_REGISTRY_SOURCE_SHA256)
+        || !registry("MODULE.bazel", LLVM_REGISTRY_MODULE_SHA256)
+    {
         return Err("corresponding-source pins do not match the candidate LLVM module".into());
     }
     Ok(())
@@ -327,10 +341,8 @@ fn file_bytes<'a>(files: &'a Files, path: &str) -> Result<&'a [u8], String> {
 }
 
 fn manifest(commit: &str, files: &Files) -> Result<Value, String> {
-    let llvm = gzip_files(
-        file_bytes(files, "inputs/hermetic-llvm-v0.8.27.tar.gz")?,
-        LLVM_PREFIX,
-    )?;
+    let llvm = gzip_files(file_bytes(files, LLVM_ARCHIVE)?, LLVM_PREFIX)?;
+    registry_module_file(file_bytes(&llvm, "MODULE.bazel")?)?;
     let mut recipes = BTreeMap::new();
     for path in RECIPES {
         recipes.insert(*path, sha256_bytes(file_bytes(&llvm, path)?));
@@ -347,11 +359,29 @@ fn manifest(commit: &str, files: &Files) -> Result<Value, String> {
         "schemaVersion":1, "candidate":commit, "version":RELEASE_VERSION,
         "application":{"path":"application.tar","format":"git archive --format=tar","commit":commit},
         "glibc":{"version":"2.28","commit":GLIBC_COMMIT,"stripPrefix":format!("glibc-{GLIBC_COMMIT}"),"patches":patches},
-        "llvm":{"version":"0.8.27","stripPrefix":"hermetic-llvm-0.8.27","registryPatch":"inputs/module_dot_bazel_version.patch","recipes":recipes},
+        "llvm":{"version":LLVM_VERSION,"stripPrefix":LLVM_DIRECTORY,"registryModuleFile":{"path":"MODULE.bazel","sha256":LLVM_REGISTRY_MODULE_SHA256},"recipes":recipes},
         "generatedHeaders":["inputs/x86_64-linux-gnu.2.28.tar.zst","inputs/aarch64-linux-gnu.2.28.tar.zst"],
         "inputs":INPUTS.iter().map(|input| json!({"path":format!("inputs/{}",input.file),"sha256":input.sha256,"url":input.url})).collect::<Vec<_>>(),
         "files":materials,
     }))
+}
+
+/// Returns the registry's `MODULE.bazel` of the module: the archive's file
+/// with the registry version in place of the placeholder version.
+fn registry_module_file(archive_module: &[u8]) -> Result<Vec<u8>, String> {
+    let text = std::str::from_utf8(archive_module).map_err(|error| error.to_string())?;
+    if text.matches(LLVM_ARCHIVE_MODULE_VERSION).count() != 1 {
+        return Err("LLVM module file does not have exactly one placeholder version".into());
+    }
+    let registry = text
+        .replacen(LLVM_ARCHIVE_MODULE_VERSION, LLVM_REGISTRY_MODULE_VERSION, 1)
+        .into_bytes();
+    check_digest(
+        &registry,
+        LLVM_REGISTRY_MODULE_SHA256,
+        "LLVM registry MODULE.bazel",
+    )?;
+    Ok(registry)
 }
 
 struct ExpectedMember {
@@ -464,7 +494,7 @@ fn read_source_tar(
     let mut size = 0_u64;
     let mut previous = String::new();
     // Raw iteration exposes extension headers before tar allocates their bodies.
-    // All eight maintained outer names fit the GNU header itself. Inner original
+    // All seven maintained outer names fit the GNU header itself. Inner original
     // source archives remain opaque bytes and retain their own metadata.
     for (index, entry) in archive
         .entries()
@@ -625,13 +655,11 @@ pub(super) fn relink(
     .unpack(&work)
     .map_err(|error| error.to_string())?;
     let glibc = work.join(format!("glibc-{GLIBC_COMMIT}"));
-    let llvm = work.join("hermetic-llvm-0.8.27");
-    command_output(
-        Command::new("git")
-            .current_dir(&llvm)
-            .args(["apply", "--no-index", "-p1"])
-            .arg(inputs.join("module_dot_bazel_version.patch")),
-    )?;
+    let llvm = work.join(LLVM_DIRECTORY);
+    let module_file = llvm.join("MODULE.bazel");
+    let registry_module =
+        registry_module_file(&fs::read(&module_file).map_err(|error| error.to_string())?)?;
+    fs::write(&module_file, registry_module).map_err(|error| error.to_string())?;
     for (patch, _) in PATCHES {
         command_output(
             Command::new("git")
@@ -697,7 +725,7 @@ fn build_from_source(
     let output_root = format!("--output_user_root={}", work.join("bazel").display());
     let config = format!("--config={config}");
     let distdir = format!("--distdir={}", inputs.display());
-    // llvm 0.8.27 fetches one glibc source repository per version and
+    // llvm 0.8.28 fetches one glibc source repository per version and
     // selects it for each architecture through the `@glibc` trampoline.
     let replacement = format!(
         "--override_repository=llvm++glibc+glibc_2.28={}",
@@ -705,7 +733,7 @@ fn build_from_source(
     );
     let module = format!(
         "--override_repository=llvm+={}",
-        work.join("hermetic-llvm-0.8.27").display()
+        work.join(LLVM_DIRECTORY).display()
     );
     command_output(Command::new("bazelisk").current_dir(application).args([
         &output_root,
@@ -891,14 +919,42 @@ mod tests {
         let lock = fs::read_to_string(root.join("MODULE.bazel.lock")).unwrap();
         validate_llvm_pins(&module, &lock).unwrap();
         assert!(lock.contains(&format!(
-            "\"https://bcr.bazel.build/modules/llvm/0.8.27/source.json\": \"{LLVM_REGISTRY_SOURCE_SHA256}\""
+            "\"https://bcr.bazel.build/modules/llvm/0.8.28/source.json\": \"{LLVM_REGISTRY_SOURCE_SHA256}\""
+        )));
+        assert!(lock.contains(&format!(
+            "\"https://bcr.bazel.build/modules/llvm/0.8.28/MODULE.bazel\": \"{LLVM_REGISTRY_MODULE_SHA256}\""
         )));
         let older = module.replace(
             LLVM_MODULE_PIN,
-            "bazel_dep(name = \"llvm\", version = \"0.8.11\")",
+            "bazel_dep(name = \"llvm\", version = \"0.8.27\")",
         );
         assert!(validate_llvm_pins(&older, &lock).is_err());
         assert!(validate_llvm_pins(&module, "{}").is_err());
+        let other_module_file = lock.replace(LLVM_REGISTRY_MODULE_SHA256, &"0".repeat(64));
+        assert!(validate_llvm_pins(&module, &other_module_file).is_err());
+        // The relink steps check the rewritten module file with this digest.
+        let readme = fs::read_to_string(root.join(README)).unwrap();
+        assert!(readme.contains(&format!(
+            "echo \"{LLVM_REGISTRY_MODULE_SHA256}  /tmp/rustleaks-relink/{LLVM_DIRECTORY}/MODULE.bazel\" | sha256sum -c -"
+        )));
+    }
+
+    #[test]
+    fn registry_module_file_replaces_only_the_placeholder_version() {
+        let archive = format!("module(\n    name = \"llvm\",\n{LLVM_ARCHIVE_MODULE_VERSION})\n");
+        let error = registry_module_file(archive.as_bytes()).unwrap_err();
+        assert!(error.contains("digest differs"), "{error}");
+        let twice = format!("{LLVM_ARCHIVE_MODULE_VERSION}{LLVM_ARCHIVE_MODULE_VERSION}");
+        assert!(
+            registry_module_file(twice.as_bytes())
+                .unwrap_err()
+                .contains("exactly one")
+        );
+        assert!(
+            registry_module_file(b"module(name = \"llvm\")\n")
+                .unwrap_err()
+                .contains("exactly one")
+        );
     }
 
     fn parser_members() -> BTreeMap<String, ExpectedMember> {
@@ -907,8 +963,7 @@ mod tests {
             "application.tar",
             "inputs/92d25389c255b0da9b56bc05694f0702cd22921a.tar.gz",
             "inputs/aarch64-linux-gnu.2.28.tar.zst",
-            "inputs/hermetic-llvm-v0.8.27.tar.gz",
-            "inputs/module_dot_bazel_version.patch",
+            "inputs/hermetic-llvm-v0.8.28.tar.gz",
             "inputs/x86_64-linux-gnu.2.28.tar.zst",
             "manifest.json",
         ]
@@ -964,7 +1019,7 @@ mod tests {
             read_source_tar(archive.as_slice(), &expected, exact)
                 .unwrap()
                 .len(),
-            8
+            7
         );
         assert!(
             read_source_tar(archive.as_slice(), &expected, exact - 1)
@@ -997,7 +1052,7 @@ mod tests {
             read_source_gzip(archive.as_slice(), &expected, MAX_TAR_STREAM_BYTES)
                 .unwrap()
                 .len(),
-            8
+            7
         );
         for suffix in [vec![0], gzip(&tar), gzip(b"")] {
             let mut changed = archive.clone();
@@ -1027,7 +1082,7 @@ mod tests {
         let mut reader = Cursor::new(archive);
         let error = read_source_tar(&mut reader, &expected, MAX_TAR_STREAM_BYTES).unwrap_err();
         assert!(error.contains("member count"));
-        assert_eq!(reader.position(), 9 * 512);
+        assert_eq!(reader.position(), 8 * 512);
     }
 
     #[test]
@@ -1175,8 +1230,7 @@ mod tests {
             "README.md",
             "manifest.json",
             "inputs/92d25389c255b0da9b56bc05694f0702cd22921a.tar.gz",
-            "inputs/hermetic-llvm-v0.8.27.tar.gz",
-            "inputs/module_dot_bazel_version.patch",
+            "inputs/hermetic-llvm-v0.8.28.tar.gz",
             "inputs/x86_64-linux-gnu.2.28.tar.zst",
         ] {
             files.insert(path.into(), (Vec::new(), 0o644));
