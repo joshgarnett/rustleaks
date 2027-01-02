@@ -792,7 +792,7 @@ impl fmt::Debug for RequiredFinding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("RequiredFinding")
-            .field("rule_id_len", &self.rule_id.len())
+            .field("rule_id", &self.rule_id.to_string_lossy())
             .field("location", &self.location)
             .field("match_range", &self.match_range)
             .field("secret_range", &self.secret_range)
@@ -1045,6 +1045,10 @@ impl PartialEq for RequiredList {
 /// Text and metadata remain byte-preserving. Entropy is stored as `f32` so
 /// callers can compare [`f32::to_bits`] with Go `math.Float32bits` values
 /// in Gitleaks reports.
+///
+/// `Debug` shows the rule ID, the file path, the location and the byte
+/// ranges. Of the secret, the match, the line and the other source text it
+/// shows only the lengths.
 #[derive(Clone, PartialEq)]
 pub struct Finding {
     rule_id: ByteText,
@@ -1074,15 +1078,15 @@ impl fmt::Debug for Finding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Finding")
-            .field("rule_id_len", &self.rule_id.len())
-            .field("description_len", &self.description.len())
+            .field("rule_id", &self.rule_id.to_string_lossy())
+            .field("file", &self.file.to_string_lossy())
             .field("location", &self.location)
             .field("match_range", &self.match_range)
             .field("secret_range", &self.secret_range)
+            .field("description_len", &self.description.len())
             .field("line_len", &self.line.len())
             .field("match_len", &self.match_text.len())
             .field("secret_len", &self.secret.len())
-            .field("file_len", &self.file.len())
             .field("symlink_file_len", &self.symlink_file.len())
             .field("commit_len", &self.commit.len())
             .field("link_len", &self.link.len())

@@ -392,8 +392,11 @@ A finding that a [reviewed pair of rules](built-in-rules.md#findings-from-two-ru
 removes has the same range as the finding that is kept. So the exact ranges
 of the reported findings also cover the removed findings.
 
-Findings keep secret bytes in memory and are not cleared when dropped. Their
-`Debug` output leaves the contents out. Findings and fragments do not
+Findings keep secret bytes in memory and are not cleared when dropped. The
+`Debug` output of a finding shows its rule ID, file path, location and byte
+ranges, like the Go, Python and Node.js forms, and only the lengths of the
+secret, the match, the line and the other source text. Findings and
+fragments do not
 implement `serde::Serialize`. Before you log findings or send them
 elsewhere, mask them as this section says, or copy only the fields you need.
 

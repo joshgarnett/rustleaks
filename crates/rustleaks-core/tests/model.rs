@@ -91,7 +91,7 @@ fn public_debug_and_detected_secret_removal_do_not_disclose_finding_bytes() {
     assert_debug_omits_all(&fragment, SENSITIVE);
 
     let required_builder = RequiredFinding::builder()
-        .rule_id(REQUIRED_SECRET)
+        .rule_id("debug-required-rule")
         .location(location)
         .match_range(range)
         .secret_range(range)
@@ -103,7 +103,7 @@ fn public_debug_and_detected_secret_removal_do_not_disclose_finding_bytes() {
     assert_debug_omits_all(&required, SENSITIVE);
 
     let finding_builder = Finding::builder()
-        .rule_id(SECRET)
+        .rule_id("debug-rule")
         .description(SECRET)
         .location(location)
         .match_range(range)
@@ -111,7 +111,7 @@ fn public_debug_and_detected_secret_removal_do_not_disclose_finding_bytes() {
         .line(SECRET)
         .match_text(SECRET)
         .secret(SECRET)
-        .file(SECRET)
+        .file("debug/path.env")
         .symlink_file(SECRET)
         .commit(SECRET)
         .link(SECRET)
@@ -126,6 +126,18 @@ fn public_debug_and_detected_secret_removal_do_not_disclose_finding_bytes() {
     assert_debug_omits_all(&finding_builder, SENSITIVE);
     let finding = finding_builder.build().unwrap();
     assert_debug_omits_all(&finding, SENSITIVE);
+    // Debug names the rule, the file and the position, as the Go, Python
+    // and Node.js forms do.
+    let shown = format!("{finding:?}");
+    assert!(shown.starts_with("Finding { rule_id: \"debug-rule\", file: \"debug/path.env\", "));
+    assert!(shown.contains(
+        "location: Location { start_line: 2, end_line: 2, start_column: 3, end_column: 31,"
+    ));
+    assert!(shown.contains("secret_range: Exact(ByteRange { start: 4, end: 31 })"));
+    assert!(
+        format!("{:?}", finding.required_findings()[0])
+            .starts_with("RequiredFinding { rule_id: \"debug-required-rule\", ")
+    );
 
     let baseline = Baseline::from_findings(std::slice::from_ref(&finding));
     assert_debug_omits_all(&baseline, SENSITIVE);

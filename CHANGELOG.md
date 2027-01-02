@@ -111,6 +111,10 @@
   later releases can add a configuration key or a variant. Build the
   structs from `default()` and set their fields, and give a `match` on the
   enums a `_` arm.
+- The `Debug` output of a `Finding` and of a `RequiredFinding` now shows
+  the rule ID and, for a finding, the file path as text, as the Go, Python
+  and Node.js forms do. It still shows only the lengths of the secret, the
+  match, the line and the other source text.
 
 ### Default rule changes
 
