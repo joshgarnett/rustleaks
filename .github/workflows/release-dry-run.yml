@@ -783,7 +783,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $firstEvidence,$secondEvidence | Out-Null
           $firstTrace = Join-Path $firstEvidence build.log
           $secondTrace = Join-Path $secondEvidence build.log
-          $runtimeFlags = @('--@rules_rust//rust/settings:experimental_per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@-Wlinker-messages', '--@rules_rust//rust/settings:experimental_per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@-Clink-arg=/VERBOSE:LIB', '--@rules_rust//rust/settings:experimental_per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@-Clink-arg=/MAP:rustleaks-runtime.map')
+          $runtimeFlags = @('--@rules_rust//rust/settings:per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@-Wlinker-messages', '--@rules_rust//rust/settings:per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@-Clink-arg=/VERBOSE:LIB', '--@rules_rust//rust/settings:per_crate_rustc_flag=crates/rustleaks-cli/src/main.rs@-Clink-arg=/MAP:rustleaks-runtime.map')
           $firstExecRoot = bazelisk --output_user_root=$firstRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG @runtimeFlags execution_root
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $secondExecRoot = bazelisk --output_user_root=$secondRoot --windows_enable_symlinks info --config=$env:RELEASE_CONFIG @runtimeFlags execution_root
