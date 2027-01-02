@@ -2018,9 +2018,17 @@ impl<'a> Case<'a> {
 
     /// Checks that the engine gives exactly this one finding from `rule`.
     fn assert_one(&self, engine: &Engine, rule: &str) {
+        self.check_one(&scan(engine, self.input().as_bytes()), rule);
+    }
+
+    /// Checks that the engine gives exactly this one finding from `rule`
+    /// when the input is the file `path`.
+    fn assert_one_at(&self, engine: &Engine, rule: &str, path: &str) {
+        self.check_one(&scan_path(engine, &self.input(), path), rule);
+    }
+
+    fn check_one(&self, findings: &[Finding], rule: &str) {
         assert!(self.after.starts_with(self.matched_after));
-        let input = self.input();
-        let findings = scan(engine, input.as_bytes());
         assert_eq!(findings.len(), 1, "{rule}: {}{}", self.lead, self.before);
         let finding = &findings[0];
         let secret_start = self.lead.len() + self.before.len();
@@ -3175,7 +3183,8 @@ fn local_development_hosts_need_an_exact_host_and_password_shape() {
         "usage",
         DATABASE_URI,
     );
-    // Passwords outside 1 to 16 lowercase letters and up to 4 digits.
+    // Passwords outside the development shapes: 1 to 16 lowercase letters
+    // and up to 4 digits, or an all-caps placeholder.
     for (index, value) in [
         "Usage",
         "usage!",
@@ -3195,7 +3204,7 @@ fn local_development_hosts_need_an_exact_host_and_password_shape() {
             DATABASE_URI,
         );
     }
-    // The longest development password, and the most digits.
+    // The longest development passwords, and the most digits.
     for (index, value) in ["localdevelopment", "usage1234", "a"]
         .into_iter()
         .enumerate()
@@ -3232,4 +3241,1105 @@ fn local_development_hosts_need_an_exact_host_and_password_shape() {
             "key/value case {index}"
         );
     }
+}
+
+/// All-caps placeholders that the local development allowlists hide.
+const CAPS_PLACEHOLDERS: [&str; 10] = [
+    "PASSWORD",
+    "SECRET",
+    "CHANGEME",
+    "CHANGE_ME",
+    "DB_PASS",
+    "YOUR_PASSWORD",
+    "PASSWORD123",
+    "ADMIN",
+    "POSTGRES",
+    "MYSQL_ROOT_PASSWORD",
+];
+
+#[test]
+fn all_caps_local_placeholders_need_the_exact_shape() {
+    // All caps without `_` or a password word, such as a random value,
+    // mixed case, and values just outside each bound.
+    for (index, value) in [
+        "QWRTZKXBVNML",
+        "Password",
+        "DB_pass",
+        "PASSWORD12345",
+        "ABCDEFGHIJKLMSECRET",
+        "SECRETABCDEFGHIJKLM",
+        "ABCDEFGHIJKLMNOPQ_DB",
+        "A_B_C_D_E",
+        "_PASSWORD",
+        "ADMINS",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("postgres://app:{value}@localhost/app");
+        let start = input.find(&format!(":{value}@")).unwrap() + 1;
+        assert_eq!(
+            outcomes(all_rules(), &input, &ScanOptions::default()),
+            [exact(DATABASE_URI, value, start)],
+            "reported value {index}"
+        );
+    }
+    // The longest placeholders of each shape.
+    for (index, value) in [
+        "ABCDEFGHIJKLMNOP_ABCDEFGHIJKLMNOP_A_B1234",
+        "ABCDEFGHIJKLSECRETABCDEFGHIJKL",
+        "PWD",
+        "ROOT1234",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("postgres://app:{value}@localhost/app");
+        assert_eq!(
+            outcomes(all_rules(), &input, &ScanOptions::default()),
+            [],
+            "hidden value {index}"
+        );
+    }
+}
+
+#[test]
+fn local_development_hosts_hide_all_caps_placeholders() {
+    for form in &LOCAL_FORMS {
+        for value in CAPS_PLACEHOLDERS {
+            let (input, _) = form.render(form.local, value);
+            assert_eq!(
+                outcomes(all_rules(), &input, &ScanOptions::default()),
+                [],
+                "{value} in {}",
+                form.template
+            );
+        }
+        // The same words at a remote host are still reported. The other
+        // placeholders are hidden at every host by some rules' stopwords.
+        for value in [
+            "PASSWORD",
+            "SECRET",
+            "DB_PASS",
+            "PASSWORD123",
+            "ADMIN",
+            "POSTGRES",
+        ] {
+            let (input, start) = form.render(form.remote, value);
+            assert_eq!(
+                outcomes(all_rules(), &input, &ScanOptions::default()),
+                [exact(form.rule, value, start)],
+                "{value} in {} at a remote host",
+                form.template
+            );
+        }
+    }
+    // The lines of the issue that asked for this, one per rule.
+    for input in [
+        "postgres://app:PASSWORD@localhost:5432/app",
+        "postgres://app:SECRET@127.0.0.1:5432/app",
+        "mysql://root:PASSWORD@localhost/app",
+        "mssql://sa:PASSWORD@localhost:1433/app",
+        "mongodb://app:PASSWORD@localhost:27017/app",
+        "redis://default:PASSWORD@localhost:6379/0",
+        "nats://app:PASSWORD@localhost:4222",
+        "Server=(localdb)\\MSSQLLocalDB;Database=app;User Id=sa;Password=PASSWORD;",
+        "Server=localhost;Database=app;Password=\"PASSWORD\";",
+        "Password=PASSWORD;Server=localhost;Database=app;",
+        "host=localhost port=5432 user=app password=PASSWORD",
+        "jdbc:postgresql://localhost:5432/app?user=app&password=PASSWORD",
+        "jdbc:oracle:thin:app/PASSWORD@localhost:1521/ORCL",
+    ] {
+        assert_eq!(
+            outcomes(all_rules(), input, &ScanOptions::default()),
+            [],
+            "{input}"
+        );
+    }
+}
+
+// Go MySQL DSNs and Oracle EZConnect strings.
+
+const GO_MYSQL_DSN: &str = "rustleaks.connection-string.password.go-mysql-dsn";
+const ORACLE_EZCONNECT: &str = "rustleaks.connection-string.password.oracle-ezconnect";
+
+/// A password with mixed case and digits, built at run time.
+fn strong_password() -> String {
+    ["Tq8", "vLm2", "Rk4pXw9"].concat()
+}
+
+/// A weak password that is not a development password or placeholder.
+fn weak_password() -> String {
+    ["Winter", "2026", "Db"].concat()
+}
+
+// Messages give only the length: the input holds a synthetic password.
+fn assert_no_finding(input: &str) {
+    assert_eq!(
+        outcomes(all_rules(), input, &ScanOptions::default()),
+        [],
+        "input of {} bytes",
+        input.len()
+    );
+}
+
+#[test]
+fn go_mysql_dsn_passwords_keep_exact_ranges() {
+    let p = strong_password();
+    let p = p.as_str();
+    let tcp = "@tcp(db1.corp.internal:3306)/";
+    let tcp_after = format!("{tcp}app?parseTime=true\"");
+    let unix = "@unix(/var/run/mysqld/mysqld.sock)/";
+    let unix_after = format!("{unix}app");
+    let tcp6 = "@tcp6([2001:db8::5]:3306)/";
+    for case in [
+        Case {
+            lead: "dsn := \"",
+            before: "app:",
+            secret: p,
+            after: &tcp_after,
+            matched_after: tcp,
+        },
+        Case {
+            lead: "",
+            before: "app:",
+            secret: p,
+            after: &format!("{tcp}app"),
+            matched_after: tcp,
+        },
+        Case {
+            lead: "DSN=",
+            before: "app:",
+            secret: p,
+            after: &unix_after,
+            matched_after: unix,
+        },
+        Case {
+            lead: "sql.Open(\"mysql\", \"",
+            before: "svc-app.rw:",
+            secret: p,
+            after: &format!("{tcp6}\")"),
+            matched_after: tcp6,
+        },
+        // A password may hold a colon; the first colon ends the user name.
+        Case {
+            lead: "",
+            before: "app:",
+            secret: &format!("{p}:x"),
+            after: tcp,
+            matched_after: tcp,
+        },
+        // A `mysql://` prefix is not part of the DSN.
+        Case {
+            lead: "mysql://",
+            before: "app:",
+            secret: p,
+            after: tcp,
+            matched_after: tcp,
+        },
+        // A strong password at a local host or socket is still reported.
+        Case {
+            lead: "",
+            before: "root:",
+            secret: p,
+            after: "@tcp(127.0.0.1:3306)/app",
+            matched_after: "@tcp(127.0.0.1:3306)/",
+        },
+        Case {
+            lead: "",
+            before: "root:",
+            secret: p,
+            after: "@unix(/tmp/mysql.sock)/",
+            matched_after: "@unix(/tmp/mysql.sock)/",
+        },
+    ] {
+        case.assert_one(all_rules(), GO_MYSQL_DSN);
+    }
+    // The weak password of the issue is reported too.
+    let w = weak_password();
+    Case::whole("app:", &w, tcp).assert_one(all_rules(), GO_MYSQL_DSN);
+}
+
+#[test]
+fn go_mysql_dsn_rejects_placeholders_examples_local_passwords_and_other_text() {
+    let p = strong_password();
+    for input in [
+        "app:${DB_PASS}@tcp(db1.corp.internal:3306)/app".to_owned(),
+        "%s:%s@tcp(%s:%d)/%s".to_owned(),
+        "app:{{.Password}}@tcp(db1.corp.internal)/app".to_owned(),
+        "app:$DB_PASSWORD@tcp(db1.corp.internal)/app".to_owned(),
+        "user:password@tcp(db1.corp.internal:3306)/dbname".to_owned(),
+        "username:password@tcp(db1.corp.internal:3306)/dbname".to_owned(),
+        format!("app:{p}@tcp(db.example.com:3306)/app"),
+        format!("app:{p}@tcp(example:3306)/app"),
+        "root:root@tcp(127.0.0.1:3306)/app".to_owned(),
+        "root:secret@tcp(localhost)/app".to_owned(),
+        "root:PASSWORD@tcp(localhost:3306)/app".to_owned(),
+        "root:dev@tcp()/app".to_owned(),
+        "root:dev@unix(/var/run/mysqld/mysqld.sock)/app".to_owned(),
+        // No password, no network, an unknown network or no slash.
+        "app@tcp(db1.corp.internal)/app".to_owned(),
+        format!("app:{p}@db1.corp.internal/app"),
+        format!("app:{p}@tcpx(db1.corp.internal)/app"),
+        format!("app:{p}@tcp(db1.corp.internal)"),
+        format!("app:{p}@TCP(db1.corp.internal)/app"),
+        // Paths and package specifications.
+        "src/app@1.2.3".to_owned(),
+        "npm install @scope/pkg@1.0.0".to_owned(),
+    ] {
+        assert_no_finding(&input);
+    }
+}
+
+#[test]
+fn oracle_ezconnect_passwords_keep_exact_ranges() {
+    let p = strong_password();
+    let p = p.as_str();
+    let host = "@db1.corp.internal:1521/ORCL";
+    for case in [
+        Case {
+            lead: "ORACLE_CONN",
+            before: "=app/",
+            secret: p,
+            after: host,
+            matched_after: host,
+        },
+        Case::whole("app/", p, host),
+        Case::whole("sqlplus app/", p, "@//db1.corp.internal:1521/svc"),
+        Case::whole("sqlplus system/", p, "@ORCLPDB1"),
+        Case::whole("sqlplus -s -L app/", p, "@//db1.corp.internal/svc"),
+        Case {
+            lead: "",
+            before: "rman target sys/",
+            secret: p,
+            after: "@prod catalog",
+            matched_after: "@prod ",
+        },
+        Case {
+            lead: "",
+            before: "expdp app/",
+            secret: p,
+            after: "@ORCL directory=dp",
+            matched_after: "@ORCL ",
+        },
+        Case {
+            lead: "",
+            before: "sqlldr userid=app/",
+            secret: p,
+            after: "@ORCL control=load.ctl",
+            matched_after: "@ORCL ",
+        },
+        Case {
+            lead: "url=",
+            before: "\"app/",
+            secret: p,
+            after: "@//[2001:db8::5]:1522/svc.corp\"",
+            matched_after: "@//[2001:db8::5]:1522/svc.corp\"",
+        },
+        Case {
+            lead: "conn",
+            before: " app/",
+            secret: p,
+            after: "@db1.corp.internal:1521/ORCL:dedicated/inst1;",
+            matched_after: "@db1.corp.internal:1521/ORCL:dedicated/inst1;",
+        },
+    ] {
+        case.assert_one(all_rules(), ORACLE_EZCONNECT);
+    }
+    let w = weak_password();
+    Case::whole("sqlplus system/", &w, "@ORCLPDB1").assert_one(all_rules(), ORACLE_EZCONNECT);
+}
+
+#[test]
+fn oracle_ezconnect_needs_a_command_an_ezconnect_shape_and_a_keyword() {
+    let p = strong_password();
+    for input in [
+        // No command, and no `//` or port and service.
+        format!("app/{p}@ORCLPDB1"),
+        format!("x app/{p}@db1.corp.internal"),
+        format!("x app/{p}@db1.corp.internal:1521"),
+        // A slash or colon before the user name: paths and JDBC URLs.
+        format!("https://h/app/{p}@db1.corp.internal:1521/ORCL"),
+        // Examples, placeholders and development passwords at local hosts.
+        "scott/tiger@db1.corp.internal:1521/ORCL".to_owned(),
+        "sqlplus user/password@//db1.corp.internal/svc".to_owned(),
+        format!("sqlplus app/{p}@//db.example.com:1521/svc"),
+        "sqlplus app/${DB_PASS}@ORCL".to_owned(),
+        "sqlplus app/$DB_PASSWORD@ORCL".to_owned(),
+        "sqlplus system/oracle@localhost:1521/XEPDB1".to_owned(),
+        "sqlplus system/PASSWORD@//localhost/XEPDB1".to_owned(),
+        // Package specifications and image digests.
+        "npm install @scope/pkg@1.0.0 src/app@1.2.3".to_owned(),
+        "docker pull nginx/nginx@sha256:0123abcd".to_owned(),
+    ] {
+        assert_no_finding(&input);
+    }
+    // A JDBC URL keeps its one JDBC finding.
+    let jdbc = format!("jdbc:oracle:thin:app/{p}@db1.corp.internal:1521/ORCL");
+    let start = jdbc.find(&p).unwrap();
+    assert_eq!(
+        outcomes(all_rules(), &jdbc, &ScanOptions::default()),
+        [exact(JDBC_ORACLE, &p, start)]
+    );
+    // The form without `//` is read only in a file with a keyword, such as
+    // `oracle` or the port 1521.
+    let bare = format!("DB=app/{p}@db1.corp.internal:1600/svc");
+    assert_no_finding(&bare);
+    let with_keyword = format!("# oracle\n{bare}");
+    let start = with_keyword.find(&p).unwrap();
+    assert_eq!(
+        outcomes(all_rules(), &with_keyword, &ScanOptions::default()),
+        [exact(ORACLE_EZCONNECT, &p, start)]
+    );
+    // A strong password at a local host is still reported.
+    let local = format!("sqlplus system/{p}@localhost:1521/XEPDB1");
+    let start = local.find(&p).unwrap();
+    assert_eq!(
+        outcomes(all_rules(), &local, &ScanOptions::default()),
+        [exact(ORACLE_EZCONNECT, &p, start)]
+    );
+}
+
+// JDBC URLs of Redshift, Snowflake, Trino, Presto, DB2 and ClickHouse, and
+// the same databases as URIs.
+
+#[test]
+fn more_jdbc_drivers_keep_exact_ranges() {
+    let query = "rustleaks.connection-string.password.jdbc-query";
+    let h = "db1.corp.internal";
+    for p in [strong_password(), weak_password()] {
+        let p = p.as_str();
+        for (rule, case) in [
+            (
+                query,
+                Case::whole(
+                    &format!("jdbc:redshift://{h}:5439/dev?user=app&password="),
+                    p,
+                    "",
+                ),
+            ),
+            (
+                query,
+                Case {
+                    lead: "",
+                    before: &format!("jdbc:redshift://{h}:5439/dev?password="),
+                    secret: p,
+                    after: "&user=app",
+                    matched_after: "&",
+                },
+            ),
+            (
+                query,
+                Case::whole(
+                    &format!("jdbc:redshift:iam://{h}:5439/dev?password="),
+                    p,
+                    "",
+                ),
+            ),
+            (
+                query,
+                Case {
+                    lead: "",
+                    before: "jdbc:snowflake://acct.snowflakecomputing.com/?user=app&password=",
+                    secret: p,
+                    after: "&db=app",
+                    matched_after: "&",
+                },
+            ),
+            (
+                query,
+                Case {
+                    lead: "",
+                    before: &format!("jdbc:trino://{h}:8443/hive?user=app&password="),
+                    secret: p,
+                    after: "&SSL=true",
+                    matched_after: "&",
+                },
+            ),
+            (
+                query,
+                Case::whole(
+                    &format!("jdbc:presto://{h}:8443/hive/web?user=app&password="),
+                    p,
+                    "",
+                ),
+            ),
+            (
+                query,
+                Case {
+                    lead: "",
+                    before: &format!("jdbc:clickhouse://{h}:8123/default?user=app&password="),
+                    secret: p,
+                    after: "&ssl=true",
+                    matched_after: "&",
+                },
+            ),
+            (
+                query,
+                Case::whole(
+                    &format!("jdbc:ch:https://{h}:8443/default?password="),
+                    p,
+                    "",
+                ),
+            ),
+            (
+                query,
+                Case::whole(&format!("jdbc:clickhouse:http://{h}:8123?password="), p, ""),
+            ),
+        ] {
+            case.assert_one(all_rules(), rule);
+        }
+    }
+}
+
+#[test]
+fn jdbc_semicolon_prefixes_read_redshift_and_db2() {
+    let unquoted = "rustleaks.connection-string.password.unquoted";
+    let braced = "rustleaks.connection-string.password.odbc-braced";
+    let h = "db1.corp.internal";
+    for p in [strong_password(), weak_password()] {
+        let p = p.as_str();
+        for (rule, case) in [
+            (
+                unquoted,
+                Case::whole(&format!("jdbc:redshift://{h}:5439/dev;UID=app;PWD="), p, ""),
+            ),
+            (
+                braced,
+                Case::whole(
+                    &format!("jdbc:redshift://{h}:5439/dev;UID=app;PWD={{"),
+                    p,
+                    "}",
+                ),
+            ),
+            (
+                unquoted,
+                Case::whole(
+                    &format!("jdbc:db2://{h}:50000/SAMPLE:user=app;password="),
+                    p,
+                    ";",
+                ),
+            ),
+            (
+                unquoted,
+                Case::whole(
+                    &format!(
+                        "jdbc:db2://{h}:50000/SAMPLE:retrieveMessagesFromServerOnGetMessage=true;user=app;password="
+                    ),
+                    p,
+                    ";",
+                ),
+            ),
+        ] {
+            case.assert_one(all_rules(), rule);
+        }
+    }
+}
+
+#[test]
+fn more_database_uri_schemes_keep_exact_ranges() {
+    let h = "db1.corp.internal";
+    for p in [strong_password(), weak_password()] {
+        let p = p.as_str();
+        for (rule, case) in [
+            (
+                OTHER_DATABASE_URI,
+                Case::whole("redshift://app:", p, &format!("@{h}:5439/dev")),
+            ),
+            (
+                OTHER_DATABASE_URI,
+                Case::whole("redshift+psycopg2://app:", p, &format!("@{h}:5439/dev")),
+            ),
+            (
+                OTHER_DATABASE_URI,
+                Case::whole("snowflake://app:", p, "@acct/app/public"),
+            ),
+            (
+                OTHER_DATABASE_URI,
+                Case::whole("trino://app:", p, &format!("@{h}:8443/hive")),
+            ),
+            (
+                OTHER_DATABASE_URI,
+                Case::whole("presto://app:", p, &format!("@{h}:8443/hive")),
+            ),
+            (
+                OTHER_DATABASE_URI,
+                Case::whole("db2://app:", p, &format!("@{h}:50000/SAMPLE")),
+            ),
+        ] {
+            case.assert_one(all_rules(), rule);
+        }
+    }
+}
+
+#[test]
+fn more_jdbc_drivers_reject_placeholders_and_local_development_passwords() {
+    for input in [
+        "jdbc:redshift://db1.corp.internal:5439/dev?user=app&password=${DB_PASS}",
+        "jdbc:snowflake://acct.snowflakecomputing.com/?user=app&password=changeme&db=app",
+        "jdbc:db2://db1.corp.internal:50000/SAMPLE:user=app;password=${DB_PASS};",
+        "jdbc:redshift://db1.corp.internal:5439/dev;UID=app;PWD=your_password",
+        "jdbc:redshift://localhost:5439/dev?user=app&password=dev",
+        "jdbc:trino://localhost:8080/hive?user=app&password=PASSWORD",
+        "jdbc:clickhouse://127.0.0.1:8123/default?password=clickhouse",
+        "jdbc:db2://localhost:50000/SAMPLE:user=db2inst1;password=secret;",
+        "jdbc:redshift://localhost:5439/dev;UID=app;PWD=DB_PASS",
+        "snowflake://app:PASSWORD@localhost/app",
+        // An unlisted driver is still not read.
+        "jdbc:vertica://db1.corp.internal:5433/app?user=app&password=Winter2026Db",
+    ] {
+        assert_no_finding(input);
+    }
+}
+
+// Kafka JAAS login module entries.
+
+const JAAS: &str = "rustleaks.jaas-password";
+const PLAIN: &str = "org.apache.kafka.common.security.plain.PlainLoginModule";
+const SCRAM: &str = "org.apache.kafka.common.security.scram.ScramLoginModule";
+
+#[test]
+fn jaas_passwords_keep_exact_ranges_on_one_line_and_several() {
+    let symbol = ["Tq8vLm2", "Rk4p!Xw9"].concat();
+    for p in [strong_password(), weak_password(), symbol] {
+        let p = p.as_str();
+        for module in [PLAIN, SCRAM] {
+            Case {
+                lead: "sasl.jaas.config=",
+                before: &format!("{module} required username=\"app\" password=\""),
+                secret: p,
+                after: "\";",
+                matched_after: "\"",
+            }
+            .assert_one(all_rules(), JAAS);
+        }
+        // A JAAS file with options on later lines.
+        Case {
+            lead: "KafkaClient {\n  ",
+            before: &format!("{PLAIN} required\n  username=\"app\"\n  password=\""),
+            secret: p,
+            after: "\";\n};\n",
+            matched_after: "\"",
+        }
+        .assert_one(all_rules(), JAAS);
+        // A properties value continued with backslashes, single quotes, an
+        // escaped JSON string and a password before the user name.
+        Case {
+            lead: "sasl.jaas.config=",
+            before: &format!("{SCRAM} required \\\n    username=\"app\" \\\n    password=\""),
+            secret: p,
+            after: "\";",
+            matched_after: "\"",
+        }
+        .assert_one(all_rules(), JAAS);
+        Case {
+            lead: "sasl.jaas.config: ",
+            before: &format!("{PLAIN} required username='app' password='"),
+            secret: p,
+            after: "';",
+            matched_after: "'",
+        }
+        .assert_one(all_rules(), JAAS);
+        Case {
+            lead: "{\"sasl.jaas.config\": \"",
+            before: &format!("{PLAIN} required username=\\\"app\\\" password=\\\""),
+            secret: p,
+            after: "\\\";\"}",
+            matched_after: "\\\"",
+        }
+        .assert_one(all_rules(), JAAS);
+        Case {
+            lead: "",
+            before: &format!("{SCRAM} sufficient password=\""),
+            secret: p,
+            after: "\" username=\"app\";",
+            matched_after: "\"",
+        }
+        .assert_one(all_rules(), JAAS);
+    }
+}
+
+#[test]
+fn jaas_rejects_references_placeholders_examples_and_entries_without_a_password() {
+    for input in [
+        format!("sasl.jaas.config={PLAIN} required username=\"app\" password=\"${{file:/etc/kafka/secrets.properties:password}}\";"),
+        format!("sasl.jaas.config={PLAIN} required username=\"app\" password=\"${{env:KAFKA_PASSWORD}}\";"),
+        format!("sasl.jaas.config={PLAIN} required username=\"app\" password=\"${{KAFKA_PASSWORD}}\";"),
+        format!("sasl.jaas.config={PLAIN} required username=\"app\" password=\"<password>\";"),
+        format!("sasl.jaas.config={PLAIN} required username=\"app\" password=\"your-password\";"),
+        format!("sasl.jaas.config={SCRAM} required username=\"admin\" password=\"admin-secret\";"),
+        format!("sasl.jaas.config={PLAIN} required username=\"alice\" password=\"alice-secret\";"),
+        format!("sasl.jaas.config={PLAIN} required username=\"app\";"),
+        "KafkaServer { com.sun.security.auth.module.Krb5LoginModule required useKeyTab=true keyTab=\"/etc/kafka.keytab\" principal=\"kafka/h@R\"; };".to_owned(),
+        // No control flag, or `password` is not an option of the entry.
+        format!("{PLAIN} username=\"app\" password=\"Winter2026Db\";"),
+        format!("{PLAIN} required username=\"app\";\npassword=\"x\""),
+    ] {
+        assert_no_finding(&input);
+    }
+}
+
+// Passwords in SQL statements.
+
+const SQL: &str = "rustleaks.sql-statement-password";
+const SQL_GRANT: &str = "rustleaks.sql-grant-password";
+const SQL_SET: &str = "rustleaks.sql-set-password";
+
+#[test]
+fn sql_statement_passwords_keep_exact_ranges() {
+    let p = strong_password();
+    let p = p.as_str();
+    for case in [
+        Case::whole("CREATE USER app_rw WITH PASSWORD '", p, "';"),
+        Case::whole("ALTER ROLE etl PASSWORD '", p, "';"),
+        Case::whole("ALTER USER 'app'@'%' IDENTIFIED BY '", p, "';"),
+        Case::whole("CREATE LOGIN app WITH PASSWORD = N'", p, "',"),
+        Case::whole(
+            "create user if not exists \"app\"@\"10.0.%\" identified with caching_sha2_password by '",
+            p,
+            "';",
+        ),
+        Case::whole("CREATE USER app IDENTIFIED BY ", p, ";"),
+        Case::whole("ALTER USER app IDENTIFIED BY \"", p, "\";"),
+        Case::whole("CREATE USER app PASSWORD = '", p, "' "),
+        // The match leaves out the line break after the value.
+        Case {
+            lead: "",
+            before: "CREATE ROLE app WITH\n  LOGIN\n  NOSUPERUSER\n  CONNECTION LIMIT 10\n  ENCRYPTED PASSWORD '",
+            secret: p,
+            after: "'\n",
+            matched_after: "'",
+        },
+        Case {
+            lead: "",
+            before: "ALTER ROLE app VALID UNTIL 'infinity' PASSWORD '",
+            secret: p,
+            after: "';",
+            matched_after: "';",
+        },
+        Case {
+            lead: "  ",
+            before: "CREATE USER [app] WITH PASSWORD='",
+            secret: p,
+            after: "', CHECK_POLICY=OFF;",
+            matched_after: "',",
+        },
+        // A doubled quote stays in the secret as two bytes.
+        Case::whole("ALTER ROLE etl PASSWORD '", &format!("{p}''x"), "'"),
+    ] {
+        case.assert_one(all_rules(), SQL);
+    }
+    let w = weak_password();
+    Case::whole("CREATE USER app_rw WITH PASSWORD '", &w, "';").assert_one(all_rules(), SQL);
+}
+
+// GRANT and SET PASSWORD are rules of their own, so that each pattern starts
+// with its keyword. Each statement gives one finding, from its own rule.
+#[test]
+fn sql_grant_and_set_password_statements_keep_exact_ranges() {
+    let p = strong_password();
+    let p = p.as_str();
+    let w = weak_password();
+    for case in [
+        Case::whole(
+            "GRANT ALL PRIVILEGES ON app.* TO 'app'@'%' IDENTIFIED BY '",
+            p,
+            "';",
+        ),
+        Case::whole("grant usage on *.* to app identified by '", p, "'"),
+        Case::whole("GRANT\tSELECT ON app.* TO app IDENTIFIED BY '", p, "';"),
+        Case {
+            lead: "cursor.execute(\"",
+            before: "GRANT ALL ON app.* TO 'app'@'%' IDENTIFIED BY '",
+            secret: p,
+            after: "'\")",
+            matched_after: "'\"",
+        },
+        Case::whole("GRANT ALL ON app.* TO app IDENTIFIED BY '", &w, "';"),
+    ] {
+        case.assert_one(all_rules(), SQL_GRANT);
+    }
+    for case in [
+        Case::whole("SET PASSWORD FOR 'app'@'localhost' = PASSWORD('", p, "')"),
+        Case::whole("SET PASSWORD = '", p, "';"),
+        Case::whole("set password for app=password( '", p, "')"),
+        Case::whole("SET PASSWORD FOR [app] = '", p, "'"),
+        Case {
+            lead: "db.Exec(`",
+            before: "SET PASSWORD FOR app = '",
+            secret: p,
+            after: "'`)",
+            matched_after: "'`",
+        },
+        Case::whole("SET PASSWORD FOR app = '", &w, "';"),
+    ] {
+        case.assert_one(all_rules(), SQL_SET);
+    }
+}
+
+#[test]
+fn sql_grant_and_set_password_need_their_statement() {
+    let p = strong_password();
+    for input in [
+        // The keyword must start a word.
+        format!("REGRANT ALL ON app.* TO app IDENTIFIED BY '{p}';"),
+        format!("RESET PASSWORD FOR app = '{p}';"),
+        format!("offset password = '{p}';"),
+        // GRANT text stops at a semicolon or a line break.
+        format!("GRANT ALL ON app.* TO app; IDENTIFIED BY '{p}';"),
+        format!("GRANT ALL ON app.* TO app\nIDENTIFIED BY '{p}';"),
+        // GRANT takes only a single-quoted value.
+        format!("GRANT ALL ON app.* TO app IDENTIFIED BY \"{p}\";"),
+        format!("GRANT ALL ON app.* TO app IDENTIFIED BY {p};"),
+        // SET PASSWORD needs `=` and a single-quoted value.
+        format!("SET PASSWORD FOR app '{p}';"),
+        format!("SET PASSWORD = \"{p}\";"),
+        // Hashes, templates and placeholders are skipped as in CREATE USER.
+        format!(
+            "SET PASSWORD FOR app = '*{}';",
+            "0123456789ABCDEF0123".repeat(2)
+        ),
+        "SET PASSWORD FOR app = PASSWORD('%s');".to_owned(),
+        "SET PASSWORD = '${DB_PASS}';".to_owned(),
+        "GRANT ALL ON app.* TO app IDENTIFIED BY 'changeme';".to_owned(),
+        "GRANT ALL ON app.* TO app IDENTIFIED BY 'PASSWORD_HERE';".to_owned(),
+        "q = 'GRANT ALL ON app.* TO app IDENTIFIED BY '+pwd+';'".to_owned(),
+    ] {
+        // Other rules, such as `generic-api-key`, can read some of these.
+        let sql_finding = outcomes(all_rules(), &input, &ScanOptions::default())
+            .iter()
+            .any(|(rule, _, _)| rule.starts_with("rustleaks.sql-"));
+        assert!(!sql_finding, "input of {} bytes", input.len());
+    }
+}
+
+#[test]
+fn sql_statements_reject_hashes_templates_and_placeholders() {
+    let md5 = format!("md5{}", "0123456789abcdef".repeat(2));
+    let mysql_hash = format!("*{}", "0123456789ABCDEF0123".repeat(2));
+    for input in [
+        format!("ALTER ROLE app PASSWORD '{md5}';"),
+        "ALTER ROLE app PASSWORD 'SCRAM-SHA-256$4096:c2FsdA==$a2V5:c2Vydg==';".to_owned(),
+        format!("GRANT USAGE ON *.* TO 'app'@'%' IDENTIFIED BY PASSWORD '{mysql_hash}';"),
+        format!("CREATE USER 'app'@'%' IDENTIFIED BY PASSWORD '{mysql_hash}';"),
+        "CREATE USER app IDENTIFIED BY VALUES 'S:0123';".to_owned(),
+        "CREATE USER app WITH PASSWORD '%s';".to_owned(),
+        "CREATE USER app WITH PASSWORD '%(password)s';".to_owned(),
+        "CREATE USER app WITH PASSWORD '${DB_PASS}';".to_owned(),
+        "CREATE USER app WITH PASSWORD '{{ db_password }}';".to_owned(),
+        "CREATE USER app WITH PASSWORD '{password}';".to_owned(),
+        "CREATE USER app WITH PASSWORD '$DB_PASSWORD';".to_owned(),
+        "CREATE ROLE praefect WITH LOGIN PASSWORD 'PRAEFECT_SQL_PASSWORD';".to_owned(),
+        "ALTER ROLE praefect WITH PASSWORD 'md5<PRAEFECT_SQL_PASSWORD_HASH>';".to_owned(),
+        "CREATE USER app WITH password 'mypassword';".to_owned(),
+        "CREATE USER app PASSWORD 'my_passwd';".to_owned(),
+        "CREATE USER app PASSWORD 'secret';".to_owned(),
+        "CREATE USER app IDENTIFIED WITH sha256_password BY 'PASSWORD_HERE';".to_owned(),
+        "CREATE USER app WITH PASSWORD 'changeme';".to_owned(),
+        "CREATE USER app WITH PASSWORD '********';".to_owned(),
+        "CREATE USER app WITH PASSWORD 'AIza...';".to_owned(),
+        "query = \"CREATE USER app WITH PASSWORD '\" + password + \"'\"".to_owned(),
+        // Arguments of a call that joins the statement, and a value with a
+        // space at either end.
+        "join(\"CREATE USER app WITH PASSWORD '\", password, \"';\")".to_owned(),
+        "join(\"CREATE USER app IDENTIFIED BY \", password, \";\")".to_owned(),
+        "CREATE USER app WITH PASSWORD ' Winter2026Db';".to_owned(),
+        "GRANT ALL ON app.* TO 'app'@'%' IDENTIFIED BY 'value';".to_owned(),
+        "CREATE USER app WITH PASSWORD :'app_password';".to_owned(),
+        "CREATE USER app WITH PASSWORD NULL;".to_owned(),
+        "CREATE USER app WITH PASSWORD 'abc';".to_owned(),
+        "ALTER USER app IDENTIFIED BY password;".to_owned(),
+        "ALTER USER app IDENTIFIED EXTERNALLY;".to_owned(),
+        // A keyword that is not a role option between the name and PASSWORD.
+        "CREATE USER app SOMETHING PASSWORD 'Winter2026Db';".to_owned(),
+    ] {
+        assert_no_finding(&input);
+    }
+}
+
+// .netrc and .pgpass files.
+
+const NETRC: &str = "rustleaks.netrc-password";
+const PGPASS: &str = "rustleaks.pgpass-password";
+
+#[test]
+fn netrc_and_pgpass_passwords_keep_exact_ranges() {
+    let p = strong_password();
+    let p = p.as_str();
+    let w = weak_password();
+    for path in [".netrc", "home/ci/.netrc", "C:\\Users\\ci\\_netrc"] {
+        Case {
+            // The match starts at the byte before the space before the key.
+            lead: "machine git.acme-prod.io login c",
+            before: "i password ",
+            secret: p,
+            after: "\n",
+            matched_after: "",
+        }
+        .assert_one_at(all_rules(), NETRC, path);
+        Case {
+            // The match leaves out the line break before the key.
+            lead: "machine db.acme-prod.io\n  login app\n",
+            before: "  password ",
+            secret: &w,
+            after: "\n",
+            matched_after: "",
+        }
+        .assert_one_at(all_rules(), NETRC, path);
+        Case {
+            lead: "default login ap",
+            before: "p password \"",
+            secret: "Tq8v Lm2\\\"Rk4p",
+            after: "\" account x",
+            matched_after: "\" ",
+        }
+        .assert_one_at(all_rules(), NETRC, path);
+    }
+    for path in [
+        ".pgpass",
+        "home/app/.pgpass",
+        "AppData\\postgresql\\pgpass.conf",
+    ] {
+        Case {
+            lead: "",
+            before: "10.0.0.5:5432:app:app_rw:",
+            secret: p,
+            after: "\n",
+            matched_after: "",
+        }
+        .assert_one_at(all_rules(), PGPASS, path);
+        Case {
+            lead: "# host:port:db:user:password\n",
+            before: "  db1.corp.internal:*:*:app\\:rw:",
+            secret: &format!("{w}\\:x"),
+            after: "\r\n",
+            matched_after: "\r",
+        }
+        .assert_one_at(all_rules(), PGPASS, path);
+        Case {
+            lead: "",
+            before: "db1.corp.internal:5432:app:app_rw:",
+            secret: &w,
+            after: ":extra",
+            matched_after: ":",
+        }
+        .assert_one_at(all_rules(), PGPASS, path);
+        // A strong password at a local host is still reported.
+        Case::whole("localhost:5432:*:postgres:", p, "").assert_one_at(all_rules(), PGPASS, path);
+    }
+}
+
+#[test]
+fn netrc_and_pgpass_rules_need_their_file_names_and_skip_placeholders() {
+    let p = strong_password();
+    let netrc_line = format!("machine git.acme-prod.io login ci password {p}\n");
+    let pgpass_line = format!("10.0.0.5:5432:app:app_rw:{p}\n");
+    for path in ["notes.txt", ".netrc.bak", "netrc", "docs/.netrc.md"] {
+        assert!(
+            scan_path(all_rules(), &netrc_line, path).is_empty(),
+            "{path}"
+        );
+    }
+    for path in ["notes.txt", ".pgpass.bak", "pgpass"] {
+        assert!(
+            scan_path(all_rules(), &pgpass_line, path).is_empty(),
+            "{path}"
+        );
+    }
+    for input in [
+        "machine h login u password *".to_owned(),
+        "machine h login u password ${NETRC_PASSWORD}".to_owned(),
+        "machine h login u password $NETRC_PASSWORD".to_owned(),
+        "machine h login u password <token>".to_owned(),
+        // The anonymous FTP convention, and lines that start with `#`.
+        "default login anonymous password user@example.net".to_owned(),
+        format!("# password {p}"),
+        format!("machine h\n  # password {p}"),
+        "machine h login u password = ghp".to_owned(),
+        format!("machine h login u passwords {p}"),
+        format!("machine h login u mypassword {p}"),
+    ] {
+        assert!(
+            scan_path(all_rules(), &input, ".netrc").is_empty(),
+            "netrc input of {} bytes",
+            input.len()
+        );
+    }
+    for input in [
+        "localhost:5432:*:postgres:postgres",
+        "127.0.0.1:5432:app:app:dev",
+        "\\:\\:1:5432:app:app:PASSWORD",
+        "/var/run/postgresql:5432:*:app:app",
+        "hostname:5432:database:username:password",
+        "db1.corp.internal:5432:app:user:password",
+        "db1.corp.internal:5432:app:app:${PGPASSWORD}",
+        "db1.corp.internal:5432:app:app:*",
+        "# db1.corp.internal:5432:app:app:Winter2026Db",
+        "db1.corp.internal:port:app:app:Winter2026Db",
+        "db1.corp.internal:5432:app:app:",
+    ] {
+        assert!(
+            scan_path(all_rules(), input, ".pgpass").is_empty(),
+            "pgpass input of {} bytes",
+            input.len()
+        );
+    }
+}
+
+#[test]
+fn sql_statements_skip_only_hashes_that_the_statement_declares() {
+    let hex64 = "0123456789abcdef".repeat(4);
+    let salt = "fedcba9876543210".repeat(4);
+    let bcrypt = ["$2a$12$", &"R9h/cIPz0gi.URNNX3kh2O".repeat(2)].concat();
+    for input in [
+        format!("CREATE USER app IDENTIFIED WITH sha256_hash BY '{hex64}';"),
+        format!("CREATE USER app IDENTIFIED WITH sha256_hash BY '{hex64}' SALT '{salt}';"),
+        format!(
+            "ALTER USER app IDENTIFIED WITH double_sha1_hash BY '{}';",
+            &hex64[..40]
+        ),
+        format!("CREATE USER app IDENTIFIED WITH bcrypt_hash BY '{bcrypt}';"),
+        format!(
+            "CREATE USER app PASSWORD '{}';",
+            ["sha256|", &hex64, "|", &salt].concat()
+        ),
+        format!(
+            "ALTER USER app PASSWORD '{}';",
+            ["md5", &hex64[..32]].concat()
+        ),
+    ] {
+        assert_no_finding(&input);
+    }
+    // Clear-text passwords: Redshift hashes `sha256|<text>` itself, and the
+    // `_password` methods take the password in clear text. Bare hex and
+    // UUID values are passwords too.
+    let p = strong_password();
+    let sha256_text = format!("sha256|{p}");
+    let hex32 = hex64[..32].to_owned();
+    let uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    for case in [
+        Case::whole("CREATE USER app PASSWORD '", &sha256_text, "';"),
+        Case::whole(
+            "CREATE USER app PASSWORD '",
+            &format!("sha256|{hex64}"),
+            "';",
+        ),
+        Case::whole(
+            "CREATE USER app IDENTIFIED WITH sha256_password BY '",
+            &p,
+            "';",
+        ),
+        Case::whole(
+            "CREATE USER app IDENTIFIED WITH double_sha1_password BY '",
+            &p,
+            "';",
+        ),
+        Case::whole(
+            "CREATE USER app IDENTIFIED WITH plaintext_password BY '",
+            &p,
+            "';",
+        ),
+        Case::whole(
+            "CREATE USER app IDENTIFIED WITH bcrypt_password BY '",
+            &p,
+            "';",
+        ),
+        Case::whole(
+            "CREATE USER 'app'@'%' IDENTIFIED WITH mysql_native_password BY '",
+            &p,
+            "';",
+        ),
+        Case::whole("CREATE USER app_hash IDENTIFIED BY '", &p, "';"),
+        Case::whole("ALTER ROLE etl PASSWORD '", &hex32, "';"),
+        Case::whole("ALTER ROLE etl PASSWORD '", &hex64, "';"),
+        Case::whole("ALTER ROLE etl PASSWORD '", uuid, "';"),
+    ] {
+        case.assert_one(all_rules(), SQL);
+    }
+}
+
+#[test]
+fn sql_statements_in_code_strings_keep_exact_ranges_and_joins_are_skipped() {
+    let p = strong_password();
+    let p = p.as_str();
+    for case in [
+        Case {
+            lead: "cursor.execute(\"",
+            before: "ALTER USER app WITH PASSWORD '",
+            secret: p,
+            after: "'\")",
+            matched_after: "'\"",
+        },
+        Case {
+            lead: "stmt.execute(\"",
+            before: "CREATE USER app IDENTIFIED BY '",
+            secret: p,
+            after: "'\");",
+            matched_after: "'\"",
+        },
+        Case {
+            lead: "db.Exec(`",
+            before: "CREATE USER app WITH PASSWORD '",
+            secret: p,
+            after: "'`)",
+            matched_after: "'`",
+        },
+        Case {
+            lead: "s = '",
+            before: "CREATE USER app IDENTIFIED BY \"",
+            secret: p,
+            after: "\"'",
+            matched_after: "\"'",
+        },
+        Case {
+            lead: "q = \"",
+            before: "CREATE USER app WITH PASSWORD '",
+            secret: p,
+            after: "'\\n\"",
+            matched_after: "'\\",
+        },
+        // A ClickHouse host clause before the password.
+        Case::whole(
+            "CREATE USER mira HOST IP '127.0.0.1' IDENTIFIED WITH sha256_password BY '",
+            p,
+            "';",
+        ),
+        Case::whole(
+            "CREATE USER mira ON CLUSTER main HOST LOCAL IDENTIFIED BY '",
+            p,
+            "';",
+        ),
+    ] {
+        case.assert_one(all_rules(), SQL);
+    }
+    // Values that code joins into the statement without spaces.
+    for input in [
+        "q = \"CREATE USER \"+user+\" IDENTIFIED BY \"+pass+\";\"",
+        "q = 'CREATE USER '+u+' IDENTIFIED BY '+pwd1+';'",
+        "q = \"CREATE USER \".$u.\" IDENTIFIED BY \".$pw.\";\"",
+        "q = \"CREATE USER app IDENTIFIED BY \"||v_pass||\";\"",
+        "q = 'CREATE USER app IDENTIFIED BY \"'.$pwd.'\"'",
+    ] {
+        assert_no_finding(input);
+    }
+}
+
+#[test]
+fn oracle_ezconnect_skips_paths_and_media_types_before_an_http_port() {
+    let p = strong_password();
+    for input in [
+        "# oracle\nsee docs/intro@host:8080/path for more".to_owned(),
+        "# oracle\n\"text/plain@srv:80/x\"".to_owned(),
+        format!("# oracle\nx app/{p}@db1.corp.internal:443/svc"),
+        format!("x app/{p}@//db1.corp.internal:8443/svc"),
+    ] {
+        assert_no_finding(&input);
+    }
+    // A command name keeps its finding at any port.
+    let command = format!("sqlplus app/{p}@db1.corp.internal:8080/svc");
+    let start = command.find(&p).unwrap();
+    assert_eq!(
+        outcomes(all_rules(), &command, &ScanOptions::default()),
+        [exact(ORACLE_EZCONNECT, &p, start)]
+    );
 }

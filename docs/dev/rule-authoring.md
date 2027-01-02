@@ -19,7 +19,7 @@ for them is in `src/native.rs`.
 | --- | ---: | --- |
 | `rustleaks-extra-v1` | 6 | `.toml`, `.md` |
 | `rustleaks-providers-v1` | 315 | `.toml`, `.md`, `.provenance.json` |
-| `rustleaks-connections-v1` | 19 | `.toml`, `.md`, `.provenance.json` |
+| `rustleaks-connections-v1` | 27 | `.toml`, `.md`, `.provenance.json` |
 
 - `<id>.toml` holds the rules.
 - `<id>.md` is the reference for maintainers: loading, rules, shared
@@ -515,7 +515,7 @@ These notes add to the steps above.
   specific findings stay. Fixtures are written by hand and never sent to a
   provider. The tests are a regression contract, not a measure of accuracy
   on real data.
-- The 3 Rustleaks rule files and the Gitleaks-based rules give 562 rules,
+- The 3 Rustleaks rule files and the Gitleaks-based rules give 570 rules,
   including 32 hidden helpers.
 - The build checks that the provider provenance is consistent. Nothing is
   downloaded at build or run time.
@@ -526,7 +526,8 @@ These notes add to the steps above.
 
 - Tests: `connection_rules.rs` covers the 6 connection string forms, the
   libpq forms, the password-first, Oracle, SQLite and added URI scheme
-  forms, and quoted and braced controls. It also checks exact
+  forms, the Go MySQL DSN, Oracle EZConnect, JAAS, SQL statement, `.netrc`
+  and `.pgpass` forms, and quoted and braced controls. It also checks exact
   locations, bounds, ASCII and Unicode differences, stopwords and findings
   on the same line. Other cases cover adjacent connections, host-key
   boundaries, allowlists, generic and provider overlap, rule file

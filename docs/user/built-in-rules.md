@@ -4,7 +4,7 @@ This guide is for people who want to know which rules a Rustleaks scan uses.
 
 ## What a scan uses
 
-Rustleaks has 562 built-in rules. The default configuration loads all of
+Rustleaks has 570 built-in rules. The default configuration loads all of
 them; a custom configuration or `--enable-rule` can change the selection.
 See [Configuration](configuration.md). The count includes helper rules
 that other rules depend on. Helpers do not report findings by themselves.
@@ -21,7 +21,7 @@ The built-in rules are:
 | Gitleaks-based rules | API keys, tokens and private keys for many services, and generic secrets such as `api_key = "..."` |
 | Rustleaks extra rules | Azure Service Bus and Event Hubs keys, Azure App Configuration secrets, MongoDB URI passwords, the credentials of each curl command, and generic secrets in one-line XML elements and XML key and value attributes |
 | Rustleaks provider rules | API keys and tokens for many more service providers, such as Groq, NVIDIA, Figma, Slack session tokens, Mapbox and Vercel, Discord webhook URLs, and Telegram bot tokens without a Telegram name nearby |
-| Rustleaks connection rules | Passwords in database connection strings, JDBC and ODBC URLs, libpq keyword strings, service URIs and Git URLs with credentials |
+| Rustleaks connection rules | Passwords in database connection strings, JDBC and ODBC URLs, libpq keyword strings, Go MySQL DSNs, Oracle logins, Kafka JAAS entries, SQL user statements, `.netrc` and `.pgpass` files, service URIs and Git URLs with credentials |
 
 The rules are kept in four files so that each file keeps its source and
 license. The default configuration uses all four. Maintainers
@@ -35,13 +35,19 @@ password at a local host, such as `postgres://app:app@localhost/app` or
 `Server=(localdb)\MSSQLLocalDB;...;Password=dev`. A local host is
 `localhost`, a name that ends in `.localhost`, an address from `127.0.0.0`
 to `127.255.255.255`, `[::1]` or `0.0.0.0`. SQL Server forms also accept
-`(local)`, `.` and `(localdb)`, and libpq a socket directory such as
-`/var/run/postgresql`. A development password is 1 to 16 lowercase letters,
-optionally followed by up to 4 digits, or `yourStrong(!)Password`, the
-example password of the SQL Server container documentation. Any other
-password at a local host is reported, because a tunnel or port forward can
-reach a real database through `localhost`. Private addresses and service
-names such as `db` are not local hosts.
+`(local)`, `.` and `(localdb)`, libpq and `.pgpass` a socket directory such
+as `/var/run/postgresql`, and Go MySQL DSNs a `unix(...)` socket. A
+development password is 1 to 16 lowercase letters, optionally followed by
+up to 4 digits, or `yourStrong(!)Password`, the example password of the SQL
+Server container documentation. So is an all-caps placeholder with up to 4
+digits after it. It is capital words joined by `_`, such as `DB_PASS` or
+`CHANGE_ME`, a capital word that holds `PASS`, `PWD` or `SECRET`, such as
+`PASSWORD123`, or one of `CHANGEME`, `ADMIN`, `ROOT`, `POSTGRES` and
+`MYSQL`. Any
+other password at a local host is reported, such as a random value in
+capitals, because a tunnel or port forward can reach a real database
+through `localhost`. Private addresses and service names such as `db` are
+not local hosts.
 
 All Rustleaks rule IDs start with `rustleaks.`, for example
 `rustleaks.groq-api-key`. This keeps them apart from the Gitleaks-based rule
@@ -388,6 +394,7 @@ only one finding is reported:
 | `rustleaks.monday-api-token` | `jwt` | A Monday token is a JWT |
 | `rustleaks.connection-string.password.double-quoted`, `single-quoted`, `odbc-braced` or `unquoted` | `rustleaks.connection-string.password.password-first` | A password between two host properties belongs to the connection before it |
 | `curl-auth-user` | `rustleaks.curl-auth-user-command` | Same curl credential |
+| `github-pat`, `github-fine-grained-pat`, `github-oauth`, `github-app-token`, `github-refresh-token`, `gitlab-pat`, `gitlab-ptt`, `heroku-api-key-v2` or `npm-access-token` | `rustleaks.netrc-password` | A GitHub, GitLab, Heroku or npm token as the password of a `.netrc` file |
 | `telegram-bot-api-token`, `rustleaks.telegram-bot-api-token-delimiter` or `rustleaks.telegram-bot-api-token-context-vt` | `rustleaks.telegram-bot-token` | Same Telegram bot token; the rule that reads the Telegram name keeps its ID |
 
 The secret is always reported. A rule that is not reported for one secret
