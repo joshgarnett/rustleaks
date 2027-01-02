@@ -4,12 +4,13 @@ This file is the reference for maintainers of the `rustleaks-extra-v1`
 rules. For the rules a scan uses, see [Built-in
 rules](https://github.com/joshgarnett/rustleaks/blob/main/docs/user/built-in-rules.md).
 
-This rule file adds 10 namespaced rules. They find Azure Service Bus and
+This rule file adds 11 namespaced rules. They find Azure Service Bus and
 Event Hubs keys, Azure App Configuration keys, MongoDB URI passwords and
 generic secrets in one-line XML elements and XML key and value attributes.
-They also find the credentials of each curl command and passwords on
-`mysql`, `redis-cli` and `sshpass` command lines and in `PGPASSWORD` and
-`MYSQL_PWD`. It has no hidden helper rules.
+They also find the credentials of each curl command, passwords on `mysql`,
+`redis-cli` and `sshpass` command lines and in `PGPASSWORD` and
+`MYSQL_PWD`, and base64 `user:password` text after `Basic`. It has no
+hidden helper rules.
 Every scan uses these rules unless a configuration replaces the built-in
 rules. They run locally. They do not contact a provider or check whether a
 credential is active. They use the normal matching, allowlist, overlap
@@ -17,11 +18,12 @@ filtering and decoding behavior.
 
 ## Loading the rule file
 
-- The rule file uses no native-only rule fields. Its one `[[overlaps]]`
-  entry and its one `[[joins]]` entry work only in the built-in rules. The
-  normal configuration loader (`ConfigLoader`, `--config`, inline
-  configuration or joined TOML files) rejects the file, because `overlaps`
-  and `joins` are unknown keys there.
+- `basic-auth-credentials` uses a `bytes-v1` regex and the
+  `base64-go-regex-v1` predicate. These fields, the two `[[overlaps]]`
+  entries and the one `[[joins]]` entry work only in the built-in rules.
+  The normal configuration loader (`ConfigLoader`, `--config`, inline
+  configuration or joined TOML files) rejects the file, because they are
+  unknown there.
 - The `[[joins]]` entry applies `base64-jwt-lines-v1` to the Gitleaks-based
   rule `jwt-base64`. Its regex stops at the first line break, and the join
   extends the match and the secret over the later lines of a token that a
@@ -52,6 +54,7 @@ rejected.
 | `database-password-variable` | `PGPASSWORD=` or `MYSQL_PWD=` and a value, as a word | The value, without quotes | Shannon entropy above 2; the command line exclusions |
 | `redis-cli-password-command` | `redis-cli`, then within the same command `-a` or `--pass`, spaces and the password | The password, without quotes | Shannon entropy above 2; the command line exclusions |
 | `sshpass-password-command` | `sshpass`, its `-f`, `-d`, `-P`, `-e` or `-v` options, then `-p` and the password | The password, without quotes | Shannon entropy above 2; the command line exclusions |
+| `basic-auth-credentials` | `Basic` (any case), spaces or tabs and standard base64 text | The base64 text, with its padding | `base64-go-regex-v1`: the text decodes to `user:password` |
 | `generic-xml-element` | An XML element on one line whose name, or whose `name` or `key` attribute, holds a keyword of `generic-api-key`, with a value of the `generic-api-key` shape followed right away by a closing tag | The element text, without leading spaces or tabs | Shannon entropy above 3.5; the XML exclusions below |
 | `generic-xml-attribute` | An XML element on one line with a `key` or `name` attribute that holds a keyword of `generic-api-key`, then any other attributes, then a `value` attribute with a value of the `generic-api-key` shape | The `value` attribute, without its quotes | Shannon entropy above 3.5; the XML exclusions below |
 
@@ -179,6 +182,32 @@ Command line notes:
   values. Its finding is dropped for the same secret by the generic filter,
   so no overlap entry is needed.
 
+Basic notes:
+
+- The match is `Basic`, the spaces or tabs after it, the base64 text and the
+  byte after the text, when there is one. `Basic` may be in any case and
+  must start a word. The text ends at a byte that is not a base64 letter,
+  `_` or `-`.
+- The predicate accepts printable text with a nonempty user without `:` and
+  a nonempty password, or a user of 20 to 256 letters, digits, `_` or `-`
+  and no password, as an API key sent as the user. Control characters are
+  rejected.
+- It rejects a password of up to 4 words of letters, each optionally
+  followed by `_` or `-`, that ends in `pass`, `passwd`, `password`, `pwd`,
+  `secret` or `token`, such as `testpassword` or `my_password`. It rejects
+  the passwords `changeme`, `changeit` and `test`, and a password that is a
+  mask, a value in brackets, a template or a shell variable.
+- It rejects a user that is a value in brackets, a template or a shell
+  variable, and a user that holds `"`, `{` or `}`, such as the JSON header
+  of a JWT.
+- It rejects common example pairs, such as `username:password`,
+  `admin:admin` and `foo:bar`, and the RFC 7617 examples: the user
+  `Aladdin` with any password, and `test:123£`.
+- No header name is needed, so the rule reads a value in code, YAML,
+  Dockerfiles, `.env` files and logs. Inside a curl header,
+  `curl-auth-header` reports the same text, and the overlap keeps its
+  finding.
+
 XML notes:
 
 - `generic-api-key` reads a value only before a quote, whitespace, `;`, an
@@ -246,9 +275,9 @@ MongoDB notes:
 
 ## Provenance and license
 
-The Azure, MongoDB, XML and command line rules and fixtures were written
-for Rustleaks. The Azure, MongoDB and command line rules follow the
-primary references below. No
+The Azure, MongoDB, XML, command line and Basic rules and fixtures were
+written for Rustleaks. The Azure, MongoDB, command line and Basic rules
+follow the primary references below. No
 third-party pattern, code or fixture was copied for them.
 `curl-auth-user-command` adapts the pattern and allowlists of the
 `curl-auth-user` rule in `gitleaks.toml`, and the XML rules use the keywords
@@ -282,6 +311,8 @@ References:
   `--pass`.
 - [sshpass manual](https://linux.die.net/man/1/sshpass): `-p` and the other
   options before the command.
+- [RFC 7617](https://www.rfc-editor.org/rfc/rfc7617): the Basic scheme,
+  `user:password` in base64, and its examples.
 - [MongoDB connection string formats](https://www.mongodb.com/docs/manual/reference/connection-string-formats/):
   credentials, percent encoding of reserved characters, standard host lists,
   and one SRV host without a port.

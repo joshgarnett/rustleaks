@@ -684,6 +684,24 @@ fn the_gitleaks_curl_rule_keeps_the_same_credential() {
     assert_replaced(&two, &second, &[gitleaks], command);
 }
 
+#[test]
+fn the_gitleaks_curl_header_rule_keeps_the_same_basic_credentials() {
+    use base64::Engine as _;
+    let password = ["Q7m2Z9v4", "L1c8R5s0"].concat();
+    let encoded =
+        base64::engine::general_purpose::STANDARD.encode(format!("svc-deploy:{password}"));
+    let header = format!("curl -H \"Authorization: Basic {encoded}\" https://a.invalid\n");
+    assert_replaced(
+        &header,
+        &encoded,
+        &["curl-auth-header"],
+        "rustleaks.basic-auth-credentials",
+    );
+    // Outside curl only the Basic rule reports the value.
+    let code = format!("req.Header.Set(\"Authorization\", \"Basic {encoded}\")\n");
+    assert_alone(&code, &encoded, "rustleaks.basic-auth-credentials");
+}
+
 /// The sorted rule IDs that report `secret` at its first place in `input`,
 /// scanned as the file `path`.
 fn rules_at_path(engine: &Engine, input: &str, secret: &str, path: &str) -> Vec<String> {

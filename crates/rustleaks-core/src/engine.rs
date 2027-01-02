@@ -2190,7 +2190,9 @@ impl Engine {
             return Ok(None);
         }
         if let Some(predicate) = &rule.native_predicate {
-            use crate::native::predicate::{MAX_DECODED_BYTES, NativePredicate, vercel};
+            use crate::native::predicate::{
+                MAX_DECODED_BYTES, MAX_TEXT_DECODED_BYTES, NativePredicate, vercel,
+            };
             let accepted = match predicate {
                 NativePredicate::Base64UrlSegment(predicate) => {
                     context.work()?;
@@ -2198,6 +2200,17 @@ impl Engine {
                     if let Some(decoded) = predicate.decode(secret, &mut output) {
                         context.work()?;
                         context.is_match(&predicate.matcher, decoded)?
+                    } else {
+                        false
+                    }
+                }
+                NativePredicate::Base64Text(predicate) => {
+                    context.work()?;
+                    let mut output = [0_u8; MAX_TEXT_DECODED_BYTES];
+                    if let Some(decoded) = predicate.decode(secret, &mut output) {
+                        context.work()?;
+                        context.is_match(&predicate.matcher, decoded)?
+                            && !context.is_match(&predicate.reject, decoded)?
                     } else {
                         false
                     }

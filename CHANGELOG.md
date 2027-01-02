@@ -76,6 +76,9 @@
   When a rule's literal-anchored search ran past its attempt budget, it
   also counted the matches it had found before the full search found them
   again. A scan with a collected-span limit is unchanged.
+- Rules in the built-in rule files can use the `base64-go-regex-v1`
+  predicate, which decodes a base64 secret and checks the decoded text. A
+  configuration file cannot use it.
 
 ### Library and bindings
 
@@ -309,6 +312,10 @@
   `sshpass -p`. Passwords with symbols or low entropy that
   `generic-api-key` missed are now reported; where `generic-api-key`
   reported the same password, its finding is replaced. (#294)
+- New rule `rustleaks.basic-auth-credentials` reports `Basic` followed by
+  base64 text that decodes to `user:password`, outside curl too, such as in
+  code, YAML, Dockerfiles and logs. Inside a curl header `curl-auth-header`
+  keeps reporting it.
 
 ## [0.4.0] - 2026-12-09
 

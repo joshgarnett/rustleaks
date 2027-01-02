@@ -78,6 +78,12 @@ pub fn command_lines() -> Vec<(&'static str, String)> {
     ]
 }
 
+/// The base64 text of `user:password`, built at run time.
+pub fn basic_credentials(user: &str, password: &str) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(format!("{user}:{password}"))
+}
+
 /// One positive case: name, owning rule, input, file path, secret, and the
 /// byte offset of the secret in the input.
 pub type Positive = (String, String, String, &'static str, String, usize);
@@ -120,6 +126,16 @@ pub fn positives() -> Vec<Positive> {
             start,
         ));
     }
+    let header = basic_credentials("svc-deploy", &command_password());
+    let input = format!("auth_header: \"Basic {header}\"");
+    positives.push((
+        "rustleaks.basic-auth-credentials/yaml".to_owned(),
+        "rustleaks.basic-auth-credentials".to_owned(),
+        input,
+        "",
+        header,
+        20,
+    ));
     // One-line XML forms that `generic-api-key` does not read.
     let value = ["Tq8v", "Lm2R", "k4pX", "w9Zb", "7Nc3"].concat();
     for (rule, before, after) in [

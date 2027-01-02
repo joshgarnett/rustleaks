@@ -9,18 +9,32 @@ use rustleaks_core::{Engine, ScanControl};
 #[allow(dead_code, reason = "`positives` serves the all-rules precedence test")]
 #[path = "support/extra_rule_cases.rs"]
 mod extra_rule_cases;
-use extra_rule_cases::{KEY, MONGODB_URIS, azure_fields, command_password, curl_commands};
+use extra_rule_cases::{
+    KEY, MONGODB_URIS, azure_fields, basic_credentials, command_password, curl_commands,
+};
 
 const PACK: &str = rustleaks_core::config::EXTRA_RULES_V1;
 
-fn engine() -> Engine {
-    // The ordinary loader rejects the rule file fields `overlaps` and
-    // `joins` as unknown keys, so the test leaves them out.
+/// The rule file as an ordinary configuration. The ordinary loader rejects
+/// the rule file fields `overlaps` and `joins` as unknown keys, and the
+/// byte regex and predicate of the Basic rule, so these are left out.
+fn ordinary_pack() -> String {
     let mut value: toml::Value = toml::from_str(PACK).unwrap();
-    value.as_table_mut().unwrap().remove("overlaps");
-    value.as_table_mut().unwrap().remove("joins");
-    let text = toml::to_string(&value).unwrap();
-    Engine::new(ConfigLoader::new().load_toml(&text).unwrap()).unwrap()
+    let table = value.as_table_mut().unwrap();
+    table.remove("overlaps");
+    table.remove("joins");
+    table["rules"].as_array_mut().unwrap().retain(|rule| {
+        let rule = rule.as_table().unwrap();
+        rule["regex"].is_str()
+            && !["required", "predicate", "skipReport"]
+                .iter()
+                .any(|key| rule.contains_key(*key))
+    });
+    toml::to_string(&value).unwrap()
+}
+
+fn engine() -> Engine {
+    Engine::new(ConfigLoader::new().load_toml(&ordinary_pack()).unwrap()).unwrap()
 }
 
 fn scan(engine: &Engine, bytes: &[u8]) -> Vec<Finding> {
@@ -179,7 +193,7 @@ fn explicit_rule_and_global_allowlists_apply_without_default_mutation() {
                 ("paths", "paths = ['^allowed[.]conf$']".into()),
                 ("commits", "commits = ['synthetic-commit']".into()),
             ] {
-                let mut raw: RawConfig = toml::from_str(PACK).unwrap();
+                let mut raw: RawConfig = toml::from_str(&ordinary_pack()).unwrap();
                 if global {
                     let entry = format!("[[allowlists]]\nregexTarget = 'secret'\n{condition}\n");
                     let extra: RawConfig = toml::from_str(&entry).unwrap();
@@ -217,7 +231,7 @@ fn targeted_global_allowlist_does_not_suppress_other_native_rules() {
     let input = format!(
         "Endpoint=sb://synthetic.servicebus.windows.net/;SharedAccessKeyName=synthetic;SharedAccessKey={KEY}\nmongodb://synthetic:m7!@db.example.invalid/"
     );
-    let mut raw: RawConfig = toml::from_str(PACK).unwrap();
+    let mut raw: RawConfig = toml::from_str(&ordinary_pack()).unwrap();
     let extra: RawConfig = toml::from_str("[[allowlists]]\ntargetRules = ['rustleaks.azure-servicebus-key']\npaths = ['^allowed[.]conf$']\n").unwrap();
     raw.allowlists = extra.allowlists;
     let engine = Engine::new(ConfigLoader::new().compile(raw).unwrap()).unwrap();
@@ -1037,5 +1051,122 @@ fn command_line_password_near_misses_are_not_reported() {
             .filter(|(rule, _)| rules.contains(&rule.as_str()))
             .collect::<Vec<_>>();
         assert!(found.is_empty(), "case {case}");
+    }
+}
+
+const BASIC: &str = "rustleaks.basic-auth-credentials";
+
+/// `Basic` and base64 text that decodes to `user:password` is reported
+/// outside curl, in code, configuration and logs.
+#[test]
+fn basic_credentials_are_reported_outside_curl() {
+    let password = command_password();
+    let encoded = basic_credentials("svc-deploy", &password);
+    for (case, input) in [
+        format!("auth_header: \"Basic {encoded}\""),
+        format!("req.Header.Set(\"Authorization\", \"Basic {encoded}\")"),
+        format!("ENV AUTHORIZATION Basic {encoded}"),
+        format!("2026-04-11T06:24:48Z DEBUG http.client > Authorization: Basic {encoded}"),
+        format!("const AUTHORIZATION: &str = \"BASIC {encoded}\";"),
+        format!("authorization: basic\t{encoded}"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{input}\n");
+        assert_eq!(
+            builtin_findings(&input),
+            [(BASIC.to_owned(), place(&input, &encoded))],
+            "case {case}"
+        );
+    }
+    // Without padding, with a password that holds `:` and symbols, with
+    // a non-ASCII password, and with a token user and no password.
+    for (case, (user, secret)) in [
+        ("deploy", ["Q7m2Z9v4", "L1c8R5"].concat()),
+        ("deploy", ["Q7m2:Z9v4", "!L1c8R5@"].concat()),
+        ("deploy", ["Q7m2Z9v4", "L1c8R5\u{e9}"].concat()),
+        (
+            ["sk_", "Q7m2Z9v4L1c8R5s0H3k8"].concat().as_str(),
+            String::new(),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let encoded = basic_credentials(user, &secret);
+        for value in [encoded.as_str(), encoded.trim_end_matches('=')] {
+            let input = format!("Authorization: Basic {value}\n");
+            assert_eq!(
+                builtin_findings(&input),
+                [(BASIC.to_owned(), place(&input, value))],
+                "case {case}"
+            );
+        }
+    }
+}
+
+/// Base64 that is not `user:password` text, placeholders and the examples
+/// of RFC 7617 are not reported.
+#[test]
+fn basic_near_misses_are_not_reported() {
+    use base64::engine::general_purpose::STANDARD;
+    let password = command_password();
+    let digest: Vec<u8> = (0_u8..32)
+        .map(|byte| byte.wrapping_mul(37) ^ 0xa5)
+        .collect();
+    let mut inputs = vec![
+        // A digest, and text without `:`.
+        STANDARD.encode(&digest),
+        STANDARD.encode(format!("svc-deploy{password}")),
+        // An empty user or password, and a short user with no password.
+        STANDARD.encode(format!(":{password}")),
+        STANDARD.encode("svc-deploy:"),
+        // Control characters.
+        STANDARD.encode(format!("svc\n:{password}")),
+        // Placeholders.
+        STANDARD.encode("username:password"),
+        STANDARD.encode("svc-deploy:password"),
+        STANDARD.encode("svc-deploy:<password>"),
+        STANDARD.encode("${USER}:${PASS}"),
+        STANDARD.encode("admin:admin"),
+        STANDARD.encode("foo:bar"),
+        STANDARD.encode("harborusername:harborpassword"),
+        STANDARD.encode("testuser:testpass"),
+        STANDARD.encode("oauth2:token"),
+        STANDARD.encode("my_account:my_password"),
+        // A JSON object, such as the header of a JWT.
+        STANDARD.encode("{\"alg\":\"HS256\",\"typ\":\"JWT\"}"),
+        // RFC 7617, also in another spelling.
+        STANDARD.encode("Aladdin:open sesame"),
+        STANDARD.encode("aladdin:opensesame"),
+        STANDARD.encode("test:123\u{a3}"),
+    ];
+    // Base64 of `user:password` with nonzero unused bits: 20 bytes leave 2
+    // unused bits in the last character.
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut bits = basic_credentials("svc-a", &password);
+    assert!(bits.ends_with('=') && !bits.ends_with("=="));
+    bits.truncate(bits.len() - 1);
+    let index = alphabet.find(bits.pop().unwrap()).unwrap();
+    assert_eq!(index & 3, 0);
+    bits.push(char::from(alphabet.as_bytes()[index | 1]));
+    inputs.push(bits);
+    for (case, value) in inputs.into_iter().enumerate() {
+        let input = format!("Authorization: Basic {value}\n");
+        let found = builtin_findings(&input)
+            .into_iter()
+            .any(|(rule, _)| rule == BASIC);
+        assert!(!found, "case {case}");
+    }
+    for (case, input) in [
+        "Basic authentication is used for the API",
+        "WWW-Authenticate: Basic realm=\"api\"",
+        "a basic dXNlcjpwYXNz_more text",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(builtin_findings(input).is_empty(), "case {case}");
     }
 }

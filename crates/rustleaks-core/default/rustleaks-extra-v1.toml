@@ -162,10 +162,29 @@ regexes = ['''(?i)^[^>]*?\b(?:key|name)[ \t]*=[ \t]*["']_token["']''', '''(?i)^[
 description = "Placeholder values"
 stopwords = ["example", "sample", "placeholder", "changeme", "change_me", "change-me", "dummy", "redacted", "xxxxx", "your_", "your-", "yourapi", "yourkey", "yoursecret", "yourtoken", "yourpass"]
 
+# The Basic authorization scheme with base64 text that decodes to
+# `user:password`. The predicate decodes the canonical standard base64, with
+# or without padding, and accepts printable text with a nonempty user and
+# password, or a user of 20 or more token characters and no password. It
+# rejects placeholder passwords, placeholder users and the examples of
+# RFC 7617. The rule does not need a header name, so it reads the value in
+# code, configuration, logs and HTTP messages.
+[[rules]]
+id = "rustleaks.basic-auth-credentials"
+description = "Base64 user and password after the Basic authorization scheme"
+regex = { dialect = "bytes-v1", pattern = '''(?i:\bbasic)[ \t]+([A-Za-z0-9+/]{6,}={0,2})(?:[^A-Za-z0-9+/=_-]|\z)''' }
+keywords = ["basic"]
+predicate = { algorithm = "base64-go-regex-v1", encodedMin = 8, encodedMax = 344, decodedMax = 256, regex = '''[^\x00-\x1f\x7f:"{}]{1,256}:[^\x00-\x1f\x7f]{1,256}|[A-Za-z0-9_-]{20,256}:''', reject = '''(?i)[^:]*:(?:(?:[a-z]+[_-]?){0,4}(?:pass|passwd|password|pwd|secret|token)|changeme|changeit|test|x+|\*+|\.+|<[^>]*>|\[[^\]]*\]|\{\{.*\}\}|\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_]+%)|(?:<[^>]*>|\[[^\]]*\]|\{\{.*\}\}|\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|%[A-Za-z_]+%):.*|aladdin:.*|(?:user|username|my_?user(?:name)?|foo|admin|test|demo|example|john|jane):(?:bar|admin|test|demo|example|open sesame|123\x{a3}|doe|pass|password|my_?pass(?:word)?)''' }
+
 [[overlaps]]
 description = "The same credential; the Gitleaks-based rule keeps its ID"
 keep = "curl-auth-user"
 drop = "rustleaks.curl-auth-user-command"
+
+[[overlaps]]
+description = "The same Basic credentials in a curl header; the Gitleaks-based rule keeps its ID"
+keep = "curl-auth-header"
+drop = "rustleaks.basic-auth-credentials"
 
 # A Base64 encoder wraps its output at 60, 64 or 76 bytes. The regex of
 # `jwt-base64` stops at the first line break, and this join extends its match

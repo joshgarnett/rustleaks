@@ -18,7 +18,7 @@ evaluation tools. The loader for them is in `src/native.rs`.
 
 | Rule file | Rules | Files |
 | --- | ---: | --- |
-| `rustleaks-extra-v1` | 10 | `.toml`, `.md` |
+| `rustleaks-extra-v1` | 11 | `.toml`, `.md` |
 | `rustleaks-providers-v1` | 315 | `.toml`, `.md`, `.provenance.json` |
 | `rustleaks-connections-v1` | 27 | `.toml`, `.md`, `.provenance.json` |
 
@@ -209,6 +209,25 @@ predicate = { algorithm = "base64url-segment-go-regex-v1", parts = 3, separator 
 - Bad encoding, invalid UTF-8 or a bound violation rejects the candidate, and
   scanning continues. Kingfisher returns an error for invalid decoded UTF-8;
   this is a documented difference in error handling.
+
+The base64 text predicate:
+
+```toml
+predicate = { algorithm = "base64-go-regex-v1", encodedMin = 8, encodedMax = 344, decodedMax = 256, regex = '''[^:]+:.+''', reject = '''[^:]*:password''' }
+```
+
+- The whole secret must be canonical standard base64 (`+` and `/`), with its
+  padding or without it. Other bytes, nonzero unused bits, a length that
+  leaves a remainder of one when divided by four, and padding on a length
+  that is not a multiple of four reject the candidate.
+- Bounds are positive with `encodedMin <= encodedMax <= 344` and
+  `decodedMax <= 256`. `encodedMin` and `encodedMax` count the secret with
+  its padding.
+- The decoded bytes must be valid UTF-8, match the whole `regex` and not
+  match the whole `reject` pattern. Both are Go patterns with the normal
+  limits, and all six fields are required.
+- `rustleaks.basic-auth-credentials` uses it to accept only `user:password`
+  text after `Basic`.
 
 The Vercel predicate has no settings:
 
@@ -516,7 +535,7 @@ These notes add to the steps above.
   specific findings stay. Fixtures are written by hand and never sent to a
   provider. The tests are a regression contract, not a measure of accuracy
   on real data.
-- The 3 Rustleaks rule files and the Gitleaks-based rules give 574 rules,
+- The 3 Rustleaks rule files and the Gitleaks-based rules give 575 rules,
   including 32 hidden helpers.
 - The build checks that the provider provenance is consistent. Nothing is
   downloaded at build or run time.
