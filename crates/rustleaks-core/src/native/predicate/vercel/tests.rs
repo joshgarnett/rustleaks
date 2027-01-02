@@ -97,7 +97,7 @@ fn every_byte_at_every_position_obeys_the_fixed_ascii_domain() {
             let valid = match position {
                 0 => byte.eq_ignore_ascii_case(&b'v'),
                 1 => byte.eq_ignore_ascii_case(&b'c'),
-                2 => byte.eq_ignore_ascii_case(&b'k'),
+                2 => matches!(byte.to_ascii_lowercase(), b'k' | b'p' | b'a' | b'r' | b'i'),
                 3 => byte == b'_',
                 _ => byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'),
             };
@@ -159,7 +159,8 @@ fn full_source_reference_covers_mixed_prefixes_alphabets_and_merges() {
     let splitter = GoRegex::compile(r"[-_]?[A-Za-z]+|[0-9]{1,3}|[-_]+").unwrap();
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
     for prefix in [
-        b"vck_", b"vcK_", b"vCk_", b"vCK_", b"Vck_", b"VcK_", b"VCk_", b"VCK_",
+        b"vck_", b"vcK_", b"vCk_", b"vCK_", b"Vck_", b"VcK_", b"VCk_", b"VCK_", b"vcp_", b"VCP_",
+        b"vca_", b"vCA_", b"vcr_", b"VcR_", b"vci_", b"vcI_",
     ] {
         for &byte in alphabet {
             let mut secret = [byte; 60];

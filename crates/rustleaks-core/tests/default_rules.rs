@@ -1,9 +1,11 @@
 //! The allowlists that Rustleaks adds to the default rules.
 //!
 //! `default/gitleaks.toml` started from the Gitleaks default configuration.
-//! Rustleaks adds six allowlists to `generic-api-key` and one global
-//! allowlist, and narrows two line allowlists of `generic-api-key`. The
-//! first test names them. The other tests check what they do.
+//! Rustleaks adds six allowlists to `generic-api-key`, one global
+//! allowlist and one allowlist for documentation tokens marked `EXAMPLE` to
+//! each of seven token rules, and narrows two line allowlists of
+//! `generic-api-key`. The first test names them. The other tests check what
+//! they do.
 //! Each case is a line that the default rules report when the added
 //! allowlists are removed, so the rule's keywords, regex and entropy check
 //! accept the value before any added allowlist applies. The expectation
@@ -83,6 +85,21 @@ const GENERIC_ADDITIONS: [&str; 6] = [
 /// Descriptions of the global allowlists that Rustleaks adds.
 const GLOBAL_ADDITIONS: [&str; 1] = ["Published vendor documentation examples"];
 
+/// The description of the allowlist that Rustleaks adds to each rule of
+/// [`EXAMPLE_RULES`].
+const EXAMPLE_ADDITION: &str = "Documentation tokens marked EXAMPLE";
+
+/// The rules that hide documentation tokens marked `EXAMPLE`.
+const EXAMPLE_RULES: [&str; 7] = [
+    "curl-auth-header",
+    "github-app-token",
+    "github-fine-grained-pat",
+    "github-oauth",
+    "github-pat",
+    "github-refresh-token",
+    "stripe-access-token",
+];
+
 /// The default rules as written, parsed.
 fn shipped() -> RawConfig {
     ConfigLoader::new()
@@ -106,6 +123,10 @@ fn without_additions() -> &'static Engine {
         raw.allowlists.retain(|allowlist| {
             !GLOBAL_ADDITIONS.contains(&allowlist.allowlist.description.as_str())
         });
+        for rule in &mut raw.rules {
+            rule.allowlists
+                .retain(|allowlist| allowlist.description != EXAMPLE_ADDITION);
+        }
         engine(ConfigLoader::new().compile(raw).unwrap())
     })
 }
@@ -149,6 +170,17 @@ fn the_default_rules_have_the_added_allowlists() {
             .iter()
             .all(|allowlist| allowlist.target_rules.is_empty())
     );
+    let marked = shipped
+        .rules
+        .iter()
+        .filter(|rule| {
+            rule.allowlists
+                .iter()
+                .any(|allowlist| allowlist.description == EXAMPLE_ADDITION)
+        })
+        .map(|rule| rule.id.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(marked, EXAMPLE_RULES);
     assert_eq!(shipped.rules.len(), 222);
 }
 
@@ -1180,7 +1212,7 @@ fn a_name_with_a_plus_or_two_equals_signs_is_read_as_a_value() {
     }
 }
 
-fn vendor_examples() -> [(&'static str, String); 5] {
+fn vendor_examples() -> [(&'static str, String); 11] {
     [
         (
             "discord",
@@ -1219,13 +1251,63 @@ fn vendor_examples() -> [(&'static str, String); 5] {
             ]
             .concat(),
         ),
+        (
+            "jwt",
+            [
+                "eyJhbG", "ciOiJI", "UzI1Ni", "IsInR5", "cCI6Ik", "pXVCJ9", ".eyJzd", "WIiOiI",
+                "xMjM0N", "TY3ODk", "wIiwib", "mFtZSI", "6IkpvaG", "4gRG9lI", "iwiaWF0", "IjoxNT",
+                "E2MjM5", "MDIyfQ", ".SflKx", "wRJSMe", "KKF2QT", "4fwpMe", "Jf36PO", "k6yJV_",
+                "adQssw", "5c",
+            ]
+            .concat(),
+        ),
+        (
+            "slack_webhook",
+            format!(
+                "https://hooks.slack.com/services/T{}/B{}/{}",
+                "0".repeat(8),
+                "0".repeat(8),
+                "X".repeat(24)
+            ),
+        ),
+        (
+            "recaptcha_site",
+            [
+                "6LeIxA", "cTAAAA", "AJcZVR", "qyHh71", "UMIEGN", "Q_MXji", "ZKhI",
+            ]
+            .concat(),
+        ),
+        (
+            "recaptcha_secret",
+            [
+                "6LeIxA", "cTAAAA", "AGG-vF", "I1TnRW", "xMZNFu", "ojJ4Wi", "fJWe",
+            ]
+            .concat(),
+        ),
+        (
+            "aws_access_key_id",
+            ["AKIAIO", "SFODNN", "7EXAMP", "LE"].concat(),
+        ),
+        (
+            "aws_secret_access_key",
+            [
+                "wJalrX", "UtnFEM", "I/K7MD", "ENG/bP", "xRfiCY", "EXAMPL", "EKEY",
+            ]
+            .concat(),
+        ),
     ]
 }
 
 #[test]
 fn published_vendor_examples_are_hidden_from_every_rule() {
     for (case, example) in vendor_examples() {
-        let line = format!("{case}_token = \"{example}\"");
+        // The AWS rules have their own allowlist for the AWS examples, so
+        // the curl rule is the one that reports them without the global one.
+        let line = if case.starts_with("aws") {
+            format!("curl -H \"Authorization: Bearer {example}\" https://api.invalid/v1")
+        } else {
+            format!("{case}_token = \"{example}\"")
+        };
         // No rule reports the Telegram example in this form; the
         // allowlist still covers it where a rule would.
         assert!(
@@ -1240,8 +1322,12 @@ fn published_vendor_examples_are_hidden_from_every_rule() {
 #[test]
 fn values_that_differ_from_a_vendor_example_are_still_reported() {
     for (case, example) in vendor_examples() {
-        if case == "slack" || case == "telegram" {
-            // These examples have no rule that reports a changed copy.
+        if matches!(
+            case,
+            "slack" | "telegram" | "slack_webhook" | "aws_access_key_id" | "aws_secret_access_key"
+        ) {
+            // These examples have no rule that reports a changed copy, or
+            // the changed copy still holds the marker of another allowlist.
             continue;
         }
         let mut changed = example.clone();
@@ -1399,4 +1485,112 @@ fn an_import_statement_hides_its_names_only_when_it_is_the_whole_line() {
         )),
         BTreeSet::from([name, token])
     );
+}
+
+/// Lines with a token of each rule of [`EXAMPLE_RULES`]. `{}` stands for the
+/// part of the token after its prefix, which the case draws at run time.
+fn example_forms() -> [(&'static str, &'static str, String); 8] {
+    [
+        (
+            "stripe-access-token",
+            "sk_live_",
+            "STRIPE_KEY=\"{}\"".into(),
+        ),
+        ("github-pat", "ghp_", "GH_TOKEN=\"{}\"".into()),
+        ("github-oauth", "gho_", "GH_TOKEN=\"{}\"".into()),
+        ("github-app-token", "ghs_", "GH_TOKEN=\"{}\"".into()),
+        ("github-refresh-token", "ghr_", "GH_TOKEN=\"{}\"".into()),
+        (
+            "github-fine-grained-pat",
+            "github_pat_",
+            "GH_TOKEN=\"{}\"".into(),
+        ),
+        // Prefixes that no token rule reads, so only the curl rule reports
+        // the value.
+        (
+            "curl-auth-header",
+            "acme_live_",
+            "curl -H \"Authorization: Bearer {}\" https://api.invalid/v1".into(),
+        ),
+        (
+            "curl-auth-header",
+            "tok-",
+            "curl -H \"Authorization: Bearer {}\" https://api.invalid/v1".into(),
+        ),
+    ]
+}
+
+/// The body length of a token with `prefix`, as its rule reads it.
+fn body_length(prefix: &str) -> usize {
+    match prefix {
+        "github_pat_" => 82,
+        "sk_live_" | "acme_live_" | "tok-" => 24,
+        _ => 36,
+    }
+}
+
+#[test]
+fn tokens_marked_example_are_hidden_from_their_rules() {
+    let mut values = Values(21);
+    for (rule, prefix, template) in example_forms() {
+        let length = body_length(prefix);
+        let case = format!("{rule} {prefix}");
+        assert_filtered(
+            &case,
+            || format!("{prefix}EXAMPLE{}", values.base62(length - 7)),
+            &template,
+            rule,
+        );
+        if rule != "curl-auth-header" {
+            // The marker can be anywhere in a token of a provider prefix.
+            assert_filtered(
+                &case,
+                || format!("{prefix}{}EXAMPLE", values.base62(length - 7)),
+                &template,
+                rule,
+            );
+        }
+    }
+}
+
+#[test]
+fn tokens_without_the_upper_case_marker_are_still_reported() {
+    let mut values = Values(22);
+    for (rule, prefix, template) in example_forms() {
+        let length = body_length(prefix);
+        let case = format!("{rule} {prefix}");
+        for marker in ["example", "Example", "EXAMPLF", ""] {
+            let (line, secret) = draw(
+                &case,
+                || format!("{prefix}{marker}{}", values.base62(length - marker.len())),
+                &template,
+            );
+            let shown = findings(default_rules(), &line);
+            assert!(
+                shown.contains(&(rule.to_owned(), secret)),
+                "{case}: the default rules must still report the token"
+            );
+            assert_eq!(shown, findings(without_additions(), &line), "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_curl_credential_with_example_after_other_text_is_still_reported() {
+    let mut values = Values(23);
+    let template = "curl -H \"Authorization: Bearer {}\" https://api.invalid/v1";
+    // The curl allowlist needs a lower-case provider prefix, or `SG.`, right
+    // before the marker, so these values stay findings.
+    let (line, secret) = draw(
+        "curl marker after other text",
+        || format!("Qz7{}EXAMPLE{}", values.base62(6), values.base62(8)),
+        template,
+    );
+    assert!(findings(default_rules(), &line).contains(&("curl-auth-header".to_owned(), secret)));
+    let (line, secret) = draw(
+        "curl uppercase prefix",
+        || format!("SK_LIVE_EXAMPLE{}", values.base62(20)),
+        template,
+    );
+    assert!(findings(default_rules(), &line).contains(&("curl-auth-header".to_owned(), secret)));
 }

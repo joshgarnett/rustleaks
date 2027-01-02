@@ -32,6 +32,7 @@ filegroup(
         "tests/support/connection_cases.rs",
         "tests/support/contextual_delta_cases.rs",
         "tests/support/extra_rule_cases.rs",
+        "tests/support/provider_addition_cases.rs",
         "tests/support/provider_rule_cases.rs",
         "tests/support/shared_delta_cases.rs",
     ],
