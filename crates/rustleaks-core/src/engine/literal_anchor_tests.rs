@@ -1563,9 +1563,7 @@ regex = '''(?i)[a-z]{{0,5}}?kkk=(\d)|\b(zqs[a-d]{{2}})'''
 keywords = [{keywords}]
 "#
         );
-        Engine::builder(ConfigLoader::new().load_toml(&config).unwrap())
-            .build()
-            .unwrap()
+        Engine::new(ConfigLoader::new().load_toml(&config).unwrap()).unwrap()
     };
     let finds_token_literal = |engine: &Engine| {
         engine
