@@ -362,8 +362,8 @@ are raw offsets and the start of every match is ASCII.
   it counts UTF-8 lengths and treats every non-ASCII byte as one the
   unbounded part can consume. For a bounded leading part, the bound is where
   the attempt would hold one byte more outside its unbounded repetitions
-  than a match can have. When the charges exceed twice the haystack
-  length, it keeps the matches found so far and finds the rest with the
+  than a match can have. When the charges exceed four times the
+  haystack length, it keeps the matches found so far and finds the rest with the
   unanchored search, from the end of the last of them. The unanchored search
   reads the haystack forward and each match again in reverse. When the
   attempts would exceed the allowance even at their smallest charge, the

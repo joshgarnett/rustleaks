@@ -863,11 +863,11 @@ fn exhaustive_non_ascii_pieces_match_bounded_leading_parts() {
 #[test]
 fn bounded_budget_abandons_attempts_through_long_runs() {
     // Each attempt can run through the spaces, so its charge covers them, and
-    // dense occurrences before long runs exceed the allowance.
+    // dense occurrences before runs exceed the allowance.
     let regex = compile(r"(?:^|;)(?:abc)[ ]*=[ ]*x");
     let shape = regex.literal_anchor().unwrap();
     assert!(shape.has_bounded_leading());
-    let unit = [b";abc".as_slice(), &[b' '; 300]].concat();
+    let unit = [b";abc".as_slice(), &[b' '; 50]].concat();
     let haystack = unit.repeat(64);
     let occurrences = (0..64)
         .map(|index| index * unit.len() + 1)
@@ -893,7 +893,7 @@ fn bounded_budget_abandons_attempts_through_long_runs() {
     assert_eq!(found, regex.find_all(&haystack));
     // The unbudgeted path agrees on both inputs.
     for haystack in [
-        [b";abc".as_slice(), &[b' '; 300]].concat().repeat(64),
+        [b";abc".as_slice(), &[b' '; 50]].concat().repeat(64),
         haystack,
     ] {
         assert_every_candidate_matches(&regex, &haystack, "bounded budget");
@@ -929,12 +929,15 @@ fn resumed_search_keeps_the_matches_before_the_budget_runs_out() {
         haystack.extend_from_slice(b"key=a;");
         haystack.extend_from_slice(&[b'.'; 44]);
     }
-    // Each of these attempts runs through its letters and fails at the dot.
-    // The smallest charges fit the allowance, the actual ones do not.
-    for _ in 0..400 {
-        occurrences.push(haystack.len());
-        haystack.extend_from_slice(b"key");
-        haystack.extend_from_slice(&[b'a'; 46]);
+    // Each of these attempts can run through the letters to the dot that
+    // ends its segment and then fails. The smallest charges fit the
+    // allowance, the actual ones do not.
+    for _ in 0..5 {
+        for _ in 0..50 {
+            occurrences.push(haystack.len());
+            haystack.extend_from_slice(b"key");
+            haystack.extend_from_slice(&[b'a'; 27]);
+        }
         haystack.push(b'.');
     }
     haystack.extend_from_slice(b";xkey=b;");

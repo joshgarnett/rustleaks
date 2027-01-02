@@ -218,9 +218,12 @@ const MAX_CANDIDATES: usize = 32;
 /// 64 bytes, spends about 8,400.
 const MAX_ENUMERATION_STEPS: usize = 1 << 14;
 /// Anchored attempts may scan this many haystack lengths in total. An
-/// unanchored search reads the haystack forward and its matches in reverse,
-/// so this keeps the anchored path at about the cost of one such search.
-const ATTEMPT_ALLOWANCE: usize = 2;
+/// unanchored search reads the haystack forward and its matches in reverse.
+/// The charges are upper bounds, and most attempts stop long before theirs,
+/// so this keeps the anchored path within a small multiple of one such
+/// search. When the budget runs out, the unanchored search continues from the
+/// last match, so a larger allowance wastes no completed work.
+const ATTEMPT_ALLOWANCE: usize = 4;
 /// Membership by byte value. Entries for non-ASCII bytes are always false.
 type ByteSet = [bool; 256];
 
