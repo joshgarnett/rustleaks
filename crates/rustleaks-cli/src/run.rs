@@ -706,9 +706,10 @@ const MAX_READ_THREADS: usize = 2;
 
 /// Returns how many threads read the files of a directory scan: one for each
 /// detection thread, up to `MAX_READ_THREADS`. With one detection thread, a
-/// second reader made large trees 4 to 9 percent faster for 10 to 26 percent
-/// more CPU time, and `--jobs 1` is how users limit CPU time, so it keeps one
-/// reader (see "CLI threads and memory" in `docs/dev/engine-internals.md`).
+/// second reader made large trees 4 to 9 percent faster and trees of many
+/// small files up to 42 percent faster, for 10 to 26 percent more CPU time.
+/// `--jobs 1` is how users limit CPU time, so it keeps one reader (see "CLI
+/// threads and memory" in `docs/dev/engine-internals.md`).
 fn read_threads(workers: usize) -> NonZeroUsize {
     NonZeroUsize::new(workers.min(MAX_READ_THREADS)).unwrap_or(NonZeroUsize::MIN)
 }
