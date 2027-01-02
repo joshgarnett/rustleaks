@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::ops::{Bound, Range};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, AhoCorasickKind, MatchKind};
 
@@ -407,6 +407,10 @@ pub struct Engine {
     rule_keyword_indexes: Vec<Box<[usize]>>,
     /// Literal-anchored search plan of each rule, aligned with `config.rules`.
     rule_literal_anchors: Vec<Option<RuleLiteralAnchor>>,
+    /// For each rule, aligned with `config.rules`, an ASCII case-insensitive
+    /// automaton over its keywords, built for the rule's first search after a
+    /// match. `None` inside when a keyword is not ASCII.
+    rule_keyword_windows: Box<[OnceLock<Option<AhoCorasick>>]>,
     /// Prefilter patterns whose occurrences some plan consumes, indexed by
     /// prefilter pattern; empty if none.
     recorded_patterns: Vec<bool>,
@@ -1601,10 +1605,11 @@ fn in_continued_bytes(fragment: &Fragment, range: FindingRange, location: Locati
 /// The search after a match from the start of its secret: the first match
 /// that starts there and ends before `next_start`, on the line where
 /// `current` ends and within [`RESTART_WINDOW`] bytes after it. A rule with
-/// keywords needs one in that window.
+/// keywords needs one in that window; `keyword_window` is the rule's entry of
+/// `Engine::rule_keyword_windows`.
 fn next_match_after(
     regex: &GoRegex,
-    rule: &CompiledRule,
+    (rule, keyword_window): (&CompiledRule, &OnceLock<Option<AhoCorasick>>),
     rule_pass: RulePass<'_>,
     current: ByteSpan,
     secret: ByteSpan,
@@ -1612,15 +1617,16 @@ fn next_match_after(
     context: &mut ScanContext<'_>,
 ) -> Option<ByteSpan> {
     let raw = rule_pass.current_raw;
+    let bound = next_start.min(current.end.saturating_add(RESTART_WINDOW));
     // The new match ends on the line where this one ends, or with its line
-    // feed.
+    // feed. Only a line feed before `bound` can lower the limit, so the
+    // search for it stops there: on a long line it would otherwise read to
+    // the end of the line after every match.
     let line_end = raw
-        .get(current.end..)
+        .get(current.end..bound.min(raw.len()))
         .and_then(|rest| memchr::memchr(b'\n', rest))
         .map_or(raw.len(), |offset| current.end + offset + 1);
-    let limit = next_start
-        .min(line_end)
-        .min(current.end.saturating_add(RESTART_WINDOW));
+    let limit = bound.min(line_end);
     // Keywords gate the whole fragment, but a keyword rule's match almost
     // always holds one, so a window without any is not searched. This bounds
     // the cost; a rule whose matches hold no keyword gets no search after a
@@ -1631,6 +1637,7 @@ fn next_match_after(
             raw.get(secret.start..limit.min(raw.len()))
                 .unwrap_or_default(),
             &rule.keywords,
+            keyword_window,
         )
     {
         return None;
@@ -1672,7 +1679,31 @@ fn match_after_join(
 /// Whether `window` holds one of the lowercase `keywords`, ignoring case.
 /// A keyword outside ASCII is compared with the window's Unicode lowercase
 /// form, as keywords are lowercased.
-fn window_has_keyword(window: &[u8], keywords: &[String]) -> bool {
+///
+/// When every keyword is ASCII, `matcher` holds an automaton that ignores
+/// ASCII case, built on first use. A lowercase ASCII keyword occurs in the
+/// ASCII-lowercased window exactly where the automaton finds it in the
+/// window, so no lowercased copy is made.
+fn window_has_keyword(
+    window: &[u8],
+    keywords: &[String],
+    matcher: &OnceLock<Option<AhoCorasick>>,
+) -> bool {
+    let matcher = matcher.get_or_init(|| {
+        keywords
+            .iter()
+            .all(|keyword| keyword.is_ascii())
+            .then(|| {
+                AhoCorasickBuilder::new()
+                    .ascii_case_insensitive(true)
+                    .build(keywords)
+                    .ok()
+            })
+            .flatten()
+    });
+    if let Some(matcher) = matcher {
+        return matcher.is_match(window);
+    }
     let lower = if keywords.iter().all(|keyword| keyword.is_ascii()) {
         window.to_ascii_lowercase()
     } else {
@@ -2282,9 +2313,15 @@ impl Engine {
             else {
                 break;
             };
-            let Some(next) =
-                next_match_after(regex, rule, rule_pass, current, secret, next_start, context)
-            else {
+            let Some(next) = next_match_after(
+                regex,
+                (rule, &self.rule_keyword_windows[rule_pass.rule_ordinal]),
+                rule_pass,
+                current,
+                secret,
+                next_start,
+                context,
+            ) else {
                 break;
             };
             context.collected_spans(1)?;
@@ -4070,6 +4107,9 @@ impl EngineBuilder {
             .map(|id| id.as_str().into())
             .collect();
         let replaced_by = ReplacedBy::new(&self.config);
+        let rule_keyword_windows = std::iter::repeat_with(OnceLock::new)
+            .take(self.config.rules.len())
+            .collect();
         Ok(Engine {
             config: self.config,
             prefilter,
@@ -4078,6 +4118,7 @@ impl EngineBuilder {
             native_from_prefilter,
             rule_keyword_indexes,
             rule_literal_anchors,
+            rule_keyword_windows,
             recorded_patterns,
             native_keyword_matcher,
             native_keyword_patterns,
