@@ -48,6 +48,36 @@ pub fn curl_commands() -> (String, String, String) {
     (input, first, second)
 }
 
+/// A synthetic password with 14 letters and digits, above every entropy
+/// floor of the command line rules.
+pub fn command_password() -> String {
+    ["Tq8", "vLm2", "Rk4pXw9"].concat()
+}
+
+/// (rule, input) pairs for the command line password rules. Each input
+/// holds [`command_password`] once.
+pub fn command_lines() -> Vec<(&'static str, String)> {
+    let password = command_password();
+    vec![
+        (
+            "rustleaks.mysql-password-command",
+            format!("mysql -u root -p{password} -h db1.corp.internal app"),
+        ),
+        (
+            "rustleaks.database-password-variable",
+            format!("PGPASSWORD={password} psql -h db1.corp.internal -U app app"),
+        ),
+        (
+            "rustleaks.redis-cli-password-command",
+            format!("redis-cli -h db1.corp.internal -a {password} ping"),
+        ),
+        (
+            "rustleaks.sshpass-password-command",
+            format!("sshpass -p '{password}' ssh app@db1.corp.internal"),
+        ),
+    ]
+}
+
 /// One positive case: name, owning rule, input, file path, secret, and the
 /// byte offset of the secret in the input.
 pub type Positive = (String, String, String, &'static str, String, usize);
@@ -78,6 +108,18 @@ pub fn positives() -> Vec<Positive> {
         first,
         8,
     ));
+    for (rule, input) in command_lines() {
+        let password = command_password();
+        let start = input.find(&password).unwrap();
+        positives.push((
+            format!("{rule}/command"),
+            rule.to_owned(),
+            input,
+            "",
+            password,
+            start,
+        ));
+    }
     // One-line XML forms that `generic-api-key` does not read.
     let value = ["Tq8v", "Lm2R", "k4pX", "w9Zb", "7Nc3"].concat();
     for (rule, before, after) in [

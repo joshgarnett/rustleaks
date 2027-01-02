@@ -18,7 +18,7 @@ evaluation tools. The loader for them is in `src/native.rs`.
 
 | Rule file | Rules | Files |
 | --- | ---: | --- |
-| `rustleaks-extra-v1` | 6 | `.toml`, `.md` |
+| `rustleaks-extra-v1` | 10 | `.toml`, `.md` |
 | `rustleaks-providers-v1` | 315 | `.toml`, `.md`, `.provenance.json` |
 | `rustleaks-connections-v1` | 27 | `.toml`, `.md`, `.provenance.json` |
 
@@ -516,7 +516,7 @@ These notes add to the steps above.
   specific findings stay. Fixtures are written by hand and never sent to a
   provider. The tests are a regression contract, not a measure of accuracy
   on real data.
-- The 3 Rustleaks rule files and the Gitleaks-based rules give 570 rules,
+- The 3 Rustleaks rule files and the Gitleaks-based rules give 574 rules,
   including 32 hidden helpers.
 - The build checks that the provider provenance is consistent. Nothing is
   downloaded at build or run time.

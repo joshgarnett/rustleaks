@@ -62,6 +62,70 @@ regexes = [
     '''['"]?\$?{{[^}]+}}['"]?:['"]?\$?{{[^}]+}}['"]?''',
 ]
 
+# Passwords on database, Redis and sshpass command lines. The text before the
+# option stays inside one command: it ends at `;`, `|`, `&`, `)` or a
+# backtick outside quotes, at a quote that does not close on its line, and at
+# a line break without a backslash before it. The secret is the password
+# without its quotes. A double-quoted password cannot hold `$`, a backtick or
+# a backslash, so a quoted shell variable or substitution is not read as a
+# password. Values that start with `$`, placeholders in brackets, masks and
+# common example words are hidden by the allowlist.
+[[rules]]
+id = "rustleaks.mysql-password-command"
+description = "Password given to a MySQL or MariaDB client with -p or --password="
+regex = '''\b(?:mysql|mysqldump|mysqladmin|mysqlimport|mysqlshow|mysqlcheck|mysqlpump|mysqlslap|mysqlsh|mariadb|mariadb-dump|mariadb-admin)(?:\.exe)?[ \t](?:(?:[^\r\n"'\\\x60;|&)]|"(?:[^"\\\r\n]|\\[^\r\n])*"|'[^'\r\n]*'|\\(?:\r\n?|\n|[^\r\n]))*?[ \t])?(?:-p|--password=)(?:"([^"$\x60\\\r\n]+)"|'([^'\r\n]+)'|([^\s"'\x60;|&<>()\\]+))(?:[\s;|&)"'\x60<>]|\z)'''
+entropy = 2
+keywords = ["mysql", "mariadb"]
+[[rules.allowlists]]
+description = "Variables, placeholders and example passwords"
+regexTarget = "secret"
+regexes = [
+    '''(?i)^(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\}|%[^%]+%|\$.*|[x*.#_-]+|(?:[a-z]+[_-]?){0,4}(?:pass|passwd|password|pwd)|passw0rd|p@ssw0rd|secret|changeme|changeit|test|example|postgres|root|mysql|redis|my-secret-pw)$''',
+    '''[#$%]\{|\{\{|%\([A-Za-z_]''',
+]
+
+[[rules]]
+id = "rustleaks.database-password-variable"
+description = "Password in a PGPASSWORD or MYSQL_PWD shell assignment"
+regex = '''\b(?:PGPASSWORD|MYSQL_PWD)=(?:"([^"$\x60\\\r\n]+)"|'([^'\r\n]+)'|([^\s"'\x60;|&<>()\\]+))(?:[\s;|&)"'\x60<>]|\z)'''
+entropy = 2
+keywords = ["pgpassword", "mysql_pwd"]
+[[rules.allowlists]]
+description = "Variables, placeholders and example passwords"
+regexTarget = "secret"
+regexes = [
+    '''(?i)^(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\}|%[^%]+%|\$.*|[x*.#_-]+|(?:[a-z]+[_-]?){0,4}(?:pass|passwd|password|pwd)|passw0rd|p@ssw0rd|secret|changeme|changeit|test|example|postgres|root|mysql|redis|my-secret-pw)$''',
+    '''[#$%]\{|\{\{|%\([A-Za-z_]''',
+]
+
+[[rules]]
+id = "rustleaks.redis-cli-password-command"
+description = "Password given to redis-cli with -a or --pass"
+regex = '''\bredis-cli(?:\.exe)?[ \t](?:(?:[^\r\n"'\\\x60;|&)]|"(?:[^"\\\r\n]|\\[^\r\n])*"|'[^'\r\n]*'|\\(?:\r\n?|\n|[^\r\n]))*?[ \t])?(?:-a|--pass)[ \t]+(?:"([^"$\x60\\\r\n]+)"|'([^'\r\n]+)'|([^\s"'\x60;|&<>()\\-][^\s"'\x60;|&<>()\\]*))(?:[\s;|&)"'\x60<>]|\z)'''
+entropy = 2
+keywords = ["redis-cli"]
+[[rules.allowlists]]
+description = "Variables, placeholders and example passwords"
+regexTarget = "secret"
+regexes = [
+    '''(?i)^(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\}|%[^%]+%|\$.*|[x*.#_-]+|(?:[a-z]+[_-]?){0,4}(?:pass|passwd|password|pwd)|passw0rd|p@ssw0rd|secret|changeme|changeit|test|example|postgres|root|mysql|redis|my-secret-pw)$''',
+    '''[#$%]\{|\{\{|%\([A-Za-z_]''',
+]
+
+[[rules]]
+id = "rustleaks.sshpass-password-command"
+description = "Password given to sshpass with -p"
+regex = '''\bsshpass(?:\.exe)?[ \t]+(?:-[fdP][ \t]*[^\s-]\S*[ \t]+|-[ev]\S*[ \t]+)*-p[ \t]*(?:"([^"$\x60\\\r\n]+)"|'([^'\r\n]+)'|([^\s"'\x60;|&<>()\\-][^\s"'\x60;|&<>()\\]*))(?:[\s;|&)"'\x60<>]|\z)'''
+entropy = 2
+keywords = ["sshpass"]
+[[rules.allowlists]]
+description = "Variables, placeholders and example passwords"
+regexTarget = "secret"
+regexes = [
+    '''(?i)^(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\}|%[^%]+%|\$.*|[x*.#_-]+|(?:[a-z]+[_-]?){0,4}(?:pass|passwd|password|pwd)|passw0rd|p@ssw0rd|secret|changeme|changeit|test|example|postgres|root|mysql|redis|my-secret-pw)$''',
+    '''[#$%]\{|\{\{|%\([A-Za-z_]''',
+]
+
 # Rustleaks: generic secrets in XML markup, where `generic-api-key` has no
 # operator or end to read. See rustleaks-extra-v1.md.
 [[rules]]

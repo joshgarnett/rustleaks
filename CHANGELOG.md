@@ -300,6 +300,15 @@
   entries for the old findings no longer match them. A JAAS entry over
   several lines is reported on the line of its `LoginModule` class, not on
   the line of the password.
+- New rules report passwords on command lines:
+  `rustleaks.mysql-password-command` for `mysql`, `mysqldump`,
+  `mysqladmin` and the MariaDB clients with `-p<password>` or
+  `--password=`, `rustleaks.database-password-variable` for `PGPASSWORD=`
+  and `MYSQL_PWD=`, `rustleaks.redis-cli-password-command` for
+  `redis-cli -a` and `--pass`, and `rustleaks.sshpass-password-command` for
+  `sshpass -p`. Passwords with symbols or low entropy that
+  `generic-api-key` missed are now reported; where `generic-api-key`
+  reported the same password, its finding is replaced. (#294)
 
 ## [0.4.0] - 2026-12-09
 

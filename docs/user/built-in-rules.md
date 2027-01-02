@@ -4,7 +4,7 @@ This guide is for people who want to know which rules a Rustleaks scan uses.
 
 ## What a scan uses
 
-Rustleaks has 570 built-in rules. The default configuration loads all of
+Rustleaks has 574 built-in rules. The default configuration loads all of
 them; a custom configuration or `--enable-rule` can change the selection.
 See [Configuration](configuration.md). The count includes helper rules
 that other rules depend on. Helpers do not report findings by themselves.
@@ -19,7 +19,7 @@ The built-in rules are:
 | Rules | What they find |
 | --- | --- |
 | Gitleaks-based rules | API keys, tokens and private keys for many services, and generic secrets such as `api_key = "..."` |
-| Rustleaks extra rules | Azure Service Bus and Event Hubs keys, Azure App Configuration secrets, MongoDB URI passwords, the credentials of each curl command, and generic secrets in one-line XML elements and XML key and value attributes |
+| Rustleaks extra rules | Azure Service Bus and Event Hubs keys, Azure App Configuration secrets, MongoDB URI passwords, the credentials of each curl command, passwords on `mysql`, `redis-cli` and `sshpass` command lines and in `PGPASSWORD` and `MYSQL_PWD`, and generic secrets in one-line XML elements and XML key and value attributes |
 | Rustleaks provider rules | API keys and tokens for many more service providers, such as Groq, NVIDIA, Figma, Slack session tokens, Mapbox and Vercel, Discord webhook URLs, and Telegram bot tokens without a Telegram name nearby |
 | Rustleaks connection rules | Passwords in database connection strings, JDBC and ODBC URLs, libpq keyword strings, Go MySQL DSNs, Oracle logins, Kafka JAAS entries, SQL user statements, `.netrc` and `.pgpass` files, service URIs and Git URLs with credentials |
 
@@ -225,6 +225,15 @@ command. So it does not report the `-u` value of another command, such as
 commands. The [rule file
 notes](../../crates/rustleaks-core/default/rustleaks-extra-v1.md) say what
 continues a command and what the rule leaves to `curl-auth-user`.
+
+The extra rules also report passwords given on a command line:
+`mysql`, `mysqldump`, `mysqladmin` and the MariaDB clients with
+`-p<password>` or `--password=<password>`, `redis-cli` with `-a` or
+`--pass`, `sshpass` with `-p`, and a `PGPASSWORD=` or `MYSQL_PWD=`
+assignment. A `-p` followed by a space is not read, because the tool then
+asks for the password. Shell variables, substitutions, placeholders in
+brackets, masks and example words such as `password`, `changeme` or
+`my-secret-pw` are not reported.
 
 Two Rustleaks rules report generic secrets in XML forms that
 `generic-api-key` does not read, because no assignment operator joins the

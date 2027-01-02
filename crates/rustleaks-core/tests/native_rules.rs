@@ -9,7 +9,7 @@ use rustleaks_core::{Engine, ScanControl};
 #[allow(dead_code, reason = "`positives` serves the all-rules precedence test")]
 #[path = "support/extra_rule_cases.rs"]
 mod extra_rule_cases;
-use extra_rule_cases::{KEY, MONGODB_URIS, azure_fields, curl_commands};
+use extra_rule_cases::{KEY, MONGODB_URIS, azure_fields, command_password, curl_commands};
 
 const PACK: &str = rustleaks_core::config::EXTRA_RULES_V1;
 
@@ -846,5 +846,196 @@ fn xml_attribute_rule_reports_the_value_of_a_key_or_name_with_a_keyword() {
     .enumerate()
     {
         assert_same!(xml_findings(&input), [], "case {case}");
+    }
+}
+
+/// The findings of all built-in rules, as rule ID and exact secret range.
+fn builtin_findings(input: &str) -> Vec<(String, FindingRange)> {
+    static ENGINE: std::sync::OnceLock<Engine> = std::sync::OnceLock::new();
+    let engine =
+        ENGINE.get_or_init(|| Engine::new(ConfigLoader::new().load_default().unwrap()).unwrap());
+    let outcome = engine.scan_fragment(&Fragment::new(input.as_bytes()), &ScanOptions::default());
+    assert!(outcome.is_complete());
+    outcome
+        .findings()
+        .iter()
+        .map(|finding| {
+            (
+                String::from_utf8(finding.rule_id().as_bytes().to_vec()).unwrap(),
+                finding.secret_range(),
+            )
+        })
+        .collect()
+}
+
+const MYSQL: &str = "rustleaks.mysql-password-command";
+const VARIABLE: &str = "rustleaks.database-password-variable";
+const REDIS: &str = "rustleaks.redis-cli-password-command";
+const SSHPASS: &str = "rustleaks.sshpass-password-command";
+
+/// Each password of the table in #294 is reported once, by its command
+/// rule, with the password alone as the secret. `generic-api-key` also
+/// accepts some of these values; its finding is dropped for the same
+/// secret.
+#[test]
+fn command_line_passwords_are_reported_once() {
+    let host = "db1.corp.internal";
+    for password in [
+        command_password(),
+        // Entropy 3.42, below the floor of `generic-api-key`.
+        ["Winter", "2026", "Db"].concat(),
+        // A symbol that `generic-api-key` does not accept.
+        ["Tq8vLm2", "Rk4p!Xw9"].concat(),
+    ] {
+        let p = &password;
+        for (case, (rule, input)) in [
+            (MYSQL, format!("mysql -u root -p{p} -h {host} app")),
+            (
+                MYSQL,
+                format!("mysql --user=root --password={p} --host={host} app"),
+            ),
+            (
+                MYSQL,
+                format!("mysqldump -uroot --password={p} app > dump.sql"),
+            ),
+            (
+                VARIABLE,
+                format!("PGPASSWORD={p} psql -h {host} -U app app"),
+            ),
+            (VARIABLE, format!("export PGPASSWORD={p}")),
+            (REDIS, format!("redis-cli -h {host} -a {p} ping")),
+            (REDIS, format!("redis-cli -h {host} --pass {p} ping")),
+            (SSHPASS, format!("sshpass -p {p} ssh app@{host}")),
+            (SSHPASS, format!("sshpass -p '{p}' ssh app@{host}")),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let input = format!("{input}\n");
+            assert_eq!(
+                builtin_findings(&input),
+                [(rule.to_owned(), place(&input, p))],
+                "case {case}"
+            );
+        }
+    }
+    // Other spellings: quotes, MYSQL_PWD, MariaDB and Windows names,
+    // `sshpass` options before `-p`, and a continued line.
+    let p = &command_password();
+    for (case, (rule, input)) in [
+        (MYSQL, format!("mysql -uroot -p'{p}' app")),
+        (MYSQL, format!("mysql -uroot -p\"{p}\" app")),
+        (MYSQL, format!("mariadb-dump --password=\"{p}\" app")),
+        (MYSQL, format!("mysqladmin.exe -uroot -p{p} status")),
+        (MYSQL, format!("mysql -u root \\\n  -p{p} \\\n  app")),
+        (MYSQL, format!("mysql -e \"select 1\" -p{p}")),
+        (VARIABLE, format!("MYSQL_PWD='{p}' mysql -uroot app")),
+        (VARIABLE, format!("export MYSQL_PWD=\"{p}\"")),
+        (VARIABLE, format!("ENV PGPASSWORD={p}")),
+        (VARIABLE, format!("  - \"PGPASSWORD={p}\"")),
+        (REDIS, format!("redis-cli --pass \"{p}\" -n 2 ping")),
+        (
+            SSHPASS,
+            format!("sshpass -v -P assphrase -p{p} ssh app@{host}"),
+        ),
+        (SSHPASS, format!("sshpass -p \"{p}\" scp a app@{host}:b")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{input}\n");
+        assert_eq!(
+            builtin_findings(&input),
+            [(rule.to_owned(), place(&input, p))],
+            "case {case}"
+        );
+    }
+    // The match starts at the command and ends after the password.
+    let input = format!("echo x; mysql -u root -p{p} app\n");
+    let config = ConfigLoader::new()
+        .load_default()
+        .unwrap()
+        .select_rules([MYSQL])
+        .unwrap();
+    let outcome = Engine::new(config)
+        .unwrap()
+        .scan_fragment(&Fragment::new(input.as_bytes()), &ScanOptions::default());
+    let finding = &outcome.findings()[0];
+    assert_same!(
+        finding.match_text().as_bytes(),
+        format!("mysql -u root -p{p} ").as_bytes(),
+        "the command through the password"
+    );
+    assert_eq!(finding.location(), Location::new(1, 1, 9, 39).unwrap());
+}
+
+/// Near misses of the command line rules: a `-p` that prompts, variables,
+/// substitutions, placeholders, options of other commands and text after
+/// the end of a command.
+#[test]
+fn command_line_password_near_misses_are_not_reported() {
+    let p = &command_password();
+    let rules = [MYSQL, VARIABLE, REDIS, SSHPASS];
+    for (case, input) in [
+        // `-p` with a space prompts; the next word is a database.
+        format!("mysql -u root -p {p}"),
+        "mysql -u root -p app".to_owned(),
+        // `--password` without `=` prompts too.
+        format!("mysql --password {p}"),
+        // Shell variables and substitutions.
+        "mysql -uroot -p$MYSQL_PASSWORD app".to_owned(),
+        "mysql -uroot -p\"$MYSQL_PASSWORD\" app".to_owned(),
+        "mysql -uroot -p${MYSQL_PASSWORD} app".to_owned(),
+        "mysql -uroot -p$(cat /run/secrets/db) app".to_owned(),
+        "mysql -uroot -p\"`cat /run/secrets/db`\" app".to_owned(),
+        "PGPASSWORD=$DB_PASS psql".to_owned(),
+        "PGPASSWORD=\"${DB_PASS}\" psql".to_owned(),
+        "export PGPASSWORD=$(vault read -field=password secret/db)".to_owned(),
+        "redis-cli -a $REDIS_PASSWORD ping".to_owned(),
+        "redis-cli -a \"$REDIS_PASSWORD\" ping".to_owned(),
+        "sshpass -p \"$SSHPASS\" ssh app@host".to_owned(),
+        // Placeholders, masks and example words.
+        "mysql -uroot -p<password> app".to_owned(),
+        "mysql -uroot -p[password] app".to_owned(),
+        "mysql -uroot -pYOUR_PASSWORD app".to_owned(),
+        "mysql -uroot -p******** app".to_owned(),
+        "docker exec db mysql -uroot -pmy-secret-pw".to_owned(),
+        "PGPASSWORD=postgres psql -h localhost -U postgres".to_owned(),
+        "PGPASSWORD={{ db_password }} psql".to_owned(),
+        // Interpolation in Ruby, Python and templates.
+        "cmd = \"PGPASSWORD=#{password} psql -h #{host}\"".to_owned(),
+        "cmd = 'mysql -uroot -p%(password)s app' % args".to_owned(),
+        "cmd = `redis-cli -a pre${suffix} ping`".to_owned(),
+        "mysql -uroot -p%{password} app".to_owned(),
+        // Letters that end in a password word.
+        "mysql -uroot -pharborpassword app".to_owned(),
+        "sshpass -p Root_Pass ssh app@host".to_owned(),
+        "redis-cli -a <password> ping".to_owned(),
+        "sshpass -p 'your_password' ssh app@host".to_owned(),
+        // Values at or below the entropy floor of 2.
+        "mysql -uroot -proot app".to_owned(),
+        "sshpass -p 1234 ssh app@host".to_owned(),
+        // `-p` and `-a` of other commands, also after a command ends.
+        format!("mkdir -p {p}"),
+        format!("ssh -p 2222 app@host; tar -a {p}"),
+        "sshpass -f pwfile ssh -p 2222 app@host".to_owned(),
+        format!("mysql -u root app; grep -p{p} x"),
+        format!("mysql -u root app | nc -p{p}"),
+        format!("mysql -u root app\nfoo -p{p}"),
+        format!("redis-cli -h host ping && nc -a {p}"),
+        format!("mysql-client -p{p}"),
+        // A name that only ends in PGPASSWORD, and other operators.
+        format!("MY_PGPASSWORD={p}"),
+        format!("PGPASSWORD: {p}"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = format!("{input}\n");
+        let found = builtin_findings(&input)
+            .into_iter()
+            .filter(|(rule, _)| rules.contains(&rule.as_str()))
+            .collect::<Vec<_>>();
+        assert!(found.is_empty(), "case {case}");
     }
 }
